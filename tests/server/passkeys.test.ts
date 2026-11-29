@@ -241,12 +241,25 @@ describe('passkeys (S33, D-210)', () => {
     const signin = await ok(s.teacherA.post('/api/auth/passkeys/signin/start'));
     await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
     expect((await s.teacherA.post('/api/auth/passkeys/signin/finish', { response: device.get(signin.options) })).status).toBe(200);
-    // A challenge of one step is not accepted in the other.
+    // A challenge of one step is not accepted in the other, even when its answer is correct for the challenge inside it.
+    const reg2 = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    const registrationValue = s.teacherA.cookies.get(PASSKEY_REG_COOKIE)!;
     const other = new Client(env);
     const started = await ok(other.post('/api/auth/passkeys/signin/start'));
-    other.cookies.set(PASSKEY_REG_COOKIE, other.cookies.get(PASSKEY_SIGNIN_COOKIE)!);
-    other.cookies.delete(PASSKEY_SIGNIN_COOKIE);
-    expect(reason(await other.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options) }))).toBe('PASSKEY_SIGNIN_FAILED');
+    const signInValue = other.cookies.get(PASSKEY_SIGNIN_COOKIE)!;
+    // The sign-in value under the registration cookie, with a new key's registration answer for exactly that challenge.
+    s.teacherA.cookies.set(PASSKEY_REG_COOKIE, signInValue);
+    const second = new Authenticator();
+    expect(reason(await s.teacherA.post('/api/auth/passkeys/register/finish', { response: second.create({ ...started.options, user: reg2.options.user }) }))).toBe('PASSKEY_ADD_FAILED');
+    expect(count('select count(*) n from passkeys where credential_id = ?', second.id)).toBe(0);
+    // The registration value under the sign-in cookie, with the registered key's sign-in answer for exactly that challenge.
+    const third = new Client(env);
+    third.cookies.set(PASSKEY_SIGNIN_COOKIE, registrationValue);
+    expect(reason(await third.post('/api/auth/passkeys/signin/finish', { response: device.get(reg2.options) }))).toBe('PASSKEY_SIGNIN_FAILED');
+    // Control: each value under its own cookie works.
+    s.teacherA.cookies.set(PASSKEY_REG_COOKIE, registrationValue);
+    expect((await ok(s.teacherA.post('/api/auth/passkeys/register/finish', { response: second.create(reg2.options) }))).name).toMatch(/^Passkey /u);
+    expect((await other.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options) })).status).toBe(200);
   });
 
   it('starting a sign-in is limited, but far above the limit on finishing (S44, D-232)', async () => {

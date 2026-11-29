@@ -21,10 +21,11 @@ export const AUTOFILL_IDLE_MS = 60 * 60_000;
 /**
  * "The passkey button's own sign-in is running". Autofill and the button share the server's one
  * sign-in challenge cookie, so the button first waits for an autofill start that is already on its way
- * (`begin`), and autofill, which checks `running` after its own start, then steps aside for good.
+ * (`begin`), and autofill, which checks `running` after its own start, then waits for the button's `end` and goes on.
  */
 let explicit = false;
 let inflight: Promise<unknown> | null = null;
+const waiting = new Set<() => void>();
 export const explicitSignIn = {
   begin(): Promise<void> {
     explicit = true;
@@ -32,8 +33,12 @@ export const explicitSignIn = {
   },
   end() {
     explicit = false;
+    waiting.forEach((resolve) => resolve());
+    waiting.clear();
   },
   running: () => explicit,
+  /** Autofill waits here while the button runs, and goes on when the button is done (cancelled or failed). */
+  ended: (): Promise<void> => (explicit ? new Promise<void>((resolve) => waiting.add(resolve)) : Promise.resolve()),
 };
 
 /** Autofill's start request, so the button can wait for it. */

@@ -37,6 +37,8 @@ const api = vi.hoisted(() => ({
   finish: undefined as undefined | ((input: unknown) => unknown),
   /** Holds the next start request until the test lets it answer. */
   gate: undefined as undefined | Promise<void>,
+  /** The next this many starts fail (a network blip, the server's limit). */
+  startFails: 0,
 }));
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/client/lib/api.ts')>();
@@ -44,6 +46,10 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
     ...real,
     call: vi.fn(async (ep: { path: string }, input: unknown) => {
       api.calls.push({ path: ep.path, input });
+      if (ep.path === '/api/auth/passkeys/signin/start' && api.startFails > 0) {
+        api.startFails--;
+        throw new real.ApiError(429, 'RATE_LIMITED', 'Too many tries');
+      }
       if (ep.path === '/api/auth/passkeys/signin/start') {
         const gate = api.gate;
         api.gate = undefined;
@@ -139,6 +145,7 @@ beforeEach(() => {
   api.calls = [];
   api.finish = undefined;
   api.gate = undefined;
+  api.startFails = 0;
   explicitSignIn.end();
   setVisibility('visible');
   navigate.mockClear();
@@ -426,5 +433,123 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     pending[1]!.resolve(credential());
     await waitFor(() => expect(finishes()).toHaveLength(2));
     expect(notice()).toBeNull();
+  });
+  it('replaces a request when the tab is shown again after being hidden, however young it is (another tab may have replaced the challenge)', async () => {
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const first = pending[0]!.options as { signal: AbortSignal };
+    setVisibility('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(first.signal.aborted).toBe(false);
+    setVisibility('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(first.signal.aborted).toBe(true);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(starts()).toBe(2);
+    // Shown again without having been hidden: nothing to replace.
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await quiet();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('never restarts or cancels while the button runs: the one ceremony in the browser is the button\'s', async () => {
+    const timers = catchTimers();
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const first = pending[0]!.options as { signal: AbortSignal };
+    void explicitSignIn.begin();
+    act(() => timers[0]!());
+    expect(first.signal.aborted).toBe(false);
+    cleanup();
+    expect(first.signal.aborted).toBe(false);
+    explicitSignIn.end();
+  });
+
+  it('goes on after the button is cancelled: the field gets its passkeys back', async () => {
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const conditional = pending[0]!.options as { signal: AbortSignal };
+    fireEvent.click(screen.getByRole('button', { name: en['passkey.signIn'] }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(conditional.signal.aborted).toBe(true);
+    await quiet();
+    expect(get).toHaveBeenCalledTimes(2);
+    // The person closes the button's dialog.
+    pending[1]!.reject(notAllowed());
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    expect(pending[2]!.options.mediation).toBe('conditional');
+    expect(starts()).toBe(3);
+    expect(explicitSignIn.running()).toBe(false);
+  });
+
+  it('asks again, a few times, when a start fails (a network blip, the limit), and then gives up until the page is reloaded', async () => {
+    catchTimers();
+    browser(true);
+    api.startFails = 2;
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    expect(starts()).toBe(3);
+    expect(notice()).toBeNull();
+    cleanup();
+    api.calls = [];
+    api.startFails = 100;
+    browser(true);
+    page();
+    await waitFor(() => expect(starts()).toBe(AUTOFILL_MAX_QUICK));
+    await quiet();
+    expect(starts()).toBe(AUTOFILL_MAX_QUICK);
+    expect(get).not.toHaveBeenCalled();
+    expect(notice()).toBeNull();
+  });
+
+  it('a request that ran for a while before it was cancelled starts the count of quick failures again', async () => {
+    catchTimers();
+    browser(true);
+    page();
+    for (let i = 0; i < AUTOFILL_MAX_QUICK - 1; i++) {
+      await waitFor(() => expect(pending.length).toBeGreaterThan(i));
+      pending[i]!.reject(notAllowed());
+    }
+    const slow = AUTOFILL_MAX_QUICK - 1;
+    await waitFor(() => expect(pending.length).toBe(slow + 1));
+    // One more quick failure would be the fifth in a row: this one ran for ten seconds instead.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 10_000);
+    pending[slow]!.reject(notAllowed());
+    await waitFor(() => expect(pending.length).toBe(slow + 2));
+    vi.useRealTimers();
+    // The slow one counted as the first failure of a new count: three more quick ones still do not stop it.
+    for (let i = slow + 1; i < slow + AUTOFILL_MAX_QUICK - 1; i++) {
+      await waitFor(() => expect(pending.length).toBeGreaterThan(i));
+      pending[i]!.reject(notAllowed());
+    }
+    await waitFor(() => expect(pending.length).toBe(slow + AUTOFILL_MAX_QUICK));
+    expect((pending[slow + AUTOFILL_MAX_QUICK - 1]!.options as { signal: AbortSignal }).signal.aborted).toBe(false);
+  });
+
+  it('a click, a key or the focus entering the page counts as somebody being there for the one-hour rule', async () => {
+    const timers = catchTimers();
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const first = pending[0]!.options as { signal: AbortSignal };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + AUTOFILL_IDLE_MS - 1000);
+    act(() => {
+      document.dispatchEvent(new Event('keydown'));
+    });
+    vi.setSystemTime(Date.now() + 2000);
+    act(() => timers[0]!());
+    vi.useRealTimers();
+    expect(first.signal.aborted).toBe(true);
   });
 });
