@@ -50,12 +50,13 @@ way to integrate well within the current system."
 4. **The character on the board's student card:** "görünsün" (shown).
 5. **Ranking:** "no ranking" (unchanged; name order).
 
-**Still to confirm before the redesign:**
+**Owner's answers to the follow-up questions** (2026-11-29, quoted words verbatim):
 
-- Owner's item 4: are privileges (sit next to a friend, show and tell) rewards reached at a number of points that the teacher then gives, or rewards the teacher hands out by her own choice with no threshold?
-- Owner's item 3: when minus points take a child below a threshold, does the child keep the character or reward reached there?
-- The teacher's reset: one child, the whole class, or both; and does a reset keep characters and rewards?
-- The character pictures: one set per class or per teacher; the S24 picture rules (no photos of real people, approval, purge, backups) applied to teacher uploads.
+- **Privileges:** "A". A privilege (sit next to a friend, show and tell) is reached at a number of points; the child goes on an "owed" list, and the teacher decides when it happens and ticks it off.
+- **Falling below a threshold:** "They keep the character, unless teacher takes it away." Minus points never take a reached character or reward away by themselves; the teacher can take one away by hand.
+- **Reset:** "child or whole class. they keep characters and rewards". The teacher resets one child or the whole class; characters and rewards reached stay.
+- **Character pictures:** "per teacher". One set of uploaded pictures per teacher, usable in all her classes. The S24 picture rules (no photos of real people, purge, backups) apply.
+- **Rule 7:** "break rule 7 for this." The owner allows public minus points on the classroom screen for this module. When it is built, AGENTS rule 7, CONVENTIONS ("Classroom student card", D-154), D-121 and CNT-9 get a recorded exception for class points (a new decision), not a silent change.
 
 ## Decisions (owner and teacher, 2026-11-25)
 
