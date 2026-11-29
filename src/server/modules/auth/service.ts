@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Me } from '../../../shared/contracts/auth.ts';
 import { foldForSearch } from '../../../shared/text/turkish.ts';
 import type { Db } from '../../db/client.ts';
@@ -10,8 +10,9 @@ import { emailResetEnabled } from '../../lib/mailer.ts';
 import { audit } from '../../lib/audit.ts';
 import type { AppDeps, Actor, SessionRow, UserRow } from '../../lib/context.ts';
 import { hashPassword, hashPin, newId, randomToken, tokenHash, verifyPassword, verifyPin } from '../../lib/crypto.ts';
-import { AppError } from '../../lib/errors.ts';
-import { isPinUnlocked, PIN_UNLOCK_MS } from '../../lib/http.ts';
+import { AppError, invalid, notFound } from '../../lib/errors.ts';
+import { describeDevice } from '../../lib/device.ts';
+import { isPinUnlocked, PIN_UNLOCK_MS, SESSION_IDLE_MS } from '../../lib/http.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { passwordBlocked } from './signInPolicy.ts';
 
@@ -121,7 +122,8 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
 }
 
 export function createSession(
-  deps: AppDeps,
+  // A request context also carries the User-Agent, which describes a person's own session coarsely (S39, D-227).
+  deps: AppDeps & { userAgent?: string | null },
   who: { kind: 'user'; userId: string } | { kind: 'student'; studentLinkId: string } | { kind: 'scorer'; scorerLinkId: string } | { kind: 'display'; displayLinkId: string },
   now: number,
   absoluteMs = SESSION_ABSOLUTE_MS,
@@ -130,6 +132,7 @@ export function createSession(
   const { db } = deps;
   const pepper = deps.config.SECRET_PEPPER;
   const token = randomToken();
+  const device = who.kind === 'user' ? describeDevice(deps.userAgent) : { browser: null, os: null };
   const row = {
     id: newId(),
     tokenHash: tokenHash(pepper, token),
@@ -143,6 +146,8 @@ export function createSession(
     pinFailures: 0,
     pinLockedUntil: null,
     authMethod,
+    deviceBrowser: device.browser,
+    deviceOs: device.os,
     createdAt: now,
     lastSeenAt: now,
     expiresAt: now + absoluteMs,
@@ -154,6 +159,60 @@ export function createSession(
 
 export function revokeSession(db: Db, sessionId: string, now: number) {
   db.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, sessionId)).run();
+}
+
+/** Sessions of a person that still work: not ended, not past their end, not idle for too long (as `liveSession` decides). */
+const liveUserSessions = (userId: string, now: number) =>
+  and(eq(sessions.userId, userId), eq(sessions.kind, 'user'), isNull(sessions.revokedAt), gt(sessions.expiresAt, now), gt(sessions.lastSeenAt, now - SESSION_IDLE_MS));
+
+/**
+ * A person's own signed-in sessions for Profile (S39, D-227): this one first, then the most recently used.
+ * Only what the person needs to recognise a device; the id is the handle for ending it (it is not the
+ * cookie value, which is stored only as a hash and never leaves the server).
+ */
+export function listOwnSessions(db: Db, userId: string, currentSessionId: string, now: number) {
+  return db
+    .select()
+    .from(sessions)
+    .where(liveUserSessions(userId, now))
+    .orderBy(desc(sessions.lastSeenAt))
+    .all()
+    .map((s) => ({
+      id: s.id,
+      current: s.id === currentSessionId,
+      browser: (s.deviceBrowser ?? null) as ReturnType<typeof describeDevice>['browser'],
+      os: (s.deviceOs ?? null) as ReturnType<typeof describeDevice>['os'],
+      method: s.authMethod === 'password' || s.authMethod === 'email_link' || s.authMethod === 'invite' || s.authMethod === 'google' || s.authMethod === 'passkey' || s.authMethod === 'sso' ? s.authMethod : null,
+      createdAt: s.createdAt,
+      lastSeenAt: s.lastSeenAt,
+    }))
+    .sort((a, b) => Number(b.current) - Number(a.current));
+}
+
+const describeForAudit = (s: SessionRow) => ({ browser: s.deviceBrowser, os: s.deviceOs, signedInAt: s.createdAt });
+
+/** Sign one of the person's other sessions out. Someone else's, an ended one or an unknown id: not found. */
+export function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow, sessionId: string) {
+  const now = deps.now();
+  if (sessionId === current.id) throw invalid('This is the session you are using; sign out instead', { reason: 'CURRENT_SESSION' });
+  tx(deps.db, () => {
+    const row = deps.db.select().from(sessions).where(and(eq(sessions.id, sessionId), liveUserSessions(user.id, now))).get();
+    if (!row) throw notFound('Session');
+    revokeSession(deps.db, row.id, now);
+    audit(deps.db, actorFor(user), { action: 'auth.session_end', entity: 'user', entityId: user.id, before: describeForAudit(row) }, now);
+  });
+}
+
+/** "Sign out everywhere else": every other live session of the person ends; this one stays. AI tool tokens are not touched (D-227). */
+export function endOtherOwnSessions(deps: AppDeps, user: UserRow, current: SessionRow): number {
+  const now = deps.now();
+  return tx(deps.db, () => {
+    const others = deps.db.select({ id: sessions.id }).from(sessions).where(and(liveUserSessions(user.id, now), ne(sessions.id, current.id))).all();
+    if (others.length === 0) return 0;
+    revokeAllUserSessions(deps.db, user.id, now, current.id);
+    audit(deps.db, actorFor(user), { action: 'auth.sessions_end_others', entity: 'user', entityId: user.id, after: { count: others.length } }, now);
+    return others.length;
+  });
 }
 
 export function revokeAllUserSessions(db: Db, userId: string, now: number, exceptSessionId?: string) {

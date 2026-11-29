@@ -75,6 +75,8 @@ export class Client {
   cookies = new Map<string, string>();
   /** The client's address (rate limits are per address); the inject default when unset. */
   ip: string | undefined;
+  /** The User-Agent header this client sends; the inject default when unset. */
+  userAgent: string | undefined;
   private env: TestEnv;
   constructor(env: TestEnv) {
     this.env = env;
@@ -82,7 +84,7 @@ export class Client {
 
   async req(method: string, url: string, body?: unknown, extraHeaders: Record<string, string> = {}) {
     // Same-origin like a browser on the app's own page (TEST_ORIGIN unless the test set PUBLIC_ORIGIN).
-    const headers: Record<string, string> = { origin: this.env.config.origins.main, 'x-cc-csrf': '1', ...extraHeaders };
+    const headers: Record<string, string> = { origin: this.env.config.origins.main, 'x-cc-csrf': '1', ...(this.userAgent ? { 'user-agent': this.userAgent } : {}), ...extraHeaders };
     if (this.cookies.size) headers.cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     const res = await this.env.app.inject({ method: method as 'GET', url, headers, ...(this.ip ? { remoteAddress: this.ip } : {}), ...(body !== undefined ? { payload: body as object } : {}) });
     for (const c of res.cookies as Array<{ name: string; value: string; maxAge?: number }>) {

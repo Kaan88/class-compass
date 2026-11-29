@@ -476,6 +476,7 @@ export const tr = {
   'error.PASSKEY_ADD_FAILED': 'Geçiş anahtarı eklenemedi. Yeniden deneyin.',
   'error.PASSKEY_EXISTS': 'Bu cihazda hesabınız için zaten bir geçiş anahtarı var.',
   'error.PASSKEY_LIMIT': 'Hesabınız alabileceği en çok geçiş anahtarına sahip. Önce birini kaldırın.',
+  'error.CURRENT_SESSION': 'Bu, şu anda kullandığınız oturum. Bunun yerine Çıkış yap’ı kullanın.',
   'error.ALREADY_EMAIL_LINK': 'Bu hesap zaten e-posta bağlantılarıyla giriş yapıyor.',
   'error.ALREADY_PASSWORD': 'Bu hesap zaten şifreyle giriş yapıyor.',
   'error.ACCOUNT_INACTIVE': 'Bu hesap devre dışı.',

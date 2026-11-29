@@ -101,6 +101,9 @@ export function bearerOf(req: FastifyRequest): string | null {
   return m ? m[1]! : null;
 }
 
+/** The User-Agent header, or null. */
+export const userAgentOf = (req: FastifyRequest): string | null => (typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null);
+
 export function clientIp(deps: AppDeps, req: FastifyRequest): string {
   if (deps.config.TRUST_PROXY) {
     const cf = req.headers['cf-connecting-ip'];
@@ -338,7 +341,7 @@ export function contextFor(deps: AppDeps, req: FastifyRequest, access: Access, o
     ctx = { ...deps, ip: clientIp(deps, req), session, user: null, student: null, scorer: null, display, actor };
   } else {
     const { session, user } = loadUserSession(deps, req);
-    ctx = { ...deps, ip: clientIp(deps, req), session, user, student: null, actor: actorOf(user, null) };
+    ctx = { ...deps, ip: clientIp(deps, req), userAgent: userAgentOf(req), session, user, student: null, actor: actorOf(user, null) };
   }
   enforceAccess(deps, access, ctx, opts);
   return ctx;

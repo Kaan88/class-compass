@@ -105,6 +105,8 @@ export interface AppDeps {
 
 export interface RequestContext extends AppDeps {
   ip: string;
+  /** The User-Agent header; read only to describe a new session coarsely (S39, D-227), never stored as is. */
+  userAgent?: string | null;
   session: SessionRow | null;
   user: UserRow | null;
   student: StudentPrincipal | null;

@@ -302,6 +302,32 @@ export const chooseSsoAccount = endpoint({ method: 'POST', path: '/api/auth/sso/
 /** The button's icon (a small image file the operator put in the data folder); 404 when there is none. */
 export const ssoIcon = endpoint({ method: 'GET', path: '/api/auth/sso/icon', access: 'public', input: Empty, output: z.unknown() });
 
+// ---------------------------------------------------------------- the person's own sessions (S39, D-227)
+/**
+ * One of the person's own signed-in sessions, described coarsely so they can recognise it: a browser
+ * and a system family (from the User-Agent when it was made; null for sessions older than S39), how
+ * they signed in, and when. No IP address, no cookie value, no hash: `id` only names the session for
+ * ending it.
+ */
+export const OwnSession = z.object({
+  id: z.string(),
+  /** The session making this request ("This device"). */
+  current: z.boolean(),
+  browser: z.enum(['chrome', 'edge', 'firefox', 'safari', 'opera', 'samsung', 'other']).nullable(),
+  os: z.enum(['windows', 'macos', 'ios', 'android', 'chromeos', 'linux', 'other']).nullable(),
+  method: z.enum(['password', 'email_link', 'invite', 'google', 'passkey', 'sso']).nullable(),
+  createdAt: z.number(),
+  lastSeenAt: z.number(),
+});
+
+export const listOwnSessions = endpoint({ method: 'GET', path: '/api/auth/sessions', access: 'account', input: Empty, output: z.object({ sessions: z.array(OwnSession) }) });
+
+/** Sign one of the other sessions out (the current one signs out with `logout`). */
+export const endOwnSession = endpoint({ method: 'DELETE', path: '/api/auth/sessions/:sessionId', access: 'account', input: z.object({ sessionId: z.string().min(1).max(64) }), output: Ok });
+
+/** "Sign out everywhere else": every other session of this person ends; AI tool tokens stay. */
+export const endOtherOwnSessions = endpoint({ method: 'POST', path: '/api/auth/sessions/end-others', access: 'account', input: Empty, output: z.object({ ended: z.number() }) });
+
 // ---------------------------------------------------------------- passkeys (S33, D-210)
 /** WebAuthn options and answers are JSON objects defined by the standard; the server library checks them. */
 const WebAuthnJson = z.record(z.string(), z.unknown());

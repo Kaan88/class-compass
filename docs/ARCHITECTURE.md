@@ -59,7 +59,7 @@ src/client/modules/<module>/   + src/client/ui (design-system components)
 One school per instance. Times in UTC; events also store `local_date` and `week_start` computed at write time in the class timezone (default Europe/Istanbul, week from Monday 00:00 — D-003).
 
 - **Structure:** `school_settings`, `school_years`, `terms`, `school_closures{year, name:{en,tr}, starts_on, ends_on}` (the holiday calendar, S25b, D-186), `subjects{name:{en,tr}}`, `classes{year, name, theme, tz?}`, `teaching_contexts{teacher, class, subject, active_from/to}`, `module_policies` (admin), `context_modules{context, module, enabled, config}` (teacher).
-- **People:** `users{role admin|teacher, password_hash, pin_hash, locale, text_scale, disabled_at}`, `sessions`, `auth_attempts`, `one_time_tokens`.
+- **People:** `users{role admin|teacher, password_hash, pin_hash, locale, text_scale, disabled_at}`, `sessions` (with a coarse `device_browser` / `device_os` for a person's own sessions, D-227), `auth_attempts`, `one_time_tokens`.
 - **Students:** `students{student_number?, full_name, name_fold, avatar_hue, photo_file_id?, photo_consent, deactivated_at}`, `enrolments{student, class, year, from, to, reason}` (promotion keeps history), `student_subject_levels` (never shown on classroom screen).
 - **Attendance:** `attendance_daily(student,date)` + `attendance_lesson_exceptions(lesson,student)`; effective = exception › daily › *not recorded*. Independent of homework.
 - **Lessons:** `routine_templates{stages}`, `lessons{context, status active|ended|abandoned, routine_snapshot, stage_index, timer, reflection, class/subject name snapshots}`; DB-enforced one active lesson per context.

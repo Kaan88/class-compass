@@ -296,6 +296,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     passkey.dismissPasskeyOffer(ctx, requireUser(ctx));
     return { ok: true as const };
   });
+  // The person's own sessions (S39, D-227): only their own, never another person's.
+  route(app, deps, C.listOwnSessions, (ctx) => ({ sessions: svc.listOwnSessions(ctx.db, requireUser(ctx).id, ctx.session!.id, ctx.now()) }));
+  route(app, deps, C.endOwnSession, (ctx, input) => {
+    svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId);
+    return { ok: true as const };
+  });
+  route(app, deps, C.endOtherOwnSessions, (ctx) => ({ ended: svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!) }));
+
   route(app, deps, C.listPasskeys, (ctx) => ({ passkeys: passkey.listPasskeys(ctx.db, requireUser(ctx).id) }));
   route(
     app,

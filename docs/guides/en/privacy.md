@@ -39,7 +39,7 @@ The site keeps no grades from other systems, no home addresses, no phone numbers
 
 ## Cookies
 
-The site sets a cookie that keeps you signed in, and short-lived cookies during sign-in. A teacher or administrator stays signed in on a device until they sign out, for 90 days without use, and for a year at most. It remembers a few choices on your device, such as the language. It uses no advertising, tracking or analytics cookies and loads nothing from other companies' servers.
+The site sets a cookie that keeps you signed in, and short-lived cookies during sign-in. A teacher or administrator stays signed in on a device until they sign out, for 90 days without use, and for a year at most; the site keeps only the kind of browser and system you signed in from (for example "Chrome on Windows"), when, and when it was last used, so that you can see and end your own sessions in Profile. It stores neither your IP address nor the browser's full identification text with a session. It remembers a few choices on your device, such as the language. It uses no advertising, tracking or analytics cookies and loads nothing from other companies' servers.
 
 ## How long data is kept
 

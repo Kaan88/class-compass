@@ -43,6 +43,15 @@ E-posta adresinizle giriş yaparsınız (bağlantı, kod, Google); bu yüzden **
 
 **Profil ve PIN** sayfası hesabınızın henüz şifresi olmadığını söylüyorsa davetinizi açmadan giriş yapmışsınızdır: şifre seçmek için e-postanızdaki davet bağlantısını açın ya da yöneticinizden yeni bir davet göndermesini isteyin.
 
+### Oturumunuzun açık olduğu yerler
+
+Bir cihazda 90 gün kullanılmazsa (en çok bir yıl) oturumunuz açık kalır; bu yüzden kaybolan bir dizüstü bilgisayar ya da telefon, ya da size ait olmayan bir bilgisayar dikkat ister. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümü, hesabınıza giriş yapılmış tüm tarayıcıları listeler: tarayıcı ve sistem (örneğin "Chrome (Windows)"), nasıl giriş yaptığınız, ne zaman girdiğiniz ve en son ne zaman kullanıldığı. Kullandığınız cihazın yanında **Bu cihaz** yazar. Liste var olmadan önce açılan oturumlar **Bilinmeyen cihaz** olarak görünür. Listede hiçbir adres yer almaz.
+
+- Bir cihazın yanındaki **Oturumu kapat**, o tarayıcının oturumunu kapatır; yeniden giriş yapması gerekir. Hiçbir şey silinmez.
+- **Diğer tüm cihazlarda oturumu kapat** (önce sorar) bu cihaz dışındaki tüm tarayıcıların oturumunu kapatır. Cihaz kaybında ya da her gün kullanmadığınız bir bilgisayarda giriş yaptıktan sonra kullanın. Bu cihazdan çıkmak için her zamanki gibi menüdeki **Çıkış yap**'a basın.
+- Yapay zekâ araçları için kişisel anahtarlar ayrı bir listedir (aynı sayfada **Yapay zekâ araçları**) ve etkilenmez: anahtarı olan bir cihaz kaybolduysa anahtarı orada iptal edin.
+- E-posta adresinizi değiştirdiğinizde diğer cihazlarınızın oturumu zaten kendiliğinden kapanır.
+
 ## PIN ve sınıf kilidi
 
 ![Profil ve PIN](../img/tr/profile-pin.png)

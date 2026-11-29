@@ -27,10 +27,12 @@ describe('migration 0038 (S37, D-218)', () => {
     fs.cpSync(MIGRATIONS_DIR, before, { recursive: true });
     const journalFile = path.join(before, 'meta', '_journal.json');
     const journal = JSON.parse(fs.readFileSync(journalFile, 'utf8')) as { entries: Array<{ tag: string }> };
-    expect(journal.entries.at(-1)!.tag).toBe(TAG);
-    journal.entries = journal.entries.filter((e) => e.tag !== TAG);
+    // The database as it was before 0038: this migration and every later one are taken out of the copy.
+    const at = journal.entries.findIndex((e) => e.tag === TAG);
+    expect(at).toBeGreaterThan(0);
+    for (const e of journal.entries.slice(at)) fs.rmSync(path.join(before, `${e.tag}.sql`));
+    journal.entries = journal.entries.slice(0, at);
     fs.writeFileSync(journalFile, JSON.stringify(journal));
-    fs.rmSync(path.join(before, `${TAG}.sql`));
 
     const sqlite = new Database(':memory:');
     const db = drizzle(sqlite);
