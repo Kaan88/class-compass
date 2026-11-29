@@ -8,6 +8,7 @@
  * one; an id the adapter made up (`generatedId`) stays on our side.
  */
 import { AiCallError, aiRequest, assertKept, countBytes, failureOfStatus, finishWord, newStreamStats, readText, sseEvents, statusError, withStats, type AiHttpResponse } from '../http.ts';
+import { refusalHint, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 const KEEP = new Set(['type', 'format', 'description', 'nullable', 'enum', 'properties', 'required', 'items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'anyOf', 'title']);
@@ -61,36 +62,59 @@ export function geminiContents(messages: ChatMessage[]): Content[] {
   // Ids Gemini itself gave (made-up ones are never sent: Gemini would not know them).
   const providerIds = new Set(messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).filter((c) => !c.generatedId).map((c) => c.id) : [])));
   for (const m of messages) {
-    if (m.role === 'user') push('user', [{ text: m.content }]);
+    if (m.role === 'user') push('user', [{ text: wellFormed(m.content) }]);
     else if (m.role === 'assistant')
       push('model', [
-        ...(m.content ? [{ text: m.content }] : []),
-        ...(m.toolCalls ?? []).map((c) => ({ functionCall: { ...(c.generatedId ? {} : { id: c.id }), name: c.name, args: c.arguments }, ...(c.signature ? { thoughtSignature: c.signature } : {}) })),
+        // A text part of white space only (a line break written before a tool call) is left out; half an emoji is replaced.
+        ...(m.content.trim() ? [{ text: wellFormed(m.content) }] : []),
+        ...(m.toolCalls ?? []).map((c) => ({ functionCall: { ...(c.generatedId ? {} : { id: c.id }), name: c.name, args: wellFormedDeep(c.arguments) }, ...(c.signature ? { thoughtSignature: c.signature } : {}) })),
       ]);
     else
-      push('user', [{ functionResponse: { ...(providerIds.has(m.toolCallId) ? { id: m.toolCallId } : {}), name: m.name, response: m.isError ? { error: m.content } : { content: m.content } } }]);
+      push('user', [{ functionResponse: { ...(providerIds.has(m.toolCallId) ? { id: m.toolCallId } : {}), name: m.name, response: m.isError ? { error: wellFormed(m.content) } : { content: wellFormed(m.content) } } }]);
   }
   return out;
 }
 
+/** The error object of a Gemini body (a stream can wrap it in an array). */
+const errorOf = (d: any): any => (Array.isArray(d) ? d[0] : d)?.error;
+
+/** The codes of a Gemini error for the server log (`refusalHint`): the status word, the code, the field a violation names; never its sentence beyond what `refusalHint` allows. */
+function geminiHint(e: any): string | null {
+  if (!e || typeof e !== 'object') return null;
+  const violations: any[] = Array.isArray(e.details) ? e.details.flatMap((x: any) => (Array.isArray(x?.fieldViolations) ? x.fieldViolations : [])) : [];
+  return refusalHint({ type: e.status, code: e.code, field: violations[0]?.field, message: e.message });
+}
+
 /**
  * The failure of a non-2xx answer. Gemini answers a wrong key with 400 and the reason
- * `API_KEY_INVALID` in the error's details, so a 400 body (small, capped) is read for that reason
- * only; nothing of its text is passed on.
+ * `API_KEY_INVALID` in the error's details, so a 400 body (small, capped) is read for that reason;
+ * nothing of its text is passed on. Any other refused request (400, 413, 422) is read for the server
+ * log as codes only (`geminiHint`).
  */
 export async function geminiFailure(res: AiHttpResponse): Promise<AiCallError> {
-  if (res.status !== 400) {
+  if (res.status !== 400 && res.status !== 413 && res.status !== 422) {
     res.cancel();
     return statusError(res.status);
   }
+  const status = res.status;
   try {
-    const d: any = JSON.parse(await readText(res, 64 * 1024));
-    const details: any[] = (Array.isArray(d) ? d[0] : d)?.error?.details ?? [];
-    if (Array.isArray(details) && details.some((x) => x?.reason === 'API_KEY_INVALID')) return new AiCallError('KEY_REJECTED', 400);
+    const e = errorOf(JSON.parse(await readText(res, 64 * 1024)));
+    const details: any[] = e?.details ?? [];
+    if (status === 400 && Array.isArray(details) && details.some((x) => x?.reason === 'API_KEY_INVALID')) return new AiCallError('KEY_REJECTED', 400);
+    const err = new AiCallError(failureOfStatus(status), status);
+    err.providerHint = geminiHint(e);
+    return err;
   } catch {
     res.cancel();
   }
-  return new AiCallError(failureOfStatus(400), 400);
+  return new AiCallError(failureOfStatus(status), status);
+}
+
+/** A failure Gemini sent inside the stream: rate limit or provider error, with the same log codes. */
+function streamError(e: any): AiCallError {
+  const err = new AiCallError(Number(e?.code) === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+  err.providerHint = geminiHint(e);
+  return err;
 }
 
 const STOP: Record<string, StopReason> = { STOP: 'end', MAX_TOKENS: 'length' };
@@ -100,7 +124,7 @@ const BLOCKED = new Set(['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIS
 export const geminiAdapter: Adapter = async function* (req) {
   const model = req.model.replace(/^models\//u, '');
   const body = {
-    ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
+    ...(req.system ? { systemInstruction: { parts: [{ text: wellFormed(req.system) }] } } : {}),
     contents: geminiContents(req.messages),
     ...(req.tools.length ? { tools: geminiTools(req.tools) } : {}),
     generationConfig: { maxOutputTokens: req.maxTokens },
@@ -135,7 +159,7 @@ export const geminiAdapter: Adapter = async function* (req) {
       }
       if (d?.error) {
         res.cancel();
-        throw new AiCallError(Number(d.error.code) === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+        throw streamError(d.error);
       }
       any = true;
       if (d?.usageMetadata) {

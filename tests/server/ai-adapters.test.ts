@@ -840,3 +840,140 @@ describe('D-203: long thinking streams, early ends and failure details (DeepSeek
     await expect(run(openAiAdapter, compatible())).rejects.toMatchObject({ failure: 'BAD_RESPONSE', detail: 'REDIRECT', httpStatus: 307 });
   });
 });
+
+/**
+ * S41: the repairs made for Anthropic (production incident 2026-11-25, HTTP 400 after a tool round) for the
+ * OpenAI-style and Gemini adapters too: no blank text, no half emoji, and a refused request logged as codes
+ * only. Recorded-style fixtures against the local fake server; nothing leaves the machine. Requirement: the
+ * assistant's provider failures are diagnosable without personal data in the log (D-203, AI-tools privacy rules).
+ */
+describe('S41: OpenAI-style requests are repaired like Anthropic’s', () => {
+  const history: ChatMessage[] = [
+    { role: 'user', content: `Check my theme \uD83C` },
+    { role: 'assistant', content: '\n\n', toolCalls: [{ id: 'call_1', name: 'validate_theme', arguments: { file: 'a', note: `half \uDF1F`, nested: [{ [`k\uD83C`]: `v\uDC00` }] } }] },
+    { role: 'tool', toolCallId: 'call_1', name: 'validate_theme', content: `ok \uD83C` },
+    { role: 'assistant', content: `done \uD83C`, reasoning: `thought \uD83C` },
+  ];
+
+  it('sends no white-space-only text next to tool calls and replaces half an emoji everywhere it can sit', () => {
+    const wire = openAiMessages('Be brief \uD83C', history, { reasoning: 'reasoning_content' });
+    expect(wire[0]).toEqual({ role: 'system', content: 'Be brief �' });
+    expect(wire[1]).toEqual({ role: 'user', content: 'Check my theme �' });
+    expect(wire[2]).toMatchObject({ role: 'assistant', content: null });
+    const args = JSON.parse((wire[2] as any).tool_calls[0].function.arguments);
+    expect(args).toEqual({ file: 'a', note: 'half �', nested: [{ 'k�': 'v�' }] });
+    expect(wire[3]).toEqual({ role: 'tool', tool_call_id: 'call_1', content: 'ok �' });
+    expect(wire[4]).toMatchObject({ role: 'assistant', content: 'done �' });
+    // The reasoning goes back (with tool calls only) and is repaired too.
+    const withCalls = openAiMessages('', [{ role: 'assistant', content: '', reasoning: `r \uD83C`, toolCalls: [{ id: 'c', name: 'x', arguments: {} }] }], { reasoning: 'reasoning_content' });
+    expect((withCalls[0] as any).reasoning_content).toBe('r �');
+    // No lone surrogate is left anywhere in the body that is sent.
+    expect(JSON.stringify(wire)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
+    // A whole emoji is left alone; a blank answer with no tool calls is an empty text, not null.
+    expect(openAiMessages('', [{ role: 'user', content: 'star 🌟' }])[0]).toEqual({ role: 'user', content: 'star 🌟' });
+    expect(openAiMessages('', [{ role: 'assistant', content: '  ' }])[0]).toEqual({ role: 'assistant', content: '' });
+  });
+
+  const refuse = (status: number, body: unknown) => {
+    fake.override = (_r, res) => {
+      fake.override = null;
+      res.writeHead(status, { 'content-type': typeof body === 'string' ? 'text/plain' : 'application/json' });
+      res.end(typeof body === 'string' ? body : JSON.stringify(body));
+      return true;
+    };
+    return run(openAiAdapter, target(FAKE_KEYS.openai)).catch((e: unknown) => e) as Promise<AiCallError>;
+  };
+
+  it('logs a refused request as codes: type, code, kind, field; never the provider’s sentence', async () => {
+    // OpenAI's own shape, a context overflow.
+    const long = await refuse(400, { error: { message: "This model's maximum context length is 128000 tokens. However, your messages resulted in 130211 tokens.", type: 'invalid_request_error', param: 'messages', code: 'context_length_exceeded' } });
+    expect(long).toMatchObject({ failure: 'PROVIDER_ERROR', httpStatus: 400, providerHint: 'invalid_request_error context_length_exceeded PROMPT_TOO_LONG messages' });
+    // A compatible server (DeepSeek's shape: the code repeats the type) refusing a field, quoting a person's name.
+    const other = await refuse(400, { error: { message: "Invalid 'messages[3].content': got \"Elif Kaya\" in a reading log\n" + 'x'.repeat(500), type: 'invalid_request_error', param: 'messages[3].content', code: 'invalid_request_error' } });
+    expect(other.providerHint!.startsWith('invalid_request_error OTHER messages[3].content | Invalid <quoted>')).toBe(true);
+    expect(other.providerHint).not.toContain('Elif');
+    expect(other.providerHint!.length).toBeLessThan(300);
+    // OpenRouter's shape: a numeric code, no type.
+    const router = await refuse(422, { error: { code: 422, message: 'tool_calls must be followed by tool messages' } });
+    expect(router.providerHint).toBe('unknown 422 TOOL_PAIRING');
+    // A reply that is not JSON, and other statuses: the status alone.
+    expect((await refuse(400, '<html>Bad request</html>')).providerHint).toBeNull();
+    expect(await refuse(500, { error: { type: 'server_error', message: 'Elif Kaya' } })).toMatchObject({ httpStatus: 500, providerHint: null });
+    // A wrong key is still a rejected key, with no hint.
+    expect(await refuse(401, { error: { message: 'Incorrect API key', type: 'invalid_request_error', code: 'invalid_api_key' } })).toMatchObject({ failure: 'KEY_REJECTED', providerHint: null });
+    // Things that are not plain codes are dropped (a type that is a sentence, an object code, a param that holds text).
+    const odd = await refuse(400, { error: { message: 'bad', type: 'Elif Kaya wrote this', code: { a: 1 }, param: 'a name with spaces' } });
+    expect(odd.providerHint).toBe('unknown OTHER | bad');
+  });
+
+  it('an error sent inside the stream or a plain JSON answer carries the same codes', async () => {
+    const streamed = await runWith(openAiAdapter, target(FAKE_KEYS.openai), (res) => sseOf(res, [{ error: { code: 400, type: 'invalid_request_error', message: 'maximum context length is 8192 tokens, you asked "Elif Kaya"' } }]));
+    expect(streamed.error).toMatchObject({ failure: 'PROVIDER_ERROR', detail: 'STREAM_ERROR_EVENT', providerHint: 'invalid_request_error 400 PROMPT_TOO_LONG' });
+    fake.override = (_r, res) => {
+      fake.override = null;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 429, message: 'Rate limit for "Elif Kaya"' } }));
+      return true;
+    };
+    const rate = (await run(openAiAdapter, target(FAKE_KEYS.openai)).catch((e: unknown) => e)) as AiCallError;
+    expect(rate).toMatchObject({ failure: 'RATE_LIMITED', detail: 'STREAM_ERROR_EVENT' });
+    expect(rate.providerHint).not.toContain('Elif');
+  });
+});
+
+describe('S41: Gemini requests are repaired like Anthropic’s', () => {
+  it('leaves out white-space-only text and replaces half an emoji', () => {
+    const contents = geminiContents([
+      { role: 'user', content: `Check \uD83C` },
+      { role: 'assistant', content: ' \n', toolCalls: [{ id: 'g1', name: 'validate_theme', arguments: { note: `half \uDF1F`, list: [`x\uD83C`] }, generatedId: true }] },
+      { role: 'tool', toolCallId: 'g1', name: 'validate_theme', content: `ok \uD83C` },
+      { role: 'tool', toolCallId: 'g2', name: 'validate_theme', content: `bad \uDC00`, isError: true },
+    ]);
+    expect(contents[0]).toEqual({ role: 'user', parts: [{ text: 'Check �' }] });
+    expect(contents[1]).toEqual({ role: 'model', parts: [{ functionCall: { name: 'validate_theme', args: { note: 'half �', list: ['x�'] } } }] });
+    expect(contents[2]!.parts).toEqual([{ functionResponse: { name: 'validate_theme', response: { content: 'ok �' } } }, { functionResponse: { name: 'validate_theme', response: { error: 'bad �' } } }]);
+    expect(JSON.stringify(contents)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
+    expect(geminiContents([{ role: 'user', content: 'star 🌟' }])[0]!.parts).toEqual([{ text: 'star 🌟' }]);
+  });
+
+  const refuse = (status: number, body: unknown) => {
+    fake.override = (_r, res) => {
+      fake.override = null;
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(typeof body === 'string' ? body : JSON.stringify(body));
+      return true;
+    };
+    return run(geminiAdapter, target(FAKE_KEYS.gemini)).catch((e: unknown) => e) as Promise<AiCallError>;
+  };
+
+  it('logs a refused request as codes: status, code, kind, field; never the provider’s sentence', async () => {
+    // A turn-order refusal: a known kind, no field.
+    const pairing = await refuse(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Please ensure that function call turn comes immediately after a user turn or after a function response turn.' } });
+    expect(pairing).toMatchObject({ failure: 'PROVIDER_ERROR', httpStatus: 400, providerHint: 'INVALID_ARGUMENT 400 TOOL_PAIRING' });
+    // A field violation names the field; its description (which can quote) is never read.
+    const field = await refuse(400, {
+      error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Request contains an invalid argument.', details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'contents[2].parts[0]', description: 'Elif Kaya said so' }] }] },
+    });
+    expect(field.providerHint).toBe('INVALID_ARGUMENT 400 OTHER contents[2].parts[0] | Request contains an invalid argument.');
+    expect(field.providerHint).not.toContain('Elif');
+    // The validator's "at '<path>'" form: the path is kept, the quoted name inside the sentence is not.
+    const named = await refuse(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: `Invalid JSON payload received. Unknown name "Elif Kaya" at 'tools[0].function_declarations[0]': Cannot find field.` } });
+    expect(named.providerHint!.startsWith('INVALID_ARGUMENT 400 OTHER tools[0].function_declarations[0] | Invalid JSON payload received. Unknown name <quoted> at <quoted>')).toBe(true);
+    expect(named.providerHint).not.toContain('Elif');
+    // A blank text part, in the array form Gemini's stream endpoint answers with.
+    const blank = await refuse(400, [{ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Unable to submit request because it must have a text parameter.' } }]);
+    expect(blank.providerHint).toBe('INVALID_ARGUMENT 400 BLANK_TEXT');
+    // Not JSON, and another status: the status alone. A wrong key stays KEY_REJECTED.
+    expect((await refuse(400, 'not json')).providerHint).toBeNull();
+    expect(await refuse(503, { error: { status: 'UNAVAILABLE', message: 'Elif Kaya' } })).toMatchObject({ httpStatus: 503, providerHint: null });
+    expect(await refuse(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } })).toMatchObject({ failure: 'KEY_REJECTED', providerHint: null });
+  });
+
+  it('an error sent inside the stream carries the same codes', async () => {
+    const r = await runWith(geminiAdapter, target(FAKE_KEYS.gemini), (res) => sseOf(res, [{ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Request payload size exceeds the limit for "Elif Kaya"' } }]));
+    const err = r.error as AiCallError;
+    expect(err).toMatchObject({ failure: 'PROVIDER_ERROR', detail: 'STREAM_ERROR_EVENT' });
+    expect(err.providerHint).toContain('INVALID_ARGUMENT 400 OTHER');
+    expect(err.providerHint).not.toContain('Elif');
+  });
+});

@@ -4,7 +4,8 @@
  * `input_schema`); tool results go back as `tool_result` blocks in a user turn (consecutive turns of
  * the same role are merged, as the API requires alternating roles).
  */
-import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, readText, sseEvents, statusError, withStats, type AiHttpResponse } from '../http.ts';
+import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
+import { refusedRequest, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -15,61 +16,17 @@ interface Turn {
   content: Block[];
 }
 
-/** Half of a surrogate pair on its own (text cut in the middle of an emoji): Anthropic refuses the whole request. */
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-const wellFormed = (s: string) => s.replace(LONE_SURROGATE, '�');
-/** The same for every string inside a tool call's arguments (a theme package the model wrote can hold emoji). */
-const wellFormedDeep = (v: unknown): unknown =>
-  typeof v === 'string' ? wellFormed(v) : Array.isArray(v) ? v.map(wellFormedDeep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [wellFormed(k), wellFormedDeep(x)])) : v;
-
-/** The kinds of refused request told apart in the server log (`anthropicFailure`). */
-const REFUSAL_KINDS: Array<[RegExp, string]> = [
-  [/prompt is too long|exceed.*context|too many tokens/iu, 'PROMPT_TOO_LONG'],
-  [/non-whitespace|must be non-empty|cannot be empty/iu, 'BLANK_TEXT'],
-  [/max_tokens/iu, 'MAX_TOKENS'],
-  [/tool_use|tool_result/iu, 'TOOL_PAIRING'],
-  [/surrogate|unicode|utf-?8/iu, 'BAD_UNICODE'],
-  [/credit balance|billing/iu, 'BILLING'],
-  [/input_schema|json schema/iu, 'TOOL_SCHEMA'],
-  [/roles must alternate|first message/iu, 'TURN_ORDER'],
-];
+/** Anthropic names the field a refusal is about at the start of its sentence (`messages.3.content.0.text: ...`). */
+const LEADING_PATH = /^(?:messages|tools|system|model|max_tokens|tool_choice)(?:\.[a-z_0-9]{1,40}){0,8}/u;
 
 /**
  * The error of a refused request. A 400, 413 or 422 body (small, capped) is read for the server log
- * only, and only as codes: the error type, a kind from `REFUSAL_KINDS` and the field path the message
+ * only, and only as codes: the error type, a kind from the fixed list and the field path the message
  * starts with (`messages.3.content.0.text`). The provider's sentence is never passed on to the person,
- * and is kept for the log only when the kind is not known, with everything it quotes removed.
+ * and is kept for the log only when the kind is not known, with everything it quotes removed
+ * (`refusalHint`, shared with the other adapters).
  */
-export async function anthropicFailure(res: AiHttpResponse): Promise<AiCallError> {
-  const err = statusError(res.status);
-  if (res.status !== 400 && res.status !== 413 && res.status !== 422) {
-    res.cancel();
-    return err;
-  }
-  try {
-    const d: any = JSON.parse(await readText(res, 16 * 1024));
-    const type = typeof d?.error?.type === 'string' && /^[a-z_]{1,40}$/u.test(d.error.type) ? d.error.type : 'unknown';
-    const message = typeof d?.error?.message === 'string' ? d.error.message : '';
-    const kind = REFUSAL_KINDS.find(([re]) => re.test(message))?.[1] ?? 'OTHER';
-    const path = /^(?:messages|tools|system|model|max_tokens|tool_choice)(?:\.[a-z_0-9]{1,40}){0,8}/u.exec(message)?.[0];
-    // For a kind the list does not know, the validator's sentence itself is the only clue (production,
-    // 2026-11-25: "OTHER messages" explained nothing). It names fields and rules, not what was written;
-    // anything it quotes is cut out, the rest is reduced to plain characters and kept short.
-    const sentence =
-      kind === 'OTHER'
-        ? message
-            .replace(/"[^"]*"|'[^']*'|`[^`]*`/gu, '<quoted>')
-            .replace(/[^A-Za-z0-9 .,:;_()<>=/+-]/gu, ' ')
-            .replace(/\s+/gu, ' ')
-            .trim()
-            .slice(0, 200)
-        : '';
-    err.providerHint = [type, kind, path, sentence ? `| ${sentence}` : ''].filter(Boolean).join(' ');
-  } catch {
-    /* an unreadable body: the status alone is logged */
-  }
-  return err;
-}
+export const anthropicFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => ({ type: d?.error?.type, message: d?.error?.message, leadingPath: LEADING_PATH }));
 
 export function anthropicMessages(messages: ChatMessage[]): Turn[] {
   const out: Turn[] = [];
@@ -102,7 +59,7 @@ export const anthropicAdapter: Adapter = async function* (req) {
   const body = {
     model: req.model,
     max_tokens: req.maxTokens,
-    ...(req.system ? { system: req.system } : {}),
+    ...(req.system ? { system: wellFormed(req.system) } : {}),
     messages: anthropicMessages(req.messages),
     ...(req.tools.length ? { tools: anthropicTools(req.tools) } : {}),
     stream: true,

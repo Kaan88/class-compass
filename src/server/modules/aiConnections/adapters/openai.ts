@@ -13,7 +13,8 @@
  * `STREAM_ENDED`; the finish reasons `insufficient_system_resource` and `aborted` are failures.
  */
 import crypto from 'node:crypto';
-import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, readText, sseEvents, statusError, withStats } from '../http.ts';
+import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, readText, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
+import { refusalHint, refusedRequest, wellFormed, wellFormedDeep } from './repair.ts';
 import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMessage, type ReasoningField, type StopReason, type ToolDefinition } from './types.ts';
 
 /**
@@ -22,20 +23,37 @@ import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMe
  */
 export const openAiCallId = (id: string) => (id.length <= MAX_CALL_ID_LENGTH ? id : `cc_${crypto.createHash('sha256').update(id).digest('hex').slice(0, MAX_CALL_ID_LENGTH - 3)}`);
 
+/**
+ * The error of a refused request (HTTP 400, 413 or 422) for the server log, as codes only (`refusalHint`): the
+ * error type, the code (`context_length_exceeded`), a kind, the `param` the provider names; never its sentence
+ * apart from an unknown kind's, with what it quotes removed. OpenAI, DeepSeek and most compatible servers answer
+ * `{error: {message, type, param, code}}`; OpenRouter `{error: {code, message}}`.
+ */
+export const openAiFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => (d?.error && typeof d.error === 'object' ? { type: d.error.type, code: d.error.code, field: d.error.param, message: d.error.message } : null));
+
+/** The hint of an error the provider sent inside a stream or a plain JSON answer (the same codes, never its sentence). */
+const errorEventHint = (e: any): string | null => (e && typeof e === 'object' ? refusalHint({ type: e.type, code: e.code, field: e.param, message: e.message }) : null);
+function errorEvent(e: any): AiCallError {
+  const err = new AiCallError(Number(e?.code) === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+  err.providerHint = errorEventHint(e);
+  return err;
+}
+
 /** `reasoning`: the field to send an assistant message's reasoning back in with its tool calls (`ProviderTarget.sendReasoning`). */
 export function openAiMessages(system: string, messages: ChatMessage[], opts: { reasoning?: ReasoningField } = {}): Array<Record<string, unknown>> {
   return [
-    ...(system ? [{ role: 'system', content: system }] : []),
+    ...(system ? [{ role: 'system', content: wellFormed(system) }] : []),
     ...messages.map((m) => {
-      if (m.role === 'user') return { role: 'user', content: m.content };
+      if (m.role === 'user') return { role: 'user', content: wellFormed(m.content) };
       if (m.role === 'assistant')
         return {
           role: 'assistant',
-          content: m.content || null,
-          ...(opts.reasoning && m.toolCalls?.length && m.reasoning ? { [opts.reasoning]: m.reasoning } : {}),
-          ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: openAiCallId(c.id), type: 'function', function: { name: c.name, arguments: JSON.stringify(c.arguments) } })) } : {}),
+          // White space only (a line break written before a tool call) is sent as no text: some servers refuse it. Half an emoji is replaced.
+          content: m.content.trim() ? wellFormed(m.content) : m.toolCalls?.length ? null : '',
+          ...(opts.reasoning && m.toolCalls?.length && m.reasoning ? { [opts.reasoning]: wellFormed(m.reasoning) } : {}),
+          ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: openAiCallId(c.id), type: 'function', function: { name: c.name, arguments: JSON.stringify(wellFormedDeep(c.arguments)) } })) } : {}),
         };
-      return { role: 'tool', tool_call_id: openAiCallId(m.toolCallId), content: m.content };
+      return { role: 'tool', tool_call_id: openAiCallId(m.toolCallId), content: wellFormed(m.content) };
     }),
   ];
 }
@@ -93,10 +111,7 @@ export const openAiAdapter: Adapter = async function* (req) {
     chat: true,
     totalTimeoutMs: req.timeoutMs,
   });
-  if (res.status < 200 || res.status >= 300) {
-    res.cancel();
-    throw statusError(res.status);
-  }
+  if (res.status < 200 || res.status >= 300) throw await openAiFailure(res);
   if (/^application\/json/iu.test(res.contentType)) {
     let d: unknown;
     try {
@@ -104,7 +119,7 @@ export const openAiAdapter: Adapter = async function* (req) {
     } catch (e) {
       throw e instanceof AiCallError ? e : new AiCallError('BAD_RESPONSE', null, true, 'BAD_JSON_BODY');
     }
-    if ((d as any)?.error) throw new AiCallError('PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+    if ((d as any)?.error) throw errorEvent((d as any).error);
     yield* fromCompletion(d);
     return;
   }
@@ -130,7 +145,7 @@ export const openAiAdapter: Adapter = async function* (req) {
       }
       if (d?.error) {
         res.cancel();
-        throw new AiCallError(Number(d.error.code) === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+        throw errorEvent(d.error);
       }
       if (d?.usage) {
         stats.sawUsage = true;

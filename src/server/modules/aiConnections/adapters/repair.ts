@@ -1,0 +1,95 @@
+/**
+ * What the three adapters share for a request a provider may refuse (production incident 2026-11-25,
+ * Anthropic HTTP 400 after a tool round; S41 applies it to OpenAI-style and Gemini too):
+ * strings made well-formed before they are sent, and a refused request's error read for the server
+ * log as codes only.
+ */
+import { AiCallError, readText, statusError, type AiHttpResponse } from '../http.ts';
+
+/** Half of a surrogate pair on its own (text cut in the middle of an emoji): a provider can refuse the whole request. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+export const wellFormed = (s: string) => s.replace(LONE_SURROGATE, '�');
+/** The same for every string (and key) inside a tool call's arguments (a theme package the model wrote can hold emoji). */
+export const wellFormedDeep = (v: unknown): unknown =>
+  typeof v === 'string' ? wellFormed(v) : Array.isArray(v) ? v.map(wellFormedDeep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [wellFormed(k), wellFormedDeep(x)])) : v;
+
+/** The kinds of refused request told apart in the server log. */
+const REFUSAL_KINDS: Array<[RegExp, string]> = [
+  [/prompt is too long|exceed.*context|context.{0,20}(?:length|window)|maximum context|too many tokens|token limit/iu, 'PROMPT_TOO_LONG'],
+  [/non-whitespace|must be non-empty|cannot be empty|must have a text parameter|must not be empty|empty (?:text|content|string)|oneof field .data./iu, 'BLANK_TEXT'],
+  [/max_tokens|max_completion_tokens|maxOutputTokens/iu, 'MAX_TOKENS'],
+  [/function call turn|function response turn|tool_use|tool_result|tool_call_id|tool_calls|tool messages?|function_call|functionCall|functionResponse|thought_?signature/iu, 'TOOL_PAIRING'],
+  [/surrogate|unicode|utf-?8|invalid escape|invalid .{0,20}character/iu, 'BAD_UNICODE'],
+  [/credit balance|billing|quota/iu, 'BILLING'],
+  [/input_schema|json schema|function.{0,20}(?:parameters|schema)|schema/iu, 'TOOL_SCHEMA'],
+  [/roles must alternate|first message|must be a user turn|turn order|alternat/iu, 'TURN_ORDER'],
+  [/reasoning_content|thinking/iu, 'REASONING'],
+];
+
+/** A short plain-word code (error type, status, code): anything else is dropped. */
+const codeOf = (v: unknown): string | null => {
+  const s = typeof v === 'number' && Number.isInteger(v) ? String(v) : typeof v === 'string' ? v : '';
+  return /^[A-Za-z0-9_]{1,50}$/u.test(s) ? s : null;
+};
+/** A field path (`messages.3.content`, `messages[3].content`, `contents[2].parts[0]`): anything else is dropped. */
+const pathOf = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,40}(?:(?:\.|\[)[A-Za-z0-9_]{1,40}\]?){0,8}$/u.test(v) ? v : null);
+
+/** The validator's sentence with everything it quotes removed, reduced to plain characters and short. */
+export const scrubbedSentence = (message: string): string =>
+  message
+    .replace(/"[^"]*"|'[^']*'|`[^`]*`/gu, '<quoted>')
+    .replace(/[^A-Za-z0-9 .,:;_()<>=/+-]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .slice(0, 200);
+
+export interface RefusalFacts {
+  /** The provider's error type or status word (`invalid_request_error`, `INVALID_ARGUMENT`). */
+  type: unknown;
+  /** The provider's error code (`context_length_exceeded`, 400). */
+  code?: unknown;
+  /** The field the provider names, when its error has a field of its own (`param`, a field violation). */
+  field?: unknown;
+  /** The provider's sentence: read for a kind and a leading field path, kept only scrubbed and only for an unknown kind. */
+  message: unknown;
+  /** The field names a message that starts with one (Anthropic: `messages.3.content.0.text: ...`). */
+  leadingPath?: RegExp;
+}
+
+/**
+ * The log hint of a refused request: the error type, the code, a kind from a fixed list, the field
+ * path and, for a kind the list does not know, the provider's sentence with everything it quotes
+ * removed (200 characters at most; production 2026-11-25: "OTHER messages" explained nothing). The
+ * sentence itself is never passed on to the person.
+ */
+export function refusalHint(f: RefusalFacts): string {
+  const message = typeof f.message === 'string' ? f.message : '';
+  const type = codeOf(f.type) ?? 'unknown';
+  const code = codeOf(f.code);
+  const kind = REFUSAL_KINDS.find(([re]) => re.test(message))?.[1] ?? 'OTHER';
+  // Gemini's validator names a field as `at 'contents[1].parts[0]'`: the path is taken, never the rest of the quote.
+  const named = pathOf(/at '([^']{1,80})'/u.exec(message)?.[1]);
+  const path = pathOf(f.field) ?? (f.leadingPath ? f.leadingPath.exec(message)?.[0] : undefined) ?? named ?? undefined;
+  const sentence = kind === 'OTHER' ? scrubbedSentence(message) : '';
+  return [type, code && code !== type ? code : '', kind, path, sentence ? `| ${sentence}` : ''].filter(Boolean).join(' ');
+}
+
+/**
+ * The error of a refused request. A 400, 413 or 422 body (small, capped) is read for the server log
+ * only, through `hintOf` (which gets the parsed body and returns `refusalHint` facts); the provider's
+ * sentence is never kept or passed on, apart from what `refusalHint` allows. Any other status, and a
+ * body that cannot be read, gives the status alone.
+ */
+export async function refusedRequest(res: AiHttpResponse, hintOf: (body: any) => RefusalFacts | null, base: AiCallError = statusError(res.status)): Promise<AiCallError> {
+  if (res.status !== 400 && res.status !== 413 && res.status !== 422) {
+    res.cancel();
+    return base;
+  }
+  try {
+    const facts = hintOf(JSON.parse(await readText(res, 64 * 1024)));
+    if (facts) base.providerHint = refusalHint(facts);
+  } catch {
+    /* an unreadable body: the status alone is logged */
+  }
+  return base;
+}
