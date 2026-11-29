@@ -1,7 +1,8 @@
 /**
  * Single-owner tables (CONVENTIONS; audit finding 3): only `avatars/pictures.ts` reads or writes
  * `avatar_pictures` (S24, D-184) and only `school/closures.ts` reads or writes `school_closures`
- * (S25b, D-186). Other modules ask the owner's exported helpers. The generic erasure, exports and the
+ * (S25b, D-186), and only `classPoints/service.ts` the three class points tables (S38a, D-219).
+ * Other modules ask the owner's exported helpers. The generic erasure, exports and the
  * import revert may name a table as a string; none may use its Drizzle table object.
  */
 import fs from 'node:fs';
@@ -12,6 +13,9 @@ const SRC = path.resolve(import.meta.dirname, '../../src/server');
 const OWNERS: Record<string, string> = {
   avatarPictures: 'modules/avatars/pictures.ts',
   schoolClosures: 'modules/school/closures.ts',
+  classPointRules: 'modules/classPoints/service.ts',
+  classPointEvents: 'modules/classPoints/service.ts',
+  classPointResets: 'modules/classPoints/service.ts',
 };
 
 function serverFiles(dir: string): string[] {
@@ -21,7 +25,7 @@ function serverFiles(dir: string): string[] {
   });
 }
 
-describe('single-owner tables (audit finding 3: avatar_pictures and school_closures are read only by their owners)', () => {
+describe('single-owner tables (audit finding 3: these tables are read only by their owners)', () => {
   it('no server file other than the owner (and the schema) imports the table object', () => {
     const offenders: string[] = [];
     for (const file of serverFiles(SRC)) {

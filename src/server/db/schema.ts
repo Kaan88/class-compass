@@ -2289,3 +2289,91 @@ export const lessonGoals = sqliteTable(
   },
   (t) => [index('lesson_goals_context_idx').on(t.contextId)],
 );
+
+// ---------------------------------------------------------------- class points (S38a, D-219)
+/**
+ * Module `classPoints` (opt-in per class+subject). Only `server/modules/classPoints/` reads or writes
+ * these three tables.
+ *
+ * - `class_point_rules`: the teacher's rules for one class+subject: a value from -10 to +10, never 0.
+ *   `default_key` marks a rule of the starter set (completed when a class language is switched on).
+ *   Removed rules are archived: events keep their own name and icon.
+ * - `class_point_events`: an append-only ledger, one row per child of one give (`batch_id` = the
+ *   command's opId). Only the three void columns ever change. `seq` numbers every row of the context's ledger in the
+ *   order the server applied them (the totals and resets use it, not the clock).
+ * - `class_point_resets`: a reset is a row, not a deletion. It ends everything of that child up to
+ *   `after_seq`. A class reset writes one row per child under one `batch_id`; undoing it sets `undone_at`.
+ */
+export const classPointRules = sqliteTable(
+  'class_point_rules',
+  {
+    id: text('id').primaryKey(),
+    contextId: text('context_id')
+      .notNull()
+      .references(() => teachingContexts.id),
+    defaultKey: text('default_key'),
+    labelJson: text('label_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
+    icon: text('icon').notNull(),
+    value: integer('value').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    archivedAt: integer('archived_at'),
+    createdBy: text('created_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('class_point_rules_context_idx').on(t.contextId)],
+);
+
+export const classPointEvents = sqliteTable(
+  'class_point_events',
+  {
+    id: text('id').primaryKey(),
+    batchId: text('batch_id').notNull(),
+    contextId: text('context_id')
+      .notNull()
+      .references(() => teachingContexts.id),
+    lessonId: text('lesson_id').references(() => lessons.id),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => students.id),
+    ruleId: text('rule_id')
+      .notNull()
+      .references(() => classPointRules.id),
+    seq: integer('seq').notNull(),
+    value: integer('value').notNull(),
+    labelSnapshotJson: text('label_snapshot_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
+    iconSnapshot: text('icon_snapshot').notNull(),
+    occurredAt: integer('occurred_at').notNull(),
+    localDate: text('local_date').notNull(),
+    givenBy: text('given_by').notNull(),
+    voidedAt: integer('voided_at'),
+    voidedBy: text('voided_by'),
+    voidReason: text('void_reason'),
+  },
+  (t) => [
+    uniqueIndex('class_point_events_batch_student_idx').on(t.batchId, t.studentId),
+    uniqueIndex('class_point_events_context_seq_idx').on(t.contextId, t.seq),
+    index('class_point_events_student_idx').on(t.studentId, t.occurredAt),
+    index('class_point_events_lesson_idx').on(t.lessonId),
+  ],
+);
+
+export const classPointResets = sqliteTable(
+  'class_point_resets',
+  {
+    id: text('id').primaryKey(),
+    batchId: text('batch_id').notNull(),
+    contextId: text('context_id')
+      .notNull()
+      .references(() => teachingContexts.id),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => students.id),
+    afterSeq: integer('after_seq').notNull(),
+    resetAt: integer('reset_at').notNull(),
+    resetBy: text('reset_by').notNull(),
+    undoneAt: integer('undone_at'),
+    undoneBy: text('undone_by'),
+  },
+  (t) => [uniqueIndex('class_point_resets_batch_student_idx').on(t.batchId, t.studentId), index('class_point_resets_context_idx').on(t.contextId, t.studentId)],
+);

@@ -690,6 +690,18 @@ export const en = {
   'error.REASON_REQUIRED': 'Choose a reason first.',
   'error.PICTURE_NOT_PENDING': 'This picture is no longer waiting. Someone else may have checked it.',
   'module.lessonGoals': 'Lesson goals',
+  'module.classPoints': 'Class Points',
+  'error.RULE_NOT_AVAILABLE': 'This rule is no longer in use in this class.',
+  'error.TOO_MANY_GIVES': 'Too many points in a short time. Wait a few minutes and try again.',
+  'error.GIVE_NOT_IN_LESSON': 'These points belong to another lesson.',
+  'error.POINTS_UNDO_PASSED': 'Points can be taken back here for 10 minutes. Later, void them in the teacher area.',
+  'error.TOO_MANY_PLUS_RULES': 'This class already has 8 plus rules. Remove one first.',
+  'error.TOO_MANY_MINUS_RULES': 'This class already has 8 minus rules. Remove one first.',
+  'error.RULES_CHANGED': 'The rules changed meanwhile. Check the list and try again.',
+  'error.SAME_CLASS_SUBJECT': 'Choose another class to copy from.',
+  'error.POINT_ALREADY_VOIDED': 'This line was already taken back.',
+  'error.NO_STUDENTS': 'There are no students in this class today.',
+  'error.POINTS_RESET_UNDO_PASSED': 'A reset can only be undone for 10 minutes.',
 } as const;
 
 export type MessageKey = keyof typeof en;

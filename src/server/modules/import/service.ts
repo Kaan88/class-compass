@@ -55,6 +55,7 @@ import { requireUser } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { hasPictureSince } from '../avatars/pictures.ts';
+import { hasClassPoints } from '../classPoints/service.ts';
 import { assertCanReadFile, deleteFileRow, getFileRow } from '../files/service.ts';
 import { storagePath } from '../files/storage.ts';
 import { assertClassWritable, assertTeachesClass, defaultEnrolmentDate, getClass, isClassWritable, todayFor, type ClassRow } from '../school/policy.ts';
@@ -1005,6 +1006,8 @@ function removeCreatedStudent(db: Db, studentId: string, enrolmentId: string | n
 export const ENROLMENT_HISTORY_TABLES = [
   'attendance_daily',
   'attendance_lesson_exceptions',
+  'class_point_events', // through hasClassPoints (single owner, S38a)
+  'class_point_resets', // through hasClassPoints
   'counter_events',
   SELECTIONS_TABLE_NAME, // through studentInContextSelections (Secret Student boundary, D-064)
   'assistant_assignments',
@@ -1059,6 +1062,7 @@ function enrolmentHasHistory(db: Db, e: typeof enrolments.$inferSelect): boolean
     if (db.select({ id: attendanceLessonExceptions.studentId }).from(attendanceLessonExceptions).where(and(eq(attendanceLessonExceptions.studentId, studentId), inArray(attendanceLessonExceptions.lessonId, lessonIds))).get()) return true;
     if (db.select({ id: counterEvents.id }).from(counterEvents).where(and(eq(counterEvents.studentId, studentId), inArray(counterEvents.lessonId, lessonIds))).get()) return true;
   }
+  if (hasClassPoints(db, studentId, ctxIds)) return true;
   if (studentInContextSelections(db, studentId, ctxIds)) return true;
   const assistant = db
     .select({ id: assistantAssignments.id })

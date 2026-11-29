@@ -48,6 +48,7 @@ import { superSpeakersManifest } from './superSpeakers/manifest.ts';
 import { themesManifest } from './themes/manifest.ts';
 import { displayInfoManifest } from './displayInfo/manifest.ts';
 import { lessonGoalsManifest } from './lessonGoals/manifest.ts';
+import { classPointsManifest } from './classPoints/manifest.ts';
 
 export const SERVER_MODULES: readonly ServerModuleManifest[] = [
   authManifest,
@@ -81,6 +82,7 @@ export const SERVER_MODULES: readonly ServerModuleManifest[] = [
   assistantChatManifest,
   displayInfoManifest,
   lessonGoalsManifest,
+  classPointsManifest,
 ];
 
 /** A contribution as registered: stamped with the policy key of the manifest that declared it. */

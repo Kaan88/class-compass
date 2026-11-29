@@ -22,6 +22,7 @@ import { idleTimer, type TimerState } from '../../../domain/timer.ts';
 import type { AssistantToday } from '../../../shared/contracts/assistant.ts';
 import type { CountersLessonState } from '../../../shared/contracts/counters.ts';
 import type { GroupingLessonState } from '../../../shared/contracts/grouping.ts';
+import type { ClassPointsLessonState } from '../../../shared/contracts/classPoints.ts';
 import type { LessonGoalState } from '../../../shared/contracts/lessonGoals.ts';
 import type { SecretLessonState } from '../../../shared/contracts/secret.ts';
 import type { LessonCommands, LessonState, LessonSummary } from '../../../shared/contracts/lessons.ts';
@@ -215,7 +216,7 @@ export function updateLesson(ctx: RequestContext, lesson: LessonRow, patch: Part
  * changes made by lesson commands bump the version through `updateLesson` already.
  */
 export interface LessonStateContributor {
-  key: 'counters' | 'secret' | 'assistant' | 'grouping' | 'lessonGoal';
+  key: 'counters' | 'secret' | 'assistant' | 'grouping' | 'lessonGoal' | 'classPoints';
   stamp: (ctx: RequestContext, context: ContextRow, lesson: LessonRow | null) => string;
   body: (ctx: RequestContext, context: ContextRow, lesson: LessonRow | null) => unknown;
   /**
@@ -393,6 +394,7 @@ export function lessonState(ctx: RequestContext, contextId: string) {
       assistant: (bodies.assistant ?? null) as AssistantToday | null,
       grouping: (bodies.grouping ?? null) as GroupingLessonState | null,
       lessonGoal: (bodies.lessonGoal ?? null) as LessonGoalState | null,
+      classPoints: (bodies.classPoints ?? null) as ClassPointsLessonState | null,
     },
   };
 }
@@ -415,6 +417,7 @@ export function lessonStateOf(ctx: RequestContext, context: ContextRow, cls: Cla
     assistant: (bodies.assistant ?? null) as AssistantToday | null,
     grouping: (bodies.grouping ?? null) as GroupingLessonState | null,
     lessonGoal: (bodies.lessonGoal ?? null) as LessonGoalState | null,
+    classPoints: (bodies.classPoints ?? null) as ClassPointsLessonState | null,
   };
 }
 

@@ -1,0 +1,426 @@
+/**
+ * Class Points (S38a, D-219, D-220): CPT-1 give (idempotent, offline replay, rate limit), CPT-2 Undo,
+ * CPT-3 totals, CPT-4 rules, CPT-5 resets, CPT-6 history and voids, CPT-7 permissions, module switch
+ * and archived classes, CPT-8 the rule 7 exception (no minus history on any classroom response).
+ * Test clock: Monday 2026-11-09 Europe/Istanbul. Fictional names only.
+ */
+import { v7 } from 'uuid';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { STARTER_RULES } from '../../src/shared/classPoints.ts';
+import { makeEnv, type TestEnv } from '../helpers.ts';
+import { cmd, endLesson, lessonState, startLesson } from '../lesson-helpers.ts';
+import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
+
+let env: TestEnv;
+let s: School;
+let kids: Array<{ id: string; fullName: string }>;
+let ada: string;
+let bora: string;
+let cem: string;
+
+beforeEach(async () => {
+  env = await makeEnv();
+  s = await buildSchool(env);
+  kids = [];
+  for (const fullName of ['Ada Yıldız', 'Bora Kaya', 'Cem Aksoy']) kids.push(await addStudent(s.teacherA, s.c3a.id, { fullName }));
+  [ada, bora, cem] = kids.map((k) => k.id) as [string, string, string];
+});
+afterEach(async () => env.app.close());
+
+const enable = (contextId = s.ctxA.id, enabled = true) => ok(s.teacherA.put(`/api/teacher/contexts/${contextId}/modules/classPoints`, { enabled }));
+const rulesPath = (contextId = s.ctxA.id) => `/api/teacher/contexts/${contextId}/class-points/rules`;
+const rules = async (contextId = s.ctxA.id) => (await ok(s.teacherA.get(rulesPath(contextId)))).rules as Array<{ id: string; label: { en?: string; tr?: string }; value: number; archived: boolean; icon: string }>;
+const rule = async (name: string) => (await rules()).find((r) => r.label.en === name)!.id;
+const state = async () => (await lessonState(s.teacherA, s.ctxA.id)).classPoints;
+const view = (lessonId?: string) => ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/class-points${lessonId ? `?lessonId=${lessonId}` : ''}`));
+const give = (lessonId: string, ruleId: string, studentIds: string[], extra: Record<string, unknown> = {}, meta: { opId?: string } = {}) =>
+  cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId, studentIds, ...extra }, meta);
+const undo = (lessonId: string, batchId: string) => cmd(s.teacherA, 'classPoints.undo', { contextId: s.ctxA.id, lessonId, batchId });
+const overview = async () => (await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/class-points`))).students as Array<{ id: string; fullName: string; total: number }>;
+const totalOf = async (id: string) => (await overview()).find((x) => x.id === id)!.total;
+const history = (query = '') => ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/class-points/history${query}`));
+const reset = (studentId: string | null) => ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/resets`, { studentId }));
+const events = () => env.db.$client.prepare('select * from class_point_events order by seq').all() as Array<Record<string, unknown>>;
+
+/** Module on, a lesson running, the three starter rules the tests use. */
+async function lessonWithPoints() {
+  await enable();
+  const lessonId = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+  return { lessonId, plus: await rule('Raised hand'), great: await rule('Great idea'), minus: await rule('Did not listen') };
+}
+
+describe('the module is opt-in (CPT-7)', () => {
+  it('is off until the teacher turns it on: no state, no rules seeded, commands and writes refused', async () => {
+    const lessonId = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    expect(await state()).toBeNull();
+    expect(await ok(s.teacherA.get(rulesPath()))).toEqual({ enabled: false, rules: [] });
+    const refused = await give(lessonId, '0190f0f0-0000-7000-8000-000000000000', [ada]);
+    expect(refused).toMatchObject({ ok: false, error: { code: 'FEATURE_DISABLED' } });
+    expect((await s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/resets`, { studentId: null })).status).toBeGreaterThanOrEqual(400);
+    expect((await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${ada}/card`))).items.map((i: { key: string }) => i.key)).not.toContain('classPoints');
+  });
+
+  it('turning it off hides it and keeps what was given', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    expect((await give(lessonId, plus, [ada])).ok).toBe(true);
+    await enable(s.ctxA.id, false);
+    expect(await state()).toBeNull();
+    await enable();
+    expect((await state()).totals).toEqual({ [ada]: 1 });
+  });
+});
+
+describe('rules (CPT-4)', () => {
+  it('the starter set is written once, in the class’s languages, and completed when a language is added', async () => {
+    await enable();
+    const list = await rules();
+    expect(list.map((r) => [r.label, r.value, r.icon])).toEqual(STARTER_RULES.map((r) => [{ en: r.label.en }, r.value, r.icon]));
+    expect(list.filter((r) => r.value > 0)).toHaveLength(6);
+    expect(list.filter((r) => r.value < 0)).toHaveLength(3);
+    expect((await rules()).map((r) => r.id)).toEqual(list.map((r) => r.id));
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { secondLanguageEnabled: true }));
+    expect((await rules())[0]!.label).toEqual({ en: 'Raised hand', tr: 'Parmak kaldırdı' });
+  });
+
+  it('values run from -10 to +10 and are never 0', async () => {
+    await enable();
+    for (const value of [0, 11, -11, 1.5]) expect((await s.teacherA.post(rulesPath(), { label: { en: 'Shared the paint' }, icon: 'brush', value })).status, String(value)).toBe(400);
+    for (const value of [10, -10]) await ok(s.teacherA.post(rulesPath(), { label: { en: `Value ${value}` }, icon: 'brush', value }));
+  });
+
+  it('at most 8 plus and 8 minus rules are in use; removing one frees its place', async () => {
+    await enable();
+    for (const n of [1, 2]) await ok(s.teacherA.post(rulesPath(), { label: { en: `Extra ${n}` }, icon: 'star', value: 1 }));
+    const ninth = await s.teacherA.post(rulesPath(), { label: { en: 'Extra 3' }, icon: 'star', value: 1 });
+    expect(ninth.body.error.details.reason).toBe('TOO_MANY_PLUS_RULES');
+    for (const n of [1, 2, 3, 4, 5]) await ok(s.teacherA.post(rulesPath(), { label: { en: `Minus ${n}` }, icon: 'bell', value: -1 }));
+    expect((await s.teacherA.post(rulesPath(), { label: { en: 'Minus 6' }, icon: 'bell', value: -1 })).body.error.details.reason).toBe('TOO_MANY_MINUS_RULES');
+    // Changing a plus rule into a minus one needs room there too.
+    const first = (await rules())[0]!;
+    expect((await s.teacherA.patch(`/api/teacher/class-points/rules/${first.id}`, { value: -1 })).body.error.details.reason).toBe('TOO_MANY_MINUS_RULES');
+    await ok(s.teacherA.post(`/api/teacher/class-points/rules/${first.id}/archive`, { archived: true }));
+    await ok(s.teacherA.post(rulesPath(), { label: { en: 'Extra 3' }, icon: 'star', value: 1 }));
+    expect((await s.teacherA.post(`/api/teacher/class-points/rules/${first.id}/archive`, { archived: false })).body.error.details.reason).toBe('TOO_MANY_PLUS_RULES');
+  });
+
+  it('edits, order, removal and use again are saved and audited; the order must name every rule in use', async () => {
+    await enable();
+    const [a, b, ...rest] = await rules();
+    const edited = await ok(s.teacherA.patch(`/api/teacher/class-points/rules/${a!.id}`, { label: { en: 'Put a hand up' }, value: 3, icon: 'flag' }));
+    expect(edited).toMatchObject({ label: { en: 'Put a hand up' }, value: 3, icon: 'flag' });
+    const order = [b!.id, a!.id, ...rest.map((r) => r.id)];
+    await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/class-points/rules-order`, { ruleIds: order }));
+    expect((await rules()).map((r) => r.id)).toEqual(order);
+    expect((await s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/class-points/rules-order`, { ruleIds: order.slice(1) })).body.error.details.reason).toBe('RULES_CHANGED');
+    await ok(s.teacherA.post(`/api/teacher/class-points/rules/${b!.id}/archive`, { archived: true }));
+    expect((await rules()).at(-1)).toMatchObject({ id: b!.id, archived: true });
+    const actions = (env.db.$client.prepare("select action from audit_events where action like 'classPoints.%'").all() as Array<{ action: string }>).map((r) => r.action);
+    expect(actions).toEqual(expect.arrayContaining(['classPoints.rules_seeded', 'classPoints.rule_update', 'classPoints.rules_order', 'classPoints.rule_archive']));
+  });
+
+  it('copies the rules another of the teacher’s classes has and this one does not', async () => {
+    const other = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.ayse.id, classId: s.c3b.id, subjectId: s.english.id }));
+    await enable();
+    await enable(other.id);
+    await rules();
+    await ok(s.teacherA.post(rulesPath(other.id), { label: { en: 'Fed the class fish' }, icon: 'fish', value: 2 }));
+    const copy = await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/rules-copy`, { fromContextId: other.id }));
+    expect(copy).toEqual({ added: 1, skipped: STARTER_RULES.length });
+    expect((await rules()).at(-1)).toMatchObject({ label: { en: 'Fed the class fish' }, value: 2 });
+    expect((await s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/rules-copy`, { fromContextId: s.ctxA.id })).body.error.details.reason).toBe('SAME_CLASS_SUBJECT');
+    // Never from a class of another teacher.
+    expect((await s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/rules-copy`, { fromContextId: s.ctxB.id })).status).toBe(403);
+  });
+});
+
+describe('giving points (CPT-1, CPT-3)', () => {
+  it('gives one or several children the rule’s value; the state has the totals, the screen’s list has this lesson’s gives', async () => {
+    const { lessonId, great, minus } = await lessonWithPoints();
+    const first = await give(lessonId, great, [ada, bora]);
+    expect(first.result).toMatchObject({ batchId: first.opId, value: 2 });
+    expect([...first.result.studentIds].sort()).toEqual([ada, bora].sort());
+    expect((await give(lessonId, minus, [ada])).ok).toBe(true);
+    const st = await state();
+    expect(st.totals).toEqual({ [ada]: 1, [bora]: 2 });
+    const v = await view(lessonId);
+    expect(v.gives.map((g: { value: number; undoable: boolean }) => [g.value, g.undoable])).toEqual([[-1, true], [2, true]]);
+    expect(v.gives[0]).toMatchObject({ label: { en: 'Did not listen' }, studentIds: [ada] });
+    expect(v.pointRules).toHaveLength(STARTER_RULES.length);
+    // The rules are not in the polled state, and never a rule of another class (CPT-8).
+    expect(st).not.toHaveProperty('pointRules');
+  });
+
+  it('a total never goes below 0: a minus at 0 is recorded and takes nothing', async () => {
+    const { lessonId, plus, minus } = await lessonWithPoints();
+    await give(lessonId, minus, [cem]);
+    expect((await state()).totals).toEqual({});
+    await give(lessonId, plus, [cem]);
+    expect(await totalOf(cem)).toBe(1);
+    expect(events().map((e) => e.value)).toEqual([-1, 1]);
+  });
+
+  it('re-sending the same command gives once; a give queued offline keeps the time of the tap', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    const tapped = env.clock.t;
+    env.clock.t += 5 * 60_000;
+    const opId = v7();
+    const a = await give(lessonId, plus, [ada], { givenAt: tapped }, { opId });
+    const b = await give(lessonId, plus, [ada], { givenAt: tapped }, { opId });
+    expect([a.replayed, b.replayed]).toEqual([false, true]);
+    expect(await totalOf(ada)).toBe(1);
+    // Five minutes old when it arrived: no 30-second line for it, but it is the lesson's last plus.
+    expect((await state()).recent).toEqual([]);
+    expect((await state()).lastPlus).toMatchObject({ batchId: opId, ageMs: 5 * 60_000 });
+    // A time in the future is not believed (it counts as now).
+    await give(lessonId, plus, [bora], { givenAt: env.clock.t + 60_000 });
+    expect((await state()).recent[0]).toMatchObject({ studentIds: [bora], ageMs: 0 });
+    // Ledger order: one number per row, in the order the server applied them (D-219).
+    expect(events().map((e) => e.seq)).toEqual([1, 2]);
+  });
+
+  it('leaves out absent children, and refuses a give that has nobody left', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    await ok(s.teacherA.post('/api/commands', { commands: [{ opId: v7(), type: 'attendance.setDaily', contextId: s.ctxA.id, lessonId, payload: { contextId: s.ctxA.id, lessonId, studentId: cem, status: 'absent' } }] }));
+    const both = await give(lessonId, plus, [ada, cem]);
+    expect(both.result.studentIds).toEqual([ada]);
+    expect(await give(lessonId, plus, [cem])).toMatchObject({ ok: false, error: { reason: 'STUDENT_ABSENT' } });
+  });
+
+  it('refuses a removed rule, a rule of another class, a child of another class and an ended lesson', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    const outsider = await addStudent(s.teacherB, s.c3b.id, { fullName: 'Oya Demir' });
+    expect(await give(lessonId, plus, [outsider.id])).toMatchObject({ ok: false, error: { reason: 'STUDENT_NOT_IN_CLASS' } });
+    await ok(s.teacherA.post(`/api/teacher/class-points/rules/${plus}/archive`, { archived: true }));
+    expect(await give(lessonId, plus, [ada])).toMatchObject({ ok: false, error: { reason: 'RULE_NOT_AVAILABLE' } });
+    const other = await rule('Great idea');
+    expect((await cmd(s.teacherB, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId: other, studentIds: [ada] })).ok).toBe(false);
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
+    expect(await give(lessonId, other, [ada])).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(await totalOf(ada)).toBe(0);
+  });
+
+  it('stops a runaway button: 100 gives within 10 minutes, then wait', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    for (let i = 0; i < 100; i++) expect((await give(lessonId, plus, [ada])).ok).toBe(true);
+    expect(await give(lessonId, plus, [ada])).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED', reason: 'TOO_MANY_GIVES' } });
+    env.clock.t += 10 * 60_000;
+    expect((await give(lessonId, plus, [ada])).ok).toBe(true);
+  });
+
+  it('totals count across lessons; a lesson lists only its own gives', async () => {
+    const { lessonId, great, minus } = await lessonWithPoints();
+    await give(lessonId, great, [ada]);
+    await give(lessonId, minus, [bora]);
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
+    expect(await state()).toBeNull();
+    const next = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    const st = await state();
+    expect(st.totals).toEqual({ [ada]: 2 });
+    expect(st.recent).toEqual([]);
+    expect(st.lastPlus).toBeNull();
+    expect((await view(next)).gives).toEqual([]);
+    expect((await view(lessonId)).gives).toEqual([]);
+  });
+});
+
+describe('Undo (CPT-2)', () => {
+  it('takes the whole give back, once; the lines stay, voided, and it is audited', async () => {
+    const { lessonId, great } = await lessonWithPoints();
+    const g = await give(lessonId, great, [ada, bora]);
+    expect((await undo(lessonId, g.result.batchId)).result).toEqual({ batchId: g.opId, alreadyUndone: false });
+    expect((await undo(lessonId, g.result.batchId)).result).toEqual({ batchId: g.opId, alreadyUndone: true });
+    expect((await state()).totals).toEqual({});
+    expect((await view(lessonId)).gives).toEqual([]);
+    expect(events().every((e) => e.voided_at !== null && e.void_reason === null)).toBe(true);
+    expect(env.db.$client.prepare("select count(*) as n from audit_events where action = 'classPoints.undo'").get()).toEqual({ n: 1 });
+  });
+
+  it('works for 10 minutes', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    const g = await give(lessonId, plus, [ada]);
+    env.clock.t += 10 * 60_000 + 1;
+    expect(await undo(lessonId, g.result.batchId)).toMatchObject({ ok: false, error: { reason: 'POINTS_UNDO_PASSED' } });
+    expect(await totalOf(ada)).toBe(1);
+  });
+
+  it('only a give of the running lesson', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    const g = await give(lessonId, plus, [ada]);
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
+    const next = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    expect(await undo(next, g.result.batchId)).toMatchObject({ ok: false, error: { reason: 'GIVE_NOT_IN_LESSON' } });
+  });
+});
+
+describe('history and voids (CPT-6)', () => {
+  it('lists every line with name filters; a void needs a reason, is audited and leaves the classroom list', async () => {
+    const { lessonId, great, minus } = await lessonWithPoints();
+    await give(lessonId, great, [bora, ada]);
+    await give(lessonId, minus, [bora]);
+    const all = await history();
+    expect(all.lines.map((l: { fullName: string; value: number }) => [l.fullName, l.value])).toEqual([
+      ['Bora Kaya', -1],
+      ['Ada Yıldız', 2],
+      ['Bora Kaya', 2],
+    ]);
+    expect((await history(`?studentId=${ada}`)).lines).toHaveLength(1);
+    expect((await history('?sign=minus')).lines).toHaveLength(1);
+    const line = all.lines[0].eventId as string;
+    const path = `/api/teacher/class-points/events/${line}/void`;
+    expect((await s.teacherA.post(path, { reason: 'x' })).status).toBe(400);
+    expect((await s.teacherB.post(path, { reason: 'Wrong child' })).status).toBe(403);
+    await ok(s.teacherA.post(path, { reason: 'Wrong child' }));
+    expect((await s.teacherA.post(path, { reason: 'Again' })).body.error.details.reason).toBe('POINT_ALREADY_VOIDED');
+    expect(await totalOf(bora)).toBe(2);
+    expect((await history()).lines[0]).toMatchObject({ voidReason: 'Wrong child' });
+    expect((await view(lessonId)).gives.map((g: { value: number }) => g.value)).toEqual([2]);
+    expect(env.db.$client.prepare("select count(*) as n from audit_events where action = 'classPoints.void'").get()).toEqual({ n: 1 });
+  });
+});
+
+describe('resets (CPT-5)', () => {
+  it('one child or the whole class starts again from 0; the history stays; Undo within 10 minutes', async () => {
+    const { lessonId, great, plus } = await lessonWithPoints();
+    await give(lessonId, great, [ada, bora]);
+    const one = await reset(ada);
+    expect(one.students).toBe(1);
+    expect([await totalOf(ada), await totalOf(bora)]).toEqual([0, 2]);
+    await give(lessonId, plus, [ada, bora]);
+    const all = await reset(null);
+    expect(all.students).toBe(3);
+    expect((await overview()).map((x) => x.total)).toEqual([0, 0, 0]);
+    expect((await history()).lines).toHaveLength(4);
+    expect((await history()).resets.map((r: { students: number; fullName: string | null }) => [r.students, r.fullName])).toEqual([
+      [3, null],
+      [1, 'Ada Yıldız'],
+    ]);
+    const undoPath = (batchId: string) => `/api/teacher/class-points/resets/${batchId}/undo`;
+    expect((await s.teacherB.post(undoPath(all.batchId), {})).status).toBe(403);
+    await ok(s.teacherA.post(undoPath(all.batchId), {}));
+    await ok(s.teacherA.post(undoPath(all.batchId), {}));
+    expect([await totalOf(ada), await totalOf(bora)]).toEqual([1, 3]);
+    env.clock.t += 10 * 60_000 + 1;
+    expect((await s.teacherA.post(undoPath(one.batchId), {})).body.error.details.reason).toBe('POINTS_RESET_UNDO_PASSED');
+    const actions = (env.db.$client.prepare("select action from audit_events where action like 'classPoints.reset%'").all() as Array<{ action: string }>).map((r) => r.action);
+    expect(actions).toEqual(['classPoints.reset', 'classPoints.reset', 'classPoints.reset_undo']);
+  });
+});
+
+describe('permissions and read-only years (CPT-7)', () => {
+  it('another teacher and an administrator reach nothing; rules, resets and history need the PIN', async () => {
+    await enable();
+    await rules();
+    for (const path of [rulesPath(), `/api/teacher/contexts/${s.ctxA.id}/class-points`, `/api/teacher/contexts/${s.ctxA.id}/class-points/history`]) {
+      expect((await s.teacherB.get(path)).status).toBe(403);
+      expect((await s.admin.get(path)).status).toBe(403);
+    }
+    const first = (await rules())[0]!;
+    const firstRule = first.id;
+    expect((await s.teacherB.patch(`/api/teacher/class-points/rules/${first.id}`, { value: 2 })).status).toBe(403);
+    expect((await s.teacherA.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '2468' })).status).toBe(200);
+    expect((await s.teacherA.post('/api/classroom/enter')).status).toBe(200);
+    expect((await s.teacherA.get(rulesPath())).status).toBe(423);
+    expect((await s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/resets`, { studentId: null })).status).toBe(423);
+    // Giving needs no PIN.
+    const lessonId = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    const ruleId = firstRule;
+    expect((await give(lessonId, ruleId, [ada])).ok).toBe(true);
+    // The give screen's own GET is classroom access: it works while locked, and only for the owner.
+    expect((await view(lessonId)).pointRules).toHaveLength(STARTER_RULES.length);
+    expect((await s.teacherB.get(`/api/classroom/contexts/${s.ctxA.id}/class-points`)).status).toBe(403);
+  });
+
+  it('an archived class refuses every write', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    const g = await give(lessonId, plus, [ada]);
+    const line = (await history()).lines[0].eventId as string;
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
+    await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`, {}));
+    for (const r of [
+      await s.teacherA.post(rulesPath(), { label: { en: 'Late rule' }, icon: 'star', value: 1 }),
+      await s.teacherA.post(`/api/teacher/class-points/events/${line}/void`, { reason: 'Too late' }),
+      await s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/resets`, { studentId: null }),
+    ])
+      expect(r.status).toBe(409);
+    expect((await give(lessonId, plus, [ada])).ok).toBe(false);
+    expect(g.ok).toBe(true);
+  });
+});
+
+describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', () => {
+  const MARK = 'ZQXOLDMINUS';
+  const addMinusRule = async () => (await ok(s.teacherA.post(rulesPath(), { label: { en: MARK }, icon: 'bell', value: -1 }))).id as string;
+  const classroomPaths = (lessonId: string, endedLessonId?: string) => [
+    `/api/classroom/contexts/${s.ctxA.id}/lesson`,
+    `/api/classroom/contexts/${s.ctxA.id}/roster?lessonId=${lessonId}`,
+    `/api/classroom/contexts/${s.ctxA.id}/students/${ada}/card`,
+    ...(endedLessonId ? [`/api/classroom/lessons/${endedLessonId}/summary`] : []),
+    `/api/classroom/lessons/active`,
+    `/api/teacher/contexts`,
+  ];
+
+  it('a minus appears in exactly three places: the lesson state for 30 seconds, and the running lesson’s give list; nowhere else, never from an earlier lesson', async () => {
+    await enable();
+    const old = await addMinusRule();
+    const first = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    await give(first, await rule('Great idea'), [ada]);
+    const g = await give(first, old, [ada]);
+    // Place 1 and 3 while it is fresh and the lesson runs.
+    expect(JSON.stringify((await state()).recent)).toContain(MARK);
+    expect(JSON.stringify((await view(first)).gives)).toContain(MARK);
+    // Everything else on a classroom screen: no minus name, no minus count, in the polled lesson state only inside `classPoints.recent`.
+    const lesson = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/lesson`));
+    expect(JSON.stringify({ ...lesson, classPoints: undefined })).not.toContain(MARK);
+    expect(Object.keys(lesson.classPoints).sort()).toEqual(['lastPlus', 'recent', 'totals']);
+    for (const path of classroomPaths(first).filter((x) => !x.endsWith('/lesson'))) expect(JSON.stringify(await ok(s.teacherA.get(path))), path).not.toContain(MARK);
+    // 31 seconds later the lesson state has no line of it; only the running lesson's list still does.
+    env.clock.t += 31_000;
+    expect(JSON.stringify(await state())).not.toContain(MARK);
+    expect((await state()).totals).toEqual({ [ada]: 1 });
+    expect(JSON.stringify((await view(first)).gives)).toContain(MARK);
+    expect(g.ok).toBe(true);
+    await endLesson(s.teacherA, s.ctxA.id, first);
+    // The rule itself goes away too, so its name can only come from the child's old line.
+    await ok(s.teacherA.post(`/api/teacher/class-points/rules/${old}/archive`, { archived: true }));
+    const second = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    for (const path of classroomPaths(second, first)) expect(JSON.stringify(await ok(s.teacherA.get(path))), path).not.toContain(MARK);
+    // The module's own GET: another lesson, or the ended one, lists nothing.
+    for (const id of [first, second, undefined]) expect(JSON.stringify(await view(id)), String(id)).not.toContain(MARK);
+    expect((await view(first)).gives).toEqual([]);
+    const card = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${ada}/card`));
+    expect(card.items.find((i: { key: string }) => i.key === 'classPoints')).toEqual({ key: 'classPoints', data: { total: 1 } });
+    const st = await state();
+    expect(st.recent).toEqual([]);
+    expect(Object.values(st.totals as Record<string, number>).every((n) => n >= 0)).toBe(true);
+  });
+
+  it('a line taken back with Undo or voided in the teacher area is no longer in the lesson state', async () => {
+    await enable();
+    const minus = await addMinusRule();
+    const lessonId = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    const g = await give(lessonId, minus, [bora]);
+    expect((await state()).recent).toHaveLength(1);
+    await undo(lessonId, g.result.batchId);
+    expect(JSON.stringify(await state())).not.toContain(MARK);
+    expect((await view(lessonId)).gives).toEqual([]);
+  });
+
+  it('the classroom card allow-list and the polled state carry no negative number', async () => {
+    const { lessonId, plus, minus } = await lessonWithPoints();
+    await give(lessonId, minus, [ada]);
+    await give(lessonId, plus, [ada]);
+    await give(lessonId, minus, [ada]);
+    await give(lessonId, minus, [ada]);
+    const card = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${ada}/card`));
+    expect(card.items.find((i: { key: string }) => i.key === 'classPoints')).toEqual({ key: 'classPoints', data: { total: 0 } });
+    const nums = JSON.stringify((await state()).totals).match(/-d+/g);
+    expect(nums).toBeNull();
+  });
+
+  it('the history of lines is teacher access only', async () => {
+    await enable();
+    expect((await s.teacherA.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '2468' })).status).toBe(200);
+    expect((await s.teacherA.post('/api/classroom/enter')).status).toBe(200);
+    expect((await s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/class-points/history`)).status).toBe(423);
+  });
+});

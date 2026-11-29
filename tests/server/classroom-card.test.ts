@@ -154,7 +154,11 @@ describe('classroom card boundary (D-154; GRP-7, SEC-3, GOL-6)', () => {
     const declared = SERVER_MODULES.flatMap((m) => (m.classroomCard ?? []).map((c) => ({ key: c.key, module: m.policyKey })));
     expect(declared.map((d) => d.key).sort()).toEqual([...allowed].sort());
     expect(new Set(declared.map((d) => d.key)).size).toBe(declared.length);
-    for (const d of declared) expect(['achievements', 'superSpeakers', 'assistant', 'counters']).toContain(d.module);
+    for (const d of declared) expect(['achievements', 'classPoints', 'superSpeakers', 'assistant', 'counters']).toContain(d.module);
+    // CPT-8 (D-220): the Class Points item can only say a total, never below 0.
+    const points = ClassroomCardItem.options.find((o) => o.shape.key.value === 'classPoints')!;
+    expect(points.safeParse({ key: 'classPoints', data: { total: -1 } }).success).toBe(false);
+    expect(points.parse({ key: 'classPoints', data: { total: 3, lines: [{ value: -1 }] } })).toEqual({ key: 'classPoints', data: { total: 3 } });
   });
 });
 

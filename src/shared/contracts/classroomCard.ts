@@ -5,7 +5,7 @@
  *
  * `ClassroomCardItem` is an allow-list: a module adds an item through its server manifest's
  * `classroomCard`, and its key and shape must be a member of this union. Allowed: recent achievements,
- * the student's own Super Speakers points this week (never a rank), days as the class assistant this
+ * the Class Points total, the student's own Super Speakers points this week (never a rank), days as the class assistant this
  * term, and the per-student counters only while the reminder boxes are on (they are on the card
  * already). Never: attendance, homework, goals or any student text, levels, Secret Student data,
  * notes, ranks or comparisons with classmates.
@@ -24,6 +24,8 @@ export const ClassroomCardItem = z.discriminatedUnion('key', [
       items: z.array(z.object({ id: z.string(), name: LocalizedText, icon: BadgeIconKey, tier: Tier, awardedOn: z.string() })),
     }),
   }),
+  /** The child's Class Points total only (S38a, D-220): never below 0, never a minus line or history. */
+  z.object({ key: z.literal('classPoints'), data: z.object({ total: z.number().int().min(0) }) }),
   /** The student's own Super Speakers points this week (no rank, no other student). */
   z.object({ key: z.literal('superSpeakers'), data: z.object({ points: z.number().int().min(1) }) }),
   /** Days the student was the class assistant in this class+subject this term, up to today. */

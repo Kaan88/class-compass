@@ -36,6 +36,8 @@ export const CONTEXT_MODULE_CATALOG = [
   { key: 'achievements', defaultAvailability: 'enabled' },
   /** S25d (D-188): opt-in per class+subject (the teacher turns it on in Class settings). */
   { key: 'lessonGoals', defaultAvailability: 'enabled', contextDefault: 'off' },
+  /** S38a (D-219): Class Points, opt-in per class+subject like lesson goals. */
+  { key: 'classPoints', defaultAvailability: 'enabled', contextDefault: 'off' },
 ] as const satisfies readonly CatalogEntry[];
 
 /** Photos and audio stay off until consent is confirmed (D-014, D-026). */

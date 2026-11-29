@@ -216,6 +216,23 @@ describe('edit operations (pointer and keyboard)', () => {
     expect(stepSize(DEFAULT_LAYOUT, 'counters', 'up')).toBe(DEFAULT_LAYOUT); // already one twelfth
   });
 
+  it('the Class Points box takes the Achievements button’s place in the dock while Achievements is merged away, and a stored layout with achievements stays valid (S38a, D-226)', () => {
+    const base = ['core.students', 'core.timer', 'core.dock', 'focus', 'routine', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework'] as const;
+    const both = effectiveLayout(DEFAULT_LAYOUT, new Set([...base, 'classPoints']));
+    expect(both.dock).toContain('classPoints');
+    expect(both.dock).not.toContain('achievements');
+    expect(both.dock.indexOf('classPoints')).toBe(DEFAULT_LAYOUT.dock.indexOf('achievements'));
+    expect(layoutIssues(both)).toEqual([]);
+    const achievementsOnly = effectiveLayout(DEFAULT_LAYOUT, new Set([...base, 'achievements']));
+    expect(achievementsOnly.dock).toContain('achievements');
+    expect(achievementsOnly.dock).not.toContain('classPoints');
+    // A layout the teacher saved before Class Points existed (achievements in the dock) is still valid.
+    expect(layoutIssues(DEFAULT_LAYOUT)).toEqual([]);
+    // Class Points is a 4-wide box, a dock button by default, so the default board's rows are unchanged.
+    expect(BOX_CATALOGUE.classPoints.minW).toBe(4);
+    expect(BOX_CATALOGUE.classPoints.defaultPlace).toBe('dock');
+  });
+
   it('dock: a panel goes to the dock and comes back as a box; the dock order can change', () => {
     const docked = toDock(DEFAULT_LAYOUT, 'counters');
     expect(docked.rows[1]!.boxes).toEqual([{ key: 'focus', w: 12 }]);

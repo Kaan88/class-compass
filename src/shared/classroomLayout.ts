@@ -24,7 +24,7 @@ export const MAX_BOXES_PER_ROW = 4;
 /** A stored layout is at most this many bytes of JSON. */
 export const MAX_LAYOUT_BYTES = 8192;
 
-export const BOX_KEYS = ['core.timer', 'core.students', 'core.dock', 'routine', 'focus', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework', 'achievements', 'lessonGoal'] as const;
+export const BOX_KEYS = ['core.timer', 'core.students', 'core.dock', 'routine', 'focus', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework', 'achievements', 'lessonGoal', 'classPoints'] as const;
 export type BoxKey = (typeof BOX_KEYS)[number];
 
 export interface BoxSpec {
@@ -49,6 +49,11 @@ export interface BoxSpec {
    * student grid (which costs the grid height).
    */
   nextTo?: { key: BoxKey; w: number };
+  /**
+   * S38a (D-226): while this box is offered it stands in for that one (which is then not offered, see
+   * the client's `dashboardSlotsFor`). A stored layout that docks the other box gets this one there.
+   */
+  takesPlaceOf?: BoxKey;
 }
 
 const spec = (key: BoxKey, s: Partial<Omit<BoxSpec, 'key'>>): BoxSpec => ({ key, core: false, row: true, dock: true, defaultPlace: 'row', required: false, fixed: false, minW: 3, minH: 1, ...s });
@@ -71,6 +76,11 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
    * (the counters give the width), so it never takes a row of height from the student grid.
    */
   lessonGoal: spec('lessonGoal', { minW: 3, nextTo: { key: 'focus', w: 4 } }),
+  /**
+   * S38a (D-219, D-226): Class Points. In the dock it is the one "Points and achievements" button; as a
+   * box it is a small strip with a Give button.
+   */
+  classPoints: spec('classPoints', { defaultPlace: 'dock', minW: 4, takesPlaceOf: 'achievements' }),
 };
 
 export const isBoxKey = (k: string): k is BoxKey => (BOX_KEYS as readonly string[]).includes(k);
@@ -308,6 +318,13 @@ export function effectiveLayout(stored: unknown, available: ReadonlySet<BoxKey>)
   const l = cloneLayout(isValidLayout(stored) ? stored : DEFAULT_LAYOUT);
   const isAvailable = (k: BoxKey) => BOX_CATALOGUE[k].core || available.has(k);
   for (const k of placedKeys(l)) if (!isAvailable(k) && !l.dock.includes(k)) removeFromRows(l, k);
+  // A box that stands in for another (D-226) takes its place in the dock, so the button does not move.
+  for (const k of BOX_KEYS) {
+    const old = BOX_CATALOGUE[k].takesPlaceOf;
+    if (!old || !isAvailable(k) || isAvailable(old) || placedKeys(l).includes(k)) continue;
+    const at = l.dock.indexOf(old);
+    if (at >= 0) l.dock[at] = k;
+  }
   l.dock = l.dock.filter(isAvailable);
   const placed = new Set(placedKeys(l));
   for (const k of BOX_KEYS) {

@@ -8,6 +8,7 @@ import { achievementsGenerator } from './achievements.ts';
 import { assistantGenerator } from './assistant.ts';
 import { attendanceGenerator } from './attendance.ts';
 import { avatarsGenerator } from './avatars.ts';
+import { classPointsGenerator } from './classPoints.ts';
 import { countersGenerator } from './counters.ts';
 import { goalsGenerator } from './goals.ts';
 import { groupingGenerator } from './grouping.ts';
@@ -30,6 +31,7 @@ export const HISTORY_GENERATORS: readonly HistoryGenerator[] = [
   assistantGenerator,
   homeworkGenerator,
   goalsGenerator,
+  classPointsGenerator,
   achievementsGenerator,
   avatarsGenerator,
   superSpeakersGenerator,

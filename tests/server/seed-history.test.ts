@@ -149,6 +149,22 @@ describe('seed:demo-history', () => {
     expect(rows(`audit_events where action = 'lesson_goal.review'`)).toBe(answered);
     for (const text of env.db.$client.prepare('select text from lesson_goals').all() as Array<{ text: string }>) expect(text.text.length).toBeLessThanOrEqual(140);
 
+    // Class Points (S38a, D-219): opt-in, switched on by the English teacher in 3-A English only (audited);
+    // plus and minus points given in class, one give taken back with Undo, one child reset; the
+    // ledger's numbers are unique per class+subject and no total is below 0.
+    const pointContexts = env.db.$client
+      .prepare(`select c.name as cls, json_extract(s.name, '$.en') as subject from context_modules m join teaching_contexts t on t.id = m.context_id join classes c on c.id = t.class_id join subjects s on s.id = t.subject_id where m.module = 'classPoints' and m.enabled = 1`)
+      .all();
+    expect(pointContexts).toEqual([{ cls: '3-A', subject: 'English' }]);
+    expect(rows('class_point_rules where archived_at is null')).toBe(9);
+    expect(rows('class_point_events where value > 0 and voided_at is null')).toBeGreaterThan(20);
+    expect(rows('class_point_events where value < 0')).toBeGreaterThan(0);
+    expect(rows('class_point_events where voided_at is not null and void_reason is null')).toBeGreaterThan(0);
+    expect(rows('class_point_resets')).toBe(1);
+    expect(rows('(select context_id, seq from class_point_events group by context_id, seq having count(*) > 1)')).toBe(0);
+    expect(rows(`audit_events where action = 'classPoints.reset'`)).toBe(1);
+    expect(rows(`audit_events where action = 'classPoints.undo'`)).toBe(1);
+
     // No lesson on a weekend or in the future; nothing is left running.
     const all = env.db.select().from(lessons).all();
     for (const l of all) {
