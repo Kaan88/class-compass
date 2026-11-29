@@ -18,8 +18,10 @@ All names in this file are fictional (the demo school's style).
 
 ## Rethink (teacher 2026-11-26, answers 2026-11-29): ClassDojo-like points
 
-**This section replaces the 2026-11-25 decisions below wherever they disagree.** A redesign of this
-brief (and new mockups) follows; until then the rest of the file is the old proposal. The numbers in
+**This section replaces the 2026-11-25 decisions below wherever they disagree.** The redesign is
+`docs/design/2026-11-30-class-points-plan.md` (stage S38, mockups `class-points-mockups/points.html`); it
+holds the later answers of 2026-11-30 and wins over this section where they differ (a floor at 0, and
+photos of famous people allowed for character pictures). The rest of this file is the old proposal. The numbers in
 this file are stale: S37 and D-218 were taken by the automatic lesson end, so the redesign takes the
 next free stage and decision numbers.
 
