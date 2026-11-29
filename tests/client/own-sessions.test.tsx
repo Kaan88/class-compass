@@ -12,10 +12,14 @@ import type { Locale } from '../../src/shared/i18n/index.ts';
 import { en, tr } from '../messages.ts';
 
 const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
+let hold: Promise<void> | null = null;
+let listFails = false;
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: vi.fn(async (ep: { path: string }, input: Record<string, unknown>) => {
     calls.push({ path: ep.path, input });
+    if (listFails && ep.path === '/api/auth/sessions') throw new Error('The list could not be loaded');
+    if (hold) await hold;
     return ep.path.endsWith('end-others') ? { ended: 2 } : { ok: true };
   }),
 }));
@@ -27,16 +31,16 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 10, 30, 9, 0);
 const MINE = {
   sessions: [
-    { id: 's-here', current: true, browser: 'chrome', os: 'windows', method: 'passkey', createdAt: NOW - 2 * DAY, lastSeenAt: NOW },
-    { id: 's-phone', current: false, browser: 'safari', os: 'ios', method: 'email_link', createdAt: NOW - 20 * DAY, lastSeenAt: NOW - 3 * DAY },
-    { id: 's-old', current: false, browser: null, os: null, method: null, createdAt: NOW - 60 * DAY, lastSeenAt: NOW - 40 * DAY },
+    { id: 's-here', current: true, browser: 'chrome', os: 'windows', method: 'passkey', classroomScreen: false, createdAt: NOW - 2 * DAY, lastSeenAt: NOW },
+    { id: 's-phone', current: false, browser: 'safari', os: 'ios', method: 'email_link', classroomScreen: false, createdAt: NOW - 20 * DAY, lastSeenAt: NOW - 3 * DAY },
+    { id: 's-old', current: false, browser: null, os: null, method: null, classroomScreen: true, createdAt: NOW - 60 * DAY, lastSeenAt: NOW - 40 * DAY },
   ],
 };
 const ONLY_HERE = { sessions: [MINE.sessions[0]] };
 
 function render1(data: unknown, locale: Locale = 'en') {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, enabled: false } } });
-  qc.setQueryData(OWN_SESSIONS, data);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, enabled: data !== undefined ? false : true } } });
+  if (data !== undefined) qc.setQueryData(OWN_SESSIONS, data);
   return render(
     <QueryClientProvider client={qc}>
       <I18nProvider locale={locale}><SessionsSection /></I18nProvider>
@@ -47,6 +51,8 @@ function render1(data: unknown, locale: Locale = 'en') {
 afterEach(() => {
   cleanup();
   calls.length = 0;
+  hold = null;
+  listFails = false;
 });
 
 describe('Profile: where you are signed in (S39, D-227)', () => {
@@ -60,17 +66,20 @@ describe('Profile: where you are signed in (S39, D-227)', () => {
     expect(within(rows[1]!).getByText(/Safari on an iPhone or iPad/u)).toBeTruthy();
     expect(within(rows[1]!).getByText(/Signed in with an email link or code/u)).toBeTruthy();
     // A session from before devices were recorded.
-    expect(within(rows[2]!).getByText(en['sessions.unknownDevice'])).toBeTruthy();
+    expect(within(rows[2]!).getByText(new RegExp(en["sessions.unknownDevice"], "u"))).toBeTruthy();
     expect(within(rows[2]!).getByText(new RegExp(en['sessions.unknownDeviceHint'], 'u'))).toBeTruthy();
     // The button names its device for a screen reader.
-    expect(screen.getByRole('button', { name: 'Sign out Safari on an iPhone or iPad' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Sign out Safari on an iPhone or iPad, signed in .*2026/u })).toBeTruthy();
+    // A classroom screen is tagged, so ending it is no surprise.
+    expect(within(rows[2]!).getByText(new RegExp(en['sessions.classroomScreen'], 'u'))).toBeTruthy();
+    expect(within(rows[1]!).queryByText(new RegExp(en['sessions.classroomScreen'], 'u'))).toBeNull();
     // No address and no cookie value anywhere in the card.
     expect(screen.getByTestId('sessions').textContent).not.toMatch(/\d+\.\d+\.\d+\.\d+|s-phone|s-here/u);
   });
 
   it('signs one other device out with its id', async () => {
     render1(MINE);
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out Safari on an iPhone or iPad' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Sign out Safari on an iPhone or iPad, signed in .*2026/u }));
     await waitFor(() => expect(calls).toEqual([{ path: '/api/auth/sessions/:sessionId', input: { sessionId: 's-phone' } }]));
   });
 
@@ -78,10 +87,30 @@ describe('Profile: where you are signed in (S39, D-227)', () => {
     render1(MINE);
     fireEvent.click(screen.getByRole('button', { name: en['sessions.signOutOthers'] }));
     expect(await screen.findByText(new RegExp('Personal tokens for AI tools are not affected', 'u'))).toBeTruthy();
+    expect(screen.getByText(en['sessions.signOutOthersClassroom'])).toBeTruthy();
     expect(calls).toEqual([]);
     const confirm = screen.getAllByRole('button', { name: en['sessions.signOutOthers'] }).at(-1)!;
     fireEvent.click(confirm);
     await waitFor(() => expect(calls).toEqual([{ path: '/api/auth/sessions/end-others', input: {} }]));
+  });
+
+  it('disables a row Sign out while its call runs, so a second press cannot meet a 404', async () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    render1(MINE);
+    const name = /^Sign out Safari on an iPhone or iPad, signed in /u;
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name }));
+    release();
+    await waitFor(() => expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false));
+    expect(calls.filter((c) => c.path.includes(':sessionId'))).toHaveLength(1);
+  });
+
+  it('says so when the list cannot be loaded', async () => {
+    listFails = true;
+    render1(undefined);
+    expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
   it('offers nothing to end when this is the only device', () => {
@@ -96,6 +125,6 @@ describe('Profile: where you are signed in (S39, D-227)', () => {
     expect(screen.getByText(new RegExp(`Chrome \\(Windows\\) · ${tr['sessions.thisDevice']}`, 'u'))).toBeTruthy();
     expect(screen.getByText(/Giriş yöntemi: geçiş anahtarı/u)).toBeTruthy();
     expect(screen.getByRole('button', { name: tr['sessions.signOutOthers'] })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Safari (iPhone ya da iPad) oturumunu kapat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Oturumu kapat: Safari \(iPhone ya da iPad\), giriş .*2026/u })).toBeTruthy();
   });
 });

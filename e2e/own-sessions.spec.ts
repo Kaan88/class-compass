@@ -36,9 +36,9 @@ test('Profile lists the own sessions, signs one device out and all the others', 
 
     // One device: the Firefox on Linux one.
     expect((await api(firefox, 'GET', '/api/auth/me')).status).toBe(200);
-    await section.getByRole('button', { name: 'Sign out Firefox on Linux' }).first().click();
+    await section.getByRole('button', { name: /^Sign out Firefox on Linux, signed in / }).click();
     await expect(page.getByText('That device is signed out.')).toBeVisible();
-    await expect(section.getByRole('button', { name: 'Sign out Firefox on Linux' })).toHaveCount(0);
+    await expect(section.getByRole('button', { name: /^Sign out Firefox on Linux, signed in / })).toHaveCount(0);
     expect((await api(firefox, 'GET', '/api/auth/me')).status).toBe(401);
     expect((await api(second, 'GET', '/api/auth/me')).status).toBe(200);
 

@@ -93,8 +93,9 @@ async function addPasskey(c: Client, device = new Authenticator(), name = 'My ph
 }
 
 /** Sign in on a fresh browser with the device's passkey. */
-async function passkeySignIn(device: Authenticator, over: Parameters<Authenticator['get']>[1] = {}) {
+async function passkeySignIn(device: Authenticator, over: Parameters<Authenticator['get']>[1] = {}, userAgent?: string) {
   const c = new Client(env);
+  c.userAgent = userAgent;
   const started = await ok(c.post('/api/auth/passkeys/signin/start'));
   const r = await c.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options, over) });
   return { c, r, options: started.options };
@@ -155,6 +156,15 @@ describe('passkeys (S33, D-210)', () => {
     const asBoss = await passkeySignIn(boss.device);
     expect(asBoss.r.body).toMatchObject({ id: s.adminUser.id, role: 'admin' });
     expect((await asBoss.c.get('/api/admin/users')).status).toBe(200);
+  });
+
+  it('a passkey sign-in records the browser and system family of its session, never the header (S39, D-227)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    const { c, r } = await passkeySignIn(device, {}, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15');
+    expect(r.status).toBe(200);
+    const mine = (await ok(c.get('/api/auth/sessions'))).sessions;
+    expect(mine[0]).toMatchObject({ current: true, method: 'passkey', browser: 'safari', os: 'macos' });
   });
 
   it('refuses a wrong site, a missing fingerprint check, a broken signature, an unknown key, a replay and a deactivated account, all with one answer', async () => {

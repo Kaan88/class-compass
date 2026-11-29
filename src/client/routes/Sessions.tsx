@@ -9,11 +9,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
 import { call } from '../lib/api.ts';
+import { dateTimeFormat } from '../../shared/intl.ts';
 import { errorText } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { showToast } from '../lib/toast.ts';
 import { Button } from '../ui/Button.tsx';
 import { DialogActions, Modal } from '../ui/Dialog.tsx';
+import { Alert } from '../ui/Feedback.tsx';
 
 type OwnSession = z.infer<typeof Auth.OwnSession>;
 export const OWN_SESSIONS = ['sensitive', 'account', 'sessions'];
@@ -24,7 +26,9 @@ export function SessionsSection() {
   const list = useQuery({ queryKey: OWN_SESSIONS, queryFn: () => call(Auth.listOwnSessions, {}) });
   const [confirmOthers, setConfirmOthers] = useState(false);
   const [busy, setBusy] = useState(false);
-  const when = (ms: number) => new Intl.DateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
+  // Sessions whose Sign out is under way: a second press would only meet a 404.
+  const [ending, setEnding] = useState<ReadonlySet<string>>(new Set());
+  const when = (ms: number) => dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
   const refresh = () => qc.invalidateQueries({ queryKey: OWN_SESSIONS });
   const device = (s: OwnSession): string => {
     if (s.browser && s.os) return t('sessions.device', { browser: t(`sessions.browser.${s.browser}`), os: t(`sessions.os.${s.os}`) });
@@ -35,6 +39,7 @@ export function SessionsSection() {
   const items = list.data?.sessions ?? [];
   const others = items.filter((s) => !s.current);
   const signOut = async (s: OwnSession) => {
+    setEnding((p) => new Set(p).add(s.id));
     try {
       await call(Auth.endOwnSession, { sessionId: s.id });
       showToast({ message: t('sessions.signedOut'), kind: 'success' });
@@ -42,6 +47,11 @@ export function SessionsSection() {
       showToast({ message: errorText(t, err), kind: 'error' });
     }
     await refresh();
+    setEnding((p) => {
+      const next = new Set(p);
+      next.delete(s.id);
+      return next;
+    });
   };
   return (
     <section className="cc-card cc-stack" aria-labelledby="sessions-title" data-testid="sessions">
@@ -50,6 +60,7 @@ export function SessionsSection() {
       </h2>
       <p className="cc-muted">{t('sessions.explain')}</p>
       {list.isLoading ? <p>{t('common.loading')}</p> : null}
+      {list.error ? <Alert>{errorText(t, list.error)}</Alert> : null}
       <ul className="cc-stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {items.map((s) => (
           <li key={s.id} className="cc-row" style={{ justifyContent: 'space-between' }} data-testid="session-row">
@@ -57,6 +68,7 @@ export function SessionsSection() {
               <div style={{ fontWeight: 700 }}>
                 {device(s)}
                 {s.current ? ` · ${t('sessions.thisDevice')}` : ''}
+                {s.classroomScreen ? ` · ${t('sessions.classroomScreen')}` : ''}
               </div>
               <div className="cc-muted">
                 {s.method ? `${t('sessions.signedInWith', { method: t(`sessions.method.${s.method}`) })} · ` : ''}
@@ -68,7 +80,7 @@ export function SessionsSection() {
               </div>
             </div>
             {s.current ? null : (
-              <Button size="small" aria-label={t('sessions.signOutDevice', { device: device(s) })} onPress={() => void signOut(s)}>
+              <Button size="small" isDisabled={ending.has(s.id)} aria-label={t('sessions.signOutDevice', { device: device(s), when: when(s.createdAt) })} onPress={() => void signOut(s)}>
                 {t('sessions.signOut')}
               </Button>
             )}
@@ -85,6 +97,7 @@ export function SessionsSection() {
       ) : null}
       <Modal isOpen={confirmOthers} onOpenChange={setConfirmOthers} title={t('sessions.signOutOthers')}>
         <p>{t('sessions.signOutOthersExplain')}</p>
+        <p>{t('sessions.signOutOthersClassroom')}</p>
         <DialogActions>
           <Button onPress={() => setConfirmOthers(false)}>{t('common.cancel')}</Button>
           <Button

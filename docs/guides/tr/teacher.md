@@ -45,10 +45,10 @@ E-posta adresinizle giriş yaparsınız (bağlantı, kod, Google); bu yüzden **
 
 ### Oturumunuzun açık olduğu yerler
 
-Bir cihazda 90 gün kullanılmazsa (en çok bir yıl) oturumunuz açık kalır; bu yüzden kaybolan bir dizüstü bilgisayar ya da telefon, ya da size ait olmayan bir bilgisayar dikkat ister. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümü, hesabınıza giriş yapılmış tüm tarayıcıları listeler: tarayıcı ve sistem (örneğin "Chrome (Windows)"), nasıl giriş yaptığınız, ne zaman girdiğiniz ve en son ne zaman kullanıldığı. Kullandığınız cihazın yanında **Bu cihaz** yazar. Liste var olmadan önce açılan oturumlar **Bilinmeyen cihaz** olarak görünür. Listede hiçbir adres yer almaz.
+Oturumunuz bir cihazda, 90 gün hiç kullanılmadıkça açık kalır (en çok bir yıl); bu yüzden kaybolan bir dizüstü bilgisayar ya da telefon, ya da size ait olmayan bir bilgisayar dikkat ister. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümü, hesabınıza giriş yapılmış tüm tarayıcıları listeler: tarayıcı ve sistem (örneğin "Chrome (Windows)"), nasıl giriş yaptığınız, ne zaman girdiğiniz ve en son ne zaman kullanıldığı. Kullandığınız cihazın yanında **Bu cihaz** yazar. Liste var olmadan önce açılan oturumlar **Bilinmeyen cihaz** olarak görünür. Listede hiçbir adres yer almaz.
 
 - Bir cihazın yanındaki **Oturumu kapat**, o tarayıcının oturumunu kapatır; yeniden giriş yapması gerekir. Hiçbir şey silinmez.
-- **Diğer tüm cihazlarda oturumu kapat** (önce sorar) bu cihaz dışındaki tüm tarayıcıların oturumunu kapatır. Cihaz kaybında ya da her gün kullanmadığınız bir bilgisayarda giriş yaptıktan sonra kullanın. Bu cihazdan çıkmak için her zamanki gibi menüdeki **Çıkış yap**'a basın.
+- **Diğer tüm cihazlarda oturumu kapat** (önce sorar) bu cihaz dışındaki tüm tarayıcıların oturumunu kapatır. Cihaz kaybında ya da her gün kullanmadığınız bir bilgisayarda giriş yaptıktan sonra kullanın. Sizin adınıza açık bir sınıf ekranı varsa (satırında **Sınıf ekranı** yazar) onun oturumu da kapanır. Bu cihazdan çıkmak için her zamanki gibi menüdeki **Çıkış yap**'a basın.
 - Yapay zekâ araçları için kişisel anahtarlar ayrı bir listedir (aynı sayfada **Yapay zekâ araçları**) ve etkilenmez: anahtarı olan bir cihaz kaybolduysa anahtarı orada iptal edin.
 - E-posta adresinizi değiştirdiğinizde diğer cihazlarınızın oturumu zaten kendiliğinden kapanır.
 

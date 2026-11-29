@@ -10,6 +10,7 @@
 import { sql } from 'drizzle-orm';
 import { integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_SOUND_VOLUME, DEFAULT_WEATHER, TIME_UP_SOUNDS } from '../../shared/classDisplay.ts';
+import { DEVICE_BROWSERS, DEVICE_SYSTEMS } from '../lib/device.ts';
 import { FILE_KINDS } from '../../shared/contracts/files.ts';
 import { IMPORT_SOURCE_TYPES, type ImportFlag } from '../../shared/contracts/import.ts';
 import { STARTER_KINDS } from '../../shared/text/starters.ts';
@@ -262,8 +263,8 @@ export const sessions = sqliteTable(
     /** How the session was signed in (S13b, D-108): a fresh email-link/invite session counts as re-authentication for 15 minutes. */
     authMethod: text('auth_method', { enum: ['password', 'email_link', 'invite', 'google', 'passkey', 'sso', 'student_link', 'scorer_link', 'scorer_pairing', 'display_link'] }),
     /** S39 (D-227): a coarse description of where a person's own session was signed in (browser and system families, `lib/device.ts`); never the User-Agent itself, never an IP address. Null for older sessions. */
-    deviceBrowser: text('device_browser'),
-    deviceOs: text('device_os'),
+    deviceBrowser: text('device_browser', { enum: DEVICE_BROWSERS }),
+    deviceOs: text('device_os', { enum: DEVICE_SYSTEMS }),
     createdAt: integer('created_at').notNull(),
     lastSeenAt: integer('last_seen_at').notNull(),
     expiresAt: integer('expires_at').notNull(),

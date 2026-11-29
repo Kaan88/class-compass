@@ -11,7 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { mcpTokens, sessions } from '../../src/server/db/schema.ts';
 import { describeDevice } from '../../src/server/lib/device.ts';
 import { SESSION_IDLE_MS } from '../../src/server/lib/http.ts';
-import { Client, makeEnv, type TestEnv } from '../helpers.ts';
+import { Client, FakeMailer, makeEnv, type TestEnv } from '../helpers.ts';
 import { makeToken, PASSWORD, setAi } from '../mcp-helpers.ts';
 import { buildSchool, ok } from '../school-fixture.ts';
 
@@ -48,6 +48,8 @@ describe('the coarse device description (D-227)', () => {
     expect(describeDevice(FIREFOX_LINUX)).toEqual({ browser: 'firefox', os: 'linux' });
     expect(describeDevice(EDGE_MAC)).toEqual({ browser: 'edge', os: 'macos' });
     expect(describeDevice(CHROME_ANDROID)).toEqual({ browser: 'chrome', os: 'android' });
+    // A headless Chrome names itself in one word, and it is still Chrome, not Safari.
+    expect(describeDevice('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/130.0.0.0 Safari/537.36')).toEqual({ browser: 'chrome', os: 'linux' });
     expect(describeDevice('curl/8.0')).toEqual({ browser: 'other', os: 'other' });
     expect(describeDevice('')).toEqual({ browser: null, os: null });
     expect(describeDevice(null)).toEqual({ browser: null, os: null });
@@ -82,7 +84,7 @@ describe('GET /api/auth/sessions (ACC-4)', () => {
     c.ip = '203.0.113.7';
     const r = await c.get('/api/auth/sessions');
     expect(r.status).toBe(200);
-    for (const row of r.body.sessions) expect(Object.keys(row).sort()).toEqual(['browser', 'createdAt', 'current', 'id', 'lastSeenAt', 'method', 'os']);
+    for (const row of r.body.sessions) expect(Object.keys(row).sort()).toEqual(['browser', 'classroomScreen', 'createdAt', 'current', 'id', 'lastSeenAt', 'method', 'os']);
     const text = JSON.stringify(r.body);
     for (const stored of env.db.select().from(sessions).all()) {
       expect(text).not.toContain(stored.tokenHash);
@@ -202,5 +204,22 @@ describe('POST /api/auth/sessions/end-others (ACC-9)', () => {
     } finally {
       await setAi(s.admin, { mcpEnabled: false });
     }
+  });
+});
+
+describe('every way of signing in records the device (D-227)', () => {
+  it('an email-link code sign-in stores the browser and system family, so a new path cannot silently store none', async () => {
+    const mailer = new FakeMailer();
+    env = await makeEnv({ SMTP_HOST: 'smtp.example.test', smtpEnabled: true, SMTP_FROM: 'noreply@example.test' }, { mailer });
+    const s = await buildSchool(env);
+    for (const [id, email] of [[s.adminUser.id, 'root@school.example'], [s.ayse.id, 'ayse@school.example'], [s.mehmet.id, 'mehmet@school.example']] as const) await ok(s.admin.patch(`/api/admin/users/${id}`, { email }));
+    await ok(s.admin.post('/api/admin/sign-in-policy/code'));
+    const code = (text: string) => /\n(\d{6})\n/u.exec(text)![1]!;
+    await ok(s.admin.put('/api/admin/sign-in-policy', { passwordsOff: true, code: code(mailer.sent.at(-1)!.text) }));
+    const c = new Client(env);
+    c.userAgent = FIREFOX_LINUX;
+    const asked = await ok(c.post('/api/auth/email-link/request', { email: 'ayse@school.example' }));
+    await ok(c.post('/api/auth/email-link/code', { requestId: asked.requestId, code: code(mailer.sent.at(-1)!.text) }));
+    expect((await list(c))[0]).toMatchObject({ current: true, method: 'email_link', browser: 'firefox', os: 'linux' });
   });
 });

@@ -316,6 +316,8 @@ export const OwnSession = z.object({
   browser: z.enum(['chrome', 'edge', 'firefox', 'safari', 'opera', 'samsung', 'other']).nullable(),
   os: z.enum(['windows', 'macos', 'ios', 'android', 'chromeos', 'linux', 'other']).nullable(),
   method: z.enum(['password', 'email_link', 'invite', 'google', 'passkey', 'sso']).nullable(),
+  /** The session is in classroom mode (a classroom screen): signing it out locks that screen out. */
+  classroomScreen: z.boolean(),
   createdAt: z.number(),
   lastSeenAt: z.number(),
 });

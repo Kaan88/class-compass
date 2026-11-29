@@ -25,7 +25,7 @@ export function describeDevice(userAgent: string | null | undefined): DeviceInfo
         ? 'samsung'
         : /\b(?:Firefox|FxiOS)\//u.test(ua)
           ? 'firefox'
-          : /\b(?:Chrome|CriOS|Chromium)\//u.test(ua)
+          : /(?:Chrome|CriOS|Chromium)\//u.test(ua)
             ? 'chrome'
             : /\bSafari\//u.test(ua)
               ? 'safari'

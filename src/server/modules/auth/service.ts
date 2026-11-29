@@ -183,6 +183,7 @@ export function listOwnSessions(db: Db, userId: string, currentSessionId: string
       browser: (s.deviceBrowser ?? null) as ReturnType<typeof describeDevice>['browser'],
       os: (s.deviceOs ?? null) as ReturnType<typeof describeDevice>['os'],
       method: s.authMethod === 'password' || s.authMethod === 'email_link' || s.authMethod === 'invite' || s.authMethod === 'google' || s.authMethod === 'passkey' || s.authMethod === 'sso' ? s.authMethod : null,
+      classroomScreen: s.classroomMode,
       createdAt: s.createdAt,
       lastSeenAt: s.lastSeenAt,
     }))
