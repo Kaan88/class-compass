@@ -1017,7 +1017,7 @@ describe('S41 review: the quote scrub, field paths and in-stream errors', () => 
 
   it('Anthropic: an error event inside the stream carries the same codes, never a name', async () => {
     const r = await runWith(anthropicAdapter, target(FAKE_KEYS.anthropic), (res) => sseOf(res, [{ type: 'error', error: { type: 'invalid_request_error', message: `messages.1.content.0.text: text content blocks must be non-empty for "Elif Kaya"` } }]));
-    expect(r.error).toMatchObject({ failure: 'PROVIDER_ERROR', detail: 'STREAM_ERROR_EVENT', providerHint: 'invalid_request_error BLANK_TEXT' });
+    expect(r.error).toMatchObject({ failure: 'PROVIDER_ERROR', detail: 'STREAM_ERROR_EVENT', providerHint: 'invalid_request_error BLANK_TEXT messages.1.content.0.text' });
     const rate = await runWith(anthropicAdapter, target(FAKE_KEYS.anthropic), (res) => sseOf(res, [{ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]));
     expect(rate.error).toMatchObject({ failure: 'RATE_LIMITED' });
   });
@@ -1036,5 +1036,69 @@ describe('S41 review: a reply of white space only is not sent back to a provider
       { role: 'user', content: 'Hello' },
       { role: 'assistant', content: 'Done' },
     ]);
+  });
+});
+
+describe('S41 re-review: Turkish apostrophes, other scripts’ quotes, cost bound, role merge, index keys', () => {
+  const hintOf = (message: string) => refusalHint({ type: 'invalid_request_error', message });
+
+  it('a quote with an apostrophe inside a word (Turkish possessives) is removed whole (fictional names)', () => {
+    const cases = [
+      `value 'Elif'in kitabı Ayşe' rejected`,
+      `Invalid value 'Mehmet'in notu Elif Kaya' for x`,
+      `input 'Elif's book Kaya' is bad`,
+      `value ‘Elif’in kitabı Ayşe’ rejected`,
+      `Bad 'Ayşe'nin' value and 'Elif Kaya'nın defteri' too`,
+      `Barış'ın value 'Elif' bad`,
+    ];
+    for (const message of cases) {
+      const hint = hintOf(message);
+      expect(hint, message).toContain('OTHER');
+      for (const name of ['Elif', 'Mehmet', 'Kaya', 'Ayşe', 'Ay e', 'Ayse', 'kitab']) expect(hint, message).not.toContain(name);
+    }
+    expect(hintOf(`value 'Elif'in kitabı Ayşe' rejected`)).toBe('invalid_request_error OTHER | value <quoted> rejected');
+    expect(hintOf(`Bad 'Ayşe'nin' value`)).toBe('invalid_request_error OTHER | Bad <quoted> value');
+  });
+
+  it('quotes of other scripts stop the sentence, so what they hold is not logged', () => {
+    for (const [open, close] of [['„', '“'], ['‚', '‘'], ['‹', '›'], ['「', '」'], ['＂', '＂'], ['′', '′'], ['´', '´'], ['ʼ', 'ʼ'], ['„', '‟']]) {
+      const hint = hintOf(`value ${open}Elif Kaya${close} z`);
+      expect(hint, open).not.toContain('Elif');
+      expect(hint, open).not.toContain('Kaya');
+      expect(hint, open).toContain('OTHER | value');
+    }
+  });
+
+  it('a megabyte of pathological input is read in bounded time', () => {
+    for (const piece of ['“', "'", '"', '`', "a'", '‘x']) {
+      const start = performance.now();
+      const hint = hintOf(piece.repeat(1_000_000 / piece.length));
+      expect(performance.now() - start, piece).toBeLessThan(200);
+      expect(hint.length).toBeLessThan(300);
+    }
+  });
+
+  it('adjacent user messages (after a blank assistant turn was dropped) become one, as roles must alternate', () => {
+    const wire = openAiMessages('', [
+      { role: 'user', content: 'First' },
+      { role: 'assistant', content: '\n' },
+      { role: 'user', content: 'Second' },
+      { role: 'assistant', content: 'Answer' },
+      { role: 'user', content: 'Third' },
+    ]);
+    expect(wire).toEqual([
+      { role: 'user', content: 'First\n\nSecond' },
+      { role: 'assistant', content: 'Answer' },
+      { role: 'user', content: 'Third' },
+    ]);
+    expect(hintOf('messages must interleave user and assistant roles')).toContain('TURN_ORDER');
+  });
+
+  it('a long numeric key after a data segment is not logged, and an odd path leaves no trailing dot', () => {
+    const field = (f: string) => refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: f });
+    expect(field('contents[1].parts[0].function_call.args.05321234567')).not.toContain('0532');
+    expect(field('contents[1].parts[0].function_call.args.05321234567')).toContain('function_call.args |');
+    expect(field('contents[1].parts[0].function_call.args.[Elif]')).toContain('function_call.args |');
+    expect(field('messages.1.content.0.text')).toContain('messages.1.content.0.text');
   });
 });

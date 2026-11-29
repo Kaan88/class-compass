@@ -22,7 +22,7 @@ const REFUSAL_KINDS: Array<[RegExp, string]> = [
   [/surrogate|unicode|utf-?8|invalid escape|invalid .{0,20}character/iu, 'BAD_UNICODE'],
   [/credit balance|billing|quota/iu, 'BILLING'],
   [/input_schema|json schema|function.{0,30}(?:parameters|schema)|(?:tool|function).{0,30}schema|invalid schema/iu, 'TOOL_SCHEMA'],
-  [/roles must alternate|first message|must be a user turn|turn order|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
+  [/roles must alternate|first message|must be a user turn|turn order|interleav\w*|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
   [/reasoning_content|thinking (?:block|is not|mode|budget)|extended thinking/iu, 'REASONING'],
 ];
 
@@ -36,7 +36,7 @@ const PATH = /^[A-Za-z_][A-Za-z0-9_]{0,40}(?:(?:\.?\[|\.)[A-Za-z0-9_]{1,40}\]?){
 /** After one of these segments the path can hold what the model or a person wrote (an argument's name, a response key). */
 const DATA_SEGMENTS = new Set(['args', 'arguments', 'response', 'input', 'content']);
 /** What may still follow a data segment: an index, or a fixed field name of the request format (`content.0.text`). */
-const FIXED_AFTER_DATA = /^(?:[0-9]+|text|type|id|name|source|data)$/u;
+const FIXED_AFTER_DATA = /^(?:[0-9]{1,4}|text|type|id|name|source|data)$/u;
 const pathOf = (v: unknown): string | null => {
   if (typeof v !== 'string' || !PATH.test(v)) return null;
   let out = '';
@@ -47,13 +47,20 @@ const pathOf = (v: unknown): string | null => {
     out += seg;
     if (DATA_SEGMENTS.has(name)) afterData = true;
   }
-  return out;
+  return out.replace(/\.$/u, '');
 };
 
-/** A quoted part, in any of the ways a validator writes one: straight, backtick, typographic; a backslash escapes a quote inside; an apostrophe inside a word opens nothing. */
-const QUOTED = /(?<![A-Za-z])'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|(?<![A-Za-z])‘[^’]*’|«[^»]*»/gu;
-/** A quote character that is still there after the quoted parts went: an unclosed quote, so what follows it may be quoted text. */
-const QUOTE_LEFT = /["`“”‘«»]|(?<![A-Za-z])['’]|['’](?![A-Za-z])/u;
+/**
+ * A quoted part, in any of the ways a validator writes one: straight, backtick, typographic; a backslash
+ * escapes a quote inside. A single quote (' ‘ ’) opens only when no letter (any alphabet, Turkish too)
+ * comes before it, and closes only when no letter comes after it, so an apostrophe inside a word
+ * (`'Elif'in kitabı Ayşe'`, `'Ayşe'nin'`) neither closes nor opens one.
+ */
+const QUOTED = /(?<!\p{L})['‘’](?:[^'‘’\\]|\\.|['‘’](?=\p{L}))*['‘’](?!\p{L})|"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|«[^»]*»/gu;
+/** A quote character still there after the quoted parts went (an unclosed quote, or one of another script's quotes): what follows it may be quoted text, so the sentence stops there. */
+const QUOTE_LEFT = /["`“”„‟«»‹›「」『』＂＇′″´ʼ‚‛]|(?<!\p{L})['‘’]|['‘’](?!\p{L})/u;
+/** The longest message `refusalHint` reads: a provider's error can be a megabyte, and the scrub must stay cheap. A cut inside a quote is safe (an unclosed quote stops the sentence). */
+const MESSAGE_READ_CHARS = 2000;
 
 /** The validator's sentence with everything it quotes removed (and anything after a quote it cannot close), reduced to plain characters and short. */
 export const scrubbedSentence = (message: string): string => {
@@ -86,7 +93,7 @@ export interface RefusalFacts {
  * sentence itself is never passed on to the person.
  */
 export function refusalHint(f: RefusalFacts): string {
-  const message = typeof f.message === 'string' ? f.message : '';
+  const message = typeof f.message === 'string' ? f.message.slice(0, MESSAGE_READ_CHARS) : '';
   const type = codeOf(f.type) ?? 'unknown';
   const code = codeOf(f.code);
   const kind = REFUSAL_KINDS.find(([re]) => re.test(message))?.[1] ?? 'OTHER';

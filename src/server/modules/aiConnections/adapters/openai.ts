@@ -41,7 +41,7 @@ function errorEvent(e: any): AiCallError {
 
 /** `reasoning`: the field to send an assistant message's reasoning back in with its tool calls (`ProviderTarget.sendReasoning`). */
 export function openAiMessages(system: string, messages: ChatMessage[], opts: { reasoning?: ReasoningField } = {}): Array<Record<string, unknown>> {
-  return [
+  const wire = [
     ...(system ? [{ role: 'system', content: wellFormed(system) }] : []),
     ...messages.flatMap((m) => {
       if (m.role === 'user') return [{ role: 'user', content: wellFormed(m.content) }];
@@ -59,6 +59,14 @@ export function openAiMessages(system: string, messages: ChatMessage[], opts: { 
       return [{ role: 'tool', tool_call_id: openAiCallId(m.toolCallId), content: wellFormed(m.content) }];
     }),
   ];
+  // Dropping a blank assistant turn can leave two user messages in a row; some servers (DeepSeek models, vLLM and llama.cpp chat templates) refuse roles that do not alternate, so they become one.
+  const out: Array<Record<string, unknown>> = [];
+  for (const m of wire) {
+    const prev = out[out.length - 1];
+    if (m.role === 'user' && prev?.role === 'user') prev.content = `${String(prev.content)}\n\n${String(m.content)}`;
+    else out.push(m);
+  }
+  return out;
 }
 
 export const openAiTools = (tools: ToolDefinition[]) => tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));

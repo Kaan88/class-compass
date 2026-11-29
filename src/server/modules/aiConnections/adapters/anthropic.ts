@@ -155,7 +155,7 @@ export const anthropicAdapter: Adapter = async function* (req) {
       } else if (type === 'error') {
         res.cancel();
         const err = new AiCallError(d.error?.type === 'overloaded_error' || d.error?.type === 'rate_limit_error' ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
-        err.providerHint = refusalHint({ type: d.error?.type, message: d.error?.message });
+        err.providerHint = refusalHint({ type: d.error?.type, message: d.error?.message, leadingPath: LEADING_PATH });
         throw err;
       }
     }
