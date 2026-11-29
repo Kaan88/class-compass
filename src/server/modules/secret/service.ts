@@ -34,7 +34,8 @@ import { newId, randomToken } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance, type AttendanceChange } from '../attendance/service.ts';
 import type { LessonRow } from '../lessons/endSteps.ts';
-import { assertLessonRunning, lessonForCommand, updateLesson } from '../lessons/service.ts';
+import { fillInLesson } from '../lessons/autoEnd.ts';
+import { assertLessonRunning, lessonForCommand, lessonForFillIn, updateLesson, type LessonTarget } from '../lessons/service.ts';
 import { assertModuleEnabled, isModuleEnabled, mergeModuleConfig, moduleConfig } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, getClass, todayFor, type ContextRow } from '../school/policy.ts';
 
@@ -300,14 +301,19 @@ function revealDto(db: Db, round: RoundRow): SecretReveal {
   };
 }
 
-function revealRound(ctx: RequestContext, round: RoundRow, opId: string | null): RoundRow {
+/**
+ * `late`: the fill-in of a lesson that ended by itself (S42, D-230). Its close hook already turned the
+ * sealed selections into `unrevealed_abandoned`; the teacher's late reveal turns them into revealed
+ * ones (the rotation counted both, so nothing else changes).
+ */
+function revealRound(ctx: RequestContext, round: RoundRow, opId: string | null, late = false): RoundRow {
   if (round.revealedAt) return round;
   const now = ctx.now();
   ctx.db.update(secretRounds).set({ revealedAt: now }).where(eq(secretRounds.id, round.id)).run();
   ctx.db
     .update(secretSelections)
     .set({ status: 'revealed', updatedAt: now })
-    .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.status, 'sealed')))
+    .where(and(eq(secretSelections.roundId, round.id), inArray(secretSelections.status, late ? ['sealed', 'unrevealed_abandoned'] : ['sealed'])))
     .run();
   const revealed = { ...round, revealedAt: now };
   // After the reveal the identities may be recorded (accountability, ACC-9), including replacements.
@@ -319,7 +325,7 @@ function revealRound(ctx: RequestContext, round: RoundRow, opId: string | null):
       action: 'secret.reveal',
       entity: 'secret_round',
       entityId: round.id,
-      after: { ...roundAudit(revealed), revealed: dto.selections.map((s) => s.student.id), absentReplaced: dto.absent.map((a) => ({ studentId: a.student.id, replacedBy: a.replacedBy })) },
+      after: { ...roundAudit(revealed), ...(late ? { late: true } : {}), revealed: dto.selections.map((s) => s.student.id), absentReplaced: dto.absent.map((a) => ({ studentId: a.student.id, replacedBy: a.replacedBy })) },
       opId,
     },
     now,
@@ -327,16 +333,27 @@ function revealRound(ctx: RequestContext, round: RoundRow, opId: string | null):
   return revealed;
 }
 
-/** 'secret.reveal' (End Lesson, LES-3/SEC-5): reveals the live round of the active lesson and returns the names. */
+/**
+ * The lesson a reveal or an outcome belongs to: the running lesson, or (S42, D-230) a lesson that ended by
+ * itself while its End Lesson fill-in is open. The fill-in runs in the teacher area, never on the board.
+ */
+function revealTarget(ctx: RequestContext, p: { contextId: string; lessonId: string }, meta: CommandMeta): LessonTarget & { late: boolean } {
+  const late = lessonForFillIn(ctx, p, meta);
+  if (late) return { ...late, late: true };
+  const target = lessonForCommand(ctx, p, meta);
+  assertLessonRunning(target.lesson);
+  return { ...target, late: false };
+}
+
+/** 'secret.reveal' (End Lesson, LES-3/SEC-5): reveals the live round of the active lesson (or of the lesson being filled in late) and returns the names. */
 export function reveal(ctx: RequestContext, p: P<'secret.reveal'>, meta: CommandMeta): SecretReveal {
-  const { context, lesson } = lessonForCommand(ctx, p, meta);
-  assertLessonRunning(lesson);
+  const { context, lesson, late } = revealTarget(ctx, p, meta);
   assertModuleEnabled(ctx.db, context.id, 'secretStudents');
   const round = liveRound(ctx.db, lesson.id);
   if (!round) throw new AppError('CONFLICT', 'No secret students were chosen in this lesson', { reason: 'NO_SECRET_ROUND' });
   const wasRevealed = Boolean(round.revealedAt);
-  const revealed = revealRound(ctx, round, meta.opId);
-  if (!wasRevealed) updateLesson(ctx, lesson, {});
+  const revealed = revealRound(ctx, round, meta.opId, late);
+  if (!wasRevealed && !late) updateLesson(ctx, lesson, {});
   return revealDto(ctx.db, revealed);
 }
 
@@ -373,28 +390,27 @@ export function earnedSecretTurns(db: Db, studentId: string, contextId: string):
 
 /** 'secret.recordOutcome' (SEC-5): Goal met / Still practising (/ not assessed), optional note and celebration. */
 export function recordOutcome(ctx: RequestContext, p: P<'secret.recordOutcome'>, meta: CommandMeta) {
-  const { context, lesson } = lessonForCommand(ctx, p, meta);
-  assertLessonRunning(lesson);
+  const { context, lesson, late } = revealTarget(ctx, p, meta);
   assertModuleEnabled(ctx.db, context.id, 'secretStudents');
   const round = liveRound(ctx.db, lesson.id);
   if (!round?.revealedAt) throw new AppError('CONFLICT', 'Reveal the secret students first', { reason: 'SECRET_NOT_REVEALED' });
   applyOutcome(ctx, round, p, meta.opId);
-  updateLesson(ctx, lesson, {});
+  if (!late) updateLesson(ctx, lesson, {});
   const sel = ctx.db.select().from(secretSelections).where(eq(secretSelections.id, p.selectionId)).get()!;
   return { selectionId: sel.id, outcome: sel.outcome, note: sel.note, celebration: sel.celebration };
 }
 
-/** End Lesson step: make sure the round is revealed, then apply outcomes sent with the end command. */
+/**
+ * End Lesson step: make sure the round is revealed, then apply outcomes sent with the end command. It also
+ * runs in a late End Lesson (S42, D-230): the lesson row is then an ended one and the round, closed
+ * unrevealed by the automatic end, is revealed now (`late`); a round the teacher revealed during the lesson
+ * only gets its outcomes.
+ */
 export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<typeof C.SecretEndStepInput>): void {
   const round = liveRound(ctx.db, lesson.id);
   if (!round) return;
-  const revealed = revealRound(ctx, round, null);
+  const revealed = revealRound(ctx, round, null, lesson.status !== 'active');
   for (const o of data.outcomes ?? []) applyOutcome(ctx, revealed, o, null);
-}
-
-/** Did this lesson have a Secret Students round (any state)? A late End Lesson never applies one (S37, D-218). */
-export function lessonHasRound(db: Db, lessonId: string): boolean {
-  return db.select({ id: secretRounds.id }).from(secretRounds).where(eq(secretRounds.lessonId, lessonId)).get() !== undefined;
 }
 
 /**
@@ -422,6 +438,20 @@ export function lessonSecret(ctx: RequestContext, lessonId: string) {
   if (!context || context.endedAt !== null) throw notFound('Lesson');
   // Earlier days are teacher-area history (PIN-gated), like the reflection note (D-055).
   if (lesson.localDate < todayFor(ctx, getClass(ctx.db, lesson.classId))) throw notFound('Lesson');
+  const round = liveRound(ctx.db, lesson.id);
+  return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt ? revealDto(ctx.db, round) : null };
+}
+
+/**
+ * The reveal of a lesson being filled in after it ended by itself (S42, D-230), for the teacher area: the
+ * same answer as `lessonSecret`, but for the teacher's own lesson inside its fill-in window (not found
+ * for any other, `LESSON_FILL_IN_CLOSED` past it). Before the reveal it carries counts only (`reveal`
+ * null): a read never reveals, the teacher's reveal is the command.
+ */
+export function fillInSecret(ctx: RequestContext, lessonId: string) {
+  const { lesson } = fillInLesson(ctx, lessonId);
+  const context = assertOwnsContext(ctx, lesson.contextId);
+  assertModuleEnabled(ctx.db, context.id, 'secretStudents');
   const round = liveRound(ctx.db, lesson.id);
   return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt ? revealDto(ctx.db, round) : null };
 }

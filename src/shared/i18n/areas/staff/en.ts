@@ -949,6 +949,7 @@ export const en = {
   'secret.redrawConfirm': 'Choose again',
   'secret.endTitle': 'Secret Students',
   'secret.noneThisLesson': 'No secret students were chosen in this lesson.',
+  'secret.lateNote': 'The lesson ended by itself before the names were shown. Reveal them here and record how it went, as far as you remember. Saving reveals them in any case.',
   'secret.reveal': 'Reveal the secret students',
   'secret.revealing': 'Revealing…',
   'secret.revealIntro': 'Our secret students were…',

@@ -291,7 +291,7 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
     env.clock.t = t0 + LESSON_AUTO_END_AFTER_MS;
     sweepForgottenLessons(env.deps);
     expect(JSON.parse(audits('lesson.auto_end')[0]!.after_json).skippedSteps).toEqual(['secretStudents', 'assistantThanks', 'achievementsWellDone', 'lessonGoal', 'reflection']);
-    const selections = () => env.db.$client.prepare('select s.id, s.status from secret_selections s join secret_rounds r on r.id = s.round_id where r.lesson_id = ?').all(lessonId) as Array<{ id: string; status: string }>;
+    const selections = () => env.db.$client.prepare('select s.id, s.status, s.outcome from secret_selections s join secret_rounds r on r.id = s.round_id where r.lesson_id = ?').all(lessonId) as Array<{ id: string; status: string; outcome: string | null }>;
     expect(selections().every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
     expect(env.db.$client.prepare('select outcome from lesson_goals where lesson_id = ?').get(lessonId)).toEqual({ outcome: null });
     expect((await notices(s.teacherA)).autoEnded.map((x: any) => x.lessonId)).toEqual([lessonId]);
@@ -305,15 +305,16 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
       reflection: { rating: 4, note: 'A good lesson.' },
     };
     const late = await endLesson(lessonId, steps);
-    expect(late).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, notApplied: ['secretStudents'], reflection: { rating: 4, note: 'A good lesson.' }, lessonGoal: { outcome: 'reached' } } });
+    expect(late).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, notApplied: [], reflection: { rating: 4, note: 'A good lesson.' }, lessonGoal: { outcome: 'reached' } } });
     expect(row(lessonId)).toMatchObject({ status: 'ended', ended_at: lastAct, auto_ended_at: null, auto_end_seen_at: null });
-    expect(selections().every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
-    expect(audits('secret.reveal')).toHaveLength(0);
+    // S42 (D-230): the Secret Student step is applied late too: revealed now, with the teacher's outcomes.
+    expect(selections().every((x) => x.status === 'revealed' && x.outcome === 'goal_met')).toBe(true);
+    expect(audits('secret.reveal')).toHaveLength(1);
     const thanked = env.db.$client.prepare('select thanked_at from assistant_assignments where context_id = ? and local_date = ?').get(s.ctxA.id, '2026-11-09') as { thanked_at: number | null } | undefined;
     if (thanked) expect(thanked.thanked_at).toBe(env.clock.t);
     const endAudit = audits('lesson.end');
     expect(endAudit).toHaveLength(1);
-    expect(JSON.parse(endAudit[0]!.after_json)).toMatchObject({ late: true, autoEndedAt: t0 + LESSON_AUTO_END_AFTER_MS, notApplied: ['secretStudents'] });
+    expect(JSON.parse(endAudit[0]!.after_json)).toMatchObject({ late: true, autoEndedAt: t0 + LESSON_AUTO_END_AFTER_MS, notApplied: [] });
     // It counts as ended by the teacher: no notice, the notification read, Got it has nothing left.
     expect((await notices(s.teacherA)).autoEnded).toEqual([]);
     expect(lessonNotifications(s.ayse.id).every((x) => x.read_at !== null)).toBe(true);

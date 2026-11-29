@@ -12,7 +12,7 @@
  *   still decide whether it plays). Skippable.
  * Every write is an outbox command naming the lesson (UX-11, LES-4).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LessonState } from '../../../shared/contracts/lessons.ts';
 import * as S from '../../../shared/contracts/secret.ts';
@@ -34,10 +34,12 @@ import { useDisplay } from '../../lib/display.ts';
 import { PanelHead } from '../../ui/Layout.tsx';
 import { Mascot, ThemeIllustration } from '../../ui/Mascot.tsx';
 import { Avatar } from '../../ui/Students.tsx';
-import { awaitCommand, lessonKey, useLessonState } from '../lessons/lessonClient.ts';
+import { awaitCommand, lessonKey, LessonStateOverride, useLessonState } from '../lessons/lessonClient.ts';
 import { endStepUi, type ClassroomContext, type DashboardSlot } from '../types.ts';
 
 export const secretKey = (lessonId: string) => ['classroom', 'secret', lessonId] as const;
+/** The reveal of a lesson being filled in late (S42, D-230): teacher area, so a sensitive key (names), never kept for the board. */
+export const secretFillInKey = (lessonId: string) => ['sensitive', 'secret', 'fillIn', lessonId] as const;
 
 /** Listed in the Secret Students manifest. */
 export const secretInvalidation: CommandInvalidation = {
@@ -147,7 +149,7 @@ export const secretDashboardSlot: DashboardSlot = {
 // ---------------------------------------------------------------- End Lesson: reveal + outcomes (SEC-5)
 type SecretStepValue = Record<string, never>;
 
-function SelectionCard({ lesson, sel, index }: { lesson: LessonState; sel: RevealedSelection; index: number }) {
+function SelectionCard({ lesson, sel, index, late }: { lesson: LessonState; sel: RevealedSelection; index: number; late: boolean }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [note, setNote] = useState(sel.note ?? '');
@@ -155,7 +157,7 @@ function SelectionCard({ lesson, sel, index }: { lesson: LessonState; sel: Revea
   const send = (patch: { outcome?: S.RevealedSelection['outcome']; note?: string | null; celebration?: boolean }) => {
     const outcome = patch.outcome ?? sel.outcome ?? 'not_assessed';
     // Optimistic: show the choice right away; the outbox sends it once (UX-10/11).
-    qc.setQueryData(secretKey(lesson.id), (d: { reveal: SecretReveal | null } | undefined) =>
+    qc.setQueryData(late ? secretFillInKey(lesson.id) : secretKey(lesson.id), (d: { reveal: SecretReveal | null } | undefined) =>
       d?.reveal ? { ...d, reveal: { ...d.reveal, selections: d.reveal.selections.map((x) => (x.selectionId === sel.selectionId ? { ...x, outcome, ...(patch.note !== undefined ? { note: patch.note } : {}), ...(patch.celebration !== undefined ? { celebration: patch.celebration } : {}) } : x)) } } : d,
     );
     void sendSecretCommand('secret.recordOutcome', {
@@ -188,19 +190,22 @@ function SelectionCard({ lesson, sel, index }: { lesson: LessonState; sel: Revea
         </div>
         <TextField label={t('secret.note')} value={note} onChange={setNote} onBlur={() => note !== (sel.note ?? '') && send({ note: note.trim() ? note.trim() : null })} maxLength={300} />
       </div>
-      <Toggle
-        label={t('secret.celebrate', { name: sel.student.fullName })}
-        isSelected={sel.celebration}
-        onChange={(v) => {
-          send({ celebration: v });
-          if (v) {
-            setCelebrate((n) => n + 1);
-            // Full-screen celebration; sounds only when the class and this device allow them (THM-5).
-            startCelebration(t('secret.wellDone', { name: sel.student.fullName }));
-          }
-        }}
-      />
-      {sel.celebration ? (
+      {/* Filled in late there is no class to celebrate with: the toggle and the full-screen show belong to the lesson (S42, D-230). */}
+      {late ? null : (
+        <Toggle
+          label={t('secret.celebrate', { name: sel.student.fullName })}
+          isSelected={sel.celebration}
+          onChange={(v) => {
+            send({ celebration: v });
+            if (v) {
+              setCelebrate((n) => n + 1);
+              // Full-screen celebration; sounds only when the class and this device allow them (THM-5).
+              startCelebration(t('secret.wellDone', { name: sel.student.fullName }));
+            }
+          }}
+        />
+      )}
+      {sel.celebration && !late ? (
         <div className="cc-reveal__celebration" role="status">
           <ThemeIllustration key={celebrate} name="celebration" width={110} motion={celebrate > 0 ? 'celebrate' : undefined} />
           <span>{t('secret.wellDone', { name: sel.student.fullName })}</span>
@@ -214,7 +219,11 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
   const { t } = useI18n();
   const qc = useQueryClient();
   const st = useLessonState(lesson.contextId).data?.data.secret ?? null;
-  const data = useQuery({ queryKey: secretKey(lesson.id), queryFn: () => call(S.lessonSecret, { lessonId: lesson.id }), enabled: Boolean(st?.revealed) });
+  // Filling in a lesson that ended by itself (S42, D-230): the teacher area reads and writes the same way, but there is no class
+  // watching, so no show and no celebration; the names come from the teacher endpoint, under a sensitive key.
+  const late = useContext(LessonStateOverride) !== null;
+  const dataKey = late ? secretFillInKey(lesson.id) : secretKey(lesson.id);
+  const data = useQuery({ queryKey: dataKey, queryFn: () => (late ? call(S.lessonFillInSecret, { lessonId: lesson.id }) : call(S.lessonSecret, { lessonId: lesson.id })), enabled: Boolean(st?.revealed) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reveal = data.data?.reveal ?? null;
@@ -259,8 +268,9 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
     try {
       const opId = await sendSecretCommand('secret.reveal', { contextId: lesson.contextId, lessonId: lesson.id });
       const result = (await awaitCommand(opId)) as SecretReveal;
-      qc.setQueryData(secretKey(lesson.id), { state: { ...st, revealed: true }, reveal: result });
-      if (motionMode(display) === 'none') {
+      qc.setQueryData(dataKey, { state: { ...st, revealed: true }, reveal: result });
+      if (late) setShow(null);
+      else if (motionMode(display) === 'none') {
         setShow(null);
         playRef.current('end');
       } else setShow({ phase: 'countdown', count: 3, shown: 0 });
@@ -278,6 +288,11 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
           <Mascot size={72} />
           <p className="cc-secret__count">{t('secret.chosenCount', { count: st.selectedCount })}</p>
         </div>
+        {late ? (
+          <p className="cc-muted" data-testid="secret-late-note">
+            {t('secret.lateNote')}
+          </p>
+        ) : null}
         <div>
           <BigButton variant="primary" onPress={() => void doReveal()} isDisabled={busy || st.revealed}>
             {busy || st.revealed ? t('secret.revealing') : t('secret.reveal')}
@@ -309,7 +324,7 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
       {reveal.selections.length === 0 ? <p className="cc-muted">{t('secret.shortfall.none')}</p> : <p className="cc-h2">{t('secret.revealIntro', { count: reveal.selections.length })}</p>}
       <ul className="cc-reveal__list">
         {visible.map((sel, i) => (
-          <SelectionCard key={sel.selectionId} lesson={lesson} sel={sel} index={inShow ? 0 : i} />
+          <SelectionCard key={sel.selectionId} lesson={lesson} sel={sel} index={inShow ? 0 : i} late={late} />
         ))}
       </ul>
       {reveal.absent.length ? (

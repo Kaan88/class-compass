@@ -946,6 +946,7 @@ export const tr = {
   'secret.redrawConfirm': 'Yeniden seç',
   'secret.endTitle': 'Gizli Öğrenciler',
   'secret.noneThisLesson': 'Bu derste gizli öğrenci seçilmedi.',
+  'secret.lateNote': 'Ders, adlar gösterilmeden kendiliğinden bitti. Adları burada açıklayıp hatırladığınız kadarıyla nasıl geçtiğini kaydedin. Kaydettiğinizde adlar her durumda açıklanır.',
   'secret.reveal': 'Gizli öğrencileri açıkla',
   'secret.revealing': 'Açıklanıyor…',
   'secret.revealIntro': 'Gizli öğrencilerimiz…',

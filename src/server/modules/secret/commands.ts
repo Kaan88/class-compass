@@ -6,7 +6,7 @@
 import { SecretCommands, SecretEndStepInput } from '../../../shared/contracts/secret.ts';
 import { command } from '../../lib/commands.ts';
 import { endLessonStep } from '../lessons/endSteps.ts';
-import { draw, lessonHasRound, endStep, recordOutcome, redraw, reveal } from './service.ts';
+import { draw, endStep, recordOutcome, redraw, reveal } from './service.ts';
 
 /** Listed in the manifest; registered once by installModules() (D-069). */
 export const secretCommands = [
@@ -17,8 +17,7 @@ export const secretCommands = [
 ];
 
 /** Before the core reflection (order 100): reveal + outcomes (SEC-5). */
-export const secretEndStep = endLessonStep({ key: 'secretStudents', module: 'secretStudents', order: 40, input: SecretEndStepInput, apply: endStep,
-  // Never applied late when the lesson had a round (S37, D-218), whatever its state: the reveal and
-  // outcomes belong to the running lesson. With no round the step does nothing, so it is simply absent.
-  canApplyLate: (db, lesson) => !lessonHasRound(db, lesson.id),
-});
+// Applied late too (S42, D-230): in the fill-in of a lesson that ended by itself the round is revealed
+// (it was closed unrevealed) and the teacher records the outcomes, in the teacher area only. `endStep`
+// works on an ended lesson, so no `canApplyLate`.
+export const secretEndStep = endLessonStep({ key: 'secretStudents', module: 'secretStudents', order: 40, input: SecretEndStepInput, apply: endStep });

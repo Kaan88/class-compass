@@ -116,12 +116,16 @@ export function dismissLessonNotice(ctx: RequestContext, lessonId: string) {
  * teacher's lesson, one that did not end by itself or was filled in already: not found (never a hint
  * that it exists). Past the window: LESSON_FILL_IN_CLOSED, so an old link says it is closed.
  */
-export function lessonFillIn(ctx: RequestContext, lessonId: string) {
+export function fillInLesson(ctx: RequestContext, lessonId: string): { lesson: typeof lessons.$inferSelect; fillInUntil: number } {
   const row = ownLessons(ctx, eq(lessons.id, lessonId)).get();
   if (!row || row.lesson.status !== 'ended' || row.lesson.autoEndedAt === null) throw notFound('Lesson');
-  const l = row.lesson;
-  const fillInUntil = lessonFillInUntil(ctx.db, l);
+  const fillInUntil = lessonFillInUntil(ctx.db, row.lesson);
   if (ctx.now() >= fillInUntil) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
+  return { lesson: row.lesson, fillInUntil };
+}
+
+export function lessonFillIn(ctx: RequestContext, lessonId: string) {
+  const { lesson: l, fillInUntil } = fillInLesson(ctx, lessonId);
   const context = assertOwnsContext(ctx, l.contextId);
   const cls = getClass(ctx.db, l.classId);
   const state = lessonStateOf(ctx, context, cls, l);

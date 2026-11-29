@@ -71,6 +71,7 @@ const { EndLessonFlow, END_LESSON_IDLE_MS, END_LESSON_KEEPALIVE_MS } = await imp
 const { endLessonTarget } = await import('../../src/client/routes/Classroom.tsx');
 const { endStepUis } = await import('../../src/client/modules/registry.ts');
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
+const { secretFillInKey } = await import('../../src/client/modules/secret/SecretPanel.tsx');
 
 const tz = 'Europe/Istanbul';
 const startedAt = Date.UTC(2026, 10, 9, 7, 5); // 10:05 in Istanbul
@@ -376,6 +377,60 @@ describe('filling in End Lesson for a lesson that ended by itself (S37, D-218)',
       expect(screen.getByTestId('lesson-fill-in-closed').textContent).toContain(m['error.LESSON_FILL_IN_CLOSED']);
       expect(screen.queryByTestId('end-lesson')).toBeNull();
       expect(screen.getByRole('link', { name: m['lessonFillIn.back'] })).toBeTruthy();
+    });
+  }
+});
+
+describe('the Secret Students step of a late End Lesson (S42, D-230; SEC-3, SEC-5)', () => {
+  const endedAt = Date.UTC(2026, 10, 6, 11, 0);
+  const lateData = (secret: unknown) => ({
+    state: {
+      lesson: { id: 'lesson-auto', contextId: 'ctx-3a', status: 'ended', startedAt: endedAt - 3600_000, endedAt, localDate: '2026-11-06', version: 3, className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, routine: { templateId: null, name: { en: 'Default' }, stages: [] }, stageIndex: 0, timer: { running: false, startedAt: null, remainingMs: 0, durationMs: 0 }, topics: [], display: { assistantVisible: null }, endSteps: ['secretStudents', 'reflection'], overdue: false, autoEndAt: endedAt },
+      today: { localDate: '2026-11-06', weekday: 5, timezone: tz, closure: null },
+      serverNow: endedAt,
+      attendanceStamp: 'off',
+      counters: null,
+      secret,
+      assistant: null,
+      grouping: null,
+      lessonGoal: null,
+    },
+    contextId: 'ctx-3a',
+    className: '3-A',
+    subjectName: { en: 'English', tr: 'İngilizce' },
+    timezone: tz,
+    endedAt,
+    fillInUntil: Date.UTC(2026, 10, 9, 21, 0),
+    notAvailable: [],
+  });
+  const state = (revealed: boolean) => ({ roundExists: true, requestedCount: 2, selectedCount: 2, shortfall: null, revealed, configuredCount: 2 });
+  const reveal = { roundId: 'r1', requestedCount: 2, selectedCount: 2, shortfall: null, revealedAt: endedAt, absent: [], selections: [
+    { selectionId: 'sel-1', student: { id: 'st-1', fullName: 'Ece Deniz Kaya', initials: 'EK', avatarHue: 120 }, outcome: null, note: null, celebration: false, replacedSelectionId: null },
+    { selectionId: 'sel-2', student: { id: 'st-2', fullName: 'Arda Yıldız', initials: 'AY', avatarHue: 200 }, outcome: null, note: null, celebration: false, replacedSelectionId: null },
+  ] };
+
+  for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
+    it(`before the reveal it is a count, a note and a Reveal button: no names, no step marked not available; Reveal queues the command for that lesson (${locale})`, () => {
+      queryClient.setQueryData(lessonFillInKey('lesson-auto'), lateData(state(false)));
+      wrap(locale, <LateEndLesson lessonId="lesson-auto" onClose={() => {}} onSaved={() => {}} />);
+      expect(screen.queryByTestId('end-step-not-available')).toBeNull();
+      expect(screen.getByTestId('secret-late-note').textContent).toBe(m['secret.lateNote']);
+      expect(document.body.textContent).not.toMatch(/Ece Deniz Kaya|Arda Yıldız/u);
+      fireEvent.click(screen.getByRole('button', { name: m['secret.reveal'] }));
+      expect(queued).toEqual([{ type: 'secret.reveal', payload: { contextId: 'ctx-3a', lessonId: 'lesson-auto' }, meta: { contextId: 'ctx-3a', lessonId: 'lesson-auto' } }]);
+    });
+
+    it(`after the reveal the names come from the teacher-area read; no show, no celebration; an outcome is a command for that lesson (${locale})`, async () => {
+      queryClient.setQueryData(lessonFillInKey('lesson-auto'), lateData(state(true)));
+      queryClient.setQueryData(secretFillInKey('lesson-auto'), { state: state(true), reveal });
+      wrap(locale, <LateEndLesson lessonId="lesson-auto" onClose={() => {}} onSaved={() => {}} />);
+      expect(await screen.findByText('Ece Deniz Kaya')).toBeTruthy();
+      expect(screen.queryByTestId('secret-countdown')).toBeNull();
+      expect(screen.queryByTestId('secret-late-note')).toBeNull();
+      expect(screen.queryByRole('switch')).toBeNull();
+      fireEvent.click(screen.getAllByRole('radio', { name: m['secret.outcome.goal_met'] })[0]!);
+      expect(queued).toEqual([expect.objectContaining({ type: 'secret.recordOutcome', payload: expect.objectContaining({ contextId: 'ctx-3a', lessonId: 'lesson-auto', selectionId: 'sel-1', outcome: 'goal_met' }) })]);
+      expect(calls.filter((c) => c.path.includes('/secret'))).toEqual([]); // the cached teacher-area read is used, never the classroom one
     });
   }
 });

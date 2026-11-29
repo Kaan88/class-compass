@@ -37,7 +37,7 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
   /**
    * Optional (S37, D-218): for an End Lesson that arrives after the lesson ended by itself (its close
    * hooks already ran), can the step still be applied? False = skipped and named in `notApplied`
-   * (the Secret Student round was closed unrevealed). Omitted = applied; `apply` must then work on an
+   * (no step does since S42, D-230: the Secret Student step is applied late). Omitted = applied; `apply` must then work on an
    * ended lesson (write only where nothing is recorded yet, or overwrite with the teacher's answer).
    */
   canApplyLate?: (db: Db, lesson: LessonRow) => boolean;

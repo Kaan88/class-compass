@@ -8,6 +8,9 @@
  * itself" until Got it (which holds after a reload). Uses the demo teacher `classroom3a`, whom no other
  * spec signs in as, so its notifications cannot change another spec's bell; the English teacher's
  * running lessons are ended first, and the clock is put back in `finally`. Fictional demo data only.
+ * S42 (D-230): the lesson has a Secret Students round the automatic end closes unrevealed; the fill-in
+ * (`/teacher?fillIn=`) reveals it in the teacher area (no countdown, no celebration), records an outcome,
+ * and the history then shows it as revealed.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,6 +54,9 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
   try {
     const started = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx.id, payload: { contextId: ctx.id, othersPresent: true } }] });
     expect(started.body.results[0].ok).toBe(true);
+    const lessonId = started.body.results[0].result.lessonId as string;
+    const drawn = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'secret.draw', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId } }] });
+    expect(drawn.body.results[0].ok).toBe(true);
 
     // 91 minutes, quiet since the start: the teacher menu reminds; Still teaching hides it.
     await setServerClockOffset(page, 91 * MIN);
@@ -108,6 +114,27 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await t.reload();
     await expect(t.getByTestId('teacher-menu')).toBeVisible();
     await expect(t.getByTestId('lesson-notice-auto-ended')).toHaveCount(0);
+
+    // Filling in End Lesson (S42, D-230): the round was closed unrevealed; here, in the teacher area, it is revealed.
+    await t.goto(`/teacher?fillIn=${lessonId}`);
+    const flow = t.getByTestId('end-lesson');
+    await expect(flow).toBeVisible();
+    const step = flow.locator('[data-step="secretStudents"]');
+    await expect(step.getByTestId('secret-late-note')).toBeVisible();
+    await expect(step.getByTestId('end-step-not-available')).toHaveCount(0);
+    await step.getByRole('button', { name: 'Reveal the secret students' }).click();
+    const cards = step.getByTestId('secret-reveal-card');
+    await expect(cards).toHaveCount(2);
+    await expect(step.getByTestId('secret-countdown')).toHaveCount(0);
+    await cards.first().getByRole('radio', { name: 'Goal met' }).click();
+    await expect(cards.first().getByRole('radio', { name: 'Goal met' })).toBeChecked();
+    await flow.getByRole('button', { name: 'Save and end lesson' }).click();
+    await expect(t.getByTestId('lesson-summary')).toBeVisible();
+    await expect(t.getByTestId('summary-not-applied')).toHaveCount(0);
+    const history = (await api(t, 'GET', `/api/teacher/contexts/${ctx.id}/secret/history`)).body.rounds as Array<{ lessonId: string; state: string; selections: Array<{ outcome: string | null }> }>;
+    const round = history.find((r) => r.lessonId === lessonId)!;
+    expect(round.state).toBe('revealed');
+    expect(round.selections.map((x) => x.outcome)).toContain('goal_met');
     await tablet.close();
   } finally {
     await setServerClockOffset(page, 0);

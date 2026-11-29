@@ -104,6 +104,20 @@ export const lessonSecret = endpoint({
 });
 
 // ---------------------------------------------------------------- teacher area (PIN-gated)
+/**
+ * The reveal of a lesson being filled in after it ended by itself (S42, D-230), for the teacher area
+ * (`LateEndLesson`): the same answer as `lessonSecret` for the teacher's own lesson inside its fill-in
+ * window. Counts only until the teacher revealed it (a read never reveals); not found for any other
+ * lesson. `teacher` access, no `mcp` field.
+ */
+export const lessonFillInSecret = endpoint({
+  method: 'GET',
+  path: '/api/teacher/lessons/:lessonId/fill-in/secret',
+  access: 'teacher',
+  input: z.object({ lessonId: Id }),
+  output: z.object({ state: SecretLessonState, reveal: SecretReveal.nullable() }),
+});
+
 export const SecretSettings = z.object({ count: z.number().int().min(1).max(SECRET_MAX_COUNT) });
 export const getSecretSettings = endpoint({
   method: 'GET',

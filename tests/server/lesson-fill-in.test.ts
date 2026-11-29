@@ -142,15 +142,14 @@ describe('the fill-in window: until the end of the next school day (S37, D-218)'
     expect((await s.admin.get(`/api/teacher/lessons/${lessonId}/fill-in`)).status).toBe(403);
   });
 
-  it('a step that cannot be applied any more (the Secret Student round closed unrevealed) is listed as not available', async () => {
+  it('the Secret Students step is offered late: no step is listed as not available (S42, D-230)', async () => {
     const lessonId = await forgotten('2026-11-09', async (id) => {
       expect((await cmd(s.teacherA, 'secret.draw', ref(id), ref(id))).ok).toBe(true);
     });
     const f = await ok(fillIn(s.teacherA, lessonId));
-    expect(f.notAvailable).toEqual(['secretStudents']);
+    expect(f.notAvailable).toEqual([]);
     expect(f.state.lesson.endSteps).toContain('secretStudents');
-    await at(Date.parse('2026-11-10T08:00:00Z'));
-    expect(await lateEnd(s.teacherA, lessonId, { secretStudents: {}, reflection: { rating: 3, note: null } })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'] } });
+    expect(f.state.secret).toMatchObject({ roundExists: true, revealed: false });
   });
 
   it('late offline commands keep the lesson’s own day: the next day they are refused although End Lesson is still open', async () => {
@@ -245,22 +244,115 @@ describe('the fill-in read is a pure read (S37, D-218)', () => {
   });
 });
 
-describe('Secret Students in a late End Lesson: never (S37, D-218)', () => {
-  for (const when of ['the same day', 'the next day'] as const) {
-    it(`a round revealed during the lesson, filled in ${when}: listed as not available, skipped, nothing changed`, async () => {
-      const lessonId = await forgotten('2026-11-09', async (id) => {
-        expect((await cmd(s.teacherA, 'secret.draw', ref(id), ref(id))).ok).toBe(true);
-        expect((await cmd(s.teacherA, 'secret.reveal', ref(id), ref(id))).ok).toBe(true);
-      });
-      if (when === 'the next day') await at(Date.parse('2026-11-10T07:00:00Z'));
-      const f = await ok(fillIn(s.teacherA, lessonId));
-      expect(f.notAvailable).toEqual(['secretStudents']);
-      const selections = () => env.db.$client.prepare('select s.* from secret_selections s join secret_rounds r on r.id = s.round_id where r.lesson_id = ? order by s.id').all(lessonId) as Array<{ id: string }>;
-      const before = selections();
-      expect(before.length).toBeGreaterThan(0);
-      const r = await lateEnd(s.teacherA, lessonId, { secretStudents: { outcomes: before.map((x) => ({ selectionId: x.id, outcome: 'goal_met' })) }, reflection: { rating: 2, note: null } });
-      expect(r).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], reflection: { rating: 2 } } });
-      expect(selections()).toEqual(before);
+describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)', () => {
+  const selections = (lessonId: string) =>
+    env.db.$client.prepare('select s.id, s.status, s.outcome, s.note, s.student_id as studentId from secret_selections s join secret_rounds r on r.id = s.round_id where r.lesson_id = ? order by s.id').all(lessonId) as Array<{ id: string; status: string; outcome: string | null; note: string | null; studentId: string }>;
+  const drawn = async (id: string) => void expect((await cmd(s.teacherA, 'secret.draw', ref(id), ref(id))).ok).toBe(true);
+  const lateSecret = (c: Client, lessonId: string) => c.get(`/api/teacher/lessons/${lessonId}/fill-in/secret`);
+  const auditOf = (action: string) => (env.db.$client.prepare('select after_json from audit_events where action = ?').all(action) as Array<{ after_json: string }>).map((r) => JSON.parse(r.after_json) as Record<string, unknown>);
+
+  it('the round closed unrevealed is revealed late, in the teacher area: counts before, names after the reveal, outcomes and a note recorded', async () => {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    const chosen = selections(lessonId);
+    expect(chosen.length).toBeGreaterThan(0);
+    expect(chosen.every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
+    await at(Date.parse('2026-11-10T07:00:00Z'));
+    // A read never reveals: counts only, nobody's id or name (SEC-3).
+    const before = await ok(lateSecret(s.teacherA, lessonId));
+    expect(before).toEqual({ state: expect.objectContaining({ roundExists: true, revealed: false, selectedCount: chosen.length }), reveal: null });
+    const raw = JSON.stringify(before);
+    for (const x of chosen) expect(raw).not.toContain(x.studentId);
+    expect(raw).not.toMatch(/Ece Deniz Kaya|Arda Yıldız/u);
+    expect(selections(lessonId).every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
+    // The reveal is the teacher's command.
+    const revealed = await cmd(s.teacherA, 'secret.reveal', ref(lessonId), ref(lessonId));
+    expect(revealed.ok).toBe(true);
+    expect(revealed.result.selections).toHaveLength(chosen.length);
+    expect(selections(lessonId).every((x) => x.status === 'revealed')).toBe(true);
+    const after = await ok(lateSecret(s.teacherA, lessonId));
+    expect(after.state.revealed).toBe(true);
+    expect(after.reveal.selections).toHaveLength(chosen.length);
+    const first = after.reveal.selections[0].selectionId as string;
+    expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref(lessonId), selectionId: first, outcome: 'goal_met', note: 'Spoke up twice' }, ref(lessonId))).ok).toBe(true);
+    expect(selections(lessonId).find((x) => x.id === first)).toMatchObject({ outcome: 'goal_met', note: 'Spoke up twice' });
+    // Saving the late End Lesson keeps it, ends the lesson as the teacher's and names nothing as "not available".
+    expect(await lateEnd(s.teacherA, lessonId, { secretStudents: {}, reflection: { rating: 4, note: null } })).toMatchObject({ ok: true, result: { notApplied: [], reflection: { rating: 4 } } });
+    expect(selections(lessonId).find((x) => x.id === first)).toMatchObject({ status: 'revealed', outcome: 'goal_met' });
+    expect(row(lessonId)).toMatchObject({ status: 'ended', auto_ended_at: null });
+    expect(auditOf('secret.reveal')).toEqual([expect.objectContaining({ late: true })]);
+    // Filled in: closed for good (the reveal and outcomes too), and the read is gone.
+    expect(await cmd(s.teacherA, 'secret.recordOutcome', { ...ref(lessonId), selectionId: first, outcome: 'still_practising' }, ref(lessonId))).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect((await lateSecret(s.teacherA, lessonId)).status).toBe(404);
+  });
+
+  it('saving the late End Lesson reveals the round and applies the outcomes sent with it, as the normal End Lesson does', async () => {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    await at(Date.parse('2026-11-10T07:00:00Z'));
+    const chosen = selections(lessonId);
+    const r = await lateEnd(s.teacherA, lessonId, { secretStudents: { outcomes: [{ selectionId: chosen[0]!.id, outcome: 'still_practising', note: null }] }, reflection: { rating: 3, note: null } });
+    expect(r).toMatchObject({ ok: true, result: { notApplied: [] } });
+    const after = selections(lessonId);
+    expect(after.every((x) => x.status === 'revealed')).toBe(true);
+    expect(after.find((x) => x.id === chosen[0]!.id)?.outcome).toBe('still_practising');
+  });
+
+  it('a round the teacher revealed during the lesson only gets its outcomes late', async () => {
+    const lessonId = await forgotten('2026-11-09', async (id) => {
+      await drawn(id);
+      expect((await cmd(s.teacherA, 'secret.reveal', ref(id), ref(id))).ok).toBe(true);
     });
-  }
+    const chosen = selections(lessonId);
+    expect(chosen.every((x) => x.status === 'revealed' && x.outcome === null)).toBe(true);
+    const f = await ok(fillIn(s.teacherA, lessonId));
+    expect(f.notAvailable).toEqual([]);
+    expect((await ok(lateSecret(s.teacherA, lessonId))).reveal.selections).toHaveLength(chosen.length);
+    expect(await lateEnd(s.teacherA, lessonId, { secretStudents: { outcomes: chosen.map((x) => ({ selectionId: x.id, outcome: 'goal_met' })) }, reflection: { rating: 2, note: null } })).toMatchObject({ ok: true, result: { notApplied: [] } });
+    expect(selections(lessonId).every((x) => x.outcome === 'goal_met')).toBe(true);
+  });
+
+  it('who was chosen never reaches the late read before the reveal: the same bytes whoever it was (SEC-3)', async () => {
+    for (const fullName of ['Mert Doğan', 'Defne Şahin', 'Kerem Öztürk', 'Işıl Çınar']) await addStudent(s.teacherA, s.c3a.id, { fullName });
+    const lessonId = await forgotten('2026-11-09', drawn);
+    const chosen = selections(lessonId);
+    const snap = async () => {
+      const r = await lateSecret(s.teacherA, lessonId);
+      return `${r.status} ${String(r.headers.etag ?? '')} ${JSON.stringify(r.body)} ${JSON.stringify((await ok(fillIn(s.teacherA, lessonId))).state.secret)}`;
+    };
+    const one = await snap();
+    const others = (env.db.$client.prepare('select id from students where id not in (select student_id from secret_selections)').all() as Array<{ id: string }>).map((x) => x.id);
+    expect(others.length).toBeGreaterThan(0);
+    env.db.$client.prepare('update secret_selections set student_id = ? where id = ?').run(others[0], chosen[0]!.id);
+    expect(await snap()).toBe(one);
+  });
+
+  it('only the teacher of that class and subject, only inside the window, and never for a lesson a teacher ended', async () => {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    await at(Date.parse('2026-11-10T07:00:00Z'));
+    expect((await lateSecret(s.teacherB, lessonId)).status).toBe(404);
+    expect((await lateSecret(s.admin, lessonId)).status).toBe(403);
+    expect((await cmd(s.teacherB, 'secret.reveal', ref(lessonId), ref(lessonId))).ok).toBe(false);
+    expect(selections(lessonId).every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
+    // Past the deadline (end of the next school day): refused, the round stays unrevealed.
+    await at(endOfDay('2026-11-10') + 1);
+    expect(await cmd(s.teacherA, 'secret.reveal', ref(lessonId), ref(lessonId))).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect((await lateSecret(s.teacherA, lessonId)).status).toBe(409);
+    expect(selections(lessonId).every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
+    // A lesson the teacher ended herself is not a fill-in: nothing to reveal.
+    await at(Date.parse('2026-11-12T06:00:00Z'));
+    const own = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
+    await drawn(own);
+    expect((await cmd(s.teacherA, 'lesson.end', { ...ref(own), steps: { reflection: { rating: 3, note: null } } }, ref(own))).ok).toBe(true);
+    expect(await cmd(s.teacherA, 'secret.reveal', ref(own), ref(own))).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect((await lateSecret(s.teacherA, own)).status).toBe(404);
+  });
+
+  it('the rotation counts the late-revealed round exactly as it counted it closed unrevealed (D-062)', async () => {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    const count = () => (env.db.$client.prepare("select count(*) n from secret_selections where status in ('sealed','revealed','unrevealed_abandoned')").get() as { n: number }).n;
+    const n = count();
+    expect(n).toBeGreaterThan(0);
+    await at(Date.parse('2026-11-10T07:00:00Z'));
+    expect((await cmd(s.teacherA, 'secret.reveal', ref(lessonId), ref(lessonId))).ok).toBe(true);
+    expect(count()).toBe(n);
+  });
 });

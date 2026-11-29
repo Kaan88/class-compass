@@ -133,6 +133,34 @@ export function lessonForCommand(ctx: RequestContext, p: { contextId: string; le
 }
 
 /**
+ * When an End Lesson answer arrives after the lesson ended by itself, what time counts (S37, D-218): the
+ * device's `clientTime` when it is trustworthy (not before the lesson started, not in the future),
+ * otherwise the arrival. Used by the late End Lesson and by the Secret Student commands of the fill-in.
+ */
+export function fillInSavedAt(ctx: RequestContext, l: LessonRow, meta: CommandMeta): number {
+  const at = meta.clientTime;
+  return at !== undefined && at >= l.startedAt && at <= ctx.now() ? at : ctx.now();
+}
+
+/**
+ * The target of an End Lesson answer that is not End Lesson itself (S42, D-230: the Secret Student reveal
+ * and outcomes of the fill-in): the lesson of the teacher's own class+subject that ended by itself while
+ * its fill-in window is open (`canFillIn`, judged by `fillInSavedAt`), whether or not another lesson of
+ * that class runs now. Null for any other lesson (a running one, one a teacher ended, one past its window):
+ * the caller then takes the normal path, which refuses what has ended. Never records activity (the lesson
+ * is not in use) and never counts as an offline command of the lesson's own day (`happenedWhileRunning`).
+ */
+export function lessonForFillIn(ctx: RequestContext, p: { contextId: string; lessonId: string }, meta: CommandMeta): LessonTarget | null {
+  if ((meta.contextId && meta.contextId !== p.contextId) || (meta.lessonId && meta.lessonId !== p.lessonId)) wrongLesson();
+  const l = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
+  if (!l || l.contextId !== p.contextId || l.status !== 'ended' || l.autoEndedAt === null) return null;
+  const context = assertOwnsContext(ctx, p.contextId);
+  const cls = getClass(ctx.db, context.classId);
+  assertClassWritable(ctx.db, cls);
+  return canFillIn(ctx.db, l, fillInSavedAt(ctx, l, meta)) ? { context, cls, lesson: l } : null;
+}
+
+/**
  * For commands that only make sense while the lesson runs (the Secret Student game, whose round the
  * close already settled): a late offline command is refused with LESSON_ENDED, as before S37.
  */
@@ -596,8 +624,8 @@ export function stillTeaching(ctx: RequestContext, p: P<'lesson.stillTeaching'>,
 
 /**
  * End Lesson on a lesson the server already ended (S37, D-218): what the teacher answered is kept.
- * Every step runs where it still can; a step that declares `canApplyLate` and answers false (the Secret
- * Student round was closed unrevealed) is skipped and named in `notApplied`. The lesson then counts as
+ * Every step runs where it still can; a step that declares `canApplyLate` and answers false is skipped and
+ * named in `notApplied` (no step does since S42, D-230: the Secret Student step is applied late too). The lesson then counts as
  * ended by the teacher (the automatic mark is cleared, `endedAt` stays the last activity, the close
  * hooks already ran) and its "ended automatically" notice is gone.
  */
@@ -605,8 +633,7 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
   // Until the end of the next school day, then closed for good (`lessonFillInUntil`). An End Lesson
   // saved in time on an offline device counts from when it was saved: its `clientTime`, when that is
   // trustworthy (not before the lesson started, not in the future); otherwise the arrival time.
-  const at = meta.clientTime;
-  const savedAt = at !== undefined && at >= l.startedAt && at <= ctx.now() ? at : ctx.now();
+  const savedAt = fillInSavedAt(ctx, l, meta);
   if (!canFillIn(ctx.db, l, savedAt)) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
   assertClassWritable(ctx.db, getClass(ctx.db, l.classId));
   const notApplied: string[] = [];
