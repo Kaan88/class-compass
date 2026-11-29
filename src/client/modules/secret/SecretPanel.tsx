@@ -44,7 +44,9 @@ export const secretFillInKey = (lessonId: string) => ['sensitive', 'secret', 'fi
 /** Listed in the Secret Students manifest. */
 export const secretInvalidation: CommandInvalidation = {
   prefix: 'secret.',
-  keys: (op) => [...(op.contextId ? [lessonKey(op.contextId)] : [['classroom', 'lesson']]), ...(op.lessonId ? [secretKey(op.lessonId)] : [])],
+  // The fill-in keys too (S42, D-230): a late command the server refused must not stay shown. The fill-in
+  // key is spelled out here: importing `lessonFillInKey` would make this module depend on the lessons screens.
+  keys: (op) => [...(op.contextId ? [lessonKey(op.contextId)] : [['classroom', 'lesson']]), ...(op.lessonId ? [secretKey(op.lessonId), secretFillInKey(op.lessonId), ['sensitive', 'lessonFillIn', op.lessonId]] : [])],
 };
 
 export async function sendSecretCommand<T extends SecretCommandType>(type: T, payload: SecretCommandPayload<T>): Promise<string> {

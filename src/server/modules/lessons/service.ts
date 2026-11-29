@@ -33,6 +33,7 @@ import type { CommandMeta } from '../../lib/commands.ts';
 import { requireUser, type Actor, type AppDeps, type RequestContext } from '../../lib/context.ts';
 import { notify, resolveNotifications } from '../../lib/notify.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
+import { isPinUnlocked } from '../../lib/http.ts';
 import { attendanceStamp, dailyFor, lessonAttendanceCounts, markAllPresentCore, rosterWithAttendance, setDailyCore } from '../attendance/service.ts';
 import { closedDatesBetween, closureOn } from '../school/closures.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
@@ -135,7 +136,8 @@ export function lessonForCommand(ctx: RequestContext, p: { contextId: string; le
 /**
  * When an End Lesson answer arrives after the lesson ended by itself, what time counts (S37, D-218): the
  * device's `clientTime` when it is trustworthy (not before the lesson started, not in the future),
- * otherwise the arrival. Used by the late End Lesson and by the Secret Student commands of the fill-in.
+ * otherwise the arrival. Used by the late End Lesson only (D-218; its summary carries no names). The Secret
+ * Student commands of the fill-in do not trust `clientTime` (`lessonForFillIn`).
  */
 export function fillInSavedAt(ctx: RequestContext, l: LessonRow, meta: CommandMeta): number {
   const at = meta.clientTime;
@@ -145,19 +147,26 @@ export function fillInSavedAt(ctx: RequestContext, l: LessonRow, meta: CommandMe
 /**
  * The target of an End Lesson answer that is not End Lesson itself (S42, D-230: the Secret Student reveal
  * and outcomes of the fill-in): the lesson of the teacher's own class+subject that ended by itself while
- * its fill-in window is open (`canFillIn`, judged by `fillInSavedAt`), whether or not another lesson of
- * that class runs now. Null for any other lesson (a running one, one a teacher ended, one past its window):
- * the caller then takes the normal path, which refuses what has ended. Never records activity (the lesson
- * is not in use) and never counts as an offline command of the lesson's own day (`happenedWhileRunning`).
+ * its fill-in window is open, whether or not another lesson of that class runs now. Three conditions
+ * keep the names in the teacher area: (1) the session's PIN is unlocked (`isPinUnlocked`: a locked
+ * classroom-mode device, or a board that is in classroom mode, never reveals late); (2) the window is
+ * judged by the ARRIVAL time, never by a device's `clientTime`, which a client can set freely; (3) a
+ * command made while the lesson still ran (`clientTime` before `autoEndedAt`) is not a fill-in answer
+ * and keeps the old refusal. Null for any other case (a running lesson, one a teacher ended, one past
+ * its window): the caller then takes the normal path, which refuses what has ended. Never records
+ * activity (the lesson is not in use) and never counts as an offline command of the lesson's own day
+ * (`happenedWhileRunning`).
  */
 export function lessonForFillIn(ctx: RequestContext, p: { contextId: string; lessonId: string }, meta: CommandMeta): LessonTarget | null {
   if ((meta.contextId && meta.contextId !== p.contextId) || (meta.lessonId && meta.lessonId !== p.lessonId)) wrongLesson();
   const l = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
   if (!l || l.contextId !== p.contextId || l.status !== 'ended' || l.autoEndedAt === null) return null;
+  if (!ctx.session || !isPinUnlocked(ctx.session, ctx.now())) return null;
+  if (meta.clientTime !== undefined && meta.clientTime < l.autoEndedAt) return null;
   const context = assertOwnsContext(ctx, p.contextId);
   const cls = getClass(ctx.db, context.classId);
   assertClassWritable(ctx.db, cls);
-  return canFillIn(ctx.db, l, fillInSavedAt(ctx, l, meta)) ? { context, cls, lesson: l } : null;
+  return canFillIn(ctx.db, l, ctx.now()) ? { context, cls, lesson: l } : null;
 }
 
 /**

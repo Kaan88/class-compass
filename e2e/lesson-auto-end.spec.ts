@@ -116,6 +116,9 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await expect(t.getByTestId('lesson-notice-auto-ended')).toHaveCount(0);
 
     // Filling in End Lesson (S42, D-230): the round was closed unrevealed; here, in the teacher area, it is revealed.
+    // The server's clock is 156 minutes ahead in this spec: the page's clock is put there too, as a real device's is, because the
+    // reveal is refused when the device says it was made before the lesson ended (D-230).
+    await t.clock.setFixedTime(new Date(Date.now() + 156 * MIN));
     await t.goto(`/teacher?fillIn=${lessonId}`);
     const flow = t.getByTestId('end-lesson');
     await expect(flow).toBeVisible();

@@ -439,7 +439,11 @@ export function lessonSecret(ctx: RequestContext, lessonId: string) {
   // Earlier days are teacher-area history (PIN-gated), like the reflection note (D-055).
   if (lesson.localDate < todayFor(ctx, getClass(ctx.db, lesson.classId))) throw notFound('Lesson');
   const round = liveRound(ctx.db, lesson.id);
-  return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt ? revealDto(ctx.db, round) : null };
+  // The names of a lesson that ended by itself, or of a round revealed after the lesson ended (the late
+  // fill-in, S42, D-230), are teacher-area only: the board never shows them. A round revealed in a lesson
+  // a teacher ended was revealed no later than its end (the end step runs before `endedAt` is set).
+  const late = lesson.autoEndedAt !== null || (lesson.endedAt !== null && round?.revealedAt != null && round.revealedAt > lesson.endedAt);
+  return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt && !late ? revealDto(ctx.db, round) : null };
 }
 
 /**

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { v7 } from 'uuid';
 import { LESSON_AUTO_END_AFTER_MS } from '../../src/shared/lessonLimits.ts';
 import { sweepForgottenLessons } from '../../src/server/modules/lessons/autoEnd.ts';
-import { makeEnv, type Client, type TestEnv } from '../helpers.ts';
+import { Client as Device, makeEnv, type Client, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 
 const MIN = 60_000;
@@ -344,6 +344,63 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     expect((await cmd(s.teacherA, 'lesson.end', { ...ref(own), steps: { reflection: { rating: 3, note: null } } }, ref(own))).ok).toBe(true);
     expect(await cmd(s.teacherA, 'secret.reveal', ref(own), ref(own))).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
     expect((await lateSecret(s.teacherA, own)).status).toBe(404);
+  });
+
+  /** A classroom-mode device of teacher A with a PIN: locked until it is unlocked. */
+  async function classroomDevice() {
+    const t = new Device(env);
+    await t.login('ayse.teacher');
+    await ok(t.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '2468' }));
+    await ok(t.post('/api/classroom/enter'));
+    return t;
+  }
+
+  it('a locked classroom-mode device, or the board with End Lesson open, never reveals late; with the PIN unlocked it does (PIN-6, SEC-3)', async () => {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    await at(Date.parse('2026-11-09T12:00:00Z'));
+    const t = await classroomDevice();
+    const before = selections(lessonId);
+    // The board's Reveal after the lesson ended by itself: refused, the round stays closed unrevealed.
+    expect(await cmd(t, 'secret.reveal', ref(lessonId), ref(lessonId))).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(await cmd(t, 'secret.recordOutcome', { ...ref(lessonId), selectionId: before[0]!.id, outcome: 'goal_met' }, ref(lessonId))).toMatchObject({ ok: false });
+    expect(selections(lessonId)).toEqual(before);
+    await ok(t.post('/api/auth/pin/unlock', { pin: '2468' }));
+    expect((await cmd(t, 'secret.reveal', ref(lessonId), ref(lessonId))).ok).toBe(true);
+  });
+
+  it('the classroom read never returns the names of a lesson that ended by itself or of a round revealed late, even on the same day', async () => {
+    const early = await forgotten('2026-11-09', async (id) => {
+      await drawn(id);
+      expect((await cmd(s.teacherA, 'secret.reveal', ref(id), ref(id))).ok).toBe(true);
+    });
+    const classroomRead = async (id: string) => (await ok(s.teacherA.get(`/api/classroom/lessons/${id}/secret`))) as { state: { revealed: boolean }; reveal: unknown };
+    // Revealed during the lesson, which then ended by itself: the board's read carries the count and no names.
+    expect(await classroomRead(early)).toMatchObject({ state: { revealed: true }, reveal: null });
+    // Revealed late, the same day: the teacher area has the names, the board's read does not (after the fill-in too).
+    env.clock.t = Date.parse('2026-11-10T06:00:00Z');
+    await signInAgain();
+    const next = await forgotten('2026-11-10', drawn);
+    env.clock.advance(30 * MIN);
+    expect((await cmd(s.teacherA, 'secret.reveal', ref(next), ref(next))).ok).toBe(true);
+    expect((await ok(lateSecret(s.teacherA, next))).reveal.selections.length).toBeGreaterThan(0);
+    expect(await classroomRead(next)).toMatchObject({ state: { revealed: true }, reveal: null });
+    expect(await lateEnd(s.teacherA, next, { secretStudents: {}, reflection: { rating: 3, note: null } })).toMatchObject({ ok: true });
+    expect(await classroomRead(next)).toMatchObject({ state: { revealed: true }, reveal: null });
+  });
+
+  it('a client-supplied clientTime cannot open the window or turn a command made during the lesson into a fill-in answer (D-230)', async () => {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    const started = row(lessonId).started_at as number;
+    const autoEnded = row(lessonId).auto_ended_at as number;
+    // Queued while the lesson ran, arriving the next day (inside the window): still refused, as before S37.
+    await at(Date.parse('2026-11-10T07:00:00Z'));
+    expect(await cmd(s.teacherA, 'secret.reveal', ref(lessonId), { ...ref(lessonId), clientTime: autoEnded - 1000 })).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(selections(lessonId).every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
+    // Weeks later a clientTime just after the start does not reopen the closed window.
+    await at(Date.parse('2026-12-14T07:00:00Z'));
+    expect(await cmd(s.teacherA, 'secret.reveal', ref(lessonId), { ...ref(lessonId), clientTime: started + 1 })).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(await cmd(s.teacherA, 'secret.reveal', ref(lessonId), ref(lessonId))).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(selections(lessonId).every((x) => x.status === 'unrevealed_abandoned')).toBe(true);
   });
 
   it('the rotation counts the late-revealed round exactly as it counted it closed unrevealed (D-062)', async () => {
