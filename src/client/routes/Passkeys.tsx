@@ -18,7 +18,7 @@ import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
 import { call } from '../lib/api.ts';
 import { isClassroomDevice } from '../lib/classroomDevice.ts';
-import { AUTOFILL_REARM_MS } from '../lib/passkeyAutofill.ts';
+import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_QUICK_MS, AUTOFILL_REARM_MS, explicitSignIn, trackAutofillStart } from '../lib/passkeyAutofill.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import type { Me } from '../lib/session.ts';
@@ -100,8 +100,19 @@ async function autofillAvailable(): Promise<boolean> {
  *   display (the dropdown would list the names of earlier users to the whole class; the button is still
  *   there), or when anything on the way fails except the server refusing the passkey itself.
  * - The request ends when the page leaves, and ends when the person presses the passkey button (the
- *   library keeps one ceremony at a time), so the two never fight over the browser's dialog.
- * - It is started again every 4 minutes with a new challenge, because the server's lives 5.
+ *   library keeps one ceremony at a time; the button also waits for a start that is on its way, and
+ *   autofill steps aside once the button runs), so the two never fight over the browser's dialog or
+ *   the server's challenge cookie.
+ * - Only a visible tab asks: a tab opened in the background starts when it is shown, and a hidden or
+ *   forgotten tab never starts a new request (each one replaces the challenge of the others).
+ * - The server's challenge lives 5 minutes, so the request is replaced by a new one after 4: by a
+ *   timer while the tab is visible and has the focus (a device's fingerprint prompt takes the focus, so
+ *   the timer does not cut it off; this is a best guess, the browser does not say that a choice is in
+ *   progress), and when the tab is shown again, gets the focus or comes back from the page cache with
+ *   a request four minutes old or older. The timer does not restart it on a page nobody has touched
+ *   for an hour.
+ * - A prompt the person cancels, or a browser error, starts it again after a second; five such ends in
+ *   a row within three seconds each stop it until the page is reloaded.
  */
 export function PasskeyAutofill() {
   const { t } = useI18n();
@@ -112,34 +123,80 @@ export function PasskeyAutofill() {
   latest.current = { t, signedIn };
   useEffect(() => {
     let stopped = false;
-    let live = false;
-    let rearming = false;
+    let live = false; // a conditional request is waiting in the browser
+    let restart = false; // the next AbortError is our own restart
+    let startedAt = 0;
+    let activeAt = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let napTimer: ReturnType<typeof setTimeout> | undefined;
+    let release: (() => void) | undefined; // ends a nap or the wait for the tab to be shown
     let lib: typeof import('@simplewebauthn/browser') | undefined;
     const aborted = (err: unknown) => err instanceof Error && err.name === 'AbortError';
+    const shown = () => document.visibilityState === 'visible';
+    const restartNow = () => {
+      if (!live) return;
+      restart = true;
+      lib?.WebAuthnAbortService.cancelCeremony();
+    };
+    const onTimer = () => {
+      if (stopped || Date.now() - activeAt > AUTOFILL_IDLE_MS || !shown() || !document.hasFocus()) return;
+      restartNow();
+    };
+    const onWake = () => {
+      if (stopped || !shown() || !document.hasFocus()) return;
+      activeAt = Date.now();
+      if (Date.now() - startedAt >= AUTOFILL_REARM_MS) restartNow();
+    };
+    const nap = (ms: number) =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+        napTimer = setTimeout(resolve, ms);
+      });
+    const untilShown = () =>
+      new Promise<void>((resolve) => {
+        if (shown()) return resolve();
+        const on = () => shown() && release?.();
+        document.addEventListener('visibilitychange', on);
+        release = () => {
+          document.removeEventListener('visibilitychange', on);
+          resolve();
+        };
+      });
     async function run() {
       if (isClassroomDevice() || !(await autofillAvailable()) || stopped) return;
       lib = await import('@simplewebauthn/browser');
+      let quick = 0;
       while (!stopped) {
-        rearming = false;
-        const started = await call(Auth.startPasskeySignIn, {});
-        if (stopped) return;
-        timer = setTimeout(() => {
-          rearming = true;
-          lib?.WebAuthnAbortService.cancelCeremony();
-        }, AUTOFILL_REARM_MS);
+        await untilShown();
+        if (stopped || explicitSignIn.running()) return;
+        restart = false;
+        const started = await trackAutofillStart(call(Auth.startPasskeySignIn, {}));
+        // The button started meanwhile: its challenge is the one the server keeps, and its dialog is not ours to end.
+        if (stopped || explicitSignIn.running()) return;
+        startedAt = Date.now();
+        timer = setTimeout(onTimer, AUTOFILL_REARM_MS);
         live = true;
         let response;
         try {
           response = await lib.startAuthentication({ optionsJSON: started.options as never, useBrowserAutofill: true });
         } catch (err) {
-          if (aborted(err) && rearming && !stopped) continue;
-          throw err;
+          if (stopped) return;
+          if (aborted(err)) {
+            if (restart) continue;
+            return; // the button took over
+          }
+          // The person cancelled the fingerprint prompt, or the browser refused: ask again, calmly.
+          quick = Date.now() - startedAt < AUTOFILL_QUICK_MS ? quick + 1 : 0;
+          if (quick >= AUTOFILL_MAX_QUICK) return;
+          await nap(AUTOFILL_BACKOFF_MS);
+          continue;
         } finally {
           live = false;
           clearTimeout(timer);
         }
         if (stopped) return;
+        quick = 0;
+        setError(null);
         try {
           await latest.current.signedIn(await call(Auth.finishPasskeySignIn, { response: response as unknown as Record<string, unknown> }));
           return;
@@ -149,12 +206,20 @@ export function PasskeyAutofill() {
         }
       }
     }
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('pageshow', onWake);
     // Autofill is a convenience: a failure to start it, a dropdown the person closed, or another
     // passkey step taking over is not worth a message.
     void run().catch(() => undefined);
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(napTimer);
+      release?.();
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
       if (live) lib?.WebAuthnAbortService.cancelCeremony();
     };
   }, []);
@@ -175,6 +240,8 @@ export function PasskeySignIn() {
           setBusy(true);
           setError(null);
           try {
+            // Autofill (S44) shares the server's challenge cookie: wait for its start to land, and it steps aside.
+            await explicitSignIn.begin();
             const { startAuthentication } = await import('@simplewebauthn/browser');
             const started = await call(Auth.startPasskeySignIn, {});
             const response = await startAuthentication({
@@ -188,6 +255,8 @@ export function PasskeySignIn() {
           } catch (err) {
             setError(cancelled(err) ? t('passkey.cancelled') : errorText(t, err));
             setBusy(false);
+          } finally {
+            explicitSignIn.end();
           }
         }}
       >

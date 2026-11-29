@@ -6,15 +6,18 @@
  * Real passkeys cannot be exercised here or in e2e (127.0.0.1 has no passkeys); a person checks them
  * on the test site. Fictional data only.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { markClassroomDevice } from '../../src/client/lib/classroomDevice.ts';
-import { AUTOFILL_REARM_MS, AUTOFILL_TOKENS } from '../../src/client/lib/passkeyAutofill.ts';
+import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_REARM_MS, AUTOFILL_TOKENS, AUTOFILL_TOKENS_EMAIL, explicitSignIn } from '../../src/client/lib/passkeyAutofill.ts';
 import { ME_KEY } from '../../src/client/lib/session.ts';
 import { en } from '../messages.ts';
+
+// The tests that run the one-second backoff at once catch setTimeout; waitFor's own default timeout is one second too.
+configure({ asyncUtilTimeout: 3000 });
 
 const navigate = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -29,13 +32,23 @@ vi.mock('../../src/client/lib/outbox-client.ts', () => ({ getOutbox: () => ({ re
 const ME = { id: 'u-t', displayName: 'Ayşe Öğretmen', role: 'teacher', locale: 'en' };
 
 // The network: the two passkey sign-in endpoints answer from here.
-const api = vi.hoisted(() => ({ calls: [] as Array<{ path: string; input: unknown }>, finish: undefined as undefined | ((input: unknown) => unknown) }));
+const api = vi.hoisted(() => ({
+  calls: [] as Array<{ path: string; input: unknown }>,
+  finish: undefined as undefined | ((input: unknown) => unknown),
+  /** Holds the next start request until the test lets it answer. */
+  gate: undefined as undefined | Promise<void>,
+}));
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/client/lib/api.ts')>();
   return {
     ...real,
     call: vi.fn(async (ep: { path: string }, input: unknown) => {
       api.calls.push({ path: ep.path, input });
+      if (ep.path === '/api/auth/passkeys/signin/start') {
+        const gate = api.gate;
+        api.gate = undefined;
+        await gate;
+      }
       if (ep.path === '/api/auth/passkeys/signin/start') return { options: { challenge: 'Y2hhbGxlbmdl', rpId: 'demo.example', userVerification: 'required', allowCredentials: [] } };
       if (ep.path === '/api/auth/passkeys/signin/finish') return api.finish ? api.finish(input) : ME;
       throw new Error(`unexpected call ${ep.path}`);
@@ -66,6 +79,7 @@ function page(over: Record<string, unknown> = {}) {
 interface Pending {
   options: any;
   resolve: (credential: unknown) => void;
+  reject: (error: unknown) => void;
 }
 let pending: Pending[];
 let get: ReturnType<typeof vi.fn>;
@@ -85,7 +99,7 @@ function browser(conditional: boolean | 'missing') {
   get = vi.fn(
     (options: { signal: AbortSignal }) =>
       new Promise((resolve, reject) => {
-        pending.push({ options, resolve });
+        pending.push({ options, resolve, reject });
         options.signal.addEventListener('abort', () => reject(options.signal.reason));
       }),
   );
@@ -99,6 +113,21 @@ const finishes = () => api.calls.filter((c) => c.path.endsWith('/signin/finish')
 const username = () => screen.getByLabelText(en['auth.login']) as HTMLInputElement;
 /** The warning under the field (a status, not an alert: nothing is broken). */
 const notice = () => document.querySelector('.cc-alert');
+const setVisibility = (state: 'visible' | 'hidden') => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+/** Backoff waits run at once; the restart timers are caught so a test can fire them. */
+function catchTimers() {
+  const rearm: Array<() => void> = [];
+  const real = globalThis.setTimeout;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === AUTOFILL_REARM_MS) {
+      rearm.push(fn);
+      return 0 as never;
+    }
+    return real(fn, ms === AUTOFILL_BACKOFF_MS ? 0 : ms, ...rest);
+  }) as never);
+  return rearm;
+}
+const notAllowed = () => Object.assign(new Error('The operation either timed out or was not allowed.'), { name: 'NotAllowedError' });
 const quiet = () =>
   act(async () => {
     await new Promise((r) => setTimeout(r, 30));
@@ -109,6 +138,9 @@ beforeEach(() => {
   history.replaceState(null, '', '/');
   api.calls = [];
   api.finish = undefined;
+  api.gate = undefined;
+  explicitSignIn.end();
+  setVisibility('visible');
   navigate.mockClear();
 });
 afterEach(() => {
@@ -131,7 +163,8 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
 
     page();
     fireEvent.click(screen.getByRole('button', { name: en['signin.emailMe'] }));
-    expect((screen.getByLabelText(en['auth.email']) as HTMLInputElement).getAttribute('autocomplete')).toBe(AUTOFILL_TOKENS);
+    expect((screen.getByLabelText(en['auth.email']) as HTMLInputElement).getAttribute('autocomplete')).toBe(AUTOFILL_TOKENS_EMAIL);
+    expect(AUTOFILL_TOKENS_EMAIL).toBe('email webauthn');
     cleanup();
     page({ passkeysEnabled: false });
     fireEvent.click(screen.getByRole('button', { name: en['signin.emailMe'] }));
@@ -265,5 +298,133 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     // A new request is waiting, with a new challenge.
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(starts()).toBe(2);
+  });
+  it('starts again, quietly, after the person cancels the fingerprint prompt, but not in a tight loop (S44 review)', async () => {
+    catchTimers();
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    pending[0]!.reject(notAllowed());
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(pending[1]!.options.mediation).toBe('conditional');
+    expect(notice()).toBeNull();
+    // A browser that refuses at once, again and again: a few tries, then it stops until the page is reloaded.
+    for (let i = 1; i < AUTOFILL_MAX_QUICK; i++) {
+      await waitFor(() => expect(pending.length).toBeGreaterThan(i));
+      pending[i]!.reject(notAllowed());
+    }
+    await quiet();
+    expect(get).toHaveBeenCalledTimes(AUTOFILL_MAX_QUICK);
+    expect(notice()).toBeNull();
+  });
+
+  it('asks only while the tab is shown: a tab opened in the background starts when it is shown', async () => {
+    browser(true);
+    setVisibility('hidden');
+    page();
+    await quiet();
+    expect(starts()).toBe(0);
+    expect(get).not.toHaveBeenCalled();
+    setVisibility('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    expect(starts()).toBe(1);
+  });
+
+  it('replaces a request that is four minutes old when the tab is shown again, gets the focus or comes back from the page cache, and not before', async () => {
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const first = pending[0]!.options as { signal: AbortSignal };
+    // Soon after: nothing to do.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(first.signal.aborted).toBe(false);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + AUTOFILL_REARM_MS + 1000);
+    // Hidden does not count.
+    setVisibility('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(first.signal.aborted).toBe(false);
+    setVisibility('visible');
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    expect(first.signal.aborted).toBe(true);
+    vi.useRealTimers();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(starts()).toBe(2);
+    expect(notice()).toBeNull();
+  });
+
+  it('the timer does not restart a request while the tab is hidden or the device may be asking for a fingerprint, nor on a page nobody has touched for an hour', async () => {
+    const timers = catchTimers();
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const first = pending[0]!.options as { signal: AbortSignal };
+    setVisibility('hidden');
+    act(() => timers[0]!());
+    expect(first.signal.aborted).toBe(false);
+    setVisibility('visible');
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    act(() => timers[0]!());
+    expect(first.signal.aborted).toBe(false);
+    focus.mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + AUTOFILL_IDLE_MS + 1000);
+    act(() => timers[0]!());
+    expect(first.signal.aborted).toBe(false);
+    expect(get).toHaveBeenCalledTimes(1);
+    // The focus coming back is somebody there: the old request is replaced.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    vi.useRealTimers();
+    expect(first.signal.aborted).toBe(true);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  });
+
+  it('the button wins a race with a start that is already on its way: autofill steps aside and the dialog of the button stays', async () => {
+    browser(true);
+    let open!: () => void;
+    api.gate = new Promise<void>((resolve) => (open = resolve));
+    page();
+    await waitFor(() => expect(starts()).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: en['passkey.signIn'] }));
+    await quiet();
+    // The button waits for the start that is on its way, so the two never answer in the wrong order.
+    expect(starts()).toBe(1);
+    expect(get).not.toHaveBeenCalled();
+    open();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    expect(starts()).toBe(2);
+    expect(pending[0]!.options.mediation).toBeUndefined();
+    await quiet();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect((pending[0]!.options as { signal: AbortSignal }).signal.aborted).toBe(false);
+    expect(notice()).toBeNull();
+  });
+
+  it('clears the warning when the next choice arrives, before the answer', async () => {
+    browser(true);
+    let n = 0;
+    api.finish = () => {
+      if (n++ === 0) throw new ApiError(401, 'UNAUTHENTICATED', 'The passkey sign-in did not work', { reason: 'PASSKEY_SIGNIN_FAILED' });
+      return new Promise(() => undefined);
+    };
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    pending[0]!.resolve(credential());
+    await waitFor(() => expect(notice()).not.toBeNull());
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    pending[1]!.resolve(credential());
+    await waitFor(() => expect(finishes()).toHaveLength(2));
+    expect(notice()).toBeNull();
   });
 });

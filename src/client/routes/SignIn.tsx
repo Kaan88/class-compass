@@ -18,7 +18,7 @@ import { setDisplay } from '../lib/display.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { getOutbox } from '../lib/outbox-client.ts';
-import { AUTOFILL_TOKENS } from '../lib/passkeyAutofill.ts';
+import { AUTOFILL_TOKENS_EMAIL } from '../lib/passkeyAutofill.ts';
 import { freshMe, ME_KEY, type Me } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
@@ -151,7 +151,7 @@ export function EmailLinkRequest({ onBack, autofill = null }: { onBack: () => vo
           }}
         >
           <p className="cc-muted">{t('signin.emailExplain')}</p>
-          <TextField label={t('auth.email')} type="email" autoComplete={autofill ? AUTOFILL_TOKENS : 'email'} isRequired value={email} onChange={setEmail} autoFocus />
+          <TextField label={t('auth.email')} type="email" autoComplete={autofill ? AUTOFILL_TOKENS_EMAIL : 'email'} isRequired value={email} onChange={setEmail} autoFocus />
           {autofill}
           {error ? <Alert>{error}</Alert> : null}
           <Button type="submit" variant="primary" size="big">

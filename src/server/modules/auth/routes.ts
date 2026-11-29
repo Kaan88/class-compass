@@ -317,7 +317,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
       const user = requireUser(ctx);
       await svc.assertReauth(ctx, user, ctx.session!, input.currentPassword);
       const started = await passkey.startRegistration(ctx, user);
-      reply.setCookie(passkey.PASSKEY_COOKIE, started.cookie, { ...passkeyCookie, maxAge: passkeyMaxAge });
+      reply.setCookie(passkey.PASSKEY_REG_COOKIE, started.cookie, { ...passkeyCookie, maxAge: passkeyMaxAge });
       return { options: started.options as unknown as Record<string, unknown> };
     },
     passkeyLimit,
@@ -327,8 +327,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     deps,
     C.finishPasskeyRegistration,
     async (ctx, input, { req, reply }) => {
-      reply.clearCookie(passkey.PASSKEY_COOKIE, passkeyCookie);
-      return passkey.finishRegistration(ctx, requireUser(ctx), req.cookies?.[passkey.PASSKEY_COOKIE], input.response, input.name);
+      reply.clearCookie(passkey.PASSKEY_REG_COOKIE, passkeyCookie);
+      return passkey.finishRegistration(ctx, requireUser(ctx), req.cookies?.[passkey.PASSKEY_REG_COOKIE], input.response, input.name);
     },
     passkeyLimit,
   );
@@ -342,7 +342,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     C.startPasskeySignIn,
     async (ctx, _i, { reply }) => {
       const started = await passkey.startSignIn(ctx);
-      reply.setCookie(passkey.PASSKEY_COOKIE, started.cookie, { ...passkeyCookie, maxAge: passkeyMaxAge });
+      reply.setCookie(passkey.PASSKEY_SIGNIN_COOKIE, started.cookie, { ...passkeyCookie, maxAge: passkeyMaxAge });
       return { options: started.options as unknown as Record<string, unknown> };
     },
     passkeyStartLimit,
@@ -352,8 +352,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     deps,
     C.finishPasskeySignIn,
     async (ctx, input, { req, reply }) => {
-      reply.clearCookie(passkey.PASSKEY_COOKIE, passkeyCookie);
-      return signedIn(ctx, reply, await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_COOKIE], input.response));
+      reply.clearCookie(passkey.PASSKEY_SIGNIN_COOKIE, passkeyCookie);
+      return signedIn(ctx, reply, await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_SIGNIN_COOKIE], input.response));
     },
     passkeyLimit,
   );

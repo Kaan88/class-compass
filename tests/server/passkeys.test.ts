@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { passkeys, users } from '../../src/server/db/schema.ts';
 import { NEVER_EXPORTED } from '../../src/server/modules/maintenance/exports.ts';
-import { PASSKEY_COOKIE, PASSKEYS_PER_ACCOUNT } from '../../src/server/modules/auth/passkeys.ts';
+import { PASSKEY_REG_COOKIE, PASSKEY_SIGNIN_COOKIE, PASSKEYS_PER_ACCOUNT } from '../../src/server/modules/auth/passkeys.ts';
 import { Client, FakeMailer, makeEnv, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok } from '../school-fixture.ts';
 
@@ -121,7 +121,7 @@ describe('passkeys (S33, D-210)', () => {
     expect(options).toMatchObject({ rp: { id: 'localhost', name: 'Class Compass' }, user: { name: 'ayse.teacher' }, attestation: 'none', authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
     expect(made).toMatchObject({ name: 'My phone', lastUsedAt: null });
     expect((await ok(s.teacherA.get('/api/auth/passkeys'))).passkeys).toEqual([made]);
-    expect(s.teacherA.cookies.has(PASSKEY_COOKIE)).toBe(false);
+    expect(s.teacherA.cookies.has(PASSKEY_REG_COOKIE)).toBe(false);
     expect(audits('auth.passkey_add')).toBe(1);
     const row = env.db.select().from(passkeys).where(eq(passkeys.id, made.id)).get()!;
     expect(row).toMatchObject({ userId: s.ayse.id, credentialId: device.id, counter: 0 });
@@ -148,7 +148,7 @@ describe('passkeys (S33, D-210)', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ id: s.ayse.id, role: 'teacher' });
     expect((await c.get('/api/auth/me')).status).toBe(200);
-    expect(c.cookies.has(PASSKEY_COOKIE)).toBe(false);
+    expect(c.cookies.has(PASSKEY_SIGNIN_COOKIE)).toBe(false);
     expect((await ok(c.get('/api/auth/passkeys'))).passkeys[0].lastUsedAt).not.toBeNull();
     expect(count("select count(*) n from audit_events where action = 'auth.login' and after_json like '%passkey%'")).toBe(1);
 
@@ -225,6 +225,35 @@ describe('passkeys (S33, D-210)', () => {
     for (let i = 0; i < 32; i++) statuses.push((await new Client(env).post('/api/auth/passkeys/signin/finish', { response: { id: 'x' } })).status);
     expect(statuses.slice(0, 29)).toEqual(Array(29).fill(401)); // the sign-in above was the first of the 30
     expect(statuses.slice(29)).toEqual([429, 429, 429]);
+  });
+
+  it('a sign-in started in the background never replaces the challenge of a passkey being added, and the other way round (S44, D-232)', async () => {
+    const { s } = await school();
+    const device = new Authenticator();
+    const reg = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    expect(s.teacherA.cookies.has(PASSKEY_REG_COOKIE)).toBe(true);
+    // The same browser starts sign-ins (a sign-in tab with autofill, in the same browser) before the passkey is added.
+    for (let i = 0; i < 3; i++) await ok(s.teacherA.post('/api/auth/passkeys/signin/start'));
+    expect(s.teacherA.cookies.has(PASSKEY_SIGNIN_COOKIE)).toBe(true);
+    const made = await ok(s.teacherA.post('/api/auth/passkeys/register/finish', { response: device.create(reg.options), name: 'My phone' }));
+    expect(made.name).toBe('My phone');
+    // And a registration started after a sign-in does not break that sign-in.
+    const signin = await ok(s.teacherA.post('/api/auth/passkeys/signin/start'));
+    await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    expect((await s.teacherA.post('/api/auth/passkeys/signin/finish', { response: device.get(signin.options) })).status).toBe(200);
+    // A challenge of one step is not accepted in the other.
+    const other = new Client(env);
+    const started = await ok(other.post('/api/auth/passkeys/signin/start'));
+    other.cookies.set(PASSKEY_REG_COOKIE, other.cookies.get(PASSKEY_SIGNIN_COOKIE)!);
+    other.cookies.delete(PASSKEY_SIGNIN_COOKIE);
+    expect(reason(await other.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options) }))).toBe('PASSKEY_SIGNIN_FAILED');
+  });
+
+  it('starting a sign-in is limited, but far above the limit on finishing (S44, D-232)', async () => {
+    await school();
+    const c = new Client(env);
+    for (let i = 0; i < 300; i++) expect((await c.post('/api/auth/passkeys/signin/start')).status, `start ${i + 1}`).toBe(200);
+    expect((await c.post('/api/auth/passkeys/signin/start')).status).toBe(429);
   });
 
   it('a registration answer belongs to the account and the browser that asked', async () => {

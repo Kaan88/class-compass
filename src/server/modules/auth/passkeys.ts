@@ -34,7 +34,10 @@ import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { actorFor, createSession, isFreshEmailSession, SESSION_ABSOLUTE_MS } from './service.ts';
 
-export const PASSKEY_COOKIE = 'cc_passkey';
+// One cookie per step (S44, D-232): the sign-in page starts sign-ins in the background (autofill), and a
+// sign-in tab must never replace the challenge of a passkey being added in Profile.
+export const PASSKEY_REG_COOKIE = 'cc_passkey_reg';
+export const PASSKEY_SIGNIN_COOKIE = 'cc_passkey_signin';
 export const PASSKEY_COOKIE_PATH = '/api/auth/passkeys';
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60_000;
 export const PASSKEYS_PER_ACCOUNT = 10;
