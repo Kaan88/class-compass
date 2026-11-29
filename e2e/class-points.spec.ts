@@ -57,7 +57,15 @@ async function enterBoard(page: Page) {
   await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
 }
 
-test('one Points and achievements button: give plus and minus points, Undo, Everyone here; the card shows the total and the 30-second line; the Achievements tab still gives a badge @mobile', async ({ page }) => {
+/** The classroom display runs in its own browser context, so the teacher session that changes settings through the API never enters classroom mode (no PIN lock on its later calls). */
+async function displayPage(browser: Browser) {
+  const context = await browser.newContext({ viewport: test.info().project.name === 'mobile' ? { width: 412, height: 915 } : { width: 1920, height: 1080 }, hasTouch: true, isMobile: test.info().project.name === 'mobile' });
+  const p = await context.newPage();
+  await login(p, 'english');
+  return { context, p };
+}
+
+test('one Points and achievements button: give plus and minus points, Undo, Everyone here; the card shows the total and the 30-second line; the Achievements tab still gives a badge @mobile', async ({ page, browser }) => {
   test.setTimeout(180_000);
   await login(page, 'english');
   await ensurePin(page);
@@ -69,14 +77,18 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
   const [first, second] = [roster[mobile ? 12 : 3]!, roster[mobile ? 13 : 4]!];
   await setModule(page, ctx.id, 'achievements', true);
   await setModule(page, ctx.id, 'classPoints', true);
+  // The server is shared with the other specs: count from the child's total at the start.
+  const base = ((await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points`)).body.students as Array<{ id: string; total: number }>).find((x) => x.id === first.id)!.total;
+  const words = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`;
   await startLesson(page, ctx.id);
+  const { context: displayCtx, p: d } = await displayPage(browser);
   try {
-    await enterBoard(page);
+    await enterBoard(d);
     // CPT-9 (D-226): one button, named after both; the Achievements button is gone while Class Points is on.
-    await expect(page.getByTestId('dock-classPoints')).toContainText(/Points and achievements/);
-    await expect(page.getByTestId('dock-achievements')).toHaveCount(0);
+    await expect(d.getByTestId('dock-classPoints')).toContainText(/Points and achievements/);
+    await expect(d.getByTestId('dock-achievements')).toHaveCount(0);
 
-    const view = await openGiveScreen(page);
+    const view = await openGiveScreen(d);
     await expect(view.getByRole('tab', { name: 'Points' })).toHaveAttribute('aria-selected', 'true');
     await expect(view.getByRole('tab', { name: 'Achievements' })).toBeVisible();
     const screen = view.getByTestId('points-screen');
@@ -117,34 +129,35 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await view.getByRole('tab', { name: 'Achievements' }).click();
     await expect(view.getByTestId('achievements-panel')).toBeVisible();
     await expect(view.getByTestId('achievements-give')).toBeEnabled();
-    const mix = await new AxeBuilder({ page }).include('[data-testid="dock-view-classPoints"]').analyze();
+    const mix = await new AxeBuilder({ page: d }).include('[data-testid="dock-view-classPoints"]').analyze();
     expect(mix.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await view.getByTestId('dialog-close').click();
     await expect(view).toHaveCount(0);
 
     // The card: the total in words (first was +1 −1 +2 = 2) and the change line of the last 30 seconds.
-    const card = cardOf(page, first.fullName);
-    await expect(card.locator('[data-mark="classPoints"]')).toHaveAttribute('aria-label', 'Class points: 2');
-    await expect(card.locator('[data-mark="classPoints"]')).toContainText('2 points');
+    const card = cardOf(d, first.fullName);
+    await expect(card.locator('[data-mark="classPoints"]')).toHaveAttribute('aria-label', `Class points: ${base + 2}`);
+    await expect(card.locator('[data-mark="classPoints"]')).toContainText(words(base + 2));
     // The last give was the +2 for everyone; the minus line (30 seconds) was before it and is gone, the plus line is not a minus.
     await expect(card.locator('[data-mark="classPointsChange"]')).toHaveAttribute('aria-label', '+2 Great idea');
     // Nothing on the board shows a child's earlier minus points (rule 7, D-220): after 30 seconds no change line remains.
-    await expect(page.locator('[data-mark="classPointsChange"]')).toHaveCount(0, { timeout: 45_000 });
-    await expect(page.locator('.cc-lesson-board, [data-testid="lesson-dashboard"]').first()).not.toContainText('Did not listen');
+    await expect(d.locator('[data-mark="classPointsChange"]')).toHaveCount(0, { timeout: 45_000 });
+    await expect(d.locator('.cc-lesson-board, [data-testid="lesson-dashboard"]').first()).not.toContainText('Did not listen');
 
     // The tapped student card: the total only, never a minus.
     await card.getByTestId('student-card-name').click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByTestId('class-card-points')).toHaveText('2 points');
+    const dialog = d.getByRole('dialog');
+    await expect(dialog.getByTestId('class-card-points')).toHaveText(words(base + 2));
     await expect(dialog).not.toContainText('Did not listen');
     await expect(dialog).not.toContainText('−1');
   } finally {
+    await displayCtx.close();
     await endActiveLessons(page);
     for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'achievements')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
   }
 });
 
-test('Class Points alone: the button keeps its own name and the screen has no tabs; the S strip box shows the last change and opens the same screen', async ({ page }) => {
+test('Class Points alone: the button keeps its own name and the screen has no tabs; the S strip box shows the last change and opens the same screen', async ({ page, browser }) => {
   test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
   test.setTimeout(180_000);
   await login(page, 'english');
@@ -170,13 +183,14 @@ test('Class Points alone: the button keeps its own name and the screen has no ta
   const saved = await api(page, 'PUT', '/api/teacher/classroom-layout', { contextId: ctx.id, applyTo: 'class', layout: boxed });
   expect(saved.status).toBe(200);
   await startLesson(page, ctx.id);
+  const { context: displayCtx, p: d } = await displayPage(browser);
   try {
-    await enterBoard(page);
-    const strip = page.getByTestId('points-strip');
+    await enterBoard(d);
+    const strip = d.getByTestId('points-strip');
     await expect(strip).toBeVisible();
     await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet');
     await strip.getByTestId('points-strip-give').click();
-    const view = page.getByTestId('dock-view-classPoints-box');
+    const view = d.getByTestId('dock-view-classPoints-box');
     await expect(view.getByRole('tab')).toHaveCount(0);
     await view.locator('label', { hasText: child.fullName }).getByTestId('points-student').check();
     await view.getByTestId('points-minus').getByTestId('points-rule').filter({ hasText: 'Did not listen' }).click();
@@ -185,6 +199,7 @@ test('Class Points alone: the button keeps its own name and the screen has no ta
     await expect(strip.getByTestId('points-strip-last')).toContainText(`${child.fullName}: −1 Did not listen`);
     await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet', { timeout: 45_000 });
   } finally {
+    await displayCtx.close();
     await endActiveLessons(page);
     await api(page, 'DELETE', '/api/teacher/classroom-layout', { contextId: ctx.id, applyTo: 'class' });
     for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'achievements')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
