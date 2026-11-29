@@ -7,7 +7,7 @@
 import { AchievementsPage } from '../../routes/teacher/Achievements.tsx';
 import { IconTrophy } from '../../ui/icons.tsx';
 import { defineClientModule } from '../types.ts';
-import { achievementsCardAddon, achievementsDashboardSlot, achievementsEndStepUi, achievementsInvalidation } from './AchievementsPanel.tsx';
+import { achievementsCardAddon, achievementsDashboardSlot, achievementsEndStepUi, achievementsGiveTab, achievementsInvalidation } from './AchievementsPanel.tsx';
 
 export const achievementsClientManifest = defineClientModule({
   key: 'achievements',
@@ -16,6 +16,7 @@ export const achievementsClientManifest = defineClientModule({
   dashboardSlots: [achievementsDashboardSlot],
   studentCardAddons: [achievementsCardAddon],
   endSteps: [achievementsEndStepUi],
+  giveTabs: [achievementsGiveTab],
   invalidations: [achievementsInvalidation],
   teacherPages: [{ key: 'achievements', path: 'achievements', labelKey: 'teacher.achievements', Icon: IconTrophy, order: 115, group: 'setup', setupTab: 'progress', module: 'achievements', Component: AchievementsPage }],
 });

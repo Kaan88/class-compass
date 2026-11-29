@@ -43,9 +43,18 @@ export function lockedMe(me: Me): Me {
   return { ...me, classroomMode: true, pinUnlocked: false, pinUnlockedUntil: null, reauthFresh: false };
 }
 
-/** Query data as it is stored: a lesson state loses its ETag, so the first poll online is a full read. */
-const storable = (key: QueryKey, data: unknown): unknown =>
-  key[0] === 'classroom' && key[1] === 'lesson' && data && typeof data === 'object' && 'etag' in data ? { ...(data as object), etag: null } : data;
+/**
+ * Query data as it is stored: a lesson state loses its ETag, so the first poll online is a full read, and
+ * its Class Points change lines (the last 30 seconds' gives, minus points included) are never stored, so
+ * a reload never shows an old minus point again (D-220).
+ */
+const storable = (key: QueryKey, data: unknown): unknown => {
+  if (key[0] !== 'classroom' || key[1] !== 'lesson' || !data || typeof data !== 'object' || !('etag' in data)) return data;
+  const out: Record<string, unknown> = { ...(data as Record<string, unknown>), etag: null };
+  const body = out.data as { classPoints?: { recent?: unknown } | null } | undefined;
+  if (body?.classPoints && typeof body.classPoints === 'object') out.data = { ...body, classPoints: { ...body.classPoints, recent: [] } };
+  return out;
+};
 
 interface SavedQuery {
   key: string;

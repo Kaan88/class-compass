@@ -1,0 +1,126 @@
+/**
+ * Class Points on the classroom device (S38a, D-219, D-220). Gives and Undo are outbox commands naming
+ * the lesson, applied optimistically to the cached lesson state (polling pauses while they are pending,
+ * D-045). The give screen's rules and "Given this lesson" list come from the module's own classroom GET.
+ *
+ * The rule 7 exception (D-220): a change line (plus or minus) is shown for 30 seconds. The server says
+ * how old a change was when it answered (`ageMs`); the first time a batch is seen here its end time is
+ * fixed from this device's own clock, and a later poll of the same batch never moves it, so a line
+ * never comes back and is never lengthened by a slow answer. Nothing is drawn from the age of the
+ * server's clock. Minus points make no sound and no animation; a plus plays the existing
+ * `pointAwarded` cue, only on the device where the teacher tapped, at the tap.
+ */
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { addPoints } from '../../../domain/classPoints.ts';
+import { MINUS_SHOWN_MS } from '../../../shared/classPoints.ts';
+import { classroomClassPoints, type PointChange, type PointGive, type PointRule } from '../../../shared/contracts/classPoints.ts';
+import type { ClassPointsLessonState } from '../../../shared/contracts/classPoints.ts';
+import { call } from '../../lib/api.ts';
+import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
+import { queryClient } from '../../lib/queryClient.ts';
+import { playEvent } from '../../themes/index.tsx';
+import { activeLessonsKey, lessonKey, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
+
+export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
+
+/** Listed in the manifest: a give or an Undo refreshes the lesson state and the give screen's list. */
+export const classPointsInvalidation: CommandInvalidation = {
+  prefix: 'classPoints.',
+  keys: (op) => (op.contextId ? [classPointsKey(op.contextId), lessonKey(op.contextId), activeLessonsKey] : [['classroom', 'classPoints'], ['classroom', 'lesson']]),
+};
+
+export interface ClassPointsView {
+  enabled: boolean;
+  pointRules: PointRule[];
+  gives: PointGive[];
+}
+
+export function useClassPointsView(contextId: string, lessonId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: classPointsKey(contextId, lessonId),
+    queryFn: () => call(classroomClassPoints, { contextId, ...(lessonId ? { lessonId } : {}) }),
+    refetchInterval: 30_000,
+    enabled,
+  });
+}
+
+// ---------------------------------------------------------------- the 30-second lines
+/** batch id -> the local time (ms) from which the line is hidden. Set once, the first time it is seen. */
+const endsAt = new Map<string, number>();
+
+/** Fixes the end of every change not seen before; returns those still shown at `now`. */
+function visibleChanges(changes: readonly PointChange[], now: number): PointChange[] {
+  for (const c of changes) if (!endsAt.has(c.batchId)) endsAt.set(c.batchId, now + MINUS_SHOWN_MS - c.ageMs);
+  if (endsAt.size > 500) for (const [k, t] of endsAt) if (t < now - 120_000) endsAt.delete(k);
+  return changes.filter((c) => (endsAt.get(c.batchId) ?? 0) > now);
+}
+
+/** The test hook: forget every line (a new lesson in a test). */
+export const forgetChanges = () => endsAt.clear();
+
+/** The lesson's Class Points state from the polled lesson state (null while off or without a lesson). */
+export function usePointsState(contextId: string): ClassPointsLessonState | null {
+  return useLessonState(contextId).data?.data.classPoints ?? null;
+}
+
+/**
+ * The changes to draw right now (plus and minus, newest first, each for 30 seconds) and the lesson's
+ * last plus. Re-renders when the next line is due to go.
+ */
+export function useChanges(state: ClassPointsLessonState | null): { shown: PointChange[]; lastPlus: PointChange | null } {
+  const [, tick] = useState(0);
+  const now = Date.now();
+  const shown = state ? visibleChanges(state.recent, now) : [];
+  const next = Math.min(...shown.map((c) => endsAt.get(c.batchId) ?? Infinity));
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(50, next - Date.now() + 20));
+    return () => clearTimeout(timer);
+  }, [next]);
+  return { shown, lastPlus: state?.lastPlus ?? null };
+}
+
+// ---------------------------------------------------------------- give and undo
+function patchState(contextId: string, fn: (s: ClassPointsLessonState) => ClassPointsLessonState) {
+  queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q?.data.classPoints ? { etag: null, data: { ...q.data, classPoints: fn(q.data.classPoints) } } : q));
+}
+
+/**
+ * Gives `rule` to `studentIds` from the classroom: queued first (so it counts as pending at once),
+ * the cached totals and lines changed at the tap, the cue played for a plus only. Resolves with the
+ * command's opId (the give's batch id).
+ */
+export async function giveToStudents(p: { contextId: string; lessonId: string; rule: PointRule; studentIds: string[] }): Promise<string> {
+  const { contextId, lessonId, rule, studentIds } = p;
+  const at = serverNow();
+  const queued = getOutbox().enqueue('classPoints.give', { contextId, lessonId, ruleId: rule.id, studentIds, givenAt: at }, { contextId, lessonId });
+  const opId = await queued;
+  // The same running sum as the server (a minus at 0 stays 0, so it never shows -1 for a moment).
+  patchState(contextId, (s) => {
+    const totals = { ...s.totals };
+    for (const id of studentIds) {
+      const next = addPoints(totals[id] ?? 0, rule.value);
+      if (next > 0) totals[id] = next;
+      else delete totals[id];
+    }
+    const change: PointChange = { batchId: opId, label: rule.label, icon: rule.icon, value: rule.value, studentIds, ageMs: 0 };
+    return { totals, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
+  });
+  const give: PointGive = { batchId: opId, ruleId: rule.id, label: rule.label, icon: rule.icon, value: rule.value, studentIds, undoable: true };
+  queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: [give, ...v.gives] } : v));
+  if (rule.value > 0) playEvent('pointAwarded');
+  void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });
+  return opId;
+}
+
+export async function undoGive(p: { contextId: string; lessonId: string; batchId: string }): Promise<string> {
+  const { contextId, lessonId, batchId } = p;
+  const queued = getOutbox().enqueue('classPoints.undo', { contextId, lessonId, batchId }, { contextId, lessonId });
+  const opId = await queued;
+  queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: v.gives.filter((g) => g.batchId !== batchId) } : v));
+  endsAt.set(batchId, 0);
+  patchState(contextId, (s) => ({ ...s, recent: s.recent.filter((c) => c.batchId !== batchId), lastPlus: s.lastPlus?.batchId === batchId ? null : s.lastPlus }));
+  void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });
+  return opId;
+}

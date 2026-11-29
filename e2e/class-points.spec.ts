@@ -1,0 +1,278 @@
+/**
+ * Class Points end to end (S38a, D-219, D-220, D-226; CPT-1 … CPT-10). Fictional demo data only; every
+ * setting this file changes (the module, the layout) is put back.
+ * - One dock button "Points and achievements" opens ONE give screen (tabs Points | Achievements); with
+ *   only Class Points on the button is "Class Points" and there are no tabs.
+ * - Choose a child, tap a plus rule and a minus rule: result line, "Given this lesson" (minus with the
+ *   name), Undo; the card's points mark and its 30-second change line (icon, sign and words).
+ * - "Everyone here" gives a group; the Achievements tab still gives a badge.
+ * - The S strip box shows the last change and opens the same screen.
+ * - Teacher area: the rules editor and the class overview (reset, take back).
+ * - A phone gives a point too (@mobile).
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { api, ensurePin, login } from './helpers.ts';
+
+type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
+const context3A = async (page: Page) =>
+  ((await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+
+async function endActiveLessons(page: Page) {
+  const active = await api(page, 'GET', '/api/classroom/lessons/active');
+  for (const l of (active.body?.lessons ?? []) as Array<{ contextId: string; lessonId: string }>) {
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.end', contextId: l.contextId, lessonId: l.lessonId, payload: { contextId: l.contextId, lessonId: l.lessonId, steps: {} } }] });
+  }
+}
+
+type ModuleSetting = { module: string; enabled: boolean; config: Record<string, unknown> | null };
+const modulesOf = async (page: Page, contextId: string) => (await api(page, 'GET', `/api/teacher/contexts/${contextId}/modules`)).body.modules as ModuleSetting[];
+async function setModule(page: Page, contextId: string, module: string, enabled: boolean) {
+  const cur = (await modulesOf(page, contextId)).find((m) => m.module === module);
+  expect((await api(page, 'PUT', `/api/teacher/contexts/${contextId}/modules/${module}`, { enabled, config: cur?.config ?? null })).status).toBe(200);
+}
+
+async function startLesson(page: Page, contextId: string) {
+  const r = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId, othersPresent: true, attendance: [] } }] });
+  expect(r.body.results[0].ok).toBe(true);
+}
+
+/** The board's own dock button, also on a phone where the dock folds behind "More". */
+async function openGiveScreen(page: Page, testId = 'dock-classPoints') {
+  const button = page.getByTestId(testId);
+  if (!(await button.isVisible())) await page.getByTestId('dock-more').click();
+  await button.click();
+  const view = page.getByTestId('dock-view-classPoints');
+  await expect(view).toBeVisible();
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  return view;
+}
+
+const cardOf = (page: Page, name: string) => page.locator('.cc-student-card', { has: page.getByRole('button', { name }) });
+
+async function enterBoard(page: Page) {
+  await page.goto('/classroom');
+  await page.getByRole('button', { name: /3-A · English/ }).first().click();
+  await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+}
+
+test('one Points and achievements button: give plus and minus points, Undo, Everyone here; the card shows the total and the 30-second line; the Achievements tab still gives a badge @mobile', async ({ page }) => {
+  test.setTimeout(180_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = await modulesOf(page, ctx.id);
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+  const mobile = test.info().project.name === 'mobile';
+  const [first, second] = [roster[mobile ? 12 : 3]!, roster[mobile ? 13 : 4]!];
+  await setModule(page, ctx.id, 'achievements', true);
+  await setModule(page, ctx.id, 'classPoints', true);
+  await startLesson(page, ctx.id);
+  try {
+    await enterBoard(page);
+    // CPT-9 (D-226): one button, named after both; the Achievements button is gone while Class Points is on.
+    await expect(page.getByTestId('dock-classPoints')).toContainText(/Points and achievements/);
+    await expect(page.getByTestId('dock-achievements')).toHaveCount(0);
+
+    const view = await openGiveScreen(page);
+    await expect(view.getByRole('tab', { name: 'Points' })).toHaveAttribute('aria-selected', 'true');
+    await expect(view.getByRole('tab', { name: 'Achievements' })).toBeVisible();
+    const screen = view.getByTestId('points-screen');
+    // Two framed groups, plus first; nothing is given until a child is chosen.
+    const plusRule = screen.getByTestId('points-plus').getByTestId('points-rule').filter({ hasText: 'Raised hand' });
+    const minusRule = screen.getByTestId('points-minus').getByTestId('points-rule').filter({ hasText: 'Did not listen' });
+    await expect(plusRule).toBeDisabled();
+    await expect(minusRule).toContainText('−1');
+
+    // A plus point, a minus point: the result line, the list of this lesson (the minus with the name), the total.
+    await screen.locator('label', { hasText: first.fullName }).getByTestId('points-student').check();
+    await plusRule.click();
+    await expect(screen.getByTestId('points-result')).toContainText(`${first.fullName}: +1 Raised hand`);
+    await screen.locator('label', { hasText: first.fullName }).getByTestId('points-student').check();
+    await minusRule.click();
+    await expect(screen.getByTestId('points-result')).toContainText(`${first.fullName}: −1 Did not listen`);
+    const lines = screen.getByTestId('points-given-line');
+    await expect(lines).toHaveCount(2);
+    await expect(lines.first()).toContainText(`${first.fullName}: −1 Did not listen`);
+    await expect(lines.first()).toHaveAttribute('data-sign', 'minus');
+
+    // Undo of a give: the point and its line go.
+    await screen.locator('label', { hasText: second.fullName }).getByTestId('points-student').check();
+    await plusRule.click();
+    await expect(lines).toHaveCount(3);
+    await screen.getByTestId('points-undo-last').click();
+    await expect(lines).toHaveCount(2);
+    await expect(screen.getByTestId('points-result')).toContainText('Points taken back');
+
+    // "Everyone here" with the +2 rule.
+    await screen.getByTestId('points-everyone').check();
+    await expect(screen.getByTestId('points-picked')).toContainText(/\d+ chosen/);
+    await screen.getByTestId('points-plus').getByTestId('points-rule').filter({ hasText: 'Great idea' }).click();
+    await expect(lines).toHaveCount(3);
+    await expect(lines.first()).toContainText('Great idea');
+
+    // The Achievements tab keeps its own behaviour (the panel of the old Achievements button).
+    await view.getByRole('tab', { name: 'Achievements' }).click();
+    await expect(view.getByTestId('achievements-panel')).toBeVisible();
+    await expect(view.getByTestId('achievements-give')).toBeEnabled();
+    const mix = await new AxeBuilder({ page }).include('[data-testid="dock-view-classPoints"]').analyze();
+    expect(mix.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+    await view.getByTestId('dialog-close').click();
+    await expect(view).toHaveCount(0);
+
+    // The card: the total in words (first was +1 −1 +2 = 2) and the change line of the last 30 seconds.
+    const card = cardOf(page, first.fullName);
+    await expect(card.locator('[data-mark="classPoints"]')).toHaveAttribute('aria-label', 'Class points: 2');
+    await expect(card.locator('[data-mark="classPoints"]')).toContainText('2 points');
+    // The last give was the +2 for everyone; the minus line (30 seconds) was before it and is gone, the plus line is not a minus.
+    await expect(card.locator('[data-mark="classPointsChange"]')).toHaveAttribute('aria-label', '+2 Great idea');
+    // Nothing on the board shows a child's earlier minus points (rule 7, D-220): after 30 seconds no change line remains.
+    await expect(page.locator('[data-mark="classPointsChange"]')).toHaveCount(0, { timeout: 45_000 });
+    await expect(page.locator('.cc-lesson-board, [data-testid="lesson-dashboard"]').first()).not.toContainText('Did not listen');
+
+    // The tapped student card: the total only, never a minus.
+    await card.getByTestId('student-card-name').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByTestId('class-card-points')).toHaveText('2 points');
+    await expect(dialog).not.toContainText('Did not listen');
+    await expect(dialog).not.toContainText('−1');
+  } finally {
+    await endActiveLessons(page);
+    for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'achievements')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});
+
+test('Class Points alone: the button keeps its own name and the screen has no tabs; the S strip box shows the last change and opens the same screen', async ({ page }) => {
+  test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
+  test.setTimeout(180_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = await modulesOf(page, ctx.id);
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+  const child = roster[5]!;
+  await setModule(page, ctx.id, 'achievements', false);
+  await setModule(page, ctx.id, 'classPoints', true);
+  // The strip box next to the counters (row 2: focus 4, counters 4, the points strip 4); the rest as the default board.
+  const boxed = {
+    version: 1,
+    rows: [
+      { h: 3, boxes: [{ key: 'routine', w: 8 }, { key: 'core.timer', w: 4 }] },
+      { h: 1, boxes: [{ key: 'focus', w: 4 }, { key: 'counters', w: 4 }, { key: 'classPoints', w: 4 }] },
+      { h: 7, boxes: [{ key: 'core.students', w: 12 }] },
+      { h: 1, boxes: [{ key: 'core.dock', w: 12 }] },
+    ],
+    dock: ['attendance', 'assistant', 'secret', 'groups', 'homework', 'achievements'],
+  };
+  const saved = await api(page, 'PUT', '/api/teacher/classroom-layout', { contextId: ctx.id, applyTo: 'class', layout: boxed });
+  expect(saved.status).toBe(200);
+  await startLesson(page, ctx.id);
+  try {
+    await enterBoard(page);
+    const strip = page.getByTestId('points-strip');
+    await expect(strip).toBeVisible();
+    await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet');
+    await strip.getByTestId('points-strip-give').click();
+    const view = page.getByTestId('dock-view-classPoints-box');
+    await expect(view.getByRole('tab')).toHaveCount(0);
+    await view.locator('label', { hasText: child.fullName }).getByTestId('points-student').check();
+    await view.getByTestId('points-minus').getByTestId('points-rule').filter({ hasText: 'Did not listen' }).click();
+    await view.getByTestId('dialog-close').click();
+    // The strip keeps the last change for 30 seconds (a minus), with the name and the words.
+    await expect(strip.getByTestId('points-strip-last')).toContainText(`${child.fullName}: −1 Did not listen`);
+    await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet', { timeout: 45_000 });
+  } finally {
+    await endActiveLessons(page);
+    await api(page, 'DELETE', '/api/teacher/classroom-layout', { contextId: ctx.id, applyTo: 'class' });
+    for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'achievements')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});
+
+async function teacherPage(browser: Browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const p = await context.newPage();
+  await login(p, 'english');
+  return { context, p };
+}
+
+test('teacher area: the rules editor (add, reorder, remove, use again) and the class overview (reset, take back)', async ({ page, browser }) => {
+  test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
+  test.setTimeout(180_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = await modulesOf(page, ctx.id);
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+  const child = roster[6]!;
+  await setModule(page, ctx.id, 'classPoints', true);
+  await startLesson(page, ctx.id);
+  const rules = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; label: { en: string }; value: number }>;
+  const raised = rules.find((r) => r.label.en === 'Raised hand')!;
+  const lessonId = ((await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>)[0]!.lessonId;
+  for (const value of [raised.id, raised.id]) {
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: value, studentIds: [child.id] } }] });
+  }
+  await endActiveLessons(page);
+  const overviewOf = async () => (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points`)).body.students as Array<{ id: string; total: number }>;
+  const base = (await overviewOf()).find((x) => x.id === child.id)!.total;
+  const words = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`;
+  const { context, p } = await teacherPage(browser);
+  const created: string[] = [];
+  try {
+    // The rules editor.
+    await p.goto(`/teacher/class-points-rules?contextId=${ctx.id}`);
+    const page1 = p.getByTestId('points-rules-page');
+    await expect(page1.getByTestId('points-rule-row').filter({ hasText: 'Raised hand' })).toBeVisible();
+    await page1.getByTestId('points-rule-add').click();
+    const dialog = p.getByTestId('points-rule-dialog');
+    await dialog.getByLabel(/^Rule name \(English\)$/u).fill('Tidied the shelf');
+    await dialog.getByLabel('Points').selectOption('2');
+    await dialog.getByTestId('points-rule-save').click();
+    const row = page1.getByTestId('points-rule-row').filter({ hasText: 'Tidied the shelf' });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('+2');
+    await row.getByTestId('points-rule-up').click();
+    await expect(page1.getByTestId('points-rule-row').filter({ hasText: 'Tidied the shelf' })).toBeVisible();
+    await row.getByTestId('points-rule-archive').click();
+    await page1.getByTestId('points-rules-removed').locator('summary').click();
+    const removed = page1.getByTestId('points-rules-removed').getByTestId('points-rule-row').filter({ hasText: 'Tidied the shelf' });
+    await expect(removed).toBeVisible();
+    await removed.getByTestId('points-rule-archive').click();
+    await expect(page1.getByTestId('points-rule-row').filter({ hasText: 'Tidied the shelf' })).toBeVisible();
+    created.push('Tidied the shelf');
+    const axe = await new AxeBuilder({ page: p }).include('[data-testid="points-rules-page"]').analyze();
+    expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+
+    // The class overview: names in name order, the total in words, reset one child, take a point back.
+    await p.goto(`/teacher/class-points?contextId=${ctx.id}`);
+    const overview = p.getByTestId('points-page');
+    const childRow = overview.getByTestId('points-student-row').filter({ hasText: child.fullName });
+    await expect(childRow.getByTestId('points-total')).toHaveText(words(base));
+    const names = await overview.getByTestId('points-student-row').locator('strong').allInnerTexts();
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'tr')));
+    await childRow.getByTestId('points-student-history').click();
+    const line = overview.getByTestId('points-history-line').filter({ hasText: child.fullName }).first();
+    await expect(line).toContainText('+1 Raised hand');
+    await line.getByTestId('points-void').click();
+    await p.getByTestId('points-void-dialog').getByTestId('points-void-reason').getByRole('textbox').fill('Tapped by mistake');
+    await p.getByTestId('points-void-confirm').click();
+    await expect(childRow.getByTestId('points-total')).toHaveText(words(base - 1));
+    await expect(overview.getByTestId('points-history-line').filter({ hasText: 'Tapped by mistake' })).toBeVisible();
+    await childRow.getByTestId('points-reset-one').click();
+    await p.getByTestId('points-reset-confirm').click();
+    await expect(childRow.getByTestId('points-total')).toHaveText('0 points');
+    await expect(overview.getByTestId('points-resets').getByTestId('points-reset-undo')).toBeVisible();
+    await overview.getByTestId('points-resets').getByTestId('points-reset-undo').click();
+    await expect(childRow.getByTestId('points-total')).toHaveText(words(base - 1));
+  } finally {
+    await context.close();
+    await endActiveLessons(page);
+    const list = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; label: { en: string }; archived: boolean }>;
+    for (const r of list.filter((x) => created.includes(x.label.en) && !x.archived)) await api(page, 'POST', `/api/teacher/class-points/rules/${r.id}/archive`, { archived: true });
+    for (const m of original.filter((x) => x.module === 'classPoints')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});

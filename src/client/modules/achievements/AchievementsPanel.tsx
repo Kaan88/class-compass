@@ -30,8 +30,8 @@ import { GroupPicto } from '../../ui/pictos.tsx';
 import { PanelHead } from '../../ui/Layout.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { Avatar } from '../../ui/Students.tsx';
-import { awaitCommand, useLessonRoster, useLessonState } from '../lessons/lessonClient.ts';
-import { endStepUi, type ClassroomContext, type DashboardSlot, type DashboardSlotProps, type StudentCardAddon } from '../types.ts';
+import { awaitCommand, useLessonGroups, useLessonRoster } from '../lessons/lessonClient.ts';
+import { endStepUi, type ClassroomContext, type DashboardSlot, type DashboardSlotProps, type GiveTab, type StudentCardAddon } from '../types.ts';
 import '../../../shared/i18n/areas/classroomCards.ts';
 
 export const achievementsKey = (contextId: string, lessonId?: string) => ['classroom', 'achievements', contextId, lessonId ?? null] as const;
@@ -279,21 +279,18 @@ function AchievementsSlot({ context, lesson, presentation }: DashboardSlotProps)
   );
 }
 
-/**
- * S25a (D-185): the groups shown in this lesson (the grouping module's lesson groups in the polled lesson
- * state: a saved option the teacher applied, shuffled or changed by hand), as a shortcut in the award
- * dialog. Only members on the lesson roster count; a group with none is left out. Nothing while no
- * groups are shown or the grouping module is off (the lesson state then has no groups). Classroom-safe:
- * group names, icons and members only, as on the group screen (GRP-7).
- */
-function useLessonGroups(contextId: string, roster: readonly { id: string }[]) {
-  const st = useLessonState(contextId).data?.data.grouping ?? null;
-  if (!st?.applied) return [];
-  const here = new Set(roster.map((s) => s.id));
-  return st.groups.map((g) => ({ id: g.id, name: g.name, icon: g.icon, memberIds: g.members.map((m) => m.id).filter((id) => here.has(id)) })).filter((g) => g.memberIds.length > 0);
-}
+export const achievementsDashboardSlot: DashboardSlot = {
+  key: 'achievements',
+  module: 'achievements',
+  order: 130,
+  dock: { Icon: IconTrophy, label: 'achievements.title' },
+  // While Class Points is on, this panel is the second tab of the one "Points and achievements" screen (D-226).
+  mergesInto: 'classPoints',
+  Component: AchievementsSlot,
+};
 
-export const achievementsDashboardSlot: DashboardSlot = { key: 'achievements', module: 'achievements', order: 130, dock: { Icon: IconTrophy, label: 'achievements.title' }, Component: AchievementsSlot };
+/** The same panel as a tab of the combined give screen (D-226). */
+export const achievementsGiveTab: GiveTab = { key: 'achievements', into: 'classPoints', module: 'achievements', order: 10, label: 'achievements.title', Component: AchievementsSlot };
 
 /** End Lesson "Well done!" (item 7): only shown when the class chose it; nothing is saved. */
 function WellDoneStep({ lesson }: { lesson: LessonState }) {

@@ -127,6 +127,20 @@ export function useRoutines(contextId: string | null) {
   return useQuery({ queryKey: routinesKey(contextId ?? 'none'), queryFn: () => call(L.lessonRoutines, { contextId: contextId! }), enabled: Boolean(contextId) });
 }
 
+/**
+ * S25a (D-185): the groups shown in this lesson (the grouping module's lesson groups in the polled lesson
+ * state: a saved option the teacher applied, shuffled or changed by hand), as a shortcut in the award
+ * dialog. Only members on the lesson roster count; a group with none is left out. Nothing while no
+ * groups are shown or the grouping module is off (the lesson state then has no groups). Classroom-safe:
+ * group names, icons and members only, as on the group screen (GRP-7).
+ */
+export function useLessonGroups(contextId: string, roster: readonly { id: string }[]) {
+  const st = useLessonState(contextId).data?.data.grouping ?? null;
+  if (!st?.applied) return [];
+  const here = new Set(roster.map((s) => s.id));
+  return st.groups.map((g) => ({ id: g.id, name: g.name, icon: g.icon, memberIds: g.members.map((m) => m.id).filter((id) => here.has(id)) })).filter((g) => g.memberIds.length > 0);
+}
+
 // ---------------------------------------------------------------- commands
 /** Refresh what a lesson command touches once the server accepted it. */
 const refreshFor = (contextId: string | undefined): QueryKey[] =>

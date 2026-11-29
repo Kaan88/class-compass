@@ -28,6 +28,7 @@ function DockButton({ slot, context, lesson }: { slot: DashboardSlot; context: C
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const spec = slot.dock!;
+  const label = spec.labelFor?.(context) ?? spec.label;
   const useBadge = spec.useBadge ?? noBadge;
   const badge = useBadge(context, lesson);
   const { Icon } = spec;
@@ -35,7 +36,7 @@ function DockButton({ slot, context, lesson }: { slot: DashboardSlot; context: C
     <>
       <Button size="big" className="cc-dock__button" onPress={() => setOpen(true)} data-testid={`dock-${slot.key}`} aria-haspopup="dialog">
         <Icon />
-        <span className="cc-dock__label">{t(spec.label)}</span>
+        <span className="cc-dock__label">{t(label)}</span>
         {badge ? <span className="cc-dock__badge">{badge}</span> : null}
       </Button>
       {open ? <DockView slot={slot} context={context} lesson={lesson} onClose={() => setOpen(false)} /> : null}

@@ -45,7 +45,7 @@ export async function ensurePin(page: Page) {
 }
 
 /** Panels that live in the classroom board's dock by default (S14b, D-148). */
-export type DockPanel = 'assistant' | 'secret' | 'groups' | 'homework' | 'achievements' | 'counters' | 'routine' | 'focus';
+export type DockPanel = 'classPoints' | 'assistant' | 'secret' | 'groups' | 'homework' | 'achievements' | 'counters' | 'routine' | 'focus';
 
 /**
  * Open a panel from the classroom board's dock (S14b, D-148): its button opens the panel full screen.

@@ -13,7 +13,7 @@ export function DockView({ slot, context, lesson, onClose }: { slot: DashboardSl
   const { t } = useI18n();
   const { Component } = slot;
   return (
-    <Modal isOpen onOpenChange={(open) => (open ? undefined : onClose())} title={t(slot.dock!.label)} size="full" closeButton testId={`dock-view-${slot.key}`}>
+    <Modal isOpen onOpenChange={(open) => (open ? undefined : onClose())} title={t(slot.dock!.labelFor?.(context) ?? slot.dock!.label)} size="full" closeButton testId={`dock-view-${slot.key}`}>
       <div className="cc-dock-view">
         <div className="cc-dock-view__slot">
           <Component context={context} lesson={lesson} presentation="dock" />

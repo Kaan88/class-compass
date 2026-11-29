@@ -52,6 +52,12 @@ export interface DashboardSlotProps {
 export interface DockSpec {
   Icon: ComponentType;
   label: MessageKey;
+  /**
+   * S38a (D-226): the button's name when it depends on which modules are on for the class (the one
+   * "Points and achievements" button is named after the module when only one of the two is on). Not a
+   * hook: it reads `context.modules` only. Absent = `label`.
+   */
+  labelFor?: (context: ClassroomContext) => MessageKey;
   useBadge?: (context: ClassroomContext, lesson: LessonState) => string | null;
 }
 
@@ -68,7 +74,27 @@ export interface DashboardSlot {
    * the slot renders its own control in the dock (the attendance button and its dialog).
    */
   dock?: DockSpec;
+  /**
+   * S38a (D-226): the key of another slot this one is merged into. While that slot's module is on for
+   * the class+subject this slot is not offered (no box, no dock button): the other slot shows it as a
+   * tab (`giveTabs`). The box key stays in `BOX_KEYS`, so a stored layout stays valid.
+   */
+  mergesInto?: string;
   /** May render nothing (null) when it has nothing to show for this lesson. */
+  Component: ComponentType<DashboardSlotProps>;
+}
+
+/**
+ * S38a (D-226): a tab of the combined give screen ("Points and achievements") that another module
+ * offers: `into` is the key of the slot that hosts the tabs. Shown while the offering module is on.
+ * It renders in the full-screen view (`presentation="dock"`).
+ */
+export interface GiveTab {
+  key: string;
+  into: string;
+  module: ContextModule;
+  order: number;
+  label: MessageKey;
   Component: ComponentType<DashboardSlotProps>;
 }
 
@@ -239,6 +265,8 @@ export interface ClientModuleManifest {
   dashboardSlots?: readonly DashboardSlot[];
   startSteps?: readonly StartStep[];
   endSteps?: readonly EndStepUi[];
+  /** S38a (D-226): tabs this module adds to another slot's give screen. */
+  giveTabs?: readonly GiveTab[];
   studentCardAddons?: readonly StudentCardAddon[];
   teacherPages?: readonly TeacherPage[];
   settingsPanel?: SettingsPanel;

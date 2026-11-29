@@ -104,6 +104,11 @@ export interface StudentCardMark {
   value: string;
   /** Accessible name, e.g. "2 achievements this lesson". */
   label: string;
+  /**
+   * S38a (D-220): words after the value ("Did not listen"), drawn where there is room and left to the
+   * accessible name where there is not (a 1280×720 board, a phone).
+   */
+  words?: string;
 }
 
 export interface StudentCardData {
@@ -207,10 +212,11 @@ export function StudentCard({
             {level !== undefined ? <LevelChip level={level} /> : null}
           </>
         ) : null}
-        {marks?.map(({ key, Icon, value, label }) => (
+        {marks?.map(({ key, Icon, value, label, words }) => (
           <span key={key} className="cc-student-card__mark" role="img" aria-label={label} data-mark={key}>
             <Icon />
             {value}
+            {words ? <span className="cc-student-card__mark-words">{words}</span> : null}
           </span>
         ))}
         {notice ? (

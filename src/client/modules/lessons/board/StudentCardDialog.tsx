@@ -52,6 +52,14 @@ function CardItem({ item }: { item: ClassroomCardItem }) {
           <p className="cc-class-card__big">{t('classroomCard.points', { count: item.data.points })}</p>
         </section>
       );
+    case 'classPoints':
+      // The total only, from 0 up (D-220): never a minus, never a change line.
+      return (
+        <section className="cc-class-card__item">
+          <h3 className="cc-h3">{t('classroomCard.classPoints')}</h3>
+          <p className="cc-class-card__big" data-testid="class-card-points">{t('classPoints.cardTotal', { count: item.data.total })}</p>
+        </section>
+      );
     case 'assistant':
       return (
         <section className="cc-class-card__item">

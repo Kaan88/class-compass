@@ -6,7 +6,7 @@
 import { registerInvalidation } from '../lib/outbox-client.ts';
 import { CLIENT_MODULES } from './index.ts';
 import { availableBoxes, type BoxKey } from '../../shared/classroomLayout.ts';
-import type { BoardWatcher, ClassroomContext, ClientModuleManifest, DashboardSlot, EndStepUi, SetupTab, StartLessonContribution, StartStep, MaintenanceTab, StudentCardAddon, TeacherPage } from './types.ts';
+import type { BoardWatcher, ClassroomContext, ClientModuleManifest, DashboardSlot, EndStepUi, GiveTab, SetupTab, StartLessonContribution, StartStep, MaintenanceTab, StudentCardAddon, TeacherPage } from './types.ts';
 import type { ContextModule } from '../../shared/modules.ts';
 
 export type { ClassroomContext, StudentCardExtras } from './types.ts';
@@ -49,7 +49,14 @@ export const setupPages = (contexts?: MenuContexts, tab?: SetupTab): TeacherPage
 const cardAddons = (): StudentCardAddon[] => all((m) => m.studentCardAddons);
 
 /** The dashboard slots of the modules enabled for this class+subject (core slots always). */
-export const dashboardSlotsFor = (ctx: ClassroomContext) => allDashboardSlots().filter((s) => enabled(ctx, s.module));
+export const dashboardSlotsFor = (ctx: ClassroomContext) => {
+  const on = allDashboardSlots().filter((s) => enabled(ctx, s.module));
+  // A slot merged into another (D-226) is left out while that one is on: it comes back as a give tab.
+  const keys = new Set(on.map((s) => s.key));
+  return on.filter((s) => !s.mergesInto || !keys.has(s.mergesInto));
+};
+/** The tabs other modules add to the slot `into`, for the modules that are on (S38a, D-226). */
+export const giveTabsFor = (ctx: ClassroomContext, into: string): GiveTab[] => byOrder(all((m) => m.giveTabs)).filter((t) => t.into === into && enabled(ctx, t.module));
 /** The slot behind a board box key (S14b), or undefined for a core box or a module that is off. */
 export const slotForBox = (ctx: ClassroomContext, key: BoxKey) => dashboardSlotsFor(ctx).find((s) => s.key === key);
 /** The board boxes available in this class+subject: the core boxes and the enabled modules' slots (S14b, D-148). */

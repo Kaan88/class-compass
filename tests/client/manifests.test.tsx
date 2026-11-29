@@ -21,6 +21,7 @@ import {
   allTeacherPages,
   byOrder,
   dashboardSlotsFor,
+  giveTabsFor,
   endStepUis,
   initialStartValues,
   menuTeacherPages,
@@ -86,8 +87,8 @@ describe('client module manifests', () => {
     expect(pages.slice(0, 3).map((p) => p.key)).toEqual(['profile', 'setup', 'classes']);
   });
 
-  it('teacher menu (S14e3, D-156): Today holds Attendance, Homework, Goals, Reports, Notifications, Avatar pictures (S24) and the Assistant (S19b); every other menu page is in a Class setup tab', () => {
-    expect(todayPages().map((p) => p.key)).toEqual(['attendance', 'homework', 'goals', 'reports', 'notifications', 'avatarPictures', 'assistantChat']);
+  it('teacher menu (S14e3, D-156): Today holds Attendance, Homework, Goals, Class Points (S38a), Reports, Notifications, Avatar pictures (S24) and the Assistant (S19b); every other menu page is in a Class setup tab', () => {
+    expect(todayPages().map((p) => p.key)).toEqual(['attendance', 'homework', 'goals', 'classPoints', 'reports', 'notifications', 'avatarPictures', 'assistantChat']);
     for (const p of menuTeacherPages()) {
       expect(['today', 'setup'], p.key).toContain(p.group);
       if (p.group === 'setup') expect(SETUP_TABS, p.key).toContain(p.setupTab);
@@ -156,6 +157,28 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
     // "Today's focus" is core (S13a): on with every module off.
     expect(dashboardSlotsFor(ctx({})).map((s) => s.key)).toEqual(['focus']);
     expect([...availableBoxKeys(ctx({}))].sort()).toEqual(['core.dock', 'core.students', 'core.timer', 'focus']);
+  });
+
+  it('one dock button for points and achievements (S38a, D-226, CPT-9): Achievements is merged into Class Points while both are on, a tab of its give screen; one alone keeps its own name and slot', () => {
+    const both = ctx({ achievements: true, classPoints: true });
+    const slots = dashboardSlotsFor(both).map((s) => s.key);
+    expect(slots).toContain('classPoints');
+    expect(slots).not.toContain('achievements');
+    expect(giveTabsFor(both, 'classPoints').map((t) => t.key)).toEqual(['achievements']);
+    const host = dashboardSlotsFor(both).find((s) => s.key === 'classPoints')!;
+    expect(host.dock!.labelFor!(both)).toBe('classPoints.dockBoth');
+    expect(host.dock!.labelFor!(ctx({ classPoints: true }))).toBe('classPoints.name');
+    // Achievements alone: its own slot and button, no merge (the give screen is hosted only by Class Points).
+    const only = ctx({ achievements: true });
+    expect(dashboardSlotsFor(only).map((s) => s.key)).toContain('achievements');
+    expect(dashboardSlotsFor(only).map((s) => s.key)).not.toContain('classPoints');
+    // Class Points alone: its slot, no tabs.
+    const points = ctx({ classPoints: true });
+    expect(dashboardSlotsFor(points).map((s) => s.key)).toContain('classPoints');
+    expect(giveTabsFor(points, 'classPoints')).toEqual([]);
+    // The merged box key stays a known key, so a stored layout with it stays valid.
+    expect(BOX_KEYS).toContain('achievements');
+    expect(inBoth('classPoints.dockBoth') && inBoth('classPoints.name')).toBe(true);
   });
 
   it('the lesson screens and the router name no module (no hard-coded attendance, routine or counter pieces)', () => {

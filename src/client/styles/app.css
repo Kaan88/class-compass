@@ -7772,3 +7772,143 @@ html[data-cursor='off'] * {
   min-width: 0;
   overflow-wrap: break-word;
 }
+
+/* S38a (D-219, D-220, D-226): Class Points. The give screen has the children, then the plus and minus
+   rules in two framed groups (the minus frame is dashed and carries a minus icon: the difference is
+   shape and words, never colour alone), the result line and "Given this lesson". The marks on the
+   student cards are the total and, for 30 seconds, the last change. No animation anywhere. */
+.cc-points {
+  min-width: 0;
+}
+.cc-points__children {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.cc-points__pickrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.cc-points__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.4rem;
+}
+.cc-points__groups .cc-btn {
+  min-width: 0;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  white-space: normal;
+  text-align: start;
+}
+.cc-points__groups .cc-btn[aria-pressed='true'] {
+  background: var(--cc-accent-soft);
+  border-color: var(--cc-accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.cc-points__groups .cc-btn[aria-pressed='true'] .cc-muted {
+  color: inherit;
+}
+.cc-points__students {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.4rem;
+}
+.cc-points__students .cc-tick[data-away] {
+  opacity: 0.6;
+}
+.cc-points__rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.cc-points-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: var(--cc-border-width-strong) solid var(--cc-border-strong);
+  border-radius: var(--cc-radius);
+}
+.cc-points-group[data-sign='minus'] {
+  border-style: dashed;
+}
+.cc-points-group__legend {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.5rem;
+  font-weight: 800;
+}
+.cc-points-group__legend svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+.cc-points-group__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem;
+}
+.cc-points-rule {
+  min-height: var(--cc-touch);
+  justify-content: flex-start;
+  gap: 0.5rem;
+  white-space: normal;
+  text-align: start;
+}
+.cc-points-rule__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cc-points-rule__value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cc-rule-icon {
+  flex: none;
+}
+.cc-points__result {
+  min-height: 2.5rem;
+}
+.cc-points__given ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-points-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.cc-points-strip__last {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-points-rule-row[data-archived] strong {
+  text-decoration: line-through;
+}
+/* The rule's words on a card are for boards with room; the accessible name always has them. */
+.cc-student-card__mark-words {
+  margin-inline-start: 0.25em;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 11em;
+}
+.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__mark-words,
+.cc-lesson-board .cc-student-card__mark[data-mark='classPointsChange'] .cc-student-card__mark-words {
+  display: none;
+}
+@media (min-width: 90rem) and (min-height: 50rem) {
+  .cc-lesson-board .cc-student-grid:not([data-fit='tight'], [data-fit='snug']) .cc-student-card__mark[data-mark='classPointsChange'] .cc-student-card__mark-words {
+    display: inline;
+  }
+}
