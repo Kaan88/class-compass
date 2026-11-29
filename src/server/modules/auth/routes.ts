@@ -291,6 +291,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   const passkeyCookie = { path: passkey.PASSKEY_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'strict' as const };
   const passkeyMaxAge = Math.floor(passkey.PASSKEY_CHALLENGE_TTL_MS / 1000);
   const passkeyLimit = { rateLimit: { max: 30, timeWindow: '15 minutes' } };
+  // Starting a sign-in only makes a challenge (no database, no account named); the sign-in page starts
+  // one for passkey autofill (D-232) at every visit and every 4 minutes, and a school's teachers share one
+  // address, so this limit is generous: the guessing limit is on finishing.
+  const passkeyStartLimit = { rateLimit: { max: 300, timeWindow: '15 minutes' } };
   route(app, deps, C.passkeyOffer, (ctx) => ({ offer: passkey.shouldOfferPasskey(ctx, requireUser(ctx), ctx.session!) }));
   route(app, deps, C.dismissPasskeyOffer, (ctx) => {
     passkey.dismissPasskeyOffer(ctx, requireUser(ctx));
@@ -341,7 +345,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
       reply.setCookie(passkey.PASSKEY_COOKIE, started.cookie, { ...passkeyCookie, maxAge: passkeyMaxAge });
       return { options: started.options as unknown as Record<string, unknown> };
     },
-    passkeyLimit,
+    passkeyStartLimit,
   );
   route(
     app,

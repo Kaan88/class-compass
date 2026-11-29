@@ -7,13 +7,14 @@ import { ApiError, call } from '../lib/api.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { getOutbox } from '../lib/outbox-client.ts';
+import { AUTOFILL_TOKENS } from '../lib/passkeyAutofill.ts';
 import { freshMe, ME_KEY, signOut, useMe } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 import { AuthCard } from './AuthCard.tsx';
 import { GoogleSignIn } from './GoogleSignIn.tsx';
-import { PasskeySignIn } from './Passkeys.tsx';
+import { PasskeyAutofill, PasskeySignIn } from './Passkeys.tsx';
 import { SsoSignIn } from './SsoSignIn.tsx';
 import { EmailLinkRequest, LinkDeadEnd, useFragmentToken } from './SignIn.tsx';
 import { homeFor, safeNext } from './guards.ts';
@@ -64,7 +65,7 @@ export function LoginPage() {
   }
 
   if (forgot && resetInfo.data?.emailResetEnabled !== false) return <ForgotPassword onBack={back(() => setForgot(false))} />;
-  if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} />;
+  if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
   // Until the page knows how this school signs in, it draws no form: otherwise the password form shows
   // for a moment and is then taken away where passwords are off. If the answer cannot be had (no
   // connection), the form below is the fallback.
@@ -95,8 +96,9 @@ export function LoginPage() {
   return (
     <AuthCard title={t('auth.signIn')}>
       <form onSubmit={submit} className="cc-stack">
-        <TextField label={t('auth.login')} name="login" autoComplete="username" isRequired value={login} onChange={setLogin} autoFocus />
+        <TextField label={t('auth.login')} name="login" autoComplete={resetInfo.data?.passkeysEnabled ? AUTOFILL_TOKENS : 'username'} isRequired value={login} onChange={setLogin} autoFocus />
         <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" isRequired value={password} onChange={setPassword} />
+        {resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null}
         {error ? <Alert>{error}</Alert> : null}
         <Button type="submit" variant="primary" size="big" isDisabled={busy}>
           {t('auth.signIn')}

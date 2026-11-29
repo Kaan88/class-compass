@@ -200,6 +200,33 @@ describe('passkeys (S33, D-210)', () => {
     expect(reason((await passkeySignIn(device)).r)).toBe('PASSKEY_SIGNIN_FAILED');
   });
 
+  it('serves passkey autofill (S44, D-232): the same start without a username, a challenge that outlasts the page sitting there, many starts, a tight limit on finishing', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    // Conditional mediation uses the ordinary start: no credential list (so nothing about any account), user verification required.
+    const c = new Client(env);
+    const started = await ok(c.post('/api/auth/passkeys/signin/start'));
+    expect(started.options.allowCredentials ?? []).toEqual([]);
+    expect(started.options.userVerification).toBe('required');
+    // The page waits for a choice in the field's dropdown: a choice made after almost five minutes still works (the page starts a new one every four).
+    env.clock.advance(4 * 60_000 + 30_000);
+    // Some authenticators leave the user handle out of the answer: the credential id and the signature are what count.
+    const answer = device.get(started.options);
+    (answer.response as { userHandle?: string }).userHandle = undefined;
+    const r = await c.post('/api/auth/passkeys/signin/finish', { response: answer });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ id: s.ayse.id });
+
+    // Every visit to the sign-in page starts one: a school behind one address does not run out...
+    const many = new Client(env);
+    for (let i = 0; i < 60; i++) expect((await many.post('/api/auth/passkeys/signin/start')).status).toBe(200);
+    // ...while guessing at the answer stays limited to 30 in 15 minutes.
+    const statuses: number[] = [];
+    for (let i = 0; i < 32; i++) statuses.push((await new Client(env).post('/api/auth/passkeys/signin/finish', { response: { id: 'x' } })).status);
+    expect(statuses.slice(0, 29)).toEqual(Array(29).fill(401)); // the sign-in above was the first of the 30
+    expect(statuses.slice(29)).toEqual([429, 429, 429]);
+  });
+
   it('a registration answer belongs to the account and the browser that asked', async () => {
     const { s } = await school();
     const device = new Authenticator();

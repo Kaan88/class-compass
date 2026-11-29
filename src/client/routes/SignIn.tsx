@@ -8,7 +8,7 @@
  * - Profile: switching method needs re-authentication (password + emailed code, or a fresh email sign-in).
  * Tokens live in the URL fragment and are removed from the address bar at once.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
@@ -18,6 +18,7 @@ import { setDisplay } from '../lib/display.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { getOutbox } from '../lib/outbox-client.ts';
+import { AUTOFILL_TOKENS } from '../lib/passkeyAutofill.ts';
 import { freshMe, ME_KEY, type Me } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
@@ -112,7 +113,7 @@ export function EmailCodeForm({ requestId }: { requestId: string }) {
 }
 
 /** Login page panel: "Email me a sign-in link". The answer is the same whether the address is known or not. */
-export function EmailLinkRequest({ onBack }: { onBack: () => void }) {
+export function EmailLinkRequest({ onBack, autofill = null }: { onBack: () => void; autofill?: ReactNode }) {
   const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -150,7 +151,8 @@ export function EmailLinkRequest({ onBack }: { onBack: () => void }) {
           }}
         >
           <p className="cc-muted">{t('signin.emailExplain')}</p>
-          <TextField label={t('auth.email')} type="email" autoComplete="email" isRequired value={email} onChange={setEmail} autoFocus />
+          <TextField label={t('auth.email')} type="email" autoComplete={autofill ? AUTOFILL_TOKENS : 'email'} isRequired value={email} onChange={setEmail} autoFocus />
+          {autofill}
           {error ? <Alert>{error}</Alert> : null}
           <Button type="submit" variant="primary" size="big">
             {t('signin.sendLink')}

@@ -6,14 +6,19 @@
  * - `PasskeysSection`: Profile. The account's passkeys, removing one, and adding one after
  *   re-authentication. On a browser that has been a classroom display, adding is held back behind the
  *   reason: a passkey saved there would let anyone who can unlock that computer sign in.
- * The WebAuthn browser library is loaded only when a passkey is used.
+ * - `PasskeyAutofill` (S44, D-232): passkey autofill in the sign-in page's username or email field
+ *   (WebAuthn conditional mediation): the browser lists the person's passkeys in the field's own
+ *   dropdown. It starts only where the browser says it can, never on a classroom display, and the
+ *   button above stays the way for everything else.
+ * The WebAuthn browser library is loaded only when a passkey is used or the browser supports autofill.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
 import { call } from '../lib/api.ts';
 import { isClassroomDevice } from '../lib/classroomDevice.ts';
+import { AUTOFILL_REARM_MS } from '../lib/passkeyAutofill.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import type { Me } from '../lib/session.ts';
@@ -73,6 +78,88 @@ function addErrorText(t: ReturnType<typeof useI18n>['t'], err: unknown): string 
 
 /** The person closed the browser's passkey dialog, or it timed out: not an error worth a red box. */
 const cancelled = (err: unknown) => err instanceof Error && (err.name === 'NotAllowedError' || err.name === 'AbortError');
+
+/** The browser can fill a field with passkeys (conditional mediation), asked without loading anything. */
+async function autofillAvailable(): Promise<boolean> {
+  if (!passkeysSupported()) return false;
+  const pk = window.PublicKeyCredential as unknown as { isConditionalMediationAvailable?: () => Promise<boolean> };
+  try {
+    return typeof pk.isConditionalMediationAvailable === 'function' && (await pk.isConditionalMediationAvailable()) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Passkey autofill (S44, D-232). Put it on a page whose username or email field has
+ * `autoComplete={AUTOFILL_TOKENS}`: it asks the browser, in the background, for a passkey of this site
+ * (`mediation: 'conditional'`, no username, the same sign-in endpoints as the button). Choosing one in
+ * the field's dropdown signs in.
+ *
+ * - Nothing happens (and nothing is shown) in a browser without conditional mediation, on a classroom
+ *   display (the dropdown would list the names of earlier users to the whole class; the button is still
+ *   there), or when anything on the way fails except the server refusing the passkey itself.
+ * - The request ends when the page leaves, and ends when the person presses the passkey button (the
+ *   library keeps one ceremony at a time), so the two never fight over the browser's dialog.
+ * - It is started again every 4 minutes with a new challenge, because the server's lives 5.
+ */
+export function PasskeyAutofill() {
+  const { t } = useI18n();
+  const signedIn = useSignedIn();
+  const [error, setError] = useState<string | null>(null);
+  // The effect starts once; it reads the newest text and sign-in function through these.
+  const latest = useRef({ t, signedIn });
+  latest.current = { t, signedIn };
+  useEffect(() => {
+    let stopped = false;
+    let live = false;
+    let rearming = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lib: typeof import('@simplewebauthn/browser') | undefined;
+    const aborted = (err: unknown) => err instanceof Error && err.name === 'AbortError';
+    async function run() {
+      if (isClassroomDevice() || !(await autofillAvailable()) || stopped) return;
+      lib = await import('@simplewebauthn/browser');
+      while (!stopped) {
+        rearming = false;
+        const started = await call(Auth.startPasskeySignIn, {});
+        if (stopped) return;
+        timer = setTimeout(() => {
+          rearming = true;
+          lib?.WebAuthnAbortService.cancelCeremony();
+        }, AUTOFILL_REARM_MS);
+        live = true;
+        let response;
+        try {
+          response = await lib.startAuthentication({ optionsJSON: started.options as never, useBrowserAutofill: true });
+        } catch (err) {
+          if (aborted(err) && rearming && !stopped) continue;
+          throw err;
+        } finally {
+          live = false;
+          clearTimeout(timer);
+        }
+        if (stopped) return;
+        try {
+          await latest.current.signedIn(await call(Auth.finishPasskeySignIn, { response: response as unknown as Record<string, unknown> }));
+          return;
+        } catch (err) {
+          if (stopped) return;
+          setError(errorText(latest.current.t, err));
+        }
+      }
+    }
+    // Autofill is a convenience: a failure to start it, a dropdown the person closed, or another
+    // passkey step taking over is not worth a message.
+    void run().catch(() => undefined);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      if (live) lib?.WebAuthnAbortService.cancelCeremony();
+    };
+  }, []);
+  return error ? <Alert kind="warning">{error}</Alert> : null;
+}
 
 export function PasskeySignIn() {
   const { t } = useI18n();
