@@ -1,0 +1,36 @@
+# Fable review backlog
+
+Work that reached main without a review by Fable, kept so a Fable session can review it when the
+usage limits allow (owner, 2026-11-30: "keep a history for fable to review later"). Until then the
+work is built by a Sonnet worker (effort high) and reviewed by an Opus reviewer (effort high,
+read-only).
+
+When Fable has reviewed an item, move it to "Reviewed" with the date and the fix commits, and change
+the stage's ROADMAP note (for example "a Sonnet worker, an Opus review; Fable review 2026-12-…").
+
+## How to review an item
+
+Check out the commit range, read the stage's brief (`docs/design/2026-11-30-class-points-plan.md` for
+S38), AGENTS.md and `docs/CONVENTIONS.md`, then look for correctness bugs, broken project rules
+(privacy, access classes, outbox commands, i18n, tokens) and claims in docs or the ROADMAP that the code
+does not back.
+
+## Waiting for a Fable review
+
+| Item | Commits | Built by | Reviewed by | Notes |
+|---|---|---|---|---|
+| Class points rethink: records of the answers | `14a5ff0`, `2bb98b3` | Opus (main session) | none | Docs only: the "Rethink" section of `class-points-brief.md` and the ROADMAP line. Check the quotes against the conversation answers listed there. |
+| Class Points plan | `325e113` | Opus (main session) | none | Docs only: `docs/design/2026-11-30-class-points-plan.md`. Check it against the decisions and the mockups (`points.html`, made by Fable in `5402edc`). |
+| S38a Class Points: rules, points, combined give screen | branch `s38a` (range added when merged) | Sonnet worker | Opus reviewer (pending) | In progress, 2026-11-30. |
+
+## Checked: nothing older is missing a review
+
+On 2026-11-30 the commits since 2026-11-15 were checked. S35, S36 and S37 and the sign-in guide
+DOCS item were each built by an Opus worker and had two Fable review rounds (ROADMAP notes). The other
+code commits of that time (`07404eb`, `f8f22ca`, `47e39c3`, `290be62`, `aeb0cc5`, `e821a4d`) were
+written by Fable itself. The earlier Class Stars design commits (`ed0af76`, `bc1a212`, `51778ee`) are
+design files written by Opus and superseded by the plan above; they need no separate review.
+
+## Reviewed
+
+(none yet)
