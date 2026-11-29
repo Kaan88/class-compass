@@ -19,8 +19,6 @@ does not back.
 
 | Item | Commits | Built by | Reviewed by | Notes |
 |---|---|---|---|---|
-| Class points rethink: records of the answers | `14a5ff0`, `2bb98b3` | Opus (main session) | none | Docs only: the "Rethink" section of `class-points-brief.md` and the ROADMAP line. Check the quotes against the conversation answers listed there. |
-| Class Points plan | `325e113` | Opus (main session) | none | Docs only: `docs/design/2026-11-30-class-points-plan.md`. Check it against the decisions and the mockups (`points.html`, made by Fable in `5402edc`). |
 | S38a Class Points: rules, points, combined give screen | branch `s38a` (range added when merged) | Sonnet worker | Opus reviewer (pending) | In progress, 2026-11-30. |
 
 ## Checked: nothing older is missing a review
@@ -33,4 +31,7 @@ design files written by Opus and superseded by the plan above; they need no sepa
 
 ## Reviewed
 
-(none yet)
+| Item | Commits | Reviewed | Fix commits | Notes |
+|---|---|---|---|---|
+| Class points rethink: records of the answers | `14a5ff0`, `2bb98b3` | Fable, 2026-11-30 | `0e6ae6b` | The quotes agree with the answers listed in the plan; the conversation itself was not available to the review. The section now points to the plan and names the two answers the plan overrides. The ROADMAP line was left for S38a, which rewrites it. |
+| Class Points plan | `325e113` | Fable, 2026-11-30 | `0e6ae6b` | Plan corrected; the list of changes is its section 11. Several changes affect S38a (ledger `seq`, reset columns, the strip in the rule 7 exception, the dock button constraints). |
