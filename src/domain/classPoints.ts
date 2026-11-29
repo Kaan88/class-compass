@@ -16,8 +16,27 @@
  *    anything else (a void of a minus, a reset undone, a step added or lowered) writes it quiet
  *    (`batchId: null`). A minus can never reach a step. Voids, resets and minus points never remove a
  *    row (decision 10); the take-away by hand is a separate act of the teacher. The give screen's undo
- *    removes the rows of its batch (not a privilege already done, not a row the teacher took away),
- *    then runs the rule again so a child who is still past the step keeps it, quietly.
+ *    clears the batch id of its rows where the child is still past the step (they stay, quietly) and
+ *    deletes the others (see Choices).
+ *
+ * Choices (made by the worker, to go into the plan and DECISIONS when the stages record them):
+ *  - A step that is archived is not live: nobody reaches it any more; its existing rows stay. A step
+ *    with a threshold below 1 (or not a whole finite number) is not live either.
+ *  - Events with an equal `seq` (the schema forbids it) are ordered by value, minus first, so the
+ *    result never depends on the order the rows were read in.
+ *  - Taken-away rows and Undo: Undo keeps a row of its batch (batch id cleared, every other column
+ *    untouched: privilege state and date, reached_at, seen_at, snapshots, taken_*) only while the child
+ *    is still at or above the step's threshold after the undo; a child who fell below loses the row,
+ *    whether it was taken away or not (otherwise the step could never be earned legitimately later). A
+ *    privilege already ticked done is the one exception: it stays whatever the total.
+ *
+ * The client's optimistic patch folds `applyPoints` over its pending gives in tap order, starting from
+ * the total the server last sent. It must NEVER call `clampedTotal` with placeholder `seq` values: ties
+ * sort minus first, so +3 then -3 from 0 would show 3 while the server (which numbers them in order)
+ * says 0.
+ *
+ * Non-finite numbers fail closed: a NaN or infinite value changes no total, a non-finite total reaches
+ * no step, a non-finite threshold is no step.
  */
 
 /** One entry of the ledger, as far as the total is concerned (`voided` = the void columns are set). */
@@ -38,12 +57,18 @@ export interface PointReset {
   undone: boolean;
 }
 
-/** One step of the clamped total: the floor at 0 (decision 6). Also for the client's optimistic patch. */
-export const applyPoints = (total: number, value: number): number => Math.max(0, total + value);
+/**
+ * One step of the clamped total: the floor at 0 (decision 6). Also for the client's optimistic patch
+ * (fold it over pending gives in tap order from the server's total). A non-finite value changes nothing.
+ */
+export const applyPoints = (total: number, value: number): number => {
+  const base = Number.isFinite(total) && total > 0 ? total : 0;
+  return Number.isFinite(value) ? Math.max(0, base + value) : base;
+};
 
 /**
- * The `afterSeq` that bounds a child's live window: the highest `afterSeq` among the child's resets
- * that were not undone, or -Infinity when there is none (every event counts).
+ * The `afterSeq` that bounds a child's live window: the highest `afterSeq` among the resets that were
+ * not undone, or -Infinity when there is none (every event counts). Pass ONE child's resets.
  */
 export function resetBoundary(resets: readonly Pick<PointReset, 'afterSeq' | 'undone'>[]): number {
   let boundary = Number.NEGATIVE_INFINITY;
@@ -55,49 +80,52 @@ export function resetBoundary(resets: readonly Pick<PointReset, 'afterSeq' | 'un
 const bySeq = (a: Pick<PointEvent, 'seq' | 'value'>, b: Pick<PointEvent, 'seq' | 'value'>) =>
   a.seq - b.seq || a.value - b.value;
 
-/** The live events of one child: not voided, `seq` above the latest standing reset, in `seq` order. */
-export function liveEvents<E extends Pick<PointEvent, 'seq' | 'value' | 'voided'>>(
-  events: readonly E[],
-  resets: readonly Pick<PointReset, 'afterSeq' | 'undone'>[] = [],
-): E[] {
-  const boundary = resetBoundary(resets);
-  return events.filter((e) => !e.voided && e.seq > boundary).sort(bySeq);
+/**
+ * The live events of ONE child: not voided, `seq` above the child's latest standing reset, in `seq`
+ * order. Both lists may be the class's whole ledger: they are filtered on `studentId` here, so another
+ * child's reset can never count.
+ */
+export function liveEvents(
+  events: readonly PointEvent[],
+  resets: readonly PointReset[],
+  studentId: string,
+): PointEvent[] {
+  const boundary = resetBoundary(resets.filter((r) => r.studentId === studentId));
+  return events.filter((e) => e.studentId === studentId && !e.voided && e.seq > boundary).sort(bySeq);
 }
 
 /**
- * The running total after each live event of ONE child, in `seq` order (the clamp makes it a running
- * sum, not a plain SUM). `events` and `resets` may be the class's whole lists: rows of other
- * students are ignored only when `studentId` is given; otherwise pass one child's rows.
+ * The running total after each live event of one child, in `seq` order (the clamp makes it a running
+ * sum, not a plain SUM). Class-wide lists are fine; they are filtered on `studentId`.
  */
 export function runningTotals(
   events: readonly PointEvent[],
-  resets: readonly PointReset[] = [],
-  studentId?: string,
+  resets: readonly PointReset[],
+  studentId: string,
 ): { seq: number; value: number; total: number }[] {
-  const mine = studentId === undefined ? events : events.filter((e) => e.studentId === studentId);
-  const myResets = studentId === undefined ? resets : resets.filter((r) => r.studentId === studentId);
   let total = 0;
-  return liveEvents(mine, myResets).map((e) => {
+  return liveEvents(events, resets, studentId).map((e) => {
     total = applyPoints(total, e.value);
     return { seq: e.seq, value: e.value, total };
   });
 }
 
-/** One child's total (0 when nothing is live). Pass only that child's events and resets. */
-export function clampedTotal(events: readonly PointEvent[], resets: readonly PointReset[] = []): number {
+/** One child's total (0 when nothing is live). Class-wide lists are fine; they are filtered on `studentId`. */
+export function clampedTotal(events: readonly PointEvent[], resets: readonly PointReset[], studentId: string): number {
   let total = 0;
-  for (const e of liveEvents(events, resets)) total = applyPoints(total, e.value);
+  for (const e of liveEvents(events, resets, studentId)) total = applyPoints(total, e.value);
   return total;
 }
 
 /**
- * Every child's total in one pass over the class's ledger. A child with no live event is absent from
- * the map unless listed in `studentIds` (then 0): list the class's children to get a total for all.
+ * Every child's total in one pass over the class's ledger. With `studentIds` (the children in the class
+ * today) the map holds exactly those ids, 0 for a child with nothing live, and a child who left is not
+ * in it; without it the map holds every student that has an event.
  */
 export function classTotals(
   events: readonly PointEvent[],
   resets: readonly PointReset[] = [],
-  studentIds: readonly string[] = [],
+  studentIds?: readonly string[],
 ): Map<string, number> {
   const eventsBy = new Map<string, PointEvent[]>();
   for (const e of events) {
@@ -112,8 +140,8 @@ export function classTotals(
     else resetsBy.set(r.studentId, [r]);
   }
   const totals = new Map<string, number>();
-  for (const id of studentIds) totals.set(id, 0);
-  for (const [id, list] of eventsBy) totals.set(id, clampedTotal(list, resetsBy.get(id) ?? []));
+  const ids = studentIds ?? [...eventsBy.keys()];
+  for (const id of ids) totals.set(id, clampedTotal(eventsBy.get(id) ?? [], resetsBy.get(id) ?? [], id));
   return totals;
 }
 
@@ -137,9 +165,9 @@ export interface ReachedRow {
   stepId: string;
   /** The give that reached it; null when it was reached quietly. */
   batchId: string | null;
-  /** A privilege the teacher has ticked done: Undo leaves it (plan section 1, "Choices this plan makes"). */
+  /** A privilege the teacher has ticked done: Undo leaves it whatever the total. */
   done?: boolean;
-  /** The teacher took it away by hand: Undo leaves that decision alone. */
+  /** The teacher took it away by hand (informational here; Undo treats it like any other row). */
   takenAway?: boolean;
 }
 
@@ -150,28 +178,46 @@ export interface ReachedInsert {
   batchId: string | null;
 }
 
-/** The live steps in ladder order (threshold ascending). */
+/** Can a threshold be reached at all: a whole number from 1 up. */
+const validThreshold = (n: number) => Number.isInteger(n) && n >= 1;
+
+/** The live steps in ladder order (threshold ascending): not archived, a whole threshold from 1 up. */
 export const liveSteps = <S extends LadderStep>(steps: readonly S[]): S[] =>
-  steps.filter((s) => !s.archived).sort((a, b) => a.threshold - b.threshold || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  steps
+    .filter((s) => !s.archived && validThreshold(s.threshold))
+    .sort((a, b) => a.threshold - b.threshold || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 /**
  * Can a step with this threshold be added or moved there? A whole number from 1 up, and no other live
  * step (except `ignoreStepId`, the one being edited) has it (one step per threshold).
  */
 export function thresholdAvailable(steps: readonly LadderStep[], threshold: number, ignoreStepId?: string): boolean {
-  if (!Number.isInteger(threshold) || threshold < 1) return false;
+  if (!validThreshold(threshold)) return false;
   return !steps.some((s) => !s.archived && s.id !== ignoreStepId && s.threshold === threshold);
 }
 
-/** The first live step above the total: "what is next" on the card and the student page (undefined = top of the ladder). */
-export function nextStep<S extends LadderStep>(steps: readonly S[], total: number): S | undefined {
-  return liveSteps(steps).find((s) => s.threshold > total);
+/**
+ * "What is next" on the card and the student page: the first live step above the total that the child
+ * has no row for (`reachedStepIds`: the child's rows, taken away or not). After a reset a step already
+ * reached is never next, because it cannot be earned again. undefined = nothing left to earn.
+ */
+export function nextStep<S extends LadderStep>(
+  steps: readonly S[],
+  total: number,
+  reachedStepIds: Iterable<string>,
+): S | undefined {
+  const have = new Set(reachedStepIds);
+  return liveSteps(steps).find((s) => s.threshold > total && !have.has(s.id));
 }
+
+const keyOf = (studentId: string, stepId: string) => `${studentId}\u0000${stepId}`;
 
 /**
  * THE step rule: for every child in `totals`, each live step with `threshold <= total` and no row yet
  * (a row taken away still counts as a row) becomes a row carrying `batchId`. Pure: it returns the rows
- * to insert, in student then ladder order; running it again with the rows added returns [].
+ * to insert, in student then ladder order; running it again with the rows added returns []. Pass the
+ * totals of the children in the class today only (classTotals with `studentIds`). A non-finite total
+ * reaches nothing.
  */
 export function reachSteps(
   steps: readonly LadderStep[],
@@ -179,13 +225,14 @@ export function reachSteps(
   reached: readonly Pick<ReachedRow, 'studentId' | 'stepId'>[],
   batchId: string | null = null,
 ): ReachedInsert[] {
-  const have = new Set(reached.map((r) => `${r.studentId}\u0000${r.stepId}`));
+  const have = new Set(reached.map((r) => keyOf(r.studentId, r.stepId)));
   const ladder = liveSteps(steps);
   const out: ReachedInsert[] = [];
   for (const [studentId, total] of [...totals].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    if (!Number.isFinite(total)) continue;
     for (const s of ladder) {
-      if (s.threshold > total) break;
-      if (!have.has(`${studentId}\u0000${s.id}`)) out.push({ studentId, stepId: s.id, batchId });
+      if (!(s.threshold <= total)) break; // fails closed for NaN
+      if (!have.has(keyOf(studentId, s.id))) out.push({ studentId, stepId: s.id, batchId });
     }
   }
   return out;
@@ -193,8 +240,8 @@ export function reachSteps(
 
 /**
  * After a give: the rows it reaches, carrying its batch id (celebrated). `value` is the rule's value:
- * a minus can never reach a step, so a negative give returns []. `totalsAfter` holds the totals of
- * the children the give went to, computed with the give in the ledger.
+ * a minus can never reach a step, so a negative (or non-finite) give returns []. `totalsAfter` holds the
+ * totals of the children the give went to, computed with the give in the ledger.
  */
 export function reachedByGive(
   steps: readonly LadderStep[],
@@ -203,7 +250,7 @@ export function reachedByGive(
   batchId: string,
   value: number,
 ): ReachedInsert[] {
-  if (value <= 0) return [];
+  if (!(value > 0)) return [];
   return reachSteps(steps, totalsAfter, reached, batchId);
 }
 
@@ -226,18 +273,20 @@ export const childrenReachingAtOnce = (
 
 /** What the give screen's Undo does to the reached rows (plan section 3). */
 export interface UndoReachedPlan {
-  /** Rows to delete: those of the batch, except a privilege already done or a reward taken away. */
+  /** Rows to delete: the batch's rows whose child fell below the threshold (except a privilege done). */
   remove: ReachedRow[];
-  /** Rows to write quietly afterwards: a child still past a removed step keeps it. */
+  /** Rows to keep but set `batch_id` to null (nothing else changes): the child is still past the step. */
+  unbatch: ReachedRow[];
+  /** Rows to write quietly: only when the undone batch was a minus and its undo lifted a total past a step. */
   add: ReachedInsert[];
 }
 
 /**
- * The give screen's Undo, reached part. `totalsAfterUndo` are the totals with the batch's events
- * voided, for the children the batch went to (voiding a plus lowers a total; it never lifts one).
- * Removes the batch's rows, then runs the rule again (quietly) so a child still past a removed step
- * keeps it. Rows of other batches and quiet rows are never touched; a later void in the teacher
- * area calls neither this nor anything that removes a row (decision 10).
+ * The give screen's Undo, reached part. `totalsAfterUndo` are the totals with the batch's events voided
+ * (children in the class today). For each row of the batch: a privilege already done stays; otherwise it
+ * stays (batch id cleared, state untouched) while the child's total is still at or above the step's
+ * threshold, and is deleted when the child fell below it, taken away or not. Rows of other batches and
+ * quiet rows are never touched. A later void in the teacher area calls none of this (decision 10).
  */
 export function undoReached(
   steps: readonly LadderStep[],
@@ -245,8 +294,18 @@ export function undoReached(
   reached: readonly ReachedRow[],
   batchId: string,
 ): UndoReachedPlan {
-  const remove = reached.filter((r) => r.batchId === batchId && !r.done && !r.takenAway);
-  const gone = new Set(remove.map((r) => `${r.studentId}\u0000${r.stepId}`));
-  const remaining = reached.filter((r) => !gone.has(`${r.studentId}\u0000${r.stepId}`));
-  return { remove, add: reachedQuietly(steps, totalsAfterUndo, remaining) };
+  const thresholds = new Map(steps.map((s) => [s.id, s.threshold]));
+  const remove: ReachedRow[] = [];
+  const unbatch: ReachedRow[] = [];
+  for (const r of reached) {
+    if (r.batchId !== batchId) continue;
+    const threshold = thresholds.get(r.stepId);
+    const total = totalsAfterUndo.get(r.studentId);
+    const stillPast = threshold !== undefined && total !== undefined && Number.isFinite(total) && threshold <= total;
+    if (r.done || stillPast) unbatch.push(r);
+    else remove.push(r);
+  }
+  const gone = new Set(remove.map((r) => keyOf(r.studentId, r.stepId)));
+  const remaining = reached.filter((r) => !gone.has(keyOf(r.studentId, r.stepId)));
+  return { remove, unbatch, add: reachedQuietly(steps, totalsAfterUndo, remaining) };
 }

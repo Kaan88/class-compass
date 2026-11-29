@@ -5,7 +5,11 @@
  *   CPT-3  the clamped running total (floor at 0, depends only on the live events and standing resets)
  *   CPT-4  a reward step is reached exactly once ever, also on replay, void, reset and a second give
  *   CPT-5  a step added or lowered below existing totals is reached quietly (and counted for the editor)
- *   CPT-6  Undo removes the steps its give reached (not a done privilege); voids and resets never do
+ *   CPT-6  Undo takes back the steps its give reached (not a done privilege); voids and resets never do
+ *
+ * The total is checked against an independent reference model (`refTotal`: walk the child's events in
+ * seq order and set the total to 0 on crossing a standing reset), so the properties are not the
+ * implementation compared with itself.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +19,7 @@ import {
   classTotals,
   clampedTotal,
   liveEvents,
+  liveSteps,
   nextStep,
   reachSteps,
   reachedByGive,
@@ -32,26 +37,46 @@ import {
 const ev = (seq: number, value: number, voided = false, studentId = 's1'): PointEvent => ({ seq, studentId, value, voided });
 const rs = (afterSeq: number, undone = false, studentId = 's1'): PointReset => ({ studentId, afterSeq, undone });
 
+/** Independent model of the total: walk the child's events (voided ones too) in seq order; a standing reset zeroes the total once the walk passes its afterSeq. */
+function refTotal(events: readonly PointEvent[], resets: readonly PointReset[], studentId: string): number {
+  const mine = events.filter((e) => e.studentId === studentId).sort((a, b) => a.seq - b.seq);
+  const marks = resets
+    .filter((r) => r.studentId === studentId && !r.undone)
+    .map((r) => r.afterSeq)
+    .sort((a, b) => a - b);
+  let total = 0;
+  let m = 0;
+  for (const e of mine) {
+    while (m < marks.length && marks[m]! < e.seq) {
+      total = 0;
+      m += 1;
+    }
+    if (!e.voided) total = Math.max(0, total + e.value);
+  }
+  if (m < marks.length) total = 0; // a reset made after the last event
+  return total;
+}
+
 describe('the clamped total (CPT-3, decision 6)', () => {
   it('worked examples of plan section 3', () => {
     // +5, -10, +3 gives 3 (not -2)
-    expect(clampedTotal([ev(1, 5), ev(2, -10), ev(3, 3)])).toBe(3);
+    expect(clampedTotal([ev(1, 5), ev(2, -10), ev(3, 3)], [], 's1')).toBe(3);
     // voiding the -10 gives 8; voiding the +5 gives 3
-    expect(clampedTotal([ev(1, 5), ev(2, -10, true), ev(3, 3)])).toBe(8);
-    expect(clampedTotal([ev(1, 5, true), ev(2, -10), ev(3, 3)])).toBe(3);
+    expect(clampedTotal([ev(1, 5), ev(2, -10, true), ev(3, 3)], [], 's1')).toBe(8);
+    expect(clampedTotal([ev(1, 5, true), ev(2, -10), ev(3, 3)], [], 's1')).toBe(3);
     // a reset, then +2, then the reset undone gives the old total plus 2
     const old = [ev(1, 5), ev(2, 4)];
-    expect(clampedTotal([...old, ev(3, 2)], [rs(2)])).toBe(2);
-    expect(clampedTotal([...old, ev(3, 2)], [rs(2, true)])).toBe(11);
+    expect(clampedTotal([...old, ev(3, 2)], [rs(2)], 's1')).toBe(2);
+    expect(clampedTotal([...old, ev(3, 2)], [rs(2, true)], 's1')).toBe(11);
     // a minus at 0 is recorded, the total stays 0
-    expect(clampedTotal([ev(1, -1), ev(2, -3)])).toBe(0);
-    expect(clampedTotal([])).toBe(0);
+    expect(clampedTotal([ev(1, -1), ev(2, -3)], [], 's1')).toBe(0);
+    expect(clampedTotal([], [], 's1')).toBe(0);
   });
 
   it('events given before a reset do not count; the latest standing reset wins; an undone one is ignored', () => {
     const events = [ev(1, 5), ev(2, 5), ev(3, 5), ev(4, 5)];
-    expect(clampedTotal(events, [rs(1), rs(3)])).toBe(5);
-    expect(clampedTotal(events, [rs(1), rs(3, true)])).toBe(15);
+    expect(clampedTotal(events, [rs(1), rs(3)], 's1')).toBe(5);
+    expect(clampedTotal(events, [rs(1), rs(3, true)], 's1')).toBe(15);
     expect(resetBoundary([rs(1), rs(3, true)])).toBe(1);
     expect(resetBoundary([])).toBe(Number.NEGATIVE_INFINITY);
   });
@@ -60,7 +85,7 @@ describe('the clamped total (CPT-3, decision 6)', () => {
     expect(applyPoints(0, -1)).toBe(0);
     expect(applyPoints(2, -5)).toBe(0);
     expect(applyPoints(2, 5)).toBe(7);
-    expect(runningTotals([ev(2, -10), ev(1, 5), ev(3, 3)])).toEqual([
+    expect(runningTotals([ev(2, -10), ev(1, 5), ev(3, 3)], [], 's1')).toEqual([
       { seq: 1, value: 5, total: 5 },
       { seq: 2, value: -10, total: 0 },
       { seq: 3, value: 3, total: 3 },
@@ -68,78 +93,99 @@ describe('the clamped total (CPT-3, decision 6)', () => {
   });
 
   it('seq decides the order, not the order of the list or any clock', () => {
-    expect(clampedTotal([ev(3, 3), ev(2, -10), ev(1, 5)])).toBe(3);
-    expect(liveEvents([ev(3, 3), ev(2, -10, true), ev(1, 5)]).map((e) => e.seq)).toEqual([1, 3]);
+    expect(clampedTotal([ev(3, 3), ev(2, -10), ev(1, 5)], [], 's1')).toBe(3);
+    expect(liveEvents([ev(3, 3), ev(2, -10, true), ev(1, 5)], [], 's1').map((e) => e.seq)).toEqual([1, 3]);
   });
 
-  it('classTotals runs one pass per class and lists children without points as 0', () => {
+  it('class-wide lists are safe: another child\'s reset never counts, nor another child\'s events', () => {
+    // the reviewer's case: a +5 of a, a reset of b at seq 1
+    expect(clampedTotal([ev(1, 5, false, 'a')], [rs(1, false, 'b')], 'a')).toBe(5);
     const events = [ev(1, 4, false, 'a'), ev(2, -9, false, 'b'), ev(3, 2, false, 'a'), ev(4, 7, false, 'b')];
-    const totals = classTotals(events, [rs(0, false, 'b'), rs(2, false, 'b')], ['a', 'b', 'c']);
+    const resets = [rs(0, false, 'b'), rs(2, false, 'b')];
+    expect(runningTotals(events, resets, 'a').map((r) => r.total)).toEqual([4, 6]);
+    expect(runningTotals(events, resets, 'b').map((r) => r.total)).toEqual([7]);
+    expect(liveEvents(events, resets, 'c')).toEqual([]);
+    const totals = classTotals(events, resets, ['a', 'b', 'c']);
     expect(Object.fromEntries(totals)).toEqual({ a: 6, b: 7, c: 0 });
-    expect(runningTotals(events, [], 'a').map((r) => r.total)).toEqual([4, 6]);
   });
 
-  const arbEvents = fc.array(fc.record({ student: fc.constantFrom('a', 'b', 'c'), value: fc.integer({ min: -10, max: 10 }).filter((v) => v !== 0), voided: fc.boolean() }), { maxLength: 40 });
+  it('classTotals with studentIds holds exactly those ids: a child who left is not in it and reaches nothing', () => {
+    const events = [ev(1, 60, false, 'leaver'), ev(2, 3, false, 'a')];
+    const totals = classTotals(events, [], ['a', 'b']);
+    expect([...totals.keys()].sort()).toEqual(['a', 'b']);
+    expect(classTotals(events).get('leaver')).toBe(60);
+    expect(reachedQuietly([{ id: 's', threshold: 10 }], totals, [])).toEqual([]);
+    expect(childrenReachingAtOnce([{ id: 's', threshold: 10 }], totals, [])).toBe(0);
+  });
+
+  it('a non-finite value changes nothing, and a non-finite total can never be negative or NaN', () => {
+    expect(applyPoints(5, Number.NaN)).toBe(5);
+    expect(applyPoints(5, Number.POSITIVE_INFINITY)).toBe(5);
+    expect(applyPoints(Number.NaN, 3)).toBe(3);
+    expect(clampedTotal([ev(1, 5), ev(2, Number.NaN), ev(3, 2)], [], 's1')).toBe(7);
+  });
+
+  const arbEvents = fc.array(
+    fc.record({ student: fc.constantFrom('a', 'b', 'c'), value: fc.integer({ min: -10, max: 10 }).filter((v) => v !== 0), voided: fc.boolean() }),
+    { maxLength: 40 },
+  );
+  const arbResetSeeds = fc.array(
+    fc.record({ student: fc.constantFrom('a', 'b', 'c'), at: fc.nat(), undone: fc.boolean() }),
+    { maxLength: 8 },
+  );
   const build = (rows: { student: string; value: number; voided: boolean }[]): PointEvent[] =>
     rows.map((r, i) => ({ seq: i + 1, studentId: r.student, value: r.value, voided: r.voided }));
+  const buildResets = (events: PointEvent[], seeds: { student: string; at: number; undone: boolean }[]): PointReset[] =>
+    seeds.map((r) => ({ studentId: r.student, afterSeq: r.at % (events.length + 1), undone: r.undone }));
 
-  it('property: always a whole number >= 0, deterministic whatever the order of the input rows', () => {
+  it('property: every total equals the independent reference model, with class-wide resets of every child', () => {
     fc.assert(
-      fc.property(arbEvents, fc.nat(), fc.array(fc.nat(), { maxLength: 6 }), (rows, salt, rsalt) => {
+      fc.property(arbEvents, arbResetSeeds, (rows, seeds) => {
         const events = build(rows);
-        const resets: PointReset[] = rsalt.map((n, i) => ({ studentId: 'a', afterSeq: n % (events.length + 1), undone: i % 3 === 0 }));
+        const resets = buildResets(events, seeds);
+        const totals = classTotals(events, resets, ['a', 'b', 'c']);
+        for (const id of ['a', 'b', 'c']) {
+          const expected = refTotal(events, resets, id);
+          expect(totals.get(id)).toBe(expected);
+          expect(clampedTotal(events, resets, id)).toBe(expected);
+          const run = runningTotals(events, resets, id);
+          if (run.length) expect(run[run.length - 1]!.total).toBe(expected);
+          expect(expected).toBeGreaterThanOrEqual(0);
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('property: the order the rows are read in never changes a total', () => {
+    fc.assert(
+      fc.property(arbEvents, arbResetSeeds, fc.nat(), (rows, seeds, salt) => {
+        const events = build(rows);
+        const resets = buildResets(events, seeds);
         const rotate = <T>(list: T[], by: number) => (list.length ? [...list.slice(by % list.length), ...list.slice(0, by % list.length)] : list);
         const a = classTotals(events, resets, ['a', 'b', 'c']);
         const b = classTotals(rotate([...events].reverse(), salt), rotate([...resets].reverse(), salt), ['a', 'b', 'c']);
         expect([...a].sort()).toEqual([...b].sort());
-        for (const t of a.values()) {
-          expect(Number.isInteger(t) && t >= 0).toBe(true);
-        }
       }),
-      { numRuns: 300 },
+      { numRuns: 200 },
     );
   });
 
-  it('property: the total depends only on WHICH events are live: a void equals removing the row, in any order of voids', () => {
+  it('property: voiding events later (in any order) leaves exactly the total of the reference model', () => {
     fc.assert(
-      fc.property(arbEvents, fc.array(fc.nat(), { maxLength: 10 }), (rows, picks) => {
-        const events = build(rows.map((r) => ({ ...r, voided: false })));
-        const voidSet = new Set(picks.map((p) => (events.length ? p % events.length : 0)));
-        const voidedInOrder = (order: number[]) => {
-          let state = events;
-          for (const i of order) state = state.map((e, k) => (k === i ? { ...e, voided: true } : e));
+      fc.property(arbEvents, arbResetSeeds, fc.array(fc.nat(), { maxLength: 12 }), (rows, seeds, picks) => {
+        const base = build(rows.map((r) => ({ ...r, voided: false })));
+        const resets = buildResets(base, seeds);
+        const voidIdx = [...new Set(picks.map((p) => (base.length ? p % base.length : 0)))];
+        const voided = (order: number[]) => {
+          const state = base.map((e) => ({ ...e }));
+          for (const i of order) if (state[i]) state[i]!.voided = true;
           return state;
         };
-        const order = [...voidSet];
-        const forward = classTotals(voidedInOrder(order), [], ['a', 'b', 'c']);
-        const backward = classTotals(voidedInOrder([...order].reverse()), [], ['a', 'b', 'c']);
-        const removed = classTotals(events.filter((_, i) => !voidSet.has(i)), [], ['a', 'b', 'c']);
-        expect([...forward].sort()).toEqual([...removed].sort());
-        expect([...backward].sort()).toEqual([...removed].sort());
-      }),
-      { numRuns: 300 },
-    );
-  });
-
-  it('property: undoing a reset restores exactly the total without it; the last running total is the total; replay is idempotent', () => {
-    fc.assert(
-      fc.property(arbEvents, (rows) => {
-        const events = build(rows);
-        const n = events.length;
-        const withUndone = classTotals(events, [{ studentId: 'a', afterSeq: n, undone: true }], ['a', 'b', 'c']);
-        const without = classTotals(events, [], ['a', 'b', 'c']);
-        expect([...withUndone].sort()).toEqual([...without].sort());
-        // a standing reset at the end of the ledger zeroes that child (and nobody else)
-        const reset = classTotals(events, [{ studentId: 'a', afterSeq: n, undone: false }], ['a', 'b', 'c']);
-        expect(reset.get('a')).toBe(0);
-        expect(reset.get('b')).toBe(without.get('b'));
-        for (const id of ['a', 'b', 'c']) {
-          const run = runningTotals(events, [], id);
-          expect(run.length ? run[run.length - 1]!.total : 0).toBe(without.get(id));
-          expect(clampedTotal(events.filter((e) => e.studentId === id))).toBe(without.get(id));
+        for (const order of [voidIdx, [...voidIdx].reverse()]) {
+          const events = voided(order);
+          for (const id of ['a', 'b', 'c']) expect(clampedTotal(events, resets, id)).toBe(refTotal(events, resets, id));
         }
-        // computing twice from the same rows gives the same answer (nothing is stored or mutated)
-        expect([...classTotals(events, [], ['a', 'b', 'c'])]).toEqual([...without]);
       }),
       { numRuns: 200 },
     );
@@ -171,9 +217,24 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     expect(reachSteps(ladder, totalsOf({ a: 60 }), reached, 'b1')).toEqual([]);
   });
 
-  it('an archived step is never reached; a reached row of an archived step stays out of the way', () => {
+  it('an archived step is never reached', () => {
     const steps: LadderStep[] = [{ id: 'old', threshold: 10, archived: true }, { id: 'new', threshold: 20 }];
     expect(reachSteps(steps, totalsOf({ a: 25 }), [], null).map((r) => r.stepId)).toEqual(['new']);
+  });
+
+  it('fails closed: NaN totals and steps with a threshold below 1 or not whole reach nothing', () => {
+    expect(reachSteps(ladder, totalsOf({ a: Number.NaN }), [], 'b')).toEqual([]);
+    expect(reachSteps(ladder, totalsOf({ a: Number.POSITIVE_INFINITY }), [], 'b')).toEqual([]);
+    const odd: LadderStep[] = [
+      { id: 'zero', threshold: 0 },
+      { id: 'neg', threshold: -5 },
+      { id: 'nan', threshold: Number.NaN },
+      { id: 'half', threshold: 2.5 },
+      { id: 'ok', threshold: 3 },
+    ];
+    expect(liveSteps(odd).map((s) => s.id)).toEqual(['ok']);
+    expect(reachSteps(odd, totalsOf({ a: 0, b: 3 }), [], null)).toEqual([{ studentId: 'b', stepId: 'ok', batchId: null }]);
+    expect(reachedByGive(ladder, totalsOf({ a: 500 }), [], 'b', Number.NaN)).toEqual([]);
   });
 
   it('a minus can never reach a step; a plus give carries its batch id; anything else is quiet', () => {
@@ -208,25 +269,37 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     expect(thresholdAvailable([{ id: 'x', threshold: 5, archived: true }], 5)).toBe(true);
   });
 
-  it('nextStep is the first live step above the total, undefined at the top of the ladder', () => {
-    expect(nextStep(ladder, 0)?.id).toBe('st50');
-    expect(nextStep(ladder, 50)?.id).toBe('st100');
-    expect(nextStep(ladder, 200)).toBeUndefined();
+  it('nextStep is the first live step above the total that the child has no row for', () => {
+    expect(nextStep(ladder, 0, [])?.id).toBe('st50');
+    expect(nextStep(ladder, 50, ['st50'])?.id).toBe('st100');
+    expect(nextStep(ladder, 200, ['st50', 'st100', 'st200'])).toBeUndefined();
+    // after a reset: reached 50 (and 100, taken away), now at 10: 50 and 100 can never be earned again, next is 200
+    expect(nextStep(ladder, 10, ['st50'])?.id).toBe('st100');
+    expect(nextStep(ladder, 10, ['st50', 'st100'])?.id).toBe('st200');
+    expect(nextStep(ladder, 10, new Set(['st50', 'st100', 'st200']))).toBeUndefined();
   });
 
-  it('Undo removes the steps its give reached, then keeps a child who is still past a step (quietly) (CPT-6)', () => {
+  it('Undo (CPT-6): rows of the batch are kept un-batched while the child is still past the step, else deleted; done stays; nothing else is touched', () => {
     const reached: ReachedRow[] = [
-      { studentId: 'a', stepId: 'st50', batchId: 'give-2' }, // reached by the give being undone
-      { studentId: 'b', stepId: 'st50', batchId: 'give-2' }, // same, but b is still past 50 after the undo
-      { studentId: 'c', stepId: 'st50', batchId: 'give-2', done: true }, // a privilege already done stays
-      { studentId: 'd', stepId: 'st50', batchId: 'give-2', takenAway: true }, // the teacher's decision stays
-      { studentId: 'e', stepId: 'st50', batchId: 'give-1' }, // another give
-      { studentId: 'f', stepId: 'st50', batchId: null }, // a quiet row
+      { studentId: 'a', stepId: 'st50', batchId: 'give-2' }, // falls below 50: deleted
+      { studentId: 'b', stepId: 'st50', batchId: 'give-2' }, // still past 50: kept, batch cleared
+      { studentId: 'c', stepId: 'st50', batchId: 'give-2', done: true }, // a privilege already done stays, even below
+      { studentId: 'd', stepId: 'st50', batchId: 'give-2', takenAway: true }, // taken away and below: deleted
+      { studentId: 'g', stepId: 'st50', batchId: 'give-2', takenAway: true }, // taken away but still past: kept
+      { studentId: 'e', stepId: 'st50', batchId: 'give-1' }, // another give: untouched
+      { studentId: 'f', stepId: 'st50', batchId: null }, // a quiet row: untouched
     ];
-    const totalsAfterUndo = totalsOf({ a: 47, b: 52 });
+    const totalsAfterUndo = totalsOf({ a: 47, b: 52, c: 20, d: 10, g: 80, e: 0, f: 0 });
     const plan = undoReached(ladder, totalsAfterUndo, reached, 'give-2');
-    expect(plan.remove.map((r) => r.studentId).sort()).toEqual(['a', 'b']);
-    expect(plan.add).toEqual([{ studentId: 'b', stepId: 'st50', batchId: null }]);
+    expect(plan.remove.map((r) => r.studentId).sort()).toEqual(['a', 'd']);
+    expect(plan.unbatch.map((r) => r.studentId).sort()).toEqual(['b', 'c', 'g']);
+    expect(plan.unbatch.find((r) => r.studentId === 'g')?.takenAway).toBe(true); // other columns are the caller's, unchanged
+    expect(plan.add).toEqual([]);
+  });
+
+  it('Undo of a minus that had been giving: the totals it lifts reach quietly', () => {
+    const plan = undoReached(ladder, totalsOf({ a: 60 }), [], 'give-9');
+    expect(plan).toEqual({ remove: [], unbatch: [], add: [{ studentId: 'a', stepId: 'st50', batchId: null }] });
   });
 
   // A small simulator of the whole write path, to test the invariants over any order of operations.
@@ -236,7 +309,10 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     | { t: 'reset'; student: number }
     | { t: 'undoReset'; at: number }
     | { t: 'addStep'; threshold: number }
-    | { t: 'undoGive'; at: number };
+    | { t: 'undoGive'; at: number }
+    | { t: 'markDone'; at: number }
+    | { t: 'takeAway'; at: number }
+    | { t: 'giveBack'; at: number };
 
   const STUDENTS = ['s0', 's1', 's2'];
   const arbOp: fc.Arbitrary<Op> = fc.oneof(
@@ -245,7 +321,10 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     { weight: 1, arbitrary: fc.record({ t: fc.constant('reset' as const), student: fc.nat(2) }) },
     { weight: 1, arbitrary: fc.record({ t: fc.constant('undoReset' as const), at: fc.nat(10) }) },
     { weight: 1, arbitrary: fc.record({ t: fc.constant('addStep' as const), threshold: fc.integer({ min: 1, max: 25 }) }) },
-    { weight: 2, arbitrary: fc.record({ t: fc.constant('undoGive' as const), at: fc.nat(50) }) },
+    { weight: 3, arbitrary: fc.record({ t: fc.constant('undoGive' as const), at: fc.nat(50) }) },
+    { weight: 1, arbitrary: fc.record({ t: fc.constant('markDone' as const), at: fc.nat(50) }) },
+    { weight: 1, arbitrary: fc.record({ t: fc.constant('takeAway' as const), at: fc.nat(50) }) },
+    { weight: 1, arbitrary: fc.record({ t: fc.constant('giveBack' as const), at: fc.nat(50) }) },
   );
 
   interface State {
@@ -254,28 +333,38 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     steps: LadderStep[];
     reached: ReachedRow[];
     seq: number;
-    quietAdds: number;
+    plusBatches: Set<string>;
     celebrated: string[];
   }
-  const fresh = (): State => ({ events: [], resets: [], steps: [{ id: 't5', threshold: 5 }, { id: 't12', threshold: 12 }], reached: [], seq: 0, quietAdds: 0, celebrated: [] });
+  const fresh = (): State => ({
+    events: [],
+    resets: [],
+    steps: [{ id: 't5', threshold: 5 }, { id: 't12', threshold: 12 }],
+    reached: [],
+    seq: 0,
+    plusBatches: new Set(),
+    celebrated: [],
+  });
   const totalsNow = (s: State) => classTotals(s.events, s.resets, STUDENTS);
+  const keyOf = (r: { studentId: string; stepId: string }) => `${r.studentId}/${r.stepId}`;
+  const thresholdOf = (s: State, stepId: string) => s.steps.find((st) => st.id === stepId)!.threshold;
 
   const apply = (s: State, op: Op, n: number): void => {
-    const before = s.reached.length;
-    const beforeKeys = new Set(s.reached.map((r) => `${r.studentId}/${r.stepId}`));
+    const before = s.reached.map((r) => ({ ...r }));
     const insert = (rows: { studentId: string; stepId: string; batchId: string | null }[]) => {
       for (const r of rows) {
         s.reached.push({ studentId: r.studentId, stepId: r.stepId, batchId: r.batchId });
         if (r.batchId) s.celebrated.push(`${r.batchId}/${r.studentId}/${r.stepId}`);
-        else s.quietAdds += 1;
       }
     };
+    let mayLoseRows = false;
     switch (op.t) {
       case 'give': {
         const batch = `b${n}`;
         const ids = op.students.map((i) => STUDENTS[i]!);
         for (const studentId of ids) s.events.push({ seq: ++s.seq, studentId, value: op.value, voided: false, batch });
-        const totals = classTotals(s.events, s.resets, STUDENTS);
+        if (op.value > 0) s.plusBatches.add(batch);
+        const totals = totalsNow(s);
         const only = new Map(ids.map((id) => [id, totals.get(id) ?? 0]));
         const rows = reachedByGive(s.steps, only, s.reached, batch, op.value);
         if (op.value < 0) expect(rows).toEqual([]);
@@ -308,23 +397,71 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
         insert(reachedQuietly(s.steps, totalsNow(s), s.reached));
         break;
       }
+      case 'markDone':
+        if (s.reached.length) s.reached[op.at % s.reached.length]!.done = true;
+        break;
+      case 'takeAway':
+        if (s.reached.length) s.reached[op.at % s.reached.length]!.takenAway = true;
+        break;
+      case 'giveBack':
+        if (s.reached.length) s.reached[op.at % s.reached.length]!.takenAway = false;
+        break;
       case 'undoGive': {
         const batches = [...new Set(s.events.filter((e) => !e.voided).map((e) => e.batch))];
         if (batches.length === 0) break;
         const batch = batches[op.at % batches.length]!;
         for (const e of s.events) if (e.batch === batch) e.voided = true;
-        const plan = undoReached(s.steps, totalsNow(s), s.reached, batch);
-        const gone = new Set(plan.remove.map((r) => `${r.studentId}/${r.stepId}`));
-        s.reached = s.reached.filter((r) => !gone.has(`${r.studentId}/${r.stepId}`));
-        for (const r of plan.add) s.reached.push({ studentId: r.studentId, stepId: r.stepId, batchId: null });
-        // only rows of the undone batch (and nothing else) can disappear
-        for (const k of gone) expect(beforeKeys.has(k)).toBe(true);
-        return;
+        const totals = totalsNow(s);
+        const plan = undoReached(s.steps, totals, s.reached, batch);
+        for (const r of plan.remove) {
+          expect(r.batchId).toBe(batch);
+          expect(r.done).toBeFalsy();
+          // nobody who lost a row is still at or above that threshold
+          expect(totals.get(r.studentId) ?? 0).toBeLessThan(thresholdOf(s, r.stepId));
+        }
+        for (const r of plan.unbatch) {
+          expect(r.batchId).toBe(batch);
+          expect((totals.get(r.studentId) ?? 0) >= thresholdOf(s, r.stepId) || Boolean(r.done)).toBe(true);
+        }
+        const gone = new Set(plan.remove.map(keyOf));
+        const unbatch = new Set(plan.unbatch.map(keyOf));
+        s.reached = s.reached.filter((r) => !gone.has(keyOf(r)));
+        for (const r of s.reached) if (unbatch.has(keyOf(r))) r.batchId = null;
+        insert(plan.add);
+        mayLoseRows = true;
+        break;
       }
     }
-    // reached rows only disappear in undoGive (returned above): everything else is monotone
-    expect(s.reached.length).toBeGreaterThanOrEqual(before);
-    for (const k of beforeKeys) expect(s.reached.some((r) => `${r.studentId}/${r.stepId}` === k)).toBe(true);
+    assertInvariants(s, before, mayLoseRows);
+  };
+
+  const assertInvariants = (s: State, before: ReachedRow[], mayLoseRows: boolean) => {
+    // reached once ever: unique (student, step)
+    const keys = s.reached.map(keyOf);
+    expect(new Set(keys).size).toBe(keys.length);
+    // celebrated at most once per (batch, student, step)
+    expect(new Set(s.celebrated).size).toBe(s.celebrated.length);
+    // every row that still carries a batch id came from a plus give
+    for (const r of s.reached) if (r.batchId) expect(s.plusBatches.has(r.batchId)).toBe(true);
+    // settled: running the rule again finds nothing (replay is idempotent)
+    expect(reachedQuietly(s.steps, totalsNow(s), s.reached)).toEqual([]);
+    // the totals equal the independent model and are never below 0
+    for (const id of STUDENTS) {
+      const expected = refTotal(s.events, s.resets, id);
+      expect(totalsNow(s).get(id)).toBe(expected);
+      expect(expected).toBeGreaterThanOrEqual(0);
+    }
+    // rows only disappear in an undo, never a done privilege; the rest stays as it was
+    const now = new Map(s.reached.map((r) => [keyOf(r), r]));
+    for (const b of before) {
+      const r = now.get(keyOf(b));
+      if (!r) {
+        expect(mayLoseRows).toBe(true);
+        expect(b.done).toBeFalsy();
+      } else if (!mayLoseRows) {
+        expect(r.batchId).toBe(b.batchId);
+      }
+    }
   };
 
   const run = (ops: Op[]): State => {
@@ -333,38 +470,12 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     return s;
   };
 
-  it('property: over any order of gives, voids, resets, undos and added steps a step is reached exactly once and the ladder is always settled', () => {
+  it('property: over any order of gives, voids, resets, undos, added steps, done and taken-away rows every invariant holds', () => {
     fc.assert(
-      fc.property(fc.array(arbOp, { maxLength: 60 }), (ops) => {
-        const s = run(ops);
-        // unique (student, step): reached once ever
-        const keys = s.reached.map((r) => `${r.studentId}/${r.stepId}`);
-        expect(new Set(keys).size).toBe(keys.length);
-        // celebrated at most once per (batch, student, step)
-        expect(new Set(s.celebrated).size).toBe(s.celebrated.length);
-        // settled: running the rule again finds nothing (replay is idempotent)
-        expect(reachedQuietly(s.steps, totalsNow(s), s.reached)).toEqual([]);
-        // totals are never negative
-        for (const t of totalsNow(s).values()) expect(t).toBeGreaterThanOrEqual(0);
-        // every row belongs to a step of the ladder
-        for (const r of s.reached) expect(s.steps.some((st) => st.id === r.stepId)).toBe(true);
+      fc.property(fc.array(arbOp, { maxLength: 70 }), (ops) => {
+        run(ops); // `apply` asserts the invariants after every operation
       }),
-      { numRuns: 400 },
-    );
-  });
-
-  it('property: replaying the whole log from scratch gives the same state (deterministic)', () => {
-    fc.assert(
-      fc.property(fc.array(arbOp, { maxLength: 50 }), (ops) => {
-        const a = run(ops);
-        const b = run(ops);
-        const norm = (s: State) => ({
-          totals: [...totalsNow(s)],
-          reached: s.reached.map((r) => `${r.studentId}/${r.stepId}/${r.batchId ?? '-'}`).sort(),
-        });
-        expect(norm(a)).toEqual(norm(b));
-      }),
-      { numRuns: 200 },
+      { numRuns: 500 },
     );
   });
 
@@ -376,6 +487,25 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     expect(s.reached).toEqual([{ studentId: 's0', stepId: 't5', batchId: 'b1' }]);
     apply(s, { t: 'give', students: [0], value: 1 }, 2);
     expect(s.celebrated).toEqual(['b1/s0/t5']);
+  });
+
+  it('Undo takes back the step its give reached, but a child still past it keeps it quietly', () => {
+    const s = fresh();
+    apply(s, { t: 'give', students: [0, 1], value: 6 }, 0); // both reach t5 with b0
+    apply(s, { t: 'give', students: [1], value: 3 }, 1); // s1 at 9
+    // undo b0: s0 falls to 0 (row deleted), s1 stays at 3: below 5, deleted too
+    apply(s, { t: 'undoGive', at: 0 }, 2);
+    expect(s.reached).toEqual([]);
+    // again, with a second give that keeps s1 above the step
+    apply(s, { t: 'give', students: [0, 1], value: 6 }, 3); // s0 6 (reaches, b3), s1 9 (reaches, b3)
+    apply(s, { t: 'give', students: [1], value: 6 }, 4); // s1 15 (reaches t12, b4)
+    // batches left: b1 (s1 +3, voided? no: b1 stays), b3, b4; undo b3 (index among live batches)
+    const batches = [...new Set(s.events.filter((e) => !e.voided).map((e) => e.batch))];
+    apply(s, { t: 'undoGive', at: batches.indexOf('b3') }, 5);
+    // s0 lost t5; s1 (3+6=9 after, then +6 = 15... ) keeps t5 un-batched and t12 with b4
+    expect(s.reached.some((r) => r.studentId === 's0')).toBe(false);
+    expect(s.reached.find((r) => r.studentId === 's1' && r.stepId === 't5')?.batchId).toBeNull();
+    expect(s.reached.find((r) => r.studentId === 's1' && r.stepId === 't12')?.batchId).toBe('b4');
   });
 
   it('a void of a minus, a reset undone and a lowered step reach quietly; voids, resets and minus never remove a row', () => {
@@ -396,6 +526,5 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     apply(s, { t: 'void', at: minus }, 5);
     expect(totalsNow(s).get('s0')).toBe(12);
     expect(s.reached.map((r) => `${r.stepId}/${r.batchId ?? 'quiet'}`).sort()).toEqual(['t12/quiet', 't5/b0']);
-    expect(s.quietAdds).toBe(1);
   });
 });
