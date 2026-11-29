@@ -1,6 +1,7 @@
 # Class points with targets: design brief
 
-Status: proposal, 2026-11-24. Nothing is built. The owner and the teacher decide from this file; a
+Status: proposal, 2026-11-24; **being redesigned** after the teacher's request of 2026-11-26 (see
+"Rethink" below). Nothing is built. The owner and the teacher decide from this file; a
 developer builds from it afterwards. Decision and stage numbers in this file are proposals (the next
 free ones today are D-218 and S37).
 
@@ -14,6 +15,47 @@ This brief follows `docs/design/2026-11-10-classdojo-integration.md`, which reco
 Compass the points system" instead of syncing with ClassDojo.
 
 All names in this file are fictional (the demo school's style).
+
+## Rethink (teacher 2026-11-26, answers 2026-11-29): ClassDojo-like points
+
+**This section replaces the 2026-11-25 decisions below wherever they disagree.** A redesign of this
+brief (and new mockups) follows; until then the rest of the file is the old proposal. The numbers in
+this file are stale: S37 and D-218 were taken by the automatic lesson end, so the redesign takes the
+next free stage and decision numbers.
+
+The teacher's request (Sare, 2026-11-26), verbatim:
+
+> Puan olsun, puanlar hep yükselsin, dersteki kurallara göre puanlar belirleyip kural eklenip
+> çıkarılabilir olsun öğretmen tarafından, eksi puan verilebilsin, puanların sonunda bir şeye hak
+> kazansınlar mesela 50 puan olan karakter değiştirsin, 100 puan olan istediği arkadaşının yanına
+> otursun gibi, karakter değişimi için öğretmen resim dosyası ekleyebilsin. 200 puanda tekrar karakter
+> değişsin.
+
+The owner: "might need a redesign, rethink. my wife wants it to be like class dojo. we need to find a
+way to integrate well within the current system."
+
+**Owner's answers** to the assistant's reading (2026-11-29, quoted words verbatim):
+
+1. **Rules instead of reasons:** "yes". The teacher defines the class's rules, each with a point value, and adds or removes them.
+2. **Minus points:** "yes to minus points". Rules can have negative values.
+3. **A total can go down:** "minuses drop". A minus point lowers the total (no floor was asked for; whether a reached reward or character is kept is to confirm).
+4. **Rewards:** "yes to first bullet point" (automatic rewards at a number of points, such as a new character). On the second bullet (real privileges like sitting next to a friend, tracked as owed / given): "explain second point, but teacher will decide who will sit next to their friend, or who will show and tell".
+5. **Characters that change at 50 and 200:** "not that complex, but optianal stages sounds good". Characters from pictures the teacher uploads; stages (one character growing) are optional, not the only form.
+
+**The teacher's answers** (Sare, 2026-11-29) to the questions put to her:
+
+1. **Minus points in front of the class:** "görünsün" (shown on the board). This is ClassDojo's public minus point, Option C of section 2: it needs AGENTS rule 7, the classroom card allow-list (D-154), D-121 and CNT-9 changed on purpose, as an owner decision, before it is built.
+2. **Reset:** "hiç sıfırlanmasın, öğretmen resetleyebilir." No periods; the total never resets by itself, and the teacher can reset it.
+3. **Characters:** as the owner's item 5 (optional stages); "öğrenci kendisi seçebilir": the child chooses the character themselves.
+4. **The character on the board's student card:** "görünsün" (shown).
+5. **Ranking:** "no ranking" (unchanged; name order).
+
+**Still to confirm before the redesign:**
+
+- Owner's item 4: are privileges (sit next to a friend, show and tell) rewards reached at a number of points that the teacher then gives, or rewards the teacher hands out by her own choice with no threshold?
+- Owner's item 3: when minus points take a child below a threshold, does the child keep the character or reward reached there?
+- The teacher's reset: one child, the whole class, or both; and does a reset keep characters and rewards?
+- The character pictures: one set per class or per teacher; the S24 picture rules (no photos of real people, approval, purge, backups) applied to teacher uploads.
 
 ## Decisions (owner and teacher, 2026-11-25)
 
