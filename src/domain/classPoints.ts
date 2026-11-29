@@ -16,19 +16,25 @@
  *    anything else (a void of a minus, a reset undone, a step added or lowered) writes it quiet
  *    (`batchId: null`). A minus can never reach a step. Voids, resets and minus points never remove a
  *    row (decision 10); the take-away by hand is a separate act of the teacher. The give screen's undo
- *    clears the batch id of its rows where the child is still past the step (they stay, quietly) and
- *    deletes the others (see Choices).
+ *    clears the batch id of its rows where a replay without the give would still have reached the step
+ *    (they stay, quietly) and deletes the others (see Choices, the peak rule).
  *
  * Choices (made by the worker, to go into the plan and DECISIONS when the stages record them):
  *  - A step that is archived is not live: nobody reaches it any more; its existing rows stay. A step
  *    with a threshold below 1 (or not a whole finite number) is not live either.
  *  - Events with an equal `seq` (the schema forbids it) are ordered by value, minus first, so the
  *    result never depends on the order the rows were read in.
- *  - Taken-away rows and Undo: Undo keeps a row of its batch (batch id cleared, every other column
- *    untouched: privilege state and date, reached_at, seen_at, snapshots, taken_*) only while the child
- *    is still at or above the step's threshold after the undo; a child who fell below loses the row,
- *    whether it was taken away or not (otherwise the step could never be earned legitimately later). A
- *    privilege already ticked done is the one exception: it stays whatever the total.
+ *  - Undo and the peak rule: Undo keeps a row of its batch (batch id cleared, every other column
+ *    untouched: privilege state and date, reached_at, seen_at, snapshots, taken_*) when, replaying the
+ *    child's history without the batch, the child would still have reached the step: the HIGHEST running
+ *    total across the whole history (every reset segment, voided events left out) is at or above the
+ *    threshold. Judging by the current total instead would let a later minus take back a step a later
+ *    give had earned (decision 10). A child whose peak is below the threshold loses the row, whether it
+ *    was taken away or not (otherwise the step could never be earned legitimately later). A privilege
+ *    already ticked done is the one exception: it stays whatever the total. A child missing from the
+ *    peaks (left the class meanwhile) keeps the row: deleting is destructive.
+ *  - A reset row with a NaN `afterSeq` is invalid data: `resetBoundary` and `peakTotal` throw a
+ *    RangeError (the column is an integer, not null, so it cannot happen in practice).
  *
  * The client's optimistic patch folds `applyPoints` over its pending gives in tap order, starting from
  * the total the server last sent. It must NEVER call `clampedTotal` with placeholder `seq` values: ties
@@ -72,7 +78,10 @@ export const applyPoints = (total: number, value: number): number => {
  */
 export function resetBoundary(resets: readonly Pick<PointReset, 'afterSeq' | 'undone'>[]): number {
   let boundary = Number.NEGATIVE_INFINITY;
-  for (const r of resets) if (!r.undone && r.afterSeq > boundary) boundary = r.afterSeq;
+  for (const r of resets) {
+    if (Number.isNaN(r.afterSeq)) throw new RangeError('class points: a reset has a NaN afterSeq');
+    if (!r.undone && r.afterSeq > boundary) boundary = r.afterSeq;
+  }
   return boundary;
 }
 
@@ -118,6 +127,58 @@ export function clampedTotal(events: readonly PointEvent[], resets: readonly Poi
 }
 
 /**
+ * The HIGHEST running total of one child over the whole history: live events in `seq` order, the total
+ * restarting from 0 each time the walk passes a standing reset (a step reached before a reset stays,
+ * decision 7, so every segment counts). It answers "would a replay of this history have reached a step
+ * of this height?" and is what Undo needs (see `undoReached`). 0 when nothing is live. Class-wide lists
+ * are fine; they are filtered on `studentId`.
+ */
+export function peakTotal(events: readonly PointEvent[], resets: readonly PointReset[], studentId: string): number {
+  const marks: number[] = [];
+  for (const r of resets) {
+    if (Number.isNaN(r.afterSeq)) throw new RangeError('class points: a reset has a NaN afterSeq');
+    if (r.studentId === studentId && !r.undone) marks.push(r.afterSeq);
+  }
+  marks.sort((a, b) => a - b);
+  let total = 0;
+  let peak = 0;
+  let m = 0;
+  for (const e of events.filter((x) => x.studentId === studentId && !x.voided).sort(bySeq)) {
+    while (m < marks.length && marks[m]! < e.seq) {
+      total = 0;
+      m += 1;
+    }
+    total = applyPoints(total, e.value);
+    if (total > peak) peak = total;
+  }
+  return peak;
+}
+
+/** Group a class's rows by student. */
+function groupByStudent<T extends { studentId: string }>(rows: readonly T[]): Map<string, T[]> {
+  const by = new Map<string, T[]>();
+  for (const r of rows) {
+    const list = by.get(r.studentId);
+    if (list) list.push(r);
+    else by.set(r.studentId, [r]);
+  }
+  return by;
+}
+
+/** `peakTotal` for every child in one pass (the same `studentIds` rule as `classTotals`). */
+export function classPeaks(
+  events: readonly PointEvent[],
+  resets: readonly PointReset[] = [],
+  studentIds?: readonly string[],
+): Map<string, number> {
+  const eventsBy = groupByStudent(events);
+  const resetsBy = groupByStudent(resets);
+  const peaks = new Map<string, number>();
+  for (const id of studentIds ?? eventsBy.keys()) peaks.set(id, peakTotal(eventsBy.get(id) ?? [], resetsBy.get(id) ?? [], id));
+  return peaks;
+}
+
+/**
  * Every child's total in one pass over the class's ledger. With `studentIds` (the children in the class
  * today) the map holds exactly those ids, 0 for a child with nothing live, and a child who left is not
  * in it; without it the map holds every student that has an event.
@@ -127,18 +188,8 @@ export function classTotals(
   resets: readonly PointReset[] = [],
   studentIds?: readonly string[],
 ): Map<string, number> {
-  const eventsBy = new Map<string, PointEvent[]>();
-  for (const e of events) {
-    const list = eventsBy.get(e.studentId);
-    if (list) list.push(e);
-    else eventsBy.set(e.studentId, [e]);
-  }
-  const resetsBy = new Map<string, PointReset[]>();
-  for (const r of resets) {
-    const list = resetsBy.get(r.studentId);
-    if (list) list.push(r);
-    else resetsBy.set(r.studentId, [r]);
-  }
+  const eventsBy = groupByStudent(events);
+  const resetsBy = groupByStudent(resets);
   const totals = new Map<string, number>();
   const ids = studentIds ?? [...eventsBy.keys()];
   for (const id of ids) totals.set(id, clampedTotal(eventsBy.get(id) ?? [], resetsBy.get(id) ?? [], id));
@@ -273,24 +324,31 @@ export const childrenReachingAtOnce = (
 
 /** What the give screen's Undo does to the reached rows (plan section 3). */
 export interface UndoReachedPlan {
-  /** Rows to delete: the batch's rows whose child fell below the threshold (except a privilege done). */
+  /** Rows to delete: the batch's rows whose child would not have reached the step without the batch (except a privilege done). */
   remove: ReachedRow[];
-  /** Rows to keep but set `batch_id` to null (nothing else changes): the child is still past the step. */
+  /** Rows to keep but set `batch_id` to null (nothing else changes): the child would still have reached the step. */
   unbatch: ReachedRow[];
   /** Rows to write quietly: only when the undone batch was a minus and its undo lifted a total past a step. */
   add: ReachedInsert[];
 }
 
 /**
- * The give screen's Undo, reached part. `totalsAfterUndo` are the totals with the batch's events voided
- * (children in the class today). For each row of the batch: a privilege already done stays; otherwise it
- * stays (batch id cleared, state untouched) while the child's total is still at or above the step's
- * threshold, and is deleted when the child fell below it, taken away or not. Rows of other batches and
- * quiet rows are never touched. A later void in the teacher area calls none of this (decision 10).
+ * The give screen's Undo, reached part. Call it with the ledger as it is AFTER the batch's events were
+ * voided: `totalsAfterUndo` is `classTotals(...)` and `peaksAfterUndo` is `classPeaks(...)` over it
+ * (children in the class today). For each row of the batch:
+ * - a privilege already done stays (batch id cleared);
+ * - otherwise it stays (batch id cleared, all state untouched) when the child's peak without the batch
+ *   is at or above the step's threshold, that is, a replay of the history without the batch would have
+ *   reached the step anyway; a later minus or a reset in between does not change that (decision 10);
+ * - it is deleted when the peak is below the threshold, taken away or not;
+ * - a child with no entry in `peaksAfterUndo` (left the class) keeps the row: removal is destructive.
+ * Rows of other batches and quiet rows are never touched. A later void in the teacher area calls none
+ * of this (decision 10).
  */
 export function undoReached(
   steps: readonly LadderStep[],
   totalsAfterUndo: ReadonlyMap<string, number>,
+  peaksAfterUndo: ReadonlyMap<string, number>,
   reached: readonly ReachedRow[],
   batchId: string,
 ): UndoReachedPlan {
@@ -300,9 +358,9 @@ export function undoReached(
   for (const r of reached) {
     if (r.batchId !== batchId) continue;
     const threshold = thresholds.get(r.stepId);
-    const total = totalsAfterUndo.get(r.studentId);
-    const stillPast = threshold !== undefined && total !== undefined && Number.isFinite(total) && threshold <= total;
-    if (r.done || stillPast) unbatch.push(r);
+    const peak = peaksAfterUndo.get(r.studentId);
+    const keep = r.done || peak === undefined || (threshold !== undefined && Number.isFinite(peak) && threshold <= peak);
+    if (keep) unbatch.push(r);
     else remove.push(r);
   }
   const gone = new Set(remove.map((r) => keyOf(r.studentId, r.stepId)));
