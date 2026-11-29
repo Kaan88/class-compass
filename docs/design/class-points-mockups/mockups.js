@@ -715,8 +715,8 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-act], [role="switch"]')) { e.preventDefault(); e.target.click(); }
   });
 
-  // Helpers for give.html (the combined give screen), which loads this file first.
-  window.CCMock = { L, A, esc, icon, ICON_PATHS, avatar, sticker, starGlyph, pathBar, progressWords, ofText, mascot, jarSvg, jarSegs, board, scaleAll, applyLabels, collator, KIDS0, REASONS, TARGETS, JAR, EVERYONE, nextT, reachedT, burst, state: () => S };
+  // Helpers for give.html (the combined give screen) and points.html, which load this file first.
+  window.CCMock = { PART, L, A, esc, icon, ICON_PATHS, avatar, sticker, starGlyph, pathBar, progressWords, ofText, mascot, jarSvg, jarSegs, board, scaleAll, applyLabels, collator, KIDS0, REASONS, TARGETS, JAR, EVERYONE, nextT, reachedT, burst, state: () => S };
 
   resetState();
   fill();

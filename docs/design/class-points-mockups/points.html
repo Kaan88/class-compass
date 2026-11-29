@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="tr" data-theme="classroom">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sınıf Puanları · taslaklar</title>
+<link rel="stylesheet" href="mockups.css">
+<link rel="stylesheet" href="points.css">
+</head>
+<body>
+<a class="skip btn" href="#main"><span class="l-en" lang="en">Skip to the mockup</span><span class="l-tr" lang="tr">Taslağa geç</span></a>
+
+<div class="topctl">
+  <span class="topctl__t"><span class="l-en" lang="en">Class Points · rules, rewards, characters</span><span class="l-tr" lang="tr">Sınıf Puanları · kurallar, ödüller, karakterler</span></span>
+  <fieldset class="seg">
+    <legend><span class="l-en" lang="en">Language</span><span class="l-tr" lang="tr">Dil</span></legend>
+    <button type="button" class="btn btn--small" data-set-lang="tr" lang="tr" aria-pressed="true">Türkçe</button>
+    <button type="button" class="btn btn--small" data-set-lang="en" lang="en" aria-pressed="false">English</button>
+  </fieldset>
+  <fieldset class="seg">
+    <legend><span class="l-en" lang="en">Theme</span><span class="l-tr" lang="tr">Tema</span></legend>
+    <button type="button" class="btn btn--small" data-set-theme="classroom" aria-pressed="true"><span class="l-en" lang="en">Classroom (default)</span><span class="l-tr" lang="tr">Sınıf (varsayılan)</span></button>
+    <button type="button" class="btn btn--small" data-set-theme="explorer" aria-pressed="false"><span class="l-en" lang="en">Explorer</span><span class="l-tr" lang="tr">Kâşif</span></button>
+    <button type="button" class="btn btn--small" data-set-theme="animals" aria-pressed="false"><span class="l-en" lang="en">Animals</span><span class="l-tr" lang="tr">Hayvanlar</span></button>
+  </fieldset>
+  <button type="button" class="btn btn--small" data-set-motion aria-pressed="false"><span class="l-en" lang="en">Class animations off</span><span class="l-tr" lang="tr">Sınıf animasyonları kapalı</span></button>
+  <button type="button" class="btn btn--small" data-reset><span class="l-en" lang="en">Reset demo</span><span class="l-tr" lang="tr">Denemeyi sıfırla</span></button>
+</div>
+
+<main id="main">
+<section class="intro" aria-labelledby="intro-h">
+  <p><a class="back" href="index.html"><span class="l-en" lang="en">← The earlier “Class Stars” concepts</span><span class="l-tr" lang="tr">← Önceki “Sınıf Yıldızları” fikirleri</span></a></p>
+  <h1 id="intro-h"><span class="l-en" lang="en">Class Points: rules, minus points, rewards and characters</span><span class="l-tr" lang="tr">Sınıf Puanları: kurallar, eksi puan, ödüller ve karakterler</span></h1>
+  <ol>
+    <li><span class="l-en" lang="en">Decided on 29 November: points like ClassDojo. The teacher writes the class’s rules, each worth plus or minus points. Minus points are shown on the board and lower the total. Nothing resets by itself. At a number of points a child gets a reward: new characters to choose from, or a privilege the teacher plans. No ranking anywhere.</span><span class="l-tr" lang="tr">29 Kasım’daki kararlar: ClassDojo gibi puan. Sınıfın kurallarını öğretmen yazar; her kural artı ya da eksi puan değerindedir. Eksi puan tahtada görünür ve toplamı düşürür. Hiçbir şey kendiliğinden sıfırlanmaz. Belli bir puana ulaşan çocuk ödül kazanır: seçebileceği yeni karakterler ya da öğretmenin gününü belirlediği bir ayrıcalık. Hiçbir yerde sıralama yok.</span></li>
+    <li><span class="l-en" lang="en">Every live screen on this page shares the same class, 3-A English. Try it: open “Points and achievements” on the first board, tap <b>Defne</b> (48 points), then “Great idea” (+2): she reaches 50 and new characters open. <b>İpek</b> (97) with “Extra effort” (+3) reaches 100 and a privilege. Give <b>Kerem</b> “Did not listen” to see a minus. The student page, the privileges list and the class overview further down follow along.</span><span class="l-tr" lang="tr">Bu sayfadaki bütün canlı ekranlar aynı sınıfı paylaşıyor: 3-A İngilizce. Deneyin: ilk tahtada “Puan ve başarı”yı açın, <b>Defne</b>’ye (48 puan), sonra “Harika fikir”e (+2) dokunun: 50’ye ulaşır ve yeni karakterler açılır. <b>İpek</b> (97) “Ekstra emek” (+3) ile 100’e ve bir ayrıcalığa ulaşır. Eksi puanı görmek için <b>Kerem</b>’e “Dinlemedi” verin. Aşağıdaki öğrenci sayfası, ayrıcalık listesi ve sınıf özeti de aynı anda değişir.</span></li>
+    <li><span class="l-en" lang="en">The characters are simple drawings made for this page. They stand in for the pictures the teacher will upload.</span><span class="l-tr" lang="tr">Karakterler bu sayfa için çizilmiş basit şekillerdir; öğretmenin yükleyeceği resimlerin yerini tutuyor.</span></li>
+    <li><span class="l-en" lang="en">A box with a thick border is our recommendation where the decisions left a choice. The open questions are at the end.</span><span class="l-tr" lang="tr">Kalın çerçeveli kutular, kararların açık bıraktığı yerlerdeki önerimizdir. Açık sorular sayfanın sonunda.</span></li>
+  </ol>
+  <ul class="toc">
+    <li><a class="btn btn--small" href="#s-board"><span class="l-en" lang="en">1 Board</span><span class="l-tr" lang="tr">1 Tahta</span></a></li>
+    <li><a class="btn btn--small" href="#s-give"><span class="l-en" lang="en">2 Giving</span><span class="l-tr" lang="tr">2 Puan verme</span></a></li>
+    <li><a class="btn btn--small" href="#s-reach"><span class="l-en" lang="en">3 A reward reached</span><span class="l-tr" lang="tr">3 Ödüle ulaşınca</span></a></li>
+    <li><a class="btn btn--small" href="#s-student"><span class="l-en" lang="en">4 Student page</span><span class="l-tr" lang="tr">4 Öğrenci sayfası</span></a></li>
+    <li><a class="btn btn--small" href="#s-rules"><span class="l-en" lang="en">5 Rules</span><span class="l-tr" lang="tr">5 Kurallar</span></a></li>
+    <li><a class="btn btn--small" href="#s-ladder"><span class="l-en" lang="en">6 Rewards</span><span class="l-tr" lang="tr">6 Ödül basamakları</span></a></li>
+    <li><a class="btn btn--small" href="#s-lib"><span class="l-en" lang="en">7 Characters</span><span class="l-tr" lang="tr">7 Karakterler</span></a></li>
+    <li><a class="btn btn--small" href="#s-priv"><span class="l-en" lang="en">8 Privileges</span><span class="l-tr" lang="tr">8 Ayrıcalıklar</span></a></li>
+    <li><a class="btn btn--small" href="#s-over"><span class="l-en" lang="en">9 Overview</span><span class="l-tr" lang="tr">9 Sınıf özeti</span></a></li>
+    <li><a class="btn btn--small" href="#s-open"><span class="l-en" lang="en">Open questions</span><span class="l-tr" lang="tr">Açık sorular</span></a></li>
+  </ul>
+</section>
+
+<!-- ============================================================ 1 -->
+<section class="support" id="s-board" aria-labelledby="h-board">
+  <h2 id="h-board"><span class="l-en" lang="en">1 · The board with the module on</span><span class="l-tr" lang="tr">1 · Modül açıkken tahta</span></h2>
+  <p class="idea"><span class="l-en" lang="en">Each student card shows the child’s character and total, in name order. A small strip box shows the last change in words, and one dock button opens the give screen. Tap a card to open the child’s card.</span><span class="l-tr" lang="tr">Her öğrenci kartı çocuğun karakterini ve toplam puanını gösterir; kartlar isim sırasındadır. Küçük bir şerit kutu son değişikliği yazıyla gösterir; alttaki tek düğme puan verme ekranını açar. Bir karta dokununca çocuğun kartı açılır.</span></p>
+  <div data-pinst="b1" data-kind="board" role="region" aria-label="Tahta" data-en="The board" data-tr="Tahta"></div>
+  <p class="howto"><span class="l-en" lang="en">1920 × 1080, shrunk to fit. The dashed outlines mark what is new: the strip box (4 × 1, beside today’s focus, the counter narrowed to 4) and the dock button. A card shows the last change until the next one is given; in the app we propose about ten seconds.</span><span class="l-tr" lang="tr">1920 × 1080, sayfaya sığacak kadar küçültülmüş. Kesik çizgili çerçeveler yeni olanları gösterir: şerit kutu (4 × 1, bugünün odağının yanında; sayaç 4’e daraltılmış) ve alttaki düğme. Kart son değişikliği bir sonraki puana kadar gösterir; uygulamada yaklaşık on saniye öneriyoruz.</span></p>
+
+  <h3><span class="l-en" lang="en">A minus on a card</span><span class="l-tr" lang="tr">Kartta eksi puan</span></h3>
+  <p><span class="l-en" lang="en">Çınar and Mert just got “Did not listen”. The card shows a minus icon, “−1” and the rule in words; the red border is extra, never the only sign. No sound and no animation for a minus (proposed).</span><span class="l-tr" lang="tr">Çınar ve Mert az önce “Dinlemedi” aldı. Kartta eksi simgesi, “−1” ve kuralın adı yazıyla görünür; kırmızı çerçeve ek bir işarettir, tek işaret değildir. Eksi puanda ses ve animasyon yok (öneri).</span></p>
+  <div data-pstill="boardMinus"></div>
+
+  <h3><span class="l-en" lang="en">Character and avatar: two ways</span><span class="l-tr" lang="tr">Karakter ve avatar: iki yol</span></h3>
+  <p class="reco"><span class="l-en" lang="en">Recommended: <b>A, the character takes the avatar’s place</b> on this class’s board while the module is on. A child who has not chosen a character yet keeps their avatar (Ömer Faruk below). The avatar stays everywhere else: the student page, reports, other lessons.</span><span class="l-tr" lang="tr">Önerimiz: <b>A, karakter avatarın yerini alır</b>; modül açıkken ve sadece bu sınıfın tahtasında. Henüz karakter seçmemiş çocukta avatar kalır (aşağıda Ömer Faruk). Avatar başka her yerde durur: öğrenci sayfası, raporlar, diğer dersler.</span></p>
+  <div class="cardopts">
+    <div class="variant">
+      <h4><span class="l-en" lang="en">A · the character replaces the avatar (recommended)</span><span class="l-tr" lang="tr">A · karakter avatarın yerine geçer (önerilen)</span></h4>
+      <div data-pstill="cards"></div>
+      <dl class="goodcost">
+        <dt><span class="l-en" lang="en">Good for</span><span class="l-tr" lang="tr">İyi yanı</span></dt>
+        <dd><span class="l-en" lang="en">One large picture per child; the character is easy to see from the back of the room.</span><span class="l-tr" lang="tr">Çocuk başına tek ve büyük bir resim; karakter sınıfın arkasından da rahat görünür.</span></dd>
+        <dt><span class="l-en" lang="en">Costs</span><span class="l-tr" lang="tr">Bedeli</span></dt>
+        <dd><span class="l-en" lang="en">The avatar the child made is not on this board while the module is on.</span><span class="l-tr" lang="tr">Çocuğun kendi yaptığı avatar, modül açıkken bu tahtada görünmez.</span></dd>
+      </dl>
+    </div>
+    <div class="variant">
+      <h4><span class="l-en" lang="en">B · the character beside the avatar</span><span class="l-tr" lang="tr">B · karakter avatarın yanında</span></h4>
+      <div data-pstill="cardsBeside"></div>
+      <dl class="goodcost">
+        <dt><span class="l-en" lang="en">Good for</span><span class="l-tr" lang="tr">İyi yanı</span></dt>
+        <dd><span class="l-en" lang="en">Both stay in sight.</span><span class="l-tr" lang="tr">İkisi de görünür kalır.</span></dd>
+        <dt><span class="l-en" lang="en">Costs</span><span class="l-tr" lang="tr">Bedeli</span></dt>
+        <dd><span class="l-en" lang="en">Two small pictures; the avatar is too small to recognise on a full board, and at 1280 × 720 there is no room for both.</span><span class="l-tr" lang="tr">İki küçük resim; dolu bir tahtada avatar tanınmayacak kadar küçük kalır, 1280 × 720’de ikisine birden yer yok.</span></dd>
+      </dl>
+    </div>
+  </div>
+
+  <h3><span class="l-en" lang="en">The box and the dock button</span><span class="l-tr" lang="tr">Kutu ve alttaki düğme</span></h3>
+  <p class="reco"><span class="l-en" lang="en">Recommended: <b>only the S strip (4 × 1)</b>, plus the dock button. The cards already show every child’s points, so a large box would repeat them. The strip shows the last change with the rule in words; its button and the dock button open the same give screen. A teacher who wants more room can leave the box out: the dock button is enough.</span><span class="l-tr" lang="tr">Önerimiz: <b>sadece S şerit (4 × 1)</b> ve alttaki düğme. Kartlar her çocuğun puanını zaten gösteriyor; büyük bir kutu aynı şeyi tekrarlardı. Şerit son değişikliği kuralın adıyla gösterir; şeritteki düğme de alttaki düğme de aynı puan verme ekranını açar. Daha çok yer isteyen öğretmen kutuyu hiç koymayabilir: alttaki düğme yeter.</span></p>
+
+  <h3><span class="l-en" lang="en">1280 × 720 and a phone</span><span class="l-tr" lang="tr">1280 × 720 ve telefon</span></h3>
+  <p><span class="l-en" lang="en">On a small board and on a phone the card keeps the character, the name and the total. A change shows as its icon and “+1” or “−1”; the rule’s words are in the strip box and in “Given this lesson”. No word is ever cut.</span><span class="l-tr" lang="tr">Küçük tahtada ve telefonda kartta karakter, isim ve toplam kalır. Değişiklik simgesi ve “+1” ya da “−1” olarak görünür; kuralın adı şerit kutuda ve “Bu derste verilenler”de yazar. Hiçbir sözcük kesilmez.</span></p>
+  <div class="pair">
+    <figure class="step"><figcaption><span class="l-en" lang="en">The student grid at 1280 × 720 (actual size)</span><span class="l-tr" lang="tr">1280 × 720’de öğrenci kartları (gerçek boyut)</span></figcaption><div data-pstill="grid720"></div></figure>
+    <figure class="phonefig"><figcaption><span class="l-en" lang="en">On a phone (390 px)</span><span class="l-tr" lang="tr">Telefonda (390 piksel)</span></figcaption><div data-pstill="gridPhone" inert></div></figure>
+  </div>
+
+  <h3><span class="l-en" lang="en">The child’s card on the board</span><span class="l-tr" lang="tr">Tahtada çocuğun kartı</span></h3>
+  <p><span class="l-en" lang="en">Tapping a student card opens it, as today. The module adds the character, the total and the rewards. The card never lists minus points, and it still has no link to full statistics.</span><span class="l-tr" lang="tr">Bir öğrenci kartına dokununca bugünkü gibi kart açılır. Modül buna karakteri, toplamı ve ödülleri ekler. Kart eksi puanları hiç listelemez; tam istatistiklere bağlantı yine yoktur.</span></p>
+  <div data-pstill="card"></div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section class="support" id="s-give" aria-labelledby="h-give">
+  <h2 id="h-give"><span class="l-en" lang="en">2 · Giving points</span><span class="l-tr" lang="tr">2 · Puan verme</span></h2>
+  <p class="idea"><span class="l-en" lang="en">Choose one child, several, a group or “Everyone here”, then tap a rule. The points are given at once: a line says who, how many and why, with Undo. No PIN.</span><span class="l-tr" lang="tr">Bir çocuğu, birkaçını, bir grubu ya da “Sınıftaki herkes”i seçin, sonra bir kurala dokunun. Puan hemen verilir: kimin, kaç puan ve neden aldığını söyleyen bir satır çıkar; yanında Geri al vardır. PIN yok.</span></p>
+  <p class="reco"><span class="l-en" lang="en">Recommended: <b>two groups, “Plus points” and “Minus points”</b>, each with its sign, its icon and its own frame, plus first. A tap meant for praise cannot land on a minus rule beside it. The other way, one list with signed values in the teacher’s own order, is shorter on a phone but mixes the two.</span><span class="l-tr" lang="tr">Önerimiz: <b>iki grup, “Artı puan” ve “Eksi puan”</b>; her biri kendi işareti, simgesi ve çerçevesiyle, önce artılar. Böylece övgü için yapılan bir dokunuş yanındaki eksi kurala denk gelmez. Diğer yol, öğretmenin kendi sırasıyla işaretli değerlerin tek listesi; telefonda daha kısa olur ama ikisini karıştırır.</span></p>
+  <div class="pair">
+    <div data-pinst="b2" data-kind="board" data-open role="region" aria-label="Puan verme ekranı, tahta" data-en="The give screen, board" data-tr="Puan verme ekranı, tahta"></div>
+    <div class="phone gphone" data-pinst="p1" data-kind="give" data-form="phone" role="region" aria-label="Puan verme ekranı, telefon" data-en="The give screen, phone" data-tr="Puan verme ekranı, telefon"></div>
+  </div>
+  <p class="howto"><span class="l-en" lang="en">Does the combined screen of give.html still work? Yes. The “Stars” tab becomes “Points” with the two groups; the “Achievements” tab is unchanged. One dock button, “Points and achievements”. “Given this lesson” lists plus and minus lines with Undo. The class jar of the earlier design is not part of the new decisions and is left out.</span><span class="l-tr" lang="tr">give.html’deki birleşik ekran hâlâ işe yarıyor mu? Evet. “Yıldız” sekmesi iki gruplu “Puan” sekmesi olur; “Başarılar” sekmesi aynı kalır. Altta tek düğme: “Puan ve başarı”. “Bu derste verilenler” artı ve eksi satırları Geri al ile listeler. Önceki tasarımdaki sınıf kavanozu yeni kararlarda yok, bu yüzden çıkarıldı.</span></p>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="support" id="s-reach" aria-labelledby="h-reach">
+  <h2 id="h-reach"><span class="l-en" lang="en">3 · A reward is reached</span><span class="l-tr" lang="tr">3 · Bir ödüle ulaşınca</span></h2>
+  <p class="reco"><span class="l-en" lang="en">Recommended: <b>the child chooses on the board, or later</b>. The celebration offers “Choose now” (the child comes to the board and taps a character) and “Later”. With “Later” the choice waits in two places: on the child’s card on the board and on their own page. A child can change to any character they have opened at any time, in both places.</span><span class="l-tr" lang="tr">Önerimiz: <b>çocuk tahtada seçer ya da sonraya bırakır</b>. Kutlamada “Şimdi seç” (çocuk tahtaya gelir ve bir karaktere dokunur) ve “Sonra” vardır. “Sonra” denirse seçim iki yerde bekler: çocuğun tahtadaki kartında ve kendi sayfasında. Çocuk, açtığı karakterler arasında istediği zaman değişiklik yapabilir; iki yerde de.</span></p>
+  <div class="steps">
+    <figure class="step"><figcaption><span class="stepn">1</span><span class="l-en" lang="en">Defne reaches 50: new characters open</span><span class="l-tr" lang="tr">Defne 50’ye ulaşır: yeni karakterler açılır</span></figcaption><div data-pstill="celeChar"></div></figure>
+    <figure class="step"><figcaption><span class="stepn">2</span><span class="l-en" lang="en">“Choose now”: Defne picks; the locked ones show when they open</span><span class="l-tr" lang="tr">“Şimdi seç”: Defne seçer; kilitli olanlar ne zaman açılacağını gösterir</span></figcaption><div data-pstill="chooser"></div></figure>
+    <figure class="step"><figcaption><span class="l-en" lang="en">The same moment with reduced motion: a short fade, no flying stars</span><span class="l-tr" lang="tr">Aynı an, azaltılmış hareketle: kısa bir belirme, uçan yıldız yok</span></figcaption><div data-pstill="celeReduced"></div></figure>
+    <figure class="step"><figcaption><span class="l-en" lang="en">İpek reaches 100: a privilege, “Added to the list”</span><span class="l-tr" lang="tr">İpek 100’e ulaşır: bir ayrıcalık, “Listeye eklendi”</span></figcaption><div data-pstill="celePriv"></div></figure>
+  </div>
+  <p class="howto"><span class="l-en" lang="en">These four are pictures; the same moments play on the live boards above. With “Class animations off” the card simply appears. When several children reach a reward with one tap, the celebrations follow one after another.</span><span class="l-tr" lang="tr">Bu dördü resimdir; aynı anlar yukarıdaki canlı tahtalarda oynar. “Sınıf animasyonları kapalı” iken kart sadece belirir. Tek dokunuşla birkaç çocuk ödüle ulaşırsa kutlamalar art arda gelir.</span></p>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="support" id="s-student" aria-labelledby="h-student">
+  <h2 id="h-student"><span class="l-en" lang="en">4 · The student’s own page</span><span class="l-tr" lang="tr">4 · Öğrencinin kendi sayfası</span></h2>
+  <div class="pair">
+    <div>
+      <p class="idea"><span class="l-en" lang="en">Defne’s page on a phone: her total, her character, the characters she can choose (tap one), the reward steps with what is next, her privileges and her last points. It follows the boards above.</span><span class="l-tr" lang="tr">Defne’nin telefondaki sayfası: toplam puanı, karakteri, seçebileceği karakterler (birine dokunun), sıradakini gösteren ödül basamakları, ayrıcalıkları ve son puanları. Yukarıdaki tahtalarla birlikte değişir.</span></p>
+      <p class="optnote"><span class="l-en" lang="en">Open question: this page is also opened at home, by parents. Should it list minus points?</span><span class="l-tr" lang="tr">Açık soru: bu sayfa evde, veliler tarafından da açılıyor. Eksi puanlar burada listelensin mi?</span></p>
+      <div class="ctl" role="group" aria-label="Eksi puanlar öğrenci sayfasında" data-en="Minus points on the student page" data-tr="Eksi puanlar öğrenci sayfasında">
+        <button type="button" class="btn btn--small" data-g="spMinus" data-i="stu" data-for="stu" data-v="show" aria-pressed="true"><span class="l-en" lang="en">Listed, with the rule</span><span class="l-tr" lang="tr">Kuralıyla listelensin</span></button>
+        <button type="button" class="btn btn--small" data-g="spMinus" data-i="stu" data-for="stu" data-v="hide" aria-pressed="false"><span class="l-en" lang="en">Only plus lines and the total</span><span class="l-tr" lang="tr">Sadece artılar ve toplam</span></button>
+      </div>
+      <p class="reco"><span class="l-en" lang="en">Recommended: <b>listed, with the rule, and a switch per class</b>. The class has already seen the minus, and a total that drops with no line to explain it is confusing. A teacher who does not want the lines at home turns them off; the total is always true.</span><span class="l-tr" lang="tr">Önerimiz: <b>kuralıyla listelensin, sınıf başına bir anahtarla</b>. Sınıf eksi puanı zaten gördü; açıklayan bir satır olmadan düşen toplam kafa karıştırır. Satırların evde görünmesini istemeyen öğretmen kapatır; toplam her zaman doğrudur.</span></p>
+      <p class="howto"><span class="l-en" lang="en">The page never shows other children, a rank or a comparison. A reward the teacher took away simply is not listed; her reason is not shown here.</span><span class="l-tr" lang="tr">Sayfa hiçbir zaman başka çocukları, sıralama ya da karşılaştırma göstermez. Öğretmenin geri aldığı bir ödül listede görünmez; sebebi burada yazmaz.</span></p>
+    </div>
+    <div class="phone" data-pinst="stu" data-kind="student" data-form="phone" role="region" aria-label="Öğrenci sayfası" data-en="The student page" data-tr="Öğrenci sayfası"></div>
+  </div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section class="support" id="s-rules" aria-labelledby="h-rules">
+  <h2 id="h-rules"><span class="l-en" lang="en">5 · Teacher area: the rules</span><span class="l-tr" lang="tr">5 · Öğretmen alanı: kurallar</span></h2>
+  <p class="idea"><span class="l-en" lang="en">Each rule has a name in Turkish and English, an icon and a value. Proposed range: −5 to +5, never 0; a new rule starts at +1. Rules are sorted by dragging or with the arrows, inside their group. “Remove” takes a rule off the give screen; points already given with it stay.</span><span class="l-tr" lang="tr">Her kuralın Türkçe ve İngilizce adı, bir simgesi ve bir değeri vardır. Önerilen aralık: −5 ile +5, 0 olmaz; yeni kural +1 ile başlar. Kurallar sürükleyerek ya da oklarla, kendi grubu içinde sıralanır. “Kaldır” kuralı puan verme ekranından çıkarır; o kuralla verilmiş puanlar kalır.</span></p>
+  <div class="pair">
+    <div data-pstill="rules" inert></div>
+    <div data-pstill="rulesPhone" inert></div>
+  </div>
+</section>
+
+<!-- ============================================================ 6 -->
+<section class="support" id="s-ladder" aria-labelledby="h-ladder">
+  <h2 id="h-ladder"><span class="l-en" lang="en">6 · Teacher area: the reward steps</span><span class="l-tr" lang="tr">6 · Öğretmen alanı: ödül basamakları</span></h2>
+  <p class="idea"><span class="l-en" lang="en">The teacher’s example: 50 points, characters open; 100, a seat next to a friend; 200, characters open again. A character step says which pictures it opens, so the child chooses among them. A privilege step has its text in two languages.</span><span class="l-tr" lang="tr">Öğretmenin örneği: 50 puanda karakter açılır; 100’de arkadaşının yanına oturma; 200’de yine karakter açılır. Karakter basamağı hangi resimleri açtığını söyler; çocuk onların arasından seçer. Ayrıcalık basamağının metni iki dilde yazılır.</span></p>
+  <div class="pair">
+    <div data-pstill="ladder" inert></div>
+    <div data-pstill="ladderPhone" inert></div>
+  </div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section class="support" id="s-lib" aria-labelledby="h-lib">
+  <h2 id="h-lib"><span class="l-en" lang="en">7 · Teacher area: my characters</span><span class="l-tr" lang="tr">7 · Öğretmen alanı: karakterlerim</span></h2>
+  <p class="idea"><span class="l-en" lang="en">One library per teacher, for all her classes. Uploading needs the tick: no real child and no private person in the pictures. Pictures can be grouped into a character in stages (optional); single pictures work just as well. Each picture shows which class uses it and where. An archived picture can no longer be chosen, and children who have it keep it.</span><span class="l-tr" lang="tr">Öğretmen başına tek kütüphane, bütün sınıfları için. Yüklemek için kutuyu işaretlemek gerekir: resimlerde gerçek bir çocuk ya da özel bir kişi olmayacak. Resimler isteğe bağlı olarak aşamalı bir karakterde toplanabilir; tek tek resimler de aynı şekilde çalışır. Her resimde hangi sınıfın onu nerede kullandığı yazar. Arşivlenen resim artık seçilemez; kullanan çocuklarda kalır.</span></p>
+  <div class="pair">
+    <div class="desk" data-pinst="lib" data-kind="lib" role="region" aria-label="Karakterlerim" data-en="My characters" data-tr="Karakterlerim"></div>
+    <div class="phone" data-pinst="libP" data-kind="lib" data-form="phone" role="region" aria-label="Karakterlerim, telefon" data-en="My characters, phone" data-tr="Karakterlerim, telefon"></div>
+  </div>
+</section>
+
+<!-- ============================================================ 8 -->
+<section class="support" id="s-priv" aria-labelledby="h-priv">
+  <h2 id="h-priv"><span class="l-en" lang="en">8 · Teacher area: privileges</span><span class="l-tr" lang="tr">8 · Öğretmen alanı: ayrıcalıklar</span></h2>
+  <p class="idea"><span class="l-en" lang="en">Waiting, planned, done. The teacher decides who and when: “Plan a day” offers the next school days, “Done” ticks it off. Give İpek 3 points on a board above and she appears under “Waiting”.</span><span class="l-tr" lang="tr">Bekleyenler, planlananlar, yapılanlar. Kimin, ne zaman yapacağına öğretmen karar verir: “Gün planla” sıradaki okul günlerini sunar, “Yapıldı” işaretler. Yukarıdaki tahtalardan birinde İpek’e 3 puan verin; “Bekleyenler”de görünür.</span></p>
+  <div class="pair">
+    <div class="desk" data-pinst="priv" data-kind="priv" role="region" aria-label="Ayrıcalıklar" data-en="Privileges" data-tr="Ayrıcalıklar"></div>
+    <div class="phone" data-pinst="privP" data-kind="priv" data-form="phone" role="region" aria-label="Ayrıcalıklar, telefon" data-en="Privileges, phone" data-tr="Ayrıcalıklar, telefon"></div>
+  </div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section class="support" id="s-over" aria-labelledby="h-over">
+  <h2 id="h-over"><span class="l-en" lang="en">9 · Teacher area: the class overview</span><span class="l-tr" lang="tr">9 · Öğretmen alanı: sınıf özeti</span></h2>
+  <p class="idea"><span class="l-en" lang="en">Every child with points, character and rewards, in name order. “Reset” sets one child or the whole class to 0 and says that characters and rewards stay. “Take away” removes one reward by hand, with a reason, and can be given back. The history lists every line with “Void”.</span><span class="l-tr" lang="tr">Her çocuk puanı, karakteri ve ödülleriyle, isim sırasında. “Sıfırla” bir çocuğun ya da bütün sınıfın puanını 0 yapar ve karakterlerle ödüllerin kaldığını söyler. “Ödül geri al” bir ödülü elle, sebebiyle geri alır; sonra geri verilebilir. Geçmiş her satırı “Geçersiz say” ile listeler.</span></p>
+  <div class="pair">
+    <div class="desk" data-pinst="over" data-kind="over" role="region" aria-label="Sınıf özeti" data-en="Class overview" data-tr="Sınıf özeti"></div>
+    <div class="phone" data-pinst="overP" data-kind="over" data-form="phone" role="region" aria-label="Sınıf özeti, telefon" data-en="Class overview, phone" data-tr="Sınıf özeti, telefon"></div>
+  </div>
+</section>
+
+<!-- ============================================================ open -->
+<section class="support" id="s-open" aria-labelledby="h-open">
+  <h2 id="h-open"><span class="l-en" lang="en">Choices made here, and open questions</span><span class="l-tr" lang="tr">Burada yapılan seçimler ve açık sorular</span></h2>
+  <h3><span class="l-en" lang="en">What the decisions left open, and what this page proposes</span><span class="l-tr" lang="tr">Kararların açık bıraktıkları ve bu sayfanın önerileri</span></h3>
+  <ol class="qs">
+    <li><span class="l-en" lang="en"><b>A total never shows below 0.</b> A minus at 0 is recorded but the total stays 0.</span><span class="l-tr" lang="tr"><b>Toplam 0’ın altına inmez.</b> 0 puandayken verilen eksi kaydedilir ama toplam 0 kalır.</span></li>
+    <li><span class="l-en" lang="en"><b>Starting characters.</b> Every child chooses one from a small starting set at 0 points; until then the card shows their avatar. A character step opens the pictures the teacher put on it.</span><span class="l-tr" lang="tr"><b>Başlangıç karakterleri.</b> Her çocuk 0 puanda küçük bir başlangıç grubundan birini seçer; seçene kadar kartta avatarı görünür. Karakter basamağı, öğretmenin o basamağa koyduğu resimleri açar.</span></li>
+    <li><span class="l-en" lang="en"><b>Undo and void.</b> Undo (ten minutes, on the give screen) takes back the points and anything they just reached. A later void in the teacher area takes back only the points.</span><span class="l-tr" lang="tr"><b>Geri al ve geçersiz say.</b> Geri al (on dakika, puan verme ekranında) puanı ve o puanla az önce ulaşılan her şeyi geri alır. Sonradan öğretmen alanında geçersiz saymak sadece puanı geri alır.</span></li>
+    <li><span class="l-en" lang="en"><b>After a reset</b> the child goes on towards the next reward not reached yet. The reset dialog can also start the steps again, so privileges can be earned a second time.</span><span class="l-tr" lang="tr"><b>Sıfırlamadan sonra</b> çocuk, henüz ulaşmadığı sıradaki ödüle doğru devam eder. Sıfırlama penceresinde basamaklar da baştan başlatılabilir; böylece ayrıcalıklar ikinci kez kazanılabilir.</span></li>
+    <li><span class="l-en" lang="en"><b>Minus points make no sound and no animation</b>, and the board’s student card never lists them.</span><span class="l-tr" lang="tr"><b>Eksi puanda ses ve animasyon yok</b>; tahtadaki öğrenci kartı da eksileri hiç listelemez.</span></li>
+    <li><span class="l-en" lang="en"><b>Taking away</b> needs a reason only the teacher sees, does not change the points, and can be given back.</span><span class="l-tr" lang="tr"><b>Ödülü geri almak</b> için sadece öğretmenin gördüğü bir sebep gerekir; puan değişmez, ödül sonra geri verilebilir.</span></li>
+  </ol>
+  <h3><span class="l-en" lang="en">Questions for the teacher</span><span class="l-tr" lang="tr">Öğretmene sorular</span></h3>
+  <ol class="qs">
+    <li><span class="l-en" lang="en">Should the student page, which parents also open at home, list minus points with the rule, or only the total?</span><span class="l-tr" lang="tr">Öğrenci sayfasını veliler de evde açıyor. Eksi puanlar orada kuralıyla birlikte görünsün mü, yoksa sadece toplam mı görünsün?</span></li>
+    <li><span class="l-en" lang="en">On the board, should the character take the avatar’s place (A), or sit beside it (B)?</span><span class="l-tr" lang="tr">Tahtadaki kartta karakter avatarın yerine mi geçsin (A), yoksa yanında mı dursun (B)?</span></li>
+    <li><span class="l-en" lang="en">Should every child have a character from the first day (a starting set), or does the first character come at 50 points?</span><span class="l-tr" lang="tr">Her çocuğun ilk günden bir karakteri olsun mu (başlangıç karakterleri), yoksa ilk karakter 50 puanda mı gelsin?</span></li>
+    <li><span class="l-en" lang="en">At 50 points, should the child choose in class on the board, at home on their own page, or either?</span><span class="l-tr" lang="tr">Çocuk 50 puana ulaşınca yeni karakterini sınıfta tahtada mı seçsin, evde kendi sayfasında mı, yoksa ikisi de olabilsin mi?</span></li>
+    <li><span class="l-en" lang="en">Is −5 to +5 enough for a rule’s value? Can a total go below zero?</span><span class="l-tr" lang="tr">Bir kuralın değeri için −5 ile +5 arası yeterli mi? Toplam puan sıfırın altına inebilsin mi?</span></li>
+    <li><span class="l-en" lang="en">After a reset, should a child be able to earn the same privilege again?</span><span class="l-tr" lang="tr">Puanı sıfırlanan çocuk aynı ayrıcalığı yeniden kazanabilsin mi?</span></li>
+    <li><span class="l-en" lang="en">What comes after 200 points: nothing, or a new reward every so many points?</span><span class="l-tr" lang="tr">200 puandan sonra ne olsun: hiçbir şey mi, yoksa belli bir puanda bir yeni ödül mü?</span></li>
+    <li><span class="l-en" lang="en">How long should “−1 Did not listen” stay on a child’s card: about ten seconds, or until the next point is given?</span><span class="l-tr" lang="tr">“−1 Dinlemedi” yazısı çocuğun kartında ne kadar kalsın: on saniye kadar mı, yoksa bir sonraki puana kadar mı?</span></li>
+  </ol>
+  <h3><span class="l-en" lang="en">Questions for the owner</span><span class="l-tr" lang="tr">Proje sahibine sorular</span></h3>
+  <ol class="qs">
+    <li><span class="l-en" lang="en">Is the class jar of the earlier design dropped? It is not in the new decisions and not on this page.</span><span class="l-tr" lang="tr">Önceki tasarımdaki sınıf kavanozu kalktı mı? Yeni kararlarda ve bu sayfada yok.</span></li>
+    <li><span class="l-en" lang="en">The student-avatar picture rules allow a famous person; for a teacher’s character pictures this page says drawings and cartoon characters, no photos of real children or private people. Are photos of famous people allowed here too?</span><span class="l-tr" lang="tr">Öğrenci avatar resmi kuralları ünlü birine izin veriyor; öğretmenin karakter resimleri için bu sayfa “çizimler ve çizgi film karakterleri olur, gerçek çocukların ya da özel kişilerin fotoğrafları olmaz” diyor. Burada da ünlülerin fotoğrafına izin var mı?</span></li>
+    <li><span class="l-en" lang="en">Do a teacher’s character pictures need anyone’s approval (the student pictures need a teacher’s), or is her own tick enough?</span><span class="l-tr" lang="tr">Öğretmenin karakter resimleri için birinin onayı gerekir mi (öğrenci resimleri öğretmen onayı istiyor), yoksa kendi işareti yeterli mi?</span></li>
+    <li><span class="l-en" lang="en">The rule 7 exception: is it limited to the last change on a card and the strip, as drawn here, with no list of a child’s minus points on any classroom screen?</span><span class="l-tr" lang="tr">7. kural istisnası: burada çizildiği gibi karttaki son değişiklik ve şeritle mi sınırlı; yani hiçbir sınıf ekranında bir çocuğun eksi puan listesi olmayacak mı?</span></li>
+    <li><span class="l-en" lang="en">A point given from the teacher’s phone: should the board celebrate a reward too? (As before: only the screen where it was given.)</span><span class="l-tr" lang="tr">Öğretmenin telefonundan verilen puan: ödülü tahta da kutlasın mı? (Önceki gibi: sadece puanın verildiği ekran kutlar.)</span></li>
+  </ol>
+  <p class="howto"><span class="l-en" lang="en">All names are fictional. Nothing here is built; these are pictures and a small demo that forgets everything on reload.</span><span class="l-tr" lang="tr">Bütün isimler hayalîdir. Burada hiçbir şey henüz yapılmadı; bunlar resimler ve sayfa yenilenince her şeyi unutan küçük bir denemedir.</span></p>
+</section>
+</main>
+<script src="mockups.js"></script>
+<script src="points.js"></script>
+</body>
+</html>

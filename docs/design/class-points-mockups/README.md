@@ -11,3 +11,9 @@ Static HTML mockups for `docs/design/class-points-brief.md` (section 10): the fi
 **After the decisions (2026-11-25):** `give.html` (with `give.js`) is the one classroom screen that gives stars and achievements, opened by one dock button: Layout 1 (tabs, recommended) and Layout 2 (one list) on a phone and on the board, with the first-target show and tell, the jar, Undo and "Given this lesson" working.
 
 It reuses `mockups.js` through `window.CCMock` and keeps its own demo state, forgotten on reload; Option B deductions are deliberately absent, as they live in the teacher area.
+
+**After the rethink (2026-11-29):** `points.html` (with `points.js` and `points.css`) is the ClassDojo-like redesign from the brief's "Rethink" section: the teacher's rules worth plus or minus points, minus points shown on the board, rewards at point thresholds (characters that open, or a privilege the teacher plans), characters from pictures the teacher uploads, no ranking. It replaces the Class Stars pages above wherever they disagree; those stay for reference.
+
+Screens: the board with the module on (cards with character and points, a minus on a card, the S strip and the dock button, 1280 × 720 and a phone, the child's card); the give screen on the board and on a phone; a reward reached (celebration, reduced motion, the character chooser, a privilege "added to the list"); the student's own page; and the teacher area: rules, reward steps, my characters, privileges, class overview with reset, take-away and history.
+
+The live screens share one demo state (give, Undo, reach 50 or 100, choose a character, plan and tick a privilege, reset, take away, void), forgotten on reload. The characters are original simple shapes standing in for uploaded pictures. Recommendations are in the thick-bordered boxes; choices made and open questions (for the teacher, also in Turkish) are at the end of the page. `mockups.js` additionally exports its board parts (`PART`) for this page.
