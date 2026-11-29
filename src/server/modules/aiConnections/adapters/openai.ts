@@ -24,9 +24,9 @@ import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMe
 export const openAiCallId = (id: string) => (id.length <= MAX_CALL_ID_LENGTH ? id : `cc_${crypto.createHash('sha256').update(id).digest('hex').slice(0, MAX_CALL_ID_LENGTH - 3)}`);
 
 /**
- * The error of a refused request (HTTP 400, 413 or 422) for the server log, as codes only (`refusalHint`): the
- * error type, the code (`context_length_exceeded`), a kind, the `param` the provider names; never its sentence
- * apart from an unknown kind's, with what it quotes removed. OpenAI, DeepSeek and most compatible servers answer
+ * The error of a refused request (HTTP 400, 413 or 422) for the server log, as codes (`refusalHint`, D-229): the
+ * error type, the code (`context_length_exceeded`), a kind, the `param` the provider names, and for an unknown
+ * kind only the provider's sentence with what it quotes removed. OpenAI, DeepSeek and most compatible servers answer
  * `{error: {message, type, param, code}}`; OpenRouter `{error: {code, message}}`.
  */
 export const openAiFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => (d?.error && typeof d.error === 'object' ? { type: d.error.type, code: d.error.code, field: d.error.param, message: d.error.message } : null));
@@ -43,17 +43,20 @@ function errorEvent(e: any): AiCallError {
 export function openAiMessages(system: string, messages: ChatMessage[], opts: { reasoning?: ReasoningField } = {}): Array<Record<string, unknown>> {
   return [
     ...(system ? [{ role: 'system', content: wellFormed(system) }] : []),
-    ...messages.map((m) => {
-      if (m.role === 'user') return { role: 'user', content: wellFormed(m.content) };
-      if (m.role === 'assistant')
-        return {
+    ...messages.flatMap((m) => {
+      if (m.role === 'user') return [{ role: 'user', content: wellFormed(m.content) }];
+      if (m.role === 'assistant') {
+        // Neither text nor tool calls (white space only): not sent at all, as for Anthropic and Gemini (DeepSeek answers HTTP 400 to it).
+        if (!m.content.trim() && !m.toolCalls?.length) return [];
+        return [{
           role: 'assistant',
           // White space only (a line break written before a tool call) is sent as no text: some servers refuse it. Half an emoji is replaced.
-          content: m.content.trim() ? wellFormed(m.content) : m.toolCalls?.length ? null : '',
+          content: m.content.trim() ? wellFormed(m.content) : null,
           ...(opts.reasoning && m.toolCalls?.length && m.reasoning ? { [opts.reasoning]: wellFormed(m.reasoning) } : {}),
           ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: openAiCallId(c.id), type: 'function', function: { name: c.name, arguments: JSON.stringify(wellFormedDeep(c.arguments)) } })) } : {}),
-        };
-      return { role: 'tool', tool_call_id: openAiCallId(m.toolCallId), content: wellFormed(m.content) };
+        }];
+      }
+      return [{ role: 'tool', tool_call_id: openAiCallId(m.toolCallId), content: wellFormed(m.content) }];
     }),
   ];
 }

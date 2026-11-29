@@ -9,9 +9,11 @@ import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { anthropicAdapter, anthropicMessages } from '../../src/server/modules/aiConnections/adapters/anthropic.ts';
 import { geminiAdapter, geminiContents, geminiSchema } from '../../src/server/modules/aiConnections/adapters/gemini.ts';
+import { refusalHint } from '../../src/server/modules/aiConnections/adapters/repair.ts';
 import { openAiAdapter, openAiCallId, openAiMessages } from '../../src/server/modules/aiConnections/adapters/openai.ts';
 import { newCallId, type Adapter, type ChatEvent, type ChatMessage, type ProviderTarget, type ToolDefinition } from '../../src/server/modules/aiConnections/adapters/types.ts';
 import { AI_MAX_CHAT_RESPONSE_BYTES, AI_MAX_KEPT_CHARS, AI_MAX_RESPONSE_BYTES, AiCallError, aiRequest, SSE_MAX_LINE_CHARS, sseEvents } from '../../src/server/modules/aiConnections/http.ts';
+import { historyFor } from '../../src/server/modules/assistantChat/store.ts';
 import { reasoningFieldOf, sendsReasoningBack } from '../../src/server/modules/aiConnections/provider.ts';
 import { toolDefinitions } from '../../src/server/modules/aiConnections/tools.ts';
 import { mayHaveProcessed, usageOrEstimate } from '../../src/server/modules/assistantChat/agent.ts';
@@ -869,9 +871,9 @@ describe('S41: OpenAI-style requests are repaired like Anthropic’s', () => {
     expect((withCalls[0] as any).reasoning_content).toBe('r �');
     // No lone surrogate is left anywhere in the body that is sent.
     expect(JSON.stringify(wire)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
-    // A whole emoji is left alone; a blank answer with no tool calls is an empty text, not null.
+    // A whole emoji is left alone; a blank answer with neither text nor tool calls is not sent at all (DeepSeek answers 400 to it).
     expect(openAiMessages('', [{ role: 'user', content: 'star 🌟' }])[0]).toEqual({ role: 'user', content: 'star 🌟' });
-    expect(openAiMessages('', [{ role: 'assistant', content: '  ' }])[0]).toEqual({ role: 'assistant', content: '' });
+    expect(openAiMessages('', [{ role: 'user', content: 'hi' }, { role: 'assistant', content: ' \n' }])).toEqual([{ role: 'user', content: 'hi' }]);
   });
 
   const refuse = (status: number, body: unknown) => {
@@ -947,7 +949,7 @@ describe('S41: Gemini requests are repaired like Anthropic’s', () => {
   };
 
   it('logs a refused request as codes: status, code, kind, field; never the provider’s sentence', async () => {
-    // A turn-order refusal: a known kind, no field.
+    // A function call that does not follow a user turn: a known kind (tool pairing), no field.
     const pairing = await refuse(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Please ensure that function call turn comes immediately after a user turn or after a function response turn.' } });
     expect(pairing).toMatchObject({ failure: 'PROVIDER_ERROR', httpStatus: 400, providerHint: 'INVALID_ARGUMENT 400 TOOL_PAIRING' });
     // A field violation names the field; its description (which can quote) is never read.
@@ -973,7 +975,66 @@ describe('S41: Gemini requests are repaired like Anthropic’s', () => {
     const r = await runWith(geminiAdapter, target(FAKE_KEYS.gemini), (res) => sseOf(res, [{ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Request payload size exceeds the limit for "Elif Kaya"' } }]));
     const err = r.error as AiCallError;
     expect(err).toMatchObject({ failure: 'PROVIDER_ERROR', detail: 'STREAM_ERROR_EVENT' });
-    expect(err.providerHint).toContain('INVALID_ARGUMENT 400 OTHER');
+    expect(err.providerHint).toBe('INVALID_ARGUMENT 400 PROMPT_TOO_LONG');
     expect(err.providerHint).not.toContain('Elif');
+  });
+});
+
+describe('S41 review: the quote scrub, field paths and in-stream errors', () => {
+  it('removes what a sentence quotes in every form a validator writes it (fictional names)', () => {
+    const cases = [
+      // An apostrophe in a word does not open a quote; the quote after it is removed.
+      `The tool's input 'Elif Kaya' is not allowed`,
+      // Typographic quotes.
+      `Bad value “Elif Kaya” for the field, also ‘Can Demir’ and «Ayse Yildiz»`,
+      // A pydantic repr: backslash-escaped quotes inside a quoted value.
+      `Input should be a valid string [type=string_type, input_value='Can said "hi" to Elif\\'s mum', input_type=str]`,
+      // An unclosed quote: nothing after it is kept.
+      `Bad value 'Elif Kaya never closed`,
+    ];
+    for (const message of cases) {
+      const hint = refusalHint({ type: 'invalid_request_error', message });
+      expect(hint).toContain('OTHER');
+      for (const name of ['Elif', 'Kaya', 'Can', 'Demir', 'Ayse', 'Yildiz', 'mum', 'hi"']) expect(hint, message).not.toContain(name);
+    }
+    expect(refusalHint({ type: 'invalid_request_error', message: `The tool's input 'Elif Kaya' is not allowed` })).toBe('invalid_request_error OTHER | The tool s input <quoted> is not allowed');
+  });
+
+  it('keeps a field path only up to the segment that holds data, and reads OpenAI’s `messages.[3].content`', () => {
+    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: 'contents[1].parts[0].function_call.args.ElifKaya' })).toContain('contents[1].parts[0].function_call.args |');
+    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: 'contents[1].parts[0].function_call.args.ElifKaya' })).not.toContain('Elif');
+    expect(refusalHint({ type: 'e', message: 'x', field: 'messages[1].tool_calls[0].function.arguments.ElifKaya' })).not.toContain('Elif');
+    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'messages.[3].content.ElifKaya' })).toBe('invalid_request_error OTHER messages.[3].content | x');
+    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'messages.3.content' })).toContain('messages.3.content');
+  });
+
+  it('classifies a payload that is too large, and does not call every mention of a schema or thinking a tool or reasoning fault', () => {
+    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: 'Request payload size exceeds the limit: 10485760 bytes.' })).toBe('INVALID_ARGUMENT PROMPT_TOO_LONG');
+    expect(refusalHint({ type: 'e', message: 'Value does not match the schema for the field role' })).toContain('OTHER');
+    expect(refusalHint({ type: 'e', message: 'Invalid schema for function check: bad type' })).toContain('TOOL_SCHEMA');
+    expect(refusalHint({ type: 'e', message: 'Please alternate nothing here' })).toContain('OTHER');
+  });
+
+  it('Anthropic: an error event inside the stream carries the same codes, never a name', async () => {
+    const r = await runWith(anthropicAdapter, target(FAKE_KEYS.anthropic), (res) => sseOf(res, [{ type: 'error', error: { type: 'invalid_request_error', message: `messages.1.content.0.text: text content blocks must be non-empty for "Elif Kaya"` } }]));
+    expect(r.error).toMatchObject({ failure: 'PROVIDER_ERROR', detail: 'STREAM_ERROR_EVENT', providerHint: 'invalid_request_error BLANK_TEXT' });
+    const rate = await runWith(anthropicAdapter, target(FAKE_KEYS.anthropic), (res) => sseOf(res, [{ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]));
+    expect(rate.error).toMatchObject({ failure: 'RATE_LIMITED' });
+  });
+});
+
+describe('S41 review: a reply of white space only is not sent back to a provider', () => {
+  it('historyFor skips an assistant row with blank text and no calls, and a pending call’s blank text', () => {
+    const row = (seq: number, role: string, content: string, extra: Record<string, unknown> = {}) => ({ seq, role, content, toolCallId: null, toolCallsJson: null, ...extra }) as never;
+    const out = historyFor({ summarySeq: 0 } as never, [
+      row(1, 'user', 'Hello'),
+      row(2, 'assistant', '\n'),
+      row(3, 'assistant', '\n\n', { toolCallsJson: [{ id: 'c1', name: 'x', arguments: {}, state: 'pending' }] }),
+      row(4, 'assistant', 'Done'),
+    ]);
+    expect(out).toEqual([
+      { role: 'user', content: 'Hello' },
+      { role: 'assistant', content: 'Done' },
+    ]);
   });
 });

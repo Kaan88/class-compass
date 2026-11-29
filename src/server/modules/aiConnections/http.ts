@@ -108,9 +108,10 @@ export class AiCallError extends Error {
   /** The stream's counters when it failed while streaming (set by the adapter). */
   stats: StreamStats | null = null;
   /**
-   * What the provider said was wrong with the request, as codes only (set by the adapter from a refused
-   * request's error body): the provider's error type, a kind from a fixed list and the field path it
-   * names. Never the provider's sentence, which can quote what was sent.
+   * What the provider said was wrong with the request (set by the adapter from a refused request's error
+   * body or an error event, D-229): its error type, code, a kind from a fixed list and the field path it
+   * names; for an unknown kind also its sentence with everything it quotes removed, cut short. Never
+   * passed on to the person.
    */
   providerHint: string | null = null;
   /**

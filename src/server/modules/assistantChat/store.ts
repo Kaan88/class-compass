@@ -465,10 +465,10 @@ export function historyFor(chat: ChatRow, rows: MessageRow[], reasoning?: Readon
       const calls = r.toolCallsJson ?? [];
       // An empty reply (cut off or failed before any output) is not sent back: providers refuse an
       // assistant message with neither text nor tool calls (DeepSeek answers HTTP 400).
-      if (!r.content && !calls.length) continue;
+      if (!r.content.trim() && !calls.length) continue;
       // A call still waiting for the teacher is not sent (the model gets it back once it is answered).
       if (calls.some((c) => c.state === 'pending')) {
-        if (r.content) out.push({ role: 'assistant', content: r.content });
+        if (r.content.trim()) out.push({ role: 'assistant', content: r.content });
         continue;
       }
       const toolCalls: ToolCall[] = calls.map((c) => ({

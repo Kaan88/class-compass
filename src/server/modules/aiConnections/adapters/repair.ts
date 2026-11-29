@@ -15,15 +15,15 @@ export const wellFormedDeep = (v: unknown): unknown =>
 
 /** The kinds of refused request told apart in the server log. */
 const REFUSAL_KINDS: Array<[RegExp, string]> = [
-  [/prompt is too long|exceed.*context|context.{0,20}(?:length|window)|maximum context|too many tokens|token limit/iu, 'PROMPT_TOO_LONG'],
+  [/prompt is too long|exceed.*context|context.{0,20}(?:length|window)|maximum context|too many tokens|token limit|payload size|request (?:size|body).{0,30}(?:exceed|too large)/iu, 'PROMPT_TOO_LONG'],
   [/non-whitespace|must be non-empty|cannot be empty|must have a text parameter|must not be empty|empty (?:text|content|string)|oneof field .data./iu, 'BLANK_TEXT'],
   [/max_tokens|max_completion_tokens|maxOutputTokens/iu, 'MAX_TOKENS'],
   [/function call turn|function response turn|tool_use|tool_result|tool_call_id|tool_calls|tool messages?|function_call|functionCall|functionResponse|thought_?signature/iu, 'TOOL_PAIRING'],
   [/surrogate|unicode|utf-?8|invalid escape|invalid .{0,20}character/iu, 'BAD_UNICODE'],
   [/credit balance|billing|quota/iu, 'BILLING'],
-  [/input_schema|json schema|function.{0,20}(?:parameters|schema)|schema/iu, 'TOOL_SCHEMA'],
-  [/roles must alternate|first message|must be a user turn|turn order|alternat/iu, 'TURN_ORDER'],
-  [/reasoning_content|thinking/iu, 'REASONING'],
+  [/input_schema|json schema|function.{0,30}(?:parameters|schema)|(?:tool|function).{0,30}schema|invalid schema/iu, 'TOOL_SCHEMA'],
+  [/roles must alternate|first message|must be a user turn|turn order|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
+  [/reasoning_content|thinking (?:block|is not|mode|budget)|extended thinking/iu, 'REASONING'],
 ];
 
 /** A short plain-word code (error type, status, code): anything else is dropped. */
@@ -31,17 +31,40 @@ const codeOf = (v: unknown): string | null => {
   const s = typeof v === 'number' && Number.isInteger(v) ? String(v) : typeof v === 'string' ? v : '';
   return /^[A-Za-z0-9_]{1,50}$/u.test(s) ? s : null;
 };
-/** A field path (`messages.3.content`, `messages[3].content`, `contents[2].parts[0]`): anything else is dropped. */
-const pathOf = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,40}(?:(?:\.|\[)[A-Za-z0-9_]{1,40}\]?){0,8}$/u.test(v) ? v : null);
+/** A field path (`messages.3.content`, `messages[3].content`, `messages.[3].content`, `contents[2].parts[0]`): anything else is dropped. */
+const PATH = /^[A-Za-z_][A-Za-z0-9_]{0,40}(?:(?:\.?\[|\.)[A-Za-z0-9_]{1,40}\]?){0,8}$/u;
+/** After one of these segments the path can hold what the model or a person wrote (an argument's name, a response key). */
+const DATA_SEGMENTS = new Set(['args', 'arguments', 'response', 'input', 'content']);
+/** What may still follow a data segment: an index, or a fixed field name of the request format (`content.0.text`). */
+const FIXED_AFTER_DATA = /^(?:[0-9]+|text|type|id|name|source|data)$/u;
+const pathOf = (v: unknown): string | null => {
+  if (typeof v !== 'string' || !PATH.test(v)) return null;
+  let out = '';
+  let afterData = false;
+  for (const seg of v.split(/(?=[.[])/u)) {
+    const name = seg.replace(/^\.?\[?|\]$/gu, '');
+    if (afterData && name !== '' && !FIXED_AFTER_DATA.test(name)) break;
+    out += seg;
+    if (DATA_SEGMENTS.has(name)) afterData = true;
+  }
+  return out;
+};
 
-/** The validator's sentence with everything it quotes removed, reduced to plain characters and short. */
-export const scrubbedSentence = (message: string): string =>
-  message
-    .replace(/"[^"]*"|'[^']*'|`[^`]*`/gu, '<quoted>')
+/** A quoted part, in any of the ways a validator writes one: straight, backtick, typographic; a backslash escapes a quote inside; an apostrophe inside a word opens nothing. */
+const QUOTED = /(?<![A-Za-z])'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|(?<![A-Za-z])‘[^’]*’|«[^»]*»/gu;
+/** A quote character that is still there after the quoted parts went: an unclosed quote, so what follows it may be quoted text. */
+const QUOTE_LEFT = /["`“”‘«»]|(?<![A-Za-z])['’]|['’](?![A-Za-z])/u;
+
+/** The validator's sentence with everything it quotes removed (and anything after a quote it cannot close), reduced to plain characters and short. */
+export const scrubbedSentence = (message: string): string => {
+  const unquoted = message.replace(QUOTED, '<quoted>');
+  const cut = QUOTE_LEFT.exec(unquoted);
+  return (cut ? unquoted.slice(0, cut.index) : unquoted)
     .replace(/[^A-Za-z0-9 .,:;_()<>=/+-]/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim()
     .slice(0, 200);
+};
 
 export interface RefusalFacts {
   /** The provider's error type or status word (`invalid_request_error`, `INVALID_ARGUMENT`). */
@@ -69,7 +92,7 @@ export function refusalHint(f: RefusalFacts): string {
   const kind = REFUSAL_KINDS.find(([re]) => re.test(message))?.[1] ?? 'OTHER';
   // Gemini's validator names a field as `at 'contents[1].parts[0]'`: the path is taken, never the rest of the quote.
   const named = pathOf(/at '([^']{1,80})'/u.exec(message)?.[1]);
-  const path = pathOf(f.field) ?? (f.leadingPath ? f.leadingPath.exec(message)?.[0] : undefined) ?? named ?? undefined;
+  const path = pathOf(f.field) ?? pathOf(f.leadingPath?.exec(message)?.[0]) ?? named ?? undefined;
   const sentence = kind === 'OTHER' ? scrubbedSentence(message) : '';
   return [type, code && code !== type ? code : '', kind, path, sentence ? `| ${sentence}` : ''].filter(Boolean).join(' ');
 }

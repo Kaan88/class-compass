@@ -5,7 +5,7 @@
  * the same role are merged, as the API requires alternating roles).
  */
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
-import { refusedRequest, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, refusedRequest, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -154,7 +154,9 @@ export const anthropicAdapter: Adapter = async function* (req) {
         stats.sawDone = true;
       } else if (type === 'error') {
         res.cancel();
-        throw new AiCallError(d.error?.type === 'overloaded_error' || d.error?.type === 'rate_limit_error' ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+        const err = new AiCallError(d.error?.type === 'overloaded_error' || d.error?.type === 'rate_limit_error' ? 'RATE_LIMITED' : 'PROVIDER_ERROR', null, true, 'STREAM_ERROR_EVENT');
+        err.providerHint = refusalHint({ type: d.error?.type, message: d.error?.message });
+        throw err;
       }
     }
     // Ended without `message_stop`: the provider stopped before the answer was finished (D-203), unless it never sent an event stream.
