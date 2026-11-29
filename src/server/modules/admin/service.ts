@@ -10,10 +10,10 @@ import { tx, type Db } from '../../db/client.ts';
 import { auditEvents, schoolSettings, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import type { RequestContext, UserRow } from '../../lib/context.ts';
-import { requireUser } from '../../lib/context.ts';
+import { actorUserId, requireUser } from '../../lib/context.ts';
 import { hashPassword, randomToken } from '../../lib/crypto.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
-import { createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
+import { clearReauthFailures, createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
 import { applyEmailChange, emailLinkEnabled, inviteStatus, issueInvite, revokeEmailLinks, revokeInvite, sendPolicyCode, usePolicyCode } from '../auth/emailSignIn.ts';
 import { emailLinkRequired, passwordBlocked, passwordsOff } from '../auth/signInPolicy.ts';
 import { passkeyCount, removeAllPasskeys } from '../auth/passkeys.ts';
@@ -109,7 +109,7 @@ export function updateUserByAdmin(ctx: RequestContext, input: In<typeof C.update
     ctx.db.update(users).set({ ...rest, updatedAt: ctx.now() }).where(eq(users.id, u.id)).run();
     // A new address is not verified until a mail to it is used (an invite or a sign-in link); what
     // belonged to the previous address stops (`applyEmailChange`: links, invites, Google and sign-in server ids).
-    if (emailChanged) applyEmailChange(ctx.db, u.id, email ?? null, null, ctx.now(), requireUser(ctx).id);
+    if (emailChanged) applyEmailChange(ctx.db, u.id, email ?? null, null, ctx.now(), actorUserId(ctx.actor));
     const before = Object.fromEntries(Object.keys(patch).map((k) => [k, u[k as keyof UserRow]]));
     audit(ctx.db, ctx.actor, { action: 'user.update', entity: 'user', entityId: u.id, before, after: patch }, ctx.now());
     return dtoOf(ctx, getUser(ctx.db, u.id));
@@ -167,6 +167,9 @@ export async function resetPasswordByAdmin(ctx: RequestContext, userId: string) 
     invalidateResetTokens(ctx.db, u.id, now);
     revokeEmailLinks(ctx.db, u.id, now);
     revokeAllUserMcpTokens(ctx.db, ctx.actor, u.id, now, 'password_reset');
+    // The temporary password has to work for the forced change at once (S40, D-228): a lock on
+    // re-authentication from before the reset must not stand in the way.
+    clearReauthFailures(ctx.db, u.id);
     audit(ctx.db, ctx.actor, { action: 'auth.password_reset_admin', entity: 'user', entityId: u.id }, now);
   });
   return { temporaryPassword: password };

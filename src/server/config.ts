@@ -47,6 +47,12 @@ const EnvSchema = z.object({
    * (see `pinUnlockRateLimitMax`). Wrong PINs are still counted per session by the auth service.
    */
   CC_TEST_PIN_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).optional(),
+  /**
+   * Test-only override of the limit on the routes that ask for the current password (a new password, a
+   * PIN; per 15 minutes per address, S40, D-228) for the e2e server, whose helper sets a PIN in every
+   * test from one address. Honoured only when NODE_ENV=test (see `reauthRateLimitMax`).
+   */
+  CC_TEST_REAUTH_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).optional(),
   /** Upload quotas in MB (STU-8): all files of one student, and all files on the server. */
   UPLOAD_STUDENT_QUOTA_MB: z.coerce.number().int().min(1).max(100_000).default(100),
   UPLOAD_GLOBAL_QUOTA_MB: z.coerce.number().int().min(1).max(10_000_000).default(10_240),
@@ -164,6 +170,14 @@ export function pinUnlockRateLimitMax(e: { NODE_ENV: string; CC_TEST_PIN_RATE_LI
   return e.NODE_ENV === 'test' && e.CC_TEST_PIN_RATE_LIMIT !== undefined ? e.CC_TEST_PIN_RATE_LIMIT : PIN_UNLOCK_RATE_LIMIT_MAX;
 }
 
+/** Requests per 15 minutes per address to the routes that ask for the current password (S40, D-228). */
+export const REAUTH_RATE_LIMIT_MAX = 20;
+
+/** The re-authentication route limit to use; like the others, the e2e override applies only under NODE_ENV=test. */
+export function reauthRateLimitMax(e: { NODE_ENV: string; CC_TEST_REAUTH_RATE_LIMIT?: number | undefined }): number {
+  return e.NODE_ENV === 'test' && e.CC_TEST_REAUTH_RATE_LIMIT !== undefined ? e.CC_TEST_REAUTH_RATE_LIMIT : REAUTH_RATE_LIMIT_MAX;
+}
+
 /**
  * The origins the server answers for (S14f, D-157). `main` is PUBLIC_ORIGIN's origin; `speakers` is
  * SPEAKERS_ORIGIN's origin, or `main` when it is unset. `split` is true only when Super Speakers has a
@@ -233,6 +247,8 @@ export type Config = z.infer<typeof EnvSchema> & {
   loginRateLimit: number;
   /** Effective PIN unlock attempts per minute per address (15 except under NODE_ENV=test with the override). */
   pinUnlockRateLimit: number;
+  /** Effective requests per 15 minutes per address to a route that asks for the current password (20 except under NODE_ENV=test with the override). */
+  reauthRateLimit: number;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<Config> = {}): Config {
@@ -262,6 +278,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     smtpEnabled: e.SMTP_HOST.length > 0 || (e.NODE_ENV === 'test' && Boolean(e.CC_TEST_MAIL_DIR)),
     loginRateLimit: loginRateLimitMax(e),
     pinUnlockRateLimit: pinUnlockRateLimitMax(e),
+    reauthRateLimit: reauthRateLimitMax(e),
     ...overrides,
   };
 }

@@ -62,15 +62,29 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
 
   route(app, deps, C.me, (ctx) => svc.toMe(ctx.db, requireUser(ctx), ctx.session!, ctx.now()));
 
-  route(app, deps, C.changePassword, async (ctx, input) => {
-    await svc.changePassword(ctx, requireUser(ctx), ctx.session!, input.currentPassword, input.newPassword);
-    return { ok: true as const };
-  });
+  // Both ask for the current password: a per-address limit besides the per-account count (S40, D-228).
+  const reauthLimit = { rateLimit: { max: deps.config.reauthRateLimit, timeWindow: '15 minutes' } };
+  route(
+    app,
+    deps,
+    C.changePassword,
+    async (ctx, input) => {
+      await svc.changePassword(ctx, requireUser(ctx), ctx.session!, input.currentPassword, input.newPassword);
+      return { ok: true as const };
+    },
+    reauthLimit,
+  );
 
-  route(app, deps, C.setPin, async (ctx, input) => {
-    await svc.setPin(ctx, requireUser(ctx), ctx.session!, input.currentPassword, input.pin);
-    return { ok: true as const };
-  });
+  route(
+    app,
+    deps,
+    C.setPin,
+    async (ctx, input) => {
+      await svc.setPin(ctx, requireUser(ctx), ctx.session!, input.currentPassword, input.pin);
+      return { ok: true as const };
+    },
+    reauthLimit,
+  );
 
   route(app, deps, C.enterClassroom, (ctx) => {
     svc.enterClassroom(ctx, requireUser(ctx), ctx.session!);

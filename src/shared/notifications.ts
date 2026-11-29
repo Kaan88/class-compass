@@ -127,7 +127,27 @@ export type NotificationEntity = (typeof NOTIFICATION_ENTITIES)[number];
  * them or their switches, and only an active administrator other than the actor gets one.
  */
 export const ADMIN_CATEGORIES = ['emailChanged'] as const satisfies readonly NotificationCategory[];
-export const isAdminCategory = (c: NotificationCategory) => (ADMIN_CATEGORIES as readonly string[]).includes(c);
+export type AdminCategory = (typeof ADMIN_CATEGORIES)[number];
+export const isAdminCategory = (c: NotificationCategory): c is AdminCategory => (ADMIN_CATEGORIES as readonly string[]).includes(c);
+
+/**
+ * How an administrator category is written (S40, D-228), next to the list so a new one is one entry here,
+ * one in `DEFAULT_ON` (always on today: administrators have no switches) and one in the client registry
+ * (`routes/admin/AdminNotifications.tsx`). Recipients are always the active administrators.
+ * - `excludeActor`: not the administrator who caused it (the default for a notice about an act).
+ * - `dedupe`: `entity` (an unread row about the same record), `daily` (one row a day, later events add
+ *   to its count) or `dailyOnce` (one row a day, later events change nothing: a summary a tick writes).
+ *   See `writeAdminNotification`.
+ * - `aboutPerson`: `entityId` is an account, whose name the page shows.
+ */
+export interface AdminCategoryRule {
+  excludeActor: boolean;
+  dedupe: 'entity' | 'daily' | 'dailyOnce';
+  aboutPerson: boolean;
+}
+export const ADMIN_CATEGORY_RULES: Readonly<Record<AdminCategory, AdminCategoryRule>> = {
+  emailChanged: { excludeActor: true, dedupe: 'entity', aboutPerson: true },
+};
 
 /** Longest snippet of student text on the notifications page (characters, then "…"). */
 export const SNIPPET_MAX = 120;

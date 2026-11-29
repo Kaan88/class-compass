@@ -104,8 +104,15 @@ export const setNotificationSettings = endpoint({
 export const AdminNotificationItem = z.object({
   id: z.string(),
   category: z.enum(ADMIN_CATEGORIES),
-  /** The account the notice is about; null when it no longer exists. */
+  /** The account the notice is about (a category whose rule has `aboutPerson`); null for the others and when it no longer exists. */
   person: z.object({ id: z.string(), displayName: z.string() }).nullable(),
+  /** The school day it is about (school timezone), for the daily categories. */
+  localDate: z.string(),
+  /**
+   * Counts a category shows besides its text, read when the page is shown (`ADMIN_DETAILS` in
+   * `adminService.ts`, allow-listed per category): whole numbers only, never an address, a name or text.
+   */
+  detail: z.record(z.string().max(40), z.number().int().min(0)).nullable(),
   /** How many times it happened while unread. */
   count: z.number().int().min(1),
   createdAt: z.number(),

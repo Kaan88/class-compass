@@ -26,6 +26,8 @@ const IP_MAX_FAILURES = 30;
  */
 const REAUTH_FREE_FAILURES = 5;
 const reauthKey = (userId: string) => `reauth:user:${userId}`;
+/** Ends a lock on re-authentication: the person proved themselves another way (a password reset, a sign-in with the password). */
+export const clearReauthFailures = (db: Db, userId: string) => clearFailures(db, reauthKey(userId));
 const PIN_FREE_FAILURES = 5;
 const PIN_REVOKE_FAILURES = 10;
 const PIN_LOCKOUT_MS = 5 * 60 * 1000;
@@ -123,6 +125,8 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
   }
   clearFailures(db, ipKey);
   if (userKey) clearFailures(db, userKey);
+  // A password that works at sign-in also ends a lock on re-authentication (the same person, proven).
+  clearReauthFailures(db, user.id);
   const { session, token } = createSession(deps, { kind: 'user', userId: user.id }, now, SESSION_ABSOLUTE_MS, 'password');
   audit(db, { type: 'user', id: user.id, role: user.role }, { action: 'auth.login', entity: 'user', entityId: user.id, after: { method: 'password' } }, now);
   return { user, session, token };
@@ -295,14 +299,18 @@ export async function assertReauth(deps: AppDeps, user: UserRow, session: Sessio
  * The current password of a signed-in account (S40, D-228): refused while the account's own lockout
  * runs (even for the right password, as at sign-in), a wrong one counts against the account, a right
  * one clears the count. The lockout is the account's, so a second address or session does not reset it.
+ * The attempt is counted BEFORE the slow hash is checked (check the lock, record a failure, verify, clear
+ * it on success): the code between the check and the record never awaits, so a burst of parallel guesses
+ * is counted one by one and at most the free ones plus one get through, never all of them.
+ * A missing password is no guess (a page that does not know it needs one sends none) and counts for nothing.
  */
 async function checkCurrentPassword(deps: AppDeps, user: UserRow, password: string | undefined) {
+  const wrong = () => new AppError('UNAUTHENTICATED', 'Current password is incorrect', { reason: 'WRONG_PASSWORD' });
   const key = reauthKey(user.id);
   assertNotLocked(deps.db, key, deps.now());
-  if (!password || !user.passwordHash || !(await verifyPassword(user.passwordHash, password))) {
-    recordFailure(deps.db, key, deps.now(), REAUTH_FREE_FAILURES);
-    throw new AppError('UNAUTHENTICATED', 'Current password is incorrect', { reason: 'WRONG_PASSWORD' });
-  }
+  if (!password || !user.passwordHash) throw wrong();
+  recordFailure(deps.db, key, deps.now(), REAUTH_FREE_FAILURES);
+  if (!(await verifyPassword(user.passwordHash, password))) throw wrong();
   clearFailures(deps.db, key);
 }
 
@@ -514,7 +522,7 @@ export async function completePasswordReset(deps: AppDeps, token: string, newPas
       .run();
     revokeAllUserMcpTokens(db, actorFor(user), user.id, now, 'password_reset');
     clearFailures(db, `login:user:${user.id}`);
-    clearFailures(db, reauthKey(user.id));
+    clearReauthFailures(db, user.id);
     audit(db, actorFor(user), { action: 'auth.password_reset_email', entity: 'user', entityId: user.id }, now);
   });
 }

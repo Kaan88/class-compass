@@ -457,7 +457,7 @@ export function usePolicyCode(deps: AppDeps, session: SessionRow, code: string):
  * The active administrators, except `actorUserId` (the one who made the change), get a notice with the
  * account's id and no address (S40, D-228).
  */
-export function applyEmailChange(db: Db, userId: string, email: string | null, verifiedAt: number | null, now: number, actorUserId: string) {
+export function applyEmailChange(db: Db, userId: string, email: string | null, verifiedAt: number | null, now: number, actorUserId: string | null) {
   db.update(users).set({ email, emailVerifiedAt: verifiedAt, googleSub: null, ssoSub: null, updatedAt: now }).where(eq(users.id, userId)).run();
   invalidateResetTokens(db, userId, now);
   revokeEmailLinks(db, userId, now);

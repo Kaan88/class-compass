@@ -3,16 +3,26 @@
  * notices (`writer.ts`), read here by the signed-in administrator only (`admin` access). A row holds
  * the account's id; its name is read now. No address is stored or shown: the audit log has them.
  */
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { AdminNotificationItem } from '../../../shared/contracts/notifications.ts';
-import { ADMIN_CATEGORIES } from '../../../shared/notifications.ts';
+import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, type AdminCategory } from '../../../shared/notifications.ts';
 import { notifications, users } from '../../db/schema.ts';
-import type { RequestContext } from '../../lib/context.ts';
+import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
+type Row = typeof notifications.$inferSelect;
+
+/**
+ * What a category shows besides its text, read when the page is shown (S40, D-228): whole numbers only,
+ * chosen here per category, so the row stays ids and counts and a number never goes stale in a table.
+ * A category with nothing to add has `null`. A daily summary (a later stage) reads its day's counts here.
+ */
+export const ADMIN_DETAILS: Readonly<Record<AdminCategory, ((deps: Pick<AppDeps, 'db'>, row: Row) => Record<string, number> | null) | null>> = {
+  emailChanged: null,
+};
 
 /** Rows an administrator sees at most on the page (newest first). */
 const PAGE_MAX = 200;
@@ -21,7 +31,7 @@ const mine = (userId: string, unreadOnly: boolean) =>
   and(eq(notifications.userId, userId), inArray(notifications.category, [...ADMIN_CATEGORIES]), unreadOnly ? isNull(notifications.readAt) : undefined);
 
 export function adminUnreadCount(ctx: Pick<RequestContext, 'db'>, userId: string): number {
-  return ctx.db.select({ id: notifications.id }).from(notifications).where(mine(userId, true)).all().length;
+  return ctx.db.select({ n: sql<number>`count(*)` }).from(notifications).where(mine(userId, true)).get()?.n ?? 0;
 }
 
 export function listAdminNotifications(ctx: RequestContext, input: In<typeof C.adminNotificationsList>) {
@@ -38,8 +48,10 @@ export function listAdminNotifications(ctx: RequestContext, input: In<typeof C.a
   const people = new Map((ids.length ? ctx.db.select({ id: users.id, displayName: users.displayName }).from(users).where(inArray(users.id, ids)).all() : []).map((u) => [u.id, u]));
   const items: AdminNotificationItem[] = page.map((r) => ({
     id: r.id,
-    category: r.category as AdminNotificationItem['category'],
-    person: (r.entityId ? people.get(r.entityId) : undefined) ?? null,
+    category: r.category as AdminCategory,
+    person: (ADMIN_CATEGORY_RULES[r.category as AdminCategory].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null,
+    localDate: r.localDate,
+    detail: ADMIN_DETAILS[r.category as AdminCategory]?.(ctx, r) ?? null,
     count: r.count,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,

@@ -18,7 +18,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { NotificationCategory } from '../../../shared/notifications.ts';
 import { localDate } from '../../../domain/dates.ts';
-import { CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate } from '../../../shared/notifications.ts';
+import { ADMIN_CATEGORY_RULES, CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate, type AdminCategory, type AdminCategoryRule } from '../../../shared/notifications.ts';
 import { classes, notifications, subjects, teachingContexts, users } from '../../db/schema.ts';
 import { newId } from '../../lib/crypto.ts';
 import type { NotifyDeps, NotifyEvent } from '../../lib/notify.ts';
@@ -84,9 +84,51 @@ export function adminRecipientsOf(deps: NotifyDeps, actorUserId: string | null |
     .filter((id) => id !== actorUserId);
 }
 
+/**
+ * The row of an administrator notice (S40, D-228; the rules per category are `ADMIN_CATEGORY_RULES`):
+ * to every active administrator (except the actor, unless the rule says otherwise) with the category on.
+ * `dedupe` decides what a second event does, all of it synchronous (so two ticks or two requests cannot
+ * both insert; there is no unique index for rows without a student, which SQLite would not dedupe):
+ * - `entity`: an unread row about the same record (`entityId`) takes the event as one more.
+ * - `daily`: one row per administrator, category and local day; a later event adds to its count and
+ *   makes it new again.
+ * - `dailyOnce`: the same row, but a later event the same day changes nothing (a summary written by a
+ *   tick that may run twice).
+ */
+export function writeAdminNotification(deps: NotifyDeps, e: NotifyEvent, rule: AdminCategoryRule = ADMIN_CATEGORY_RULES[e.category as AdminCategory]): void {
+  const recipients = adminRecipientsOf(deps, rule.excludeActor ? e.actorUserId : null);
+  if (!recipients.length) return;
+  const now = deps.now();
+  const date = localDate(now, getSchoolSettings(deps.db).timezone);
+  const add = Math.max(1, Math.floor(e.count ?? 1));
+  for (const userId of recipients) {
+    if (!categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) continue;
+    const mine = and(eq(notifications.userId, userId), eq(notifications.category, e.category));
+    const existing =
+      rule.dedupe === 'entity'
+        ? e.entityId
+          ? deps.db.select().from(notifications).where(and(mine, eq(notifications.entityId, e.entityId), isNull(notifications.readAt))).get()
+          : undefined
+        : deps.db.select().from(notifications).where(and(mine, eq(notifications.localDate, date))).get();
+    if (existing) {
+      if (rule.dedupe === 'dailyOnce') continue;
+      deps.db
+        .update(notifications)
+        .set({ count: existing.count + add, digestedCount: existing.readAt !== null ? existing.count : existing.digestedCount, updatedAt: now, readAt: null })
+        .where(eq(notifications.id, existing.id))
+        .run();
+      continue;
+    }
+    deps.db
+      .insert(notifications)
+      .values({ id: newId(), userId, studentId: null, subjectId: null, contextId: null, category: e.category, entity: e.entity, entityId: e.entityId, count: add, digestedCount: 0, localDate: date, createdAt: now, updatedAt: now, readAt: null })
+      .run();
+  }
+}
+
 export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
-  // The class+subject each recipient gets it in (null for an administrator notice).
-  const recipients = new Map<string, ScopeContext | null>(isAdminCategory(e.category) ? adminRecipientsOf(deps, e.actorUserId).map((id) => [id, null] as const) : recipientsOf(deps, e));
+  if (isAdminCategory(e.category)) return writeAdminNotification(deps, e);
+  const recipients = recipientsOf(deps, e);
   if (!recipients.size) return;
   const now = deps.now();
   const date = localDate(now, getSchoolSettings(deps.db).timezone);
@@ -112,7 +154,7 @@ export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
       const digestedCount = existing.readAt !== null ? existing.count : existing.digestedCount;
       deps.db
         .update(notifications)
-        .set({ count: existing.count + add, digestedCount, updatedAt: now, readAt: null, contextId: c ? c.context.id : null })
+        .set({ count: existing.count + add, digestedCount, updatedAt: now, readAt: null, contextId: c.context.id })
         .where(eq(notifications.id, existing.id))
         .run();
       continue;
@@ -124,7 +166,7 @@ export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
         userId,
         studentId: e.studentId,
         subjectId: e.subjectId,
-        contextId: c ? c.context.id : null,
+        contextId: c.context.id,
         category: e.category,
         entity: e.entity,
         entityId: e.entityId,
