@@ -19,6 +19,7 @@ does not back.
 
 | Item | Commits | Built by | Reviewed by | Notes |
 |---|---|---|---|---|
+| S38b domain logic: clamped total, step rule, Undo plan | `5b1e737`, `b64a426`, `8eafeaf` | Sonnet worker | Opus (two rounds, 2026-11-30) | Pure functions in `src/domain/classPoints.ts` with property tests; the plan's Undo text in section 3 was updated to the peak rule. |
 | S38a Class Points: rules, points, combined give screen | branch `s38a` (range added when merged) | Sonnet worker | Opus reviewer (pending) | In progress, 2026-11-30. |
 
 ## Checked: nothing older is missing a review

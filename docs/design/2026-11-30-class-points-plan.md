@@ -118,9 +118,16 @@ ladder: every live step whose threshold is at or below the child's total, and fo
 no row, gets a row. Written by a give, the row carries the give's `batch_id` and is celebrated.
 Written by anything else (a void of a minus, a reset undone, a step added or lowered) it has no
 `batch_id` and is quiet; a privilege still goes on the owed list. A minus can never reach a step.
-Voids and resets never remove a reached row (decision 10). The give screen's undo deletes the rows
-with its `batch_id` (not a privilege already done), then runs the same rule again, so a child who is
-still past the step keeps it.
+Voids and resets never remove a reached row (decision 10). The give screen's undo takes the batch's
+events out and then looks at each row the give reached: the row stays (only its `batch_id` is
+cleared, so it is no longer celebrated, and a planned privilege keeps its date) when replaying the
+child's history without that give would still have reached the step, that is, the highest running
+total across the whole history (every reset segment counted, voided events left out) is at or above
+the threshold; otherwise the row is deleted, even if the teacher had taken the reward away, so the
+step can still be earned legitimately later. A privilege already done stays whatever the total. A
+child who has left the class keeps the row. If the undone give was itself a minus, the totals it
+lifts reach any steps below them quietly. (Built and reviewed in `src/domain/classPoints.ts`,
+`undoReached` with `classPeaks`; 2026-11-30.)
 
 **Erasure and history.** Every table with a student has a not-null column named `student_id`, so
 the generic student erasure deletes the rows. Each one is added to `ENROLMENT_HISTORY_TABLES`
