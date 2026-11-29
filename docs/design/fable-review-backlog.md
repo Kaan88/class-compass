@@ -20,6 +20,8 @@ does not back.
 | Item | Commits | Built by | Reviewed by | Notes |
 |---|---|---|---|---|
 | S38b domain logic: clamped total, step rule, Undo plan | `5b1e737`, `b64a426`, `8eafeaf` | Sonnet worker | Opus (two rounds, 2026-11-30) | Pure functions in `src/domain/classPoints.ts` with property tests; the plan's Undo text in section 3 was updated to the peak rule. |
+| S39 own sessions in Profile (D-227, migration 0039) | `4916be2`…`6e256ae` | Sonnet worker | Opus (one round, 2026-11-30; no significant findings, low fixes made) | Session list, per-session and "everywhere else" sign-out, device family from the User-Agent, classroom screen tag. |
+| S41 adapter repairs (D-229) | `b1cab09`, `20754c8`, `ccaa886` | Sonnet worker | Opus (two rounds, 2026-11-30) | Privacy-relevant: the quote scrub of logged provider sentences (Turkish apostrophes, other scripts' quotes, 2,000-character bound). Worth a careful Fable look. |
 | S38a Class Points: rules, points, combined give screen | branch `s38a` (range added when merged) | Sonnet worker | Opus reviewer (pending) | In progress, 2026-11-30. |
 
 ## Checked: nothing older is missing a review
