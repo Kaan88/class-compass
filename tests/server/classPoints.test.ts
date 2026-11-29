@@ -1,6 +1,6 @@
 /**
  * Class Points (S38a, D-219, D-220): CPT-1 give (idempotent, offline replay, rate limit), CPT-2 Undo,
- * CPT-3 totals, CPT-4 rules, CPT-5 resets, CPT-6 history and voids, CPT-7 permissions, module switch
+ * CPT-3 totals, CPT-15 rules, CPT-16 resets, CPT-17 history and voids (CPT-4 to CPT-6 are the reward steps of S38b), CPT-7 permissions, module switch
  * and archived classes, CPT-8 the rule 7 exception (no minus history on any classroom response).
  * Test clock: Monday 2026-11-09 Europe/Istanbul. Fictional names only.
  */
@@ -70,7 +70,7 @@ describe('the module is opt-in (CPT-7)', () => {
   });
 });
 
-describe('rules (CPT-4)', () => {
+describe('rules (CPT-15)', () => {
   it('the starter set is written once, in the class’s languages, and completed when a language is added', async () => {
     await enable();
     const list = await rules();
@@ -252,7 +252,7 @@ describe('Undo (CPT-2)', () => {
   });
 });
 
-describe('history and voids (CPT-6)', () => {
+describe('history and voids (CPT-17)', () => {
   it('lists every line with name filters; a void needs a reason, is audited and leaves the classroom list', async () => {
     const { lessonId, great, minus } = await lessonWithPoints();
     await give(lessonId, great, [bora, ada]);
@@ -278,7 +278,7 @@ describe('history and voids (CPT-6)', () => {
   });
 });
 
-describe('resets (CPT-5)', () => {
+describe('resets (CPT-16)', () => {
   it('one child or the whole class starts again from 0; the history stays; Undo within 10 minutes', async () => {
     const { lessonId, great, plus } = await lessonWithPoints();
     await give(lessonId, great, [ada, bora]);
@@ -344,6 +344,24 @@ describe('permissions and read-only years (CPT-7)', () => {
       expect(r.status).toBe(409);
     expect((await give(lessonId, plus, [ada])).ok).toBe(false);
     expect(g.ok).toBe(true);
+  });
+});
+
+describe('erasing a student (CPT-7, D-109)', () => {
+  it('removes the child’s points, history and resets and leaves the others', async () => {
+    const { lessonId, plus, minus } = await lessonWithPoints();
+    await give(lessonId, plus, [ada, bora]);
+    await give(lessonId, minus, [ada]);
+    await reset(ada);
+    await give(lessonId, plus, [ada]);
+    expect(env.db.$client.prepare('select count(*) n from class_point_events where student_id = ?').get(ada)).toEqual({ n: 3 });
+    await ok(s.admin.post(`/api/admin/students/${ada}/deactivate`));
+    const preview = await ok(s.admin.get(`/api/admin/students/${ada}/erase`));
+    expect(preview.tables.map((t: any) => t.table)).toEqual(expect.arrayContaining(['class_point_events', 'class_point_resets']));
+    await ok(s.admin.post(`/api/admin/students/${ada}/erase`, { confirm: 'Ada Yıldız' }));
+    expect(env.db.$client.prepare('select count(*) n from class_point_events where student_id = ?').get(ada)).toEqual({ n: 0 });
+    expect(env.db.$client.prepare('select count(*) n from class_point_resets where student_id = ?').get(ada)).toEqual({ n: 0 });
+    expect(await totalOf(bora)).toBe(1);
   });
 });
 

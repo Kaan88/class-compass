@@ -9,7 +9,7 @@
 import { and, asc, count, countDistinct, desc, eq, gt, inArray, isNotNull, isNull, lte, max } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
-import { pointTotals } from '../../../domain/classPoints.ts';
+import { classTotals } from '../../../domain/classPoints.ts';
 import { localDate } from '../../../domain/dates.ts';
 import type { BadgeIcon } from '../../../shared/achievements.ts';
 import { completeDefault, inLocales, seedLocales } from '../../../shared/classLanguage.ts';
@@ -127,7 +127,7 @@ function totalsOf(db: Db, contextId: string): Map<string, number> {
     .from(classPointResets)
     .where(eq(classPointResets.contextId, contextId))
     .all();
-  return pointTotals(
+  return classTotals(
     entries.map((e) => ({ studentId: e.studentId, seq: e.seq, value: e.value, voided: e.voidedAt !== null })),
     resets.map((r) => ({ studentId: r.studentId, afterSeq: r.afterSeq, undone: r.undoneAt !== null })),
   );

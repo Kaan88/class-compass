@@ -12,7 +12,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { addPoints } from '../../../domain/classPoints.ts';
+import { applyPoints } from '../../../domain/classPoints.ts';
 import { MINUS_SHOWN_MS } from '../../../shared/classPoints.ts';
 import { classroomClassPoints, type PointChange, type PointGive, type PointRule } from '../../../shared/contracts/classPoints.ts';
 import type { ClassPointsLessonState } from '../../../shared/contracts/classPoints.ts';
@@ -100,7 +100,7 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   patchState(contextId, (s) => {
     const totals = { ...s.totals };
     for (const id of studentIds) {
-      const next = addPoints(totals[id] ?? 0, rule.value);
+      const next = applyPoints(totals[id] ?? 0, rule.value);
       if (next > 0) totals[id] = next;
       else delete totals[id];
     }
