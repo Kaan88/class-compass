@@ -66,3 +66,34 @@ export function Bell({ tile = false }: { tile?: boolean }) {
     </Link>
   );
 }
+
+// ---------------------------------------------------------------- administrators (S40, D-228)
+/** Every administrator notification query starts with this (inside `SensitiveGate`, purged on lock). */
+export const ADMIN_NOTIFICATIONS_KEY = ['sensitive', 'admin', 'notifications'] as const;
+const ADMIN_COUNT_KEY = [...ADMIN_NOTIFICATIONS_KEY, 'count'] as const;
+
+let lastAdminEtag: string | null = null;
+async function fetchAdminCount(): Promise<number> {
+  const r = await callConditional(C.adminNotificationsCount, {}, Number.isFinite(countOf(lastAdminEtag)) ? lastAdminEtag : null);
+  if (r.notModified) return countOf(lastAdminEtag);
+  lastAdminEtag = r.etag;
+  return r.data.unread;
+}
+
+/** The administrator's bell: a link to Admin → Notifications with the unread count (the same look as the teacher's). */
+export function AdminBell() {
+  const { t } = useI18n();
+  const q = useQuery({ queryKey: ADMIN_COUNT_KEY, queryFn: fetchAdminCount, refetchInterval: POLL_MS, refetchIntervalInBackground: false, staleTime: 15_000 });
+  const n = q.data ?? null;
+  const label = n ? t('notifications.bellUnread', { count: n }) : t('notifications.title');
+  return (
+    <Link to="/admin/notifications" className="cc-bell" aria-label={label} data-testid="admin-bell">
+      <IconBell />
+      {n ? (
+        <span className="cc-bell__count" aria-hidden="true">
+          {shown(n)}
+        </span>
+      ) : null}
+    </Link>
+  );
+}

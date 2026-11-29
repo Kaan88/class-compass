@@ -108,6 +108,12 @@ Bilgi işlem sorumlusu, sunucu ayarlarında okula ait bir giriş sunucusunu (her
 - Simge, sınıf ekranı olarak kullanılmış bir bilgisayarda gösterilmez; nedeni Google ile aynıdır: giriş yapmak o hesabı tarayıcıda açık bırakır.
 - Bir hesabın e-posta adresini değiştirirseniz bu yolla yapılacak sonraki giriş yeni adresle eşleşmelidir.
 
+### Hesaplarla ilgili bildirimler
+
+Yönetim alanının üst çubuğundaki zil (bölüm listesindeki **Bildirimler** de) bir yöneticinin bilmesi gerekenleri gösterir. Şimdilik tek bir tür var: **bir hesabın e-posta adresi değiştirildi**. Adresi kişi kendi profilinde de değiştirmiş olabilir, başka bir yönetici **Hesaplar** → **Düzenle** ile de. Satırda hesabın adı ve zamanı yazar; adresler hiçbir zaman görünmez. Adresler, değişikliği kimin yaptığıyla birlikte denetim kaydındadır (kayıt türü **Hesap**); değişiklik beklediğiniz bir şey değilse oraya bakın: birinin hesabı ele geçirilmiş olabilirse hesabı **Devre dışı bırak**'ın ve **Düzenle** ile doğru adresi girin. Kendi yaptığınız bir değişiklik için satır almazsınız; öğretmenler bu satırları hiç görmez. Siz ilkini okumadan bir hesapta birkaç değişiklik olursa tek satırda sayıyla gösterilir. Satırlar 90 gün sonra silinir.
+
+Birisi oturum açma bilgilerini değiştirirken (yeni adres, PIN, geçiş anahtarı, yeni şifre) istenen mevcut şifrenin de kendi sınırı vardır: bir hesap için beş yanlış denemeden sonra gelen yanlış deneme bu adımı bir dakika, sonra iki, dört dakika diye 30 dakikaya kadar kilitler; bu, hangi cihazdan denenirse denensin geçerlidir. Son 15 dakika içinde e-posta bağlantısı ya da koduyla, Google, geçiş anahtarı veya giriş sunucusuyla giriş yapmış biri şifre sorulmadığı için bundan etkilenmez. Şifreyi e-postayla sıfırlamak kilidi kaldırır.
+
 ## E-posta (SMTP)
 
 Sınıf Pusulası davetler, e-posta giriş bağlantıları ve şifre sıfırlama için e-posta gönderir. E-posta tarayıcıdan değil, bilgi işlem sorumlusu tarafından sunucuda ayarlanır: sunucunun ayar dosyasında `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` ve `SMTP_FROM` (bkz. `docs/OPERATIONS.md`).

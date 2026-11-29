@@ -14,13 +14,16 @@
  * `contextId` names the class+subject, whose teacher (the one who can end its lessons) gets it. The sink writes only
  * for the student's current teachers of that subject, with the category's module on and the category
  * switched on in the teacher's settings, and never for `actorUserId` (the teacher who caused it).
+ * A notice for administrators (S40, D-228: `ADMIN_CATEGORIES`, today `emailChanged`) has `studentId` null,
+ * names the account it is about in `entityId` (never an address) and goes to every active administrator
+ * except `actorUserId`.
  */
 import type { NotificationCategory, NotificationEntity } from '../../shared/notifications.ts';
 import type { AppDeps } from './context.ts';
 
 export interface NotifyEvent {
   category: NotificationCategory;
-  /** Null only for the lesson categories (`isLessonCategory`), which name their class+subject in `contextId`. */
+  /** Null only for the lesson categories (`isLessonCategory`, which name their class+subject in `contextId`) and the administrator categories (`isAdminCategory`). */
   studentId: string | null;
   /** The subject the event belongs to; null = the student as a whole (every current teacher). */
   subjectId: string | null;

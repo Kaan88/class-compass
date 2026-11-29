@@ -153,7 +153,7 @@ function fillInOf(ctx: RequestContext, lessonId: string | null, teacherId: strin
 export function listNotifications(ctx: RequestContext, input: In<typeof C.notificationsList>) {
   const uid = requireUser(ctx).id;
   const visible = visibleRows(ctx, uid, userRows(ctx.db, uid, input.unread === '1')).filter(
-    ({ row, sc }) => (!input.group || groupOf(row.category) === input.group) && (!input.contextId || sc.context.id === input.contextId),
+    ({ row, sc }) => (!input.group || (groupOf(row.category) ?? '') === input.group) && (!input.contextId || sc.context.id === input.contextId),
   );
   const page = visible.slice(0, NOTIFICATIONS_PAGE_MAX);
   const more = details(

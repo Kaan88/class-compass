@@ -8,8 +8,9 @@ import { PasskeyOffer } from '../Passkeys.tsx';
 import { Button, buttonClass } from '../../ui/Button.tsx';
 import { EmptyState } from '../../ui/Feedback.tsx';
 import { Select } from '../../ui/Fields.tsx';
-import { IconArchive, IconBook, IconCalendar, IconChart, IconChat, IconDatabase, IconGlobe, IconImage, IconKey, IconList, IconSettings, IconShield, IconStar, IconSwap, IconUpload, IconUser, IconUsers } from '../../ui/icons.tsx';
+import { IconArchive, IconBell, IconBook, IconCalendar, IconChart, IconChat, IconDatabase, IconGlobe, IconImage, IconKey, IconList, IconSettings, IconShield, IconStar, IconSwap, IconUpload, IconUser, IconUsers } from '../../ui/icons.tsx';
 import { SensitiveGate } from '../Lock.tsx';
+import { AdminBell } from '../../modules/notifications/Bell.tsx';
 
 export const ADMIN = ['sensitive', 'admin'] as const;
 
@@ -30,6 +31,7 @@ const SECTIONS = [
   { to: '/admin/ai-tools', key: 'admin.aiTools', icon: <IconGlobe /> },
   { to: '/admin/ai-assistant', key: 'admin.assistant', icon: <IconChat /> },
   { to: '/admin/maintenance', key: 'admin.maintenance', icon: <IconDatabase /> },
+  { to: '/admin/notifications', key: 'notifications.title', icon: <IconBell /> },
   { to: '/admin/audit', key: 'admin.audit', icon: <IconList /> },
   { to: '/admin/profile', key: 'teacher.profile', icon: <IconUser /> },
 ] as const;
@@ -60,6 +62,7 @@ export function AdminLayout() {
             <Link to="/admin" className="cc-topbar__title" style={{ textDecoration: 'none', color: 'inherit' }}>
               {t('admin.title')}
             </Link>
+            <AdminBell />
             <Link to="/help" search={{ guide: 'admin', lang: me?.locale }} className={buttonClass('ghost')} data-testid="help-link">
               {t('help.link')}
             </Link>

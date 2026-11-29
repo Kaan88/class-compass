@@ -19,6 +19,13 @@ import { passwordBlocked } from './signInPolicy.ts';
 export const SESSION_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000;
 const LOGIN_FREE_FAILURES = 5;
 const IP_MAX_FAILURES = 30;
+/**
+ * Wrong current passwords at the re-authentication step (S40, D-228), counted per account across every
+ * address and session, besides the route limit (per address): free failures, then the same escalating
+ * lockout as a sign-in (1, 2, 4 … 30 minutes). A sign-in in the last 15 minutes never touches it.
+ */
+const REAUTH_FREE_FAILURES = 5;
+const reauthKey = (userId: string) => `reauth:user:${userId}`;
 const PIN_FREE_FAILURES = 5;
 const PIN_REVOKE_FAILURES = 10;
 const PIN_LOCKOUT_MS = 5 * 60 * 1000;
@@ -255,7 +262,7 @@ export function invalidateResetTokens(db: Db, userId: string, now: number) {
 export async function changePassword(deps: AppDeps, user: UserRow, session: SessionRow, current: string, next: string) {
   if (user.signInMethod === 'email_link') throw new AppError('CONFLICT', 'This account signs in with email links', { reason: 'EMAIL_LINK_ACCOUNT' });
   if (passwordNotSet(user)) throw noPasswordYet();
-  if (!user.passwordHash || !(await verifyPassword(user.passwordHash, current))) throw new AppError('UNAUTHENTICATED', 'Current password is incorrect', { reason: 'WRONG_PASSWORD' });
+  await checkCurrentPassword(deps, user, current);
   const passwordHash = await hashPassword(next);
   const now = deps.now();
   tx(deps.db, () => {
@@ -281,9 +288,22 @@ export async function assertReauth(deps: AppDeps, user: UserRow, session: Sessio
   // server) has proven itself the same way an email-link account does: no second proof for 15 minutes.
   if (isFreshEmailSession(session, deps.now())) return;
   if (passwordNotSet(user)) throw noPasswordYet();
-  if (!currentPassword || !user.passwordHash || !(await verifyPassword(user.passwordHash, currentPassword))) {
+  await checkCurrentPassword(deps, user, currentPassword);
+}
+
+/**
+ * The current password of a signed-in account (S40, D-228): refused while the account's own lockout
+ * runs (even for the right password, as at sign-in), a wrong one counts against the account, a right
+ * one clears the count. The lockout is the account's, so a second address or session does not reset it.
+ */
+async function checkCurrentPassword(deps: AppDeps, user: UserRow, password: string | undefined) {
+  const key = reauthKey(user.id);
+  assertNotLocked(deps.db, key, deps.now());
+  if (!password || !user.passwordHash || !(await verifyPassword(user.passwordHash, password))) {
+    recordFailure(deps.db, key, deps.now(), REAUTH_FREE_FAILURES);
     throw new AppError('UNAUTHENTICATED', 'Current password is incorrect', { reason: 'WRONG_PASSWORD' });
   }
+  clearFailures(deps.db, key);
 }
 
 export async function setPin(deps: AppDeps, user: UserRow, session: SessionRow, currentPassword: string | undefined, pin: string) {
@@ -494,6 +514,7 @@ export async function completePasswordReset(deps: AppDeps, token: string, newPas
       .run();
     revokeAllUserMcpTokens(db, actorFor(user), user.id, now, 'password_reset');
     clearFailures(db, `login:user:${user.id}`);
+    clearFailures(db, reauthKey(user.id));
     audit(db, actorFor(user), { action: 'auth.password_reset_email', entity: 'user', entityId: user.id }, now);
   });
 }

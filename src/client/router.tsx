@@ -39,6 +39,7 @@ const AdminStudentsPage = lazyRouteComponent(() => import('./routes/admin/Studen
 const AdminImportPage = lazyRouteComponent(() => import('./routes/admin/ImportAdmin.tsx'), 'AdminImportPage');
 const SuperSpeakersPage = lazyRouteComponent(() => import('./routes/admin/SuperSpeakers.tsx'), 'SuperSpeakersPage');
 const HolidaysPage = lazyRouteComponent(() => import('./routes/admin/Holidays.tsx'), 'HolidaysPage');
+const AdminNotificationsPage = lazyRouteComponent(() => import('./routes/admin/AdminNotifications.tsx'), 'AdminNotificationsPage');
 const AuditPage = lazyRouteComponent(() => import('./routes/admin/Audit.tsx'), 'AuditPage');
 const ThemesPage = lazyRouteComponent(() => import('./routes/admin/Themes.tsx'), 'ThemesPage');
 const AiToolsAdminPage = lazyRouteComponent(() => import('./routes/admin/AiToolsAdmin.tsx'), 'AiToolsAdminPage');
@@ -172,6 +173,7 @@ const adminModules = createRoute({ getParentRoute: () => adminRoute, path: 'modu
 const adminStudents = createRoute({ getParentRoute: () => adminRoute, path: 'students', component: AdminStudentsPage });
 const adminImport = createRoute({ getParentRoute: () => adminRoute, path: 'import', component: AdminImportPage });
 const adminSpeakers = createRoute({ getParentRoute: () => adminRoute, path: 'super-speakers', component: SuperSpeakersPage });
+const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage });
 const adminAudit = createRoute({ getParentRoute: () => adminRoute, path: 'audit', component: AuditPage });
 const adminThemes = createRoute({ getParentRoute: () => adminRoute, path: 'themes', component: ThemesPage });
 const adminAiTools = createRoute({ getParentRoute: () => adminRoute, path: 'ai-tools', component: AiToolsAdminPage });
@@ -279,7 +281,7 @@ const routeTree = rootRoute.addChildren([
   changePasswordRoute,
   classroomRoute,
   teacherRoute.addChildren([teacherIndex, teacherPage]),
-  adminRoute.addChildren([adminIndex, adminUsers, adminSettings, adminYears, adminHolidays, adminSubjects, adminClasses, adminAssignments, adminModules, adminStudents, adminImport, adminReports, adminSpeakers, adminThemes, adminAiTools, adminAssistant, adminMaintenance, adminAudit, adminProfile]),
+  adminRoute.addChildren([adminIndex, adminUsers, adminSettings, adminYears, adminHolidays, adminSubjects, adminClasses, adminAssignments, adminModules, adminStudents, adminImport, adminReports, adminSpeakers, adminThemes, adminAiTools, adminAssistant, adminMaintenance, adminNotifications, adminAudit, adminProfile]),
   helpRoute,
   oauthConsentRoute,
   aiConnectionReturnRoute,

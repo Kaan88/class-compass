@@ -109,7 +109,7 @@ export function updateUserByAdmin(ctx: RequestContext, input: In<typeof C.update
     ctx.db.update(users).set({ ...rest, updatedAt: ctx.now() }).where(eq(users.id, u.id)).run();
     // A new address is not verified until a mail to it is used (an invite or a sign-in link); what
     // belonged to the previous address stops (`applyEmailChange`: links, invites, Google and sign-in server ids).
-    if (emailChanged) applyEmailChange(ctx.db, u.id, email ?? null, null, ctx.now());
+    if (emailChanged) applyEmailChange(ctx.db, u.id, email ?? null, null, ctx.now(), requireUser(ctx).id);
     const before = Object.fromEntries(Object.keys(patch).map((k) => [k, u[k as keyof UserRow]]));
     audit(ctx.db, ctx.actor, { action: 'user.update', entity: 'user', entityId: u.id, before, after: patch }, ctx.now());
     return dtoOf(ctx, getUser(ctx.db, u.id));

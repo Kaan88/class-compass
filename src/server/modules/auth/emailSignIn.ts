@@ -35,6 +35,7 @@ import { audit } from '../../lib/audit.ts';
 import type { Actor, AppDeps, SessionRow, UserRow } from '../../lib/context.ts';
 import { hashPassword, newId, openSecret, randomToken, sealSecret, timingSafeEqualStr, tokenHash } from '../../lib/crypto.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
+import { notify } from '../../lib/notify.ts';
 import { emailResetEnabled } from '../../lib/mailer.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { actorFor, createSession, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
@@ -453,11 +454,14 @@ export function usePolicyCode(deps: AppDeps, session: SessionRow, code: string):
  * sign-in links mailed to it (D-015, D-108), and the Google id and the sign-in server id, which were
  * matched to it (D-208, D-213). `verifiedAt`: now when a code sent to the new address proved it, else
  * null (proven later by an invite or a sign-in link). Call inside the transaction that makes the change.
+ * The active administrators, except `actorUserId` (the one who made the change), get a notice with the
+ * account's id and no address (S40, D-228).
  */
-export function applyEmailChange(db: Db, userId: string, email: string | null, verifiedAt: number | null, now: number) {
+export function applyEmailChange(db: Db, userId: string, email: string | null, verifiedAt: number | null, now: number, actorUserId: string) {
   db.update(users).set({ email, emailVerifiedAt: verifiedAt, googleSub: null, ssoSub: null, updatedAt: now }).where(eq(users.id, userId)).run();
   invalidateResetTokens(db, userId, now);
   revokeEmailLinks(db, userId, now);
+  notify({ db, now: () => now }, { category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: userId, actorUserId });
 }
 
 export const EMAIL_CHANGE_COOKIE = 'cc_email_change';
@@ -524,7 +528,7 @@ export function confirmEmailChange(deps: AppDeps, user: UserRow, session: Sessio
     if (!c.row) return { ok: false as const, attemptsLeft: c.attemptsLeft ?? 0 };
     deps.db.update(oneTimeTokens).set({ usedAt: now }).where(eq(oneTimeTokens.id, c.row.id)).run();
     const oldEmail = getUser(deps.db, user.id).email;
-    applyEmailChange(deps.db, user.id, pending.email, now, now);
+    applyEmailChange(deps.db, user.id, pending.email, now, now, user.id);
     // The owner proved the new mailbox: the wrong-code count starts again.
     deps.db.delete(authAttempts).where(eq(authAttempts.key, codeKey('email_change', user.id))).run();
     revokeAllUserSessions(deps.db, user.id, now, session.id);

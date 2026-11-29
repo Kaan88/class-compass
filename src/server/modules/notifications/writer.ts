@@ -8,13 +8,17 @@
  * account, and never the teacher who caused the event (`actorUserId`). A deactivated student has no
  * current classes, so nobody is notified.
  *
+ * An administrator notice (S40, D-228: `ADMIN_CATEGORIES`, today only "an address changed") has no student
+ * and no class+subject: it goes to every active administrator except `actorUserId`, with the account it is
+ * about in `entityId`.
+ *
  * Rows hold ids only. Daily aggregates add to the day's row; other categories add to an unread row
  * about the same record (a student editing one goal five times is one line with a count of 5).
  */
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { NotificationCategory } from '../../../shared/notifications.ts';
 import { localDate } from '../../../domain/dates.ts';
-import { CATEGORY_MODULE, categoryOn, isAggregate } from '../../../shared/notifications.ts';
+import { CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate } from '../../../shared/notifications.ts';
 import { classes, notifications, subjects, teachingContexts, users } from '../../db/schema.ts';
 import { newId } from '../../lib/crypto.ts';
 import type { NotifyDeps, NotifyEvent } from '../../lib/notify.ts';
@@ -69,8 +73,20 @@ export function recipientsOf(deps: NotifyDeps, e: Pick<NotifyEvent, 'category' |
   return out;
 }
 
+/** The active administrators, except the one who caused the event (S40, D-228). */
+export function adminRecipientsOf(deps: NotifyDeps, actorUserId: string | null | undefined): string[] {
+  return deps.db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, 'admin'), isNull(users.disabledAt)))
+    .all()
+    .map((u) => u.id)
+    .filter((id) => id !== actorUserId);
+}
+
 export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
-  const recipients = recipientsOf(deps, e);
+  // The class+subject each recipient gets it in (null for an administrator notice).
+  const recipients = new Map<string, ScopeContext | null>(isAdminCategory(e.category) ? adminRecipientsOf(deps, e.actorUserId).map((id) => [id, null] as const) : recipientsOf(deps, e));
   if (!recipients.size) return;
   const now = deps.now();
   const date = localDate(now, getSchoolSettings(deps.db).timezone);
@@ -96,7 +112,7 @@ export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
       const digestedCount = existing.readAt !== null ? existing.count : existing.digestedCount;
       deps.db
         .update(notifications)
-        .set({ count: existing.count + add, digestedCount, updatedAt: now, readAt: null, contextId: c.context.id })
+        .set({ count: existing.count + add, digestedCount, updatedAt: now, readAt: null, contextId: c ? c.context.id : null })
         .where(eq(notifications.id, existing.id))
         .run();
       continue;
@@ -108,7 +124,7 @@ export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
         userId,
         studentId: e.studentId,
         subjectId: e.subjectId,
-        contextId: c.context.id,
+        contextId: c ? c.context.id : null,
         category: e.category,
         entity: e.entity,
         entityId: e.entityId,

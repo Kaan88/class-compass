@@ -8,7 +8,7 @@
  * current word lists would block. No private notes, no Secret Student data, no blocked words.
  */
 import { z } from 'zod';
-import { NotificationCategory, NotificationGroup, NotificationSettings, NOTIFICATION_ENTITIES } from '../notifications.ts';
+import { ADMIN_CATEGORIES, NotificationCategory, NotificationGroup, NotificationSettings, NOTIFICATION_ENTITIES } from '../notifications.ts';
 import { LocalizedText, endpoint, Empty } from './define.ts';
 import { Id } from './school.ts';
 
@@ -92,4 +92,50 @@ export const setNotificationSettings = endpoint({
   access: 'teacher',
   input: NotificationSettings,
   output: NotificationSettingsView,
+});
+
+// ---------------------------------------------------------------- administrators (S40, D-228)
+/**
+ * Notices for administrators (S40, D-228): today only "the address of an account changed". `admin`
+ * access (423 while locked, like the teacher bell). The row holds the account's id; the name is read
+ * when the page is shown. The old and the new address are never in a notice: the audit log has them
+ * (`auth.email_change`, `user.update`), behind the administrator's own page.
+ */
+export const AdminNotificationItem = z.object({
+  id: z.string(),
+  category: z.enum(ADMIN_CATEGORIES),
+  /** The account the notice is about; null when it no longer exists. */
+  person: z.object({ id: z.string(), displayName: z.string() }).nullable(),
+  /** How many times it happened while unread. */
+  count: z.number().int().min(1),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  read: z.boolean(),
+});
+export type AdminNotificationItem = z.infer<typeof AdminNotificationItem>;
+
+export const adminNotificationsList = endpoint({
+  method: 'GET',
+  path: '/api/admin/notifications',
+  access: 'admin',
+  input: z.object({ unread: Flag.optional() }),
+  output: z.object({ items: z.array(AdminNotificationItem), unread: z.number().int(), truncated: z.boolean() }),
+});
+
+/** Polled like the teacher bell (ETag, background: never keeps a classroom device's PIN unlock alive). */
+export const adminNotificationsCount = endpoint({
+  method: 'GET',
+  path: '/api/admin/notifications/count',
+  access: 'admin',
+  background: true,
+  input: Empty,
+  output: z.object({ unread: z.number().int() }),
+});
+
+export const markAdminNotificationsRead = endpoint({
+  method: 'POST',
+  path: '/api/admin/notifications/read',
+  access: 'admin',
+  input: z.union([z.object({ ids: z.array(Id).min(1).max(500) }), z.object({ all: z.literal(true) })]),
+  output: z.object({ ok: z.literal(true), unread: z.number().int() }),
 });

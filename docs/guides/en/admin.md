@@ -108,6 +108,12 @@ The IT person can connect one sign-in server of the school's own (any OpenID Con
 - The icon is not shown on a computer that has been used as a classroom display, for the same reason as Google: signing in would leave that account open in the browser.
 - Changing an account's email address means the next sign-in this way must match the new address.
 
+### Notices about accounts
+
+The bell in the top bar of the administration area (also **Notifications** in the section list) shows what an administrator should know. For now there is one kind: **the email address of an account was changed**, whether the person changed it in their profile or another administrator changed it in **Accounts** → **Edit**. A line names the account and when; it never shows the addresses. The audit log has them, with who made the change (record type **Account**), so open it if the change is not expected: if someone's account may have been taken over, **Deactivate** it and set the right address in **Edit**. You get no line about a change you made yourself, and teachers never see these lines. Several changes to one account before you read the first are one line with a count. Lines are deleted after 90 days.
+
+The current password asked for when someone changes sign-in details (a new address, a PIN, a passkey, a new password) has a limit of its own: after five wrong tries for an account, the next wrong one locks that step for a minute, then two, four and so on up to 30 minutes, from every device. A person who signed in by email link or code, Google, a passkey or the sign-in server in the last 15 minutes is not asked for the password and is not affected. Resetting the password by email clears the lock.
+
 ## Email (SMTP)
 
 Class Compass sends email for invites, email sign-in links and password resets. Email is configured by the IT person on the server, not in the browser: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` in the server's settings file (see `docs/OPERATIONS.md`).
