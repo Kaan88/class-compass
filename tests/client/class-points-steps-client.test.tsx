@@ -26,7 +26,7 @@ vi.mock('../../src/client/themes/Celebration.tsx', () => ({ CELEBRATION_MS: 1_00
 vi.mock('../../src/client/ui/Students.tsx', () => ({ Avatar: () => null }));
 vi.mock('../../src/client/modules/lessons/lessonClient.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/modules/lessons/lessonClient.ts')>()),
-  useLessonState: () => ({ data: { data: { lesson: { id: LESSON } } } }),
+  useLessonState: () => ({ data: { data: { lesson: { id: LESSON }, ...(lessonState === undefined ? {} : { classPoints: lessonState }) } } }),
   useLessonRoster: () => ({ data: { students: [{ id: 's1', fullName: 'Ada Kurgu' }, { id: 's2', fullName: 'Bora Kurgu' }] } }),
 }));
 vi.mock('../../src/client/modules/classPoints/CharacterChooser.tsx', () => ({
@@ -39,10 +39,15 @@ vi.mock('../../src/client/modules/classPoints/CharacterChooser.tsx', () => ({
   ),
 }));
 
+/** What the mocked polled lesson state carries as `classPoints` (undefined: nothing, as before the poll answered). */
+let lessonState: unknown;
+
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
 const { forgetChanges, giveToStudents, undoGive } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
-const { acceptPolledCues, dropCelebrations, enqueueCelebration, forgetCelebrations, useCelebration } = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
+const celebration = await import('../../src/client/themes/Celebration.tsx');
+const cele = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
+const { acceptPolledCues: acceptCues, confirmedUndo, claimFanfare, dropCelebrations, enqueueCelebration: enqueue1, forgetCelebrations, noteCues, PLAYED_TTL_MS, reconcileWaiting, useCelebration } = cele;
 const { StepCelebrationWatcher } = await import('../../src/client/modules/classPoints/StepCelebration.tsx');
 
 const CTX = 'context-fictional-1';
@@ -52,14 +57,24 @@ const rule = (value: number): PointRule => ({ id: `rule-${value}`, label: { en: 
 const cue = (over: Partial<ReachedCue> = {}): ReachedCue => ({ key: 'b1:s1:step-1', batchId: 'b1', studentId: 's1', stepId: 'step-1', kind: 'privilege', threshold: 3, label: STEP.label, ageMs: 0, ...over });
 const putState = (over: Partial<ClassPointsLessonState> = {}) =>
   queryClient.setQueryData(lessonKey(CTX), { etag: null, data: { classPoints: { totals: { s1: 2 }, recent: [], lastPlus: null, steps: [STEP], reachedIds: {}, reached: [], ...over } } });
-const waiting = () => renderHook(() => useCelebration(CTX)).result;
+const waiting = () => renderHook(() => useCelebration(CTX, LESSON)).result;
+/** An answer that left at `at` and arrived at `receivedAt`, accepted at `now` (the watcher's effect). */
+/** The times of the tests are small offsets from this test's start (the stores forget by real expiry). */
+let t0 = 0;
+const acceptPolledCues = (ctx: string, cues: ReachedCue[], receivedAt: number, now: number = receivedAt, requestedAt: number = receivedAt) => {
+  noteCues(cues, { requestedAt: t0 + requestedAt, receivedAt: t0 + receivedAt });
+  acceptCues(ctx, LESSON, cues, t0 + now);
+};
+const enqueueCelebration = (item: Parameters<typeof enqueue1>[0] extends infer T ? Omit<T & object, 'lessonId'> & { lessonId?: string } : never, now?: number) => enqueue1({ lessonId: LESSON, ...item } as Parameters<typeof enqueue1>[0], now === undefined ? undefined : t0 + now);
 const keysOf = (view: { current: { items: Array<{ key: string }> } }) => view.current.items.map((i) => i.key);
 
 beforeEach(() => {
+  t0 = Date.now();
   enqueue.mockClear();
   playEvent.mockClear();
   forgetChanges();
   forgetCelebrations();
+  lessonState = undefined;
   window.sessionStorage.clear();
 });
 afterEach(() => {
@@ -80,7 +95,7 @@ describe('the tap predicts the step it reaches (CPT-4, D-224)', () => {
     expect(cached.reachedIds).toEqual({ s1: ['step-1'] });
     // The poll that brings the same cue plays nothing (the key was played at the tap).
     act(() => view.current.done());
-    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId })], Date.now()));
+    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId })], 0));
     expect(view.current.items).toEqual([]);
   });
 
@@ -165,7 +180,7 @@ describe('the poll brings a step another device reached (CPT-18, D-224)', () => 
 
   it('the steps of one give are ONE card (every child and step of that batch), the next give comes after it, each only on the board of its own class (M2)', () => {
     const view = waiting();
-    const other = renderHook(() => useCelebration('another-context')).result;
+    const other = renderHook(() => useCelebration('another-context', LESSON)).result;
     act(() => {
       acceptPolledCues(CTX, [cue({ key: 'g1:s1:a', batchId: 'g1', stepId: 'a' }), cue({ key: 'g1:s2:a', batchId: 'g1', studentId: 's2', stepId: 'a' }), cue({ key: 'g1:s3:b', batchId: 'g1', studentId: 's3', stepId: 'b', threshold: 5 })], 1_000, 1_000);
       acceptPolledCues(CTX, [cue({ key: 'g2:s1:b', batchId: 'g2', stepId: 'b', threshold: 5 })], 1_000, 1_000);
@@ -302,5 +317,122 @@ describe('CPT-12: choosing from a character celebration', () => {
     expect(screen.getByTestId('step-celebration-step').getAttribute('data-kind')).toBe('character');
     expect(screen.queryByRole('button', { name: 'Choose now' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Great!' })).toBeTruthy();
+  });
+});
+
+describe('second review (Astra, 2026-11-30): the celebration queue (CPT-4, CPT-18, D-224)', () => {
+  const renderBoard = () =>
+    render(
+      <I18nProvider locale="en">
+        <StepCelebrationWatcher context={{ id: CTX } as BoardWatcherProps['context']} layoutSource="default" />
+      </I18nProvider>,
+    );
+
+  it('an answer that sat in transit is judged from when its request left: the age the server said is not the whole age', () => {
+    const view = waiting();
+    // The server said "3 s old", but the request left 14 s before the answer arrived: counted from the request it is 17 s old.
+    act(() => acceptPolledCues(CTX, [cue({ key: 'slow', ageMs: 3_000 })], 14_000, 14_000, 0));
+    expect(view.current.items).toEqual([]);
+    // The same age answered promptly (request and answer together) plays.
+    act(() => acceptPolledCues(CTX, [cue({ key: 'prompt', ageMs: 3_000 })], 14_000, 14_000, 13_900));
+    expect(keysOf(view)).toEqual(['prompt']);
+  });
+
+  it('the age is fixed by the first answer that carried the cue: a later answer never makes it younger', () => {
+    const view = waiting();
+    noteCues([cue({ key: 'again', ageMs: 14_000 })], { requestedAt: t0, receivedAt: t0 });
+    noteCues([cue({ key: 'again', ageMs: 0 })], { requestedAt: t0 + 10_000, receivedAt: t0 + 10_000 });
+    act(() => acceptCues(CTX, LESSON, [cue({ key: 'again', ageMs: 0 })], t0 + 16_000));
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('a reload remembers what this tab predicted: another device’s give for the same child and step is quiet afterwards (race + reload)', async () => {
+    const view = waiting();
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'mine:s1:step-1', batchId: 'mine' }), contextId: CTX }, 10_000);
+    });
+    // "Reload": the page's memory is gone, the tab's sessionStorage stays.
+    vi.resetModules();
+    const fresh = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
+    expect(fresh.acceptPolledCues).not.toBe(acceptCues);
+    fresh.noteCues([cue({ key: 'theirs:s1:step-1', batchId: 'theirs' })], { requestedAt: t0 + 12_000, receivedAt: t0 + 12_000 });
+    fresh.acceptPolledCues(CTX, LESSON, [cue({ key: 'theirs:s1:step-1', batchId: 'theirs' })], t0 + 12_000);
+    const reloaded = renderHook(() => fresh.useCelebration(CTX, LESSON)).result;
+    expect(reloaded.current.items).toEqual([]);
+    expect(view.current.items).toHaveLength(1); // the old module instance still shows its own card
+  });
+
+  it('a played key is kept until it expires, however many keys came since (40 children over 10 steps is 400 keys)', () => {
+    const view = waiting();
+    act(() => {
+      for (let i = 0; i < 400; i += 1) enqueueCelebration({ ...cue({ key: `big:${i}:step-1`, batchId: 'big', studentId: `c${i}`, stepId: `st${i % 10}` }), contextId: CTX }, 1_000 + i);
+    });
+    act(() => view.current.done());
+    expect(enqueueCelebration({ ...cue({ key: 'big:0:step-1', batchId: 'big' }), contextId: CTX }, 5_000)).toBe(false);
+    // After the expiry the key counts as new again.
+    expect(enqueueCelebration({ ...cue({ key: 'big:0:step-1', batchId: 'big' }), contextId: CTX }, 5_000 + PLAYED_TTL_MS + 1)).toBe(true);
+  });
+
+  it('a confirmed Undo forgets the prediction: another device’s give for that child and step then celebrates', () => {
+    const view = waiting();
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'mine:s1:step-1', batchId: 'mine' }), contextId: CTX }, 10_000);
+    });
+    act(() => view.current.done());
+    act(() => confirmedUndo('mine', t0 + 10_500));
+    act(() => acceptPolledCues(CTX, [cue({ key: 'theirs:s1:step-1', batchId: 'theirs' })], 12_000, 12_000));
+    expect(keysOf(view)).toEqual(['theirs:s1:step-1']);
+  });
+
+  it('the queue is keyed by lesson: a card of an earlier lesson is never shown in the next one, and leaving it is dropped', () => {
+    const view = waiting();
+    const next = renderHook(() => useCelebration(CTX, 'lesson-fictional-2')).result;
+    act(() => {
+      enqueue1({ ...cue({ key: 'old:s1:step-1', batchId: 'old' }), contextId: CTX, lessonId: LESSON });
+    });
+    expect(keysOf(view)).toEqual(['old:s1:step-1']);
+    expect(next.current.items).toEqual([]);
+    // The watcher of the next lesson reconciles: nothing of the first lesson stays in line.
+    act(() => reconcileWaiting(CTX, 'lesson-fictional-2', new Set()));
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('a waiting card another device brought goes when the next answer no longer lists its give (Undo, a void); the card on screen stays', () => {
+    const view = waiting();
+    act(() => acceptPolledCues(CTX, [cue({ key: 'g1:s1:a', batchId: 'g1', stepId: 'a' }), cue({ key: 'g2:s2:a', batchId: 'g2', studentId: 's2', stepId: 'a' })], 1_000));
+    expect(keysOf(view)).toEqual(['g1:s1:a']); // the first give's card is the one on screen
+    act(() => reconcileWaiting(CTX, LESSON, new Set(['g1:s1:a', 'g2:s2:a'])));
+    act(() => reconcileWaiting(CTX, LESSON, new Set(['g1:s1:a']))); // g2 was taken back
+    act(() => view.current.done());
+    expect(view.current.items).toEqual([]);
+    // The giving tab's own waiting card (not from the poll) is not touched by what the poll says.
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'mine:s1:b', batchId: 'mine', stepId: 'b' }), contextId: CTX });
+      enqueueCelebration({ ...cue({ key: 'mine2:s2:b', batchId: 'mine2', studentId: 's2', stepId: 'b' }), contextId: CTX });
+      reconcileWaiting(CTX, LESSON, new Set());
+    });
+    expect(keysOf(view)).toEqual(['mine:s1:b']);
+    act(() => view.current.done());
+    expect(keysOf(view)).toEqual(['mine2:s2:b']);
+  });
+
+  it('the fanfare plays once per give for the tab, not once per mount: leaving the board and coming back before OK is silent', () => {
+    vi.mocked(celebration.celebrate).mockClear();
+    enqueueCelebration({ ...cue({ key: 'one:s1:step-1', batchId: 'one' }), contextId: CTX });
+    const first = renderBoard();
+    expect(celebration.celebrate).toHaveBeenCalledTimes(1);
+    first.unmount();
+    renderBoard();
+    expect(screen.getByTestId('step-celebration-card')).toBeTruthy(); // the card is still there
+    expect(celebration.celebrate).toHaveBeenCalledTimes(1); // but no second fanfare
+    expect(claimFanfare(CTX, 'one')).toBe(false);
+    expect(claimFanfare(CTX, 'other')).toBe(true);
+  });
+
+  it('a lesson state from an older version of the app (no steps, no cues) does not break the board', () => {
+    lessonState = { totals: { s1: 1 }, recent: [], lastPlus: null };
+    enqueueCelebration({ ...cue({ key: 'safe:s1:step-1', batchId: 'safe' }), contextId: CTX });
+    expect(() => renderBoard()).not.toThrow();
+    expect(screen.getByTestId('step-celebration-card')).toBeTruthy();
   });
 });

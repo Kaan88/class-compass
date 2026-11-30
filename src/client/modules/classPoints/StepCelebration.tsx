@@ -21,10 +21,10 @@ import { Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { IconImage, IconTrophy } from '../../ui/icons.tsx';
 import { Avatar } from '../../ui/Students.tsx';
-import { receivedAtOf, useLessonRoster, useLessonState } from '../lessons/lessonClient.ts';
+import { useLessonRoster, useLessonState } from '../lessons/lessonClient.ts';
 import type { BoardWatcherProps } from '../types.ts';
 import { CharacterChooser } from './CharacterChooser.tsx';
-import { acceptPolledCues, useCelebration, type CelebrationItem } from './stepCelebrations.ts';
+import { acceptPolledCues, claimFanfare, reconcileWaiting, useCelebration, type CelebrationItem } from './stepCelebrations.ts';
 
 /** A card another device's give brought closes this long after the celebration itself ends. */
 export const AUTO_CLOSE_EXTRA_MS = 4000;
@@ -46,17 +46,22 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const state = lessonQuery.data?.data.classPoints ?? null;
   const lessonId = lessonQuery.data?.data.lesson?.id ?? null;
   const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
-  const { items, done } = useCelebration(context.id);
+  const { items, done } = useCelebration(context.id, lessonId);
   const [choice, setChoice] = useState<{ batchId: string; contextId: string; studentId: string } | null>(null);
   const [touched, setTouched] = useState<string | null>(null); // the give whose card someone started to use: it no longer closes by itself
   const [completed, setCompleted] = useState<{ batchId: string; contextId: string; students: string[] } | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const [returnFocus, setReturnFocus] = useState(false);
 
-  // Steps other devices' gives reached (D-224): queued when fresh, otherwise only marked as played.
+  // Steps other devices' gives reached (D-224): queued when fresh (counted from when the request for this answer left), otherwise only
+  // marked as played; a waiting card whose give the server no longer lists (Undo, a void) or of another lesson goes. A copy of the
+  // lesson state from an older version (no `reached`) reads as none.
   useEffect(() => {
-    if (state?.reached.length) acceptPolledCues(context.id, state.reached, receivedAtOf.get(state) ?? Date.now());
-  }, [context.id, state]);
+    if (!state || !lessonId) return;
+    const reached = state.reached ?? [];
+    if (reached.length) acceptPolledCues(context.id, lessonId, reached);
+    reconcileWaiting(context.id, lessonId, new Set(reached.map((c) => c.key)));
+  }, [context.id, lessonId, state]);
 
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
   const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' });
@@ -72,9 +77,10 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
     if (!selected && returnFocus) card.current?.focus();
   }, [selected, returnFocus]);
 
-  // One fanfare and full-screen show per give, when its card appears (never on load: only a step reached by a give is queued).
+  // One fanfare and full-screen show per give, when its card appears (never on load: only a step reached by a give is queued). The
+  // claim is the tab's, not this component's: a board left and reopened before the card is dismissed shows it without the fanfare.
   useEffect(() => {
-    if (batchId) celebrate(headline);
+    if (batchId && claimFanfare(context.id, batchId)) celebrate(headline);
   }, [batchId]); // once per give: the headline is only its words
 
   // A screen nobody gave on closes the card by itself, after the celebration has had its time.
@@ -86,7 +92,7 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
 
   if (!items.length) return null;
   const children = [...new Set(items.map((i) => i.studentId))].map((id) => roster.find((s) => s.id === id)).filter((s) => s !== undefined);
-  const hasPictures = (i: CelebrationItem) => state?.steps.find((s) => s.id === i.stepId)?.hasPictures ?? i.hasPictures ?? false;
+  const hasPictures = (i: CelebrationItem) => state?.steps?.find((s) => s.id === i.stepId)?.hasPictures ?? i.hasPictures ?? false;
   const eligible = new Set(items.filter((i) => i.kind === 'character' && hasPictures(i) && nameOf(i.studentId)).map((i) => i.studentId));
   const chosen = completed?.batchId === batchId && completed.contextId === context.id ? completed.students : [];
   const canChoose = lessonId !== null && eligible.size > 0;
