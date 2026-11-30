@@ -1010,7 +1010,7 @@ describe('S41 review: the provider’s sentence is never logged; field paths are
     expect(refusalHint({ type: 'invalid_request_error', code: 'context_length_exceeded', message: 'x' })).toBe('invalid_request_error context_length_exceeded OTHER');
   });
 
-  it('the final server log record of a refused request holds none of the Astra examples (record captured)', async () => {
+  it('the record `providerFailureLog` builds from a refused request holds none of the Astra examples (the object, not the emitted line: the line the server logs is captured in assistant-chat-stream.test.ts)', async () => {
     const lines: unknown[] = [];
     const messages = [
       'messages.0.content: Bad value ｢Elif Kaya｣ for the field',

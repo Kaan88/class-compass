@@ -221,6 +221,30 @@ describe('D-203: the failure log line', () => {
   });
 });
 
+describe('D-229: the log line of a refused request (the emitted record)', () => {
+  it('a 400 whose message quotes a name reaches the server log as codes only: the line the logger wrote is captured and scanned', async () => {
+    await withAssistant(async () => {
+      logs.length = 0;
+      fake.override = (_req, res) => {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { type: 'invalid_request_error', message: "messages.1.content: Bad value ｢Elif Kaya｣ for the field; 'the twins' book belongs to Elif Kaya' is not allowed" } }));
+        return true;
+      };
+      const chat = await newChat({ connectionId: conn.openai, model: 'fake-chat' });
+      expect(endOf(await ask(chat.id, SECRET_QUESTION))).toMatchObject({ end: 'error' });
+      const lines = failureLines();
+      expect(lines.length).toBeGreaterThan(0);
+      for (const l of lines) {
+        expect(l).toMatchObject({ level: 40, assistantProviderFailure: { failure: 'PROVIDER_ERROR', httpStatus: 400 } });
+        expect(typeof l.assistantProviderFailure.providerHint).toBe('string');
+        expect(l.assistantProviderFailure.providerHint).toMatch(/^invalid_request_error /u);
+      }
+      const all = logs.join(String.fromCharCode(10));
+      for (const name of ['Elif', 'Kaya', 'twins', 'book', SECRET_QUESTION]) expect(all, name).not.toContain(name);
+    });
+  });
+});
+
 describe('D-204: a PIN lock during the answer', () => {
   /** A classroom device of teacher A (ayse.teacher), unlocked with its PIN. */
   async function classroomDevice() {
