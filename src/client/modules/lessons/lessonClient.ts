@@ -33,6 +33,15 @@ export const routinesKey = (contextId: string) => ['classroom', 'routines', cont
 
 export const POLL_MS = 5000;
 
+/**
+ * When this device got the answer a part of the lesson state came from (S38a, D-220): keyed by the part's
+ * object, which a spread of the state keeps, so a later render still knows how old a line really is.
+ */
+export const receivedAtOf = new WeakMap<object, number>();
+const noteReceived = (data: LessonStateData, at: number) => {
+  if (data.classPoints) receivedAtOf.set(data.classPoints, at);
+};
+
 // ---------------------------------------------------------------- server clock
 let offsetMs = 0;
 const clockListeners = new Set<() => void>();
@@ -62,6 +71,7 @@ async function fetchLesson(contextId: string): Promise<LessonQueryData> {
   if (r.notModified && prev) return keepWhilePending(contextId, prev);
   if (r.notModified) return fetchLessonFresh(contextId);
   learnOffset(r.data.serverNow, r.receivedAt);
+  noteReceived(r.data, r.receivedAt);
   // A changed attendance stamp means someone (maybe another teacher) changed attendance.
   if (prev && prev.data.attendanceStamp !== r.data.attendanceStamp) void queryClient.invalidateQueries({ queryKey: ['classroom', 'roster', contextId] });
   return keepWhilePending(contextId, { etag: r.etag, data: r.data });
@@ -81,6 +91,7 @@ async function fetchLessonFresh(contextId: string): Promise<LessonQueryData> {
   const r = await callConditional(L.getLessonState, { contextId }, null);
   if (r.notModified) throw new Error('unexpected 304');
   learnOffset(r.data.serverNow, r.receivedAt);
+  noteReceived(r.data, r.receivedAt);
   return { etag: r.etag, data: r.data };
 }
 

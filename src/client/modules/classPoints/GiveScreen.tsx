@@ -30,7 +30,7 @@ import type { ClassroomContext, DashboardSlotProps } from '../types.ts';
 import { giveToStudents, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
 
 /** The button's name: "Points and achievements" while both modules are on, "Class Points" when it is alone. */
-export const dockLabelFor = (context: ClassroomContext): MessageKey => (context.modules.achievements ? 'classPoints.dockBoth' : 'classPoints.name');
+export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.name');
 
 /** A rule's picture: the badge glyph alone (no tier frame), drawn in the text colour. */
 export function RuleIcon({ icon, size = '1.4em' }: { icon: string; size?: string }) {
@@ -58,8 +58,16 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
   const who = (ids: readonly string[]) => (ids.length <= NAMED_MAX ? ids.map(nameOf).join(', ') : t('classPoints.children', { count: ids.length }));
   const allPicked = here.length > 0 && here.every((s) => picked.includes(s.id));
-  const groupPicked = (ids: readonly string[]) => ids.every((id) => picked.includes(id));
-  const toggleGroup = (ids: readonly string[]) => setPicked((p) => (groupPicked(ids) ? p.filter((x) => !ids.includes(x)) : [...p, ...ids.filter((x) => !p.includes(x))]));
+  // A group's children who are here: an absent child is never ticked, counted or given a point through a group.
+  const presentIn = (ids: readonly string[]) => ids.filter((id) => here.some((s) => s.id === id));
+  const groupPicked = (ids: readonly string[]) => {
+    const present = presentIn(ids);
+    return present.length > 0 && present.every((id) => picked.includes(id));
+  };
+  const toggleGroup = (ids: readonly string[]) => {
+    const present = presentIn(ids);
+    setPicked((p) => (groupPicked(ids) ? p.filter((x) => !present.includes(x)) : [...p, ...present.filter((x) => !p.includes(x))]));
+  };
   const data = q.data;
   if (!data?.enabled) return null;
   const plus = data.pointRules.filter((r) => r.value > 0);
@@ -93,9 +101,10 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
     <Button key={r.id} className="cc-points-rule" isDisabled={picked.length === 0} onPress={() => void give(r)} data-testid="points-rule" data-sign={r.value > 0 ? 'plus' : 'minus'}>
       <RuleIcon icon={r.icon} />
       <span className="cc-points-rule__label">{ruleText(r)}</span>
-      <strong className="cc-points-rule__value" aria-label={t(r.value > 0 ? 'classPoints.valuePlus' : 'classPoints.valueMinus', { count: Math.abs(r.value) })}>
+      <strong className="cc-points-rule__value" aria-hidden="true">
         {signedValue(r.value)}
       </strong>
+      <span className="cc-visually-hidden">{t(r.value > 0 ? 'classPoints.valuePlus' : 'classPoints.valueMinus', { count: Math.abs(r.value) })}</span>
     </Button>
   );
 
@@ -119,7 +128,7 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
                 {groupPicked(g.memberIds) ? <IconCheck /> : null}
                 <GroupPicto icon={g.icon} size="1.4em" />
                 <span>{pickText(g.name, locale)}</span>
-                <span className="cc-muted">{t('classPoints.children', { count: g.memberIds.length })}</span>
+                <span className="cc-muted">{t('classPoints.children', { count: presentIn(g.memberIds).length })}</span>
               </Button>
             ))}
           </div>

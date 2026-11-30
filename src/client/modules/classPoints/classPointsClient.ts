@@ -5,8 +5,9 @@
  *
  * The rule 7 exception (D-220): a change line (plus or minus) is shown for 30 seconds. The server says
  * how old a change was when it answered (`ageMs`); the first time a batch is seen here its end time is
- * fixed from this device's own clock, and a later poll of the same batch never moves it, so a line
- * never comes back and is never lengthened by a slow answer. Nothing is drawn from the age of the
+ * fixed from the moment this device RECEIVED the answer (`receivedAt`, not the first render, so a box
+ * that mounts late does not lengthen a line), and a later poll of the same batch never moves it, so a
+ * line never comes back and is never lengthened by a slow answer. Nothing is drawn from the age of the
  * server's clock. Minus points make no sound and no animation; a plus plays the existing
  * `pointAwarded` cue, only on the device where the teacher tapped, at the tap.
  */
@@ -20,14 +21,16 @@ import { call } from '../../lib/api.ts';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
 import { queryClient } from '../../lib/queryClient.ts';
 import { playEvent } from '../../themes/index.tsx';
-import { activeLessonsKey, lessonKey, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
+import { activeLessonsKey, lessonKey, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
 
+const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
 
 /** Listed in the manifest: a give or an Undo refreshes the lesson state and the give screen's list. */
 export const classPointsInvalidation: CommandInvalidation = {
   prefix: 'classPoints.',
-  keys: (op) => (op.contextId ? [classPointsKey(op.contextId), lessonKey(op.contextId), activeLessonsKey] : [['classroom', 'classPoints'], ['classroom', 'lesson']]),
+  // By prefix: the real key ends in the lesson id (or null), so a key ending in null would match only one of them.
+  keys: (op) => (op.contextId ? [classPointsPrefix(op.contextId), lessonKey(op.contextId), activeLessonsKey] : [['classroom', 'classPoints'], ['classroom', 'lesson']]),
 };
 
 export interface ClassPointsView {
@@ -49,9 +52,9 @@ export function useClassPointsView(contextId: string, lessonId: string | undefin
 /** batch id -> the local time (ms) from which the line is hidden. Set once, the first time it is seen. */
 const endsAt = new Map<string, number>();
 
-/** Fixes the end of every change not seen before; returns those still shown at `now`. */
-function visibleChanges(changes: readonly PointChange[], now: number): PointChange[] {
-  for (const c of changes) if (!endsAt.has(c.batchId)) endsAt.set(c.batchId, now + MINUS_SHOWN_MS - c.ageMs);
+/** Fixes the end of every change not seen before (from `receivedAt`, when the answer came); returns those still shown at `now`. */
+export function visibleChanges(changes: readonly PointChange[], now: number, receivedAt: number = now): PointChange[] {
+  for (const c of changes) if (!endsAt.has(c.batchId)) endsAt.set(c.batchId, receivedAt + MINUS_SHOWN_MS - c.ageMs);
   if (endsAt.size > 500) for (const [k, t] of endsAt) if (t < now - 120_000) endsAt.delete(k);
   return changes.filter((c) => (endsAt.get(c.batchId) ?? 0) > now);
 }
@@ -71,7 +74,7 @@ export function usePointsState(contextId: string): ClassPointsLessonState | null
 export function useChanges(state: ClassPointsLessonState | null): { shown: PointChange[]; lastPlus: PointChange | null } {
   const [, tick] = useState(0);
   const now = Date.now();
-  const shown = state ? visibleChanges(state.recent, now) : [];
+  const shown = state ? visibleChanges(state.recent, now, receivedAtOf.get(state) ?? now) : [];
   const next = Math.min(...shown.map((c) => endsAt.get(c.batchId) ?? Infinity));
   useEffect(() => {
     if (!Number.isFinite(next)) return;
@@ -83,7 +86,13 @@ export function useChanges(state: ClassPointsLessonState | null): { shown: Point
 
 // ---------------------------------------------------------------- give and undo
 function patchState(contextId: string, fn: (s: ClassPointsLessonState) => ClassPointsLessonState) {
-  queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q?.data.classPoints ? { etag: null, data: { ...q.data, classPoints: fn(q.data.classPoints) } } : q));
+  queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => {
+    if (!q?.data.classPoints) return q;
+    const next = fn(q.data.classPoints);
+    const at = receivedAtOf.get(q.data.classPoints); // the older lines keep the time their answer came
+    if (at !== undefined) receivedAtOf.set(next, at);
+    return { etag: null, data: { ...q.data, classPoints: next } };
+  });
 }
 
 /**
@@ -107,6 +116,7 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
     const change: PointChange = { batchId: opId, label: rule.label, icon: rule.icon, value: rule.value, studentIds, ageMs: 0 };
     return { totals, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
   });
+  endsAt.set(opId, Date.now() + MINUS_SHOWN_MS); // the line this tap made is shown from the tap
   const give: PointGive = { batchId: opId, ruleId: rule.id, label: rule.label, icon: rule.icon, value: rule.value, studentIds, undoable: true };
   queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: [give, ...v.gives] } : v));
   if (rule.value > 0) playEvent('pointAwarded');
