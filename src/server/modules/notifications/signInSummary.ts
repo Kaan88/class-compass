@@ -16,6 +16,7 @@ import { addDays, endOfLocalDay, localDate, localHour } from '../../../domain/da
 import { dateTimeFormat } from '../../../shared/intl.ts';
 import { categoryOn } from '../../../shared/notifications.ts';
 import { hourBucket, SIGN_IN_EVENT_KINDS, SIGN_IN_EVENT_RETENTION_DAYS, SIGN_IN_FIRST_WINDOW_MS, SIGN_IN_MAX_WINDOW_MS, SIGN_IN_SUMMARY_HOUR, SIGN_IN_WINDOW_DATE_OPTIONS, signInTotal, type SignInCounts } from '../../../shared/signInAlerts.ts';
+import { flushSignInEvents } from '../auth/signInAlerts.ts';
 import { tx } from '../../db/client.ts';
 import { notifications, signInEvents, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -45,6 +46,8 @@ function countsBetween(deps: Pick<AppDeps, 'db'>, from: number, to: number): Sig
 export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>): SignInSummaryResult {
   const now = deps.now();
   const tz = getSchoolSettings(deps.db).timezone;
+  // Refused requests wait in memory for a minute at most; write them so this summary counts them.
+  flushSignInEvents(deps.db);
   const none: SignInSummaryResult = { made: false, total: 0, notified: 0 };
   const today = localDate(now, tz);
   const catchUp = localHour(now, tz) < SIGN_IN_SUMMARY_HOUR;
@@ -102,9 +105,11 @@ export async function mailSignInSummary(deps: AppDeps, summary: SignInSummaryRes
   for (const id of summary.recipients) {
     await yieldToEventLoop();
     // An address, role or preference may have changed while a previous send was in flight.
-    const admin = deps.db.select({ email: users.email, locale: users.locale }).from(users)
+    const admin = deps.db.select({ email: users.email, locale: users.locale, verifiedAt: users.emailVerifiedAt }).from(users)
       .where(and(eq(users.id, id), eq(users.role, 'admin'), isNull(users.disabledAt))).get();
-    if (!admin?.email || !categoryOn(getUserSetting(deps.db, id, 'notifications.settings'), 'signInAlert')) continue;
+    // Only an address a mail has proven (an administrator's edit leaves it unverified until then): the
+    // counts go nowhere else. The in-app notice does not depend on it (second review, 2026-11-30).
+    if (!admin?.email || admin.verifiedAt === null || !categoryOn(getUserSetting(deps.db, id, 'notifications.settings'), 'signInAlert')) continue;
     const mail = signInSummaryMail(admin.locale, summary, link);
     try {
       await mailer.send({ to: admin.email, ...mail });

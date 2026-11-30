@@ -37,7 +37,7 @@ import { hashPassword, newId, openSecret, randomToken, sealSecret, timingSafeEqu
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { notify } from '../../lib/notify.ts';
 import { emailResetEnabled } from '../../lib/mailer.ts';
-import { recordSignInEvent } from './signInAlerts.ts';
+import { markLockRefusal, recordSignInEvent } from './signInAlerts.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { actorFor, createSession, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
 
@@ -350,10 +350,14 @@ export function completeEmailLink(deps: AppDeps, token: string) {
  */
 function checkCode(deps: AppDeps, kind: CodeKind, binding: string, code: string) {
   const now = deps.now();
-  const rows = activeTokens(deps.db, kind, eq(oneTimeTokens.bindingHash, hashOf(deps, 'bind', binding)), now)
+  const candidates = activeTokens(deps.db, kind, eq(oneTimeTokens.bindingHash, hashOf(deps, 'bind', binding)), now)
     .all()
-    .filter((r) => r.codeHash && r.codeAttempts < CODE_MAX_ATTEMPTS && !codeLocked(deps.db, kind, r.userId, now));
-  if (!rows.length) return { row: null, wrong: false };
+    .filter((r) => r.codeHash && r.codeAttempts < CODE_MAX_ATTEMPTS);
+  const rows = candidates.filter((r) => !codeLocked(deps.db, kind, r.userId, now));
+  // `locked`: there was a code to check but every account it belongs to is in its code lock. The public
+  // answer stays the same as for a wrong code; the count for the administrators' summary is told apart
+  // (a refusal by a lock, not a wrong code; second review of S43, 2026-11-30).
+  if (!rows.length) return { row: null, wrong: false, locked: candidates.length > 0 };
   const given = hashOf(deps, 'code', code);
   const match = rows.find((r) => timingSafeEqualStr(r.codeHash!, given));
   if (match) return { row: match, wrong: false };
@@ -376,9 +380,12 @@ export function completeEmailCode(deps: AppDeps, requestId: string, code: string
   // transaction before the error is thrown.
   const checked = tx(deps.db, () => {
     const c = checkCode(deps, 'email_signin', requestId, code);
-    return c.row ? { ok: true as const, result: finishEmailSignIn(deps, c.row) } : { ok: false as const, attemptsLeft: c.attemptsLeft ?? 0 };
+    return c.row ? { ok: true as const, result: finishEmailSignIn(deps, c.row) } : { ok: false as const, attemptsLeft: c.attemptsLeft ?? 0, locked: 'locked' in c && c.locked === true };
   });
-  if (!checked.ok) throw new AppError('UNAUTHENTICATED', 'Wrong or expired code', { reason: 'SIGNIN_CODE_INVALID', attemptsLeft: checked.attemptsLeft });
+  if (!checked.ok) {
+    const err = new AppError('UNAUTHENTICATED', 'Wrong or expired code', { reason: 'SIGNIN_CODE_INVALID', attemptsLeft: checked.attemptsLeft });
+    throw checked.locked ? markLockRefusal(err) : err;
+  }
   return checked.result;
 }
 

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { REAUTH_RATE_LIMIT_MAX } from '../../src/server/config.ts';
 import { tx } from '../../src/server/db/client.ts';
 import { notifications } from '../../src/server/db/schema.ts';
+import { runNotificationTick } from '../../src/server/modules/notifications/digest.ts';
 import { writeAdminNotification } from '../../src/server/modules/notifications/writer.ts';
 import { Client, FakeMailer, makeEnv, seedUser, type TestEnv } from '../helpers.ts';
 import { PASSWORD } from '../mcp-helpers.ts';
@@ -152,6 +153,15 @@ describe('a notice to administrators when an address changes (S40, D-228)', () =
     expect((await s.admin.get('/api/teacher/notifications')).status).toBe(403);
     // A group filter on the teacher page never lists it either.
     expect(await ok(s.teacherA.get('/api/teacher/notifications?group=other'))).toMatchObject({ items: [] });
+    // The digest really runs for the teacher (an address, the switch on, the hour reached): nothing is in it.
+    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 0, includeNames: true } }));
+    mailer.sent.length = 0;
+    env.clock.advance(60 * 60_000);
+    const before = rows();
+    await runNotificationTick(env.deps);
+    expect(mailer.sent.filter((m) => m.to === 'ayse.new@school.example')).toEqual([]);
+    expect(env.db.$client.prepare('select user_id u, status st from notification_digests').all()).toEqual([{ u: s.ayse.id, st: 'empty' }]);
+    expect(rows()).toEqual(before); // the administrators' rows are left alone by the teacher digest
   });
 });
 
@@ -181,7 +191,7 @@ describe('administrator notice writer dedupe (ACC-9, D-228)', () => {
     // required by the schema, but these summaries are not about a record (`entityId: null`).
     const write = (count: number) => tx(env.db, () => writeAdminNotification(env.deps, {
       category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: null, actorUserId: second.id, count,
-    }, { excludeActor: false, dedupe, aboutPerson: false }));
+    }, { excludeActor: false, dedupe, aboutPerson: false, mandatory: false }));
     env.clock.advance((13 * 60 + 59) * 60_000); // 23:59 at school, 20:59 UTC
     write(1);
     const first = rows();
@@ -216,7 +226,7 @@ describe('administrator notice writer dedupe (ACC-9, D-228)', () => {
     const { second } = await school();
     const write = (localDate?: string) => tx(env.db, () => writeAdminNotification(env.deps, {
       category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: null, actorUserId: second.id, ...(localDate ? { localDate } : {}),
-    }, { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false }));
+    }, { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false, mandatory: false }));
     write('2026-11-08'); // written on 2026-11-09 about the day before
     expect(rows().map((r) => r.localDate)).toEqual(['2026-11-08', '2026-11-08']);
     write('2026-11-08'); // the same day again changes nothing

@@ -141,15 +141,18 @@ export const isAdminCategory = (c: NotificationCategory): c is AdminCategory => 
  *   to its count) or `dailyOnce` (one row a day, later events change nothing: a summary a tick writes).
  *   See `writeAdminNotification`.
  * - `aboutPerson`: `entityId` is an account, whose name the page shows.
+ * - `mandatory`: written whatever the administrator's stored preference says (no switch exists; an old or
+ *   hand-written `false` cannot silence it). `signInAlert` is not mandatory: its stored preference is respected.
  */
 export interface AdminCategoryRule {
   excludeActor: boolean;
   dedupe: 'entity' | 'daily' | 'dailyOnce';
   aboutPerson: boolean;
+  mandatory: boolean;
 }
 export const ADMIN_CATEGORY_RULES: Readonly<Record<AdminCategory, AdminCategoryRule>> = {
-  emailChanged: { excludeActor: true, dedupe: 'entity', aboutPerson: true },
-  signInAlert: { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false },
+  emailChanged: { excludeActor: true, dedupe: 'entity', aboutPerson: true, mandatory: true },
+  signInAlert: { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false, mandatory: false },
 };
 
 /** Longest snippet of student text on the notifications page (characters, then "…"). */

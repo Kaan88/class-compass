@@ -126,13 +126,27 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
     if (userKey && recordFailure(db, userKey, now, LOGIN_FREE_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
     throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
   }
-  clearFailures(db, ipKey);
-  if (userKey) clearFailures(db, userKey);
-  // A password that works at sign-in also ends a lock on re-authentication (the same person, proven).
-  clearReauthFailures(db, user.id);
-  const { session, token } = createSession(deps, { kind: 'user', userId: user.id }, now, SESSION_ABSOLUTE_MS, 'password');
-  audit(db, { type: 'user', id: user.id, role: user.role }, { action: 'auth.login', entity: 'user', entityId: user.id, after: { method: 'password' } }, now);
-  return { user, session, token };
+  // The hash took time to check. An administrator's reset (or a deactivation, or switching passwords off)
+  // may have landed meanwhile: the write re-reads the account and needs the very hash that was verified
+  // to still be the current one, so a password that no longer works cannot open a session after the
+  // reset revoked them all (second review of S40, 2026-11-30).
+  const result = tx(db, () => {
+    const fresh = db.select().from(users).where(eq(users.id, user.id)).get();
+    if (!fresh || fresh.disabledAt || fresh.passwordHash !== user.passwordHash || passwordBlocked(db)) return null;
+    clearFailures(db, ipKey);
+    if (userKey) clearFailures(db, userKey);
+    // A password that works at sign-in also ends a lock on re-authentication (the same person, proven).
+    clearReauthFailures(db, fresh.id);
+    const { session, token } = createSession(deps, { kind: 'user', userId: fresh.id }, now, SESSION_ABSOLUTE_MS, 'password');
+    audit(db, { type: 'user', id: fresh.id, role: fresh.role }, { action: 'auth.login', entity: 'user', entityId: fresh.id, after: { method: 'password' } }, now);
+    return { user: fresh, session, token };
+  });
+  if (!result) {
+    // Outside the transaction, so the count survives the refusal.
+    if (recordFailure(db, ipKey, now, IP_MAX_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
+    throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
+  }
+  return result;
 }
 
 export function createSession(
@@ -273,12 +287,27 @@ export async function changePassword(deps: AppDeps, user: UserRow, session: Sess
   const passwordHash = await hashPassword(next);
   const now = deps.now();
   tx(deps.db, () => {
+    assertAccountStillAsVerified(deps.db, user, session, now);
     deps.db.update(users).set({ passwordHash, mustChangePassword: false, updatedAt: now }).where(eq(users.id, user.id)).run();
     revokeAllUserSessions(deps.db, user.id, now, session.id);
     invalidateResetTokens(deps.db, user.id, now);
     revokeAllUserMcpTokens(deps.db, actorFor(user), user.id, now, 'password_change');
     audit(deps.db, actorFor(user), { action: 'auth.password_change', entity: 'user', entityId: user.id }, now);
   });
+}
+
+/**
+ * Called inside the write transaction of a change that first awaited a slow hash (the current password
+ * check, the new hash): an administrator's reset, a deactivation or the person ending this session may
+ * have happened in between (second review of S40, 2026-11-30). The account must still be active with the
+ * very password hash that was verified, and the session that asked must still be live; otherwise the
+ * change would overwrite the reset or act for a session that was ended.
+ */
+function assertAccountStillAsVerified(db: Db, user: UserRow, session: SessionRow, now: number) {
+  const fresh = db.select({ passwordHash: users.passwordHash, disabledAt: users.disabledAt }).from(users).where(eq(users.id, user.id)).get();
+  const live = db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, session.id), isNull(sessions.revokedAt), gt(sessions.expiresAt, now))).get();
+  if (!fresh || fresh.disabledAt || !live) throw new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.');
+  if (fresh.passwordHash !== user.passwordHash) throw new AppError('CONFLICT', 'The password of this account was changed meanwhile. Sign in again.', { reason: 'ACCOUNT_CHANGED' });
 }
 
 /**
@@ -322,8 +351,11 @@ export async function setPin(deps: AppDeps, user: UserRow, session: SessionRow, 
   await assertReauth(deps, user, session, currentPassword);
   const pinHash = await hashPin(deps.config.SECRET_PEPPER, pin);
   const now = deps.now();
-  deps.db.update(users).set({ pinHash, updatedAt: now }).where(eq(users.id, user.id)).run();
-  audit(deps.db, actorFor(user), { action: 'auth.pin_set', entity: 'user', entityId: user.id }, now);
+  tx(deps.db, () => {
+    assertAccountStillAsVerified(deps.db, user, session, now);
+    deps.db.update(users).set({ pinHash, updatedAt: now }).where(eq(users.id, user.id)).run();
+    audit(deps.db, actorFor(user), { action: 'auth.pin_set', entity: 'user', entityId: user.id }, now);
+  });
 }
 
 export function enterClassroom(deps: AppDeps, user: UserRow, session: SessionRow) {
@@ -358,31 +390,55 @@ export async function unlockPin(deps: AppDeps, user: UserRow, session: SessionRo
   if (!user.pinHash) throw new AppError('VALIDATION', 'No PIN set', { reason: 'PIN_NOT_SET' });
   const ok = await verifyPin(deps.config.SECRET_PEPPER, user.pinHash, pin);
   now = deps.now();
-  if (!ok) {
-    const failures = session.pinFailures + 1;
+  // Checks that overlap (two requests sent at once) each started from the same row. What counts is the
+  // row as it is NOW: the increment and the transition (pause, sign-out) are decided in one synchronous
+  // transaction from the current state, and a pause or sign-out is counted for the summary only by the
+  // check that caused it (second review of S40/S43, 2026-11-30).
+  type Outcome =
+    | { kind: 'unlocked'; until: number }
+    | { kind: 'ended' }
+    | { kind: 'locked'; until: number; failures: number }
+    | { kind: 'wrong'; failures: number };
+  const outcome = tx(deps.db, (): Outcome => {
+    const row = deps.db.select().from(sessions).where(eq(sessions.id, session.id)).get();
+    if (!row || row.revokedAt !== null) return { kind: 'ended' };
+    if (row.pinLockedUntil && row.pinLockedUntil > now) return { kind: 'locked', until: row.pinLockedUntil, failures: row.pinFailures };
+    if (ok) {
+      const until = now + PIN_UNLOCK_MS;
+      deps.db.update(sessions).set({ pinUnlockedUntil: until, pinFailures: 0, pinLockedUntil: null }).where(eq(sessions.id, session.id)).run();
+      return { kind: 'unlocked', until };
+    }
+    const failures = row.pinFailures + 1;
     if (failures >= PIN_REVOKE_FAILURES) {
       revokeSession(deps.db, session.id, now);
       recordSignInEvent(deps.db, 'pinSignOut', now);
       audit(deps.db, actorFor(user), { action: 'auth.pin_session_revoked', entity: 'session', entityId: session.id }, now);
-      throw new AppError('UNAUTHENTICATED', 'Too many wrong PINs. Sign in again.');
+      return { kind: 'ended' };
     }
     const pinLockedUntil = failures >= PIN_FREE_FAILURES ? now + PIN_LOCKOUT_MS : null;
     deps.db.update(sessions).set({ pinFailures: failures, pinLockedUntil }).where(eq(sessions.id, session.id)).run();
     audit(deps.db, actorFor(user), { action: 'auth.pin_failed', entity: 'session', entityId: session.id, after: { failures } }, now);
     if (pinLockedUntil) {
       recordSignInEvent(deps.db, 'pinPause', now);
-      throw new AppError('PIN_LOCKED_OUT', 'Too many wrong PINs. Wait and try again.', pinLockoutDetails(pinLockedUntil, failures, now));
+      return { kind: 'locked', until: pinLockedUntil, failures };
     }
-    throw new AppError('UNAUTHENTICATED', 'Wrong PIN', {
-      reason: 'WRONG_PIN',
-      failures,
-      triesBeforePause: Math.max(0, PIN_FREE_FAILURES - failures),
-      attemptsBeforeSignOut: Math.max(0, PIN_REVOKE_FAILURES - failures),
-    });
+    return { kind: 'wrong', failures };
+  });
+  switch (outcome.kind) {
+    case 'unlocked':
+      return outcome.until;
+    case 'ended':
+      throw new AppError('UNAUTHENTICATED', 'Too many wrong PINs. Sign in again.');
+    case 'locked':
+      throw new AppError('PIN_LOCKED_OUT', 'Too many wrong PINs. Wait and try again.', pinLockoutDetails(outcome.until, outcome.failures, now));
+    case 'wrong':
+      throw new AppError('UNAUTHENTICATED', 'Wrong PIN', {
+        reason: 'WRONG_PIN',
+        failures: outcome.failures,
+        triesBeforePause: Math.max(0, PIN_FREE_FAILURES - outcome.failures),
+        attemptsBeforeSignOut: Math.max(0, PIN_REVOKE_FAILURES - outcome.failures),
+      });
   }
-  const until = now + PIN_UNLOCK_MS;
-  deps.db.update(sessions).set({ pinUnlockedUntil: until, pinFailures: 0, pinLockedUntil: null }).where(eq(sessions.id, session.id)).run();
-  return until;
 }
 
 export const actorFor = (user: UserRow): Actor => ({ type: 'user', id: user.id, role: user.role });

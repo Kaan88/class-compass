@@ -50,7 +50,9 @@ export async function purgeNotifications(deps: Pick<AppDeps, 'db' | 'now' | 'con
       await yieldToEventLoop();
     }
   };
-  const n = await chunked(notifications, lt(notifications.createdAt, cutoff));
+  // A grouped notice (a daily row, an unread row about one record) keeps growing: it is kept while its
+  // latest event is inside the period, not only its first (second review of S40/S43, 2026-11-30).
+  const n = await chunked(notifications, and(lt(notifications.createdAt, cutoff), lt(notifications.updatedAt, cutoff))!);
   await chunked(notificationDigests, lt(notificationDigests.sentAt, cutoff));
   return n;
 }

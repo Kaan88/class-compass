@@ -13,7 +13,8 @@ import type { RequestContext, UserRow } from '../../lib/context.ts';
 import { actorUserId, requireUser } from '../../lib/context.ts';
 import { hashPassword, randomToken } from '../../lib/crypto.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
-import { clearReauthFailures, createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
+import { applyAdminPasswordReset } from '../auth/passwordReset.ts';
+import { createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
 import { applyEmailChange, emailLinkEnabled, inviteStatus, issueInvite, revokeEmailLinks, revokeInvite, sendPolicyCode, usePolicyCode } from '../auth/emailSignIn.ts';
 import { emailLinkRequired, passwordBlocked, passwordsOff } from '../auth/signInPolicy.ts';
 import { passkeyCount, removeAllPasskeys } from '../auth/passkeys.ts';
@@ -161,16 +162,7 @@ export async function resetPasswordByAdmin(ctx: RequestContext, userId: string) 
   const passwordHash = await hashPassword(password);
   tx(ctx.db, () => {
     const now = ctx.now();
-    // Also the way back from email-link sign-in (e.g. SMTP was turned off, D-108).
-    ctx.db.update(users).set({ passwordHash, mustChangePassword: true, signInMethod: 'password', updatedAt: now }).where(eq(users.id, u.id)).run();
-    revokeAllUserSessions(ctx.db, u.id, now);
-    invalidateResetTokens(ctx.db, u.id, now);
-    revokeEmailLinks(ctx.db, u.id, now);
-    revokeAllUserMcpTokens(ctx.db, ctx.actor, u.id, now, 'password_reset');
-    // The temporary password has to work for the forced change at once (S40, D-228): a lock on
-    // re-authentication from before the reset must not stand in the way.
-    clearReauthFailures(ctx.db, u.id);
-    audit(ctx.db, ctx.actor, { action: 'auth.password_reset_admin', entity: 'user', entityId: u.id }, now);
+    applyAdminPasswordReset(ctx.db, ctx.actor, u.id, passwordHash, now, 'auth.password_reset_admin');
   });
   return { temporaryPassword: password };
 }

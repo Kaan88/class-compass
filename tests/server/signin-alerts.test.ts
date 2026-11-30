@@ -12,6 +12,7 @@ import { notifications, sessions, signInSummaries, users } from '../../src/serve
 import { notify } from '../../src/server/lib/notify.ts';
 import { setUserSetting } from '../../src/server/lib/userSettings.ts';
 import { NEVER_EXPORTED } from '../../src/server/modules/maintenance/exports.ts';
+import { flushSignInEvents } from '../../src/server/modules/auth/signInAlerts.ts';
 import { runNotificationTick } from '../../src/server/modules/notifications/digest.ts';
 import { runSignInSummary } from '../../src/server/modules/notifications/signInSummary.ts';
 import { en as enMessages, tr as trMessages } from '../messages.ts';
@@ -33,13 +34,14 @@ async function setup(config: Partial<TestEnv['config']> = {}) {
   const root = await seedUser(env, 'admin', 'root.admin');
   const second = await seedUser(env, 'admin', 'second.admin');
   env.db.update(users).set({ email: 'ayse@example.org' }).where(eq(users.id, ayse.id)).run();
-  env.db.update(users).set({ email: 'root@example.org' }).where(eq(users.id, root.id)).run();
-  env.db.update(users).set({ email: 'ikinci@example.org', locale: 'tr' }).where(eq(users.id, second.id)).run();
+  env.db.update(users).set({ email: 'root@example.org', emailVerifiedAt: 1 }).where(eq(users.id, root.id)).run();
+  env.db.update(users).set({ email: 'ikinci@example.org', locale: 'tr', emailVerifiedAt: 1 }).where(eq(users.id, second.id)).run();
   return { ayse, root, second };
 }
 
 /** The stored counters, summed by kind. */
 function counters(): Record<string, number> {
+  flushSignInEvents(env.db); // refused requests wait in memory for a minute (second review)
   const rows = env.db.$client.prepare('select kind, sum(count) n from sign_in_events group by kind').all() as Array<{ kind: string; n: number }>;
   return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
 }

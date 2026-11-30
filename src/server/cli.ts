@@ -20,12 +20,13 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { loadConfig, testClockFile, testIdSeed } from './config.ts';
-import { openDatabase, type Db } from './db/client.ts';
+import { openDatabase, tx, type Db } from './db/client.ts';
 import { schoolSettings, users } from './db/schema.ts';
 import { audit } from './lib/audit.ts';
 import { hashPassword, useSeededIds } from './lib/crypto.ts';
 import { offsetClock } from './lib/testClock.ts';
-import { createUser, normaliseLogin, revokeAllUserMcpTokens, revokeAllUserSessions } from './modules/auth/service.ts';
+import { applyAdminPasswordReset } from './modules/auth/passwordReset.ts';
+import { createUser, normaliseLogin } from './modules/auth/service.ts';
 import { passwordBlocked } from './modules/auth/signInPolicy.ts';
 import { backupNow, errorSummary, listBackups, migrateWithSnapshot, recordRun, resolveBackupFile, restoreBackup, RestoreRefused, verifyBackup, type RunRecord } from './ops/backup.ts';
 import { offsiteBackup, offsiteCheck, offsiteInit, offsiteProblems, offsiteSnapshots, tail } from './ops/restic.ts';
@@ -99,10 +100,9 @@ switch (cmd) {
     const password = await readSecret('New password (min 10 chars): ');
     if (password.length < 10) throw new Error('Password too short');
     const now = Date.now();
-    db().update(users).set({ passwordHash: await hashPassword(password), mustChangePassword: true, updatedAt: now }).where(eq(users.id, u.id)).run();
-    revokeAllUserSessions(db(), u.id, now);
-    revokeAllUserMcpTokens(db(), system, u.id, now, 'password_reset');
-    audit(db(), system, { action: 'auth.password_reset_cli', entity: 'user', entityId: u.id }, now);
+    const passwordHash = await hashPassword(password);
+    // The same write as the administrator's reset in Accounts: sessions, AI tokens, emailed links and the lock on re-authentication.
+    tx(db(), () => applyAdminPasswordReset(db(), system, u.id, passwordHash, now, 'auth.password_reset_cli'));
     console.log(`Password reset for ${u.login}; they must change it at next sign-in.`);
     break;
   }

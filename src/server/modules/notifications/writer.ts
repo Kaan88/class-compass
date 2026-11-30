@@ -16,7 +16,7 @@
  */
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { NotificationCategory } from '../../../shared/notifications.ts';
-import { localDate } from '../../../domain/dates.ts';
+import { isIsoDate, localDate } from '../../../domain/dates.ts';
 import { ADMIN_CATEGORY_RULES, CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate, type AdminCategory, type AdminCategoryRule } from '../../../shared/notifications.ts';
 import { classes, notifications, subjects, teachingContexts, users } from '../../db/schema.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -100,11 +100,11 @@ export function writeAdminNotification(deps: NotifyDeps, e: NotifyEvent, rule: A
   const recipients = adminRecipientsOf(deps, rule.excludeActor ? e.actorUserId : null);
   if (!recipients.length) return;
   const now = deps.now();
-  if (e.localDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/u.test(e.localDate)) throw new Error(`Invalid notification localDate: ${e.localDate}`);
+  if (e.localDate !== undefined && !isIsoDate(e.localDate)) throw new Error(`Invalid notification localDate: ${e.localDate}`);
   const date = e.localDate ?? localDate(now, getSchoolSettings(deps.db).timezone);
   const add = Math.max(1, Math.floor(e.count ?? 1));
   for (const userId of recipients) {
-    if (!categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) continue;
+    if (!rule.mandatory && !categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) continue;
     const mine = and(eq(notifications.userId, userId), eq(notifications.category, e.category));
     const existing =
       rule.dedupe === 'entity'

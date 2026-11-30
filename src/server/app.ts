@@ -12,7 +12,7 @@ import { AppError } from './lib/errors.ts';
 import { clientIp } from './lib/http.ts';
 import { isSpeakersHost, movedToSpeakers, pathOf, SCORER_SW_KILL_SWITCH, speakersHostAllows, speakersRedirect } from './lib/speakersHost.ts';
 import { registerModules } from './modules/index.ts';
-import { isSignInPath, recordSignInEvent } from './modules/auth/signInAlerts.ts';
+import { flushSignInEvents, isSignInPath, recordSignInEvent } from './modules/auth/signInAlerts.ts';
 import { ensureSchoolDefaults } from './modules/school/defaults.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/storage.ts';
 import { STUDENT_PAGE_PATH } from '../shared/contracts/links.ts';
@@ -152,6 +152,11 @@ export async function buildApp(deps: AppDeps, opts: { logger?: boolean; logStrea
     }
     req.log.error({ err }, 'unhandled error');
     return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong' } });
+  });
+
+  // Refused sign-in requests are counted in memory (S43, D-231); the last ones are written when the app closes.
+  app.addHook('onClose', async () => {
+    flushSignInEvents(deps.db);
   });
 
   app.get('/healthz', async () => {

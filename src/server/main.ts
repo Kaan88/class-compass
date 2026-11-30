@@ -10,6 +10,7 @@ import { SOURCE_SWEEP_MS, sweepUnusedImportSources } from './modules/import/swee
 import { LESSON_SWEEP_MS, sweepForgottenLessons } from './modules/lessons/autoEnd.ts';
 import { setSettleErrorReporter } from './modules/lessons/service.ts';
 import { runNotificationTick, TICK_MS as NOTIFICATION_TICK_MS } from './modules/notifications/digest.ts';
+import { flushSignInEvents, SIGN_IN_FLUSH_MS } from './modules/auth/signInAlerts.ts';
 import { migrateWithSnapshot, writeServerLock } from './ops/backup.ts';
 
 const config = loadConfig();
@@ -44,6 +45,9 @@ const notificationTick = () => {
 };
 const notificationTimer = setInterval(notificationTick, NOTIFICATION_TICK_MS);
 notificationTimer.unref();
+// Refused sign-in requests are added up in memory and written once a minute (S43, D-231, second review).
+const signInFlushTimer = setInterval(() => flushSignInEvents(db), SIGN_IN_FLUSH_MS);
+signInFlushTimer.unref();
 // Assistant chats (S19b, D-180): deleted a school year (the administrator's setting) after their last message.
 const chatRetention = () => void purgeOldChats({ db, now }).catch((err: unknown) => app.log.warn({ err }, 'assistant chat retention failed'));
 chatRetention();
@@ -79,6 +83,7 @@ lessonSweepTimer.unref();
 const shutdown = async () => {
   clearInterval(exportSweep);
   clearInterval(notificationTimer);
+  clearInterval(signInFlushTimer);
   clearInterval(chatRetentionTimer);
   clearInterval(pictureSweepTimer);
   clearInterval(importSourceSweepTimer);

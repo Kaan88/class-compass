@@ -55,9 +55,14 @@ function wallClock(ms: number, tz: string): number {
   return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second));
 }
 
-/** The instant local day `date` ends in `tz` (00:00 of the next local day; S37, D-218). */
+/**
+ * The instant local day `date` ends in `tz`: the first instant that belongs to the next local day
+ * (00:00, S37, D-218; or 01:00 where daylight saving skips midnight, as in Africa/Cairo in spring: the
+ * wall clock never shows 00:00 there, second review of S43, 2026-11-30).
+ */
 export function endOfLocalDay(date: string, tz: string): number {
-  const [y, m, d] = addDays(date, 1).split('-').map(Number) as [number, number, number];
+  const next = addDays(date, 1);
+  const [y, m, d] = next.split('-').map(Number) as [number, number, number];
   const target = Date.UTC(y, m - 1, d);
   let t = target;
   for (let i = 0; i < 3; i += 1) {
@@ -65,5 +70,15 @@ export function endOfLocalDay(date: string, tz: string): number {
     if (diff === 0) break;
     t -= diff;
   }
-  return t;
+  // The iteration is exact when 00:00 exists once. When it does not (a skipped midnight) it ends
+  // somewhere near: search for the first instant whose local date is the next day.
+  if (localDate(t, tz) === next && localDate(t - 1, tz) !== next) return t;
+  let lo = target - 36 * 3600_000;
+  let hi = target + 36 * 3600_000;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (localDate(mid, tz) >= next) hi = mid;
+    else lo = mid;
+  }
+  return hi;
 }
