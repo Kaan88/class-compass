@@ -80,16 +80,17 @@ export function stepsStamp(db: Db, contextId: string): string {
 }
 
 /**
- * The reward parts of the polled lesson state (positive things only). `lessonBatchIds` are the gives of the
- * running lesson (from the ledger): only a step one of them reached is a cue (D-224).
+ * The reward parts of the polled lesson state (positive things only). `liveGives` are the gives of the
+ * running lesson that still stand (`batchId:studentId`, not voided): only a step one of them reached is a cue (D-224).
+ * `reachedIds` keeps a reward the teacher took away: the child still does not earn it again (D-221).
  */
-export function lessonStepState(db: Db, contextId: string, studentIds: readonly string[], lessonBatchIds: ReadonlySet<string>, now: number) {
+export function lessonStepState(db: Db, contextId: string, studentIds: readonly string[], liveGives: ReadonlySet<string>, now: number) {
   const steps = stepsOf(db, contextId).map(ladderDto);
   const rows = reachedOf(db, contextId, studentIds);
   const reachedIds: Record<string, string[]> = {};
   for (const r of rows) (reachedIds[r.studentId] ??= []).push(r.stepId);
   const reached: C.ReachedCue[] = rows
-    .filter((r) => r.batchId !== null && r.takenAt === null && lessonBatchIds.has(r.batchId) && now - r.reachedAt <= REACHED_CUE_WINDOW_MS)
+    .filter((r) => r.batchId !== null && r.takenAt === null && liveGives.has(`${r.batchId}:${r.studentId}`) && now - r.reachedAt <= REACHED_CUE_WINDOW_MS)
     .sort((a, b) => a.reachedAt - b.reachedAt || a.thresholdSnapshot - b.thresholdSnapshot || (a.id < b.id ? -1 : 1))
     .map((r) => ({
       key: `${r.batchId}:${r.studentId}:${r.stepId}`,

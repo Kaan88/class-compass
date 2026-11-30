@@ -1,11 +1,13 @@
 /**
- * The step celebration on the classroom board (S38b, D-221, D-224): a child reached a reward step. The
- * board plays the existing fanfare and full-screen celebration (`celebrate()`, which obeys the class's
- * animation and sound switches and reduced motion) and shows a card: the child, the points reached and, for
- * a privilege, its words and "Added to the list". Several in one tap come one after another. Mounted once
- * with every board (`boardWatchers`), so a step reached from the teacher's phone is celebrated on the
- * classroom screen too (the queue is in `stepCelebrations.ts`). Minus points never reach a step, so nothing
- * here ever sounds or moves for one.
+ * The step celebration on the classroom board (S38b, D-221, D-224): children reached a reward step. The board
+ * plays the existing fanfare and full-screen celebration ONCE for a give (`celebrate()`, which obeys the class's
+ * animation and sound switches and reduced motion; this card has no animation of its own) and shows ONE card
+ * for the whole give: for each step reached the names of the children, the points reached and, for a
+ * privilege, its words and "Added to the list". Mounted once with every board (`boardWatchers`), so a step
+ * reached from the teacher's phone is celebrated on the classroom screen too (the queue is in
+ * `stepCelebrations.ts`). On a screen that did not make the give the card closes by itself a few seconds after
+ * the celebration ends (nobody is standing at it); the giving screen's card waits for OK. Minus points never
+ * reach a step, so nothing here ever sounds or moves for one.
  *
  * S38c adds the character part: for a character step the card offers "Choose now" / "Later" where the
  * `data-kind="character"` branch below says so.
@@ -13,14 +15,28 @@
 import { useEffect } from 'react';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { useI18n } from '../../lib/i18n.tsx';
-import { celebrate } from '../../themes/Celebration.tsx';
+import { CELEBRATION_MS, celebrate } from '../../themes/Celebration.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { IconImage, IconTrophy } from '../../ui/icons.tsx';
 import { Avatar } from '../../ui/Students.tsx';
 import { receivedAtOf, useLessonRoster, useLessonState } from '../lessons/lessonClient.ts';
 import type { BoardWatcherProps } from '../types.ts';
-import { acceptPolledCues, useCelebration } from './stepCelebrations.ts';
+import { acceptPolledCues, useCelebration, type CelebrationItem } from './stepCelebrations.ts';
+
+/** A card another device's give brought closes this long after the celebration itself ends. */
+export const AUTO_CLOSE_EXTRA_MS = 4000;
+
+/** The steps of one give in the order of the points reached, each with its children. */
+function byStep(items: readonly CelebrationItem[]) {
+  const groups = new Map<string, { first: CelebrationItem; studentIds: string[] }>();
+  for (const i of [...items].sort((a, b) => a.threshold - b.threshold)) {
+    const g = groups.get(i.stepId) ?? { first: i, studentIds: [] };
+    g.studentIds.push(i.studentId);
+    groups.set(i.stepId, g);
+  }
+  return [...groups.values()];
+}
 
 export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const { t, locale } = useI18n();
@@ -28,43 +44,66 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const state = lessonQuery.data?.data.classPoints ?? null;
   const lessonId = lessonQuery.data?.data.lesson?.id ?? null;
   const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
-  const { item, done } = useCelebration(context.id);
+  const { items, done } = useCelebration(context.id);
 
   // Steps other devices' gives reached (D-224): queued when fresh, otherwise only marked as played.
   useEffect(() => {
     if (state?.reached.length) acceptPolledCues(context.id, state.reached, receivedAtOf.get(state) ?? Date.now());
   }, [context.id, state]);
 
-  const student = item ? roster.find((s) => s.id === item.studentId) : undefined;
-  const name = student?.fullName ?? '';
-  const headline = item ? t('classPoints.cele.reached', { name, count: item.threshold }) : '';
-  // The fanfare and the full-screen show start when the card does (never on load: only a step reached by a give is queued).
-  useEffect(() => {
-    if (item) celebrate(headline);
-  }, [item?.key]); // one celebration per queued step (the headline follows the same key)
+  const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
+  const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' });
+  const sections = byStep(items).map((g) => ({
+    ...g,
+    headline: t('classPoints.cele.reached', { name: list.format(g.studentIds.map(nameOf).filter(Boolean)), count: g.first.threshold }),
+  }));
+  const batchId = items[0]?.batchId ?? null;
+  const headline = sections[0]?.headline ?? null;
+  const auto = items.length > 0 && items.every((i) => i.auto);
 
-  if (!item) return null;
+  // One fanfare and full-screen show per give, when its card appears (never on load: only a step reached by a give is queued).
+  useEffect(() => {
+    if (batchId) celebrate(headline);
+  }, [batchId]); // once per give: the headline is only its words
+
+  // A screen nobody gave on closes the card by itself, after the celebration has had its time.
+  useEffect(() => {
+    if (!batchId || !auto) return;
+    const h = setTimeout(done, CELEBRATION_MS + AUTO_CLOSE_EXTRA_MS);
+    return () => clearTimeout(h);
+  }, [batchId, auto]); // the timer belongs to the give
+
+  if (!items.length) return null;
+  const children = [...new Set(items.map((i) => i.studentId))].map((id) => roster.find((s) => s.id === id)).filter((s) => s !== undefined);
   return (
     <Modal isOpen onOpenChange={(open) => (open ? null : done())} title={t('classPoints.cele.title')} testId="step-celebration">
-      <div className="cc-stack cc-step-cele" data-kind={item.kind} data-testid="step-celebration-card">
-        {student ? <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} size="lg" /> : null}
-        <p className="cc-step-cele__big" data-testid="step-celebration-text">
-          {headline}
-        </p>
-        {item.kind === 'privilege' ? (
-          <>
-            <p className="cc-step-cele__reward">
-              <IconTrophy />
-              <span>{pickText(item.label, locale)}</span>
+      <div className="cc-stack cc-step-cele" data-testid="step-celebration-card">
+        <div className="cc-row cc-step-cele__faces">
+          {children.slice(0, 8).map((s) => (
+            <Avatar key={s.id} name={s.fullName} id={s.id} hue={s.avatarHue} initials={s.initials} size="lg" />
+          ))}
+        </div>
+        {sections.map((g) => (
+          <section key={g.first.stepId} className="cc-stack cc-step-cele__step" data-kind={g.first.kind} data-testid="step-celebration-step">
+            <p className="cc-step-cele__big" data-testid="step-celebration-text">
+              {g.headline}
             </p>
-            <p className="cc-muted">{t('classPoints.cele.addedToList')}</p>
-          </>
-        ) : (
-          <p className="cc-step-cele__reward">
-            <IconImage />
-            <span>{t('classPoints.cele.character')}</span>
-          </p>
-        )}
+            {g.first.kind === 'privilege' ? (
+              <>
+                <p className="cc-step-cele__reward">
+                  <IconTrophy />
+                  <span>{pickText(g.first.label, locale)}</span>
+                </p>
+                <p className="cc-muted">{t('classPoints.cele.addedToList')}</p>
+              </>
+            ) : (
+              <p className="cc-step-cele__reward">
+                <IconImage />
+                <span>{t('classPoints.cele.character')}</span>
+              </p>
+            )}
+          </section>
+        ))}
       </div>
       <DialogActions>
         <Button variant="primary" onPress={done} autoFocus data-testid="step-celebration-ok">

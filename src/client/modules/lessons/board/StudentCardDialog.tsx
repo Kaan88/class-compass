@@ -62,11 +62,11 @@ function CardItem({ item }: { item: ClassroomCardItem }) {
         <section className="cc-class-card__item">
           <h3 className="cc-h3">{t('classroomCard.classPoints')}</h3>
           <p className="cc-class-card__big" data-testid="class-card-points">{t('classPoints.cardTotal', { count: item.data.total })}</p>
-          {/* S38b: the rewards reached and what is next, as words (a character step has no words of its own). */}
+          {/* S38b: the rewards reached and what is next, as words (a character step has no words of its own). The card carries no ids (allow-list), and two reached steps can share a number (a removed one and its successor), so the list is keyed by position. */}
           {item.data.rewards.length ? (
             <ul className="cc-class-card__counts" aria-label={t('classPoints.card.rewards')} data-testid="class-card-rewards">
-              {item.data.rewards.map((r) => (
-                <li key={`${r.threshold}-${r.kind}`}>
+              {item.data.rewards.map((r, i) => (
+                <li key={i}>
                   <span>{r.kind === 'privilege' ? pickText(r.label, locale) : t('classPoints.steps.characterWords')}</span>
                   <strong>{t('classPoints.cardTotal', { count: r.threshold })}</strong>
                 </li>

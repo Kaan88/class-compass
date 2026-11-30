@@ -22,7 +22,7 @@ import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts'
 import { queryClient } from '../../lib/queryClient.ts';
 import { playEvent } from '../../themes/index.tsx';
 import { activeLessonsKey, lessonKey, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
-import { enqueueCelebration, type CelebrationItem } from './stepCelebrations.ts';
+import { dropCelebrations, enqueueCelebration, type CelebrationItem } from './stepCelebrations.ts';
 
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
@@ -162,6 +162,7 @@ export async function undoGive(p: { contextId: string; lessonId: string; batchId
   const opId = await queued;
   queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: v.gives.filter((g) => g.batchId !== batchId) } : v));
   endsAt.set(batchId, 0);
+  dropCelebrations(batchId); // a step this give reached and that is still waiting in line is not celebrated (D-224)
   patchState(contextId, (s) => ({ ...s, recent: s.recent.filter((c) => c.batchId !== batchId), lastPlus: s.lastPlus?.batchId === batchId ? null : s.lastPlus }));
   void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });
   return opId;

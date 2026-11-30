@@ -1,11 +1,13 @@
 /**
  * The queue of steps this board celebrates (S38b, D-221, D-224). A step reached is celebrated once per
- * browser: the giving browser at the tap (it predicts the step from the lesson state, before the server
- * answers) and every other browser with this lesson's board open when the poll brings the cue. A played key
- * (`batchId:studentId:stepId`) is remembered in `sessionStorage`, so the poll that brings the same cue
- * later, or a reload, plays nothing, and a board opened later in the lesson stays quiet (a cue older than
- * `REACHED_CUE_FRESH_MS` when this device got it is only marked as played). Several at once wait in line
- * and are shown one after another.
+ * tab: the giving tab at the tap (it predicts the step from the lesson state, before the server answers) and
+ * every other tab with this lesson's board open when the poll brings the cue. A played key
+ * (`batchId:studentId:stepId`) is remembered in `sessionStorage` (which belongs to the tab), so the poll that
+ * brings the same cue later, or a reload, plays nothing, and a board opened later in the lesson stays quiet (a
+ * cue older than `REACHED_CUE_FRESH_MS` when this device got it is only marked as played). A step this tab
+ * predicted for a child a moment ago is not celebrated again when another device's give brings the same
+ * child and step (two devices tapping at once reach it once). The steps one give reached are shown together,
+ * as one card (`useCelebration` returns the whole batch); a give Undone before it was shown is dropped.
  *
  * This is the recorded exception to "a cue plays only in the action's path, never from polled state"
  * (CONVENTIONS "Sound and celebrations", D-110, D-175): limited to a step reached by a give of the
@@ -15,7 +17,8 @@ import { useSyncExternalStore } from 'react';
 import { REACHED_CUE_FRESH_MS } from '../../../shared/classPoints.ts';
 import type { ReachedCue } from '../../../shared/contracts/classPointsSteps.ts';
 
-export type CelebrationItem = Omit<ReachedCue, 'ageMs'> & { contextId: string };
+/** `auto`: it came from the poll (another device gave), so the card closes by itself; the giving tab's card waits for OK. */
+export type CelebrationItem = Omit<ReachedCue, 'ageMs'> & { contextId: string; auto?: boolean };
 
 const STORE_KEY = 'cc.classPoints.celebrated';
 const STORE_MAX = 300;
@@ -47,6 +50,11 @@ function markPlayed(key: string): boolean {
   return true;
 }
 
+/** `studentId:stepId` this tab predicted at a tap, with the time (the race of two devices giving at once). */
+const predicted = new Map<string, number>();
+const PREDICTED_MS = REACHED_CUE_FRESH_MS;
+const predictedKey = (i: { studentId: string; stepId: string }) => `${i.studentId}:${i.stepId}`;
+
 let queue: readonly CelebrationItem[] = [];
 const listeners = new Set<() => void>();
 const emit = (next: readonly CelebrationItem[]) => {
@@ -54,11 +62,17 @@ const emit = (next: readonly CelebrationItem[]) => {
   listeners.forEach((l) => l());
 };
 
-/** Puts a step in line to be celebrated, unless this browser played its key already. Returns whether it was queued. */
-export function enqueueCelebration(item: CelebrationItem): boolean {
+/** Puts a step in line to be celebrated, unless this tab played its key already. Returns whether it was queued. */
+export function enqueueCelebration(item: CelebrationItem, now: number = Date.now()): boolean {
   if (!markPlayed(item.key)) return false;
+  if (!item.auto) predicted.set(predictedKey(item), now);
   emit([...queue, item]);
   return true;
+}
+
+/** An Undo took back a give: whatever of it is still in line is not celebrated (a shown card stays until it closes). */
+export function dropCelebrations(batchId: string): void {
+  if (queue.some((i) => i.batchId === batchId)) emit(queue.filter((i) => i.batchId !== batchId));
 }
 
 /**
@@ -67,14 +81,16 @@ export function enqueueCelebration(item: CelebrationItem): boolean {
  */
 export function acceptPolledCues(contextId: string, cues: readonly ReachedCue[], receivedAt: number, now: number = Date.now()): void {
   for (const { ageMs, ...cue } of cues) {
-    const item: CelebrationItem = { ...cue, contextId };
-    if (ageMs + Math.max(0, now - receivedAt) <= REACHED_CUE_FRESH_MS) enqueueCelebration(item);
+    const item: CelebrationItem = { ...cue, contextId, auto: true };
+    const mine = predicted.get(predictedKey(item));
+    if (mine !== undefined && now - mine <= PREDICTED_MS) markPlayed(item.key);
+    else if (ageMs + Math.max(0, now - receivedAt) <= REACHED_CUE_FRESH_MS) enqueueCelebration(item, now);
     else markPlayed(item.key);
   }
 }
 
-/** The celebration to show now for this class+subject (the first in line) and a way to finish it. */
-export function useCelebration(contextId: string): { item: CelebrationItem | null; done: () => void } {
+/** The celebration to show now for this class+subject: every step of the first give in line, and a way to finish it. */
+export function useCelebration(contextId: string): { items: CelebrationItem[]; done: () => void } {
   const all = useSyncExternalStore(
     (fn) => {
       listeners.add(fn);
@@ -83,13 +99,15 @@ export function useCelebration(contextId: string): { item: CelebrationItem | nul
     () => queue,
     () => queue,
   );
-  const item = all.find((i) => i.contextId === contextId) ?? null;
-  return { item, done: () => emit(queue.filter((i) => i !== item)) };
+  const first = all.find((i) => i.contextId === contextId);
+  const items = first ? all.filter((i) => i.contextId === contextId && i.batchId === first.batchId) : [];
+  return { items, done: () => emit(queue.filter((i) => !items.includes(i))) };
 }
 
 /** The test hook: forget the queue and every played key (a new lesson, a new test). */
 export function forgetCelebrations(): void {
   memory.length = 0;
+  predicted.clear();
   try {
     window.sessionStorage.removeItem(STORE_KEY);
   } catch {

@@ -224,5 +224,5 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 - CPT-15 Rules: -10 to +10, never 0; add, edit, archive, reorder, copy from another class; at most 8 plus and 8 minus active; a starter set on first enable; a new value counts from then on.
 - CPT-16 A reset of one child or of the whole class is never automatic, needs a confirmation, is audited and can be undone for 10 minutes.
 - CPT-17 History with filters and a void with a reason, for the teacher only.
-- CPT-18 The board celebrates a step reached by a give of the running lesson, on every device with the lesson open, once per browser; a quiet reach, an old cue and a reload celebrate nothing; the giving device celebrates at the tap (S38b, D-224).
-- CPT-19 The teacher takes a reward away with a reason only she sees (no points change, no audit text, no classroom or student response) and can give it back; the classroom card shows the next step and the rewards reached in words (S38b, D-221).
+- CPT-18 The board celebrates a step reached by a give of the running lesson, on every device with the lesson open, once per tab, as one card for the whole give; a quiet reach, an old cue and a reload celebrate nothing; the giving device celebrates at the tap (S38b, D-224).
+- CPT-19 The teacher takes a reward away with a reason only she sees (no points change, no audit text, no classroom or student response) and can give it back (the reason is behind a tap, and blank in the per-student export); the classroom card shows the next step and the rewards reached in words (S38b, D-221).

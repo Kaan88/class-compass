@@ -4,7 +4,7 @@
  * `steps.ts` (the reached rule). Reads only; the writes stay in `service.ts` (single owner, test-enforced:
  * these two files are the owners of the ledger tables).
  */
-import { eq, max } from 'drizzle-orm';
+import { and, eq, isNull, max } from 'drizzle-orm';
 import { classPeaks, classTotals, type PointEvent, type PointReset } from '../../../domain/classPoints.ts';
 import type { Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets } from '../../db/schema.ts';
@@ -44,7 +44,17 @@ export function peaksOf(db: Db, contextId: string, studentIds?: readonly string[
 /** The highest `seq` of the class+subject's ledger (0 when empty). */
 export const lastSeq = (db: Db, contextId: string): number => db.select({ m: max(classPointEvents.seq) }).from(classPointEvents).where(eq(classPointEvents.contextId, contextId)).get()?.m ?? 0;
 
-/** The gives (batch ids) of one lesson, voided or not: the steps one of them reached are the lesson's cues (D-224). */
-export function lessonBatchIds(db: Db, lessonId: string): Set<string> {
-  return new Set(db.selectDistinct({ batchId: classPointEvents.batchId }).from(classPointEvents).where(eq(classPointEvents.lessonId, lessonId)).all().map((r) => r.batchId));
+/**
+ * The gives of one lesson that still stand, as `batchId:studentId` keys: a child's line taken back (Undo, or a void in
+ * the teacher area) is not here, so a step her give reached stops being a cue to celebrate (D-224).
+ */
+export function lessonLiveGives(db: Db, lessonId: string): Set<string> {
+  return new Set(
+    db
+      .select({ batchId: classPointEvents.batchId, studentId: classPointEvents.studentId })
+      .from(classPointEvents)
+      .where(and(eq(classPointEvents.lessonId, lessonId), isNull(classPointEvents.voidedAt)))
+      .all()
+      .map((r) => `${r.batchId}:${r.studentId}`),
+  );
 }

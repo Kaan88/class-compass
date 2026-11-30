@@ -7927,6 +7927,13 @@ html[data-cursor='off'] * {
   align-items: center;
   text-align: center;
 }
+.cc-step-cele__faces {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.cc-step-cele__step {
+  align-items: center;
+}
 .cc-step-cele__big {
   margin: 0;
   font-size: 1.6rem;

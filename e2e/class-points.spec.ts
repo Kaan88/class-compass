@@ -530,7 +530,11 @@ test('reward steps (S38b, D-221, D-222, D-224): the editor, a step reached on an
     const takeAxe = await new AxeBuilder({ page: p }).include('[data-testid="points-take-dialog"]').analyze();
     expect(takeAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await p.getByTestId('points-take-confirm').click();
-    await expect(childRow.getByTestId('points-reward-taken')).toContainText('Taken away: Talked through the story');
+    // The reason is behind "Taken away" (a tap opens it), not written in the row.
+    await expect(childRow.getByTestId('points-reward-taken')).toContainText('Taken away');
+    await expect(childRow.getByTestId('points-reward-reason')).toBeHidden();
+    await childRow.getByTestId('points-reward-taken').locator('summary').click();
+    await expect(childRow.getByTestId('points-reward-reason')).toContainText('Reason: Talked through the story');
     await childRow.getByTestId('points-reward-give-back').click();
     await expect(childRow.getByTestId('points-reward-taken')).toHaveCount(0);
     const overviewAxe = await new AxeBuilder({ page: p }).include('[data-testid="points-page"]').analyze();

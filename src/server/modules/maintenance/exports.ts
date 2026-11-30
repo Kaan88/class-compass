@@ -68,6 +68,12 @@ export const SECRET_COLUMN = /(^|_)(password|pin|token|request|code)_hash$|_ciph
  * teacher's notifications about the student hold ids only and are in the full export.
  */
 export const STUDENT_EXPORT_EXCLUDED = ['notifications'] as const;
+/**
+ * Columns of a student's own rows that the teacher keeps to herself, like the private notes (D-114): blanked in the
+ * per-student export, kept in the full administrator export. Class Points: the reason a teacher took a reward away
+ * and who did it (S38b, D-221).
+ */
+export const STUDENT_EXPORT_BLANKED: Readonly<Record<string, readonly string[]>> = { class_point_reached: ['take_reason', 'taken_by'] };
 const STUDENT_COLUMNS = new Set(['student_id', 'owner_student_id', 'student_a', 'student_b', 'planned_student_id', 'actual_student_id', 'matched_student_id', 'created_student_id']);
 
 /** Where prepared exports wait for their download. */
@@ -370,7 +376,7 @@ function jsonAwareRows(db: Db, table: string, sid: string): Row[] | null {
 export async function studentExport(ctx: RequestContext, studentId: string): Promise<ExportReady> {
   const st = ctx.db.select().from(students).where(eq(students.id, studentId)).get();
   if (!st) throw notFound('Student');
-  const ready = await prepare(ctx, `student-export-${studentId.slice(0, 8)}-${stamp(ctx.now())}.zip`, ['private teacher notes (count only, D-114)', ...STUDENT_EXPORT_EXCLUDED.map((t) => `${t} (teacher-side, D-155)`)], async (b) => {
+  const ready = await prepare(ctx, `student-export-${studentId.slice(0, 8)}-${stamp(ctx.now())}.zip`, ['private teacher notes (count only, D-114)', ...STUDENT_EXPORT_EXCLUDED.map((t) => `${t} (teacher-side, D-155)`), ...Object.entries(STUDENT_EXPORT_BLANKED).map(([t, c]) => `${t}.${c.join(', ')} (teacher-only, D-221)`)], async (b) => {
     let hiddenSelections = 0;
     const goalIds: string[] = [];
     // Files about the student: their own uploads, the files on their evidence (also ones a teacher
@@ -398,6 +404,8 @@ export async function studentExport(ctx: RequestContext, studentId: string): Pro
         const cols = columns.filter((c) => STUDENT_COLUMNS.has(c));
         if (cols.length) rows = (ctx.db.$client.prepare(`select * from ${quote(t)} where ${cols.map((c) => `${quote(c)} = ?`).join(' or ')}`).all(...cols.map(() => studentId)) as Row[]).map((r) => blankOthers(r, studentId));
       }
+      const blanked = STUDENT_EXPORT_BLANKED[t];
+      if (blanked) rows = rows.map((r) => ({ ...r, ...Object.fromEntries(blanked.map((c) => [c, null])) }));
       if (t === 'goals') goalIds.push(...rows.map((r) => String(r.id)));
       if (rows.length) await addTable(b, t, columns, rows);
     }

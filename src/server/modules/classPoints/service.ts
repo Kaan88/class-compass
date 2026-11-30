@@ -26,7 +26,7 @@ import { newId } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance } from '../attendance/service.ts';
 import { MODULE, userId, writableContext } from './access.ts';
-import { lastSeq, lessonBatchIds, totalsOf } from './ledger.ts';
+import { lastSeq, lessonLiveGives, totalsOf } from './ledger.ts';
 import { cardRewards, hasReached, lessonStepState, reachAfterGive, reachQuietly, rewardsByStudent, stepsStamp, undoReachedRows } from './steps.ts';
 import type { ClassroomCardInput } from '../manifest.ts';
 import { getActiveLesson, lessonForCommand, updateLesson } from '../lessons/service.ts';
@@ -188,7 +188,7 @@ export function classPointsState(ctx: RequestContext, context: ContextRow, lesso
     totals: Object.fromEntries([...totalsOf(ctx.db, context.id, roster)].filter(([, total]) => total > 0)),
     ...(Object.keys(characters).length ? { characterPictures: characters } : {}),
     ...lessonChanges(ctx.db, lesson.id, ctx.now()),
-    ...lessonStepState(ctx.db, context.id, roster, lessonBatchIds(ctx.db, lesson.id), ctx.now()),
+    ...lessonStepState(ctx.db, context.id, roster, lessonLiveGives(ctx.db, lesson.id), ctx.now()),
   };
 }
 

@@ -2,7 +2,7 @@
  * The rewards of one child in the Class Points class overview (S38b, D-221; teacher area): what the child
  * reached (a privilege with its state), and "Take away" / "Give back" by hand. Taking away needs a reason
  * only the teacher sees; it changes no points and the reward can be given back. Minus points never take a
- * reward away; only this button does.
+ * reward away; only this button does. The reason stays behind "Taken away" (a tap opens it): it is the teacher's own note.
  */
 import { useState } from 'react';
 import type { QueryKey } from '@tanstack/react-query';
@@ -58,12 +58,13 @@ export function RewardList({ name, rewards, invalidate }: { name: string; reward
             <span>
               {t('classPoints.cardTotal', { count: r.threshold })}: {words}
               {state && !r.taken ? <span className="cc-chip">{state}</span> : null}
-              {r.taken ? (
-                <span className="cc-chip" data-testid="points-reward-taken">
-                  {t('classPoints.rewards.takenChip', { reason: r.takeReason ?? '' })}
-                </span>
-              ) : null}
             </span>
+            {r.taken ? (
+              <details className="cc-disclosure" data-testid="points-reward-taken">
+                <summary>{t('classPoints.rewards.takenChip')}</summary>
+                <span data-testid="points-reward-reason">{t('classPoints.rewards.reasonLine', { reason: r.takeReason ?? '' })}</span>
+              </details>
+            ) : null}
             {r.taken ? (
               <Button size="small" onPress={() => void run(() => call(S.giveBackReward, { reachedId: r.reachedId }), { success: t('classPoints.rewards.givenBack'), invalidate: [invalidate] })} aria-label={t('classPoints.rewards.giveBackNamed', { name, count: r.threshold })} data-testid="points-reward-give-back">
                 {t('classPoints.rewards.giveBack')}

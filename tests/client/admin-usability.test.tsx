@@ -76,7 +76,7 @@ describe('audit log codes in words (ACC-9)', () => {
       const text = fs.readFileSync(f, 'utf8');
       for (const line of text.split('\n')) {
         const a = /\baction: (.*?)(, entity\b|$)/u.exec(line);
-        if (a) for (const m of a[1]!.matchAll(/'([a-z_]+(?:\.[a-z_]+)+)'/gu)) actions.add(m[1]!);
+        if (a) for (const m of a[1]!.matchAll(/'([a-zA-Z_]+(?:\.[a-zA-Z_]+)+)'/gu)) actions.add(m[1]!);
         const e = /\bentity: (.*?)(, entityId|$)/u.exec(line);
         // Comparisons inside a condition (`kind === 'category'`) are not record types.
         if (e) for (const m of e[1]!.replace(/=== '[a-z_]+'/gu, '').matchAll(/'([a-z_]+)'/gu)) entities.add(m[1]!);

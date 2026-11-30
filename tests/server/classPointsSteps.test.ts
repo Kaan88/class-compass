@@ -7,6 +7,7 @@
  * away and giving it back (a reason only the teacher sees). Test clock: Monday 2026-11-09 Europe/Istanbul.
  * Fictional names only.
  */
+import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { REACHED_CUE_WINDOW_MS } from '../../src/shared/classPoints.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
@@ -272,7 +273,7 @@ describe('Undo on the give screen takes back what its give reached (CPT-6, D-221
     expect(rows().map((r) => r.batch_id)).toEqual([null]);
   });
 
-  it('a later minus does not let Undo take back a step an earlier plus earned', async () => {
+  it('minus points after the give do not keep its step: judged by the peak without the give, the step goes (CPT-6)', async () => {
     const { lessonId, hand, minus } = await lessonWithPoints();
     await ok(addStep(2));
     await give(lessonId, hand, [ada]);
@@ -280,9 +281,22 @@ describe('Undo on the give screen takes back what its give reached (CPT-6, D-221
     await give(lessonId, minus, [ada]);
     await give(lessonId, minus, [ada]);
     expect((await undo(lessonId, second.result.batchId)).ok).toBe(true);
-    // Judged by the peak: the child has 1 now but her history without the give peaks at 1 - the step goes. (Her total
-    // without the give never reached 2.)
+    // Judged by the peak: her history without the give peaks at 1 (the two minus points leave her at 0), so the step goes.
     expect(rows()).toHaveLength(0);
+  });
+
+  it('plus, plus reaches the step, plus, minus: Undo of the reaching plus keeps the row quietly, because without it she still peaked at the number (CPT-6)', async () => {
+    const { lessonId, hand, minus } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, hand, [ada]);
+    const reaching = await give(lessonId, hand, [ada]);
+    await give(lessonId, hand, [ada]);
+    await give(lessonId, minus, [ada]);
+    expect(rows().map((r) => r.batch_id)).toEqual([reaching.result.batchId]);
+    expect((await undo(lessonId, reaching.result.batchId)).ok).toBe(true);
+    // Without that give: 1, 2 (the third plus), then the minus: the peak is 2, so the step stays, no longer tied to a give.
+    expect(rows().map((r) => r.batch_id)).toEqual([null]);
+    expect((await state()).reached).toEqual([]);
   });
 
   it('a privilege the teacher already ticked done stays whatever the total; a void in the teacher area takes back only the points', async () => {
@@ -324,6 +338,23 @@ describe('Undo on the give screen takes back what its give reached (CPT-6, D-221
     expect(rows()).toHaveLength(0);
     expect((await undo(lessonId, slip.result.batchId)).ok).toBe(true);
     expect(rows().map((r) => r.batch_id)).toEqual([null]);
+  });
+});
+
+describe('a give taken back stops being a cue (CPT-18, D-224)', () => {
+  it('a child whose line was voided in the teacher area is no cue any more; a cue of another child of the same give stays, and so does the row', async () => {
+    const { lessonId, hand, great } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, hand, [ada, bora]);
+    const g = await give(lessonId, hand, [ada, bora]);
+    expect((await state()).reached.map((c: any) => c.studentId).sort()).toEqual([ada, bora].sort());
+    await ok(s.teacherA.post(`/api/teacher/class-points/events/${await lineOf(ada, 1)}/void`, { reason: 'Wrong child' }));
+    expect((await state()).reached.map((c: any) => c.studentId)).toEqual([bora]);
+    // Undo of the whole give: the voided child's row (still tied to the give) sends no cue, the other child's step is taken back.
+    expect((await undo(lessonId, g.result.batchId)).ok).toBe(true);
+    expect((await state()).reached).toEqual([]);
+    expect(rows().some((r) => r.student_id === ada)).toBe(true);
+    expect(great).toBeTruthy();
   });
 });
 
@@ -427,7 +458,7 @@ describe('taking a reward away and giving it back (CPT-19, D-221)', () => {
     await give(lessonId, great, [ada]);
     const reward = (await rewardsOf(ada))[0]!;
     expect((await s.teacherB.post(`/api/teacher/class-points/reached/${reward.reachedId}/take-away`, { reason: 'Not mine to take' })).status).toBe(403);
-    await endLesson(s.teacherA.constructor === Object ? s.teacherA : s.teacherA, s.ctxA.id, lessonId);
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
     await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`, {}));
     expect((await s.teacherA.post(`/api/teacher/class-points/reached/${reward.reachedId}/take-away`, { reason: 'Too late now' })).status).toBe(409);
   });
@@ -490,6 +521,41 @@ describe('the classroom card and the polled state (CPT-18, D-224)', () => {
     expect(e2).not.toBe(e1);
     await ok(s.teacherA.post(`/api/teacher/class-points/reached/${reward.reachedId}/give-back`, {}));
     expect(await etagOf()).not.toBe(e2);
+  });
+});
+
+describe('the reason a reward was taken away stays with the teacher (CPT-19, D-221, D-114)', () => {
+  const REASON = 'ZQXEXPORTREASON';
+  const unzip = (buf: Buffer) => {
+    const out: Record<string, Buffer> = {};
+    let i = 0;
+    while (buf.readUInt32LE(i) === 0x04034b50) {
+      const method = buf.readUInt16LE(i + 8);
+      const csize = buf.readUInt32LE(i + 18);
+      const nlen = buf.readUInt16LE(i + 26);
+      const xlen = buf.readUInt16LE(i + 28);
+      const name = buf.subarray(i + 30, i + 30 + nlen).toString('utf8');
+      const data = buf.subarray(i + 30 + nlen + xlen, i + 30 + nlen + xlen + csize);
+      out[name] = method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data);
+      i += 30 + nlen + xlen + csize;
+    }
+    return out;
+  };
+  it('is in the full administrator export and blank in the per-student export; the row itself is exported', async () => {
+    const { lessonId, great } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, great, [ada]);
+    const reward = (await rewardsOf(ada))[0]!;
+    await ok(s.teacherA.post(`/api/teacher/class-points/reached/${reward.reachedId}/take-away`, { reason: REASON }));
+    const download = async (token: string) => (await env.app.inject({ method: 'GET', url: `/api/admin/exports/${token}`, headers: { cookie: [...s.admin.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } })).rawPayload;
+    const one = unzip(await download((await ok(s.admin.post(`/api/admin/students/${ada}/export`))).token));
+    const mine = one['tables/class_point_reached.csv']!.toString('utf8');
+    expect(mine).toContain(reward.reachedId);
+    expect(mine).not.toContain(REASON);
+    expect(Object.values(one).some((b) => b.toString('utf8').includes(REASON))).toBe(false);
+    expect(JSON.parse(one['manifest.json']!.toString('utf8')).neverExported.join(' ')).toContain('class_point_reached.take_reason');
+    const full = unzip(await download((await ok(s.admin.post('/api/admin/exports/full', { confirm: 'EXPORT', includeUploads: false }))).token));
+    expect(full['tables/class_point_reached.csv']!.toString('utf8')).toContain(REASON);
   });
 });
 

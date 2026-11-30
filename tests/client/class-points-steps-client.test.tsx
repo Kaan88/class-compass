@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Class Points reward steps on the classroom device (S38b, D-221, D-224). Fictional data only.
- * - CPT-4: a step is celebrated once per browser: the tap predicts it, the poll that brings the same cue plays nothing;
- * - CPT-18: a cue is queued only while it is fresh, an old one is only marked as played; several wait in line;
+ * - CPT-4: a step is celebrated once per tab: the tap predicts it, the poll that brings the same cue plays nothing;
+ * - CPT-18: a cue is queued only while it is fresh, an old one is only marked as played; the steps of one give are
+ *   ONE card; a cue from the poll closes by itself, the giving tab's waits for OK; an Undo drops what is still in line;
+ *   a step this tab predicted is not celebrated again when another device's give brings the same child and step;
  * - a minus, a give below the number and a step already reached are not predicted.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,8 +23,8 @@ vi.mock('../../src/client/themes/index.tsx', async (importOriginal) => ({ ...(aw
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
-const { forgetChanges, giveToStudents } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
-const { acceptPolledCues, enqueueCelebration, forgetCelebrations, useCelebration } = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
+const { forgetChanges, giveToStudents, undoGive } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
+const { acceptPolledCues, dropCelebrations, enqueueCelebration, forgetCelebrations, useCelebration } = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
 
 const CTX = 'context-fictional-1';
 const LESSON = 'lesson-fictional-1';
@@ -32,6 +34,7 @@ const cue = (over: Partial<ReachedCue> = {}): ReachedCue => ({ key: 'b1:s1:step-
 const putState = (over: Partial<ClassPointsLessonState> = {}) =>
   queryClient.setQueryData(lessonKey(CTX), { etag: null, data: { classPoints: { totals: { s1: 2 }, recent: [], lastPlus: null, steps: [STEP], reachedIds: {}, reached: [], ...over } } });
 const waiting = () => renderHook(() => useCelebration(CTX)).result;
+const keysOf = (view: { current: { items: Array<{ key: string }> } }) => view.current.items.map((i) => i.key);
 
 beforeEach(() => {
   enqueue.mockClear();
@@ -47,80 +50,123 @@ describe('the tap predicts the step it reaches (CPT-4, D-224)', () => {
     putState();
     const view = waiting();
     const opId = await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1', 's2'] });
-    expect(view.current.item).toMatchObject({ key: `${opId}:s1:step-1`, studentId: 's1', threshold: 3, kind: 'privilege' });
+    expect(view.current.items).toMatchObject([{ key: `${opId}:s1:step-1`, studentId: 's1', threshold: 3, kind: 'privilege' }]);
+    // The giving tab's card waits for OK (it did not come from the poll).
+    expect(view.current.items[0]!.auto).toBeFalsy();
     expect(playEvent).not.toHaveBeenCalled();
     const cached = queryClient.getQueryData<{ data: { classPoints: ClassPointsLessonState } }>(lessonKey(CTX))!.data.classPoints;
     expect(cached.reachedIds).toEqual({ s1: ['step-1'] });
     // The poll that brings the same cue plays nothing (the key was played at the tap).
     act(() => view.current.done());
     act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId })], Date.now()));
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
   });
 
   it('a minus, a plus below the number and a step the child already has are quiet; a plain plus keeps its small cue', async () => {
     putState({ totals: { s1: 5 }, reachedIds: { s1: ['step-1'] } });
     const view = waiting();
     await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
     expect(playEvent).toHaveBeenCalledWith('pointAwarded');
     putState({ totals: { s1: 1 } });
     playEvent.mockClear();
     await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
     putState({ totals: { s1: 3 } });
     await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(-1), studentIds: ['s1'] });
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('an Undo drops what the give reached while it is still waiting in line (L2)', async () => {
+    putState();
+    const view = waiting();
+    // Something else is on the screen first, so the give's card is still queued behind it.
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'earlier', batchId: 'earlier' }), contextId: CTX });
+    });
+    const opId = await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
+    expect(keysOf(view)).toEqual(['earlier']);
+    await undoGive({ contextId: CTX, lessonId: LESSON, batchId: opId });
+    act(() => view.current.done());
+    expect(view.current.items).toEqual([]);
   });
 });
 
 describe('the poll brings a step another device reached (CPT-18, D-224)', () => {
-  it('a fresh cue is shown once; the same key again, or after the queue was lost, plays nothing', () => {
+  it('a fresh cue is shown once and closes by itself; the same key again, or after the queue was lost, plays nothing', () => {
     const view = waiting();
     act(() => acceptPolledCues(CTX, [cue()], 1_000, 1_000));
-    expect(view.current.item?.key).toBe('b1:s1:step-1');
+    expect(keysOf(view)).toEqual(['b1:s1:step-1']);
+    expect(view.current.items[0]!.auto).toBe(true);
     act(() => view.current.done());
     act(() => acceptPolledCues(CTX, [cue()], 2_000, 2_000));
-    expect(view.current.item).toBeNull();
-    // A new page of the same browser session: the queue is gone, the played keys stay in sessionStorage.
+    expect(view.current.items).toEqual([]);
+    // A new page of the same tab: the queue is gone, the played keys stay in sessionStorage.
     const kept = window.sessionStorage.getItem('cc.classPoints.celebrated');
     expect(kept).toContain('b1:s1:step-1');
     forgetCelebrations();
     window.sessionStorage.setItem('cc.classPoints.celebrated', kept!);
     act(() => acceptPolledCues(CTX, [cue()], 3_000, 3_000));
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
   });
 
   it('a cue that was already old when this device got it, or went stale on the way, is only marked as played', () => {
     const view = waiting();
     act(() => acceptPolledCues(CTX, [cue({ key: 'old', ageMs: REACHED_CUE_FRESH_MS + 1 })], 1_000, 1_000));
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
     // Fresh when answered (age 5 s) but the device handles it 11 s later (a tab that slept): over the limit.
     act(() => acceptPolledCues(CTX, [cue({ key: 'slept', ageMs: 5_000 })], 1_000, 12_000));
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
     // At the limit it still plays; and an old key stays quiet even if it comes again fresh.
     act(() => acceptPolledCues(CTX, [cue({ key: 'edge', ageMs: REACHED_CUE_FRESH_MS })], 1_000, 1_000));
-    expect(view.current.item?.key).toBe('edge');
+    expect(keysOf(view)).toEqual(['edge']);
     act(() => view.current.done());
     act(() => acceptPolledCues(CTX, [cue({ key: 'old', ageMs: 0 })], 1_000, 1_000));
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
   });
 
-  it('several wait in line and are shown one after another, each only on the board of its own class', () => {
+  it('the steps of one give are ONE card (every child and step of that batch), the next give comes after it, each only on the board of its own class (M2)', () => {
     const view = waiting();
     const other = renderHook(() => useCelebration('another-context')).result;
-    const base = cue();
     act(() => {
-      enqueueCelebration({ ...base, key: 'k1', contextId: CTX });
-      enqueueCelebration({ ...base, key: 'k2', studentId: 's2', contextId: CTX });
-      enqueueCelebration({ ...base, key: 'k3', contextId: 'another-context' });
+      acceptPolledCues(CTX, [cue({ key: 'g1:s1:a', batchId: 'g1', stepId: 'a' }), cue({ key: 'g1:s2:a', batchId: 'g1', studentId: 's2', stepId: 'a' }), cue({ key: 'g1:s3:b', batchId: 'g1', studentId: 's3', stepId: 'b', threshold: 5 })], 1_000, 1_000);
+      acceptPolledCues(CTX, [cue({ key: 'g2:s1:b', batchId: 'g2', stepId: 'b', threshold: 5 })], 1_000, 1_000);
+      enqueueCelebration({ ...cue({ key: 'k3', batchId: 'g3' }), contextId: 'another-context' });
     });
-    expect(enqueueCelebration({ ...base, key: 'k1', contextId: CTX })).toBe(false);
-    expect(view.current.item?.key).toBe('k1');
-    expect(other.current.item?.key).toBe('k3');
+    expect(keysOf(view)).toEqual(['g1:s1:a', 'g1:s2:a', 'g1:s3:b']);
+    expect(other.current.items.map((i) => i.key)).toEqual(['k3']);
+    expect(enqueueCelebration({ ...cue({ key: 'g1:s1:a', batchId: 'g1' }), contextId: CTX })).toBe(false);
     act(() => view.current.done());
-    expect(view.current.item?.key).toBe('k2');
+    expect(keysOf(view)).toEqual(['g2:s1:b']);
     act(() => view.current.done());
-    expect(view.current.item).toBeNull();
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('a step this tab predicted a moment ago is not celebrated again when another device gives the same child and step (L1)', () => {
+    const view = waiting();
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'mine:s1:step-1', batchId: 'mine' }), contextId: CTX }, 10_000);
+    });
+    act(() => view.current.done());
+    // The other device's give reached it first on the server: its cue names another batch for the same child and step.
+    act(() => acceptPolledCues(CTX, [cue({ key: 'theirs:s1:step-1', batchId: 'theirs' })], 12_000, 12_000));
+    expect(view.current.items).toEqual([]);
+    // Another child is not confused with it.
+    act(() => acceptPolledCues(CTX, [cue({ key: 'elsewhere:s2:step-1', batchId: 'elsewhere', studentId: 's2' })], 12_500, 12_500));
+    expect(keysOf(view)).toEqual(['elsewhere:s2:step-1']);
+    act(() => view.current.done());
+    // After the window the same pair counts as new again.
+    act(() => acceptPolledCues(CTX, [cue({ key: 'later:s1:step-1', batchId: 'later' })], 40_000, 40_000));
+    expect(keysOf(view)).toEqual(['later:s1:step-1']);
+  });
+
+  it('dropCelebrations takes a give out of the line and leaves the others (L2)', () => {
+    const view = waiting();
+    act(() => {
+      acceptPolledCues(CTX, [cue({ key: 'g1:s1:a', batchId: 'g1' }), cue({ key: 'g2:s2:a', batchId: 'g2', studentId: 's2' })], 1_000, 1_000);
+      dropCelebrations('g1');
+    });
+    expect(keysOf(view)).toEqual(['g2:s2:a']);
   });
 
   it('works without sessionStorage (a blocked browser): the in-memory list still stops a repeat', () => {
