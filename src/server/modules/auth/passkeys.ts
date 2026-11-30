@@ -11,8 +11,10 @@
  * - Signing in (`startSignIn` / `finishSignIn`): public. The browser offers the passkeys it has for this
  *   site; the server finds the account by the credential id and checks the signature, the origin, the
  *   site (`rpID`) and the counter.
- * - The challenge of either step is sealed into an HttpOnly cookie for 5 minutes (nothing is stored),
- *   works once, and a registration challenge is bound to the account that asked.
+ * - The challenge of either step is sealed into an HttpOnly cookie for 5 minutes and works once, and a
+ *   registration challenge is bound to the account that asked. "Once" is kept by the server, not by the
+ *   browser dropping the cookie: before anything is verified the challenge is claimed (`claimChallenge`),
+ *   so a replayed cookie and two finishes in flight at the same time fail the same way (D-232).
  * - Only the public key is stored (`passkeys`); the private key never leaves the person's device or
  *   password manager. The table is never exported.
  * - Every account may have passkeys, administrators too: a passkey is stronger than a password, so
@@ -21,12 +23,13 @@
  * The site's name for passkeys (`rpID`) is the host of PUBLIC_ORIGIN. WebAuthn does not work for an
  * IP address, so an install reached by one offers no passkeys (`passkeysEnabled`).
  */
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { tx, type Db } from '../../db/client.ts';
-import { passkeys, users } from '../../db/schema.ts';
+import { authAttempts, passkeys, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import type { Actor, AppDeps, SessionRow, UserRow } from '../../lib/context.ts';
 import { newId, openSecret, sealSecret } from '../../lib/crypto.ts';
@@ -78,6 +81,35 @@ function openPending(deps: AppDeps, cookie: string | undefined, kind: Pending['k
   }
 }
 
+const CLAIM_PREFIX = 'passkey_challenge:';
+
+/**
+ * Use up a challenge, once (S44 review, D-232). The marker is a row of `auth_attempts` keyed by the hash
+ * of the challenge (`updatedAt` holds the moment the challenge expires), written with one
+ * insert-or-ignore statement before anything is awaited, so of two finishes with the same cookie exactly
+ * one gets it. A try that fails afterwards is spent too: one try per challenge. Expired markers are
+ * deleted in the same step (a challenge past its expiry is refused before it gets this far).
+ */
+function claimChallenge(deps: AppDeps, p: Pending): boolean {
+  const now = deps.now();
+  const key = CLAIM_PREFIX + createHash('sha256').update(p.challenge).digest('hex');
+  return tx(deps.db, () => {
+    deps.db.delete(authAttempts).where(and(gte(authAttempts.key, CLAIM_PREFIX), lt(authAttempts.key, `${CLAIM_PREFIX.slice(0, -1)};`), lt(authAttempts.updatedAt, now))).run();
+    return deps.db.insert(authAttempts).values({ key, failures: 1, lockedUntil: null, updatedAt: p.exp }).onConflictDoNothing().run().changes === 1;
+  });
+}
+
+/** `crossOrigin: true` in the client data: the ceremony ran inside a frame of another site. */
+function isCrossOrigin(response: unknown): boolean {
+  try {
+    const raw = (response as { response?: { clientDataJSON?: unknown } } | null)?.response?.clientDataJSON;
+    if (typeof raw !== 'string') return true;
+    return (JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as { crossOrigin?: unknown }).crossOrigin === true;
+  } catch {
+    return true;
+  }
+}
+
 export const passkeyDto = (r: PasskeyRow) => ({ id: r.id, name: r.name, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, backedUp: r.backedUp });
 
 const ofUser = (db: Db, userId: string) => db.select().from(passkeys).where(eq(passkeys.userId, userId)).orderBy(desc(passkeys.createdAt)).all();
@@ -110,7 +142,7 @@ const cleanName = (name: string | undefined, now: number) => name?.trim().slice(
 export async function finishRegistration(deps: AppDeps, user: UserRow, cookie: string | undefined, response: unknown, name: string | undefined) {
   if (!passkeysEnabled(deps)) throw notAvailable();
   const pending = openPending(deps, cookie, 'register');
-  if (!pending || pending.userId !== user.id) throw addFailed();
+  if (!pending || pending.userId !== user.id || !claimChallenge(deps, pending) || isCrossOrigin(response)) throw addFailed();
   let info;
   try {
     const v = await verifyRegistrationResponse({
@@ -191,8 +223,13 @@ export async function finishSignIn(deps: AppDeps, cookie: string | undefined, re
   const pending = openPending(deps, cookie, 'signin');
   const credentialId = (response as { id?: unknown } | null)?.id;
   if (!pending || typeof credentialId !== 'string') throw signInFailed();
+  // Claimed before the first await: a replay or a second finish in flight finds it spent.
+  if (!claimChallenge(deps, pending) || isCrossOrigin(response)) throw signInFailed();
   const row = deps.db.select().from(passkeys).where(eq(passkeys.credentialId, credentialId)).get();
   if (!row) throw signInFailed();
+  // A key found without a username must name its owner: the user handle of the answer is the owner's id.
+  const handle = (response as { response?: { userHandle?: unknown } }).response?.userHandle;
+  if (typeof handle !== 'string' || Buffer.from(handle, 'base64url').toString('utf8') !== row.userId) throw signInFailed();
   let newCounter: number;
   try {
     const v = await verifyAuthenticationResponse({
@@ -210,9 +247,16 @@ export async function finishSignIn(deps: AppDeps, cookie: string | undefined, re
   }
   return tx(deps.db, () => {
     const now = deps.now();
+    // The key must still be there, with the same owner and the counter that was verified: removed (or
+    // used by another finish) while the signature was being checked, it opens nothing.
+    const moved = deps.db
+      .update(passkeys)
+      .set({ counter: newCounter, lastUsedAt: now })
+      .where(and(eq(passkeys.id, row.id), eq(passkeys.userId, row.userId), eq(passkeys.counter, row.counter)))
+      .run().changes;
+    if (moved !== 1) throw signInFailed();
     const user = deps.db.select().from(users).where(eq(users.id, row.userId)).get();
     if (!user || user.disabledAt) throw signInFailed();
-    deps.db.update(passkeys).set({ counter: newCounter, lastUsedAt: now }).where(eq(passkeys.id, row.id)).run();
     const s = createSession(deps, { kind: 'user', userId: user.id }, now, SESSION_ABSOLUTE_MS, 'passkey');
     audit(deps.db, actorFor(user), { action: 'auth.login', entity: 'user', entityId: user.id, after: { method: 'passkey' } }, now);
     return { user, session: s.session, token: s.token };

@@ -536,6 +536,96 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     expect((pending[slow + AUTOFILL_MAX_QUICK - 1]!.options as { signal: AbortSignal }).signal.aborted).toBe(false);
   });
 
+  it('does not arm a challenge whose start landed after the tab was hidden: it waits for the tab and asks again (S44 review)', async () => {
+    browser(true);
+    let open!: () => void;
+    api.gate = new Promise<void>((resolve) => (open = resolve));
+    page();
+    await waitFor(() => expect(starts()).toBe(1));
+    // The tab is hidden while the start is on its way (another tab may now hold the server's challenge).
+    setVisibility('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    open();
+    await quiet();
+    expect(get).not.toHaveBeenCalled();
+    setVisibility('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    expect(starts()).toBe(2);
+
+    // Hidden and shown again, both while the start is on its way: the stale challenge is still not armed.
+    cleanup();
+    api.calls = [];
+    browser(true);
+    api.gate = new Promise<void>((resolve) => (open = resolve));
+    page();
+    await waitFor(() => expect(starts()).toBe(1));
+    setVisibility('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    setVisibility('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    open();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    expect(starts()).toBe(2);
+  });
+
+  it('a browser marked as a classroom display by another tab after this page started offers nothing and ends the request (S44 review)', async () => {
+    browser(true);
+    let open!: () => void;
+    api.gate = new Promise<void>((resolve) => (open = resolve));
+    page();
+    await waitFor(() => expect(starts()).toBe(1));
+    // The marker lands while the start is on its way: the browser request is never made.
+    markClassroomDevice();
+    open();
+    await quiet();
+    expect(get).not.toHaveBeenCalled();
+    cleanup();
+
+    // The marker lands while a request is waiting in the browser: it is cancelled and not started again.
+    localStorage.clear();
+    api.calls = [];
+    browser(true);
+    page();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const first = pending[0]!.options as { signal: AbortSignal };
+    markClassroomDevice();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'cc.classroomDevice', newValue: '1' }));
+    });
+    expect(first.signal.aborted).toBe(true);
+    await quiet();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(starts()).toBe(1);
+    expect(notice()).toBeNull();
+  });
+
+  it('an abort the browser did on its own is retried like any other end of the request, a few times, and then stops (S44 review)', async () => {
+    catchTimers();
+    browser(true);
+    page();
+    const browserAbort = () => Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    pending[0]!.reject(browserAbort());
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(pending[1]!.options.mediation).toBe('conditional');
+    for (let i = 1; i < AUTOFILL_MAX_QUICK; i++) {
+      await waitFor(() => expect(pending.length).toBeGreaterThan(i));
+      pending[i]!.reject(browserAbort());
+    }
+    await quiet();
+    expect(get).toHaveBeenCalledTimes(AUTOFILL_MAX_QUICK);
+    expect(notice()).toBeNull();
+  });
+
   it('a click, a key or the focus entering the page counts as somebody being there for the one-hour rule', async () => {
     const timers = catchTimers();
     browser(true);

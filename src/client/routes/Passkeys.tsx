@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
 import { call } from '../lib/api.ts';
-import { isClassroomDevice } from '../lib/classroomDevice.ts';
+import { CLASSROOM_DEVICE_KEY, isClassroomDevice } from '../lib/classroomDevice.ts';
 import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_QUICK_MS, AUTOFILL_REARM_MS, explicitSignIn, trackAutofillStart } from '../lib/passkeyAutofill.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
@@ -163,6 +163,24 @@ export function PasskeyAutofill() {
     const onActivity = () => {
       activeAt = Date.now();
     };
+    // Another tab marked this browser as a classroom display after this page started: the dropdown
+    // would list earlier users' passkeys to the class, so the request ends and nothing starts again.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== CLASSROOM_DEVICE_KEY) return;
+      if (isClassroomDevice()) stop();
+    };
+    function stop() {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(napTimer);
+      release?.();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
+      for (const type of ['pointerdown', 'keydown', 'focusin']) document.removeEventListener(type, onActivity);
+      if (live && !explicitSignIn.running()) lib?.WebAuthnAbortService.cancelCeremony();
+    }
     const nap = (ms: number) =>
       new Promise<void>((resolve) => {
         release = resolve;
@@ -194,7 +212,10 @@ export function PasskeyAutofill() {
         // While the button runs its own sign-in, wait for it: if it is cancelled, the field gets its passkeys back.
         while (!stopped && explicitSignIn.running()) await explicitSignIn.ended();
         if (stopped) return;
+        if (isClassroomDevice()) return stop();
         restart = false;
+        // Cleared before the request: a tab hidden while the start is on its way may have lost the challenge to another tab.
+        hiddenSinceStart = false;
         let started;
         try {
           started = await trackAutofillStart(call(Auth.startPasskeySignIn, {}));
@@ -205,8 +226,10 @@ export function PasskeyAutofill() {
         // The button started meanwhile: its challenge is the one the server keeps, and its dialog is not ours to end.
         if (stopped) return;
         if (explicitSignIn.running()) continue;
+        // Looked at again after the wait: the tab may have been hidden or marked as a classroom display meanwhile.
+        if (isClassroomDevice()) return stop();
+        if (!shown() || hiddenSinceStart) continue; // a stale challenge is not armed; the loop waits for the tab and starts a new one
         startedAt = Date.now();
-        hiddenSinceStart = false;
         timer = setTimeout(onTimer, AUTOFILL_REARM_MS);
         live = true;
         let response;
@@ -217,11 +240,9 @@ export function PasskeyAutofill() {
           live = false;
           clearTimeout(timer);
           if (stopped) return;
-          if (aborted(err)) {
-            if (restart || explicitSignIn.running()) continue; // our own restart, or the button took over (the loop waits for it)
-            return;
-          }
-          // The person cancelled the fingerprint prompt, or the browser refused: ask again, calmly.
+          // Our own restart, or the button took over (the loop waits for it): no count against the retries.
+          if (aborted(err) && (restart || explicitSignIn.running())) continue;
+          // The person cancelled the fingerprint prompt, or the browser refused or aborted it on its own: ask again, calmly.
           if (Date.now() - startedAt >= AUTOFILL_QUICK_MS) quick = 0;
           if (!(await again())) return;
           continue;
@@ -242,6 +263,7 @@ export function PasskeyAutofill() {
       }
     }
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('storage', onStorage);
     window.addEventListener('focus', onWake);
     window.addEventListener('pageshow', onWake);
     // Somebody is at the page: the timer may keep restarting the request (not after an hour of nothing).
@@ -249,17 +271,7 @@ export function PasskeyAutofill() {
     // Autofill is a convenience: a failure to start it, a dropdown the person closed, or another
     // passkey step taking over is not worth a message.
     void run().catch(() => undefined);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      clearTimeout(napTimer);
-      release?.();
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', onWake);
-      window.removeEventListener('pageshow', onWake);
-      for (const type of ['pointerdown', 'keydown', 'focusin']) document.removeEventListener(type, onActivity);
-      if (live && !explicitSignIn.running()) lib?.WebAuthnAbortService.cancelCeremony();
-    };
+    return stop;
   }, []);
   return error ? <Alert kind="warning">{error}</Alert> : null;
 }

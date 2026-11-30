@@ -5,7 +5,7 @@
  * people only.
  */
 import crypto from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { passkeys, users } from '../../src/server/db/schema.ts';
 import { NEVER_EXPORTED } from '../../src/server/modules/maintenance/exports.ts';
@@ -13,8 +13,25 @@ import { PASSKEY_REG_COOKIE, PASSKEY_SIGNIN_COOKIE, PASSKEYS_PER_ACCOUNT } from 
 import { Client, FakeMailer, makeEnv, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok } from '../school-fixture.ts';
 
+// A seam in the signature check: a test can act while a sign-in is "being verified" (the real library runs first).
+const verifying = vi.hoisted(() => ({ after: null as null | (() => void) }));
+vi.mock('@simplewebauthn/server', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@simplewebauthn/server')>();
+  return {
+    ...real,
+    verifyAuthenticationResponse: async (...args: Parameters<typeof real.verifyAuthenticationResponse>) => {
+      const result = await real.verifyAuthenticationResponse(...args);
+      verifying.after?.();
+      return result;
+    },
+  };
+});
+
 let env: TestEnv;
-afterEach(async () => env.app.close());
+afterEach(async () => {
+  verifying.after = null;
+  await env.app.close();
+});
 
 const SMTP = { SMTP_HOST: 'smtp.example.test', smtpEnabled: true, SMTP_FROM: 'noreply@example.test' };
 const PASSWORD = 'correct-horse-battery';
@@ -62,16 +79,16 @@ class Authenticator {
     return Buffer.concat(parts);
   }
   /** `navigator.credentials.create` */
-  create(options: any, origin = TEST_ORIGIN) {
+  create(options: any, origin = TEST_ORIGIN, crossOrigin = false) {
     this.userHandle = options.user.id;
-    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: options.challenge, origin, crossOrigin: false }));
+    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: options.challenge, origin, crossOrigin }));
     // UP | UV | AT
     const attestationObject = cbor(new Map<string, unknown>([['fmt', 'none'], ['attStmt', new Map()], ['authData', this.authData(0x45, true)]]));
     return { id: this.id, rawId: this.id, type: 'public-key', response: { clientDataJSON: b64(clientDataJSON), attestationObject: b64(attestationObject), transports: ['internal'] }, clientExtensionResults: {}, authenticatorAttachment: 'platform' };
   }
   /** `navigator.credentials.get` */
-  get(options: any, over: { origin?: string; userVerified?: boolean; breakSignature?: boolean } = {}) {
-    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin: over.origin ?? TEST_ORIGIN, crossOrigin: false }));
+  get(options: any, over: { origin?: string; userVerified?: boolean; breakSignature?: boolean; crossOrigin?: boolean } = {}) {
+    const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin: over.origin ?? TEST_ORIGIN, crossOrigin: over.crossOrigin ?? false }));
     const authenticatorData = this.authData(over.userVerified === false ? 0x01 : 0x05, false);
     const signature = crypto.sign('sha256', Buffer.concat([authenticatorData, sha256(clientDataJSON)]), this.key.privateKey);
     if (over.breakSignature) signature[signature.length - 1]! ^= 0xff;
@@ -210,10 +227,7 @@ describe('passkeys (S33, D-210)', () => {
     expect(started.options.userVerification).toBe('required');
     // The page waits for a choice in the field's dropdown: a choice made after almost five minutes still works (the page starts a new one every four).
     env.clock.advance(4 * 60_000 + 30_000);
-    // Some authenticators leave the user handle out of the answer: the credential id and the signature are what count.
-    const answer = device.get(started.options);
-    (answer.response as { userHandle?: string }).userHandle = undefined;
-    const r = await c.post('/api/auth/passkeys/signin/finish', { response: answer });
+    const r = await c.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options) });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ id: s.ayse.id });
 
@@ -225,6 +239,129 @@ describe('passkeys (S33, D-210)', () => {
     for (let i = 0; i < 32; i++) statuses.push((await new Client(env).post('/api/auth/passkeys/signin/finish', { response: { id: 'x' } })).status);
     expect(statuses.slice(0, 29)).toEqual(Array(29).fill(401)); // the sign-in above was the first of the 30
     expect(statuses.slice(29)).toEqual([429, 429, 429]);
+  });
+
+  it('a discoverable sign-in must name its owner: the user handle is required and has to be the registered owner (S44 review)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    const handle = device.userHandle;
+    const other = Buffer.from(s.mehmet.id).toString('base64url');
+    for (const bad of [undefined, '', other, 'not base64 !!']) {
+      device.userHandle = bad as string;
+      expect(reason((await passkeySignIn(device)).r), String(bad)).toBe('PASSKEY_SIGNIN_FAILED');
+    }
+    device.userHandle = handle;
+    expect((await passkeySignIn(device)).r.status).toBe(200);
+  });
+
+  it('refuses a ceremony that ran inside a frame of another site (crossOrigin), separately from a wrong origin (S44 review)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    expect(reason((await passkeySignIn(device, { crossOrigin: true })).r)).toBe('PASSKEY_SIGNIN_FAILED');
+    expect((await passkeySignIn(device)).r.status).toBe(200);
+    const started = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    const second = new Authenticator();
+    expect(reason(await s.teacherA.post('/api/auth/passkeys/register/finish', { response: second.create(started.options, TEST_ORIGIN, true) }))).toBe('PASSKEY_ADD_FAILED');
+    expect(count('select count(*) n from passkeys')).toBe(1);
+  });
+
+  it('a challenge works once on the server, whatever the browser does with the cookie: a replay fails, a failed try is spent too (S44 review, D-232)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    // The exact same cookie and the exact same accepted proof, sent again (a zero-counter key would verify twice).
+    const c = new Client(env);
+    const started = await ok(c.post('/api/auth/passkeys/signin/start'));
+    const cookie = c.cookies.get(PASSKEY_SIGNIN_COOKIE)!;
+    const answer = device.get(started.options);
+    expect((await c.post('/api/auth/passkeys/signin/finish', { response: answer })).status).toBe(200);
+    const replay = new Client(env);
+    replay.cookies.set(PASSKEY_SIGNIN_COOKIE, cookie);
+    expect(reason(await replay.post('/api/auth/passkeys/signin/finish', { response: answer }))).toBe('PASSKEY_SIGNIN_FAILED');
+    expect((await replay.get('/api/auth/me')).status).toBe(401);
+    expect(count("select count(*) n from audit_events where action = 'auth.login' and after_json like '%passkey%'")).toBe(1);
+
+    // One try: a wrong answer spends the challenge, the right one after it (same cookie put back) is refused.
+    const d = new Client(env);
+    const second = await ok(d.post('/api/auth/passkeys/signin/start'));
+    const dCookie = d.cookies.get(PASSKEY_SIGNIN_COOKIE)!;
+    expect(reason(await d.post('/api/auth/passkeys/signin/finish', { response: device.get(second.options, { breakSignature: true }) }))).toBe('PASSKEY_SIGNIN_FAILED');
+    d.cookies.set(PASSKEY_SIGNIN_COOKIE, dCookie);
+    expect(reason(await d.post('/api/auth/passkeys/signin/finish', { response: device.get(second.options) }))).toBe('PASSKEY_SIGNIN_FAILED');
+
+    // A registration challenge too.
+    const reg = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    const regCookie = s.teacherA.cookies.get(PASSKEY_REG_COOKIE)!;
+    const phone = new Authenticator();
+    await ok(s.teacherA.post('/api/auth/passkeys/register/finish', { response: phone.create(reg.options) }));
+    s.teacherA.cookies.set(PASSKEY_REG_COOKIE, regCookie);
+    expect(reason(await s.teacherA.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(reg.options) }))).toBe('PASSKEY_ADD_FAILED');
+    expect(count('select count(*) n from passkeys')).toBe(2);
+  });
+
+  it('two finishes in flight with one cookie create one session, and one registration (S44 review, D-232)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    const one = new Client(env);
+    const started = await ok(one.post('/api/auth/passkeys/signin/start'));
+    const two = new Client(env);
+    two.cookies.set(PASSKEY_SIGNIN_COOKIE, one.cookies.get(PASSKEY_SIGNIN_COOKIE)!);
+    const answer = device.get(started.options);
+    const before = count('select count(*) n from sessions where user_id = ?', s.ayse.id);
+    const both = await Promise.all([one.post('/api/auth/passkeys/signin/finish', { response: answer }), two.post('/api/auth/passkeys/signin/finish', { response: answer })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(count('select count(*) n from sessions where user_id = ?', s.ayse.id)).toBe(before + 1);
+
+    const reg = await ok(s.teacherB.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    const twin = new Client(env);
+    twin.cookies = new Map(s.teacherB.cookies);
+    const results = await Promise.all([
+      s.teacherB.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(reg.options) }),
+      twin.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(reg.options) }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(count('select count(*) n from passkeys where user_id = ?', s.mehmet.id)).toBe(1);
+  });
+
+  it('keeps used-challenge markers only while the challenge could still be used (S44 review, D-232)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    const markers = () => count("select count(*) n from auth_attempts where key like 'passkey_challenge:%'");
+    for (let i = 0; i < 3; i++) await passkeySignIn(device);
+    expect(markers()).toBeGreaterThanOrEqual(3);
+    env.clock.advance(6 * 60_000);
+    await passkeySignIn(device);
+    expect(markers()).toBe(1);
+  });
+
+  it('a passkey removed while its signature is being checked opens no session, and a counter that moved meanwhile is not overwritten (S44 review, D-232)', async () => {
+    const { s } = await school();
+    const { device, made } = await addPasskey(s.teacherA);
+    const sessionsOf = () => count('select count(*) n from sessions where user_id = ?', s.ayse.id);
+    const before = sessionsOf();
+    const c = new Client(env);
+    const started = await ok(c.post('/api/auth/passkeys/signin/start'));
+    // An administrator removes the lost device's passkeys while the browser's answer is being verified.
+    verifying.after = () => {
+      env.db.delete(passkeys).where(eq(passkeys.id, made.id)).run();
+    };
+    expect(reason(await c.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options) }))).toBe('PASSKEY_SIGNIN_FAILED');
+    verifying.after = null;
+    expect(sessionsOf()).toBe(before);
+    expect((await c.get('/api/auth/me')).status).toBe(401);
+    expect(count("select count(*) n from audit_events where action = 'auth.login' and after_json like '%passkey%'")).toBe(0);
+
+    // Two answers for the same key, both counting past the stored value: the second finds the counter moved and gets nothing.
+    const again = await addPasskey(s.teacherB, new Authenticator(), 'Counting key');
+    env.db.update(passkeys).set({ counter: 3 }).where(eq(passkeys.id, again.made.id)).run();
+    again.device.counter = 5;
+    const x = new Client(env);
+    const y = new Client(env);
+    const xs = await ok(x.post('/api/auth/passkeys/signin/start'));
+    const ys = await ok(y.post('/api/auth/passkeys/signin/start'));
+    const answers = [again.device.get(xs.options), again.device.get(ys.options)];
+    const both = await Promise.all([x.post('/api/auth/passkeys/signin/finish', { response: answers[0] }), y.post('/api/auth/passkeys/signin/finish', { response: answers[1] })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(env.db.select().from(passkeys).where(eq(passkeys.id, again.made.id)).get()!.counter).toBe(5);
   });
 
   it('a sign-in started in the background never replaces the challenge of a passkey being added, and the other way round (S44, D-232)', async () => {

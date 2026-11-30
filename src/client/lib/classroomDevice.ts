@@ -5,7 +5,9 @@
  * browser. It is a hint for the sign-in page only, holds nothing about any person, and is never sent
  * to the server. Storage may be blocked: then the device simply counts as not marked.
  */
-const KEY = 'cc.classroomDevice';
+/** The storage key; the sign-in page watches it (a `storage` event) to learn that another tab marked the browser. */
+export const CLASSROOM_DEVICE_KEY = 'cc.classroomDevice';
+const KEY = CLASSROOM_DEVICE_KEY;
 
 export function markClassroomDevice(): void {
   try {
