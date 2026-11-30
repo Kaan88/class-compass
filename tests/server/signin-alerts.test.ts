@@ -140,6 +140,14 @@ describe('counting failed sign-ins and lockouts (D-231)', () => {
     expect(counters()).toEqual({ password: 2, tooManyRequests: 1 });
   });
 
+  it('does not count a route-level 429 on a password-reset request', async () => {
+    const c = new Client(env);
+    const request = () => c.post('/api/auth/password-reset/request', { email: 'unlisted@example.org' });
+    for (let i = 0; i < 5; i++) expect((await request()).status).toBe(200);
+    expect((await request()).status).toBe(429);
+    expect(counters()).toEqual({});
+  });
+
   it('does not count an account re-authentication lock as a password sign-in lock', async () => {
     const c = new Client(env);
     await c.login('ayse.teacher');
@@ -212,10 +220,10 @@ describe('the daily summary for administrators (D-231)', () => {
     expect(list.body).toEqual({
       items: [{
         id: mine[0]!.id, category: 'signInAlert', localDate: row.localDate, person: null, count: 8,
-        detail: { password: 6, passwordLockout: 1, passkey: 1 },
+        detail: { password: 6, passwordLockout: 1, passkey: 1, fromAt: row.fromAt, toAt: row.toAt },
         createdAt: row.createdAt, updatedAt: row.createdAt, read: false,
       }],
-      unread: 1, truncated: false,
+      unread: 1, truncated: false, timezone: 'Europe/Istanbul',
     });
     // One notice only: the same day makes no second one.
     expect(runSignInSummary(env.deps)).toMatchObject({ made: false, total: 0, notified: 0 });
@@ -244,7 +252,7 @@ describe('the daily summary for administrators (D-231)', () => {
     expect(env.db.$client.prepare('select count(*) n from sign_in_summaries').get()).toEqual({ n: 1 });
     const admin = new Client(env);
     await admin.login('root.admin');
-    expect((await admin.get('/api/admin/notifications')).body).toEqual({ items: [], unread: 0, truncated: false });
+    expect((await admin.get('/api/admin/notifications')).body).toEqual({ items: [], unread: 0, truncated: false, timezone: 'Europe/Istanbul' });
   });
 
   it('waits for the morning hour, counts whole hours, and the next window starts where the last ended', async () => {
@@ -283,7 +291,7 @@ describe('the daily summary for administrators (D-231)', () => {
     await admin.login('root.admin');
     const list = () => admin.get('/api/admin/notifications');
     expect((await list()).body).toMatchObject({
-      items: [{ localDate: yesterday, category: 'signInAlert', count: 1, detail: { password: 1 }, read: false }],
+      items: [{ localDate: yesterday, category: 'signInAlert', count: 1, detail: { password: 1, fromAt: midnight - DAY, toAt: midnight }, read: false }],
       unread: 1,
     });
     expect(mailer.sent).toHaveLength(2);

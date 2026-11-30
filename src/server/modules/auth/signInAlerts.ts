@@ -15,12 +15,10 @@
  */
 import { sql } from 'drizzle-orm';
 import * as auth from '../../../shared/contracts/auth.ts';
-import type { SignInEventKind, SignInFailureKind } from '../../../shared/signInAlerts.ts';
+import { hourBucket, type SignInEventKind, type SignInFailureKind } from '../../../shared/signInAlerts.ts';
 import type { Db } from '../../db/client.ts';
 import { signInEvents } from '../../db/schema.ts';
 import { AppError } from '../../lib/errors.ts';
-
-const HOUR_MS = 3600_000;
 
 // Rate-limit replies are raised before the handler. Match the registered route rather than the
 // requested URL, and leave account recovery and other non-sign-in requests out.
@@ -30,9 +28,6 @@ const signInPaths = new Set<string>([
   auth.startSsoSignIn, auth.completeSsoSignIn, auth.chooseSsoAccount, auth.startPasskeySignIn, auth.finishPasskeySignIn,
 ].map((endpoint) => endpoint.path));
 export const isSignInPath = (path: string | undefined): boolean => path !== undefined && signInPaths.has(path);
-
-/** The start of the hour (UTC) `ms` falls in. */
-export const hourBucket = (ms: number): number => Math.floor(ms / HOUR_MS) * HOUR_MS;
 
 /** Adds one to the counter of `kind` for the current hour. Never throws. */
 export function recordSignInEvent(db: Db, kind: SignInEventKind, now: number): void {

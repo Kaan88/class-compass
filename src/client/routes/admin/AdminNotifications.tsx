@@ -1,15 +1,15 @@
 /**
  * Admin → Notifications (S40, D-228): what happened to accounts that an administrator should know.
- * Address changes name the account, never the address; sign-in summaries show counts only (D-231).
+ * Address changes name the account, never the address; sign-in summaries show counts and a window (D-231).
  * Every query is `['sensitive', …]`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, type RegisteredRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import * as C from '../../../shared/contracts/notifications.ts';
-import { formatDate, type MessageKey } from '../../../shared/i18n/index.ts';
+import { formatDate, formatDay, type MessageKey } from '../../../shared/i18n/index.ts';
 import type { AdminCategory } from '../../../shared/notifications.ts';
-import { SIGN_IN_EVENT_KINDS } from '../../../shared/signInAlerts.ts';
+import { SIGN_IN_EVENT_KINDS, SIGN_IN_WINDOW_DATE_OPTIONS } from '../../../shared/signInAlerts.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { useRun } from '../../lib/useRun.ts';
@@ -26,6 +26,8 @@ interface AdminCategoryView {
   /** For categories about a person, use this when the account still exists; otherwise use `title`. */
   personTitle?: MessageKey;
   hint?: MessageKey;
+  hideRepeatCount?: boolean;
+  showReportingWindow?: boolean;
   links: readonly { to: AdminRoutePath; label: MessageKey }[];
   /** Display only these detail keys, in order, with their own translated count labels. */
   details?: readonly { key: string; label: MessageKey }[];
@@ -43,6 +45,8 @@ const ADMIN_CATEGORY_VIEWS: Readonly<Record<AdminCategory, AdminCategoryView>> =
   },
   signInAlert: {
     title: 'notifications.item.signInAlert',
+    hideRepeatCount: true,
+    showReportingWindow: true,
     details: SIGN_IN_EVENT_KINDS.map((key) => ({ key, label: `signInAlert.kind.${key}` as const })),
     links: [],
   },
@@ -55,7 +59,7 @@ export function AdminNotificationsPage() {
   const [unread, setUnread] = useState(false);
   const q = useQuery({ queryKey: [...ADMIN_NOTIFICATIONS_KEY, 'list', unread], queryFn: () => call(C.adminNotificationsList, { unread: unread ? '1' : undefined }) });
   const items = q.data?.items ?? [];
-  const markAllRead = () => run(() => call(C.markAdminNotificationsRead, { all: true }), { success: t('notifications.toast.read'), invalidate: [ADMIN_NOTIFICATIONS_KEY] });
+  const markRead = (id?: string) => run(() => call(C.markAdminNotificationsRead, id === undefined ? { all: true } : { ids: [id] }), { success: t('notifications.toast.read'), invalidate: [ADMIN_NOTIFICATIONS_KEY] });
   const opened = async (item: C.AdminNotificationItem) => {
     if (item.read) return;
     try {
@@ -80,7 +84,7 @@ export function AdminNotificationsPage() {
           ]}
         />
         {q.data?.unread ? (
-          <Button variant="primary" onPress={() => void markAllRead()}>
+          <Button variant="primary" onPress={() => void markRead()}>
             {t('notifications.markAllRead')}
           </Button>
         ) : null}
@@ -91,12 +95,22 @@ export function AdminNotificationsPage() {
           <ul className="cc-notifications__list">
             {items.map((i) => {
               const view = ADMIN_CATEGORY_VIEWS[i.category];
+              const { fromAt, toAt } = i.detail ?? {};
+              const timezone = q.data?.timezone;
+              const timeLabel = view.showReportingWindow
+                ? timezone && fromAt !== undefined && toAt !== undefined
+                  ? t('notifications.admin.reportingWindow', {
+                      from: formatDate(fromAt, locale, timezone, SIGN_IN_WINDOW_DATE_OPTIONS),
+                      to: formatDate(toAt, locale, timezone, SIGN_IN_WINDOW_DATE_OPTIONS),
+                    })
+                  : formatDay(i.localDate, locale)
+                : formatDate(i.updatedAt, locale, browserZone(), SIGN_IN_WINDOW_DATE_OPTIONS);
               return (
                 <li key={i.id} className="cc-notifications__item" data-read={i.read ? 'true' : 'false'} data-testid="admin-notification-item">
                   <div className="cc-notifications__what">
                     {!i.read ? <span className="cc-notifications__new">{t('notifications.new')}</span> : null}
                     <strong>{view.personTitle && i.person ? t(view.personTitle, { name: i.person.displayName }) : t(view.title)}</strong>
-                    {i.count > 1 ? <span className="cc-muted">{t('notifications.times', { count: i.count })}</span> : null}
+                    {!view.hideRepeatCount && i.count > 1 ? <span className="cc-muted">{t('notifications.times', { count: i.count })}</span> : null}
                   </div>
                   {view.hint ? <p className="cc-muted">{t(view.hint)}</p> : null}
                   {view.details?.map(({ key, label }) => {
@@ -104,12 +118,15 @@ export function AdminNotificationsPage() {
                     return count === undefined ? null : <p key={key} className="cc-muted">{t(label, { count })}</p>;
                   })}
                   <div className="cc-row cc-notifications__meta">
-                    <span className="cc-muted">{formatDate(i.updatedAt, locale, browserZone(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className="cc-muted">{timeLabel}</span>
                     {view.links.map(({ to, label }) => (
                       <Link key={to} to={to} className={buttonClass('secondary', 'small')} onClick={() => void opened(i)} onAuxClick={() => void opened(i)}>
                         {t(label)}
                       </Link>
                     ))}
+                    {!view.links.length && !i.read ? (
+                      <Button variant="ghost" onPress={() => void markRead(i.id)}>{t('notifications.markRead')}</Button>
+                    ) : null}
                   </div>
                 </li>
               );

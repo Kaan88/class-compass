@@ -3129,6 +3129,7 @@ export const en = {
   'notifications.group.achievements': 'Achievements and points',
   'notifications.group.other': 'Avatars, links and kind words',
   'notifications.markAllRead': 'Mark all as read',
+  'notifications.markRead': 'Mark as read',
   'notifications.markShownRead': 'Mark these as read',
   'notifications.markStudentRead': 'Mark as read',
   'notifications.markStudentReadFor': ' (about {name})',
@@ -3475,6 +3476,7 @@ export const en = {
   // S43 (D-231): the daily sign-in summary for administrators.
   'notifications.category.signInAlert': 'Daily sign-in summary',
   'notifications.item.signInAlert': 'Daily sign-in summary: failed sign-ins and lockouts',
+  'notifications.admin.reportingWindow': 'Reporting window (school time): {from} – {to}',
   'signInAlert.kind.password': 'Failed password sign-ins: {count}',
   'signInAlert.kind.emailLink': 'Failed email link sign-ins: {count}',
   'signInAlert.kind.emailCode': 'Failed email code sign-ins: {count}',

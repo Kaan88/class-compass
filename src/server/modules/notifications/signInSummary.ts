@@ -15,7 +15,7 @@ import { and, desc, eq, gte, isNull, lt } from 'drizzle-orm';
 import { addDays, endOfLocalDay, localDate, localHour } from '../../../domain/dates.ts';
 import { dateTimeFormat } from '../../../shared/intl.ts';
 import { categoryOn } from '../../../shared/notifications.ts';
-import { SIGN_IN_EVENT_KINDS, SIGN_IN_EVENT_RETENTION_DAYS, SIGN_IN_FIRST_WINDOW_MS, SIGN_IN_MAX_WINDOW_MS, SIGN_IN_SUMMARY_HOUR, signInTotal, type SignInCounts } from '../../../shared/signInAlerts.ts';
+import { hourBucket, SIGN_IN_EVENT_KINDS, SIGN_IN_EVENT_RETENTION_DAYS, SIGN_IN_FIRST_WINDOW_MS, SIGN_IN_MAX_WINDOW_MS, SIGN_IN_SUMMARY_HOUR, SIGN_IN_WINDOW_DATE_OPTIONS, signInTotal, type SignInCounts } from '../../../shared/signInAlerts.ts';
 import { tx } from '../../db/client.ts';
 import { notifications, signInEvents, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -24,7 +24,6 @@ import { translate, type Locale } from '../../lib/i18n.ts';
 import { notify } from '../../lib/notify.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
-import { hourBucket } from '../auth/signInAlerts.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 
 const DAY_MS = 24 * 3600_000;
@@ -83,7 +82,7 @@ export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>): 
 
 /** The plain-text email: counts by kind and the window, nothing about who; in the administrator's language. */
 function signInSummaryMail(locale: Locale, s: SummaryContent & { timezone: string }, link: string) {
-  const format = dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: s.timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const format = dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: s.timezone, ...SIGN_IN_WINDOW_DATE_OPTIONS });
   const lines = SIGN_IN_EVENT_KINDS.filter((k) => s.counts[k]).map((k) => `- ${translate(locale, `signInAlert.kind.${k}`, { count: s.counts[k]! })}`);
   return {
     subject: translate(locale, 'email.signInSummary.subject'),

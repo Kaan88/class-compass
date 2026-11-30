@@ -14,12 +14,13 @@ import type { Locale } from '../../src/shared/i18n/index.ts';
 import { en, tr } from '../messages.ts';
 
 const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
+const SCHOOL_ZONE = 'Pacific/Auckland';
 let items: AdminNotificationItem[] = [];
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: vi.fn(async (ep: { path: string }, input: Record<string, unknown>) => {
     calls.push({ path: ep.path, input });
-    if (ep.path === '/api/admin/notifications') return { items, unread: items.filter((i) => !i.read).length, truncated: false };
+    if (ep.path === '/api/admin/notifications') return { items, unread: items.filter((i) => !i.read).length, truncated: false, timezone: SCHOOL_ZONE };
     const ids = input.ids as string[] | undefined;
     items = items.map((i) => (input.all || ids?.includes(i.id) ? { ...i, read: true } : i));
     return { ok: true, unread: items.filter((i) => !i.read).length };
@@ -122,15 +123,38 @@ describe('Admin → Notifications (S40, D-228)', () => {
 });
 
 describe('Admin sign-in summary (S43, D-231; ACC-2)', () => {
-  it.each([['en', en], ['tr', tr]] as const)('shows the counts by kind in %s without rendering unknown details or account links', async (locale, messages) => {
-    items = [item({ category: 'signInAlert', person: null, count: 8, detail: { password: 6, passwordLockout: 1, passkey: 1, unlistedCount: 37 } })];
+  it.each([['en', en], ['tr', tr]] as const)('shows the school-local window and counts in %s, not the repeat chip or account links', async (locale, messages) => {
+    const fromAt = Date.UTC(2026, 10, 8, 11);
+    const toAt = Date.UTC(2026, 10, 9, 11);
+    items = [item({
+      category: 'signInAlert', person: null, count: 8, localDate: '2026-11-09',
+      updatedAt: toAt + 15 * 60_000, // this catch-up was posted at 00:15 on Nov 10, not on the report day
+      detail: { password: 6, passwordLockout: 1, passkey: 1, fromAt, toAt, unlistedCount: 37 },
+    })];
     render(wrap(locale));
     const row = within(await screen.findByTestId('admin-notification-item'));
+    // NZDT (UTC+13) puts both boundaries at midnight, not 11:00 or the 00:15 posting time.
+    const wallTime = (day: number) => new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'tr-TR', {
+      timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    }).format(Date.UTC(2026, 10, day));
+    expect(row.getByText(messages['notifications.admin.reportingWindow'].replace('{from}', wallTime(9)).replace('{to}', wallTime(10)))).toBeTruthy();
     expect(row.getByText(messages['notifications.item.signInAlert'])).toBeTruthy();
     expect(row.getByText(messages['signInAlert.kind.password'].replace('{count}', '6'))).toBeTruthy();
     expect(row.getByText(messages['signInAlert.kind.passwordLockout'].replace('{count}', '1'))).toBeTruthy();
     expect(row.getByText(messages['signInAlert.kind.passkey'].replace('{count}', '1'))).toBeTruthy();
     expect(row.queryByText(/unlistedCount|37/u)).toBeNull();
+    expect(row.queryByText(messages['notifications.times'].replace('{count}', '8'))).toBeNull();
     expect(row.queryByRole('link')).toBeNull();
+    expect(row.getByRole('button', { name: messages['notifications.markRead'] }).classList.contains('cc-btn--md')).toBe(true);
+  });
+
+  it('marks only the selected summary read, then removes its individual action', async () => {
+    items = [item({ category: 'signInAlert', person: null }), item({ id: 'n2' })];
+    render(wrap('en'));
+    const button = await screen.findByRole('button', { name: en['notifications.markRead'] });
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', { name: en['notifications.markRead'] })).toBeNull());
+    expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toEqual([{ path: '/api/admin/notifications/read', input: { ids: ['n1'] } }]);
+    expect(screen.getAllByTestId('admin-notification-item').map((row) => row.getAttribute('data-read'))).toEqual(['true', 'false']);
   });
 });

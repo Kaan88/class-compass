@@ -118,7 +118,7 @@ The current password asked for when someone changes sign-in details or gives acc
 
 From 07:00 school time, **Notifications** shows a summary if there were failed sign-ins, lockouts or requests refused by sign-in limits. If the server catches up on a missed summary before 07:00, it reports under yesterday’s date and leaves events after midnight for today’s summary. It counts temporary classroom PIN lockouts and sessions ended after ten wrong PINs, not individual wrong PINs. The summary covers completed hours since the previous summary, up to seven days (24 hours on the first run).
 
-The report shows **how many, never who**: no credentials, account names, email addresses or IP addresses. If school email is configured and your account has an address, you also get one email with the same counts in your language. On a quiet day there is neither a notice nor an email. Requests blocked by Cloudflare before reaching Class Compass are not counted.
+The notice shows the reporting window in school time and **how many, never who**: no credentials, account names, email addresses or IP addresses. Use **Mark as read** on that notice to leave other notices unread. If school email is configured and your account has an address, you also get one email with the same counts in your language. On a quiet day there is neither a notice nor an email. Requests blocked by Cloudflare before reaching Class Compass are not counted.
 
 ## Email (SMTP)
 

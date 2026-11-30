@@ -491,6 +491,19 @@ describe('daily digest (counts only, off by default)', () => {
     expect(second.text).not.toMatch(/ten new words|book/u);
   });
 
+  it('still sends a due teacher digest when the admin sign-in summary fails (S43, D-231; ACC-2)', async () => {
+    await withEmail('ayse.teacher', 'ayse@example.org');
+    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: false } }));
+    await addGoal();
+    // Fail just the summary write, after the purge; do not leak the error into the recorded log.
+    env.db.$client.exec(`CREATE TEMP TRIGGER fail_sign_in_summary BEFORE INSERT ON sign_in_summaries
+      BEGIN SELECT RAISE(ABORT, 'sign-in summary fixture failure'); END`);
+    const codes: string[] = [];
+    expect(await runNotificationTick(env.deps, (code) => codes.push(code))).toMatchObject({ sent: 1, failed: 0 });
+    expect(codes).toEqual(['signin_summary_tick_failed']);
+    expect(mailer.sent).toMatchObject([{ to: 'ayse@example.org', subject: 'Class Compass: 1 new thing from your students' }]);
+  });
+
   it('nothing new means no email; read items are not mailed; Turkish teachers get Turkish; no address or no mailer, no email', async () => {
     await withEmail('ayse.teacher', 'ayse@example.org', 'tr');
     await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: true } }));

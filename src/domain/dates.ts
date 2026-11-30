@@ -16,7 +16,8 @@ export function localDate(ms: number, tz: string): string {
 
 /** Local hour of instant `ms` in timezone `tz` (0–23). */
 export function localHour(ms: number, tz: string): number {
-  return Number(dateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(ms));
+  const h = Number(dateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(ms));
+  return Number.isFinite(h) ? h % 24 : 0;
 }
 
 export interface SchoolYearSpan {

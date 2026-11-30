@@ -36,7 +36,7 @@ let notificationTickRunning = false;
 const notificationTick = () => {
   if (notificationTickRunning) return;
   notificationTickRunning = true;
-  runNotificationTick({ db, config, now, mailer }, (code) => app.log.warn({ code }, 'sign-in summary email'))
+  runNotificationTick({ db, config, now, mailer }, (code) => app.log.warn({ code }, 'sign-in summary'))
     .catch((err: unknown) => app.log.warn({ err }, 'notification tick failed'))
     .finally(() => {
       notificationTickRunning = false;

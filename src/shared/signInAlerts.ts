@@ -28,6 +28,13 @@ export type SignInEventKind = (typeof SIGN_IN_EVENT_KINDS)[number];
 /** Counts per kind; a kind that did not happen is absent. */
 export type SignInCounts = Partial<Record<SignInEventKind, number>>;
 
+const HOUR_MS = 3600_000;
+/** The start of the UTC hour containing `ms`. */
+export const hourBucket = (ms: number): number => Math.floor(ms / HOUR_MS) * HOUR_MS;
+
+/** Use the same school-local date and time format in the notice and the email. */
+export const SIGN_IN_WINDOW_DATE_OPTIONS = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } as const;
+
 /** Hourly counters older than this are deleted. */
 export const SIGN_IN_EVENT_RETENTION_DAYS = 14;
 /** Today's summary is due at this hour in the school timezone. Before then only yesterday can catch up. */

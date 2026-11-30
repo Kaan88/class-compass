@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { ADMIN_CATEGORIES, NotificationCategory, NotificationGroup, NotificationSettings, NOTIFICATION_ENTITIES } from '../notifications.ts';
 import { LocalizedText, endpoint, Empty } from './define.ts';
-import { Id } from './school.ts';
+import { Id, TimeZone } from './school.ts';
 
 export const NotificationItem = z.object({
   id: z.string(),
@@ -98,7 +98,7 @@ export const setNotificationSettings = endpoint({
 /**
  * Notices for administrators (S40, D-228; S43, D-231). `admin` access (423 while locked, like the
  * teacher bell). An address change can show the account's name, never an address. A sign-in summary
- * shows only counts.
+ * shows counts and its reporting window, never who tried to sign in.
  */
 export const AdminNotificationItem = z.object({
   id: z.string(),
@@ -108,7 +108,7 @@ export const AdminNotificationItem = z.object({
   /** The school day it is about (school timezone), for the daily categories. */
   localDate: z.string(),
   /**
-   * Counts a category shows besides its text, read when the page is shown (`ADMIN_DETAILS` in
+   * Counts or timestamps a category shows, read when the page is shown (`ADMIN_DETAILS` in
    * `adminService.ts`, allow-listed per category): whole numbers only, never an address, a name or text.
    */
   detail: z.record(z.string().max(40), z.number().int().min(0)).nullable(),
@@ -125,7 +125,11 @@ export const adminNotificationsList = endpoint({
   path: '/api/admin/notifications',
   access: 'admin',
   input: z.object({ unread: Flag.optional() }),
-  output: z.object({ items: z.array(AdminNotificationItem), unread: z.number().int(), truncated: z.boolean() }),
+  output: z.object({
+    items: z.array(AdminNotificationItem), unread: z.number().int(), truncated: z.boolean(),
+    /** School timezone for reporting windows, regardless of the browser's local timezone. */
+    timezone: TimeZone,
+  }),
 });
 
 /** Polled like the teacher bell (ETag, background: never keeps a classroom device's PIN unlock alive). */
