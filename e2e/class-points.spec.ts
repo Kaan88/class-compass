@@ -13,6 +13,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import { api, ensurePin, login } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
@@ -302,5 +303,102 @@ test('teacher area: the rules editor (add, reorder, remove, use again) and the c
     const list = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; label: { en: string }; archived: boolean }>;
     for (const r of list.filter((x) => created.includes(x.label.en) && !x.archived)) await api(page, 'POST', `/api/teacher/class-points/rules/${r.id}/archive`, { archived: true });
     for (const m of original.filter((x) => x.module === 'classPoints')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});
+
+test('CPT-12: manage a private character, choose it on the board, and remove it as admin @mobile', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = (await modulesOf(page, ctx.id)).find((p) => p.module === 'classPoints')!;
+  const adminContext = await browser.newContext();
+  const admin = await adminContext.newPage();
+  await login(admin, 'admin');
+  const mediaPath = '/api/admin/module-policies/media.characterPictures';
+  const before = ((await api(admin, 'GET', '/api/admin/module-policies')).body.policies as Array<{ module: string; availability: string }>)
+    .find((p) => p.module === 'media.characterPictures')!.availability;
+  const teacher = await teacherPage(browser);
+  const display = await displayPage(browser);
+  const lib = '/api/teacher/class-points/characters';
+  const adminLib = '/api/admin/class-points/characters';
+  const name = `Sunny Kite ${test.info().project.name === 'mobile' ? 'Phone' : 'Board'}`;
+  let pictureId: string | undefined;
+  const axe = async (p: Page, selector: string) => {
+    const result = await new AxeBuilder({ page: p }).include(selector).analyze();
+    expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  };
+  try {
+    await setModule(page, ctx.id, 'classPoints', true);
+    await admin.goto('/admin/modules');
+    await admin.getByRole('tab', { name: 'Photos and media' }).click();
+    const uploads = admin.getByRole('switch', { name: 'Teacher character picture uploads' });
+    if (!(await uploads.isChecked())) {
+      await Promise.all([admin.waitForResponse((r) => r.url().endsWith(mediaPath) && r.ok()), uploads.press('Space')]);
+    }
+    await expect(uploads).toBeChecked();
+    await teacher.p.goto('/teacher/class-points-characters');
+    const library = teacher.p.getByTestId('character-library');
+    await expect(library.getByRole('heading', { name: 'Pebble Bot' })).toBeVisible();
+    await library.getByLabel('Picture name (English)').fill(name);
+    await library.getByRole('checkbox', { name: /no real child or private person; I may use this picture/ }).check();
+    const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#8ab6ba' } }).png().toBuffer();
+    await library.locator('input[type=file]').setInputFiles({ name: 'fictional-kite.png', mimeType: 'image/png', buffer: png });
+    const [saved] = await Promise.all([
+      teacher.p.waitForResponse((r) => r.url().includes(`${lib}/pictures?`) && r.request().method() === 'POST' && r.ok()),
+      library.getByRole('button', { name: 'Upload picture' }).click(),
+    ]);
+    pictureId = (await saved.json()).id as string;
+    const row = library.getByRole('listitem').filter({ has: teacher.p.getByRole('heading', { name, exact: true }) });
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: 'Edit picture' }).click();
+    const editor = teacher.p.getByTestId('character-edit');
+    const starting = editor.getByRole('switch', { name: 'Starting set' });
+    await starting.press('Space');
+    await expect(starting).toBeChecked();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(row.getByText('Starting set', { exact: true })).toBeVisible();
+    await axe(teacher.p, '[data-testid="character-library"]');
+
+    await startLesson(page, ctx.id);
+    await enterBoard(display.p);
+    const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+    const studentCard = cardOf(display.p, roster[1]!.fullName);
+    const replacement = '[data-avatar="replacement"] img';
+    await expect(studentCard.locator(replacement)).toHaveCount(0);
+    await studentCard.getByTestId('student-card-name').click();
+    const dialog = display.p.getByTestId('classroom-student-card');
+    await dialog.getByRole('button', { name: 'Choose a character' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Choose a character' })).toBeFocused();
+    const choice = dialog.getByRole('button', { name, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    await axe(display.p, '[data-testid="classroom-student-card"]');
+    await dialog.getByRole('button', { name: 'This one!' }).click();
+    await expect(dialog.getByText(`Character: ${name}`)).toBeVisible();
+    await expect.poll(() => dialog.locator(replacement).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect.poll(() => studentCard.locator(replacement).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
+
+    await admin.getByRole('button', { name: 'List character pictures' }).click();
+    const adminSection = admin.locator('section[aria-labelledby="character-pictures-admin-title"]');
+    const adminRow = adminSection.getByRole('listitem').filter({ has: admin.getByRole('heading', { name, exact: true }) });
+    await expect(adminRow).toBeVisible();
+    await expect(adminRow.locator('img')).toHaveCount(0);
+    await axe(admin, 'section[aria-labelledby="character-pictures-admin-title"]');
+    await adminRow.getByRole('button', { name: 'Delete picture' }).click();
+    const confirmation = admin.getByRole('alertdialog');
+    await confirmation.getByLabel(/To confirm, type/u).fill('REMOVE');
+    await confirmation.getByRole('button', { name: 'Delete picture' }).click();
+    await expect(adminRow).toHaveCount(0);
+    await expect(studentCard.locator(replacement)).toHaveCount(0, { timeout: 15_000 });
+    pictureId = undefined;
+  } finally {
+    if (pictureId) await api(admin, 'DELETE', `${adminLib}/pictures/${pictureId}`, { confirm: 'REMOVE' });
+    await api(admin, 'PUT', mediaPath, { availability: before });
+    await endActiveLessons(page);
+    await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/classPoints`, { enabled: original.enabled, config: original.config });
+    await Promise.all([adminContext.close(), teacher.context.close(), display.context.close()]);
   }
 });

@@ -37,6 +37,7 @@ import { isSchoolModule } from '../../../shared/modules.ts';
 import { ADMIN } from './Admin.tsx';
 
 const AvatarPicturesAdmin = lazy(() => import('../../modules/avatars/AvatarPicturesAdmin.tsx'));
+const CharacterPicturesAdmin = lazy(() => import('../../modules/classPoints/CharacterPicturesAdmin.tsx'));
 
 const K = {
   settings: [...ADMIN, 'settings'],
@@ -931,7 +932,9 @@ export function ModulesPage() {
                   ? t('modules.avatarPicturesHint')
                   : p.module === 'media.evidenceVideo'
                     ? t('modules.videoHint')
-                    : t('modules.disabledUntilConsent')
+                    : p.module === 'media.characterPictures'
+                      ? t('classPoints.character.mediaHint')
+                      : t('modules.disabledUntilConsent')
             }
             isSelected={p.availability === 'enabled'}
             onChange={(v) => toggle(p.module, v)}
@@ -942,6 +945,7 @@ export function ModulesPage() {
           while the switch is off, so an administrator can still delete what is left). */}
       <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
         <AvatarPicturesAdmin />
+        <CharacterPicturesAdmin />
       </Suspense>
     </div>
   );

@@ -363,6 +363,7 @@ export function rawRoute<I extends z.ZodType, O extends z.ZodType>(
 ) {
   if (!ep.access) throw new Error(`Endpoint ${ep.method} ${ep.path} has no access class`);
   if (ep.mcp) throw new Error(`Endpoint ${ep.method} ${ep.path}: raw routes (files, CSV, streams) are never MCP tools`);
+  if (ep.concealImageAccess && (ep.method !== 'GET' || !['teacher', 'classroom', 'student'].includes(ep.access))) throw new Error(`Cannot conceal access for ${ep.path}`);
   registeredEndpoints.push(ep as unknown as Endpoint);
   const originClass = originClassOf(ep.path);
   app.route({
@@ -370,9 +371,18 @@ export function rawRoute<I extends z.ZodType, O extends z.ZodType>(
     url: ep.path,
     config: opts.rateLimit ? { rateLimit: opts.rateLimit } : {},
     handler: async (req, reply) => {
-      const ctx = contextFor(deps, req, ep.access, { allowWithTemporaryPassword: ep.allowWithTemporaryPassword, originClass, background: ep.background });
+      let ctx: RequestContext;
+      try {
+        ctx = contextFor(deps, req, ep.access, { allowWithTemporaryPassword: ep.allowWithTemporaryPassword, originClass, background: ep.background });
+      } catch (err) {
+        if (ep.concealImageAccess && err instanceof AppError && ['UNAUTHENTICATED', 'FORBIDDEN', 'PIN_REQUIRED'].includes(err.code)) {
+          throw new AppError('NOT_FOUND', 'Picture not found');
+        }
+        throw err;
+      }
       const raw = { ...((req.query as object) ?? {}), ...((req.params as object) ?? {}) };
       const parsed = ep.input.safeParse(raw);
+      if (!parsed.success && ep.concealImageAccess) throw new AppError('NOT_FOUND', 'Picture not found');
       if (!parsed.success) throw new AppError('VALIDATION', 'Invalid input', z.treeifyError(parsed.error));
       const result = await handler(ctx, parsed.data, { req, reply });
       if (reply.sent) return reply;

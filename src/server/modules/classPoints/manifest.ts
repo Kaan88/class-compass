@@ -10,6 +10,6 @@ export const classPointsManifest = defineServerModule({
   routes: registerClassPointsRoutes,
   commands: classPointsCommands,
   lessonState: [classPointsLessonState],
-  // The child's total on the classroom student card, nothing else (D-154, D-220).
+  // Positive-only: the child's total and selected character (D-154, D-220, D-223).
   classroomCard: [{ key: 'classPoints', order: 15, build: classPointsCard }],
 });

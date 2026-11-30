@@ -144,6 +144,8 @@ export interface EndStepUi<V = unknown> {
 
 /** Extra props a module puts on every student card (S6: weekly count, level, + button). */
 export interface StudentCardExtras {
+  /** A context-scoped image for this board only; the actual avatar is the fallback. */
+  replacementPictureUrl?: string;
   weeklyCount?: number;
   level?: 0 | 1 | 2 | 3;
   countLabel?: string;

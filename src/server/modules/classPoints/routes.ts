@@ -4,6 +4,7 @@ import type { AppDeps } from '../../lib/context.ts';
 import { route } from '../../lib/http.ts';
 import type { LessonStateContributor } from '../lessons/service.ts';
 import { onClassLanguageChanged } from '../school/service.ts';
+import { registerCharacterRoutes } from './characterRoutes.ts';
 import * as svc from './service.ts';
 
 // Totals and the last 30 seconds ride on the polled lesson state (D-045, D-220); the rules and this lesson's gives come from the module's own classroom GET.
@@ -28,4 +29,5 @@ export function registerClassPointsRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.voidPoint, (ctx, input) => svc.voidPoint(ctx, input.eventId, input.reason));
   route(app, deps, C.resetPoints, (ctx, input) => svc.reset(ctx, input));
   route(app, deps, C.undoPointReset, (ctx, input) => svc.undoReset(ctx, input.batchId));
+  registerCharacterRoutes(app, deps);
 }

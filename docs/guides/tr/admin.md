@@ -184,6 +184,13 @@ Sayfanın beş sekmesi vardır: **Modüller**, **Fotoğraf ve medya**, **Varsay�
 
 ![Modüller ve medya: yüklenen avatar resimleriyle Fotoğraf ve medya sekmesi](../img/tr/admin-media.png)
 
+**Öğretmenlerin karakter resmi yüklemesi** ayrı bir anahtardır ve varsayılan olarak kapalıdır.
+Öğretmen, her Sınıf Puanları resminde gerçek bir çocuk ya da kamuya mal olmamış bir kişi olmadığını ve
+resmi sınıfta kullanma hakkı olduğunu onaylar. **Sınıf Puanları karakter resimleri → Karakter
+resimlerini listele** bölümünde resimlerin adlarını ve sahiplerini görebilir (resimlerin kendisi
+gösterilmez), yüklemeler kapalı olsa da resim silebilirsiniz. Yüklemeyi kapatmak kullanılan
+resimleri gizlemez.
+
 ## Temalar
 
 ![Tema içe aktarmak](../img/tr/admin-themes.png)

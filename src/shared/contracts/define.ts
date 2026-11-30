@@ -65,6 +65,8 @@ export interface Endpoint<I extends z.ZodType = z.ZodType, O extends z.ZodType =
    * screen left open with nobody at it still relocks on the server.
    */
   background?: boolean;
+  /** Protected binary GET (D-223): a rejected principal or locked session sees the same 404 as an unknown image. */
+  concealImageAccess?: true;
   /** S14h1 (D-160): expose this endpoint as an MCP tool. Its output schema must mark personal data with `pii()`. */
   mcp?: McpExposure;
 }

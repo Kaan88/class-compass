@@ -45,7 +45,7 @@ async function expectAll(c: Client, filter: (e: Endpoint) => boolean, status: nu
   const wrong: string[] = [];
   for (const e of targets) {
     const r = await hit(c, e);
-    if (r.status !== status) wrong.push(`${e.method} ${e.path} → ${r.status}`);
+    if (r.status !== (e.concealImageAccess ? 404 : status)) wrong.push(`${e.method} ${e.path} → ${r.status}`);
   }
   expect(wrong).toEqual([]);
 }
@@ -126,7 +126,7 @@ describe('permission matrix over all endpoints', () => {
       const wrong: string[] = [];
       for (const e of endpoints.filter((x) => !isMcp(x))) {
         const r = await t.req(e.method, urlOf(e), e.method === 'GET' ? undefined : {}, bearer);
-        if (r.status !== 401) wrong.push(`${e.method} ${e.path} → ${r.status}`);
+        if (r.status !== (e.concealImageAccess ? 404 : 401)) wrong.push(`${e.method} ${e.path} → ${r.status}`);
       }
       expect(wrong).toEqual([]);
       // …while the same token works on /mcp.

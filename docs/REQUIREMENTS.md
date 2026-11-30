@@ -218,7 +218,7 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 - CPT-9 One dock button and one give screen give points and achievements; a class with one of the two modules keeps that module's own name and screen.
 - CPT-10 The board card shows the total in words and, for 30 seconds, the last change with icon, sign and words; no sound or animation for a minus.
 - CPT-11 Privileges: an owed list the teacher plans and ticks off (S38b, not built yet).
-- CPT-12 Characters (S38c, not built yet).
+- CPT-12 Characters: a private per-teacher picture library with original starters, optional stages, school-gated and attested uploads, and audited admin removal. Children choose per class+subject; character art replaces the avatar only on that board and its tapped card. Character uploads are backed up and in the full admin export, not the per-student export.
 - CPT-13 The student page (S38d, not built yet): total only, no minus points.
 - CPT-14 Reports, achievements and AI read access (S38e, not built yet).
 - CPT-15 Rules: -10 to +10, never 0; add, edit, archive, reorder, copy from another class; at most 8 plus and 8 minus active; a starter set on first enable; a new value counts from then on.

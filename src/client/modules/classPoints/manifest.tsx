@@ -5,11 +5,12 @@
  */
 import { ClassPointsPage } from '../../routes/teacher/ClassPointsOverview.tsx';
 import { ClassPointsRulesPage } from '../../routes/teacher/ClassPointsRules.tsx';
-import { IconFlag, IconPlus, IconStar } from '../../ui/icons.tsx';
+import { IconCharacter, IconFlag, IconPlus, IconStar } from '../../ui/icons.tsx';
 import { defineClientModule, type DashboardSlot } from '../types.ts';
 import { classPointsCardAddon } from './cardAddon.tsx';
 import { classPointsInvalidation } from './classPointsClient.ts';
 import { ClassPointsSlot, dockLabelFor } from './GiveScreen.tsx';
+import { CharacterLibrary } from './CharacterLibrary.tsx';
 
 export const classPointsDashboardSlot: DashboardSlot = {
   key: 'classPoints',
@@ -29,5 +30,6 @@ export const classPointsClientManifest = defineClientModule({
   teacherPages: [
     { key: 'classPoints', path: 'class-points', labelKey: 'classPoints.overview.title', Icon: IconPlus, order: 116, group: 'today', module: 'classPoints', Component: ClassPointsPage },
     { key: 'classPointsRules', path: 'class-points-rules', labelKey: 'classPoints.rules.title', Icon: IconFlag, order: 117, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsRulesPage },
+    { key: 'classPointCharacters', path: 'class-points-characters', labelKey: 'classPoints.character.library', Icon: IconCharacter, order: 118, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: CharacterLibrary },
   ],
 });

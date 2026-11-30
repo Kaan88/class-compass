@@ -103,7 +103,10 @@ test('choice buttons fit at 375/768/1280 px, in English and Turkish, at 100 % an
   const c3a = mine.find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
   const setClassLanguage = async (lang: Locale) =>
     expect((await api(page, 'PUT', `/api/teacher/classes/${c3a.classId}/language`, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
-  const roster = (await api(page, 'GET', `/api/classroom/contexts/${c3a.id}/roster`)).body.students as Array<{ id: string }>;
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${c3a.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+  const pointsPolicy = `/api/teacher/contexts/${c3a.id}/modules/classPoints`;
+  const pointsBefore = ((await api(page, 'GET', `/api/teacher/contexts/${c3a.id}/modules`)).body.modules as Array<{ module: string; enabled: boolean; config: unknown }>)
+    .find((m) => m.module === 'classPoints')!;
   const link = await studentLinkUrl(page, c3a.classId, roster[5]!.id);
 
   const office = await newPage(browser);
@@ -216,6 +219,17 @@ test('choice buttons fit at 375/768/1280 px, in English and Turkish, at 100 % an
       await d.keyboard.press('Escape');
       await expect(d.getByTestId('dock-view-achievements')).toHaveCount(0);
 
+      // CPT-12: the starting-character choices must also fit at 200 % in both class languages.
+      expect((await api(page, 'PUT', pointsPolicy, { enabled: true, config: pointsBefore.config })).status).toBe(200);
+      await d.goto('/classroom');
+      await d.getByRole('button', { name: /3-A · (English|İngilizce)/ }).first().click();
+      await d.locator('.cc-students-box__grid').getByRole('button', { name: roster[0]!.fullName, exact: true }).click();
+      await d.getByTestId('classroom-student-card').getByRole('button', { name: T('classPoints.character.choose') }).click();
+      await checkAll(d, '.cc-character-choices', `${lang} character choices`);
+      await d.keyboard.press('Escape');
+      await expect(d.getByTestId('classroom-student-card')).toHaveCount(0);
+      expect((await api(page, 'PUT', pointsPolicy, { enabled: pointsBefore.enabled, config: pointsBefore.config })).status).toBe(200);
+
       await d.getByRole('button', { name: T('lesson.end'), exact: true }).first().click();
       await expect(d.getByTestId('end-lesson').locator('.cc-reflect')).toBeVisible();
       await checkAll(d, '.cc-reflect', `${lang} lesson reflection`);
@@ -223,6 +237,7 @@ test('choice buttons fit at 375/768/1280 px, in English and Turkish, at 100 % an
     }
   } finally {
     await endActiveLessons(page);
+    await api(page, 'PUT', pointsPolicy, { enabled: pointsBefore.enabled, config: pointsBefore.config });
     await setClassLanguage('en');
     await api(office.page, 'PATCH', '/api/auth/preferences', { locale: 'en' }).catch(() => undefined);
     await office.ctx.close();

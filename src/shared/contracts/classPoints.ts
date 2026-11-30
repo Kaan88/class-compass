@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { MAX_GIVE_CHILDREN, RULE_VALUE_MAX } from '../classPoints.ts';
 import { BadgeIconKey } from './achievements.ts';
+import { ChooseCharacter } from './classPointCharacters.ts';
 import { LocalizedText, Ok, endpoint, pii } from './define.ts';
 import { Id, RequiredLocalizedText } from './school.ts';
 
@@ -55,6 +56,8 @@ export const ClassPointsLessonState = z.object({
   recent: z.array(PointChange),
   /** The newest live plus give of this lesson, whatever its age (the strip box keeps it); null when none. */
   lastPlus: PointChange.nullable(),
+  /** Only selected, displayable pictures in this context's roster (D-223). */
+  characterPictures: z.record(z.string(), Id).optional(),
 });
 export type ClassPointsLessonState = z.infer<typeof ClassPointsLessonState>;
 
@@ -106,6 +109,7 @@ export const ClassPointsCommands = {
   }),
   /** Takes a give of this lesson back (voids it, never deletes) within 10 minutes. Idempotent. */
   'classPoints.undo': z.object({ ...LessonRef, batchId: z.string().uuid() }),
+  'classPoints.chooseCharacter': ChooseCharacter,
 } as const;
 export type ClassPointsCommandType = keyof typeof ClassPointsCommands;
 export type ClassPointsCommandPayload<T extends ClassPointsCommandType> = z.input<(typeof ClassPointsCommands)[T]>;

@@ -184,6 +184,12 @@ The page has five tabs: **Modules**, **Photos and media**, **Default goals**, **
 
 ![Modules and media: Photos and media with the uploaded avatar pictures](../img/en/admin-media.png)
 
+**Teacher character picture uploads** is a separate switch, off by default. A teacher confirms
+that each Class Points picture shows no real child or private person and may be used in class.
+Under **Class Points character pictures → List character pictures**, you can see the names and
+owners (not the pictures) and delete an entry even with uploads off. Turning the upload switch
+off does not hide pictures already in use.
+
 ## Themes
 
 ![Importing a theme](../img/en/admin-themes.png)

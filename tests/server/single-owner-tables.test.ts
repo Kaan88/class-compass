@@ -16,6 +16,10 @@ const OWNERS: Record<string, string> = {
   classPointRules: 'modules/classPoints/service.ts',
   classPointEvents: 'modules/classPoints/service.ts',
   classPointResets: 'modules/classPoints/service.ts',
+  classPointCharacters: 'modules/classPoints/characters.ts',
+  classPointPictures: 'modules/classPoints/characters.ts',
+  classPointStepPictures: 'modules/classPoints/characters.ts',
+  classPointChoices: 'modules/classPoints/characters.ts',
 };
 
 function serverFiles(dir: string): string[] {

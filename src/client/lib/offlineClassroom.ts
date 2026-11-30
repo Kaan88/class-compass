@@ -51,8 +51,11 @@ export function lockedMe(me: Me): Me {
 const storable = (key: QueryKey, data: unknown): unknown => {
   if (key[0] !== 'classroom' || key[1] !== 'lesson' || !data || typeof data !== 'object' || !('etag' in data)) return data;
   const out: Record<string, unknown> = { ...(data as Record<string, unknown>), etag: null };
-  const body = out.data as { classPoints?: { recent?: unknown } | null } | undefined;
-  if (body?.classPoints && typeof body.classPoints === 'object') out.data = { ...body, classPoints: { ...body.classPoints, recent: [] } };
+  const body = out.data as { classPoints?: { recent?: unknown; characterPictures?: unknown } | null } | undefined;
+  if (body?.classPoints && typeof body.classPoints === 'object') {
+    const { characterPictures: _pictures, ...classPoints } = body.classPoints;
+    out.data = { ...body, classPoints: { ...classPoints, recent: [] } };
+  }
   return out;
 };
 

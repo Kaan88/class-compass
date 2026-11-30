@@ -5,10 +5,12 @@
  */
 import { ClassPointsCommands } from '../../../shared/contracts/classPoints.ts';
 import { command } from '../../lib/commands.ts';
+import { chooseCharacter } from './characters.ts';
 import { give, undo } from './service.ts';
 
 /** Listed in the manifest; registered once by installModules() (D-069). */
 export const classPointsCommands = [
   command({ type: 'classPoints.give', payload: ClassPointsCommands['classPoints.give'], handle: (ctx, p, meta) => give(ctx, p, meta) }),
   command({ type: 'classPoints.undo', payload: ClassPointsCommands['classPoints.undo'], handle: (ctx, p, meta) => undo(ctx, p, meta) }),
+  command({ type: 'classPoints.chooseCharacter', payload: ClassPointsCommands['classPoints.chooseCharacter'], handle: chooseCharacter }),
 ];

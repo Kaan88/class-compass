@@ -112,11 +112,13 @@ describe('the store (D-190)', () => {
 
   it('never stores the Class Points change lines of a lesson state, so a reload shows no old minus (S38a, D-220, CPT-8)', async () => {
     await store.saveSession(teacher);
-    const state = { totals: { s1: 2 }, recent: [{ batchId: 'b', label: { en: 'Did not listen' }, icon: 'x', value: -1, studentIds: ['s1'], ageMs: 5000 }], lastPlus: null };
+    const state = { totals: { s1: 2 }, recent: [{ batchId: 'b', label: { en: 'Did not listen' }, icon: 'x', value: -1, studentIds: ['s1'], ageMs: 5000 }], lastPlus: null, characterPictures: { s1: 'p1' } };
     await store.saveQuery(teacher.id, ['classroom', 'lesson', 'c1'], { etag: 'W/"7"', data: { lesson: null, classPoints: state } });
     const stored = (await store.load())?.queries.find((q) => q.queryKey[1] === 'lesson')?.data as { data: { classPoints: { totals: unknown; recent: unknown[] } } };
     expect(stored.data.classPoints.recent).toEqual([]);
     expect(stored.data.classPoints.totals).toEqual({ s1: 2 });
+    // CPT-12: the offline board uses the ordinary avatars rather than persisting private art references.
+    expect(stored.data.classPoints).not.toHaveProperty('characterPictures');
   });
 
   it('keeps nothing for a query without a saved account, or of another account', async () => {

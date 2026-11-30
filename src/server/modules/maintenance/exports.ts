@@ -392,7 +392,7 @@ export async function studentExport(ctx: RequestContext, studentId: string): Pro
         rows = sel.rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v])));
       } else if (t === 'audit_events') rows = ctx.db.$client.prepare('select * from audit_events where entity_id = ? order by at').all(studentId) as Row[];
       else if (t === 'files') {
-        rows = ctx.db.$client.prepare(`select * from files where owner_student_id = ?${fileIds.length ? ` or id in (${fileIds.map(() => '?').join(',')})` : ''}`).all(studentId, ...fileIds) as Row[];
+        rows = ctx.db.$client.prepare(`select * from files where kind <> 'character_picture' and (owner_student_id = ?${fileIds.length ? ` or id in (${fileIds.map(() => '?').join(',')})` : ''})`).all(studentId, ...fileIds) as Row[];
         fileRows = rows;
       } else {
         const cols = columns.filter((c) => STUDENT_COLUMNS.has(c));

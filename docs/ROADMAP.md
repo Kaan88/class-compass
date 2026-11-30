@@ -685,7 +685,9 @@ A summary of what is still open after S14, S15a and the move to the Oracle serve
     - [ ] Tried on a real classroom display and a teacher's phone: a person's check
     - [ ] The guide screenshots and user guides (S38e)
   - [ ] S38b reward steps, privileges and celebrations (D-221, D-222, D-224)
-  - [ ] S38c characters (D-223)
+  - [x] S38c characters (D-223, migration `0042_s38c_characters`): My characters, protected uploads, staged groups, original starting art, scoped board chooser and avatar replacement, audited admin removal, backup/export and erasure tests, demo history (GPT-6.2 Sol worker; Opus review pending; Fable review pending)
+    - [ ] With S38b: enforce the step FK and wire earned-picture entitlement and the celebration chooser entry point; S38c only offers the starting set
+    - [ ] Try on the real smartboard, phone and 1280 × 720 projector
   - [ ] S38d the student page ("My points")
   - [ ] S38e achievements category, report section, AI read access, guides (D-225)
 - [x] S36 (D-216): an account chooser after a Google or sign-in server sign-in when the proven address belongs to several accounts (a person's teacher and administrator accounts); provider ids are no longer unique (migration `0037`, indexes only); an address match always needs this sign-in's proof (an Opus worker, two Fable review rounds; `tests/server/google-signin.test.ts`, `tests/server/sso-signin.test.ts`, `tests/client/account-chooser.test.tsx`)

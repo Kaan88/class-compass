@@ -93,6 +93,7 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
   'lesson.stillTeaching': 'command.lesson.stillTeaching',
   'assistant.checkDuty': 'command.assistant.checkDuty',
   'lessonGoals.set': 'command.lessonGoals.set',
+  'classPoints.chooseCharacter': 'classPoints.character.command',
 };
 
 /**

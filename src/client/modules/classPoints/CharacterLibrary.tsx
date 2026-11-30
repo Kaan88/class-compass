@@ -1,0 +1,209 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as C from '../../../shared/contracts/classPointCharacters.ts';
+import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
+import { ACCEPT_HINT } from '../../../shared/contracts/files.ts';
+import { pickText } from '../../../shared/i18n/index.ts';
+import { call, upload, urlFor } from '../../lib/api.ts';
+import { errorText } from '../../lib/errors.ts';
+import { useI18n } from '../../lib/i18n.tsx';
+import { useRun } from '../../lib/useRun.ts';
+import { Button } from '../../ui/Button.tsx';
+import { ConfirmDestructive, DialogActions, Modal } from '../../ui/Dialog.tsx';
+import { Alert } from '../../ui/Feedback.tsx';
+import { Select, Toggle, TextField } from '../../ui/Fields.tsx';
+import { FilePick } from '../../ui/FilePick.tsx';
+import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
+import { IconImage, IconUpload } from '../../ui/icons.tsx';
+
+const LIBRARY_KEY = ['sensitive', 'classPoints', 'characters'] as const;
+const hasName = (name: LocalizedTextValue) => Boolean(name.en?.trim() || name.tr?.trim());
+
+function PictureUpload() {
+  const { t } = useI18n();
+  const locales = useEditorLocales();
+  const run = useRun();
+  const [name, setName] = useState<LocalizedTextValue>({});
+  const [file, setFile] = useState<File | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (!file || !confirmed || !hasName(name)) return;
+    setBusy(true);
+    const done = await run(() => upload(C.uploadCharacter, { ...name, confirmed }, file), { success: t('classPoints.character.uploaded'), invalidate: [LIBRARY_KEY] });
+    setBusy(false);
+    if (!done) return;
+    setFile(null);
+    setName({});
+    setConfirmed(false);
+  }
+  return (
+    <section className="cc-card cc-stack" aria-labelledby="cc-character-upload">
+      <h2 id="cc-character-upload" className="cc-h2">{t('classPoints.character.upload')}</h2>
+      <p>{t('classPoints.character.rules')}</p>
+      <p className="cc-muted">{t('classPoints.character.fileHint')}</p>
+      <LangFields label={t('classPoints.character.name')} value={name} onChange={setName} locales={locales} maxLength={C.CHARACTER_NAME_MAX} />
+      <label className="cc-character-check">
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
+        <span>{t('classPoints.character.confirm')}</span>
+      </label>
+      {confirmed ? (
+        <div className="cc-row cc-wrap">
+          <FilePick id="cc-character-file" label={t('classPoints.character.pickFile')} icon={<IconImage />} accept={ACCEPT_HINT.character_picture} onFiles={(files) => setFile(files[0] ?? null)} {...(file ? { status: file.name } : {})} />
+          <Button variant="primary" onPress={() => void save()} isDisabled={!file || !hasName(name) || busy}><IconUpload />{t('classPoints.character.uploadOne')}</Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function PictureEditor({ picture, groups, onClose }: { picture: C.LibraryPicture; groups: C.CharacterOption[]; onClose: () => void }) {
+  const { t, locale } = useI18n();
+  const locales = useEditorLocales();
+  const run = useRun();
+  const [name, setName] = useState(picture.name);
+  const [group, setGroup] = useState(picture.characterId ?? '');
+  const [stage, setStage] = useState(String(picture.stage ?? ''));
+  const [starting, setStarting] = useState(picture.starting);
+  const [busy, setBusy] = useState(false);
+  const n = Number(stage);
+  const valid = !group || (Number.isInteger(n) && n >= 1 && n <= C.CHARACTER_STAGE_MAX);
+  const save = async () => {
+    setBusy(true);
+    const result = await run(() => call(C.editCharacter, { pictureId: picture.id, name, characterId: group || null, stage: group ? n : null, starting, archived: picture.archived }), {
+      success: t('save.saved'), invalidate: [LIBRARY_KEY],
+    });
+    setBusy(false);
+    if (result) onClose();
+  };
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && !busy && onClose()} title={t('classPoints.character.edit')} testId="character-edit">
+      <div className="cc-stack">
+        <LangFields label={t('classPoints.character.name')} value={name} onChange={setName} locales={locales} maxLength={C.CHARACTER_NAME_MAX} />
+        <Toggle label={t('classPoints.character.starting')} isSelected={starting} onChange={setStarting} description={t('classPoints.character.startingHint')} />
+        <Select label={t('classPoints.character.group')} value={group} onChange={setGroup} items={[{ id: '', label: t('classPoints.character.noGroup') }, ...groups.map((r) => ({ id: r.id, label: pickText(r.name, locale) }))]} />
+        {group ? <TextField label={t('classPoints.character.stageNumber')} value={stage} onChange={setStage} inputMode="numeric" maxLength={2} /> : null}
+      </div>
+      <DialogActions>
+        <Button onPress={onClose} isDisabled={busy}>{t('common.cancel')}</Button>
+        <Button variant="primary" onPress={() => void save()} isDisabled={busy || !hasName(name) || !valid}>{t('common.save')}</Button>
+      </DialogActions>
+    </Modal>
+  );
+}
+
+function NewGroup({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  const locales = useEditorLocales();
+  const run = useRun();
+  const [name, setName] = useState<LocalizedTextValue>({});
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const result = await run(() => call(C.createCharacterGroup, { name }), { success: t('save.saved'), invalidate: [LIBRARY_KEY] });
+    setBusy(false);
+    if (result) onClose();
+  };
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && !busy && onClose()} title={t('classPoints.character.makeGroup')}>
+      <p>{t('classPoints.character.groupHint')}</p>
+      <LangFields label={t('classPoints.character.group')} value={name} onChange={setName} locales={locales} maxLength={C.CHARACTER_NAME_MAX} />
+      <DialogActions>
+        <Button onPress={onClose} isDisabled={busy}>{t('common.cancel')}</Button>
+        <Button variant="primary" onPress={() => void save()} isDisabled={busy || !hasName(name)}>{t('common.save')}</Button>
+      </DialogActions>
+    </Modal>
+  );
+}
+
+export function CharacterLibrary() {
+  const { t, locale } = useI18n();
+  const run = useRun();
+  const qc = useQueryClient();
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [editing, setEditing] = useState<C.LibraryPicture | null>(null);
+  const [removing, setRemoving] = useState<C.LibraryPicture | null>(null);
+  const [context, setContext] = useState('');
+  const query = useQuery({ queryKey: LIBRARY_KEY, queryFn: () => call(C.listCharacters, {}) });
+  const data = query.data;
+  const nameOf = (p: C.CharacterOption) => pickText(p.name, locale);
+  const contextNames = new Map(data?.contexts.map((r) => [r.id, t('classPoints.character.contextLabel', { cls: r.className, subject: pickText(r.subjectName, locale) })]));
+  const archive = (p: C.LibraryPicture) => run(() => call(C.editCharacter, { pictureId: p.id, name: p.name, starting: p.starting, characterId: p.characterId, stage: p.stage, archived: !p.archived }), {
+    success: t('save.saved'), invalidate: [LIBRARY_KEY],
+  });
+  const shown = data?.pictures.filter((p) => !context || (!p.archived && p.starting) || p.uses.some((u) => u.contextId === context)) ?? [];
+  const displayPictures = (pictures: C.LibraryPicture[], staged = false) => (
+    <ul className="cc-character-library">
+      {pictures.map((p) => (
+        <li key={p.id} className="cc-card cc-stack">
+          <img className="cc-character-art" src={urlFor(C.teacherCharacterImage, { pictureId: p.id })} alt="" loading="lazy" />
+          {staged ? <h4 className="cc-h3">{nameOf(p)}</h4> : <h3 className="cc-h3">{nameOf(p)}</h3>}
+          {p.characterId && p.stage !== null ? (
+            <p>{t('classPoints.character.stageLabel', { name: nameOf(data!.groups.find((g) => g.id === p.characterId) ?? p), stage: p.stage })}</p>
+          ) : null}
+          {p.starting && !p.archived ? <p className="cc-chip">{t('classPoints.character.starting')}</p> : null}
+          {p.archived ? <p className="cc-muted">{t('classPoints.character.archivedHint')}</p> : null}
+          {p.uses.length ? (
+            <ul className="cc-character-uses">
+              {p.uses.map((u) => <li key={u.contextId}>{t('classPoints.character.used', { context: contextNames.get(u.contextId) ?? '', count: u.count })}</li>)}
+            </ul>
+          ) : null}
+          <div className="cc-row cc-wrap">
+            <Button onPress={() => setEditing(p)}>{t('classPoints.character.edit')}</Button>
+            <Button variant={p.archived ? 'secondary' : 'danger-outline'} onPress={() => void archive(p)}>{t(p.archived ? 'classPoints.character.restore' : 'classPoints.character.archive')}</Button>
+            {p.archived ? <Button variant="danger-outline" onPress={() => setRemoving(p)}>{t('classPoints.character.remove')}</Button> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+  const active = shown.filter((p) => !p.archived);
+  const archived = shown.filter((p) => p.archived);
+  const standalone = active.filter((p) => p.characterId === null);
+  const grouped = data?.groups.flatMap((g) => {
+    const stages = active.filter((p) => p.characterId === g.id).sort((a, b) => (a.stage ?? 0) - (b.stage ?? 0));
+    return stages.length ? [{ group: g, stages }] : [];
+  }) ?? [];
+  return (
+    <main className="cc-page cc-stack" data-testid="character-library">
+      <h1 className="cc-h1">{t('classPoints.character.library')}</h1>
+      <p>{t('classPoints.character.libraryHint')}</p>
+      {query.isLoading ? <p role="status">{t('common.loading')}</p> : null}
+      {query.error ? <Alert>{errorText(t, query.error)}</Alert> : null}
+      {data ? (
+        <>
+          {data.uploadsEnabled ? <PictureUpload /> : <p className="cc-muted">{t('classPoints.character.uploadOff')}</p>}
+          <div className="cc-row cc-wrap">
+            <Button onPress={() => setGroupOpen(true)}>{t('classPoints.character.makeGroup')}</Button>
+            <Select label={t('classPoints.character.filter')} value={context} items={[{ id: '', label: t('classPoints.character.allClasses') }, ...[...contextNames].map(([id, label]) => ({ id, label }))]} onChange={setContext} />
+          </div>
+          <section className="cc-stack" aria-labelledby="active-characters">
+            <h2 className="cc-h2" id="active-characters">{t('classPoints.character.available')}</h2>
+            {grouped.map(({ group, stages }) => (
+              <section className="cc-stack" aria-labelledby={`character-group-${group.id}`} key={group.id}>
+                <h3 id={`character-group-${group.id}`} className="cc-h3">{nameOf(group)}</h3>
+                {displayPictures(stages, true)}
+              </section>
+            ))}
+            {standalone.length ? displayPictures(standalone) : null}
+            {!active.length ? <p>{t('classPoints.character.emptyLibrary')}</p> : null}
+          </section>
+          {archived.length ? <section className="cc-stack" aria-labelledby="archived-characters">
+            <h2 className="cc-h2" id="archived-characters">{t('classPoints.character.archived')}</h2>
+            {displayPictures(archived)}
+          </section> : null}
+          {groupOpen ? <NewGroup onClose={() => setGroupOpen(false)} /> : null}
+          {editing ? <PictureEditor picture={editing} groups={data.groups} onClose={() => setEditing(null)} /> : null}
+        </>
+      ) : null}
+      {removing ? (
+        <ConfirmDestructive isOpen onOpenChange={(open) => !open && setRemoving(null)} title={t('classPoints.character.removeTitle', { name: nameOf(removing) })}
+          description={t('classPoints.character.removeHint')} confirmText={C.REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.remove')}
+          onConfirm={async () => {
+            await call(C.removeOwnCharacter, { pictureId: removing.id, confirm: C.REMOVE_CHARACTER_CONFIRM });
+            await qc.invalidateQueries({ queryKey: LIBRARY_KEY });
+          }} />
+      ) : null}
+    </main>
+  );
+}

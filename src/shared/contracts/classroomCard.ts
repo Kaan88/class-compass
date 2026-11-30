@@ -13,6 +13,7 @@
 import { z } from 'zod';
 import { CounterColour, CounterLabels } from './counters.ts';
 import { BadgeIconKey, Tier } from './achievements.ts';
+import { CharacterOption } from './classPointCharacters.ts';
 import { LocalizedText, endpoint } from './define.ts';
 import { Id } from './school.ts';
 
@@ -24,8 +25,8 @@ export const ClassroomCardItem = z.discriminatedUnion('key', [
       items: z.array(z.object({ id: z.string(), name: LocalizedText, icon: BadgeIconKey, tier: Tier, awardedOn: z.string() })),
     }),
   }),
-  /** The child's Class Points total only (S38a, D-220): never below 0, never a minus line or history. */
-  z.object({ key: z.literal('classPoints'), data: z.object({ total: z.number().int().min(0) }) }),
+  /** The child's non-negative total and their chosen character in this class+subject (D-220, D-223). */
+  z.object({ key: z.literal('classPoints'), data: z.object({ total: z.number().int().min(0), character: CharacterOption.optional() }) }),
   /** The student's own Super Speakers points this week (no rank, no other student). */
   z.object({ key: z.literal('superSpeakers'), data: z.object({ points: z.number().int().min(1) }) }),
   /** Days the student was the class assistant in this class+subject this term, up to today. */

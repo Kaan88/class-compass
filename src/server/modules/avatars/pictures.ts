@@ -30,12 +30,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import sharp from 'sharp';
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
 import {
-  AVATAR_PICTURE_EDGE,
   AVATAR_PICTURE_MAX_BYTES,
-  AVATAR_PICTURE_MAX_DIMENSION,
   AVATAR_PICTURE_UPLOADS_PER_HOUR,
   DELETE_ALL_PICTURES_CONFIRM,
   PENDING_MS,
@@ -59,13 +56,12 @@ import { assertClassWritable, getClass, isClassWritable, type ClassRow } from '.
 import { taughtClassIds } from '../school/service.ts';
 import { liveClassIdsOf, rosterRows } from '../students/service.ts';
 import { sniffFile } from '../files/sniff.ts';
+import { encodeSquarePicture } from '../files/squarePicture.ts';
 import { newStorageKey, removeKey, removeQuietly, storagePath } from '../files/storage.ts';
 
 type PictureRow = typeof avatarPictures.$inferSelect;
 type StudentRow = typeof students.$inferSelect;
 
-/** Images below the uploads limit of sharp: refuse decompression bombs before resizing. */
-const LIMIT_INPUT_PIXELS = 50_000_000;
 const HOUR_MS = 60 * 60 * 1000;
 /** Files in the quarantine folder without a row (a crash between write and insert) go after this. */
 const ORPHAN_MS = HOUR_MS;
@@ -184,28 +180,7 @@ export async function encodePicture(tmp: string): Promise<Buffer> {
     if (sniff.detected === 'image/heic' || sniff.detected === 'image/heif') throw invalid('HEIC pictures cannot be read here', { reason: 'IMAGE_HEIC' });
     throw invalid(sniff.reason === 'FILE_EMPTY' ? 'The file is empty' : 'This type of file is not accepted', { reason: sniff.reason });
   }
-  const input = await fsp.readFile(tmp);
-  let meta: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
-  try {
-    meta = await sharp(input, { limitInputPixels: false, animated: true }).metadata();
-  } catch {
-    throw invalid('The picture could not be read', { reason: 'IMAGE_UNREADABLE' });
-  }
-  if ((meta.pages ?? 1) > 1) throw invalid('Moving pictures cannot be used', { reason: 'IMAGE_ANIMATED' });
-  const w = meta.width ?? 0;
-  const h = meta.height ?? 0;
-  if (!w || !h) throw invalid('The picture could not be read', { reason: 'IMAGE_UNREADABLE' });
-  if (w > AVATAR_PICTURE_MAX_DIMENSION || h > AVATAR_PICTURE_MAX_DIMENSION || w * h > LIMIT_INPUT_PIXELS) throw invalid('The picture is too big', { reason: 'IMAGE_TOO_LARGE' });
-  try {
-    // sharp writes no metadata unless asked to: EXIF, GPS, XMP, ICC and appended bytes are gone.
-    return await sharp(input, { limitInputPixels: LIMIT_INPUT_PIXELS, failOn: 'error', animated: false })
-      .rotate()
-      .resize({ width: AVATAR_PICTURE_EDGE, height: AVATAR_PICTURE_EDGE, fit: 'cover', position: 'centre' })
-      .webp({ quality: 85 })
-      .toBuffer();
-  } catch {
-    throw invalid('The picture could not be read', { reason: 'IMAGE_UNREADABLE' });
-  }
+  return encodeSquarePicture(await fsp.readFile(tmp));
 }
 
 export async function uploadPicture(ctx: RequestContext, req: FastifyRequest): Promise<StudentPictureInfo> {

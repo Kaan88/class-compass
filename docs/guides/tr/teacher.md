@@ -397,6 +397,19 @@ Onaylanan resimler diğer yüklemeler gibi okulun yedeklerinde tutulur; eski yed
 
 **Nazik sözcük denetimi** sayfası öğrenci metinlerinin nasıl denetlendiğini açıklar. **Sınıflarımda engellediğim sözcükler** alanına sözcük ekleyebilirsiniz (satır başına bir). **Öğrenciler kaba sözcük denediğinde bana söyle** (varsayılan olarak kapalı) yalnızca her öğrencinin kaç kez denediğini gösterir; sözcüklerin kendisi hiçbir zaman saklanmaz.
 
+## Sınıf Puanları karakterleri
+
+**Sınıf kurulumu → İlerleme → Karakterlerim** bölümündeki kütüphane tüm sınıflarınız için ortaktır.
+Başlangıçta üç özgün karakter vardır. Okul yüklemeye izin veriyorsa en fazla 8 MB boyutunda
+hareketsiz bir JPG, PNG veya WebP ekleyin. Resimde gerçek bir çocuk ya da kamuya mal olmamış bir kişi
+olmadığını ve resmi sınıfta kullanma hakkınız olduğunu onaylayın. İlk dersten itibaren seçilebilmesi
+için **Resmi düzenle** bölümünde **Başlangıç seti** seçeneğini açın. Bir karakterin farklı aşamalarda
+resimleri olsun istiyorsanız **Aşamalı karakter oluştur** düğmesine basın ve her resme bir aşama numarası verin.
+
+Tahtada çocuğun adına dokunun ve **Karakter seç** düğmesine basın. Çocuk resmini seçip **Bu olsun!**
+düğmesine basar. Karakter avatarın yerini yalnızca o sınıfta ve derste alır. Resim arşive alınırsa
+artık seçilemez ama kullanan çocuklarda kalır. Silinirse çocukların kendi avatarları yeniden görünür.
+
 ## Sınıf ayarları
 
 ![Sınıf ayarları](../img/tr/class-settings.png)

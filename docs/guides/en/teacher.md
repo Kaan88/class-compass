@@ -397,6 +397,20 @@ Approved pictures are kept in the school's backups like other uploads; copies in
 
 The **Kind words check** page explains how student texts are checked. You can add **Words I block for my classes** (one per line). **Tell me when students try unkind words** (off by default) shows only how many times each student tried; the words themselves are never stored.
 
+## Class Points characters
+
+In **Class setup → Progress → My characters**, your classes share one library. There are three
+original characters to start with. If the school allows uploads, add a still JPG, PNG or WebP
+(up to 8 MB), and confirm that it shows no real child or private person and you may use it in
+your class. Under **Edit picture**, turn on **Starting set** to offer it from the first lesson.
+To organise a character into different pictures, use **Make a character in stages**, then edit
+the pictures to assign each a stage number.
+
+On the board, tap the child's name and open **Choose a character**. The child picks a picture
+and presses **This one!** Their choice replaces the avatar in that class and subject only.
+Archiving stops new choices; children using the picture keep it. Deleting it brings back their
+own avatar.
+
 ## Class settings
 
 ![Class settings](../img/en/class-settings.png)

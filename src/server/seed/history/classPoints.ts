@@ -8,11 +8,14 @@
  * "Great idea" to everyone in the room, and about one lesson in four a minus point to one child
  * (given in class through the outbox command, no sound, no animation). One give is taken back with Undo
  * right away (a mis-tap), and one child's points are reset from the teacher area late in the history.
+ * In the first lesson, a few children pick different original starting characters on the board.
  * Fictional children only; every number comes from the deterministic generator.
  */
 import { classPointsOverview, listPointRules, resetPoints } from '../../../shared/contracts/classPoints.ts';
+import { classroomCharacterOptions } from '../../../shared/contracts/classPointCharacters.ts';
 import { setContextModule as setContextModuleEp } from '../../../shared/contracts/school.ts';
 import * as svc from '../../modules/classPoints/service.ts';
+import { classroomOptions } from '../../modules/classPoints/characters.ts';
 import { setContextModule } from '../../modules/school/service.ts';
 import type { ContextPlan, HistoryGenerator, HistoryRun, LessonRun } from './types.ts';
 
@@ -44,10 +47,18 @@ export const classPointsGenerator: HistoryGenerator = {
   duringLesson(h, lesson: LessonRun) {
     const plan = lesson.plan;
     const here = h.present(lesson);
+    const ref = { contextId: plan.context.id, lessonId: lesson.lessonId };
+    if (lesson.index === 0 && isDemoClass(plan) && here.length) {
+      h.during(lesson, 0.12);
+      const { options } = h.call(classroomCharacterOptions, classroomOptions, plan.ctx, { ...ref, studentId: here[0]! });
+      for (const [i, studentId] of here.slice(0, options.length).entries()) {
+        h.command(plan.ctx, 'classPoints.chooseCharacter', { ...ref, studentId, pictureId: options[i]!.id });
+        h.count(KEY, 'starting characters chosen');
+      }
+    }
     if (here.length < 3 || !h.chance(0.8)) return;
     const { plus, minus } = rulesOf(h, plan);
     if (!plus.length) return;
-    const ref = { contextId: plan.context.id, lessonId: lesson.lessonId };
     const give = (ruleId: string, studentIds: string[]) => h.command(plan.ctx, 'classPoints.give', { ...ref, ruleId, studentIds });
 
     const ones = plus.filter((r) => r.value === 1);

@@ -298,6 +298,13 @@ export const IconImage = () => (
     <path d="m21 17-5-5-9 8" />
   </Icon>
 );
+export const IconCharacter = () => (
+  <Icon>
+    <rect x="4" y="8" width="16" height="12" rx="4" />
+    <path d="M12 8V5m-3 8h.01m5.99 0h.01M9 16q3 2 6 0" />
+    <circle cx="12" cy="3.5" r="1.5" />
+  </Icon>
+);
 export const IconCamera = () => (
   <Icon>
     <path d="M4 8h3l2-3h6l2 3h3v11H4z" />

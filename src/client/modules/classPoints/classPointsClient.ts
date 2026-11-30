@@ -25,12 +25,16 @@ import { activeLessonsKey, lessonKey, receivedAtOf, serverNow, useLessonState, t
 
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
+export const characterOptionsKey = (contextId: string, lessonId: string, studentId: string) => ['classroom', 'characterOptions', contextId, lessonId, studentId] as const;
 
 /** Listed in the manifest: a give or an Undo refreshes the lesson state and the give screen's list. */
 export const classPointsInvalidation: CommandInvalidation = {
   prefix: 'classPoints.',
   // By prefix: the real key ends in the lesson id (or null), so a key ending in null would match only one of them.
-  keys: (op) => (op.contextId ? [classPointsPrefix(op.contextId), lessonKey(op.contextId), activeLessonsKey] : [['classroom', 'classPoints'], ['classroom', 'lesson']]),
+  keys: (op) => {
+    const keys = op.contextId ? [classPointsPrefix(op.contextId), lessonKey(op.contextId), activeLessonsKey] : [['classroom', 'classPoints'], ['classroom', 'lesson']];
+    return op.type === 'classPoints.chooseCharacter' ? [...keys, ['classroom', 'studentCard', op.contextId], ['classroom', 'characterOptions', op.contextId]] : keys;
+  },
 };
 
 export interface ClassPointsView {
@@ -114,7 +118,7 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
       else delete totals[id];
     }
     const change: PointChange = { batchId: opId, label: rule.label, icon: rule.icon, value: rule.value, studentIds, ageMs: 0 };
-    return { totals, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
+    return { ...s, totals, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
   });
   endsAt.set(opId, Date.now() + MINUS_SHOWN_MS); // the line this tap made is shown from the tap
   const give: PointGive = { batchId: opId, ruleId: rule.id, label: rule.label, icon: rule.icon, value: rule.value, studentIds, undoable: true };

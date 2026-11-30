@@ -133,7 +133,7 @@ function StudentsBox({ context, lesson }: { context: ClassroomContext; lesson: L
           </StudentGrid>
         </div>
       ) : null}
-      {cardStudent ? <StudentCardDialog contextId={context.id} student={cardStudent} onClose={() => setCardFor(null)} /> : null}
+      {cardStudent ? <StudentCardDialog key={cardStudent.id} contextId={context.id} lessonId={lesson.id} student={cardStudent} onClose={() => setCardFor(null)} /> : null}
     </section>
   );
 }

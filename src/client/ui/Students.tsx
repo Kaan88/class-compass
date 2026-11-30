@@ -25,6 +25,7 @@ export function Avatar({
   size = 'md',
   spec,
   pictureUrl,
+  replacementPictureUrl,
 }: {
   name: string;
   id?: string;
@@ -41,6 +42,8 @@ export function Avatar({
    * otherwise the avatar directory's. A picture that cannot be loaded falls back to the avatar.
    */
   pictureUrl?: string | null;
+  /** An override only for the view that explicitly passes it. */
+  replacementPictureUrl?: string | undefined;
 }) {
   const h = hue ?? avatarHue(id ?? name);
   const style = { '--cc-avatar-hue': String(h) } as CSSProperties;
@@ -49,6 +52,14 @@ export function Avatar({
   const showPhoto = photoAllowed && photoUrl && failedUrl !== photoUrl;
   const entry = useAvatarEntry(id);
   const [failedPicture, setFailedPicture] = useState<string | null>(null);
+  const [failedReplacement, setFailedReplacement] = useState<string | null>(null);
+  if (replacementPictureUrl && failedReplacement !== replacementPictureUrl) {
+    return (
+      <span className={`cc-avatar cc-avatar--picture ${size === 'md' ? '' : `cc-avatar--${size}`}`} aria-hidden="true" data-avatar="replacement">
+        <img src={replacementPictureUrl} alt="" onError={() => setFailedReplacement(replacementPictureUrl)} />
+      </span>
+    );
+  }
   const picture = showPhoto ? null : (pictureUrl ?? entry?.pictureUrl ?? null);
   if (picture && failedPicture !== picture) {
     return (
@@ -151,6 +162,7 @@ export function StudentCard({
   addLabel,
   notice,
   marks,
+  replacementPictureUrl,
   onOpen,
 }: {
   student: StudentCardData;
@@ -168,6 +180,7 @@ export function StudentCard({
   absent?: boolean;
   /** S22c (D-177): the modules' marks (icon + value), shown with the count under the name. */
   marks?: readonly StudentCardMark[];
+  replacementPictureUrl?: string;
   /** Effective attendance for the lesson; absent/excused render the card as away. */
   attendance?: EffectiveAttendance;
   onAdd?: () => void;
@@ -184,7 +197,7 @@ export function StudentCard({
     <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName}>
       {/* Theme frame (S17a, D-166): the edge only, decorative and outside the card's content. */}
       <FrameOverlay surface="studentCards" />
-      <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} photoUrl={student.photoUrl} photoAllowed={Boolean(student.photoUrl)} />
+      <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} photoUrl={student.photoUrl} photoAllowed={Boolean(student.photoUrl)} replacementPictureUrl={replacementPictureUrl} />
       {onOpen ? (
         <RACButton className="cc-student-card__name cc-student-card__name-btn" aria-haspopup="dialog" onPress={onOpen} data-testid="student-card-name">
           <span className="cc-student-card__name-text">{student.fullName}</span>

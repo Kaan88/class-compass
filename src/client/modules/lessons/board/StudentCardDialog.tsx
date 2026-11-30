@@ -7,16 +7,20 @@
  * counts the card already shows. There is deliberately NO link to the full statistics here: those
  * are teacher-only and open from a name in the teacher area.
  */
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BadgeArt } from '../../../achievements/icons.tsx';
 import { classroomStudentCard, type ClassroomCardItem } from '../../../../shared/contracts/classroomCard.ts';
+import { classroomCharacterImage } from '../../../../shared/contracts/classPointCharacters.ts';
 import { formatDay, pickText, type MessageKey } from '../../../../shared/i18n/index.ts';
-import { call } from '../../../lib/api.ts';
+import { call, urlFor } from '../../../lib/api.ts';
 import { errorText } from '../../../lib/errors.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
 import { Modal } from '../../../ui/Dialog.tsx';
 import { Alert } from '../../../ui/Feedback.tsx';
 import { Avatar } from '../../../ui/Students.tsx';
+import { Button } from '../../../ui/Button.tsx';
+import { CharacterChooser } from '../../classPoints/CharacterChooser.tsx';
 
 export const classroomCardKey = (contextId: string, studentId: string) => ['classroom', 'studentCard', contextId, studentId] as const;
 
@@ -53,7 +57,7 @@ function CardItem({ item }: { item: ClassroomCardItem }) {
         </section>
       );
     case 'classPoints':
-      // The total only, from 0 up (D-220): never a minus, never a change line.
+      // Points are a total from 0 up (D-220): never a minus, never a change line.
       return (
         <section className="cc-class-card__item">
           <h3 className="cc-h3">{t('classroomCard.classPoints')}</h3>
@@ -86,18 +90,32 @@ function CardItem({ item }: { item: ClassroomCardItem }) {
   }
 }
 
-export function StudentCardDialog({ contextId, student, onClose }: { contextId: string; student: { id: string; fullName: string; initials?: string; avatarHue?: number }; onClose: () => void }) {
-  const { t } = useI18n();
+export function StudentCardDialog({ contextId, lessonId, student, onClose }: { contextId: string; lessonId: string; student: { id: string; fullName: string; initials?: string; avatarHue?: number }; onClose: () => void }) {
+  const { t, locale } = useI18n();
+  const [choosing, setChoosing] = useState(false);
+  const chooseButtonId = useId();
   const q = useQuery({ queryKey: classroomCardKey(contextId, student.id), queryFn: () => call(classroomStudentCard, { contextId, studentId: student.id }), staleTime: 0 });
+  const points = q.data?.items.find((item) => item.key === 'classPoints');
+  const character = points?.data.character;
+  const replacementPictureUrl = character && urlFor(classroomCharacterImage, { contextId, pictureId: character.id });
   return (
     <Modal isOpen onOpenChange={(o) => !o && onClose()} title={student.fullName} testId="classroom-student-card" closeButton>
       <div className="cc-class-card">
-        <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} size="lg" />
+        <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} size="lg" replacementPictureUrl={replacementPictureUrl} />
         <div className="cc-stack">
           {q.error ? <Alert>{errorText(t, q.error)}</Alert> : null}
           {q.isLoading ? <p className="cc-muted">{t('common.loading')}</p> : null}
           {q.data && !q.data.items.length ? <p className="cc-class-card__big">{t('classroomCard.empty')}</p> : null}
           {q.data?.items.map((item) => <CardItem key={item.key} item={item} />)}
+          {character ? <p>{t('classPoints.character.current', { name: pickText(character.name, locale) })}</p> : null}
+          {points ? (
+            <>
+              <Button id={chooseButtonId} aria-expanded={choosing} onPress={() => setChoosing(!choosing)}>
+                {t(character ? 'classPoints.character.change' : 'classPoints.character.choose')}
+              </Button>
+              {choosing ? <CharacterChooser contextId={contextId} lessonId={lessonId} studentId={student.id} onClose={() => { setChoosing(false); document.getElementById(chooseButtonId)?.focus(); }} /> : null}
+            </>
+          ) : null}
         </div>
       </div>
     </Modal>

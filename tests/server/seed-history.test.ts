@@ -164,6 +164,9 @@ describe('seed:demo-history', () => {
     expect(rows('(select context_id, seq from class_point_events group by context_id, seq having count(*) > 1)')).toBe(0);
     expect(rows(`audit_events where action = 'classPoints.reset'`)).toBe(1);
     expect(rows(`audit_events where action = 'classPoints.undo'`)).toBe(1);
+    // CPT-12: the fictional 3-A board has choices from the original starting set, no uploads.
+    expect(rows('class_point_pictures where starter_key is not null and starting = 1')).toBe(3);
+    expect(rows('class_point_choices')).toBe(3);
 
     // No lesson on a weekend or in the future; nothing is left running.
     const all = env.db.select().from(lessons).all();

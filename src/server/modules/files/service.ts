@@ -27,12 +27,13 @@ import { audit } from '../../lib/audit.ts';
 import { actorUserId, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
-import { getMediaPolicy } from '../school/modules.ts';
+import { getMediaPolicy, isModuleAvailable } from '../school/modules.ts';
 import { teacherSeesStudent } from '../students/service.ts';
 import { neutralStudentFileName } from '../textChecks/service.ts';
 import { AudioMetaError, stripAudioMetadata } from './audioMeta.ts';
 import { MAX_IMAGE_EDGE, reencodeImage } from './image.ts';
 import { sniffFile } from './sniff.ts';
+import { encodeSquarePicture } from './squarePicture.ts';
 import { inspectVideo, neutraliseVideoMetadata, videoTrackIn } from './video.ts';
 import { newStorageKey, newTempPath, removeKey, removeQuietly, sha256File, storeBuffer, storeTemp, storagePath } from './storage.ts';
 
@@ -62,7 +63,13 @@ export function cleanFileName(name: string | undefined | null): string | null {
 }
 
 /** The media flag an upload of `kind` needs (D-014); student photos use `media.studentPhotos`. */
-export function assertMediaAllowed(db: Db, kind: FileKind, purpose: 'evidence' | 'student_photo' | 'import'): void {
+export function assertMediaAllowed(db: Db, kind: FileKind, purpose: 'evidence' | 'student_photo' | 'import' | 'character'): void {
+  if (purpose === 'character') {
+    if (kind !== 'character_picture' || !isModuleAvailable(db, 'media.characterPictures')) {
+      throw new AppError('FEATURE_DISABLED', 'Character picture uploads are turned off', { reason: 'MEDIA_DISABLED', module: 'media.characterPictures' });
+    }
+    return;
+  }
   const media = getMediaPolicy(db);
   const ok =
     purpose === 'import'
@@ -197,7 +204,15 @@ export async function ingestUpload(ctx: RequestContext, req: FastifyRequest, opt
     let sha: string;
     let thumbKey: string | null = null;
     let thumbSize: number | null = null;
-    if (mime.startsWith('image/')) {
+    if (opts.kind === 'character_picture') {
+      const image = await encodeSquarePicture(await fsp.readFile(tmp));
+      await storeBuffer(ctx.config, key, image);
+      keys.push(key);
+      mime = 'image/webp';
+      size = image.length;
+      sha = crypto.createHash('sha256').update(image).digest('hex');
+      await removeQuietly(tmp);
+    } else if (mime.startsWith('image/')) {
       let img;
       try {
         img = await reencodeImage(await fsp.readFile(tmp), mime, opts.kind === 'image' ? EVIDENCE_IMAGE_EDGE : MAX_IMAGE_EDGE);
@@ -244,7 +259,7 @@ export async function ingestUpload(ctx: RequestContext, req: FastifyRequest, opt
       kind: opts.kind,
       // A student's file name is shown back to them and to teachers: one with a blocked word gets a neutral name (D-123).
       // A video's name always ends with its container's extension (D-193): a video is never saved as `x.html`.
-      originalName: nameForMime(ctx.actor.type === 'student' ? neutralStudentFileName(ctx.db, filename) : filename, opts.kind === 'video' ? mime : null),
+      originalName: opts.kind === 'character_picture' ? null : nameForMime(ctx.actor.type === 'student' ? neutralStudentFileName(ctx.db, filename) : filename, opts.kind === 'video' ? mime : null),
       ownerStudentId: opts.ownerStudentId,
       uploadedByType: actorUserId(ctx.actor) ? 'user' : ctx.actor.type === 'student' ? 'student' : 'system',
       uploadedById: actorUserId(ctx.actor) ?? ctx.actor.id,
@@ -274,7 +289,8 @@ export function getFileRow(db: Db, fileId: string): FileRow | null {
 /** Owner-scope read policy. Unknown, deleted and forbidden files all answer 404. */
 export function assertCanReadFile(ctx: RequestContext, fileId: string): FileRow {
   const f = getFileRow(ctx.db, fileId);
-  if (!f || f.deletedAt !== null) throw notFound('File');
+  // D-223: even the uploader and an admin must use the owning module; never attach as evidence.
+  if (!f || f.deletedAt !== null || f.kind === 'character_picture') throw notFound('File');
   if (ctx.user?.role === 'admin') return f;
   if (ctx.user?.role === 'teacher') {
     if (f.uploadedByType === 'user' && f.uploadedById === ctx.user.id) return f;
@@ -392,7 +408,7 @@ export async function sendFile(ctx: RequestContext, req: FastifyRequest, reply: 
 }
 
 /** Soft-delete: the row stays (history, audit), the bytes are removed from disk. */
-export async function deleteFileRow(ctx: RequestContext, f: FileRow): Promise<void> {
+export async function deleteFileRow(ctx: RequestContext, f: FileRow, onDeleted?: () => void): Promise<void> {
   tx(ctx.db, () => {
     ctx.db.update(files).set({ deletedAt: ctx.now() }).where(eq(files.id, f.id)).run();
     audit(ctx.db, ctx.actor, { action: 'file.delete', entity: 'file', entityId: f.id, before: { kind: f.kind, ownerStudentId: f.ownerStudentId } }, ctx.now());
@@ -402,6 +418,7 @@ export async function deleteFileRow(ctx: RequestContext, f: FileRow): Promise<vo
       ctx.db.update(students).set({ photoFileId: null, updatedAt: ctx.now(), updatedBy: ctx.user?.id ?? null }).where(eq(students.id, st.id)).run();
       audit(ctx.db, ctx.actor, { action: 'student.photo_remove', entity: 'student', entityId: st.id, before: { photoFileId: f.id } }, ctx.now());
     }
+    onDeleted?.();
   });
   await removeKey(ctx.config, f.storageKey);
   await removeKey(ctx.config, f.thumbStorageKey);

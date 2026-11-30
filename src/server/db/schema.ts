@@ -8,7 +8,7 @@
  * Each stage appends its tables to the relevant section; generate migrations with `npm run db:generate`.
  */
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { check, integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_SOUND_VOLUME, DEFAULT_WEATHER, TIME_UP_SOUNDS } from '../../shared/classDisplay.ts';
 import { DEVICE_BROWSERS, DEVICE_SYSTEMS } from '../lib/device.ts';
 import { FILE_KINDS } from '../../shared/contracts/files.ts';
@@ -2376,4 +2376,63 @@ export const classPointResets = sqliteTable(
     undoneBy: text('undone_by'),
   },
   (t) => [uniqueIndex('class_point_resets_batch_student_idx').on(t.batchId, t.studentId), index('class_point_resets_context_idx').on(t.contextId, t.studentId)],
+);
+
+// S38c, D-223: a teacher library, with optional ordered character stages.
+export const classPointCharacters = sqliteTable(
+  'class_point_characters',
+  {
+    id: text('id').primaryKey(),
+    ownerUserId: text('owner_user_id').notNull().references(() => users.id),
+    nameJson: text('name_json', { mode: 'json' }).$type<{ en?: string; tr?: string }>().notNull(),
+  },
+  (t) => [index('class_point_characters_owner_idx').on(t.ownerUserId)],
+);
+
+export const classPointPictures = sqliteTable(
+  'class_point_pictures',
+  {
+    id: text('id').primaryKey(),
+    ownerUserId: text('owner_user_id').notNull().references(() => users.id),
+    fileId: text('file_id').references(() => files.id),
+    /** Built-in art ships with the server, never in the public assets directory. */
+    starterKey: text('starter_key'),
+    nameJson: text('name_json', { mode: 'json' }).$type<{ en?: string; tr?: string }>().notNull(),
+    characterId: text('character_id').references(() => classPointCharacters.id),
+    stage: integer('stage'),
+    starting: integer('starting', { mode: 'boolean' }).notNull(),
+    archivedAt: integer('archived_at'),
+    removedAt: integer('removed_at'),
+  },
+  (t) => [
+    uniqueIndex('class_point_pictures_file_idx').on(t.fileId),
+    uniqueIndex('class_point_pictures_starter_idx').on(t.ownerUserId, t.starterKey),
+    check('class_point_pictures_source_ck', sql`(${t.fileId} is null) != (${t.starterKey} is null)`),
+    check('class_point_pictures_stage_ck', sql`(${t.characterId} is null and ${t.stage} is null) or (${t.characterId} is not null and ${t.stage} is not null and ${t.stage} >= 1)`),
+  ],
+);
+
+export const classPointStepPictures = sqliteTable(
+  'class_point_step_pictures',
+  {
+    // S38b owns the step and its context. Add its FK when both schemas are present.
+    stepId: text('step_id').notNull(),
+    pictureId: text('picture_id').notNull().references(() => classPointPictures.id),
+  },
+  (t) => [primaryKey({ columns: [t.stepId, t.pictureId] }), index('class_point_step_pictures_picture_idx').on(t.pictureId)],
+);
+
+export const classPointChoices = sqliteTable(
+  'class_point_choices',
+  {
+    contextId: text('context_id').notNull().references(() => teachingContexts.id),
+    studentId: text('student_id').notNull().references(() => students.id),
+    pictureId: text('picture_id').notNull().references(() => classPointPictures.id),
+    chosenAt: integer('chosen_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.contextId, t.studentId] }),
+    index('class_point_choices_student_idx').on(t.studentId),
+    index('class_point_choices_picture_idx').on(t.pictureId),
+  ],
 );

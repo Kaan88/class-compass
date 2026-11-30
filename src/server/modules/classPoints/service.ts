@@ -31,6 +31,7 @@ import { getActiveLesson, lessonForCommand, updateLesson } from '../lessons/serv
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, getYear, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRowsOn } from '../students/service.ts';
+import { boardCharacters, cardCharacter, characterStamp } from './characters.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type P<T extends keyof typeof C.ClassPointsCommands> = z.infer<(typeof C.ClassPointsCommands)[T]>;
@@ -163,7 +164,7 @@ export function classPointsStamp(ctx: RequestContext, context: ContextRow): stri
     .from(classPointResets)
     .where(eq(classPointResets.contextId, context.id))
     .get();
-  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}`;
+  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}`;
 }
 
 /**
@@ -209,8 +210,10 @@ function lessonChanges(db: Db, lessonId: string, now: number): { recent: C.Point
 export function classPointsState(ctx: RequestContext, context: ContextRow, lesson: LessonRow | null): C.ClassPointsLessonState | null {
   if (!lesson || !isModuleEnabled(ctx.db, context.id, MODULE)) return null;
   const roster = rosterRowsOn(ctx.db, context.classId, lesson.localDate).map((r) => r.student.id);
+  const characters = boardCharacters(ctx, context, roster);
   return {
     totals: Object.fromEntries([...totalsOf(ctx.db, context.id, roster)].filter(([, total]) => total > 0)),
+    ...(Object.keys(characters).length ? { characterPictures: characters } : {}),
     ...lessonChanges(ctx.db, lesson.id, ctx.now()),
   };
 }
@@ -241,9 +244,10 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
   return { enabled: true, pointRules: rulesOf(ctx.db, context.id).map(ruleDto), gives };
 }
 
-/** The classroom student card (D-154, D-220): the child's total and nothing else. */
+/** The classroom student card (D-154, D-220, D-223): the child's total and their selected picture. */
 export function classPointsCard(ctx: RequestContext, input: ClassroomCardInput): Extract<ClassroomCardItem, { key: 'classPoints' }>['data'] {
-  return { total: totalsOf(ctx.db, input.context.id).get(input.studentId) ?? 0 };
+  const character = cardCharacter(ctx.db, input.context, input.studentId);
+  return { total: totalsOf(ctx.db, input.context.id).get(input.studentId) ?? 0, ...(character ? { character } : {}) };
 }
 
 // ---------------------------------------------------------------- commands

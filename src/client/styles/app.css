@@ -7912,3 +7912,56 @@ html[data-cursor='off'] * {
     display: inline;
   }
 }
+
+/* Class Points character library (teacher/admin) and the classroom chooser. */
+.cc-character-library,
+.cc-character-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--cc-area-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-character-library > li {
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cc-character-uses {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+.cc-character-art {
+  display: block;
+  inline-size: min(100%, 5rem);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--cc-radius);
+}
+.cc-character-check {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  min-block-size: var(--cc-touch);
+  cursor: pointer;
+  width: fit-content;
+}
+.cc-character-check > input {
+  flex: none;
+}
+.cc-character-chooser {
+  min-width: 0;
+}
+.cc-character-choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.5rem;
+}
+.cc-character-choices > .cc-btn {
+  min-width: 0;
+  min-height: var(--cc-touch);
+  flex-direction: column;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
