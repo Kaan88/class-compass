@@ -138,6 +138,7 @@ export async function createBackup(opts: { config: Pick<Config, 'backupsDir' | '
     let bytes = 0;
     let missingReferenced = 0;
     if (opts.includeUploads) {
+      const copied = new Set<string>();
       // Only what the database snapshot still points at (D-223 second review): bytes of a deleted file that
       // could not be unlinked yet (the sweep retries) or of a file whose row is not in the snapshot never
       // leave the server in a backup.
@@ -148,16 +149,19 @@ export async function createBackup(opts: { config: Pick<Config, 'backupsDir' | '
         try {
           info = await writer.addFile(`${UPLOADS_PREFIX}${key}`, path.join(config.uploadsDir, key));
         } catch (err) {
-          // A file removed between listing and copying (deleted upload): its row is gone too, skip it.
+          // A file removed between listing and copying (nothing was written for it): skipped, and counted
+          // as missing below because the snapshot's database still points at it.
           if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
           throw err;
         }
         files.push(info);
+        copied.add(key);
         count += 1;
         bytes += info.size;
       }
-      const present = new Set(keys);
-      missingReferenced = referenced.filter((k) => !present.has(k)).length;
+      // Counted from what is really in the archive (third pass, 2026-11-30): a file that vanished between
+      // the listing and the copy is missing too, whereas the listing alone said it was there.
+      missingReferenced = new Set(referenced.filter((k) => !copied.has(k))).size;
     }
     const manifest: BackupManifest = {
       format: BACKUP_FORMAT,

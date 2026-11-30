@@ -28,11 +28,11 @@ import { tx, type Db } from '../../db/client.ts';
 import { audit } from '../../lib/audit.ts';
 import type { RequestContext } from '../../lib/context.ts';
 import { conflict, invalid, notFound } from '../../lib/errors.ts';
-import { removeKey } from '../files/storage.ts';
+import { queueRemovals, runRemovals, type Removal } from '../files/removals.ts';
 import { erasePrivateNotesOf, privateNotesCount, PRIVATE_NOTES_TABLE } from '../goals/history.ts';
 import { eraseStudentSelections, SELECTIONS_TABLE_NAME } from '../secret/service.ts';
 import { scrubStudentFromChats } from '../assistantChat/store.ts';
-import { quarantineKeysOf, removeQuarantined } from '../avatars/pictures.ts';
+import { quarantineKeysOf } from '../avatars/pictures.ts';
 
 type Row = Record<string, unknown>;
 const STUDENT_COLUMNS = new Set(['student_id', 'owner_student_id', 'student_a', 'student_b', 'planned_student_id', 'actual_student_id', 'matched_student_id', 'created_student_id']);
@@ -250,6 +250,9 @@ export async function eraseStudent(ctx: RequestContext, studentId: string, confi
       db.$client.prepare(`update import_batches set file_id = null where file_id in (${plan.fileIds.map(() => '?').join(',')})`).run(...plan.fileIds);
       del('files', `id in (${plan.fileIds.map(() => '?').join(',')})`, ...plan.fileIds);
     }
+    // The bytes are queued in this very transaction: an unlink that fails after the commit (or a crash
+    // right after it) is retried by the sweep, because the rows that pointed at the bytes are gone.
+    queueRemovals(db, [...removedKeys.map((key): Removal => ({ area: 'uploads', key })), ...quarantined.map((key): Removal => ({ area: 'quarantine', key }))], ctx.now());
     // Audit events and command-log entries that mention the student.
     const like = `%${sid}%`;
     del('audit_events', 'entity_id = ? or actor_id = ? or before_json like ? or after_json like ?', sid, sid, like, like);
@@ -261,7 +264,6 @@ export async function eraseStudent(ctx: RequestContext, studentId: string, confi
     audit(db, ctx.actor, { action: 'student.erase', entity: 'student', entityId: null, after: summary }, ctx.now());
     return summary;
   });
-  for (const k of removedKeys) await removeKey(ctx.config, k);
-  for (const k of quarantined) await removeQuarantined(ctx.config, k);
+  await runRemovals(ctx, [...removedKeys.map((key): Removal => ({ area: 'uploads', key })), ...quarantined.map((key): Removal => ({ area: 'quarantine', key }))]);
   return counts;
 }

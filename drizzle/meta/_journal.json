@@ -337,6 +337,13 @@
       "when": 1796034934200,
       "tag": "0047_s38ab_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1796036861511,
+      "tag": "0048_s38c_pending_file_removals",
+      "breakpoints": true
     }
   ]
 }

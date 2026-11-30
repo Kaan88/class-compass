@@ -1045,6 +1045,25 @@ export const files = sqliteTable(
   (t) => [uniqueIndex('files_storage_key_uq').on(t.storageKey), index('files_owner_idx').on(t.ownerStudentId), index('files_uploader_idx').on(t.uploadedById)],
 );
 
+/**
+ * Bytes that must go from disk although their row is already gone (third pass, 2026-11-30, M8): hard
+ * erasure of a student and purged avatar pictures delete the `files` / `avatar_pictures` rows and unlink
+ * afterwards, and an unlink that fails would otherwise leave the bytes with nothing that points at them.
+ * The key is queued in the same transaction as the delete and leaves the queue only after the unlink
+ * succeeded; the clean-up sweep retries what is left. Only the random storage key is kept (no student,
+ * no name, no file kind), `area` says which folder: the uploads folder or the picture quarantine.
+ * Never exported.
+ */
+export const pendingFileRemovals = sqliteTable(
+  'pending_file_removals',
+  {
+    area: text('area', { enum: ['uploads', 'quarantine'] }).notNull(),
+    key: text('key').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.area, t.key] })],
+);
+
 // ---------------------------------------------------------------- student list importer (S9)
 export type ImportParsedJson = { fullName: string; givenNames: string | null; familyName: string | null; studentNumber: string | null; className: string | null };
 export type ImportMappingJson = {

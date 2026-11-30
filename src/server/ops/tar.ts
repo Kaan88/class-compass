@@ -69,21 +69,37 @@ export class TarWriter {
     return { name, size: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') };
   }
 
-  /** Copies a file in chunks (large databases never sit in memory). */
+  /**
+   * Copies a file in chunks (large databases never sit in memory). The source is opened before anything is
+   * written, so a file that is gone fails here with nothing in the archive; and an entry that fails after
+   * its header was written (the file changed, a read error) is cut off again, so the archive never keeps a
+   * partial entry and the caller can go on or give up (third pass, 2026-11-30).
+   */
   async addFile(name: string, source: string): Promise<TarEntryInfo> {
-    const st = await fsp.stat(source);
-    await this.write(header(name, st.size, st.mtimeMs));
-    const hash = crypto.createHash('sha256');
-    let copied = 0;
-    for await (const chunk of fs.createReadStream(source, { highWaterMark: 1024 * 1024 })) {
-      const b = chunk as Buffer;
-      hash.update(b);
-      await this.write(b);
-      copied += b.length;
+    const src = await fsp.open(source, 'r');
+    const start = this.offset;
+    try {
+      const st = await src.stat();
+      await this.write(header(name, st.size, st.mtimeMs));
+      const hash = crypto.createHash('sha256');
+      let copied = 0;
+      for await (const chunk of src.createReadStream({ highWaterMark: 1024 * 1024, autoClose: false })) {
+        const b = chunk as Buffer;
+        hash.update(b);
+        await this.write(b);
+        copied += b.length;
+      }
+      if (copied !== st.size) throw new Error(`file changed while it was being backed up: ${name}`);
+      await this.pad(st.size);
+      return { name, size: st.size, sha256: hash.digest('hex') };
+    } catch (err) {
+      // Cut the half-written entry off; the next entry starts where this one began.
+      await this.fd.truncate(start).catch(() => undefined);
+      this.offset = start;
+      throw err;
+    } finally {
+      await src.close().catch(() => undefined);
     }
-    if (copied !== st.size) throw new Error(`file changed while it was being backed up: ${name}`);
-    await this.pad(st.size);
-    return { name, size: st.size, sha256: hash.digest('hex') };
   }
 
   async finish(): Promise<void> {

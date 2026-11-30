@@ -5,24 +5,29 @@
  * `DELETED_BYTES_SWEEP_MS`) lists the uploads folder and unlinks every file whose row has `deleted_at`.
  * Backups copy only keys a live row points at (`createBackup`), so such bytes never leave the server in the
  * meantime. A key the sweep cannot remove is simply tried again next time.
+ * Hard erasure has no row left to find: its keys wait in `pending_file_removals` (`removals.ts`) and the
+ * sweep unlinks those first (third pass, 2026-11-30).
  */
 import fsp from 'node:fs/promises';
 import { isNotNull } from 'drizzle-orm';
 import { files } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { uploadKeys } from '../../ops/backup.ts';
+import { runRemovals } from './removals.ts';
 import { storagePath } from './storage.ts';
 
 export const DELETED_BYTES_SWEEP_MS = 30 * 60_000;
 
 /** Unlinks the bytes of deleted files that are still on disk; returns how many it removed. */
 export async function sweepDeletedFileBytes(deps: Pick<AppDeps, 'db' | 'config'>): Promise<number> {
+  // Bytes whose rows are already gone (hard erasure) wait in a durable queue; retry them first.
+  const queued = await runRemovals(deps);
   const deleted = new Set<string>();
   for (const f of deps.db.select({ k: files.storageKey, t: files.thumbStorageKey }).from(files).where(isNotNull(files.deletedAt)).all()) {
     deleted.add(f.k);
     if (f.t) deleted.add(f.t);
   }
-  if (!deleted.size) return 0;
+  if (!deleted.size) return queued;
   let removed = 0;
   for (const key of await uploadKeys(deps.config.uploadsDir)) {
     if (!deleted.has(key)) continue;
@@ -33,5 +38,5 @@ export async function sweepDeletedFileBytes(deps: Pick<AppDeps, 'db' | 'config'>
       // Tried again at the next sweep.
     }
   }
-  return removed;
+  return queued + removed;
 }
