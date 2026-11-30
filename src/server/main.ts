@@ -31,12 +31,12 @@ const sweepExports = () => void cleanupExpiredExports(config, Date.now()).catch(
 sweepExports();
 const exportSweep = setInterval(sweepExports, 5 * 60_000);
 exportSweep.unref();
-// Teacher notifications (S14e3, D-155): the optional daily digest and the 90-day purge, every 5 minutes.
+// Notifications every 5 minutes: teacher digest, admin sign-in summary and retention.
 let notificationTickRunning = false;
 const notificationTick = () => {
   if (notificationTickRunning) return;
   notificationTickRunning = true;
-  runNotificationTick({ db, config, now, mailer })
+  runNotificationTick({ db, config, now, mailer }, (code) => app.log.warn({ code }, 'sign-in summary email'))
     .catch((err: unknown) => app.log.warn({ err }, 'notification tick failed'))
     .finally(() => {
       notificationTickRunning = false;

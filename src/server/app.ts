@@ -12,6 +12,7 @@ import { AppError } from './lib/errors.ts';
 import { clientIp } from './lib/http.ts';
 import { isSpeakersHost, movedToSpeakers, pathOf, SCORER_SW_KILL_SWITCH, speakersHostAllows, speakersRedirect } from './lib/speakersHost.ts';
 import { registerModules } from './modules/index.ts';
+import { isSignInPath, recordSignInEvent } from './modules/auth/signInAlerts.ts';
 import { ensureSchoolDefaults } from './modules/school/defaults.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/storage.ts';
 import { STUDENT_PAGE_PATH } from '../shared/contracts/links.ts';
@@ -141,7 +142,11 @@ export async function buildApp(deps: AppDeps, opts: { logger?: boolean; logStrea
       return reply.status(err.status).send({ error: { code: err.code, message: err.message, details: err.details } });
     }
     const e = err as { statusCode?: number; message?: string };
-    if (e.statusCode === 429) return reply.status(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+    if (e.statusCode === 429) {
+      // The rate limit on the sign-in routes (S43, D-231): counted for the administrators' daily summary.
+      if (isSignInPath(req.routeOptions.url)) recordSignInEvent(deps.db, 'tooManyRequests', deps.now());
+      return reply.status(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+    }
     if (e.statusCode && e.statusCode < 500) {
       return reply.status(e.statusCode).send({ error: { code: 'VALIDATION', message: e.message ?? 'Bad request' } });
     }

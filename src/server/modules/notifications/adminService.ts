@@ -8,7 +8,8 @@ import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { AdminNotificationItem } from '../../../shared/contracts/notifications.ts';
 import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, isAdminCategory, type AdminCategory } from '../../../shared/notifications.ts';
-import { notifications, users } from '../../db/schema.ts';
+import { SIGN_IN_EVENT_KINDS } from '../../../shared/signInAlerts.ts';
+import { notifications, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 
@@ -19,10 +20,21 @@ type AdminRow = Row & { category: AdminCategory };
 /**
  * What a category shows besides its text, read when the page is shown (S40, D-228): whole numbers only,
  * chosen here per category, so the row stays ids and counts and a number never goes stale in a table.
- * A category with nothing to add has `null`. A daily summary (a later stage) reads its day's counts here.
+ * A category with nothing to add has `null`. The sign-in summary reads its day's counts here.
  */
 export const ADMIN_DETAILS: Readonly<Record<AdminCategory, ((deps: Pick<AppDeps, 'db'>, row: Row) => Record<string, number> | null) | null>> = {
   emailChanged: null,
+  signInAlert: ({ db }, row) => {
+    if (row.entity !== 'sign_in_summary' || !row.entityId) return null;
+    const summary = db.select({ counts: signInSummaries.countsJson }).from(signInSummaries)
+      .where(and(eq(signInSummaries.id, row.entityId), eq(signInSummaries.localDate, row.localDate))).get();
+    if (!summary) return null;
+    // The JSON column is not an API schema. Expose only known event kinds and valid positive counts.
+    return Object.fromEntries(SIGN_IN_EVENT_KINDS.flatMap((kind) => {
+      const count = summary.counts?.[kind];
+      return typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? [[kind, count]] : [];
+    }));
+  },
 };
 
 /** Rows an administrator sees at most on the page (newest first). */

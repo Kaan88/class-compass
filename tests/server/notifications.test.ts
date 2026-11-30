@@ -131,6 +131,7 @@ describe('categories and defaults (D-155)', () => {
       'avatarPicture', // S24 (D-184)
       'lessonStillRunning', 'lessonAutoEnded', // S37 (D-218): the teacher asked for them
       'emailChanged', // S40 (D-228): for administrators only, always on
+      'signInAlert', // S43 (D-231): administrators' daily sign-in summary, always on
     ]);
     expect((await s.teacherA.put('/api/teacher/notification-settings', { categories: { nope: true }, digest: st.digest })).status).toBe(400);
     expect((await s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { ...st.digest, hour: 24 } })).status).toBe(400);

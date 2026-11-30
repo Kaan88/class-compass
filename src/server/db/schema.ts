@@ -15,6 +15,7 @@ import { FILE_KINDS } from '../../shared/contracts/files.ts';
 import { IMPORT_SOURCE_TYPES, type ImportFlag } from '../../shared/contracts/import.ts';
 import { STARTER_KINDS } from '../../shared/text/starters.ts';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_ENTITIES } from '../../shared/notifications.ts';
+import { SIGN_IN_EVENT_KINDS, type SignInCounts } from '../../shared/signInAlerts.ts';
 import { REFUSAL_REASONS } from '../../shared/avatarPictures.ts';
 import { LESSON_GOAL_OUTCOMES } from '../../shared/lessonGoals.ts';
 
@@ -1807,6 +1808,42 @@ export const notificationDigests = sqliteTable(
     itemsJson: text('items_json', { mode: 'json' }).$type<Record<string, number>>().notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.localDate] })],
+);
+
+/**
+ * Counters of failed sign-ins and lockouts (S43, D-231): one row per hour (`bucket`, the start of the
+ * hour in epoch milliseconds) and kind, with a number. Nothing about who: no address, login, IP or
+ * account, so an unknown person's data is never stored and an attacker cannot grow the table (at most
+ * one row per kind and hour). Deleted after SIGN_IN_EVENT_RETENTION_DAYS.
+ */
+export const signInEvents = sqliteTable(
+  'sign_in_events',
+  {
+    bucket: integer('bucket').notNull(),
+    kind: text('kind', { enum: SIGN_IN_EVENT_KINDS }).notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.bucket, t.kind] })],
+);
+
+/**
+ * The daily sign-in summary (S43, D-231): one row per local day (the unique `localDate` is what keeps two
+ * ticks or processes from making two) covering [`fromAt`, `toAt`); a day with nothing to report is stored
+ * too (`total` 0, no notice) so the next window starts where this one ended. The administrators' notice
+ * (`notifications.entityId` = `id`) reads its counts here. Deleted with the notifications' retention.
+ */
+export const signInSummaries = sqliteTable(
+  'sign_in_summaries',
+  {
+    id: text('id').primaryKey(),
+    localDate: text('local_date').notNull(),
+    fromAt: integer('from_at').notNull(),
+    toAt: integer('to_at').notNull(),
+    total: integer('total').notNull(),
+    countsJson: text('counts_json', { mode: 'json' }).$type<SignInCounts>().notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('sign_in_summaries_date_uq').on(t.localDate)],
 );
 
 // ---------------------------------------------------------------- AI tools over MCP (S14h1, D-160, D-161)

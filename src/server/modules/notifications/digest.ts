@@ -15,10 +15,9 @@
  * twice; a failed send is recorded as `failed` and not retried that day (no SMTP hammering).
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
-import { localDate } from '../../../domain/dates.ts';
+import { localDate, localHour } from '../../../domain/dates.ts';
 import { categoryOn, NOTIFICATION_CATEGORIES, type NotificationCategory } from '../../../shared/notifications.ts';
 import { translate, type Locale } from '../../lib/i18n.ts';
-import { dateTimeFormat } from '../../../shared/intl.ts';
 import { sortByName } from '../../../shared/text/turkish.ts';
 import { notificationDigests, notifications, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -26,15 +25,10 @@ import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { visibleRows } from './service.ts';
+import { mailSignInSummary, runSignInSummary } from './signInSummary.ts';
 
 export const TICK_MS = 5 * 60_000;
 const DAY_MS = 24 * 3600_000;
-
-/** The hour of `ms` in timezone `tz` (0–23). */
-export function localHour(ms: number, tz: string): number {
-  const h = Number(dateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(ms));
-  return Number.isFinite(h) ? h % 24 : 0;
-}
 
 /** Rows deleted per statement by the purge (S15a, D-162). */
 export const PURGE_BATCH = 500;
@@ -121,8 +115,11 @@ export function digestMail(locale: Locale, name: string, content: DigestContent,
 }
 
 /** One tick: purge, then the digests that are due. Resolves when every due mail was tried. */
-export async function runNotificationTick(deps: AppDeps): Promise<{ purged: number; sent: number; empty: number; failed: number }> {
+export async function runNotificationTick(deps: AppDeps, log: (code: string) => void = () => {}): Promise<{ purged: number; sent: number; empty: number; failed: number }> {
   const purged = await purgeNotifications(deps);
+  // The admin summary also runs without SMTP; the result below still describes teacher digests.
+  const summary = runSignInSummary(deps);
+  await mailSignInSummary(deps, summary, log);
   const result = { purged, sent: 0, empty: 0, failed: 0 };
   const mailer = deps.mailer;
   if (!mailer) return result;

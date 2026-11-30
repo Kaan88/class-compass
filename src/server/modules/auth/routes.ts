@@ -1,13 +1,15 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import * as C from '../../../shared/contracts/auth.ts';
 import { submitCommands } from '../../../shared/contracts/commands.ts';
+import type { SignInFailureKind } from '../../../shared/signInAlerts.ts';
 import { sessions, users } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 import { executeCommand } from '../../lib/commands.ts';
 import { AppError } from '../../lib/errors.ts';
-import { rawRoute, route, sessionCookieName } from '../../lib/http.ts';
+import { rawRoute, route, sessionCookieName, type Handler } from '../../lib/http.ts';
 import { emailResetEnabled } from '../../lib/mailer.ts';
 import { setUserSetting } from '../../lib/userSettings.ts';
 import { getSchoolSettings } from '../school/policy.ts';
@@ -18,6 +20,7 @@ import * as google from './google.ts';
 import * as passkey from './passkeys.ts';
 import { CHOICE_TTL_MS, type ProviderResult } from './providerSignIn.ts';
 import * as sso from './sso.ts';
+import { countSignInError } from './signInAlerts.ts';
 
 function setSessionCookie(deps: AppDeps, reply: FastifyReply, token: string, maxAgeMs: number) {
   reply.setCookie(sessionCookieName(deps), token, {
@@ -36,6 +39,17 @@ function freshMe(ctx: RequestContext) {
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
+  // S43 (D-231): a refusal of a public sign-in route is counted (a number, nothing about who) for the administrators' daily summary.
+  const counted =
+    <I extends z.ZodType, O extends z.ZodType>(kind: SignInFailureKind, handler: Handler<I, O>): Handler<I, O> =>
+    async (ctx, input, http) => {
+      try {
+        return await handler(ctx, input, http);
+      } catch (err) {
+        countSignInError(ctx.db, kind, err, ctx.now());
+        throw err;
+      }
+    };
   // The cookies of Google (S31, D-208) and of the sign-in server (S34, D-213) that bind a provider's answer to the browser that asked, and the lists to choose from (D-216).
   const googleCookie = { path: google.GOOGLE_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
   const ssoCookie = { path: sso.SSO_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
@@ -43,11 +57,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     app,
     deps,
     C.login,
-    async (ctx, input, { reply }) => {
+    counted('password', async (ctx, input, { reply }) => {
       const { user, session, token } = await svc.login(ctx, ctx.ip, input.login, input.password);
       setSessionCookie(deps, reply, token, svc.SESSION_ABSOLUTE_MS);
       return svc.toMe(ctx.db, user, session, ctx.now());
-    },
+    }),
     { rateLimit: { max: deps.config.loginRateLimit, timeWindow: '1 minute' } },
   );
 
@@ -168,8 +182,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.requestEmailLink, (ctx, input) => ({ ok: true as const, requestId: email.requestEmailLink(ctx, input.email).requestId }), {
     rateLimit: { max: 10, timeWindow: '15 minutes' },
   });
-  route(app, deps, C.completeEmailLink, (ctx, input, { reply }) => signedIn(ctx, reply, email.completeEmailLink(ctx, input.token)), { rateLimit: { max: 20, timeWindow: '15 minutes' } });
-  route(app, deps, C.completeEmailCode, (ctx, input, { reply }) => signedIn(ctx, reply, email.completeEmailCode(ctx, input.requestId, input.code)), {
+  route(app, deps, C.completeEmailLink, counted('emailLink', (ctx, input, { reply }) => signedIn(ctx, reply, email.completeEmailLink(ctx, input.token))), { rateLimit: { max: 20, timeWindow: '15 minutes' } });
+  route(app, deps, C.completeEmailCode, counted('emailCode', (ctx, input, { reply }) => signedIn(ctx, reply, email.completeEmailCode(ctx, input.requestId, input.code))), {
     rateLimit: { max: 20, timeWindow: '15 minutes' },
   });
   route(
@@ -236,23 +250,23 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     app,
     deps,
     C.completeGoogleSignIn,
-    async (ctx, input, { req, reply }) => {
+    counted('google', async (ctx, input, { req, reply }) => {
       // One try per start: the cookie goes whether or not the sign-in works.
       reply.clearCookie(google.GOOGLE_COOKIE, googleCookie);
       return providerFinished(ctx, reply, await google.completeGoogleSignIn(ctx, req.cookies?.[google.GOOGLE_COOKIE], input), google.GOOGLE_CHOICE_COOKIE, googleCookie);
-    },
+    }),
     { rateLimit: { max: 20, timeWindow: '15 minutes' } },
   );
   route(
     app,
     deps,
     C.chooseGoogleAccount,
-    (ctx, input, { req, reply }) => {
+    counted('google', (ctx, input, { req, reply }) => {
       const spent = () => reply.clearCookie(google.GOOGLE_CHOICE_COOKIE, googleCookie);
       const r = google.chooseGoogleAccount(ctx, req.cookies?.[google.GOOGLE_CHOICE_COOKIE], input.userId, spent);
       spent();
       return signedIn(ctx, reply, r);
-    },
+    }),
     { rateLimit: { max: 20, timeWindow: '15 minutes' } },
   );
   // The operator's own sign-in server (S34, D-213): the same shape as Google's two steps.
@@ -272,22 +286,22 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     app,
     deps,
     C.completeSsoSignIn,
-    async (ctx, input, { req, reply }) => {
+    counted('sso', async (ctx, input, { req, reply }) => {
       reply.clearCookie(sso.SSO_COOKIE, ssoCookie);
       return providerFinished(ctx, reply, await sso.completeSsoSignIn(ctx, req.cookies?.[sso.SSO_COOKIE], input), sso.SSO_CHOICE_COOKIE, ssoCookie);
-    },
+    }),
     { rateLimit: { max: 20, timeWindow: '15 minutes' } },
   );
   route(
     app,
     deps,
     C.chooseSsoAccount,
-    (ctx, input, { req, reply }) => {
+    counted('sso', (ctx, input, { req, reply }) => {
       const spent = () => reply.clearCookie(sso.SSO_CHOICE_COOKIE, ssoCookie);
       const r = sso.chooseSsoAccount(ctx, req.cookies?.[sso.SSO_CHOICE_COOKIE], input.userId, spent);
       spent();
       return signedIn(ctx, reply, r);
-    },
+    }),
     { rateLimit: { max: 20, timeWindow: '15 minutes' } },
   );
   // An image only: never run as a page, never guessed to be another type, and cached for a short time.
@@ -365,10 +379,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     app,
     deps,
     C.finishPasskeySignIn,
-    async (ctx, input, { req, reply }) => {
+    counted('passkey', async (ctx, input, { req, reply }) => {
       reply.clearCookie(passkey.PASSKEY_SIGNIN_COOKIE, passkeyCookie);
       return signedIn(ctx, reply, await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_SIGNIN_COOKIE], input.response));
-    },
+    }),
     passkeyLimit,
   );
   route(app, deps, C.switchToPassword, (ctx, input) =>

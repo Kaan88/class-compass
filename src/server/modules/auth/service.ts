@@ -14,6 +14,7 @@ import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { describeDevice } from '../../lib/device.ts';
 import { isPinUnlocked, PIN_UNLOCK_MS, SESSION_IDLE_MS } from '../../lib/http.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
+import { recordSignInEvent } from './signInAlerts.ts';
 import { passwordBlocked } from './signInPolicy.ts';
 
 export const SESSION_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000;
@@ -84,6 +85,7 @@ function recordFailure(db: Db, key: string, now: number, freeFailures: number) {
     .values({ key, failures, lockedUntil, updatedAt: now })
     .onConflictDoUpdate({ target: authAttempts.key, set: { failures, lockedUntil, updatedAt: now } })
     .run();
+  return lockedUntil !== null && (cur?.lockedUntil ?? 0) <= now;
 }
 
 function clearFailures(db: Db, key: string) {
@@ -119,8 +121,9 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
   // While the school has switched passwords off (D-207) no password is accepted, with the same answer
   // and timing as a wrong one.
   if (!user || !ok || user.disabledAt || passwordBlocked(db)) {
-    recordFailure(db, ipKey, now, IP_MAX_FAILURES);
-    if (userKey) recordFailure(db, userKey, now, LOGIN_FREE_FAILURES);
+    // Sign-in locks only (D-231), not the re-authentication reservation before checking a password.
+    if (recordFailure(db, ipKey, now, IP_MAX_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
+    if (userKey && recordFailure(db, userKey, now, LOGIN_FREE_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
     throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
   }
   clearFailures(db, ipKey);
@@ -359,13 +362,17 @@ export async function unlockPin(deps: AppDeps, user: UserRow, session: SessionRo
     const failures = session.pinFailures + 1;
     if (failures >= PIN_REVOKE_FAILURES) {
       revokeSession(deps.db, session.id, now);
+      recordSignInEvent(deps.db, 'pinSignOut', now);
       audit(deps.db, actorFor(user), { action: 'auth.pin_session_revoked', entity: 'session', entityId: session.id }, now);
       throw new AppError('UNAUTHENTICATED', 'Too many wrong PINs. Sign in again.');
     }
     const pinLockedUntil = failures >= PIN_FREE_FAILURES ? now + PIN_LOCKOUT_MS : null;
     deps.db.update(sessions).set({ pinFailures: failures, pinLockedUntil }).where(eq(sessions.id, session.id)).run();
     audit(deps.db, actorFor(user), { action: 'auth.pin_failed', entity: 'session', entityId: session.id, after: { failures } }, now);
-    if (pinLockedUntil) throw new AppError('PIN_LOCKED_OUT', 'Too many wrong PINs. Wait and try again.', pinLockoutDetails(pinLockedUntil, failures, now));
+    if (pinLockedUntil) {
+      recordSignInEvent(deps.db, 'pinPause', now);
+      throw new AppError('PIN_LOCKED_OUT', 'Too many wrong PINs. Wait and try again.', pinLockoutDetails(pinLockedUntil, failures, now));
+    }
     throw new AppError('UNAUTHENTICATED', 'Wrong PIN', {
       reason: 'WRONG_PIN',
       failures,

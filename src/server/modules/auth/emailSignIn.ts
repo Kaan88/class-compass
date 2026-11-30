@@ -37,6 +37,7 @@ import { hashPassword, newId, openSecret, randomToken, sealSecret, timingSafeEqu
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { notify } from '../../lib/notify.ts';
 import { emailResetEnabled } from '../../lib/mailer.ts';
+import { recordSignInEvent } from './signInAlerts.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { actorFor, createSession, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
 
@@ -116,6 +117,8 @@ function recordCodeFailure(db: Db, kind: CodeKind, userId: string, now: number) 
     .values({ key, failures, lockedUntil, updatedAt: now })
     .onConflictDoUpdate({ target: authAttempts.key, set: { failures, lockedUntil, updatedAt: now } })
     .run();
+  // Only public sign-in codes count, not Profile or school-settings confirmation codes (D-231).
+  if (kind === 'email_signin' && lockedUntil !== null && (cur?.lockedUntil ?? 0) <= now) recordSignInEvent(db, 'codeLockout', now);
 }
 
 function getUser(db: Db, id: string): UserRow {

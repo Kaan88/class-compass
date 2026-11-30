@@ -110,13 +110,19 @@ The IT person can connect one sign-in server of the school's own (any OpenID Con
 
 ### Notices about accounts
 
-The bell in the top bar of the administration area (also **Notifications** in the section list) shows what an administrator should know. For now there is one kind: **the email address of an account was changed**, whether the person changed it in their profile or another administrator changed it in **Accounts** → **Edit**. A line names the account and when; it never shows the addresses. The audit log has them, with who made the change (record type **Account**), so open it if the change is not expected: if someone's account may have been taken over, **Deactivate** it and set the right address in **Edit**. You get no line about a change you made yourself, and teachers never see these lines. Several changes to one account before you read the first are one line with a count. Lines are deleted after 90 days.
+The bell in the administration top bar (also **Notifications** in the section list) shows email address changes and the daily sign-in summary. When someone changes an address in Profile or in **Accounts** → **Edit**, the notice shows the account name and time, never the addresses. If the change is unexpected, check the audit log (record type **Account**) for who made it. If the account may have been taken over, **Deactivate** it and set the correct address in **Edit**. You are not notified of changes you made yourself. Repeated changes to the same account are grouped with a count while the notice is unread. Teachers do not see administrator notices. Notices are kept for 90 days by default.
 
 The current password asked for when someone changes sign-in details or gives access (for example a new address, a PIN, a passkey, a new password, **Use email sign-in links instead**, **Make token** for an AI tool, or **Allow** when an AI app asks to connect) has a limit of its own: after five wrong tries for an account, the next wrong one locks that step for a minute, then two, four and so on up to 30 minutes, from every device. Some actions, such as setting a PIN, can use a sign-in by email link or code, Google, a passkey or the sign-in server from the last 15 minutes instead of asking for the current password. Signing in successfully with the password, completing a password reset by email, or having an administrator reset the password in **Accounts** clears this lock.
 
+### Daily sign-in summary
+
+From 07:00 school time, **Notifications** shows a summary if there were failed sign-ins, lockouts or requests refused by sign-in limits. If the server catches up on a missed summary before 07:00, it reports under yesterday’s date and leaves events after midnight for today’s summary. It counts temporary classroom PIN lockouts and sessions ended after ten wrong PINs, not individual wrong PINs. The summary covers completed hours since the previous summary, up to seven days (24 hours on the first run).
+
+The report shows **how many, never who**: no credentials, account names, email addresses or IP addresses. If school email is configured and your account has an address, you also get one email with the same counts in your language. On a quiet day there is neither a notice nor an email. Requests blocked by Cloudflare before reaching Class Compass are not counted.
+
 ## Email (SMTP)
 
-Class Compass sends email for invites, email sign-in links and password resets. Email is configured by the IT person on the server, not in the browser: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` in the server's settings file (see `docs/OPERATIONS.md`).
+Class Compass sends email for invites, email sign-in links, password resets and daily sign-in summaries. Email is configured by the IT person on the server, not in the browser: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` in the server's settings file (see `docs/OPERATIONS.md`).
 
 - **Port 465** uses implicit TLS; **port 587** (the default) must offer STARTTLS. Class Compass never sends email without encryption and checks the mail server's certificate, so a relay without TLS will not work.
 - **School settings** shows whether email works: "Password reset by email is available" or "Password reset by email is off (no email server configured)".

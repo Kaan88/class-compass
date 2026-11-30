@@ -37,6 +37,7 @@ export const NOTIFICATION_CATEGORIES = [
   'lessonStillRunning',
   'lessonAutoEnded',
   'emailChanged',
+  'signInAlert',
 ] as const;
 export const NotificationCategory = z.enum(NOTIFICATION_CATEGORIES);
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -68,6 +69,8 @@ export const DEFAULT_ON: Readonly<Record<NotificationCategory, boolean>> = {
   lessonAutoEnded: true,
   /** S40 (D-228): for administrators, about a person's sign-in address; always on (administrators have no switches). */
   emailChanged: true,
+  /** S43 (D-231): for administrators, the daily summary of failed sign-ins and lockouts. */
+  signInAlert: true,
 };
 
 /** One row per teacher, student, category and local day, with a count (unique partial index). */
@@ -97,6 +100,7 @@ export const CATEGORY_MODULE: Readonly<Record<NotificationCategory, PolicyKey | 
   lessonStillRunning: null,
   lessonAutoEnded: null,
   emailChanged: null,
+  signInAlert: null,
 };
 
 /** Groups for the page's filter and the settings screen, in display order. */
@@ -114,7 +118,7 @@ export const NotificationGroup = z.enum(['goals', 'evidence', 'achievements', 'o
 export const groupOf = (c: NotificationCategory): NotificationGroup | null => NOTIFICATION_GROUP_KEYS.find((g) => (NOTIFICATION_GROUPS[g] as readonly string[]).includes(c)) ?? null;
 
 /** What a row is about (`notifications.entity`). */
-export const NOTIFICATION_ENTITIES = ['goal', 'goal_entry', 'evidence', 'student_achievement', 'student', 'student_link', 'text_check', 'point_event', 'lesson', 'user'] as const;
+export const NOTIFICATION_ENTITIES = ['goal', 'goal_entry', 'evidence', 'student_achievement', 'student', 'student_link', 'text_check', 'point_event', 'lesson', 'user', 'sign_in_summary'] as const;
 
 /** Categories about the teacher's own lesson rather than a student (S37, D-218): rows without a student. */
 export const LESSON_CATEGORIES = ['lessonStillRunning', 'lessonAutoEnded'] as const satisfies readonly NotificationCategory[];
@@ -125,7 +129,7 @@ export type NotificationEntity = (typeof NOTIFICATION_ENTITIES)[number];
  * Categories for administrators (S40, D-228): rows without a student or a class+subject. They are
  * in no teacher group; only active administrators get them, with the rules below.
  */
-export const ADMIN_CATEGORIES = ['emailChanged'] as const satisfies readonly NotificationCategory[];
+export const ADMIN_CATEGORIES = ['emailChanged', 'signInAlert'] as const satisfies readonly NotificationCategory[];
 export type AdminCategory = (typeof ADMIN_CATEGORIES)[number];
 export const isAdminCategory = (c: NotificationCategory): c is AdminCategory => (ADMIN_CATEGORIES as readonly string[]).includes(c);
 
@@ -145,6 +149,7 @@ export interface AdminCategoryRule {
 }
 export const ADMIN_CATEGORY_RULES: Readonly<Record<AdminCategory, AdminCategoryRule>> = {
   emailChanged: { excludeActor: true, dedupe: 'entity', aboutPerson: true },
+  signInAlert: { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false },
 };
 
 /** Longest snippet of student text on the notifications page (characters, then "…"). */

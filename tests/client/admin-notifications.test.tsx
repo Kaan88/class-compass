@@ -120,3 +120,17 @@ describe('Admin → Notifications (S40, D-228)', () => {
     expect(screen.getByText(tr['notifications.admin.emailChangedHint'])).toBeTruthy();
   });
 });
+
+describe('Admin sign-in summary (S43, D-231; ACC-2)', () => {
+  it.each([['en', en], ['tr', tr]] as const)('shows the counts by kind in %s without rendering unknown details or account links', async (locale, messages) => {
+    items = [item({ category: 'signInAlert', person: null, count: 8, detail: { password: 6, passwordLockout: 1, passkey: 1, unlistedCount: 37 } })];
+    render(wrap(locale));
+    const row = within(await screen.findByTestId('admin-notification-item'));
+    expect(row.getByText(messages['notifications.item.signInAlert'])).toBeTruthy();
+    expect(row.getByText(messages['signInAlert.kind.password'].replace('{count}', '6'))).toBeTruthy();
+    expect(row.getByText(messages['signInAlert.kind.passwordLockout'].replace('{count}', '1'))).toBeTruthy();
+    expect(row.getByText(messages['signInAlert.kind.passkey'].replace('{count}', '1'))).toBeTruthy();
+    expect(row.queryByText(/unlistedCount|37/u)).toBeNull();
+    expect(row.queryByRole('link')).toBeNull();
+  });
+});

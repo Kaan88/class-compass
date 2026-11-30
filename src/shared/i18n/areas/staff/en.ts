@@ -3083,6 +3083,7 @@ export const en = {
   'audit.entity.secret_selection': 'Secret Student',
   'audit.entity.session': 'Sign-in session',
   'audit.entity.skill_category': 'Goal category',
+  'audit.entity.sign_in_summary': 'Sign-in summary',
   'audit.entity.student': 'Student',
   'audit.entity.student_achievement': 'Achievement given',
   'audit.entity.student_link': 'Student link',
@@ -3471,6 +3472,22 @@ export const en = {
   'lesson.endedUnderneath': 'This lesson ended by itself while End Lesson was open. Your answers are still here: press Save and end lesson to keep them.',
   'summary.autoEndedNote': 'Nobody ended this lesson, so it ended by itself. What End Lesson asks was left empty.',
   'report.overview.autoEnded': 'Lessons that ended by themselves',
+  // S43 (D-231): the daily sign-in summary for administrators.
+  'notifications.category.signInAlert': 'Daily sign-in summary',
+  'notifications.item.signInAlert': 'Daily sign-in summary: failed sign-ins and lockouts',
+  'signInAlert.kind.password': 'Failed password sign-ins: {count}',
+  'signInAlert.kind.emailLink': 'Failed email link sign-ins: {count}',
+  'signInAlert.kind.emailCode': 'Failed email code sign-ins: {count}',
+  'signInAlert.kind.google': 'Failed Google sign-ins: {count}',
+  'signInAlert.kind.passkey': 'Failed passkey sign-ins: {count}',
+  'signInAlert.kind.sso': 'Failed sign-ins through the sign-in server: {count}',
+  'signInAlert.kind.passwordLockout': 'Password sign-in lockouts: {count}',
+  'signInAlert.kind.codeLockout': 'Email code lockouts: {count}',
+  'signInAlert.kind.pinPause': 'Temporary classroom PIN lockouts: {count}',
+  'signInAlert.kind.pinSignOut': 'Sessions ended after ten wrong PINs: {count}',
+  'signInAlert.kind.tooManyRequests': 'Requests refused by sign-in limits: {count}',
+  'email.signInSummary.subject': 'Class Compass: failed sign-ins and lockouts',
+  'email.signInSummary.body': 'From {from} to {to} (school time), Class Compass counted {total} sign-in events:\n\n{lines}\n\nThis summary shows counts only, not who tried to sign in. You can also read it in Admin → Notifications:\n{link}',
 } as const;
 
 export type StaffMessages = Record<keyof typeof en, string>;

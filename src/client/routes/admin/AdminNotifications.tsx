@@ -1,8 +1,7 @@
 /**
  * Admin → Notifications (S40, D-228): what happened to accounts that an administrator should know.
- * Today: the sign-in address of an account changed (by the person in Profile, or by an administrator).
- * A line names the person and when, never the old or new address: the audit log has those, with who
- * did it. The administrator who made a change gets no line about it. Every query is `['sensitive', …]`.
+ * Address changes name the account, never the address; sign-in summaries show counts only (D-231).
+ * Every query is `['sensitive', …]`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, type RegisteredRouter } from '@tanstack/react-router';
@@ -10,6 +9,7 @@ import { useState } from 'react';
 import * as C from '../../../shared/contracts/notifications.ts';
 import { formatDate, type MessageKey } from '../../../shared/i18n/index.ts';
 import type { AdminCategory } from '../../../shared/notifications.ts';
+import { SIGN_IN_EVENT_KINDS } from '../../../shared/signInAlerts.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { useRun } from '../../lib/useRun.ts';
@@ -40,6 +40,11 @@ const ADMIN_CATEGORY_VIEWS: Readonly<Record<AdminCategory, AdminCategoryView>> =
       { to: '/admin/users', label: 'notifications.admin.openAccounts' },
       { to: '/admin/audit', label: 'notifications.admin.openAudit' },
     ],
+  },
+  signInAlert: {
+    title: 'notifications.item.signInAlert',
+    details: SIGN_IN_EVENT_KINDS.map((key) => ({ key, label: `signInAlert.kind.${key}` as const })),
+    links: [],
   },
 };
 

@@ -96,10 +96,9 @@ export const setNotificationSettings = endpoint({
 
 // ---------------------------------------------------------------- administrators (S40, D-228)
 /**
- * Notices for administrators (S40, D-228): today only "the address of an account changed". `admin`
- * access (423 while locked, like the teacher bell). The row holds the account's id; the name is read
- * when the page is shown. The old and the new address are never in a notice: the audit log has them
- * (`auth.email_change`, `user.update`), behind the administrator's own page.
+ * Notices for administrators (S40, D-228; S43, D-231). `admin` access (423 while locked, like the
+ * teacher bell). An address change can show the account's name, never an address. A sign-in summary
+ * shows only counts.
  */
 export const AdminNotificationItem = z.object({
   id: z.string(),
@@ -113,7 +112,7 @@ export const AdminNotificationItem = z.object({
    * `adminService.ts`, allow-listed per category): whole numbers only, never an address, a name or text.
    */
   detail: z.record(z.string().max(40), z.number().int().min(0)).nullable(),
-  /** How many times it happened while unread. */
+  /** Number of events the notice represents (for a daily summary, the total). */
   count: z.number().int().min(1),
   createdAt: z.number(),
   updatedAt: z.number(),
