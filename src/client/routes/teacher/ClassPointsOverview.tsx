@@ -10,7 +10,7 @@ import { signedValue } from '../../../shared/classPoints.ts';
 import * as P from '../../../shared/contracts/classPoints.ts';
 import * as School from '../../../shared/contracts/school.ts';
 import { formatDate, pickText } from '../../../shared/i18n/index.ts';
-import { call } from '../../lib/api.ts';
+import { ApiError, call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { SENSITIVE } from '../../lib/queryClient.ts';
 import { useRun } from '../../lib/useRun.ts';
@@ -175,6 +175,8 @@ function OverviewPanel({ contextId }: { contextId: string }) {
   const q = useQuery({ queryKey: overviewKey(contextId), queryFn: () => call(P.classPointsOverview, { contextId }) });
   const [reset, setReset] = useState<{ id: string; fullName: string } | 'all' | null>(null);
   const [historyFor, setHistoryFor] = useState('');
+  // A module that is off serves nothing (the server answers FEATURE_DISABLED): say so instead of a spinner.
+  if (q.error instanceof ApiError && q.error.code === 'FEATURE_DISABLED') return <Alert kind="warning">{t('classPoints.moduleOff')}</Alert>;
   if (!q.data) return <p className="cc-muted">{t('common.loading')}</p>;
   const d = q.data;
   if (!d.enabled) return <Alert kind="warning">{t('classPoints.moduleOff')}</Alert>;

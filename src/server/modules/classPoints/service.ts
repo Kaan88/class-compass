@@ -13,7 +13,7 @@ import { classTotals } from '../../../domain/classPoints.ts';
 import { localDate } from '../../../domain/dates.ts';
 import type { BadgeIcon } from '../../../shared/achievements.ts';
 import { completeDefault, inLocales, seedLocales } from '../../../shared/classLanguage.ts';
-import { CLASS_POINTS_UNDO_MS, GIVE_LIMIT, GIVE_LIMIT_WINDOW_MS, HISTORY_PAGE_SIZE, MAX_ACTIVE_RULES_PER_SIGN, MINUS_SHOWN_MS, STARTER_RULES } from '../../../shared/classPoints.ts';
+import { CLASS_POINTS_UNDO_MS, CLASS_POINTS_UNDO_QUEUE_MAX_MS, GIVE_LIMIT, GIVE_LIMIT_WINDOW_MS, HISTORY_PAGE_SIZE, MAX_ACTIVE_RULES_PER_SIGN, MINUS_SHOWN_MS, STARTER_RULES } from '../../../shared/classPoints.ts';
 import type * as C from '../../../shared/contracts/classPoints.ts';
 import type { ClassroomCardItem } from '../../../shared/contracts/classroomCard.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
@@ -22,7 +22,7 @@ import { tx, type Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets, classPointRules, lessons, students, teachingContexts } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
-import { requireUser, type RequestContext } from '../../lib/context.ts';
+import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance } from '../attendance/service.ts';
@@ -39,6 +39,9 @@ type EventRow = typeof classPointEvents.$inferSelect;
 type LessonRow = typeof lessons.$inferSelect;
 
 const MODULE = 'classPoints';
+
+/** The account behind the actor (an AI tool acts as `mcp` for an account, so never read `ctx.user` directly). */
+const userId = (ctx: RequestContext): string => actorUserId(ctx.actor) ?? userId(ctx);
 
 const ruleDto = (r: RuleRow): C.PointRule => ({ id: r.id, label: r.labelJson, icon: r.icon as BadgeIcon, value: r.value, archived: r.archivedAt !== null });
 
@@ -115,8 +118,11 @@ export function completeStarterLabels(ctx: RequestContext, cls: ClassRow): void 
 }
 
 // ---------------------------------------------------------------- totals
-/** Every child's total in this class+subject (one pass over its ledger). */
-function totalsOf(db: Db, contextId: string): Map<string, number> {
+/**
+ * Every child's total in this class+subject (one pass over its ledger). With `studentIds` (the children in
+ * the class on the day) the map holds exactly those, so a child who left the class is never sent to a screen.
+ */
+function totalsOf(db: Db, contextId: string, studentIds?: readonly string[]): Map<string, number> {
   const entries = db
     .select({ studentId: classPointEvents.studentId, seq: classPointEvents.seq, value: classPointEvents.value, voidedAt: classPointEvents.voidedAt })
     .from(classPointEvents)
@@ -130,6 +136,7 @@ function totalsOf(db: Db, contextId: string): Map<string, number> {
   return classTotals(
     entries.map((e) => ({ studentId: e.studentId, seq: e.seq, value: e.value, voided: e.voidedAt !== null })),
     resets.map((r) => ({ studentId: r.studentId, afterSeq: r.afterSeq, undone: r.undoneAt !== null })),
+    studentIds,
   );
 }
 
@@ -185,8 +192,9 @@ function lessonChanges(db: Db, lessonId: string, now: number): { recent: C.Point
 
 export function classPointsState(ctx: RequestContext, context: ContextRow, lesson: LessonRow | null): C.ClassPointsLessonState | null {
   if (!lesson || !isModuleEnabled(ctx.db, context.id, MODULE)) return null;
+  const roster = rosterRowsOn(ctx.db, context.classId, lesson.localDate).map((r) => r.student.id);
   return {
-    totals: Object.fromEntries([...totalsOf(ctx.db, context.id)].filter(([, total]) => total > 0)),
+    totals: Object.fromEntries([...totalsOf(ctx.db, context.id, roster)].filter(([, total]) => total > 0)),
     ...lessonChanges(ctx.db, lesson.id, ctx.now()),
   };
 }
@@ -249,7 +257,7 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
 
   const firstSeq = lastSeq(ctx.db, context.id) + 1;
   const tz = effectiveTimezone(ctx.db, cls);
-  const by = requireUser(ctx).id;
+  const by = userId(ctx);
   ctx.db
     .insert(classPointEvents)
     .values(
@@ -273,6 +281,7 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
       })),
     )
     .run();
+  audit(ctx.db, ctx.actor, { action: 'classPoints.give', entity: 'class_point_batch', entityId: meta.opId, opId: meta.opId, after: { contextId: context.id, lessonId: lesson.id, ruleId: rule.id, value: rule.value, studentIds } }, now);
   updateLesson(ctx, lesson, {});
   return { batchId: meta.opId, studentIds, value: rule.value };
 }
@@ -289,12 +298,17 @@ export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: Comman
   const live = rows.filter((r) => r.voidedAt === null);
   if (!live.length) return { batchId: p.batchId, alreadyUndone: true };
   const now = ctx.now();
-  // An Undo tapped in time while offline still counts when it arrives.
-  const tapped = meta.clientTime !== undefined && meta.clientTime <= now ? meta.clientTime : now;
+  // An Undo tapped in time while offline still counts when it arrives. The device sends `undoneAt` (the
+  // server's time as the device estimates it) only while its queue was delayed; it is believed when it is
+  // not in the future, not before the lesson or the give it takes back, and not older than a lesson can
+  // last. The envelope's `clientTime` is a device clock and is never used: a clock that runs behind
+  // would stretch the 10 minutes.
+  const floor = Math.max(lesson.startedAt, rows[0]!.occurredAt);
+  const tapped = p.undoneAt !== undefined && p.undoneAt <= now && p.undoneAt >= floor && now - p.undoneAt <= CLASS_POINTS_UNDO_QUEUE_MAX_MS ? p.undoneAt : now;
   if (tapped - rows[0]!.occurredAt > CLASS_POINTS_UNDO_MS) throw new AppError('CONFLICT', 'Points can only be taken back for 10 minutes', { reason: 'POINTS_UNDO_PASSED' });
   ctx.db
     .update(classPointEvents)
-    .set({ voidedAt: now, voidedBy: requireUser(ctx).id })
+    .set({ voidedAt: now, voidedBy: userId(ctx) })
     .where(and(eq(classPointEvents.batchId, p.batchId), eq(classPointEvents.contextId, context.id), isNull(classPointEvents.voidedAt)))
     .run();
   audit(
@@ -358,7 +372,7 @@ export function createRule(ctx: RequestContext, input: In<typeof C.createPointRu
       value: input.value,
       sortOrder: nextSortOrder(ctx.db, context.id),
       archivedAt: null,
-      createdBy: requireUser(ctx).id,
+      createdBy: userId(ctx),
       createdAt: now,
       updatedAt: now,
     };
@@ -435,7 +449,7 @@ export function copyRules(ctx: RequestContext, input: In<typeof C.copyPointRules
       }
       ctx.db
         .insert(classPointRules)
-        .values({ ...source, id: newId(), contextId: context.id, sortOrder: nextSortOrder(ctx.db, context.id), createdBy: requireUser(ctx).id, createdAt: now, updatedAt: now })
+        .values({ ...source, id: newId(), contextId: context.id, sortOrder: nextSortOrder(ctx.db, context.id), createdBy: userId(ctx), createdAt: now, updatedAt: now })
         .run();
       added++;
     }
@@ -447,11 +461,13 @@ export function copyRules(ctx: RequestContext, input: In<typeof C.copyPointRules
 // ---------------------------------------------------------------- overview, history, resets (teacher area)
 export function overview(ctx: RequestContext, contextId: string) {
   const context = assertOwnsContext(ctx, contextId);
+  assertModuleEnabled(ctx.db, context.id, MODULE);
   const cls = getClass(ctx.db, context.classId);
-  const totals = totalsOf(ctx.db, context.id);
+  const roster = rosterRowsOn(ctx.db, cls.id, todayFor(ctx, cls));
+  const totals = totalsOf(ctx.db, context.id, roster.map((r) => r.student.id));
   return {
-    enabled: isModuleEnabled(ctx.db, context.id, MODULE),
-    students: rosterRowsOn(ctx.db, cls.id, todayFor(ctx, cls)).map(({ student: s }) => ({
+    enabled: true,
+    students: roster.map(({ student: s }) => ({
       id: s.id,
       fullName: s.fullName,
       initials: initials(s.fullName),
@@ -487,6 +503,7 @@ function resetLines(ctx: RequestContext, contextId: string, studentId: string | 
 
 export function history(ctx: RequestContext, input: In<typeof C.classPointsHistory>) {
   const context = assertOwnsContext(ctx, input.contextId);
+  assertModuleEnabled(ctx.db, context.id, MODULE);
   const where = and(
     eq(classPointEvents.contextId, context.id),
     input.studentId ? eq(classPointEvents.studentId, input.studentId) : undefined,
@@ -542,9 +559,10 @@ export function voidPoint(ctx: RequestContext, eventId: string, reason: string) 
     if (!event) throw notFound('Point');
     const context = assertOwnsContext(ctx, event.contextId);
     assertClassWritable(ctx.db, getClass(ctx.db, context.classId));
+    assertModuleEnabled(ctx.db, context.id, MODULE);
     if (event.voidedAt !== null) throw new AppError('CONFLICT', 'This line was already taken back', { reason: 'POINT_ALREADY_VOIDED' });
     const now = ctx.now();
-    ctx.db.update(classPointEvents).set({ voidedAt: now, voidedBy: requireUser(ctx).id, voidReason: reason }).where(eq(classPointEvents.id, event.id)).run();
+    ctx.db.update(classPointEvents).set({ voidedAt: now, voidedBy: userId(ctx), voidReason: reason }).where(eq(classPointEvents.id, event.id)).run();
     audit(ctx.db, ctx.actor, { action: 'classPoints.void', entity: 'class_point_event', entityId: event.id, before: { studentId: event.studentId, value: event.value, voided: false }, after: { voided: true, reason } }, now);
     return { ok: true as const };
   });
@@ -560,7 +578,7 @@ export function reset(ctx: RequestContext, input: In<typeof C.resetPoints>) {
     const now = ctx.now();
     const batchId = newId();
     const afterSeq = lastSeq(ctx.db, context.id);
-    const by = requireUser(ctx).id;
+    const by = userId(ctx);
     const before = totalsOf(ctx.db, context.id);
     ctx.db
       .insert(classPointResets)
@@ -582,10 +600,11 @@ export function undoReset(ctx: RequestContext, batchId: string) {
     if (!rows.length) throw notFound('Reset');
     const context = assertOwnsContext(ctx, rows[0]!.contextId);
     assertClassWritable(ctx.db, getClass(ctx.db, context.classId));
+    assertModuleEnabled(ctx.db, context.id, MODULE);
     if (rows.every((r) => r.undoneAt !== null)) return { ok: true as const };
     const now = ctx.now();
     if (now - rows[0]!.resetAt > CLASS_POINTS_UNDO_MS) throw new AppError('CONFLICT', 'A reset can only be undone for 10 minutes', { reason: 'POINTS_RESET_UNDO_PASSED' });
-    ctx.db.update(classPointResets).set({ undoneAt: now, undoneBy: requireUser(ctx).id }).where(eq(classPointResets.batchId, batchId)).run();
+    ctx.db.update(classPointResets).set({ undoneAt: now, undoneBy: userId(ctx) }).where(eq(classPointResets.batchId, batchId)).run();
     audit(ctx.db, ctx.actor, { action: 'classPoints.reset_undo', entity: 'class_point_reset', entityId: batchId, after: { students: rows.length } }, now);
     return { ok: true as const };
   });

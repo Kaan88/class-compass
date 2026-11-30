@@ -14,16 +14,17 @@ import { en } from '../messages.ts';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
 import type { OutboxOp } from '../../src/client/lib/outbox.ts';
 
+let outboxStatus: Record<string, unknown> = { pending: 1, rejected: [], online: true, retryAt: null };
 const enqueue = vi.fn<(type: string, payload: unknown, meta: unknown) => string>(() => 'op-fictional-1');
 vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/client/lib/outbox-client.ts')>();
-  return { ...actual, getOutbox: () => ({ enqueue, getStatus: () => ({ pending: 1, rejected: [] }), subscribe: () => () => {}, onSuccess: () => () => {}, onResult: () => () => {} }) };
+  return { ...actual, getOutbox: () => ({ enqueue, getStatus: () => outboxStatus, subscribe: () => () => {}, onSuccess: () => () => {}, onResult: () => () => {} }) };
 });
 vi.mock('../../src/client/themes/index.tsx', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/client/themes/index.tsx')>()), playEvent: vi.fn() }));
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { activeLessonsKey, lessonKey, receivedAtOf, rosterKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
-const { classPointsInvalidation, classPointsKey, forgetChanges, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
+const { classPointsInvalidation, classPointsKey, forgetChanges, undoGive, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
 const { ClassPointsSlot } = await import('../../src/client/modules/classPoints/GiveScreen.tsx');
 
 const CTX = 'context-fictional-1';
@@ -53,6 +54,29 @@ describe('invalidation after a give or an Undo (CPT-1)', () => {
     expect(queryClient.getQueryState(classPointsKey('other-context', LESSON))?.isInvalidated).toBe(false);
     expect(keys).toContainEqual(lessonKey(CTX));
     expect(keys).toContainEqual(activeLessonsKey);
+  });
+});
+
+describe('Undo sends its tap time only while the queue is delayed (CPT-2)', () => {
+  const payloadOf = () => enqueue.mock.calls[0]![1] as Record<string, unknown>;
+  const batchId = '0190f0f0-0000-7000-8000-0000000000aa';
+  afterEach(() => {
+    outboxStatus = { pending: 1, rejected: [], online: true, retryAt: null };
+  });
+
+  it('online with an empty queue the server clock decides (no undoneAt)', async () => {
+    outboxStatus = { pending: 0, rejected: [], online: true, retryAt: null };
+    await undoGive({ contextId: CTX, lessonId: LESSON, batchId });
+    expect(payloadOf()).toEqual({ contextId: CTX, lessonId: LESSON, batchId });
+  });
+
+  it('offline, retrying or backed up it names the tap time', async () => {
+    for (const status of [{ online: false, pending: 0, retryAt: null }, { online: true, pending: 0, retryAt: 5 }, { online: true, pending: 2, retryAt: null }]) {
+      enqueue.mockClear();
+      outboxStatus = { rejected: [], ...status };
+      await undoGive({ contextId: CTX, lessonId: LESSON, batchId });
+      expect(payloadOf().undoneAt, JSON.stringify(status)).toEqual(expect.any(Number));
+    }
   });
 });
 

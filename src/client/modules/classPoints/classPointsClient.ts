@@ -126,7 +126,11 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
 
 export async function undoGive(p: { contextId: string; lessonId: string; batchId: string }): Promise<string> {
   const { contextId, lessonId, batchId } = p;
-  const queued = getOutbox().enqueue('classPoints.undo', { contextId, lessonId, batchId }, { contextId, lessonId });
+  // The tap time travels only while the queue is delayed (offline, retrying or backed up): the server then
+  // counts the 10 minutes from the tap. Online it uses its own clock, which a device clock cannot stretch.
+  const st = getOutbox().getStatus();
+  const delayed = !st.online || st.retryAt !== null || st.pending > 0;
+  const queued = getOutbox().enqueue('classPoints.undo', { contextId, lessonId, batchId, ...(delayed ? { undoneAt: serverNow() } : {}) }, { contextId, lessonId });
   const opId = await queued;
   queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: v.gives.filter((g) => g.batchId !== batchId) } : v));
   endsAt.set(batchId, 0);

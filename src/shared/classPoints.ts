@@ -11,6 +11,8 @@ export const MAX_ACTIVE_RULES_PER_SIGN = 8;
 
 /** How long a give can be undone on the give screen, and a reset in the teacher area. */
 export const CLASS_POINTS_UNDO_MS = 10 * 60_000;
+/** The oldest tap time (`undoneAt`) an Undo that waited in a device queue is believed: a lesson never lasts longer. */
+export const CLASS_POINTS_UNDO_QUEUE_MAX_MS = 2 * 3600_000;
 /** How long a minus point shows on the child's card (the rule 7 exception, D-220). */
 export const MINUS_SHOWN_MS = 30_000;
 /** At most this many gives per class+subject within the window (a stuck button, not a real lesson). */

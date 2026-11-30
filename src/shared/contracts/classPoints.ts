@@ -105,7 +105,16 @@ export const ClassPointsCommands = {
     givenAt: z.number().int().nonnegative().optional(),
   }),
   /** Takes a give of this lesson back (voids it, never deletes) within 10 minutes. Idempotent. */
-  'classPoints.undo': z.object({ ...LessonRef, batchId: z.string().uuid() }),
+  'classPoints.undo': z.object({
+    ...LessonRef,
+    batchId: z.string().uuid(),
+    /**
+     * When the teacher tapped Undo (the device's estimate of server time), sent only while the device's
+     * queue was delayed (offline, retrying or backed up); the server believes it within limits. Omitted =
+     * server time. The envelope's `clientTime` never counts.
+     */
+    undoneAt: z.number().int().nonnegative().optional(),
+  }),
 } as const;
 export type ClassPointsCommandType = keyof typeof ClassPointsCommands;
 export type ClassPointsCommandPayload<T extends ClassPointsCommandType> = z.input<(typeof ClassPointsCommands)[T]>;
