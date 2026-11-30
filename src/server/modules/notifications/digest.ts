@@ -121,7 +121,7 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
   const purged = await purgeNotifications(deps);
   // The admin summary also runs without SMTP; the result below still describes teacher digests.
   try {
-    const summary = runSignInSummary(deps);
+    const summary = runSignInSummary(deps, log);
     await mailSignInSummary(deps, summary, log);
   } catch {
     // An admin-summary failure must not skip the teacher digests; log no error details.

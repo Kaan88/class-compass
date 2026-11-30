@@ -693,8 +693,8 @@ export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: Command
 /**
  * A replay of a stored `lesson.end` (`CommandDef.redactReplay`, S42 third pass, D-230): the stored result is the summary
  * as it was when the end was made, with the teacher's private reflection note. A replay does not run the handler, so
- * it must not return what the classroom summary read (`lessonSummary`) would refuse now. The note is never handed back
- * (the first answer carried it; a lost response is read again through the summary GET, which applies the day rule); when
+ * it must not return what the classroom summary read (`lessonSummary`) would refuse now, and returns what it would
+ * return: the note only for a lesson of the class's current local day, like the summary GET; when
  * the lesson is no longer the actor's or the teaching context has ended, only a receipt is returned: the ids, the state,
  * `autoEnded` and the non-sensitive `notApplied` (which End Lesson steps could not be saved), no names, no counts, no
  * reflection, no goal. Also for a result stored before this rule. Never throws.
@@ -706,7 +706,14 @@ export function redactEndReplay(ctx: RequestContext, stored: unknown, p: { lesso
   const lesson = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
   const context = lesson ? ctx.db.select().from(teachingContexts).where(eq(teachingContexts.id, lesson.contextId)).get() : undefined;
   if (lesson && userId && lesson.teacherId === userId && context && context.endedAt === null) {
-    return { ...s, reflection: s.reflection ? { ...s.reflection, note: null } : null };
+    // The same day rule as the summary GET (`lessonSummary`): the note stays for a lesson of the class's current local day.
+    let today = false;
+    try {
+      today = lesson.localDate >= todayFor(ctx, getClass(ctx.db, lesson.classId));
+    } catch {
+      today = false;
+    }
+    return { ...s, reflection: s.reflection && !today ? { ...s.reflection, note: null } : (s.reflection ?? null) };
   }
   const receipt: LessonSummary = {
     id: typeof s.id === 'string' ? s.id : p.lessonId,

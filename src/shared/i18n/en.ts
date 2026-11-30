@@ -754,6 +754,7 @@ export const en = {
   'error.POINTS_UNDO_PASSED': 'Points can be taken back here for 10 minutes. Later, void them in the teacher area.',
   'error.TOO_MANY_PLUS_RULES': 'This class already has 8 plus rules. Remove one first.',
   'error.TOO_MANY_MINUS_RULES': 'This class already has 8 minus rules. Remove one first.',
+  'error.ACCOUNT_CHANGED': 'Your account changed in the meantime. Please try again.',
   'error.RULES_CHANGED': 'The rules changed meanwhile. Check the list and try again.',
   'error.RULE_CHANGED': 'This rule changed after you tapped it, so nothing was given. Check the rule and try again.',
   'error.RULE_NOT_CONFIRMED': 'These points were queued before the rule could be checked, so nothing was given. Choose the points again.',

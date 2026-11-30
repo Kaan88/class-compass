@@ -747,6 +747,7 @@ export const tr = {
   'error.POINTS_UNDO_PASSED': 'Puanlar burada 10 dakika içinde geri alınabilir. Sonrasında öğretmen alanından geçersiz sayın.',
   'error.TOO_MANY_PLUS_RULES': 'Bu sınıfta zaten 8 artı puan kuralı var. Önce birini kaldırın.',
   'error.TOO_MANY_MINUS_RULES': 'Bu sınıfta zaten 8 eksi puan kuralı var. Önce birini kaldırın.',
+  'error.ACCOUNT_CHANGED': 'Hesabınız bu arada değişti. Lütfen yeniden deneyin.',
   'error.RULES_CHANGED': 'Kurallar bu arada değişti. Listeyi kontrol edip yeniden deneyin.',
   'error.RULE_CHANGED': 'Bu kural siz dokunduktan sonra değişti; bu yüzden hiçbir puan verilmedi. Kuralı kontrol edip yeniden deneyin.',
   'error.RULE_NOT_CONFIRMED': 'Bu puanlar kural kontrol edilemeden sıraya alınmıştı; bu yüzden hiçbir puan verilmedi. Puanları yeniden seçin.',

@@ -98,10 +98,13 @@ describe('the sign-in summary does not close a window over queued refusals (M9, 
     recordSignInEvent(env.db, 'password', now); // written at once
     env.clock.advance(8 * HOUR); // after 07:00 local: a summary is due, covering the hours that are over
     env.db.$client.exec("create trigger refuse_events before insert on sign_in_events begin select raise(abort, 'disk trouble'); end");
-    expect(runSignInSummary(env.deps)).toMatchObject({ made: false });
+    const log: string[] = [];
+    expect(runSignInSummary(env.deps, (code) => log.push(code))).toMatchObject({ made: false });
+    expect(log).toEqual(['signin_summary_waiting_flush']); // a code only, once for the tick, no personal data
     expect(count('select count(*) n from sign_in_summaries')).toBe(0);
     env.db.$client.exec('drop trigger refuse_events');
-    expect(runSignInSummary(env.deps)).toMatchObject({ made: true, counts: { tooManyRequests: 3, password: 1 } });
+    expect(runSignInSummary(env.deps, (code) => log.push(code))).toMatchObject({ made: true, counts: { tooManyRequests: 3, password: 1 } });
+    expect(log).toEqual(['signin_summary_waiting_flush']); // nothing more once it was written
     expect(flushSignInEvents(env.db)).toBe(0);
   });
 });

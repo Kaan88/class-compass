@@ -42,8 +42,12 @@ function countsBetween(deps: Pick<AppDeps, 'db'>, from: number, to: number): Sig
   return counts;
 }
 
-/** Makes the most recent due summary when there is a window to cover. */
-export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>): SignInSummaryResult {
+/**
+ * Makes the most recent due summary when there is a window to cover. `log` receives a code (never personal data) when
+ * the summary is held back because refused requests of closed hours are still queued after a failed flush; the tick
+ * calls this once, so the code appears at most once per tick.
+ */
+export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, log: (code: string) => void = () => {}): SignInSummaryResult {
   const now = deps.now();
   const tz = getSchoolSettings(deps.db).timezone;
   // Refused requests wait in memory for a minute at most; write them so this summary counts them.
@@ -56,7 +60,10 @@ export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>): 
   const to = hourBucket(catchUp ? endOfLocalDay(reportDate, tz) : now);
   // A flush that failed leaves refusals of closed hours queued: close no window over them, a later tick
   // writes them first (they would otherwise fall into a window that is already closed and never count).
-  if (hasQueuedBefore(deps.db, to)) return none;
+  if (hasQueuedBefore(deps.db, to)) {
+    log('signin_summary_waiting_flush');
+    return none;
+  }
   return tx(deps.db, () => {
     if (deps.db.select({ id: signInSummaries.id }).from(signInSummaries).where(eq(signInSummaries.localDate, reportDate)).get()) return none;
     const last = deps.db.select().from(signInSummaries).orderBy(desc(signInSummaries.toAt)).limit(1).get();

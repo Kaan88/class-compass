@@ -11,7 +11,7 @@ import { commandErrorText, errorText } from '../../src/client/lib/errors.ts';
 import { en, tr } from '../messages.ts';
 
 const textsOf = (dict: Record<string, string>) => (key: string) => dict[key] ?? `MISSING:${key}`;
-const REASONS = ['CHARACTER_STAGE_REQUIRED', 'CHARACTER_STAGE_TAKEN', 'CHARACTER_NOT_AVAILABLE', 'CHARACTER_READ_ONLY', 'RULE_NOT_CONFIRMED', 'RULE_CHANGED'] as const;
+const REASONS = ['CHARACTER_STAGE_REQUIRED', 'CHARACTER_STAGE_TAKEN', 'CHARACTER_NOT_AVAILABLE', 'CHARACTER_READ_ONLY', 'RULE_NOT_CONFIRMED', 'RULE_CHANGED', 'ACCOUNT_CHANGED'] as const;
 
 describe('a business reason is shown in words in English and Turkish', () => {
   it.each(REASONS)('errorText resolves %s through the shared resolver', (reason) => {

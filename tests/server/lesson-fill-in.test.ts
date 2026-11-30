@@ -636,7 +636,7 @@ describe('Secret Students and lessons: what a classroom screen may show, third p
     }
   });
 
-  it('H3: a replayed End Lesson never returns the reflection note, also when it was stored before the upgrade; the receipt keeps notApplied', async () => {
+  it('H3: a replayed End Lesson returns what the summary GET returns now (the note only on the lesson’s own day), also when it was stored before the upgrade; the receipt keeps notApplied', async () => {
     await at(Date.parse('2026-11-09T06:00:00Z'));
     const lessonId = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
     const op = v7();
@@ -648,8 +648,16 @@ describe('Secret Students and lessons: what a classroom screen may show, third p
     stored.result.notApplied = ['secretStudents'];
     env.db.$client.prepare('update command_log set result_json = ? where op_id = ?').run(JSON.stringify(stored), op);
     const again = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
-    expect(again).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, reflection: { rating: 4, note: null }, notApplied: ['secretStudents'] } });
-    expect(JSON.stringify(again)).not.toContain('Private note');
+    // The same day: the summary GET shows the note, so the replay does too (not more, not less).
+    const getNow = async () => (await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))) as { reflection: unknown };
+    expect(again).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, reflection: { rating: 4, note: 'Private note about Ece' }, notApplied: ['secretStudents'] } });
+    expect((again.result as { reflection: unknown }).reflection).toEqual((await getNow()).reflection);
+    // The next day: the GET blanks the note, and so does the replay.
+    await at(env.clock.t + 24 * 3600_000);
+    const nextDay = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
+    expect(nextDay).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, reflection: { rating: 4, note: null }, notApplied: ['secretStudents'] } });
+    expect((nextDay.result as { reflection: unknown }).reflection).toEqual((await getNow()).reflection);
+    expect(JSON.stringify(nextDay)).not.toContain('Private note');
     // Once the teaching context has ended, only a receipt: no class name, no attendance, no reflection.
     env.db.$client.prepare('update teaching_contexts set ended_at = ? where id = ?').run(env.clock.t, s.ctxA.id);
     const gone = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
