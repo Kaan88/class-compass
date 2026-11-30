@@ -39,7 +39,8 @@ Fable look at them. Answer here, then record the outcome in the plan or a decisi
 | Raised | Question | Context |
 |---|---|---|
 | S38b builder, 2026-11-30 | Should a teacher get a notification when a child earns a privilege (a privilege step becomes owed)? Not built. | Today the privileges page and its menu tile badge show what is owed (D-222). A notification would go through `notify()` (CONVENTIONS → "Teacher notifications"); weigh noise in a class where many children pass a step at once (one per give, or a daily line?). |
-| S38e builder, 2026-11-30 | Should the administrator ever see minus counts in Class Points reports? Today no (plan section 10's recommendation, recorded in D-225 as awaiting the owner); AI tools never. | Teacher-only follows AGENTS rule 7's spirit; an administrator handling a family complaint might need them. |
+| S38e builder, 2026-11-30 | Should the administrator ever see minus counts in Class Points reports? Today no (plan section 10's recommendation, recorded in D-225 as awaiting the owner); AI tools never. | Teacher-only follows AGENTS rule 7's spirit; an administrator handling a family complaint might need them. Note (S38e review): only reports hide them; the audit log (`classPoints.give` values) and both exports (`class_point_events`) still carry minus points, for accountability and subject access requests. |
+| S38e review, 2026-11-30 | Notification volume: the first whole-class plus give with Achievements on sends one `achievementEarned` notification per child (on by default, also to the giving teacher). Batch into one line per give, skip the giver, or leave? | `notify()` per award from the achievements evaluation; see CONVENTIONS → "Teacher notifications". |
 
 ## Checked: nothing older is missing a review
 
