@@ -149,9 +149,17 @@ export const secretDashboardSlot: DashboardSlot = {
 };
 
 // ---------------------------------------------------------------- End Lesson: reveal + outcomes (SEC-5)
-type SecretStepValue = Record<string, never>;
+/**
+ * What the step sends with Save. Live, nothing: the outcomes went as commands during the lesson. Filling in late
+ * (S42 second review, D-230), the outcomes are also kept here and sent with the late End Lesson, so an answer a
+ * separate command lost (the screen was locked, the connection came back late) is not lost with the closing of the
+ * window; the server applies them under the same rule and names what it could not save.
+ */
+interface SecretStepValue {
+  outcomes?: Array<{ selectionId: string; outcome: NonNullable<RevealedSelection['outcome']>; note?: string | null; celebration?: boolean }>;
+}
 
-function SelectionCard({ lesson, sel, index, late }: { lesson: LessonState; sel: RevealedSelection; index: number; late: boolean }) {
+function SelectionCard({ lesson, sel, index, late, onRecord }: { lesson: LessonState; sel: RevealedSelection; index: number; late: boolean; onRecord: (o: NonNullable<SecretStepValue['outcomes']>[number]) => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [note, setNote] = useState(sel.note ?? '');
@@ -162,6 +170,7 @@ function SelectionCard({ lesson, sel, index, late }: { lesson: LessonState; sel:
     qc.setQueryData(late ? secretFillInKey(lesson.id) : secretKey(lesson.id), (d: { reveal: SecretReveal | null } | undefined) =>
       d?.reveal ? { ...d, reveal: { ...d.reveal, selections: d.reveal.selections.map((x) => (x.selectionId === sel.selectionId ? { ...x, outcome, ...(patch.note !== undefined ? { note: patch.note } : {}), ...(patch.celebration !== undefined ? { celebration: patch.celebration } : {}) } : x)) } } : d,
     );
+    if (late) onRecord({ selectionId: sel.selectionId, outcome, note: patch.note !== undefined ? patch.note : sel.note });
     void sendSecretCommand('secret.recordOutcome', {
       contextId: lesson.contextId,
       lessonId: lesson.id,
@@ -217,7 +226,7 @@ function SelectionCard({ lesson, sel, index, late }: { lesson: LessonState; sel:
   );
 }
 
-function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepValue; onChange: (v: SecretStepValue) => void }) {
+function SecretRevealStep({ lesson, value, onChange }: { lesson: LessonState; value: SecretStepValue; onChange: (v: SecretStepValue) => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const st = useLessonState(lesson.contextId).data?.data.secret ?? null;
@@ -269,9 +278,13 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
     setError(null);
     try {
       const opId = await sendSecretCommand('secret.reveal', { contextId: lesson.contextId, lessonId: lesson.id });
-      const result = (await awaitCommand(opId)) as SecretReveal;
-      qc.setQueryData(dataKey, { state: { ...st, revealed: true }, reveal: result });
-      if (late) setShow(null);
+      const result = await awaitCommand(opId);
+      // Filled in late, the command only acknowledges (the names never travel in a command result, D-230): they come from the PIN-gated teacher read.
+      if (late) {
+        qc.setQueryData(dataKey, await call(S.lessonFillInSecret, { lessonId: lesson.id }));
+        setShow(null);
+      } else qc.setQueryData(dataKey, { state: { ...st, revealed: true }, reveal: result as SecretReveal });
+      if (late) void qc.invalidateQueries({ queryKey: ['sensitive', 'lessonFillIn', lesson.id] });
       else if (motionMode(display) === 'none') {
         setShow(null);
         playRef.current('end');
@@ -326,7 +339,7 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
       {reveal.selections.length === 0 ? <p className="cc-muted">{t('secret.shortfall.none')}</p> : <p className="cc-h2">{t('secret.revealIntro', { count: reveal.selections.length })}</p>}
       <ul className="cc-reveal__list">
         {visible.map((sel, i) => (
-          <SelectionCard key={sel.selectionId} lesson={lesson} sel={sel} index={inShow ? 0 : i} late={late} />
+          <SelectionCard key={sel.selectionId} lesson={lesson} sel={sel} index={inShow ? 0 : i} late={late} onRecord={(o) => onChange({ ...value, outcomes: [...(value.outcomes ?? []).filter((x) => x.selectionId !== o.selectionId), o] })} />
         ))}
       </ul>
       {reveal.absent.length ? (
@@ -343,4 +356,4 @@ function SecretRevealStep({ lesson }: { lesson: LessonState; value: SecretStepVa
   );
 }
 
-export const secretEndStepUi = endStepUi<SecretStepValue>({ key: 'secretStudents', title: 'secret.endTitle', initial: () => ({}) as SecretStepValue, Component: SecretRevealStep });
+export const secretEndStepUi = endStepUi<SecretStepValue>({ key: 'secretStudents', title: 'secret.endTitle', initial: () => ({}), Component: SecretRevealStep });

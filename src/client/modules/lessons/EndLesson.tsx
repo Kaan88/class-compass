@@ -299,11 +299,18 @@ export function LessonSummaryView({ lessonId, timezone, initial, onDone }: { les
           <span>{t('summary.autoEndedNote')}</span>
         </p>
       ) : null}
-      {s?.notApplied?.length ? (
+      {s?.notApplied?.filter((k) => k !== 'secretStudents').length ? (
         // S37 (D-218): a late End Lesson saved everything it could; these steps could not be saved any more.
         <p className="cc-offline-note" role="status" data-testid="summary-not-applied">
           <IconClock />
-          <span>{t('summary.notApplied', { steps: endStepUis(s.notApplied).map((u) => t(u.title)).join(', ') })}</span>
+          <span>{t('summary.notApplied', { steps: endStepUis(s.notApplied.filter((k) => k !== 'secretStudents')).map((u) => t(u.title)).join(', ') })}</span>
+        </p>
+      ) : null}
+      {s?.notApplied?.includes('secretStudents') ? (
+        // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open.
+        <p className="cc-offline-note" role="status" data-testid="summary-secret-not-saved">
+          <IconClock />
+          <span>{t('summary.secretNotSaved')}</span>
         </p>
       ) : null}
       {s ? (

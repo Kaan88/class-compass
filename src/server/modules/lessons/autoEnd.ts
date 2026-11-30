@@ -139,7 +139,7 @@ export function lessonFillIn(ctx: RequestContext, lessonId: string) {
     fillInUntil,
     // Shown as "not available any more", never offered (the same rule `lateEnd` applies).
     notAvailable: endStepsFor(ctx.db, l.contextId, l)
-      .filter((s) => s.canApplyLate && !s.canApplyLate(ctx.db, l))
+      .filter((s) => s.canApplyLate && !s.canApplyLate(ctx, l))
       .map((s) => s.key),
   };
 }

@@ -324,9 +324,11 @@ describe('the board and End Lesson keep a lesson in use alive (S37, D-218)', () 
   it('a late End Lesson summary names the steps it could not save', () => {
     const late = { id: 'lesson-auto', contextId: 'ctx-3a', status: 'ended', className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, localDate: '2026-11-09', startedAt, endedAt: startedAt + 3600_000, routineName: { en: 'Default', tr: 'Varsayılan' }, stageCount: 0, stageReached: 0, attendance: null, reflection: { rating: 4, note: null }, lessonGoal: null, autoEnded: false, notApplied: ['secretStudents'] } satisfies LessonSummary;
     wrap('en', <LessonSummaryView lessonId="lesson-auto" timezone={tz} initial={late} onDone={() => {}} />);
-    const title = en[endStepUis(['secretStudents'])[0]!.title as keyof typeof en];
-    expect(screen.getByTestId('summary-not-applied').textContent).toBe(fill(en['summary.notApplied'], { steps: title }));
+    // The Secret Student results have a message of their own (the screen was locked or the time had passed, S42 second review).
+    expect(screen.getByTestId('summary-secret-not-saved').textContent).toBe(en['summary.secretNotSaved']);
+    expect(screen.queryByTestId('summary-not-applied')).toBeNull();
     expect(screen.queryByTestId('summary-auto-ended')).toBeNull();
+    expect(tr['summary.secretNotSaved']).toBeTruthy();
   });
 });
 
@@ -431,6 +433,11 @@ describe('the Secret Students step of a late End Lesson (S42, D-230; SEC-3, SEC-
       fireEvent.click(screen.getAllByRole('radio', { name: m['secret.outcome.goal_met'] })[0]!);
       expect(queued).toEqual([expect.objectContaining({ type: 'secret.recordOutcome', payload: expect.objectContaining({ contextId: 'ctx-3a', lessonId: 'lesson-auto', selectionId: 'sel-1', outcome: 'goal_met' }) })]);
       expect(calls.filter((c) => c.path.includes('/secret'))).toEqual([]); // the cached teacher-area read is used, never the classroom one
+      // The answers also go with the late End Lesson itself, so a separate command the server refused does not lose them with the window (S42 second review).
+      fireEvent.click(screen.getByRole('button', { name: m['lesson.saveAndEnd'] }));
+      await waitFor(() => expect(queued.some((q) => q.type === 'lesson.end')).toBe(true));
+      const end = queued.find((q) => q.type === 'lesson.end')!.payload as { steps: { secretStudents: { outcomes?: Array<{ selectionId: string; outcome: string }> } } };
+      expect(end.steps.secretStudents.outcomes).toEqual([expect.objectContaining({ selectionId: 'sel-1', outcome: 'goal_met' })]);
     });
   }
 });

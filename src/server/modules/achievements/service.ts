@@ -172,7 +172,7 @@ export function onActivity(ctx: RequestContext, a: StudentActivity): void {
       byContext.set(c.context.id, entry);
     }
   }
-  for (const { context, ids } of byContext.values()) evaluate(ctx, context, ids, { ref: `event:${a.source}` });
+  for (const { context, ids } of byContext.values()) evaluate(ctx, context, ids, { ref: `event:${a.source}`, ...(a.late ? { quiet: true } : {}) });
 }
 
 /**

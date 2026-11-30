@@ -21,6 +21,11 @@ export interface StudentActivity {
   contextId?: string;
   /** The subject (goals and evidence belong to a student and a subject). */
   subjectId?: string;
+  /**
+   * What was recorded belongs to a lesson that ended earlier (the fill-in of S37/S42): an award it earns is quiet, so no
+   * classroom announcement of a lesson that runs now can name the child beside it (S42 second review, D-230).
+   */
+  late?: boolean;
 }
 
 export type ActivityListener = (ctx: RequestContext, activity: StudentActivity) => void;

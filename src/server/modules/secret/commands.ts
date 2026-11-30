@@ -6,18 +6,26 @@
 import { SecretCommands, SecretEndStepInput } from '../../../shared/contracts/secret.ts';
 import { command } from '../../lib/commands.ts';
 import { endLessonStep } from '../lessons/endSteps.ts';
-import { draw, endStep, recordOutcome, redraw, reveal } from './service.ts';
+import { draw, endStep, recordOutcome, redactSecretReplay, redraw, reveal, secretCanApplyLate } from './service.ts';
 
 /** Listed in the manifest; registered once by installModules() (D-069). */
 export const secretCommands = [
   command({ type: 'secret.draw', payload: SecretCommands['secret.draw'], handle: (ctx, p, meta) => draw(ctx, p, meta) }),
   command({ type: 'secret.redraw', payload: SecretCommands['secret.redraw'], handle: (ctx, p, meta) => redraw(ctx, p, meta) }),
-  command({ type: 'secret.reveal', payload: SecretCommands['secret.reveal'], handle: (ctx, p, meta) => reveal(ctx, p, meta) }),
-  command({ type: 'secret.recordOutcome', payload: SecretCommands['secret.recordOutcome'], handle: (ctx, p, meta) => recordOutcome(ctx, p, meta) })
+  command({ type: 'secret.reveal', payload: SecretCommands['secret.reveal'], handle: (ctx, p, meta) => reveal(ctx, p, meta), redactReplay: (ctx, stored, p) => redactSecretReplay(ctx, stored, p) }),
+  command({ type: 'secret.recordOutcome', payload: SecretCommands['secret.recordOutcome'], handle: (ctx, p, meta) => recordOutcome(ctx, p, meta), redactReplay: (ctx, stored, p) => redactSecretReplay(ctx, stored, p) })
 ];
 
 /** Before the core reflection (order 100): reveal + outcomes (SEC-5). */
-// Applied late too (S42, D-230): in the fill-in of a lesson that ended by itself the round is revealed
-// (it was closed unrevealed) and the teacher records the outcomes, in the teacher area only. `endStep`
-// works on an ended lesson, so no `canApplyLate`.
-export const secretEndStep = endLessonStep({ key: 'secretStudents', module: 'secretStudents', order: 40, input: SecretEndStepInput, apply: endStep });
+// Applied late too (S42, D-230): in the fill-in of a lesson that ended by itself the teacher records the outcomes of a
+// round she revealed, in the teacher area only and under the one late rule (`secretCanApplyLate`: PIN unlocked, window
+// open at arrival). A late Save never reveals. Only a step that carried outcomes is named when it was not applied.
+export const secretEndStep = endLessonStep({
+  key: 'secretStudents',
+  module: 'secretStudents',
+  order: 40,
+  input: SecretEndStepInput,
+  apply: endStep,
+  canApplyLate: secretCanApplyLate,
+  hasAnswer: (data) => Boolean((data as { outcomes?: unknown[] }).outcomes?.length),
+});

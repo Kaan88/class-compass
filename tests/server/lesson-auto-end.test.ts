@@ -307,9 +307,9 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
     const late = await endLesson(lessonId, steps);
     expect(late).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, notApplied: [], reflection: { rating: 4, note: 'A good lesson.' }, lessonGoal: { outcome: 'reached' } } });
     expect(row(lessonId)).toMatchObject({ status: 'ended', ended_at: lastAct, auto_ended_at: null, auto_end_seen_at: null });
-    // S42 (D-230): the Secret Student step is applied late too: revealed now, with the teacher's outcomes.
-    expect(selections().every((x) => x.status === 'revealed' && x.outcome === 'goal_met')).toBe(true);
-    expect(audits('secret.reveal')).toHaveLength(1);
+    // S42 (D-230, second review): saving never reveals: the round stays closed unrevealed unless the teacher pressed Reveal.
+    expect(selections().every((x) => x.status === 'unrevealed_abandoned' && x.outcome === null)).toBe(true);
+    expect(audits('secret.reveal')).toHaveLength(0);
     const thanked = env.db.$client.prepare('select thanked_at from assistant_assignments where context_id = ? and local_date = ?').get(s.ctxA.id, '2026-11-09') as { thanked_at: number | null } | undefined;
     if (thanked) expect(thanked.thanked_at).toBe(env.clock.t);
     const endAudit = audits('lesson.end');

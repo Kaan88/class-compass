@@ -37,10 +37,15 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
   /**
    * Optional (S37, D-218): for an End Lesson that arrives after the lesson ended by itself (its close
    * hooks already ran), can the step still be applied? False = skipped and named in `notApplied`
-   * (no step does since S42, D-230: the Secret Student step is applied late). Omitted = applied; `apply` must then work on an
+   * (the Secret Student step does when the screen is locked or the window is closed at arrival, S42 second review, D-230). Omitted = applied; `apply` must then work on an
    * ended lesson (write only where nothing is recorded yet, or overwrite with the teacher's answer).
    */
-  canApplyLate?: (db: Db, lesson: LessonRow) => boolean;
+  canApplyLate?: (ctx: RequestContext, lesson: LessonRow) => boolean;
+  /**
+   * Optional (S42 second review): did the data carry an answer worth naming when the step was not applied? Default: the
+   * step key was sent at all (every step is sent by the screen, empty or not).
+   */
+  hasAnswer?: (data: z.infer<S>) => boolean;
 }
 
 const steps: EndLessonStep[] = [];

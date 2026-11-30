@@ -22,6 +22,13 @@ export interface CommandDef<S extends z.ZodType> {
    * context/lesson itself (never trust meta). Throw AppError to reject.
    */
   handle: (ctx: RequestContext, payload: z.infer<S>, meta: CommandMeta) => unknown;
+  /**
+   * Optional (S42 second review, D-230): a replayed opId returns the stored result without running the handler, so
+   * access checks the handler made are not made again. A command whose stored result is sensitive (names, a private
+   * note) says here what a replay may still return: it gets the stored `result` and the current state and returns the
+   * result to hand back (a non-sensitive acknowledgement when the situation has changed). Never throws.
+   */
+  redactReplay?: (ctx: RequestContext, stored: unknown, payload: z.infer<S>, meta: CommandMeta) => unknown;
 }
 
 /** A command definition of any payload type, as listed in a module manifest. */
@@ -66,6 +73,7 @@ export function executeCommand(ctx: RequestContext, env: CommandEnvelope): Comma
   if (!def) return { opId: env.opId, ok: false, replayed: false, error: { code: 'VALIDATION', message: `Unknown command ${env.type}`, reason: 'UNKNOWN_COMMAND' } };
   const requestHash = sha256(stableStringify({ type: env.type, payload: env.payload, lessonId: env.lessonId, contextId: env.contextId }));
   const key = actorKey(ctx);
+  let parsedPayload: { ok: true; data: unknown } | { ok: false } = { ok: false };
 
   const replay = (): CommandResult | null => {
     const prev = ctx.db.select().from(commandLog).where(eq(commandLog.opId, env.opId)).get();
@@ -73,7 +81,11 @@ export function executeCommand(ctx: RequestContext, env: CommandEnvelope): Comma
     if (prev.requestHash !== requestHash || prev.actorKey !== key) {
       return { opId: env.opId, ok: false, replayed: true, error: { code: 'CONFLICT', message: 'Operation id reused with different content', reason: 'OP_ID_REUSED' } };
     }
-    return { ...(JSON.parse(prev.resultJson) as CommandResult), replayed: true };
+    const stored = JSON.parse(prev.resultJson) as CommandResult;
+    if (stored.ok && def.redactReplay && parsedPayload.ok) {
+      return { ...stored, result: def.redactReplay(ctx, stored.result, parsedPayload.data, { opId: env.opId, lessonId: env.lessonId, contextId: env.contextId, clientTime: env.clientTime }) ?? null, replayed: true };
+    }
+    return { ...stored, replayed: true };
   };
 
   const record = (result: CommandResult) =>
@@ -83,6 +95,7 @@ export function executeCommand(ctx: RequestContext, env: CommandEnvelope): Comma
       .run();
 
   const parsed = def.payload.safeParse(env.payload);
+  parsedPayload = parsed.success ? { ok: true, data: parsed.data } : { ok: false };
   if (!parsed.success) {
     return { opId: env.opId, ok: false, replayed: false, error: { code: 'VALIDATION', message: parsed.error.issues[0]?.message ?? 'Invalid payload' } };
   }

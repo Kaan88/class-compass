@@ -320,7 +320,7 @@ export function settleLesson(deps: AppDeps, row: LessonRow | string): LessonRow 
       // Ended at the last activity, the honest end of teaching.
       const endAt = Math.min(now, lastActivityOf(lesson));
       const skipped = endStepsFor(deps.db, lesson.contextId, lesson).map((s) => s.key);
-      const ended = updateLesson(ctx, lesson, { status: 'ended', endedAt: endAt, autoEndedAt: now, timerJson: stoppedTimer(lesson.timerJson, endAt) });
+      const ended = updateLesson(ctx, lesson, { status: 'ended', endedAt: endAt, autoEndedAt: now, wasAutoEnded: true, timerJson: stoppedTimer(lesson.timerJson, endAt) });
       runCloseHooks(ctx, ended, 'ended');
       audit(deps.db, SYSTEM, { action: 'lesson.auto_end', entity: 'lesson', entityId: lesson.id, after: { contextId: lesson.contextId, localDate: lesson.localDate, endedAt: endAt, stageReached: ended.stageIndex, skippedSteps: skipped } }, now);
       closeLessonNotices(deps, lesson.id, ['lessonStillRunning']);
@@ -552,6 +552,7 @@ export function startLesson(ctx: RequestContext, p: P<'lesson.start'>, meta: Com
     updatedAt: now,
     lastActivityAt: now,
     autoEndedAt: null,
+    wasAutoEnded: false,
     remindedAt: null,
     autoEndSeenAt: null,
   };
@@ -652,10 +653,10 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
   for (const step of endStepsFor(ctx.db, l.contextId, l)) {
     const parsed = step.input.safeParse(p.steps[step.key] ?? {});
     if (!parsed.success) throw new AppError('VALIDATION', `Invalid input for step ${step.key}`, { reason: 'END_STEP_INVALID', step: step.key });
-    if (step.canApplyLate && !step.canApplyLate(ctx.db, l)) {
-      if (p.steps[step.key] !== undefined) notApplied.push(step.key);
-    }
-    else step.apply(ctx, l, parsed.data);
+    if (step.canApplyLate && !step.canApplyLate(ctx, l)) {
+      const sent = step.hasAnswer ? step.hasAnswer(parsed.data) : p.steps[step.key] !== undefined;
+      if (sent) notApplied.push(step.key);
+    } else step.apply(ctx, l, parsed.data);
   }
   const fresh = ctx.db.select().from(lessons).where(eq(lessons.id, l.id)).get()!;
   const ended = updateLesson(ctx, fresh, { autoEndedAt: null, autoEndSeenAt: null });

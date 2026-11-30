@@ -134,6 +134,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await flow.getByRole('button', { name: 'Save and end lesson' }).click();
     await expect(t.getByTestId('lesson-summary')).toBeVisible();
     await expect(t.getByTestId('summary-not-applied')).toHaveCount(0);
+    await expect(t.getByTestId('summary-secret-not-saved')).toHaveCount(0);
     const history = (await api(t, 'GET', `/api/teacher/contexts/${ctx.id}/secret/history`)).body.rounds as Array<{ lessonId: string; state: string; selections: Array<{ outcome: string | null }> }>;
     const round = history.find((r) => r.lessonId === lessonId)!;
     expect(round.state).toBe('revealed');

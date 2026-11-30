@@ -316,6 +316,13 @@
       "when": 1796029069198,
       "tag": "0044_s38c_earned_characters",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1796033156072,
+      "tag": "0045_s42_was_auto_ended",
+      "breakpoints": true
     }
   ]
 }

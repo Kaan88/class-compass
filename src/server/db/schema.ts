@@ -518,6 +518,12 @@ export const lessons = sqliteTable(
      * null = ended by a teacher (also after a late End Lesson), or not ended.
      */
     autoEndedAt: integer('auto_ended_at'),
+    /**
+     * S42 second review (D-230): this lesson was ended by the server, for good. Unlike `autoEndedAt` it stays set after the
+     * teacher's late End Lesson (which clears `autoEndedAt`: the fill-in is done), so the classroom read of the Secret
+     * Student reveal keeps hiding names and the teacher's late notes for a lesson the class never saw ended.
+     */
+    wasAutoEnded: integer('was_auto_ended', { mode: 'boolean' }).notNull().default(false),
     /** S37: when the "still running" reminder went out (once per lesson). */
     remindedAt: integer('reminded_at'),
     /** S37: when the lesson's teacher dismissed the "ended automatically" notice with Got it. */
