@@ -443,7 +443,7 @@ Hiçbir sınıf ekranı, çocuğun şu anki dersten önceki eksi puanlarını ya
 **Sınıf kurulumu** → **İlerleme** → **Sınıf puanı ödülleri** sayfasını açın. Sınıf ve ders için, her çocukta aynı olan tek bir basamak dizisi vardır. Her basamağın bir **Puan** sayısı ve bir türü vardır:
 
 - **Ayrıcalık**: "Bir arkadaşının yanına otur" ya da "Göster ve anlat" gibi bir metin (sınıfın dillerinde);
-- **Karakter**: çocuğun aralarından seçeceği resimleri açar ([Sınıf Puanları karakterleri](#sınıf-puanları-karakterleri) bölümüne bakın). Bir karakter basamağının hangi resimleri açacağı henüz bağlanmadı: şimdilik basamak yalnızca kimin ulaştığını kaydeder, çocuk başlangıç setinden seçer.
+- **Karakter**: [Karakterlerim](#sınıf-puanları-karakterleri) bölümünden arşivde olmayan en az bir resim veya aşama seçin. Çocuk basamağa ulaştığında bu resimleri de başlangıç setindekilerle birlikte seçebilir. Sonradan eklenen resimler basamağa daha önce ulaşan çocuklar için de açılır; resmi basamaktan çıkarmak onu bu çocuklardan geri almaz.
 
 Basamaklar şöyle çalışır:
 

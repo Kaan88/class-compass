@@ -443,7 +443,7 @@ No classroom screen ever shows a child's minus points from before the running le
 Open **Class setup** → **Progress** → **Class point rewards**. There is one ladder for the class and subject, the same for every child. Each step has a number of **Points** and a kind:
 
 - **Privilege**: words such as "Sit next to a friend" or "Show and tell" (in the class's languages);
-- **Character**: opens pictures for the child to choose from (see [Class Points characters](#class-points-characters)). Which pictures a character step opens is not connected yet: today the step records who reached it, and the child chooses from the starting set.
+- **Character**: select at least one available picture or stage from [My characters](#class-points-characters). Reaching the step adds those pictures to the child's choices alongside the starting set. Adding a picture later also unlocks it for children who already reached the step; unlinking a picture does not take it away from them.
 
 How steps work:
 

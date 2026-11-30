@@ -45,6 +45,19 @@ const cellOf = (sec: ReportSection, tableKey: string, rowKey: string, column: st
   return t.rows.find((r) => r.key === rowKey)!.cells[t.columns.findIndex((c) => c.key === column)]!;
 };
 const bonus = async (value = 10) => (await ok(s.teacherA.post(`${base()}/rules`, { label: { en: 'Big effort bonus', tr: 'Büyük çaba' }, icon: 'rocket', value }))).id as string;
+const characterChoices = (studentId: string) => ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/class-points/characters/students/${studentId}?lessonId=${lessonId}`));
+
+/** Configure a real unlock rather than a picture the child could already choose from the starting set. */
+async function characterStep(threshold: number) {
+  const library = '/api/teacher/class-points/characters';
+  const { pictures: [picture] } = await ok(s.teacherA.get(library));
+  const pictureId: string = picture.id;
+  await ok(s.teacherA.patch(`${library}/pictures/${pictureId}`, {
+    name: picture.name, characterId: picture.characterId, stage: picture.stage, starting: false, archived: false,
+  }));
+  await ok(s.teacherA.post(`${base()}/steps`, { threshold, kind: 'character', pictureIds: [pictureId] }));
+  return pictureId;
+}
 
 /** Module on, a lesson running. */
 async function lessonWithPoints() {
@@ -93,7 +106,7 @@ describe('achievements: the classPoints category (CPT-14)', () => {
   });
 
   it('a step reached (also quietly) and a privilege ticked done earn their badges', async () => {
-    const { great } = await lessonWithPoints();
+    const { great, hand } = await lessonWithPoints();
     await startAchievements();
     await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell', tr: 'Göster ve anlat' } }));
     await give(great, [ada]);
@@ -103,9 +116,11 @@ describe('achievements: the classPoints category (CPT-14)', () => {
     await ok(s.teacherA.post(`/api/teacher/class-points/reached/${owed.reachedId}/privilege`, { state: 'done' }));
     expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.privilege'));
     // A step added below what Bora already has is reached quietly and still earns the step badge.
-    await give(great, [bora]);
-    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 1, kind: 'character' }));
+    await give(hand, [bora]); // Below the privilege step: no prior step badge.
+    expect(await awardsOf(bora)).not.toContain(defaultAchievementId('classPoints.step'));
+    const pictureId = await characterStep(1);
     expect(await awardsOf(bora)).toContain(defaultAchievementId('classPoints.step'));
+    expect((await characterChoices(bora)).options).toContainEqual(expect.objectContaining({ id: pictureId }));
   });
 
   it('the module off in this class feeds nothing: points given before are not counted while it is off', async () => {
@@ -287,18 +302,23 @@ describe('Undo takes back the achievements the give earned (CPT-2, CPT-14, D-225
     expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
   });
 
-  it('keeps what an earlier give already earned, a manual award and a badge that still holds; takes back the step badge the give reached', async () => {
+  it('keeps earlier and manual badges; takes back both the step badge and the character choice the give earned (CPT-12)', async () => {
     const { hand, great } = await lessonWithPoints();
     await startAchievements();
-    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 3, kind: 'character' }));
+    const pictureId = await characterStep(3);
     await give(hand, [ada]); // ada: first badge from an earlier give, 1 point
     const second = await give(great, [ada, bora]); // 3 points: ada reaches the step (3), bora earns first
     expect(await awardsOf(ada)).toEqual(expect.arrayContaining([defaultAchievementId('classPoints.first'), defaultAchievementId('classPoints.step')]));
+    expect((await cmd(s.teacherA, 'classPoints.chooseCharacter', { contextId: s.ctxA.id, lessonId, studentId: ada, pictureId })).ok).toBe(true);
+    expect((await characterChoices(ada)).current?.id).toBe(pictureId);
     const sunshine = defaultAchievementId('teacher.sunshine');
     expect((await cmd(s.teacherA, 'achievements.award', { contextId: s.ctxA.id, lessonId, achievementId: sunshine, studentIds: [bora] })).ok).toBe(true);
     await undo(second.result.batchId);
     expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
     expect(await awardsOf(ada)).not.toContain(defaultAchievementId('classPoints.step'));
+    const choices = await characterChoices(ada);
+    expect(choices.current).toBeNull();
+    expect(choices.options).not.toContainEqual(expect.objectContaining({ id: pictureId }));
     const boraNow = await awardsOf(bora);
     expect(boraNow).not.toContain(defaultAchievementId('classPoints.first'));
     expect(boraNow).toContain(sunshine);
