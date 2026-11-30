@@ -470,7 +470,7 @@ The **Class points** page in **Today** lists each child's points in name order.
 
 - **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted in your reports only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)). The history of changes and the data exports (the full export and one child's export) still hold every point given, minus points too, so the school can answer for what happened and a family can ask to see their child's data. The step and privilege columns count up to the end of the period; where a child has no step or privilege it says "none".
 - **Achievements** has a **Class Points** group of automatic achievements: your first class point, 50, 100 and 200 plus points earned, a reward step reached, a privilege enjoyed. They count plus points only, so a minus point never stops one, and a reset does not take one away.
-- **My points**, the child's own page with the total, the character and the steps, is not built yet. Until it is, children see their points on the classroom screen only.
+- **My points** on the child's own page shows their total, the next reward, the steps reached, their privileges and their character, and lets them choose a character at home. It never lists minus points or other children, and it celebrates a new reward once.
 
 ## Class Points characters
 

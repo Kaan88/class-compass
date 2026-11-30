@@ -470,7 +470,7 @@ Basamaklar şöyle çalışır:
 
 - **Raporlar**'da bir **Sınıf Puanları** bölümü vardır: her çocuk için dönemde verilen artı puanlar, ulaşılan ödül basamakları ve yaşanan ayrıcalıklar; ardından kurallar ve basamaklar. Toplam bir başarı puanı ya da sıralama yoktur; hiçbir şey verilmediyse 0 değil "kaydedilmedi" yazar. **Eksi puanlar yalnızca sizin raporlarınızda sayılır**: yöneticinin raporlarında yoktur ve yapay zekâ araçlarına hiçbir zaman verilmez ([Yapay zekâ araçları](ai-tools.md) kılavuzuna bakın). Değişiklik geçmişi ve veri dışa aktarmaları (tam dışa aktarma ve tek bir çocuğun dışa aktarması) verilen her puanı, eksi puanları da içerir; böylece okul olanların hesabını verebilir ve bir aile çocuğunun verisini görmek isteyebilir. Basamak ve ayrıcalık sütunları dönem sonuna kadar sayar; bir çocuğun basamağı ya da ayrıcalığı yoksa "yok" yazar.
 - **Başarılar**'da otomatik başarılardan oluşan bir **Sınıf Puanları** grubu vardır: ilk sınıf puanı, 50, 100 ve 200 artı puan, ulaşılan bir ödül basamağı, yaşanan bir ayrıcalık. Yalnızca artı puanları sayarlar; bu yüzden bir eksi puan hiçbirini engellemez ve sıfırlama hiçbirini geri almaz.
-- Çocuğun kendi sayfasındaki **Puanlarım** (toplam, karakter ve basamaklar) henüz yapılmadı. O zamana kadar çocuklar puanlarını yalnızca sınıf ekranında görür.
+- Çocuğun kendi sayfasındaki **Puanlarım** toplamını, sıradaki ödülü, ulaştığı basamakları, ayrıcalıklarını ve karakterini gösterir; çocuk karakterini evden de seçebilir. Eksi puanları ya da başka çocukları hiçbir zaman listelemez ve yeni bir ödülü bir kez kutlar.
 
 ## Sınıf Puanları karakterleri
 

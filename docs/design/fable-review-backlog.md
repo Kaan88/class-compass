@@ -31,6 +31,10 @@ does not back.
 | S38c Class Points characters (D-223, migration 0042) | up to `1cf964b` | GPT-6.2 Sol worker | Opus (one round, 2026-11-30; fixes made) | Teacher picture uploads (tick, admin media switch, admin removal audited), picture route access (owner, own classroom, enrolled students; else 404), lesson-state ETag hashed. Privacy-relevant. |
 | S38b Class Points reward steps, privileges, celebrations (D-221, D-222, D-224, migration 0043) | `fc3f7c1`…`16c4513` | Sonnet worker | Opus (one round, 2026-11-30; fixes made) | Reached-once rule on every write path, Undo by the peak, take-away reason private (blank in the per-student export, tap to show), one celebration card per give, auto-closing on other boards (calmer than the plan's one-after-another; judged by me, owner not asked). |
 
+| S38e Class Points achievements, report section, guides (D-225) | `7f493b5`, `35938d8`, `e2e4d5e` | Sonnet worker | Opus (three rounds, 2026-11-30; fixes made) | Minus counts teacher-only in reports (not admin, AI tools, Assistant); Undo takes back the give's automatic badges through a new `activityRetractListeners` hook (time base: the give rows' `occurredAt`). |
+| S38c follow-up: characters unlocked by reward steps (migration 0044) | `fa6f930`, `cc8b2f7`, `02a2ea7` | GPT-6.2 Sol worker | Opus (one round, 2026-11-30; fixes made) | Picture ids snapshotted per reach, additions extend earlier grants, removals never revoke; step↔picture link enforced in the service (no FK, to avoid a table rebuild); "Choose now / Later" on the giving device. |
+| S38d student page "My points" (CPT-13, no migration) | `6d2bb9e`…`d3eb429` | Sonnet worker | Opus (one round, 2026-11-30; fixes made) | Children's page: own total, ladder, privileges, character choice at home; no minus, no other children; one celebration per visit (badges and rewards combined, quiet reaches not celebrated). No reserved D-number: an "S38d link" paragraph under D-221. |
+
 ## Questions for Fable
 
 Design questions raised by workers that the plan does not settle; the owner asked (2026-11-30) that
