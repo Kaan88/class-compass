@@ -78,7 +78,7 @@ describe('the section on the student page (CPT-13)', () => {
   it('shows the total, the ladder with what is next and rewards reached, privileges and the fresh rewards (D-221, D-222)', async () => {
     const { lessonId, great } = await running();
     await addStep(2, 'privilege');
-    await addStep(4, 'character');
+    await addStep(4, 'character', { pictureIds: [(await library())[0]!.id] });
     await addStep(10, 'privilege');
     expect((await section()).steps.map((x: any) => [x.threshold, x.state])).toEqual([[2, 'next'], [4, 'later'], [10, 'later']]);
     await give(lessonId, great, [ada.id]);
@@ -133,7 +133,7 @@ describe('the section on the student page (CPT-13)', () => {
   it('a reward the teacher took away is not listed, not fresh and not next; giving it back lists it again (D-221)', async () => {
     const { lessonId, great } = await running();
     await addStep(2, 'privilege');
-    await addStep(5, 'character');
+    await addStep(5, 'character', { pictureIds: [(await library())[0]!.id] });
     await give(lessonId, great, [ada.id]);
     const reachedId = (await ok(s.teacherA.get(`${base()}/privileges`))).items[0].reachedId as string;
     await ok(s.teacherA.post(`/api/teacher/class-points/reached/${reachedId}/take-away`, { reason: 'A talk with the family' }));

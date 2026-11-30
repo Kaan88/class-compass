@@ -9,19 +9,15 @@
  * same name (one family of tiers) and an earned tier next to the next tier
  * ("On a roll" Bronze earned, Silver next) are told apart.
  */
-import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import type { AchievementTier } from '../../shared/achievements.ts';
-import { classLocales, type ClassLanguage } from '../../shared/classLanguage.ts';
 import { SEEN_MAX_AWARDS, studentSeenAchievements, type StudentAchievementsSection } from '../../shared/contracts/achievements.ts';
 import { pickText } from '../../shared/i18n/index.ts';
 import { BadgeArt } from '../achievements/icons.tsx';
 import { ApiError, call } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { whenText } from '../modules/goals/shared.tsx';
-import { celebrate } from '../themes/Celebration.tsx';
 import { Button } from '../ui/Button.tsx';
-import { STUDENT_PAGE_KEY } from './keys.ts';
 
 const TIER_KEY: Record<AchievementTier, 'achievements.tier.bronze' | 'achievements.tier.silver' | 'achievements.tier.gold' | 'achievements.tier.none'> = {
   bronze: 'achievements.tier.bronze',
@@ -123,28 +119,22 @@ export function queueSeen(awardIds: readonly string[], onSeen: () => void): void
   flushSeen();
 }
 
+/** The new badges not yet celebrated in this visit. */
+export function freshBadges(items: ReadonlyArray<{ subjectId: string; data: StudentAchievementsSection }>) {
+  return items.flatMap(({ data }) => data.earned.filter((b) => b.isNew && !celebrated.has(b.awardId)));
+}
+
 /**
- * New achievements are celebrated when the page opens, on any screen (S14d: the achievements are now
- * behind a tile, D-151), once per visit; then the page tells the server which award rows were seen.
- * `language` is the class language from the page: the message is a fixed string, so it waits until the
- * page shows a language the class has switched on. On the first render with the page the locale is
- * still the device's saved one (English by default) and a Turkish-only class would get English text.
+ * The page celebrated these badges (once per visit, the celebration itself is `useCelebrateNew` in
+ * `PointsCelebration.ts`, which joins them with new Class Points rewards into ONE celebration); now the
+ * page tells the server which award rows were seen.
  */
-export function useCelebrateNewAchievements(items: ReadonlyArray<{ subjectId: string; data: StudentAchievementsSection }>, language: ClassLanguage | null) {
-  const { t, locale } = useI18n();
-  const qc = useQueryClient();
-  const fresh = items.flatMap(({ data }) => data.earned.filter((b) => b.isNew && !celebrated.has(b.awardId)));
-  const ready = language !== null && classLocales(language).includes(locale);
-  useEffect(() => {
-    if (!fresh.length || !ready) return;
-    for (const b of fresh) celebrated.add(b.awardId);
-    const first = fresh[0]!;
-    celebrate(fresh.length === 1 ? t('achievements.newBadge', { name: pickText(first.name, locale) }) : t('achievements.newBadges', { count: fresh.length }));
-    queueSeen(
-      fresh.map((b) => b.awardId),
-      () => void qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY }),
-    );
-  }, [fresh, ready, t, locale, qc]);
+export function claimBadges(fresh: ReadonlyArray<{ awardId: string }>, onSeen: () => void): void {
+  for (const b of fresh) celebrated.add(b.awardId);
+  queueSeen(
+    fresh.map((b) => b.awardId),
+    onSeen,
+  );
 }
 
 export function AchievementsSection({ data, subjectId, titleId }: { data: StudentAchievementsSection; subjectId: string; titleId?: string }) {

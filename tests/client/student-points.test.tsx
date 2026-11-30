@@ -13,6 +13,7 @@ import type { Locale } from '../../src/shared/i18n/index.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { preloadWritingScreens, tilesOf } from '../../src/client/student/sections.tsx';
 import { ClassPointsSection } from '../../src/client/student/ClassPointsSection.tsx';
+import { resetSeenQueueForTests } from '../../src/client/student/AchievementsSection.tsx';
 import { resetPointsCelebrationForTests } from '../../src/client/student/PointsCelebration.ts';
 import { StudentApp } from '../../src/client/student/StudentApp.tsx';
 import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
@@ -21,6 +22,7 @@ import { en, tr } from '../messages.ts';
 afterEach(() => {
   cleanup();
   resetPointsCelebrationForTests();
+  resetSeenQueueForTests();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -178,13 +180,13 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
 });
 
 describe('the first-visit celebration (CPT-13, D-221)', () => {
-  const page = (section: StudentClassPointsSection, language = { mainLanguage: 'en', secondLanguageEnabled: false }) => ({
+  const page = (section: StudentClassPointsSection, language = { mainLanguage: 'en', secondLanguageEnabled: false }, extra: unknown[] = []) => ({
     student: { fullName: 'Deniz Örnek', initials: 'DÖ', avatarHue: 120 },
     className: '3-Demo',
     theme: 'default',
     language,
     media: { photos: false, audio: false, documents: false, video: false },
-    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'classPoints', data: section }] }],
+    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'classPoints', data: section }, ...extra] }],
     avatar: { spec: null, generated: generatedAvatar('student-1'), locked: false, fallback: 'initials', earned: [], picture: { state: 'off', approvedUrl: null, pending: null, refused: null } },
     textLimits: { minGoalWords: 1, minGoalLetters: 1 },
   });
@@ -224,6 +226,37 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
     open();
     expect((await screen.findByTestId('celebration')).textContent).toContain('2 new rewards!');
     await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['r-1', 'r-2']]));
+  });
+
+  it('a new badge and a new reward make ONE celebration with a combined message, and both are reported as seen', async () => {
+    const badge = (n: number) => ({ id: `b${n}`, awardId: `award-${n}`, name: { en: `Badge ${n}` }, description: { en: 'x' }, icon: 'star', tier: 'none', category: 'classPoints', awardedAt: Date.UTC(2026, 10, 20), by: null, isNew: true });
+    const fresh = [{ reachedId: 'r-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell' }, quiet: false }];
+    const achievements = { key: 'achievements', data: { earned: [badge(1), badge(2)], locked: [], level: null } };
+    const fetch = serve([page(data({ fresh }), { mainLanguage: 'en', secondLanguageEnabled: false }, [achievements])]);
+    vi.stubGlobal('fetch', fetch);
+    open();
+    const shown = await screen.findByTestId('celebration');
+    expect(shown.textContent).toContain('2 new achievements and 1 new reward!');
+    await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['r-1']]));
+    await vi.waitFor(() => expect(fetch.mock.calls.filter(([u]) => String(u).includes('/achievements/seen')).length).toBe(1));
+    expect(screen.getAllByTestId('celebration')).toHaveLength(1);
+    // Turkish uses its own words.
+    cleanup();
+    resetPointsCelebrationForTests();
+    resetSeenQueueForTests();
+    vi.stubGlobal('fetch', serve([page(data({ fresh }), { mainLanguage: 'tr', secondLanguageEnabled: false }, [{ key: 'achievements', data: { earned: [badge(3)], locked: [], level: null } }])]));
+    open();
+    expect((await screen.findByTestId('celebration')).textContent).toContain('1 yeni başarı ve 1 yeni ödül!');
+  });
+
+  it('a new badge with only a quiet reward celebrates the badge alone', async () => {
+    const fresh = [{ reachedId: 'q-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell' }, quiet: true }];
+    const badge = { id: 'b1', awardId: 'award-9', name: { en: 'Kind helper' }, description: { en: 'x' }, icon: 'star', tier: 'none', category: 'teacher', awardedAt: Date.UTC(2026, 10, 20), by: null, isNew: true };
+    const fetch = serve([page(data({ fresh }), { mainLanguage: 'en', secondLanguageEnabled: false }, [{ key: 'achievements', data: { earned: [badge], locked: [], level: null } }])]);
+    vi.stubGlobal('fetch', fetch);
+    open();
+    expect((await screen.findByTestId('celebration')).textContent).toContain('New achievement: Kind helper!');
+    await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['q-1']]));
   });
 
   it('a quiet reward (no give reached it) is reported as seen but not celebrated', async () => {

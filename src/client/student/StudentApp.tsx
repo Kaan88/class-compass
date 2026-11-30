@@ -28,9 +28,8 @@ import { Avatar } from '../ui/Students.tsx';
 import { ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
-import { useCelebrateNewAchievements } from './AchievementsSection.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
-import { useCelebrateNewRewards } from './PointsCelebration.ts';
+import { useCelebrateNew } from './PointsCelebration.ts';
 import { navHref, useStudentNav, type NavApi, type Screen } from './nav.ts';
 import { preloadWritingScreens, tilesOf, type Tile } from './sections.tsx';
 import { displayLocale, type ClassLanguage } from '../../shared/classLanguage.ts';
@@ -205,14 +204,11 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
   useEffect(() => {
     if (loaded) void preloadWritingScreens();
   }, [loaded]);
-  // New achievements are celebrated on whichever screen the page opens (D-122).
-  useCelebrateNewAchievements(
-    (q.data?.subjects ?? []).flatMap((s) => s.sections.flatMap((x) => (x.key === 'achievements' ? [{ subjectId: s.subjectId, data: x.data }] : []))),
-    q.data?.language ?? null,
-  );
-  // New Class Points rewards are celebrated the same way, once per visit (S38d).
-  useCelebrateNewRewards(
-    (q.data?.subjects ?? []).flatMap((s) => s.sections.flatMap((x) => (x.key === 'classPoints' ? [{ data: x.data }] : []))),
+  // New achievements (D-122) and new Class Points rewards (S38d) are celebrated on whichever screen the page opens, in ONE celebration.
+  const sectionsOf = q.data?.subjects ?? [];
+  useCelebrateNew(
+    sectionsOf.flatMap((s) => s.sections.flatMap((x) => (x.key === 'achievements' ? [{ subjectId: s.subjectId, data: x.data }] : []))),
+    sectionsOf.flatMap((s) => s.sections.flatMap((x) => (x.key === 'classPoints' ? [{ data: x.data }] : []))),
     q.data?.language ?? null,
   );
   // Every screen change (not the first one) starts at the top with the focus on the screen's h1.
