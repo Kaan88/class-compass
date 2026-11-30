@@ -38,6 +38,7 @@ const steps = async () => (await ok(s.teacherA.get(`${base()}/steps`))).steps as
 const startingPicture = async () => (await ok(s.teacherA.get('/api/teacher/class-points/characters'))).pictures[0].id as string;
 const addStep = async (threshold: number, kind: 'character' | 'privilege' = 'privilege', label: Record<string, string> | undefined = kind === 'privilege' ? { en: `Privilege at ${threshold}`, tr: `Ayrıcalık ${threshold}` } : undefined) =>
   s.teacherA.post(`${base()}/steps`, { threshold, kind, ...(label ? { label } : {}), ...(kind === 'character' ? { pictureIds: [await startingPicture()] } : {}) });
+const versionOf = async (id: string) => ((await ok(s.teacherA.get(`${base()}/steps`))).steps as Array<{ id: string; pictureVersion: string }>).find((x) => x.id === id)!.pictureVersion;
 const stepAt = async (threshold: number) => (await steps()).find((x) => x.threshold === threshold && !x.archived)!.id;
 const state = async () => (await lessonState(s.teacherA, s.ctxA.id)).classPoints;
 const give = (lessonId: string, ruleId: string, studentIds: string[], meta: { opId?: string } = {}) => cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId, studentIds }, meta);
@@ -98,10 +99,10 @@ describe('the steps editor (CPT-4, CPT-5)', () => {
     const { lessonId, great } = await lessonWithPoints();
     await ok(addStep(2));
     const id = await stepAt(2);
-    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character', pictureIds: [await startingPicture()] }));
-    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'privilege', label: { en: 'Show and tell' } }));
+    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character', pictureIds: [await startingPicture()], pictureVersion: await versionOf(id) }));
+    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'privilege', label: { en: 'Show and tell' }, pictureVersion: await versionOf(id) }));
     await give(lessonId, great, [ada]);
-    expect((await s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character' })).body.error.details.reason).toBe('STEP_KIND_LOCKED');
+    expect((await s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character', pictureVersion: await versionOf(id) })).body.error.details.reason).toBe('STEP_KIND_LOCKED');
     await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { label: { en: 'Show and tell, first' }, threshold: 3 }));
     // A privilege still waiting shows the corrected words.
     expect((await ok(s.teacherA.get(`${base()}/privileges`))).items[0].label).toEqual({ en: 'Show and tell, first' });

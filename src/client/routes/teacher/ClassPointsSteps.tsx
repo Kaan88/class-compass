@@ -85,6 +85,8 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
         patch.pictureIds = selectedIds;
         patch.pictureVersion = step.pictureVersion;
       }
+      // A kind change replaces the pictures too (a character step's are cleared), so it names the version the editor opened with (D-223).
+      if (patch.kind !== undefined && patch.pictureVersion === undefined) patch.pictureVersion = step.pictureVersion;
       if (!Object.keys(patch).length) return onClose();
     }
     let stale = false;

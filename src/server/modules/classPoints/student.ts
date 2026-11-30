@@ -12,8 +12,7 @@ import { requireStudent, type RequestContext } from '../../lib/context.ts';
 import type { StudentPageInput } from '../manifest.ts';
 import { studentScope } from '../links/scope.ts';
 import { isModuleEnabled } from '../school/modules.ts';
-import { isClassWritable } from '../school/policy.ts';
-import { studentCharacterState } from './characters.ts';
+import { choicesClosed, studentCharacterState } from './characters.ts';
 import { totalsOf } from './ledger.ts';
 import { markRewardsSeen, studentRewards } from './steps.ts';
 
@@ -35,11 +34,12 @@ export function mergeStudentPoints(first: StudentClassPointsSection, other: Stud
   return { ...first, others: [...first.others, own satisfies StudentPointsClass] };
 }
 
+/** Marks rewards seen only where the page offers a celebration at all: the same predicate as `fresh` above (a class or year still writable and a teacher still active, `choicesClosed`; third pass 2026-11-30). */
 export function markSeen(ctx: RequestContext, reachedIds: readonly string[]) {
   const { studentId } = requireStudent(ctx);
   if (!reachedIds.length) return { ok: true as const };
   const contextIds = studentScope(ctx, studentId).contexts
-    .filter((c) => isModuleEnabled(ctx.db, c.context.id, MODULE) && isClassWritable(ctx.db, c.cls))
+    .filter((c) => isModuleEnabled(ctx.db, c.context.id, MODULE) && !choicesClosed(ctx.db, c.context, c.cls))
     .map((c) => c.context.id);
   tx(ctx.db, () => markRewardsSeen(ctx.db, studentId, contextIds, reachedIds, ctx.now()));
   return { ok: true as const };

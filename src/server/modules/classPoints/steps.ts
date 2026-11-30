@@ -23,7 +23,7 @@ import type * as S from '../../../shared/contracts/classPointsStudent.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { compareNames, normaliseName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { classes, classPointReached, classPointSteps, schoolYears, teachingContexts } from '../../db/schema.ts';
+import { auditEvents, classes, classPointReached, classPointSteps, schoolYears, teachingContexts } from '../../db/schema.ts';
 import { emitStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
@@ -59,6 +59,27 @@ export const stepsOf = (db: Db, contextId: string, includeArchived = false): Ste
     .where(includeArchived ? eq(classPointSteps.contextId, contextId) : and(eq(classPointSteps.contextId, contextId), isNull(classPointSteps.archivedAt)))
     .orderBy(asc(classPointSteps.threshold), asc(classPointSteps.id))
     .all();
+
+/**
+ * The ladder as it stood just before `endExclusive` (a report's period ends at the first instant of the next local day): the steps
+ * that existed then and were not removed then, with each step's removal and "use again" history read from its audit entries
+ * (`classPoints.step_archive` / `step_unarchive`), because the row only keeps the last state. A step restored today therefore
+ * keeps its earlier gap, and a step made or removed exactly at the boundary belongs to the next period (third pass 2026-11-30).
+ * A removal whose audit entries are gone falls back to the row's own `archivedAt`.
+ */
+export function ladderAt(db: Db, contextId: string, endExclusive: number): StepRow[] {
+  const all = stepsOf(db, contextId, true).filter((st) => st.createdAt < endExclusive);
+  if (!all.length) return [];
+  const last = new Map<string, boolean>(); // step id -> active after its last change before the boundary
+  const events = db
+    .select({ at: auditEvents.at, id: auditEvents.id, action: auditEvents.action, entityId: auditEvents.entityId })
+    .from(auditEvents)
+    .where(and(eq(auditEvents.entity, 'class_point_step'), inArray(auditEvents.action, ['classPoints.step_archive', 'classPoints.step_unarchive']), inArray(auditEvents.entityId, all.map((st) => st.id))))
+    .orderBy(asc(auditEvents.at), asc(auditEvents.id))
+    .all();
+  for (const e of events) if (e.entityId && e.at < endExclusive) last.set(e.entityId, e.action === 'classPoints.step_unarchive');
+  return all.filter((st) => last.get(st.id) ?? (st.archivedAt === null || st.archivedAt >= endExclusive));
+}
 
 const reachedColumns = {
   id: classPointReached.id,
@@ -430,7 +451,12 @@ export function updateStep(ctx: RequestContext, input: In<typeof C.updatePointSt
       throw new AppError('CONFLICT', 'This step was removed', { reason: 'STEP_REMOVED' });
     }
     // A picture list built on an older state (another tab, an administrator's removal) must not grant what someone unlinked.
-    if (input.pictureIds !== undefined && input.pictureVersion !== undefined && input.pictureVersion !== pictureVersionOf(stepPictureIds(ctx.db, context.teacherId, [step.id]).get(step.id) ?? [])) throw stepChanged();
+    // EVERY replacement of the links needs the version the editor opened with: an explicit list, and a kind change (it replaces
+    // the links implicitly). An editor from before the version (an old open tab) sends none and is told to open the step again;
+    // a threshold or words change replaces nothing and stays independent of the links (third pass 2026-11-30, D-223).
+    if (input.pictureIds !== undefined || (input.kind !== undefined && input.kind !== step.kind)) {
+      if (input.pictureVersion === undefined || input.pictureVersion !== pictureVersionOf(stepPictureIds(ctx.db, context.teacherId, [step.id]).get(step.id) ?? [])) throw stepChanged();
+    }
     const kind = input.kind ?? step.kind;
     if (kind !== step.kind && (reachedCounts(ctx.db, context.id).get(step.id) ?? 0) > 0) throw new AppError('CONFLICT', 'A step children have reached cannot change kind', { reason: 'STEP_KIND_LOCKED' });
     const threshold = input.threshold ?? step.threshold;
@@ -555,6 +581,7 @@ export function setPrivilegeState(ctx: RequestContext, input: In<typeof C.setPri
     if (row.takenAt !== null) throw new AppError('CONFLICT', 'This reward was taken away', { reason: 'REWARD_TAKEN_AWAY' });
     const cls = getClass(ctx.db, context.classId);
     const today = localDate(ctx.now(), effectiveTimezone(ctx.db, cls));
+    const wasDone = row.privilegeState === 'done';
     let patch: Partial<ReachedRow>;
     if (input.state === 'owed') patch = { privilegeState: 'owed', plannedDate: null, doneDate: null, doneAt: null };
     else if (input.state === 'planned') {
@@ -565,10 +592,12 @@ export function setPrivilegeState(ctx: RequestContext, input: In<typeof C.setPri
       const doneOn = input.date ?? today;
       if (doneOn > today) throw new AppError('VALIDATION', 'A privilege cannot be done in the future', { reason: 'DATE_IN_THE_FUTURE' });
       // `done_date` is the day the teacher sees (she may pick an earlier one); `done_at` is when she ticked it, from the server clock (S38e review: "Start fresh" asks when it happened, not which day it is called).
-      patch = { privilegeState: 'done', doneDate: doneOn, doneAt: ctx.now() };
+      // Correcting the day of a privilege that is already done is not a new completion: the instant stays the one it was ticked at (third pass 2026-11-30, M6).
+      patch = { privilegeState: 'done', doneDate: doneOn, doneAt: wasDone ? row.doneAt : ctx.now() };
     }
     ctx.db.update(classPointReached).set(patch).where(eq(classPointReached.id, row.id)).run();
-    if (patch.privilegeState === 'done') emitStudentActivity(ctx, { source: 'classPoints', studentIds: [row.studentId], contextId: context.id });
+    // Only the transition into done is an event for the achievements; saving a done privilege again (a date correction) emits nothing.
+    if (patch.privilegeState === 'done' && !wasDone) emitStudentActivity(ctx, { source: 'classPoints', studentIds: [row.studentId], contextId: context.id });
     audit(ctx.db, ctx.actor, { action: 'classPoints.privilege', entity: 'class_point_reached', entityId: row.id, before: { state: row.privilegeState }, after: { state: patch.privilegeState, plannedDate: patch.plannedDate ?? null, doneDate: patch.doneDate ?? null } }, ctx.now());
     return { ok: true as const };
   });

@@ -58,6 +58,8 @@ const run = async (contextId = s.ctxA.id, teacher = s.teacherA) => {
 };
 const pointsBase = () => `/api/teacher/contexts/${s.ctxA.id}/class-points`;
 const stepUrl = (id: string) => `/api/teacher/class-points/steps/${id}`;
+/** The picture version of a step as an editor opened now: every replacement of the links must send it (D-223 third pass). */
+const verOf = async (id: string) => ((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps as Array<{ id: string; pictureVersion: string }>).find((x) => x.id === id)!.pictureVersion;
 const rewardUrl = (id: string, action: 'take-away' | 'give-back') => `/api/teacher/class-points/reached/${id}/${action}`;
 const newStep = (threshold: number, pictureIds?: string[]) => s.teacherA.post(`${pointsBase()}/steps`, { threshold, kind: 'character', pictureIds });
 const rewardRows = async (studentId = ada.id) => (await ok(s.teacherA.get(pointsBase()))).students.find((r: { id: string }) => r.id === studentId).rewards;
@@ -248,9 +250,9 @@ it('CPT-6 / CPT-12: changing links adds to earlier grants without revoking; Undo
   expect((await s.teacherB.patch(stepUrl(step.id), { pictureIds: [foreign.id] })).status).toBe(403);
   await plus(lessonId);
   expect((await choose(s.ctxA.id, lessonId, old.id)).ok).toBe(true);
-  expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [foreign.id] })).status).toBe(404);
+  expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [foreign.id], pictureVersion: await verOf(step.id) })).status).toBe(404);
   expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].pictureIds).toEqual([old.id]);
-  expect((await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [next.id] }))).step.pictureIds).toEqual([next.id]);
+  expect((await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [next.id], pictureVersion: await verOf(step.id) }))).step.pictureIds).toEqual([next.id]);
   expect((await ok(options(s.ctxA.id, lessonId))).options).toEqual(expect.arrayContaining([old, next]));
   const batchId = await plus(lessonId, bora.id);
   expect((await choose(s.ctxA.id, lessonId, next.id, undefined, bora.id)).ok).toBe(true);
@@ -280,7 +282,7 @@ it('CPT-12: a previously unconfigured character step grants its first pictures t
   await plus(lessonId);
   expect((await rewardRows())[0].pictures).toEqual([]);
   const picture = await uploaded();
-  await ok(s.teacherA.patch(stepUrl(id), { pictureIds: [picture.id] }));
+  await ok(s.teacherA.patch(stepUrl(id), { pictureIds: [picture.id], pictureVersion: await verOf(id) }));
   expect((await rewardRows())[0].pictures).toEqual([picture]);
   expect((await ok(options(s.ctxA.id, lessonId))).options).toContainEqual(picture);
 });
@@ -291,7 +293,7 @@ it('CPT-12: saving a character step requires live art, and poll availability fol
   expect((await newStep(1)).body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
   expect((await newStep(1, [])).status).toBe(400);
   const { step } = await ok(newStep(1, [picture.id]));
-  expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [] })).body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
+  expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [], pictureVersion: await verOf(step.id) })).body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
   const url = `/api/classroom/contexts/${s.ctxA.id}/lesson`;
   const before = await raw(s.teacherA, url);
   expect(before.json().classPoints.steps).toEqual([expect.objectContaining({ id: step.id, hasPictures: true })]);
@@ -540,6 +542,30 @@ it('CPT-12 (D-223 second review): a stale step editor cannot grant a picture som
   await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${gone.id}`, { confirm: 'REMOVE' }));
   const afterRemoval = await s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id, gone.id], pictureVersion: both.pictureVersion });
   expect(afterRemoval.body.error.details.reason).toBe('STEP_CHANGED');
+});
+
+it('CPT-12 (D-223 third pass, M1): an editor that sends a picture list or a kind change WITHOUT the version (an old open tab) cannot re-grant an unlinked picture; a threshold change needs none', async () => {
+  const lessonId = await run();
+  const keep = await uploaded();
+  const gone = await ok(upload(await drawing('#70a6be')));
+  const { step } = await ok(newStep(1, [keep.id, gone.id]));
+  const opened = (await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0]; // an old tab opened the step with both pictures
+  await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id], pictureVersion: opened.pictureVersion }));
+  await plus(lessonId);
+  expect((await rewardRows())[0].pictures).toEqual([keep]);
+  // The old tab saves its full list with no version at all: refused, nothing granted.
+  const noVersion = await s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id, gone.id] });
+  expect(noVersion.status).toBe(409);
+  expect(noVersion.body.error.details.reason).toBe('STEP_CHANGED');
+  expect((await rewardRows())[0].pictures).toEqual([keep]);
+  expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].pictureIds).toEqual([keep.id]);
+  // A kind change replaces the links implicitly: it needs the version too (and a wrong one is refused as well).
+  const kindOnly = await s.teacherA.patch(stepUrl(step.id), { kind: 'privilege', label: { en: 'Show and tell' } });
+  expect(kindOnly.body.error.details.reason).toBe('STEP_CHANGED');
+  expect((await s.teacherA.patch(stepUrl(step.id), { kind: 'privilege', label: { en: 'Show and tell' }, pictureVersion: opened.pictureVersion })).body.error.details.reason).toBe('STEP_CHANGED');
+  expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].kind).toBe('character');
+  // The number alone replaces no link and stays independent of them.
+  expect((await ok(s.teacherA.patch(stepUrl(step.id), { threshold: 2 }))).step.threshold).toBe(2);
 });
 
 it('CPT-12 (D-223 second review): a removed character step cannot be used again without a live picture; its pictures can be fixed first', async () => {

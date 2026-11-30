@@ -87,6 +87,18 @@ describe('the step editor sends only the changed fields (CPT-12)', () => {
     expect(sent[1]!.input).toEqual({ stepId: 'step-1', pictureIds: ['pic-1', 'pic-2'], pictureVersion: 'v1' });
   });
 
+  it('a kind change (it clears the pictures) names the version the editor opened with, so an old tab cannot replace the links blind (third pass, M1)', async () => {
+    renderPage(<ClassPointsStepsPage search={{}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the step at 3 points' }));
+    fireEvent.change(await screen.findByLabelText('Reward'), { target: { value: 'privilege' } });
+    const text = await screen.findByTestId('points-step-text');
+    fireEvent.change(within(text).getAllByRole('textbox')[0]!, { target: { value: 'Pick the song' } });
+    await waitFor(() => expect((screen.getByTestId('points-step-save') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('points-step-save'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.input).toMatchObject({ stepId: 'step-1', kind: 'privilege', pictureVersion: 'v1' });
+  });
+
   it('a conflict closes the editor and says to open the step again', async () => {
     failWith = new ApiError(409, 'CONFLICT', 'changed', { reason: 'STEP_CHANGED' });
     renderPage(<ClassPointsStepsPage search={{}} />);

@@ -133,7 +133,7 @@ export function rewardPictures(db: Db, ownerId: string, ids: ReadonlySet<string>
  * A class+subject whose pictures can no longer be changed from home: an archived class or year (DAT-1), or a teacher
  * whose account was deactivated (DAT-3: the library and the choices are kept read-only, never handed to anyone).
  */
-function choicesClosed(db: Db, context: ContextRow, cls: ClassRow): boolean {
+export function choicesClosed(db: Db, context: ContextRow, cls: ClassRow): boolean {
   return !isClassWritable(db, cls) || !db.select({ id: users.id }).from(users).where(and(eq(users.id, context.teacherId), isNull(users.disabledAt))).get();
 }
 

@@ -6,6 +6,7 @@
  * Assistant), never a take-away reason. Test clock: Monday 2026-11-09 Europe/Istanbul. Fictional names only.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { endOfLocalDay } from '../../src/domain/dates.ts';
 import { defaultAchievementId } from '../../src/shared/achievements.ts';
 import type { Report, ReportCell, ReportSection } from '../../src/shared/contracts/reports.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -150,6 +151,28 @@ describe('Start fresh and a privilege done afterwards (CPT-14, D-225)', () => {
   });
 });
 
+describe('correcting the day of a done privilege (CPT-14, D-225, third pass M6)', () => {
+  it('a privilege done BEFORE "Start fresh" stays before it when its day is corrected afterwards: the completion instant and the event do not move', async () => {
+    const { great } = await lessonWithPoints();
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell' } }));
+    await give(great, [ada]);
+    const item = (await ok(s.teacherA.get(`${base()}/privileges`))).items[0];
+    const tick = (body: Record<string, unknown>) => ok(s.teacherA.post(`/api/teacher/class-points/reached/${item.reachedId}/privilege`, body));
+    const doneAt = () => env.db.$client.prepare('select done_at from class_point_reached where id = ?').get(item.reachedId);
+    await tick({ state: 'done' });
+    const ticked = env.clock.t;
+    expect(doneAt()).toEqual({ done_at: ticked });
+    env.clock.advance(60_000);
+    await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/achievements/start`, { mode: 'fresh' }));
+    env.clock.advance(60 * 60_000);
+    // The day shown is corrected (the same completion, another date): nothing new happened.
+    await tick({ state: 'done', date: '2026-11-08' });
+    expect(doneAt()).toEqual({ done_at: ticked });
+    expect(await awardsOf(ada)).toEqual([]);
+    expect(env.db.$client.prepare('select done_date from class_point_reached where id = ?').get(item.reachedId)).toEqual({ done_date: '2026-11-08' });
+  });
+});
+
 describe('the report section and the timeline (CPT-14, RPT-1, RPT-5)', () => {
   it('is served only while the module is on; with nothing given every count is "not recorded", never 0', async () => {
     expect(sectionOf(await reportOf())).toBeUndefined();
@@ -257,6 +280,55 @@ describe('the report section and the timeline (CPT-14, RPT-1, RPT-5)', () => {
     const rows = table(sec, 'rules').rows.filter((r) => (r.cells[0] as any).v.text.en === 'Great idea').map((r) => [(r.cells[1] as any).v, (r.cells[2] as any).v, (r.cells[3] as any).v]);
     expect(rows).toEqual([[6, 1, 1], [2, 2, 2]]);
     expect(cellOf(sec, 'students', cem, 'plus')).toEqual({ t: 'n', v: 6 });
+  });
+
+  it('third pass M5: a rule renamed to the same value keeps what children got under the earlier name: one row per recorded label (CPT-14)', async () => {
+    const { great } = await lessonWithPoints();
+    await give(great, [ada]);
+    await ok(s.teacherA.patch(`/api/teacher/class-points/rules/${great}`, { label: { en: 'Brilliant thinking', tr: 'Harika düşünce' } }));
+    await give(great, [bora, cem]);
+    const sec = sectionOf(await reportOf())!;
+    const rows = table(sec, 'rules').rows.filter((r) => ['Great idea', 'Brilliant thinking'].includes((r.cells[0] as any).v.text.en)).map((r) => [(r.cells[0] as any).v.text.en, (r.cells[1] as any).v, (r.cells[2] as any).v, (r.cells[3] as any).v]);
+    expect(rows).toEqual(expect.arrayContaining([['Great idea', 2, 1, 1], ['Brilliant thinking', 2, 2, 2]]));
+    expect(rows).toHaveLength(2);
+    expect(new Set(table(sec, 'rules').rows.map((r) => r.key)).size).toBe(table(sec, 'rules').rows.length);
+  });
+
+  it('third pass M5: a step removed and restored later was not on the ladder of a period that ended while it was removed; one made at the next midnight is not in the previous day', async () => {
+    const { great } = await lessonWithPoints();
+    const first = await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell' } }));
+    await give(great, [ada]);
+    env.clock.advance(86_400_000); // Tuesday 10th: removed
+    await ok(s.teacherA.post(`/api/teacher/class-points/steps/${first.step.id}/archive`, { archived: true }));
+    env.clock.advance(86_400_000); // Wednesday 11th: back
+    await ok(s.teacherA.post(`/api/teacher/class-points/steps/${first.step.id}/archive`, { archived: false }));
+    const during = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-09&to=2026-11-10`)))!;
+    // Bora earned nothing and the step was gone at the end of the 10th: nothing to be "of".
+    expect(cellOf(during, 'students', bora, 'steps')).toEqual({ t: 'label', v: { k: 'report.classPoints.none' } });
+    const after = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-09&to=2026-11-11`)))!;
+    expect(cellOf(after, 'students', bora, 'steps')).toEqual({ t: 'n', v: 0, d: 1 });
+    // A step made at exactly the first instant of the 12th belongs to the 12th.
+    env.clock.t = endOfLocalDay('2026-11-11', 'Europe/Istanbul');
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 7, kind: 'privilege', label: { en: 'Pick the game' } }));
+    const eleventh = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-09&to=2026-11-11`)))!;
+    expect(cellOf(eleventh, 'students', bora, 'steps')).toEqual({ t: 'n', v: 0, d: 1 });
+    expect(table(eleventh, 'steps').rows).toHaveLength(1);
+  });
+
+  it('third pass M5: a step reached outside the period (even a later one) does not make a child who was not in the class that week look as if she was; a closure-only period is "no school" in the headline too', async () => {
+    const { great } = await lessonWithPoints();
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell' } }));
+    await give(great, [ada]); // reached on the 9th
+    // Ada reached it on the 9th. In a period of one weekend (no school day) nobody was at school: not in the class, whatever was reached before it.
+    env.clock.advance(5 * 86_400_000); // Saturday the 14th
+    const weekend = () => ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-14&to=2026-11-15`));
+    expect(cellOf(sectionOf(await weekend())!, 'students', ada, 'plus')).toEqual({ t: 'na' });
+    expect(cellOf(sectionOf(await weekend())!, 'students', ada, 'steps')).toEqual({ t: 'na' });
+    expect(cellOf(sectionOf(await weekend())!, 'students', bora, 'plus')).toEqual({ t: 'na' });
+    await ok(s.admin.post(`/api/admin/years/${s.year.id}/closures`, { name: { en: 'Fictional week', tr: 'Hayali hafta' }, startsOn: '2026-11-16', endsOn: '2026-11-20' }));
+    env.clock.advance(3 * 86_400_000);
+    const closed = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-16&to=2026-11-20`)))!;
+    expect(closed.metrics!.map((m) => m.cell)).toEqual([{ t: 'closed' }, { t: 'closed' }, { t: 'closed' }]);
   });
 
   it('the administrator sees the plus counts and steps but no minus column, minus rule or note (D-225)', async () => {

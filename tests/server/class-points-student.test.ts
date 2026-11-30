@@ -209,6 +209,18 @@ describe('the first-visit celebration marks rewards seen (CPT-13, D-221)', () =>
     expect((await new Client(env).post('/api/student/class-points/seen', { reachedIds: [] })).status).toBe(401);
   });
 
+  it('a deactivated teacher’s class offers no celebration, so a stale seen acknowledgement marks nothing either (same predicate as fresh; third pass)', async () => {
+    const { lessonId, great } = await running();
+    await addStep(2, 'privilege');
+    await give(lessonId, great, [ada.id]);
+    const row = reachedRows().find((r) => r.student_id === ada.id)!;
+    expect((await section()).fresh).toHaveLength(1);
+    await ok(s.admin.post(`/api/admin/users/${s.ayse.id}/deactivate`));
+    expect((await section()).fresh).toEqual([]);
+    await ok(seen(adaPhone, [row.id as string]));
+    expect(reachedRows().find((r) => r.student_id === ada.id)!.seen_at).toBeNull();
+  });
+
   it('a reward that was reached quietly (a step added below the total) is fresh too, and a module that was turned off marks nothing', async () => {
     const { lessonId, great } = await running();
     await give(lessonId, great, [ada.id]);
