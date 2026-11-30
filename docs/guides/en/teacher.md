@@ -425,7 +425,7 @@ In a class with both Class Points and Achievements on, the dock has one button, 
 Rules to remember:
 
 - A child's total never goes below 0: a minus point at 0 is recorded, the total stays 0.
-- **Undo** takes a give back, and anything it just reached (reward steps and the Class Points achievements it earned), for 10 minutes from the moment the give reached the server. If the device was offline and the 10 minutes passed before it came back, the give stays and you take it back in the teacher area (below).
+- **Undo** takes a give back, and the reward steps and Class Points achievements that very give earned, for 10 minutes from the moment the give reached the server (time spent offline before it arrived does not count). A privilege you already ticked as done, and a step the child's earlier points still support, stay. If the 10 minutes passed before the give came back from offline, the give stays and you take it back in the teacher area (below).
 - The board card of a child shows the total in words ("48 points").
 
 ### Minus points: what the class sees
@@ -465,14 +465,14 @@ The **Privileges** page in **Today** lists every privilege a child reached, with
 The **Class points** page in **Today** lists each child's points in name order.
 
 - **Reset** starts one child again from 0; **Reset the whole class** does it for every child. Nothing resets by itself and there are no periods. The dialog says what stays: the history, and the rewards already reached. You can undo a reset for 10 minutes.
-- **History** lists every point given, with filters (**Child**, **Kind**). **Take back** removes a line's points, with a reason only you see. The line stays in the history, marked as taken back. Taking back later points does not remove a step the points reached; Undo on the give screen does, within its 10 minutes.
-- **Rewards**: you can take a reward away from a child by hand with **Take away** and a reason only you see (the child and the class never see it), and **Give back** later. The points do not change.
+- **History** lists every point given, with filters (**Child**, **Kind**). **Take back** removes a line's points, with a reason. The reason is hidden from the child and the class, but the school's records keep it (the history of changes and the data exports). The line stays in the history, marked as taken back. Taking back later points does not remove a step the points reached; Undo on the give screen does, within its 10 minutes.
+- **Rewards**: you can take a reward away from a child by hand with **Take away** and a reason. The child and the class never see the reason, and it is not written in the history of changes or in the child's own export; the administrator's full export holds it, like your private notes. **Give back** later. The points do not change.
 
 ### Reports, achievements and AI tools
 
-- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted in your reports only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)). The history of changes and the data exports (the full export and one child's export) still hold every point given, minus points too, so the school can answer for what happened and a family can ask to see their child's data. The step and privilege columns count up to the end of the period; where a child has no step or privilege it says "none".
+- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted in your reports only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)). The history of changes and the data exports (the full export and one child's export) still hold every point given, minus points too, so the school can answer for what happened and a family can ask to see their child's data. The step and privilege columns count up to the end of the period, out of the steps the ladder had then plus any the child earned; where a child has no step or privilege it says "none", and with a ladder but no step reached yet the steps column says 0 out of the number of steps.
 - **Achievements** has a **Class Points** group of automatic achievements: your first class point, 50, 100 and 200 plus points earned, a reward step reached, a privilege enjoyed. They count plus points only, so a minus point never stops one, and a reset does not take one away.
-- **My points** on the child's own page shows their total, the next reward, the steps reached, their privileges and their character, and lets them choose a character at home. It never lists minus points or other children, and it celebrates a new reward once.
+- **My points** on the child's own page shows their total, the next reward, the steps reached, their privileges and their character, and lets them choose a character at home. It never lists minus points or other children, and it celebrates a new reward once, when the page is opened (a reward that arrives while the page is already open waits for the next visit).
 
 ## Class Points characters
 

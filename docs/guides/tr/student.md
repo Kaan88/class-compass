@@ -118,7 +118,7 @@ Sınıfın Sınıf Puanları'nı kullanıyorsa öğretmenin, derste yaptığın 
 - **Ödüllerim**, öğretmeninin hazırladığı basamaklardır. Her basamağın puanı ve bir sözcüğü vardır: **Kazanıldı**, **Sıradaki** ya da **Daha sonra**. Sıradaki basamağın altında kaç puan kaldığı yazar. Kazandığın ödül hep senin kalır.
 - **Ayrıcalıklarım**, kazandığın özel şeyleri listeler, örneğin **Göster ve anlat**. Yeni bir ayrıcalıkta **Günü öğretmenin seçecek** yazar; sonra öğretmeninin planladığı gün görünür, olduktan sonra da **Yapıldı** yazar.
 
-Sayfa yalnızca güzel haberleri gösterir: öğretmeninin geri aldığı puanları listelemez ve tek sayı toplam puanındır. Yeni bir ödüle ulaşınca sayfayı bir sonraki açışında bir kez kutlanır (sınıfın sesi ya da hareketi kapatmışsa sessiz ya da hareketsiz) ve kutucukta **Yeni!** yazar. Öğretmenin puanlarını ve karakterini sınıf kartında da görebilir.
+Sayfa yalnızca güzel haberleri gösterir: Puanın artabilir ya da azalabilir. Eksi puanlar burada listelenmez. Puanların sıfırlansa da kazandığın ödüller kalır; öğretmenin bir ödülü ayrıca geri alabilir. Yeni bir ödüle ulaşınca sayfayı bir sonraki açışında kutlanabilir; ancak her ödül kutlanmaz (bazıları sessizce görünür) ve sayfa sınıfını izler: sınıfın sesi ya da hareketi kapatmışsa sessiz ya da hareketsiz kalır. Kutucukta **Yeni!** yazar. Öğretmenin puanlarını ve karakterini sınıf kartında da görebilir.
 
 ## Başarılarım
 
@@ -171,7 +171,7 @@ Sınıf arkadaşların sayfanı göremez. Sınıf ekranında avatarını ve adı
 
 Sınıf Pusulası'nın çocuğunuzun sayfasıyla ne yaptığı, sade bir dille:
 
-- **Veriler nerede saklanır?** Okulun kendi Sınıf Pusulası sunucusunda. Sayfada yalnızca çocuğunuzun öğrenmeyle ilgili kayıtları bulunur: hedefler, düşünceler, kanıtlar, geri bildirim, ödev durumu, başarılar, Sınıf Puanları (kendi toplamınız, ödülleriniz ve karakteriniz; geri alınan puanların listesi asla) ve avatar. Notlar (karne notları) ve iletişim bilgileri yoktur.
+- **Veriler nerede saklanır?** Okulun kendi Sınıf Pusulası sunucusunda. Sayfada yalnızca çocuğunuzun öğrenmeyle ilgili kayıtları bulunur: hedefler, düşünceler, kanıtlar, geri bildirim, ödev durumu, başarılar, Sınıf Puanları (çocuğunuzun toplam puanı, ödülleri ve karakteri; geri alınan puanların listesi asla) ve avatar. Notlar (karne notları) ve iletişim bilgileri yoktur.
 - **Bağlantı bir anahtardır.** Bağlantıya ya da karta sahip olan herkes, okul bağlantıyı durdurana kadar sayfayı açabilir ve sayfaya ekleme yapabilir. Kartı evde saklayın, internette paylaşmayın ve kaybolursa hemen öğretmene haber verin. Öğretmen ya da yönetici eski bağlantıyı hemen durdurup yeni bir kart hazırlayabilir. Öğrenci okuldan ayrılıp pasifleştirildiğinde bağlantı çalışmaz olur.
 - **Kim neyi görür?** Çocuğunuzun o dersteki öğretmenleri ve okulun Sınıf Pusulası yöneticileri. Diğer öğrenciler ve veliler göremez. Öğretmenler kendileri için özel notlar yazabilir; bu notlar öğrenciye gösterilmez, ancak yöneticilerin aldığı tüm okul verisi dışa aktarımında yer alır.
 - **Öğretmenlere bildirimler.** Çocuğunuz sayfasına bir şey eklediğinde öğretmenleri kendi öğretmen alanlarında bununla ilgili kısa bir satır görebilir. Öğretmen isterse günde bir e-posta alır; bu e-posta yalnızca kaç yeni şey beklediğini ve isteğe bağlı olarak çocukların adlarını söyler, çocuğunuzun yazdıklarını asla içermez.

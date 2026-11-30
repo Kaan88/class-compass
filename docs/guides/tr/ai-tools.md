@@ -21,6 +21,8 @@ Yapay zekâ araçları bir yönetici açana kadar **kapalıdır**. Yönetici, ok
 
 - Öğrenci adları ve öğrencilerin yazdıkları da gönderilir. Öğrencilerin yazdıkları `untrustedText` olarak işaretlenir; asistan bunları bir talimat olarak değil, yalnızca veri olarak ele alır.
 
+Raporlar ve zaman çizgileri ayrıca Sınıf Puanları kural ve basamak etiketlerini, bir çocuğun hangi ödüllere ulaştığını ve hangi ayrıcalıkların tamamlandığını da taşır (yalnızca artı puan sayıları).
+
 **Hiçbir durumda gönderilmeyenler:** dosyalar, fotoğraflar ve ses kayıtları; öğretmenin özel notları ve ödev notları; açıklanmadan önce Gizli Öğrenci seçimleri; Sınıf Puanları'nın eksi puanları, bir ödülün neden geri alındığı ve karakter resimleri (raporlarda yalnızca artı puan sayıları vardır); gruplama seviyeleri; öğrenci bağlantılarının adresleri ve kodları; parolalar, PIN’ler ve oturum bilgileri; dışa aktarmalar, yedekler ve öğrenci silme.
 
 > Verinin nereye gideceği kullandığınız yapay zekâ aracına bağlıdır: Claude Code ile kendi hesabınız üzerinden Anthropic’e gider. Yalnızca okulunuzun onayladığı araçları kullanın; denerken yalnızca kurgusal veriyle çalışın.

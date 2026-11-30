@@ -118,7 +118,7 @@ If your class uses Class Points, your teacher gives you points for good things y
 - **My rewards** is the ladder your teacher set up. Every step has its points and a word: **Reached**, **Next** or **Later**. Under the next step it says how many more points to go. A reward you have reached stays yours.
 - **My privileges** lists the special things you earned, for example **Show and tell**. A new one says **Your teacher will choose the day**; later it shows the day your teacher planned, and when it has happened, **Done**.
 
-The page shows only the good news: it does not list the points your teacher took away, and your total is the only number. When you reach a new reward, the page celebrates it once the next time you open it (with the sound off or without movement if your class has those switched off), and the tile says **New!**. Your teacher can also see your points and your character on the classroom card.
+The page shows only the good news: your total can go up or down, and the points taken away are not listed here. Even if your points start again from zero, the rewards you earned stay yours; your teacher can also take back a reward by hand. When you reach a new reward the page can celebrate it the next time you open it, but not every reward is celebrated (some are simply there), and the page follows your class: with the sound or the movement switched off for your class, it stays quiet or still. The tile says **New!**. Your teacher can also see your points and your character on the classroom card.
 
 ## My achievements
 
