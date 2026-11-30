@@ -41,7 +41,7 @@ type LessonRow = typeof lessons.$inferSelect;
 const MODULE = 'classPoints';
 
 /** The account behind the actor (an AI tool acts as `mcp` for an account, so never read `ctx.user` directly). */
-const userId = (ctx: RequestContext): string => actorUserId(ctx.actor) ?? userId(ctx);
+const userId = (ctx: RequestContext): string => actorUserId(ctx.actor) ?? requireUser(ctx).id;
 
 const ruleDto = (r: RuleRow): C.PointRule => ({ id: r.id, label: r.labelJson, icon: r.icon as BadgeIcon, value: r.value, archived: r.archivedAt !== null });
 
