@@ -88,7 +88,7 @@ export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = 
       screen: 'points',
       label: 'student.tile.points',
       Icon: IconStar,
-      isNew: (d) => d.fresh.some((r) => !r.quiet),
+      isNew: (d) => [d, ...d.others].some((c) => c.fresh.some((r) => !r.quiet)),
       render: (p) => <ClassPointsScreen data={p.data} titleId={p.titleId} />,
     },
   ],

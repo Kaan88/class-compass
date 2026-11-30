@@ -128,7 +128,7 @@ describe('the section on the student page (CPT-13)', () => {
     };
     walk(sectionOf(JSON.parse(page)));
     expect(numbers.every((n) => n >= 0)).toBe(true);
-    expect(Object.keys(sectionOf(JSON.parse(page))).sort()).toEqual(['canChoose', 'character', 'contextId', 'fresh', 'options', 'privileges', 'steps', 'total']);
+    expect(Object.keys(sectionOf(JSON.parse(page))).sort()).toEqual(['canChoose', 'character', 'className', 'contextId', 'fresh', 'options', 'others', 'privileges', 'steps', 'total']);
   });
 
   it('the student page, the classroom card and the report never even READ the take-away reason or who took it (D-221)', async () => {
@@ -151,6 +151,23 @@ describe('the section on the student page (CPT-13)', () => {
     }
     expect(seen.some((q) => /class_point_reached/u.test(q))).toBe(true);
     expect(seen.filter((q) => /take_reason|taken_by/u.test(q))).toEqual([]);
+  });
+
+  it('two class+subjects of the same subject: the child gets both, side by side with their own totals, never added together (CPT-13)', async () => {
+    const { lessonId, great } = await running();
+    await give(lessonId, great, [ada.id]);
+    const second = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.mehmet.id, classId: s.c3a.id, subjectId: s.english.id }));
+    await enable(second.id, true, s.teacherB);
+    const data = await section();
+    expect(data).toMatchObject({ contextId: s.ctxA.id, className: '3-A', total: 2 });
+    expect(data.others).toHaveLength(1);
+    expect(data.others[0]).toMatchObject({ contextId: second.id, className: '3-A', total: 0 });
+    expect(data.others[0]).not.toHaveProperty('others');
+    // Marking seen works for rewards of both class+subjects.
+    expect((await section(boraPhone)).others).toHaveLength(1);
+    // A child with one class+subject has an empty list.
+    await enable(second.id, false, s.teacherB);
+    expect((await section()).others).toEqual([]);
   });
 
   it('a reward the teacher took away is not listed, not fresh and not next; giving it back lists it again (D-221)', async () => {
@@ -266,6 +283,12 @@ describe('choosing a character at home (CPT-12, CPT-13, D-223)', () => {
     expect(data.character).toBeNull();
     expect(data.options.map((o: any) => o.id)).not.toContain(pic.id);
     expect((await choose(adaPhone, s.ctxA.id, pic.id)).status).toBe(409);
+  });
+
+  it('the page carries the class switches for animation and sound and the class volume, so a celebration at home follows them (S38d review)', async () => {
+    expect((await pageOf(adaPhone)).display).toEqual({ animations: true, sounds: true, soundVolume: 80 });
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { soundsEnabled: false, animationsEnabled: false }));
+    expect((await pageOf(adaPhone)).display).toMatchObject({ animations: false, sounds: false });
   });
 
   it('an archived class keeps its rewards readable but offers no celebration and cannot be marked seen (D-221)', async () => {

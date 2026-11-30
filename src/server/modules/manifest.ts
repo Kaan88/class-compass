@@ -122,6 +122,11 @@ export interface StudentPageContribution {
   key: StudentPageSection['key'];
   order: number;
   build: (ctx: RequestContext, input: StudentPageInput) => StudentPageSection['data'] | null;
+  /**
+   * When the student is in two classes that teach the same subject, the first (oldest) class answers; a contribution with `merge`
+   * is asked to fold the later class's section into the first one (never combining numbers), otherwise the later one is left out.
+   */
+  merge?: (first: StudentPageSection['data'], other: StudentPageSection['data']) => StudentPageSection['data'];
 }
 
 /**

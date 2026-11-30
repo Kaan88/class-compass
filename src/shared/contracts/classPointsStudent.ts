@@ -37,8 +37,10 @@ export type StudentPrivilege = z.infer<typeof StudentPrivilege>;
 export const StudentFreshReward = z.object({ reachedId: Id, kind: z.enum(['character', 'privilege']), threshold: z.number().int(), label: LocalizedText, /** No give reached it: reported as seen, never celebrated. */ quiet: z.boolean() });
 export type StudentFreshReward = z.infer<typeof StudentFreshReward>;
 
-export const StudentClassPointsSection = z.object({
+const StudentPointsClass = z.object({
   contextId: Id,
+  /** The class's name, so a child in two classes of one subject can tell them apart. */
+  className: z.string(),
   /** From 0 up. */
   total: z.number().int().min(0),
   /** False when the class can no longer be written (an archived class or year). */
@@ -50,7 +52,10 @@ export const StudentClassPointsSection = z.object({
   privileges: z.array(StudentPrivilege),
   fresh: z.array(StudentFreshReward),
 });
+/** The same section for each OTHER class of the same subject the child is in (never combined totals); empty for almost every child. */
+export const StudentClassPointsSection = StudentPointsClass.extend({ others: z.array(StudentPointsClass) });
 export type StudentClassPointsSection = z.infer<typeof StudentClassPointsSection>;
+export type StudentPointsClass = z.infer<typeof StudentPointsClass>;
 
 /** The child chooses their own character for a class+subject (a picture they may choose, nothing else). */
 export const studentChooseCharacter = endpoint({

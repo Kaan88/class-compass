@@ -410,6 +410,7 @@ export const en = {
   'studentPoints.saved': 'Saved. {name} is now your character.',
   'studentPoints.choiceFailed': 'The character could not be saved. Please try again.',
   'studentPoints.notAvailable': 'This character is not available now.',
+  'studentPoints.whichClass': 'Which class?',
   'studentPoints.readOnly': 'This class is closed, so the character cannot be changed now.',
   'studentPoints.rewardsTitle': 'My rewards',
   'studentPoints.stateReached': 'Reached',

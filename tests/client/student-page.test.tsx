@@ -338,6 +338,7 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
     student: { fullName: 'Deniz Örnek', initials: 'DÖ', avatarHue: 120 },
     className: '3-Demo',
     theme,
+    display: { animations: true, sounds: true, soundVolume: 80 },
     language,
     media: { photos: false, audio: false, documents: false, video: false },
     subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'achievements', data: { earned, locked: [], level: null } }] }],

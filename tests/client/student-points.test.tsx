@@ -4,7 +4,7 @@
  * screen (total, what is next, the ladder in words, privileges, the character and choosing one at home), no minus
  * anywhere, and the first-visit celebration that tells the server which rewards were seen. Fictional data only.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,8 @@ import { resetSeenQueueForTests } from '../../src/client/student/AchievementsSec
 import { resetPointsCelebrationForTests } from '../../src/client/student/PointsCelebration.ts';
 import { StudentApp } from '../../src/client/student/StudentApp.tsx';
 import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
+import { getDisplay, setDisplay } from '../../src/client/lib/display.ts';
+import { sounds } from '../../src/client/themes/index.tsx';
 import { en, tr } from '../messages.ts';
 
 afterEach(() => {
@@ -32,6 +34,8 @@ const PIC_A = '0190aaaa-0000-7000-8000-0000000000a1';
 const PIC_B = '0190aaaa-0000-7000-8000-0000000000a2';
 const data = (over: Partial<StudentClassPointsSection> = {}): StudentClassPointsSection => ({
   contextId: CTX,
+  className: '3A',
+  others: [],
   total: 7,
   canChoose: true,
   character: { id: PIC_A, name: { en: 'Pebble Bot', tr: 'Çakıl Robot' } },
@@ -117,7 +121,7 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
   it('choosing a character saves at once, marks it "Mine" and says so in words; a failure says so and keeps the old choice', async () => {
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({ pictureId: PIC_B }));
     vi.stubGlobal('fetch', fetch);
-    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    const view = render(wrap(<ClassPointsSection data={data()} titleId="t" />));
     const options = screen.getAllByTestId('student-points-option');
     expect(options.map((o) => o.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
     fireEvent.click(options[1]!);
@@ -126,15 +130,21 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
     expect(String(url)).toBe(`/api/student/class-points/contexts/${CTX}/character`);
     expect(init?.method).toBe('PUT');
     expect(JSON.parse(String(init?.body))).toEqual({ pictureId: PIC_B });
-    expect(screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    // Once the page was fetched again it is the page that says which character is mine: it shows the saved choice ...
+    const pressed = () => screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'));
+    view.rerender(wrap(<ClassPointsSection data={data({ character: { id: PIC_B, name: { en: 'Puff Cloud', tr: 'Pofuduk Bulut' } } })} titleId="t" />));
+    expect(pressed()).toEqual(['false', 'true']);
+    // ... and a later choice made on the classroom board is not hidden behind the one made here (S38d review).
+    view.rerender(wrap(<ClassPointsSection data={data({ character: { id: PIC_A, name: { en: 'Pebble Bot', tr: 'Çakıl Robot' } } })} titleId="t" />));
+    expect(pressed()).toEqual(['true', 'false']);
 
     fetch.mockImplementationOnce(async () => json({ error: { code: 'CONFLICT', message: 'x', details: { reason: 'CHARACTER_NOT_AVAILABLE' } } }, 409));
-    fireEvent.click(screen.getAllByTestId('student-points-option')[0]!);
+    fireEvent.click(screen.getAllByTestId('student-points-option')[1]!);
     expect((await screen.findByTestId('student-points-status')).textContent).toBe(en['studentPoints.notAvailable']);
     fetch.mockImplementationOnce(async () => json({ error: { code: 'INTERNAL', message: 'x' } }, 500));
-    fireEvent.click(screen.getAllByTestId('student-points-option')[0]!);
+    fireEvent.click(screen.getAllByTestId('student-points-option')[1]!);
     expect((await screen.findByTestId('student-points-status')).textContent).toBe(en['studentPoints.choiceFailed']);
-    expect(screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    expect(screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
   });
 
   it('the bar starts at the highest reward reached at or below the total: after minus points the total can sit under a reached step', () => {
@@ -179,11 +189,39 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
   });
 });
 
+describe('a child in two class+subjects of one subject (CPT-13, S38d review)', () => {
+  const OTHER = '0190aaaa-0000-7000-8000-0000000000c2';
+  const second = (over: Partial<StudentClassPointsSection> = {}) => {
+    const { others, ...own } = data({ contextId: OTHER, className: '3B', total: 40, character: null, ...over });
+    return others.length ? { ...own } : own;
+  };
+
+  it('offers a choice of class, each with its own total, never added together', () => {
+    render(wrap(<ClassPointsSection data={data({ className: '3A', others: [second()] })} titleId="t" />));
+    const group = screen.getByTestId('student-points-classes');
+    const buttons = within(group).getAllByRole('button');
+    expect(buttons.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['3A', 'true'], ['3B', 'false']]);
+    expect(screen.getByTestId('student-points-total').textContent).toBe('7 points');
+    fireEvent.click(buttons[1]!);
+    expect(screen.getByTestId('student-points-total').textContent).toBe('40 points');
+    expect(screen.getByTestId('student-points-total').textContent).not.toContain('47');
+  });
+
+  it('no selector for one class; the tile is new when ANY class has a loud new reward', () => {
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    expect(screen.queryByTestId('student-points-classes')).toBeNull();
+    const fresh = [{ reachedId: 'r1', kind: 'character' as const, threshold: 10, label: {}, quiet: false }];
+    const tile = tilesOf([{ key: 'classPoints', data: data({ others: [second({ fresh })] }) }])[0]!;
+    expect(tile.isNew).toBe(true);
+  });
+});
+
 describe('the first-visit celebration (CPT-13, D-221)', () => {
   const page = (section: StudentClassPointsSection, language = { mainLanguage: 'en', secondLanguageEnabled: false }, extra: unknown[] = []) => ({
     student: { fullName: 'Deniz Örnek', initials: 'DÖ', avatarHue: 120 },
     className: '3-Demo',
     theme: 'default',
+    display: { animations: true, sounds: true, soundVolume: 80 },
     language,
     media: { photos: false, audio: false, documents: false, video: false },
     subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'classPoints', data: section }, ...extra] }],
@@ -201,6 +239,7 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
         <StudentApp token={null} />
       </QueryClientProvider>,
     );
+    return qc;
   };
 
   it('a reward reached since the last visit is celebrated once, in words, and reported as seen; the page is fetched again', async () => {
@@ -257,6 +296,40 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
     open();
     expect((await screen.findByTestId('celebration')).textContent).toContain('New achievement: Kind helper!');
     await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['q-1']]));
+  });
+
+  it('the class switches for animation and sound apply at home: both off on a fresh load means no overlay and no sound, and the reward is still reported (S38d review)', async () => {
+    const fresh = [{ reachedId: 'r-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell' }, quiet: false }];
+    const off = { ...page(data({ fresh })), display: { animations: false, sounds: false, soundVolume: 80 } };
+    const fetch = serve([off]);
+    vi.stubGlobal('fetch', fetch);
+    const play = vi.spyOn(sounds, 'play').mockReturnValue(true);
+    try {
+      open();
+      await screen.findByTestId('student-tile-points');
+      await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['r-1']]));
+      expect(getDisplay()).toMatchObject({ classAnimations: false, classSounds: false });
+      expect(screen.queryByTestId('celebration')).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    } finally {
+      play.mockRestore();
+      setDisplay({ classAnimations: true, classSounds: true, soundVolume: 80 });
+    }
+  });
+
+  it('only the opening of a visit celebrates rewards: a loud reward that arrives on a later refetch stays unseen for the next visit (S38d review)', async () => {
+    const later = [{ reachedId: 'r-late', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell' }, quiet: false }];
+    const fetch = serve([page(data({ fresh: [] })), page(data({ fresh: later }))]);
+    vi.stubGlobal('fetch', fetch);
+    const qc = open();
+    await screen.findByTestId('student-tile-points');
+    await act(() => qc.invalidateQueries());
+    await vi.waitFor(() => expect(fetch.mock.calls.filter(([u]) => String(u).includes('/api/student/page')).length).toBe(2));
+    await act(() => new Promise((r) => setTimeout(r, 150)));
+    expect(screen.queryByTestId('celebration')).toBeNull();
+    expect(seenBodies(fetch)).toEqual([]);
+    // It is still new: the tile says so, for the next visit.
+    expect(screen.getByTestId('student-tile-points').textContent).toContain(en['student.tile.new']);
   });
 
   it('a quiet reward (no give reached it) is reported as seen but not celebrated', async () => {

@@ -6,7 +6,7 @@
  * history, no other child, no rank. This file reads no table itself (the owners are `ledger.ts`, `steps.ts` and
  * `characters.ts`).
  */
-import type { StudentClassPointsSection } from '../../../shared/contracts/classPointsStudent.ts';
+import type { StudentClassPointsSection, StudentPointsClass } from '../../../shared/contracts/classPointsStudent.ts';
 import { tx } from '../../db/client.ts';
 import { requireStudent, type RequestContext } from '../../lib/context.ts';
 import type { StudentPageInput } from '../manifest.ts';
@@ -26,7 +26,13 @@ export function studentPointsSection(ctx: RequestContext, input: StudentPageInpu
   const character = studentCharacterState(ctx, context, cls, studentId);
   const rewards = studentRewards(ctx.db, context.id, studentId, total);
   // The records of a class that can no longer be written stay readable, but nothing in them is new: no celebration is offered and nothing is marked seen (S38d review).
-  return { contextId: context.id, total, canChoose: character.canChoose, character: character.current, options: character.options, ...rewards, fresh: character.canChoose ? rewards.fresh : [] };
+  return { contextId: context.id, className: cls.name, others: [], total, canChoose: character.canChoose, character: character.current, options: character.options, ...rewards, fresh: character.canChoose ? rewards.fresh : [] };
+}
+
+/** A child in two classes of one subject: the later class's section is listed beside the first one, never added to it. */
+export function mergeStudentPoints(first: StudentClassPointsSection, other: StudentClassPointsSection): StudentClassPointsSection {
+  const { others: _others, ...own } = other;
+  return { ...first, others: [...first.others, own satisfies StudentPointsClass] };
 }
 
 export function markSeen(ctx: RequestContext, reachedIds: readonly string[]) {

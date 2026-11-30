@@ -7,6 +7,7 @@
  */
 import type { StudentPage, StudentPageSection } from '../../../shared/contracts/goals.ts';
 import { DEFAULT_CLASS_LANGUAGE, studentPageLanguage } from '../../../shared/classLanguage.ts';
+import { DEFAULT_SOUND_VOLUME } from '../../../shared/classDisplay.ts';
 import { DEFAULT_THEME } from '../../../shared/themes.ts';
 import { initials } from '../../../shared/text/turkish.ts';
 import { requireStudent, type RequestContext } from '../../lib/context.ts';
@@ -30,14 +31,19 @@ export function studentPage(ctx: RequestContext): StudentPage {
       subjects.push(entry);
     }
     for (const c of studentPageContributions(ctx.db, sc.context.id)) {
-      if (entry.sections.some((s) => s.key === c.key)) continue;
+      const taken = entry.sections.find((s) => s.key === c.key);
+      if (taken && !c.merge) continue;
       const data = c.build(ctx, { studentId, context: sc.context, cls: sc.cls });
-      if (data !== null) entry.sections.push({ key: c.key, data } as StudentPageSection);
+      if (data === null) continue;
+      if (taken) taken.data = c.merge!(taken.data, data) as typeof taken.data;
+      else entry.sections.push({ key: c.key, data } as StudentPageSection);
     }
   }
   return {
     student: { fullName: scope.student.fullName, initials: initials(scope.student.fullName), avatarHue: scope.student.avatarHue },
     className: scope.classes.length ? scope.classes.map((c) => c.name).join(', ') : null,
+    // A switch is on only when every class the child is in has it on (the quietest class decides).
+    display: { animations: scope.classes.every((c) => c.animationsEnabled), sounds: scope.classes.every((c) => c.soundsEnabled), soundVolume: scope.classes[0]?.soundVolume ?? DEFAULT_SOUND_VOLUME },
     theme: scope.classes[0] ? effectiveTheme(ctx.db, scope.classes[0].theme) : DEFAULT_THEME,
     // The student-page language of the class (S13b2, D-117): the class mode unless the class gives its student pages their own.
     language: scope.classes[0] ? studentPageLanguage(scope.classes[0]) : DEFAULT_CLASS_LANGUAGE,

@@ -403,6 +403,7 @@ export const tr = {
   'studentPoints.saved': 'Kaydedildi. Karakterin artık {name}.',
   'studentPoints.choiceFailed': 'Karakter kaydedilemedi. Lütfen yeniden dene.',
   'studentPoints.notAvailable': 'Bu karakter şu anda seçilemiyor.',
+  'studentPoints.whichClass': 'Hangi sınıf?',
   'studentPoints.readOnly': 'Bu sınıf kapandığı için karakter şimdi değiştirilemez.',
   'studentPoints.rewardsTitle': 'Ödüllerim',
   'studentPoints.stateReached': 'Kazanıldı',
