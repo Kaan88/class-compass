@@ -26,7 +26,7 @@ does not back.
 | S44 passkey autofill (D-232) | up to `3abe775` | Sonnet worker | Opus (two rounds, 2026-11-30) | Conditional mediation, separate challenge cookies, start limit 300/15 min. Real-device checks open. |
 | S40 address-change notice and re-authentication lock (D-228) | `dc7f5ed`…`8a23de0` | Sonnet worker, finished by a GPT-6.2 Sol worker | Opus (two rounds, 2026-11-30; fixes made) | Security-relevant: per-account lock reserved before the hash check, route limit 100/15 min per address, the general admin notification infrastructure (category rules, dedupe modes, client registry). Linux visual baseline for admin home still to update via CI. |
 | S43 daily sign-in summary for admins (D-231, migration 0040) | `a25bbff`, `355a146` | Sonnet worker, finished by a GPT-6.2 Sol worker | Opus (one round, 2026-11-30; fixes made) | Counts only (no identities, IPs or credentials); single wrong PINs not counted; also by email; catch-up before 07:00 dated yesterday. Real SMTP delivery and the owner's screen check open. |
-| S38a Class Points: rules, points, combined give screen | branch `s38a` (range added when merged) | Sonnet worker | Opus reviewer (pending) | In progress, 2026-11-30. |
+| S38a Class Points: rules, points, combined give screen (D-219..D-226, migration 0041) | `97e6cc3`…`e28038d` | Sonnet worker | Opus (two rounds, 2026-11-30; fixes made) | Rule 7 exception (minus points only as they happen), Undo 10 min on the server's clock from the give's arrival, combined dock button replacing Achievements in place, marker scan over every classroom GET. Largest item; worth the first Fable look. |
 
 ## Checked: nothing older is missing a review
 
