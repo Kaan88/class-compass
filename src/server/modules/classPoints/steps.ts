@@ -523,15 +523,16 @@ export function setPrivilegeState(ctx: RequestContext, input: In<typeof C.setPri
     const cls = getClass(ctx.db, context.classId);
     const today = localDate(ctx.now(), effectiveTimezone(ctx.db, cls));
     let patch: Partial<ReachedRow>;
-    if (input.state === 'owed') patch = { privilegeState: 'owed', plannedDate: null, doneDate: null };
+    if (input.state === 'owed') patch = { privilegeState: 'owed', plannedDate: null, doneDate: null, doneAt: null };
     else if (input.state === 'planned') {
       if (!input.date) throw new AppError('VALIDATION', 'Choose a day', { reason: 'DATE_REQUIRED' });
       if (input.date < today) throw new AppError('VALIDATION', 'Choose today or a later day', { reason: 'DATE_IN_THE_PAST' });
-      patch = { privilegeState: 'planned', plannedDate: input.date, doneDate: null };
+      patch = { privilegeState: 'planned', plannedDate: input.date, doneDate: null, doneAt: null };
     } else {
       const doneOn = input.date ?? today;
       if (doneOn > today) throw new AppError('VALIDATION', 'A privilege cannot be done in the future', { reason: 'DATE_IN_THE_FUTURE' });
-      patch = { privilegeState: 'done', doneDate: doneOn };
+      // `done_date` is the day the teacher sees (she may pick an earlier one); `done_at` is when she ticked it, from the server clock (S38e review: "Start fresh" asks when it happened, not which day it is called).
+      patch = { privilegeState: 'done', doneDate: doneOn, doneAt: ctx.now() };
     }
     ctx.db.update(classPointReached).set(patch).where(eq(classPointReached.id, row.id)).run();
     if (patch.privilegeState === 'done') emitStudentActivity(ctx, { source: 'classPoints', studentIds: [row.studentId], contextId: context.id });
@@ -578,6 +579,8 @@ export interface ReachedFact {
   reachedAt: number;
   privilegeState: ReachedRow['privilegeState'];
   doneDate: string | null;
+  /** When the teacher ticked it done (server clock); null for a row done before this was recorded. */
+  doneAt: number | null;
 }
 
 export function reachedFactsOf(db: Db, contextId: string, studentIds?: readonly string[]): ReachedFact[] {
@@ -590,5 +593,6 @@ export function reachedFactsOf(db: Db, contextId: string, studentIds?: readonly 
     reachedAt: r.reachedAt,
     privilegeState: r.privilegeState,
     doneDate: r.doneDate,
+    doneAt: r.doneAt,
   }));
 }

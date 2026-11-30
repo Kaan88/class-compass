@@ -138,7 +138,7 @@ export function collectFactsMany(db: Db, studentIds: readonly string[], context:
     for (const g of liveGivesOf(db, context.id, ids)) if (g.value > 0) get(g.studentId).classPointsEarned.push({ at: g.occurredAt, value: g.value });
     for (const r of reachedFactsOf(db, context.id, ids)) {
       get(r.studentId).classPointSteps.push({ at: r.reachedAt });
-      if (r.privilegeState === 'done') get(r.studentId).classPointPrivileges.push({ at: Math.max(r.reachedAt, r.doneDate ? Date.parse(`${r.doneDate}T00:00:00Z`) : 0) });
+      if (r.privilegeState === 'done') get(r.studentId).classPointPrivileges.push({ at: Math.max(r.reachedAt, r.doneAt ?? (r.doneDate ? Date.parse(`${r.doneDate}T00:00:00Z`) : 0)) });
     }
   }
   return out;
