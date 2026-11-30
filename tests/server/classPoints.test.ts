@@ -288,30 +288,36 @@ describe('Undo (CPT-2)', () => {
     expect(await totalOf(ada)).toBe(1);
   });
 
-  it('an online device cannot stretch the 10 minutes: the envelope clientTime is not believed; a queued Undo counts from its tap time (CPT-2)', async () => {
+  it('the 10 minutes are the server’s: a device clock cannot stretch them, and a late Undo is refused while the give stays (CPT-2)', async () => {
     const { lessonId, plus } = await lessonWithPoints();
     const g = await give(lessonId, plus, [ada]);
     const tapped = env.clock.t + 9 * 60_000;
     env.clock.t += 20 * 60_000;
+    // A device clock that runs behind (or lies) says "9 minutes after the give": it counts for nothing, and a
+    // payload field naming a tap time is not part of the contract any more.
     const raw = (payload: Record<string, unknown>, clientTime?: number) =>
       ok(s.teacherA.post('/api/commands', { commands: [{ opId: v7(), type: 'classPoints.undo', contextId: s.ctxA.id, lessonId, ...(clientTime === undefined ? {} : { clientTime }), payload: { contextId: s.ctxA.id, lessonId, batchId: g.result.batchId, ...payload } }] })).then((r) => r.results[0]);
-    // A device clock that runs behind (or lies) says "9 minutes after the give": it counts for nothing.
     expect(await raw({}, tapped)).toMatchObject({ ok: false, error: { reason: 'POINTS_UNDO_PASSED' } });
-    // The tap time the device sends while its queue is delayed is believed, within its limits ...
-    expect(await raw({ undoneAt: env.clock.t + 60_000 })).toMatchObject({ ok: false, error: { reason: 'POINTS_UNDO_PASSED' } }); // future: now
-    expect(await raw({ undoneAt: 1 })).toMatchObject({ ok: false, error: { reason: 'POINTS_UNDO_PASSED' } }); // before the lesson: now
+    expect(await raw({ undoneAt: tapped }, tapped)).toMatchObject({ ok: false, error: { reason: 'POINTS_UNDO_PASSED' } });
+    // The give stays: its points still count, the screen's list still has it (no Undo button), the teacher area can void it.
     expect(await totalOf(ada)).toBe(1);
-    expect(await raw({ undoneAt: tapped })).toMatchObject({ ok: true, result: { alreadyUndone: false } });
+    const listed = (await view(lessonId)).gives;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ batchId: g.result.batchId, undoable: false });
+    const line = (await history()).lines[0].eventId as string;
+    await ok(s.teacherA.post(`/api/teacher/class-points/events/${line}/void`, { reason: 'Given by mistake' }));
     expect(await totalOf(ada)).toBe(0);
   });
 
-  it('a tap time older than a lesson can last is not believed', async () => {
+  it('a give tapped offline counts its 10 minutes from when it arrived, not from the tap time it claimed', async () => {
     const { lessonId, plus } = await lessonWithPoints();
-    const g = await give(lessonId, plus, [ada]);
-    const tapped = env.clock.t + 60_000;
-    env.clock.t += 3 * 3600_000;
-    const r = await ok(s.teacherA.post('/api/commands', { commands: [{ opId: v7(), type: 'classPoints.undo', contextId: s.ctxA.id, lessonId, payload: { contextId: s.ctxA.id, lessonId, batchId: g.result.batchId, undoneAt: tapped } }] }));
-    expect(r.results[0]).toMatchObject({ ok: false, error: { reason: 'POINTS_UNDO_PASSED' } });
+    const tapped = env.clock.t;
+    env.clock.t += 15 * 60_000;
+    const g = await give(lessonId, plus, [ada], { givenAt: tapped });
+    expect((await view(lessonId)).gives[0]).toMatchObject({ batchId: g.result.batchId, undoable: true });
+    env.clock.t += 9 * 60_000;
+    expect((await undo(lessonId, g.result.batchId)).ok).toBe(true);
+    expect(await totalOf(ada)).toBe(0);
   });
 
   it('only a give of the running lesson', async () => {

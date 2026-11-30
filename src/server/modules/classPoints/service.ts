@@ -13,13 +13,13 @@ import { classTotals } from '../../../domain/classPoints.ts';
 import { localDate } from '../../../domain/dates.ts';
 import type { BadgeIcon } from '../../../shared/achievements.ts';
 import { completeDefault, inLocales, seedLocales } from '../../../shared/classLanguage.ts';
-import { CLASS_POINTS_UNDO_MS, CLASS_POINTS_UNDO_QUEUE_MAX_MS, GIVE_LIMIT, GIVE_LIMIT_WINDOW_MS, HISTORY_PAGE_SIZE, MAX_ACTIVE_RULES_PER_SIGN, MINUS_SHOWN_MS, STARTER_RULES } from '../../../shared/classPoints.ts';
+import { CLASS_POINTS_UNDO_MS, GIVE_LIMIT, GIVE_LIMIT_WINDOW_MS, HISTORY_PAGE_SIZE, MAX_ACTIVE_RULES_PER_SIGN, MINUS_SHOWN_MS, STARTER_RULES } from '../../../shared/classPoints.ts';
 import type * as C from '../../../shared/contracts/classPoints.ts';
 import type { ClassroomCardItem } from '../../../shared/contracts/classroomCard.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { initials, normaliseName, sortByName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { classPointEvents, classPointResets, classPointRules, lessons, students, teachingContexts } from '../../db/schema.ts';
+import { classPointEvents, classPointResets, classPointRules, commandLog, lessons, students, teachingContexts } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
 import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
@@ -144,8 +144,12 @@ const lastSeq = (db: Db, contextId: string) => db.select({ m: max(classPointEven
 
 // ---------------------------------------------------------------- lesson state (classroom)
 /**
- * Changes with rule edits, teacher-area voids, resets and the module switch; gives bump the lesson
- * version. Reads only: the starter rules are written by the module's own GET and the teacher area.
+ * Changes with the ledger (`seq`), teacher-area voids, resets and the module switch; gives bump the lesson
+ * version. It does NOT cover rule edits (a give keeps a snapshot of the rule's label and icon, and the
+ * give screen reads the rules from its own GET) nor roster changes (a child who joined or left changes
+ * the totals sent to screens only at the next change of the lesson version, which attendance, a give or
+ * any lesson command makes; the totals of children who stayed are unaffected, so a late refresh is
+ * harmless). Reads only: the starter rules are written by the module's own GET and the teacher area.
  */
 export function classPointsStamp(ctx: RequestContext, context: ContextRow): string {
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) return 'off';
@@ -160,6 +164,18 @@ export function classPointsStamp(ctx: RequestContext, context: ContextRow): stri
     .where(eq(classPointResets.contextId, context.id))
     .get();
   return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}`;
+}
+
+/**
+ * When each give ARRIVED on the server (the command log's time, `ctx.now()` when it was applied). The 10
+ * minutes of an Undo count from here, never from `occurredAt`, which a device may have claimed (a give
+ * tapped offline keeps its tap time there). A give without a log row (not given through a command) falls
+ * back to `occurredAt`.
+ */
+function arrivals(db: Db, rows: readonly EventRow[]): Map<string, number> {
+  const ids = [...new Set(rows.map((r) => r.batchId))];
+  const logged = new Map(ids.length ? db.select({ opId: commandLog.opId, at: commandLog.createdAt }).from(commandLog).where(inArray(commandLog.opId, ids)).all().map((r) => [r.opId, r.at] as const) : []);
+  return new Map(rows.map((r) => [r.batchId, logged.get(r.batchId) ?? r.occurredAt]));
 }
 
 /** One line per give (batch) of the rows, newest first; `live` keeps only the children whose point still counts. */
@@ -206,9 +222,11 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
   ensureStarterRules(ctx, context, getClass(ctx.db, context.classId));
   const active = getActiveLesson(ctx.db, context.id);
   const now = ctx.now();
+  const lessonRows = active && active.id === lessonId ? ctx.db.select().from(classPointEvents).where(eq(classPointEvents.lessonId, active.id)).orderBy(desc(classPointEvents.seq)).all() : [];
+  const arrived = arrivals(ctx.db, lessonRows);
   const gives =
     active && active.id === lessonId
-      ? batchesOf(ctx.db.select().from(classPointEvents).where(eq(classPointEvents.lessonId, active.id)).orderBy(desc(classPointEvents.seq)).all()).map(
+      ? batchesOf(lessonRows).map(
           ({ first, live }): C.PointGive => ({
             batchId: first.batchId,
             ruleId: first.ruleId,
@@ -216,7 +234,7 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
             icon: first.iconSnapshot as BadgeIcon,
             value: first.value,
             studentIds: live.map((r) => r.studentId),
-            undoable: now - first.occurredAt <= CLASS_POINTS_UNDO_MS,
+            undoable: now - (arrived.get(first.batchId) ?? first.occurredAt) <= CLASS_POINTS_UNDO_MS,
           }),
         )
       : [];
@@ -298,14 +316,10 @@ export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: Comman
   const live = rows.filter((r) => r.voidedAt === null);
   if (!live.length) return { batchId: p.batchId, alreadyUndone: true };
   const now = ctx.now();
-  // An Undo tapped in time while offline still counts when it arrives. The device sends `undoneAt` (the
-  // server's time as the device estimates it) only while its queue was delayed; it is believed when it is
-  // not in the future, not before the lesson or the give it takes back, and not older than a lesson can
-  // last. The envelope's `clientTime` is a device clock and is never used: a clock that runs behind
-  // would stretch the 10 minutes.
-  const floor = Math.max(lesson.startedAt, rows[0]!.occurredAt);
-  const tapped = p.undoneAt !== undefined && p.undoneAt <= now && p.undoneAt >= floor && now - p.undoneAt <= CLASS_POINTS_UNDO_QUEUE_MAX_MS ? p.undoneAt : now;
-  if (tapped - rows[0]!.occurredAt > CLASS_POINTS_UNDO_MS) throw new AppError('CONFLICT', 'Points can only be taken back for 10 minutes', { reason: 'POINTS_UNDO_PASSED' });
+  // The 10 minutes are the server's: from the give's arrival to the Undo's arrival, both `ctx.now()`. Neither
+  // the envelope's `clientTime` (a device clock) nor a time the device claims is used, so an Undo that waited
+  // in an offline queue past the window is refused; the give stays and can be taken back in the teacher area.
+  if (now - (arrivals(ctx.db, rows).get(p.batchId) ?? rows[0]!.occurredAt) > CLASS_POINTS_UNDO_MS) throw new AppError('CONFLICT', 'Points can only be taken back for 10 minutes', { reason: 'POINTS_UNDO_PASSED' });
   ctx.db
     .update(classPointEvents)
     .set({ voidedAt: now, voidedBy: userId(ctx) })

@@ -27,7 +27,7 @@ import { Tabs } from '../../ui/Tabs.tsx';
 import { awaitCommand, useLessonGroups, useLessonRoster } from '../lessons/lessonClient.ts';
 import { giveTabsFor } from '../registry.ts';
 import type { ClassroomContext, DashboardSlotProps } from '../types.ts';
-import { giveToStudents, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
+import { giveToStudents, restoreAfterRefusedUndo, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
 
 /** The button's name: "Points and achievements" while both modules are on, "Class Points" when it is alone. */
 export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.name');
@@ -93,7 +93,10 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
         setResult((r) => (r?.batchId === batchId ? null : r));
         setNote({ text: t('classPoints.undone'), kind: 'info' });
       })
-      .catch(() => setNote({ text: t('classPoints.undoFailed'), kind: 'error' }));
+      .catch(() => {
+        setNote({ text: t('classPoints.undoFailed'), kind: 'error' });
+        restoreAfterRefusedUndo(context.id);
+      });
   };
   const resultGive = result ? data.gives.find((g) => g.batchId === result.batchId) : undefined;
 

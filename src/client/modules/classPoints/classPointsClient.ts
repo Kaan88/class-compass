@@ -124,13 +124,17 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   return opId;
 }
 
+/** An Undo was refused (too late, or it failed): the give is still there, so read the list and the state again. */
+export function restoreAfterRefusedUndo(contextId: string) {
+  void queryClient.invalidateQueries({ queryKey: classPointsPrefix(contextId) });
+  void queryClient.invalidateQueries({ queryKey: lessonKey(contextId) });
+}
+
 export async function undoGive(p: { contextId: string; lessonId: string; batchId: string }): Promise<string> {
   const { contextId, lessonId, batchId } = p;
-  // The tap time travels only while the queue is delayed (offline, retrying or backed up): the server then
-  // counts the 10 minutes from the tap. Online it uses its own clock, which a device clock cannot stretch.
-  const st = getOutbox().getStatus();
-  const delayed = !st.online || st.retryAt !== null || st.pending > 0;
-  const queued = getOutbox().enqueue('classPoints.undo', { contextId, lessonId, batchId, ...(delayed ? { undoneAt: serverNow() } : {}) }, { contextId, lessonId });
+  // The 10 minutes are counted on the server (give arrival to Undo arrival): an Undo that waited offline
+  // past them is refused, and `restoreAfterRefusedUndo` brings the give back into the list.
+  const queued = getOutbox().enqueue('classPoints.undo', { contextId, lessonId, batchId }, { contextId, lessonId });
   const opId = await queued;
   queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: v.gives.filter((g) => g.batchId !== batchId) } : v));
   endsAt.set(batchId, 0);

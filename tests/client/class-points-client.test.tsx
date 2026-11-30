@@ -24,7 +24,7 @@ vi.mock('../../src/client/themes/index.tsx', async (importOriginal) => ({ ...(aw
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { activeLessonsKey, lessonKey, receivedAtOf, rosterKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
-const { classPointsInvalidation, classPointsKey, forgetChanges, undoGive, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
+const { classPointsInvalidation, classPointsKey, forgetChanges, restoreAfterRefusedUndo, undoGive, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
 const { ClassPointsSlot } = await import('../../src/client/modules/classPoints/GiveScreen.tsx');
 
 const CTX = 'context-fictional-1';
@@ -38,6 +38,7 @@ beforeEach(() => {
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity, refetchInterval: false, refetchOnMount: false } });
 });
 afterEach(() => {
+  outboxStatus = { pending: 1, rejected: [], online: true, retryAt: null };
   cleanup();
   queryClient.clear();
 });
@@ -57,26 +58,24 @@ describe('invalidation after a give or an Undo (CPT-1)', () => {
   });
 });
 
-describe('Undo sends its tap time only while the queue is delayed (CPT-2)', () => {
-  const payloadOf = () => enqueue.mock.calls[0]![1] as Record<string, unknown>;
+describe('Undo is judged on the server (CPT-2)', () => {
   const batchId = '0190f0f0-0000-7000-8000-0000000000aa';
-  afterEach(() => {
-    outboxStatus = { pending: 1, rejected: [], online: true, retryAt: null };
-  });
 
-  it('online with an empty queue the server clock decides (no undoneAt)', async () => {
-    outboxStatus = { pending: 0, rejected: [], online: true, retryAt: null };
-    await undoGive({ contextId: CTX, lessonId: LESSON, batchId });
-    expect(payloadOf()).toEqual({ contextId: CTX, lessonId: LESSON, batchId });
-  });
-
-  it('offline, retrying or backed up it names the tap time', async () => {
-    for (const status of [{ online: false, pending: 0, retryAt: null }, { online: true, pending: 0, retryAt: 5 }, { online: true, pending: 2, retryAt: null }]) {
+  it('the payload names the give only, offline or not (no tap time from the device)', async () => {
+    for (const status of [{ online: true, pending: 0, retryAt: null }, { online: false, pending: 2, retryAt: 5 }]) {
       enqueue.mockClear();
       outboxStatus = { rejected: [], ...status };
       await undoGive({ contextId: CTX, lessonId: LESSON, batchId });
-      expect(payloadOf().undoneAt, JSON.stringify(status)).toEqual(expect.any(Number));
+      expect(enqueue.mock.calls[0]![1]).toEqual({ contextId: CTX, lessonId: LESSON, batchId });
     }
+  });
+
+  it('a refused Undo makes the give list and the lesson state read again, so the give comes back', () => {
+    queryClient.setQueryData(classPointsKey(CTX, LESSON), { enabled: true, pointRules: [], gives: [] });
+    queryClient.setQueryData(lessonKey(CTX), { etag: null, data: {} });
+    restoreAfterRefusedUndo(CTX);
+    expect(queryClient.getQueryState(classPointsKey(CTX, LESSON))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(lessonKey(CTX))?.isInvalidated).toBe(true);
   });
 });
 

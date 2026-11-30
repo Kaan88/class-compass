@@ -851,6 +851,8 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
 
     await step(`classroom badge and celebrate ${where}`, async () => {
       // With Class Points on, the one "Points and achievements" button holds Achievements as its second tab (S38a, D-226).
+      const dockButton = d.getByTestId('dock-classPoints').or(d.getByTestId('dock-achievements'));
+      await expect(dockButton).toBeVisible(); // the board has drawn its dock before we count
       const dockKey = (await d.getByTestId('dock-classPoints').count()) ? 'classPoints' : 'achievements';
       await d.getByTestId(`dock-${dockKey}`).click();
       if (dockKey === 'classPoints') await d.getByTestId('dock-view-classPoints').getByRole('tab', { name: nm('Achievements') }).click();
