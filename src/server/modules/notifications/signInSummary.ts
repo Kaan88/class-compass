@@ -16,7 +16,7 @@ import { addDays, endOfLocalDay, localDate, localHour } from '../../../domain/da
 import { dateTimeFormat } from '../../../shared/intl.ts';
 import { categoryOn } from '../../../shared/notifications.ts';
 import { hourBucket, SIGN_IN_EVENT_KINDS, SIGN_IN_EVENT_RETENTION_DAYS, SIGN_IN_FIRST_WINDOW_MS, SIGN_IN_MAX_WINDOW_MS, SIGN_IN_SUMMARY_HOUR, SIGN_IN_WINDOW_DATE_OPTIONS, signInTotal, type SignInCounts } from '../../../shared/signInAlerts.ts';
-import { flushSignInEvents } from '../auth/signInAlerts.ts';
+import { flushSignInEvents, hasQueuedBefore } from '../auth/signInAlerts.ts';
 import { tx } from '../../db/client.ts';
 import { notifications, signInEvents, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -54,6 +54,9 @@ export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>): 
   const reportDate = catchUp ? addDays(today, -1) : today;
   // Whole UTC hours only. If midnight falls inside a bucket, that bucket belongs to the next window.
   const to = hourBucket(catchUp ? endOfLocalDay(reportDate, tz) : now);
+  // A flush that failed leaves refusals of closed hours queued: close no window over them, a later tick
+  // writes them first (they would otherwise fall into a window that is already closed and never count).
+  if (hasQueuedBefore(deps.db, to)) return none;
   return tx(deps.db, () => {
     if (deps.db.select({ id: signInSummaries.id }).from(signInSummaries).where(eq(signInSummaries.localDate, reportDate)).get()) return none;
     const last = deps.db.select().from(signInSummaries).orderBy(desc(signInSummaries.toAt)).limit(1).get();

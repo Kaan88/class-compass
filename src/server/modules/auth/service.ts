@@ -195,6 +195,14 @@ const liveUserSessions = (userId: string, now: number) =>
   and(eq(sessions.userId, userId), eq(sessions.kind, 'user'), isNull(sessions.revokedAt), gt(sessions.expiresAt, now), gt(sessions.lastSeenAt, now - SESSION_IDLE_MS));
 
 /**
+ * This very session still works for this person: not ended, not past its end, not idle for too long, and
+ * the person's own (third pass, 2026-11-30). The one predicate for "is the session that asked still live"
+ * inside a write transaction that followed a slow check; `liveSession` decides the same for requests.
+ */
+export const isUserSessionLive = (db: Db, userId: string, sessionId: string, now: number): boolean =>
+  db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), liveUserSessions(userId, now))).get() !== undefined;
+
+/**
  * A person's own signed-in sessions for Profile (S39, D-227): this one first, then the most recently used.
  * Only what the person needs to recognise a device; the id is the handle for ending it (it is not the
  * cookie value, which is stored only as a hash and never leaves the server).
@@ -312,8 +320,7 @@ export async function changePassword(deps: AppDeps, user: UserRow, session: Sess
  */
 function assertAccountStillAsVerified(db: Db, user: UserRow, session: SessionRow, now: number) {
   const fresh = db.select({ passwordHash: users.passwordHash, disabledAt: users.disabledAt }).from(users).where(eq(users.id, user.id)).get();
-  const live = db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, session.id), isNull(sessions.revokedAt), gt(sessions.expiresAt, now))).get();
-  if (!fresh || fresh.disabledAt || !live) throw new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.');
+  if (!fresh || fresh.disabledAt || !isUserSessionLive(db, user.id, session.id, now)) throw new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.');
   if (fresh.passwordHash !== user.passwordHash) throw new AppError('CONFLICT', 'The password of this account was changed meanwhile. Sign in again.', { reason: 'ACCOUNT_CHANGED' });
 }
 
@@ -407,10 +414,17 @@ export async function unlockPin(deps: AppDeps, user: UserRow, session: SessionRo
     | { kind: 'locked'; until: number; failures: number }
     | { kind: 'wrong'; failures: number };
   const outcome = tx(deps.db, (): Outcome => {
-    const row = deps.db.select().from(sessions).where(eq(sessions.id, session.id)).get();
-    if (!row || row.revokedAt !== null) return { kind: 'ended' };
+    // The session as it is NOW, by the common live predicate (ended, past its end or idle: gone), and the
+    // account still active.
+    const row = deps.db.select().from(sessions).where(and(eq(sessions.id, session.id), liveUserSessions(user.id, now))).get();
+    if (!row) return { kind: 'ended' };
     if (row.pinLockedUntil && row.pinLockedUntil > now) return { kind: 'locked', until: row.pinLockedUntil, failures: row.pinFailures };
     if (ok) {
+      // The check awaited: the PIN may have been replaced (or cleared, or the account deactivated) since the
+      // hash was read, and the old PIN must not finish this unlock (third pass, D-228 / S40).
+      const fresh = deps.db.select({ pinHash: users.pinHash, disabledAt: users.disabledAt }).from(users).where(eq(users.id, user.id)).get();
+      if (!fresh || fresh.disabledAt !== null) return { kind: 'ended' };
+      if (fresh.pinHash !== user.pinHash) throw new AppError('CONFLICT', 'The PIN of this account was changed meanwhile. Try again.', { reason: 'ACCOUNT_CHANGED' });
       const until = now + PIN_UNLOCK_MS;
       deps.db.update(sessions).set({ pinUnlockedUntil: until, pinFailures: 0, pinLockedUntil: null }).where(eq(sessions.id, session.id)).run();
       return { kind: 'unlocked', until };

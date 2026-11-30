@@ -40,7 +40,7 @@ const addToCounter = (db: Db, bucket: number, kind: SignInEventKind, n: number) 
  * make as fast as the network allows, so they are not written one by one (second review of S43,
  * 2026-11-30): they are added up in memory per UTC hour and kind and written in batches by
  * `flushSignInEvents` (every minute from `main.ts`, before each summary, and when the app closes). A crash
- * or kill loses at most the refusals of the last minute (D-231). The queue is a few numbers per hour;
+ * or kill loses at most the refusals of the last minute while flushing works (D-231; a failed flush keeps them queued and holds the summary back). The queue is a few numbers per hour;
  * it holds no address, IP or account.
  */
 const queued = new WeakMap<Db, Map<string, { bucket: number; kind: SignInEventKind; n: number }>>();
@@ -82,6 +82,16 @@ export function flushSignInEvents(db: Db): number {
     }
   }
   return written;
+}
+
+/**
+ * Counts of closed hours that are still waiting in memory (third pass, 2026-11-30): a flush that failed
+ * leaves its batch queued, and a summary of a window that includes such an hour would be written without
+ * them and never count them later. The summary asks before it closes a window ending at `bucket`.
+ */
+export function hasQueuedBefore(db: Db, bucket: number): boolean {
+  for (const e of queued.get(db)?.values() ?? []) if (e.bucket < bucket) return true;
+  return false;
 }
 
 /** Adds one to the counter of `kind` for the current hour. Never throws; refused requests are queued, the rest written now. */
