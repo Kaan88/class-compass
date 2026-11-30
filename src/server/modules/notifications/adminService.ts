@@ -1,19 +1,20 @@
 /**
  * Notices for administrators (S40, D-228): the read side. Written by the same sink as the teacher
  * notices (`writer.ts`), read here by the signed-in administrator only (`admin` access). A row holds
- * the account's id; its name is read now. No address is stored or shown: the audit log has them.
+ * an account id only for categories about a person; that name is read now. No address is stored or shown.
  */
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { AdminNotificationItem } from '../../../shared/contracts/notifications.ts';
-import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, type AdminCategory } from '../../../shared/notifications.ts';
+import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, isAdminCategory, type AdminCategory } from '../../../shared/notifications.ts';
 import { notifications, users } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type Row = typeof notifications.$inferSelect;
+type AdminRow = Row & { category: AdminCategory };
 
 /**
  * What a category shows besides its text, read when the page is shown (S40, D-228): whole numbers only,
@@ -43,15 +44,15 @@ export function listAdminNotifications(ctx: RequestContext, input: In<typeof C.a
     .orderBy(desc(notifications.updatedAt), desc(notifications.id))
     .limit(PAGE_MAX + 1)
     .all();
-  const page = rows.slice(0, PAGE_MAX);
-  const ids = [...new Set(page.flatMap((r) => (r.entityId ? [r.entityId] : [])))];
+  const page = rows.slice(0, PAGE_MAX).filter((row): row is AdminRow => isAdminCategory(row.category));
+  const ids = [...new Set(page.flatMap((r) => (ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? [r.entityId] : [])))];
   const people = new Map((ids.length ? ctx.db.select({ id: users.id, displayName: users.displayName }).from(users).where(inArray(users.id, ids)).all() : []).map((u) => [u.id, u]));
   const items: AdminNotificationItem[] = page.map((r) => ({
     id: r.id,
-    category: r.category as AdminCategory,
-    person: (ADMIN_CATEGORY_RULES[r.category as AdminCategory].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null,
+    category: r.category,
+    person: (ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null,
     localDate: r.localDate,
-    detail: ADMIN_DETAILS[r.category as AdminCategory]?.(ctx, r) ?? null,
+    detail: ADMIN_DETAILS[r.category]?.(ctx, r) ?? null,
     count: r.count,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,

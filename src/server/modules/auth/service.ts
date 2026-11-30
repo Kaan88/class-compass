@@ -22,7 +22,7 @@ const IP_MAX_FAILURES = 30;
 /**
  * Wrong current passwords at the re-authentication step (S40, D-228), counted per account across every
  * address and session, besides the route limit (per address): free failures, then the same escalating
- * lockout as a sign-in (1, 2, 4 … 30 minutes). A sign-in in the last 15 minutes never touches it.
+ * lockout as a sign-in (1, 2, 4 … 30 minutes). An eligible recent passwordless sign-in bypasses this check.
  */
 const REAUTH_FREE_FAILURES = 5;
 const reauthKey = (userId: string) => `reauth:user:${userId}`;
@@ -307,11 +307,12 @@ export async function assertReauth(deps: AppDeps, user: UserRow, session: Sessio
 async function checkCurrentPassword(deps: AppDeps, user: UserRow, password: string | undefined) {
   const wrong = () => new AppError('UNAUTHENTICATED', 'Current password is incorrect', { reason: 'WRONG_PASSWORD' });
   const key = reauthKey(user.id);
-  assertNotLocked(deps.db, key, deps.now());
+  const now = deps.now();
+  assertNotLocked(deps.db, key, now);
   if (!password || !user.passwordHash) throw wrong();
-  recordFailure(deps.db, key, deps.now(), REAUTH_FREE_FAILURES);
+  recordFailure(deps.db, key, now, REAUTH_FREE_FAILURES);
   if (!(await verifyPassword(user.passwordHash, password))) throw wrong();
-  clearFailures(deps.db, key);
+  clearReauthFailures(deps.db, user.id);
 }
 
 export async function setPin(deps: AppDeps, user: UserRow, session: SessionRow, currentPassword: string | undefined, pin: string) {

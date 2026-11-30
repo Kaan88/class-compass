@@ -8,7 +8,10 @@
  *    escalating), besides the route limit that is per address. Fictional people and addresses only.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { REAUTH_RATE_LIMIT_MAX } from '../../src/server/config.ts';
+import { tx } from '../../src/server/db/client.ts';
 import { notifications } from '../../src/server/db/schema.ts';
+import { writeAdminNotification } from '../../src/server/modules/notifications/writer.ts';
 import { Client, FakeMailer, makeEnv, seedUser, type TestEnv } from '../helpers.ts';
 import { PASSWORD } from '../mcp-helpers.ts';
 import { buildSchool, ok } from '../school-fixture.ts';
@@ -20,9 +23,20 @@ const SMTP = { SMTP_HOST: 'smtp.example.test', smtpEnabled: true, SMTP_FROM: 'no
 const START = '/api/auth/email/start';
 const CONFIRM = '/api/auth/email/confirm';
 const LIST = '/api/admin/notifications';
+const PASSWORD_ROUTE = '/api/auth/password';
+const PIN_ROUTE = '/api/auth/pin';
+const NEW_PASSWORD = 'another-long-test-password';
 const codeFrom = (text: string) => /\n(\d{6})\n/u.exec(text)![1]!;
 const reason = (r: { body: any }) => r.body?.error?.details?.reason;
 const rows = () => env.db.select().from(notifications).all();
+const reauthAttempt = (id: string) => env.db.$client.prepare('select failures, locked_until as lockedUntil from auth_attempts where key = ?').get(`reauth:user:${id}`);
+
+async function lockReauth(client: Client) {
+  for (let i = 0; i < 6; i++) {
+    expect(reason(await client.post(PIN_ROUTE, { currentPassword: 'wrong-test-password', pin: '4821' }))).toBe('WRONG_PASSWORD');
+  }
+  expect((await client.post(PIN_ROUTE, { currentPassword: PASSWORD, pin: '4821' })).status).toBe(429);
+}
 
 async function school() {
   const mailer = new FakeMailer();
@@ -52,7 +66,7 @@ describe('a notice to administrators when an address changes (S40, D-228)', () =
 
     for (const c of [s.admin, secondClient]) {
       const l = await ok(c.get(LIST));
-      expect(l).toMatchObject({ unread: 1, truncated: false, items: [{ category: 'emailChanged', person: { id: s.ayse.id, displayName: 'Test ayse.teacher' }, count: 1, read: false }] });
+      expect(l).toMatchObject({ unread: 1, truncated: false, items: [{ category: 'emailChanged', person: { id: s.ayse.id, displayName: 'Test ayse.teacher' }, localDate: '2026-11-09', detail: null, count: 1, read: false }] });
       // Never an address, old or new, in what the administrator is sent or in the stored row.
       expect(JSON.stringify(l)).not.toMatch(/school\.example/u);
     }
@@ -141,6 +155,56 @@ describe('a notice to administrators when an address changes (S40, D-228)', () =
   });
 });
 
+describe('administrator notice writer dedupe (ACC-9, D-228)', () => {
+  it('entity groups only unread rows about the same record', async () => {
+    const { s, second, secondClient } = await school();
+    const write = (entityId: string) => tx(env.db, () => writeAdminNotification(env.deps, {
+      category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId, actorUserId: s.adminUser.id,
+    }));
+    write(s.ayse.id);
+    write(s.ayse.id);
+    write(s.mehmet.id);
+    expect(rows()).toHaveLength(2);
+    const original = rows().find((r) => r.entityId === s.ayse.id)!;
+    expect(original).toMatchObject({ count: 2, readAt: null, userId: second.id });
+    await ok(secondClient.post(`${LIST}/read`, { ids: [original.id] }));
+    write(s.ayse.id);
+    const forAyse = rows().filter((r) => r.entityId === s.ayse.id);
+    expect(forAyse).toHaveLength(2);
+    expect(forAyse).toContainEqual({ ...original, readAt: env.clock.now() });
+    expect(forAyse.find((r) => r.id !== original.id)).toMatchObject({ count: 1, readAt: null });
+  });
+
+  it.each(['daily', 'dailyOnce'] as const)('%s keeps one row per recipient per school day without a student or entity id', async (dedupe) => {
+    const { s, second, secondClient } = await school();
+    // Exercise the two general modes before a real daily category is added. The entity kind is
+    // required by the schema, but these summaries are not about a record (`entityId: null`).
+    const write = (count: number) => tx(env.db, () => writeAdminNotification(env.deps, {
+      category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: null, actorUserId: second.id, count,
+    }, { excludeActor: false, dedupe, aboutPerson: false }));
+    env.clock.advance((13 * 60 + 59) * 60_000); // 23:59 at school, 20:59 UTC
+    write(1);
+    const first = rows();
+    expect(first).toHaveLength(2);
+    expect(first.map((r) => r.userId).sort()).toEqual([s.adminUser.id, second.id].sort());
+    for (const row of first) expect(row).toMatchObject({ studentId: null, subjectId: null, contextId: null, entityId: null, localDate: '2026-11-09', count: 1 });
+    await ok(s.admin.post(`${LIST}/read`, { all: true }));
+    await ok(secondClient.post(`${LIST}/read`, { all: true }));
+    const read = rows();
+    env.clock.advance(1_000);
+    write(2);
+    if (dedupe === 'dailyOnce') {
+      expect(rows()).toEqual(read);
+    } else {
+      expect(rows()).toEqual(read.map((r) => ({ ...r, count: 3, digestedCount: 1, readAt: null, updatedAt: env.clock.now() })));
+    }
+    env.clock.advance(60_000); // next school day, still the same UTC date
+    write(4);
+    expect(rows()).toHaveLength(4);
+    expect(rows().filter((r) => r.localDate === '2026-11-10').map((r) => r.count)).toEqual([4, 4]);
+  });
+});
+
 describe('wrong passwords at re-authentication count per account (S40, D-228)', () => {
   it('five wrong passwords are free, the sixth locks the account’s re-authentication, even from other addresses and with the right password', async () => {
     const { s } = await school();
@@ -162,7 +226,7 @@ describe('wrong passwords at re-authentication count per account (S40, D-228)', 
     // Another account is not affected.
     s.teacherB.ip = '10.2.0.1';
     await ok(s.teacherB.post('/api/auth/pin', { currentPassword: PASSWORD, pin: '4821' }));
-    // After the minute the right password works again and the count starts over.
+    // After the minute the right password works again and clears the count.
     env.clock.advance(60_001);
     s.teacherA.ip = '10.1.0.101';
     await ok(s.teacherA.post(START, { currentPassword: PASSWORD, email: 'ayse.new@school.example' }));
@@ -188,16 +252,81 @@ describe('wrong passwords at re-authentication count per account (S40, D-228)', 
     expect(again.body.error.details.retryAt).toBe(env.clock.now() + 2 * 60_000);
   });
 
-  it('the sign-in has its own count: a locked re-authentication does not stop signing in, nor the reverse', async () => {
+  it('admits exactly six password checks in a burst of 30 parallel requests to one account', async () => {
     const { s } = await school();
-    for (let i = 1; i <= 6; i++) {
-      s.teacherA.ip = `10.4.0.${i}`;
-      await s.teacherA.post('/api/auth/pin', { currentPassword: `wrong-${i}`, pin: '4821' });
+    const clients = Array.from({ length: 30 }, (_, i) => {
+      const client = new Client(env);
+      client.cookies = new Map(s.teacherA.cookies);
+      client.ip = `192.0.2.${i + 1}`; // Each inject is below the per-address limit.
+      return client;
+    });
+    const results = await Promise.all(clients.map((client) => client.post(PASSWORD_ROUTE, { currentPassword: 'wrong-test-password', newPassword: NEW_PASSWORD })));
+    // WRONG_PASSWORD comes from the hash-check path for these valid, non-empty inputs.
+    expect(results.filter((r) => r.status === 401 && reason(r) === 'WRONG_PASSWORD')).toHaveLength(6);
+    expect(results.filter((r) => r.status === 429 && r.body.error.details.retryAt === env.clock.now() + 60_000)).toHaveLength(24);
+    expect(reauthAttempt(s.ayse.id)).toEqual({ failures: 6, lockedUntil: env.clock.now() + 60_000 });
+  });
+
+  it.each([
+    { path: PASSWORD_ROUTE, missing: { newPassword: NEW_PASSWORD }, invalidStatus: 400 },
+    { path: PIN_ROUTE, missing: { pin: '4821' }, invalidStatus: 401 },
+  ])('$path limits requests from one address independently of the account lock', async ({ path, missing, invalidStatus }) => {
+    const { s } = await school();
+    s.teacherA.ip = '192.0.2.50';
+    // No password guesses: use the request budget without changing the account's failure count.
+    for (let i = 0; i < REAUTH_RATE_LIMIT_MAX; i++) {
+      expect((await s.teacherA.post(path, missing)).status).toBe(invalidStatus);
     }
-    expect(env.db.$client.prepare("select failures f from auth_attempts where key like 'reauth:user:%'").get()).toEqual({ f: 6 });
+    expect(reauthAttempt(s.ayse.id)).toBeUndefined();
+    const valid = { ...missing, currentPassword: PASSWORD };
+    const blocked = await s.teacherA.post(path, valid);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers['retry-after']).toBeDefined();
+    s.teacherA.ip = '192.0.2.51';
+    await ok(s.teacherA.post(path, valid));
+  });
+
+  it('an omitted current password is refused without incrementing existing failures', async () => {
+    const { s } = await school();
+    expect(reason(await s.teacherA.post(PIN_ROUTE, { currentPassword: 'wrong-test-password', pin: '4821' }))).toBe('WRONG_PASSWORD');
+    for (let i = 0; i < 6; i++) {
+      expect(reason(await s.teacherA.post(PIN_ROUTE, { pin: '4821' }))).toBe('WRONG_PASSWORD');
+    }
+    expect(reauthAttempt(s.ayse.id)).toEqual({ failures: 1, lockedUntil: null });
+    await ok(s.teacherA.post(PIN_ROUTE, { currentPassword: PASSWORD, pin: '4821' }));
+  });
+
+  it('a successful password sign-in clears the re-authentication lock, and a failed one does not', async () => {
+    const { s } = await school();
+    await lockReauth(s.teacherA);
     const again = new Client(env);
-    again.ip = '10.4.1.1';
+    expect((await again.post('/api/auth/login', { login: 'ayse.teacher', password: 'wrong-test-password' })).status).toBe(401);
+    expect(reauthAttempt(s.ayse.id)).toMatchObject({ failures: 6 });
     await again.login('ayse.teacher');
-    expect(env.db.$client.prepare("select count(*) n from auth_attempts where key like 'login:user:%'").get()).toEqual({ n: 0 });
+    expect(reauthAttempt(s.ayse.id)).toBeUndefined();
+    await ok(s.teacherA.post(PIN_ROUTE, { currentPassword: PASSWORD, pin: '4821' }));
+  });
+
+  it('an administrator reset clears the lock before the person signs in with the temporary password', async () => {
+    const { s } = await school();
+    await lockReauth(s.teacherA);
+    const { temporaryPassword } = await ok(s.admin.post(`/api/admin/users/${s.ayse.id}/reset-password`));
+    expect(reauthAttempt(s.ayse.id)).toBeUndefined();
+    const again = new Client(env);
+    await again.login('ayse.teacher', temporaryPassword);
+    await ok(again.post(PASSWORD_ROUTE, { currentPassword: temporaryPassword, newPassword: NEW_PASSWORD }));
+  });
+
+  it('completing a mail reset clears the lock before the person signs in again', async () => {
+    const { s, mailer } = await school();
+    await lockReauth(s.teacherA);
+    const again = new Client(env);
+    await ok(again.post('/api/auth/password-reset/request', { email: 'ayse@school.example' }));
+    const token = /#token=([A-Za-z0-9_-]+)/u.exec(mailer.sent.at(-1)!.text)![1]!;
+    expect(reauthAttempt(s.ayse.id)).toMatchObject({ failures: 6 });
+    await ok(again.post('/api/auth/password-reset/complete', { token, newPassword: NEW_PASSWORD }));
+    expect(reauthAttempt(s.ayse.id)).toBeUndefined();
+    await again.login('ayse.teacher', NEW_PASSWORD);
+    await ok(again.post(PIN_ROUTE, { currentPassword: NEW_PASSWORD, pin: '4821' }));
   });
 });

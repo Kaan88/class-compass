@@ -4,10 +4,11 @@
  * and when, never an address; marking read goes through the administrator's own endpoints. The same
  * text exists in Turkish. Fictional data only.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import type { MouseEventHandler, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clearAllToasts, currentToasts } from '../../src/client/lib/toast.ts';
 import type { AdminNotificationItem } from '../../src/shared/contracts/notifications.ts';
 import type { Locale } from '../../src/shared/i18n/index.ts';
 import { en, tr } from '../messages.ts';
@@ -19,12 +20,16 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   call: vi.fn(async (ep: { path: string }, input: Record<string, unknown>) => {
     calls.push({ path: ep.path, input });
     if (ep.path === '/api/admin/notifications') return { items, unread: items.filter((i) => !i.read).length, truncated: false };
-    return { ok: true, unread: 0 };
+    const ids = input.ids as string[] | undefined;
+    items = items.map((i) => (input.all || ids?.includes(i.id) ? { ...i, read: true } : i));
+    return { ok: true, unread: items.filter((i) => !i.read).length };
   }),
 }));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  Link: ({ children }: { children: ReactNode }) => children,
+  Link: ({ to, onClick, children }: { to: string; onClick: MouseEventHandler<HTMLAnchorElement>; children: ReactNode }) => (
+    <a href={to} onClick={(event) => { event.preventDefault(); onClick(event); }}>{children}</a>
+  ),
 }));
 
 const { AdminNotificationsPage } = await import('../../src/client/routes/admin/AdminNotifications.tsx');
@@ -34,6 +39,8 @@ const item = (extra: Partial<AdminNotificationItem> = {}): AdminNotificationItem
   id: 'n1',
   category: 'emailChanged',
   person: { id: 'u1', displayName: 'Deniz Öğretmen' },
+  localDate: '2026-11-09',
+  detail: null,
   count: 1,
   createdAt: Date.UTC(2026, 10, 9, 7, 0, 0),
   updatedAt: Date.UTC(2026, 10, 9, 7, 0, 0),
@@ -51,6 +58,7 @@ const wrap = (locale: Locale) => (
 
 afterEach(() => {
   cleanup();
+  clearAllToasts();
   calls.length = 0;
   items = [];
 });
@@ -62,18 +70,41 @@ describe('Admin → Notifications (S40, D-228)', () => {
     await screen.findByText(en['notifications.adminItem.emailChanged'].replace('{name}', 'Deniz Öğretmen'));
     expect(screen.getByText(en['notifications.adminItem.emailChanged'].replace('{name}', 'Mehmet Öğretmen'))).toBeTruthy();
     expect(screen.getByText(en['notifications.times'].replace('{count}', '2'))).toBeTruthy();
+    expect(screen.getAllByText(en['notifications.admin.emailChangedHint'])).toHaveLength(2);
+    expect(container.querySelectorAll('li[data-read]')).toHaveLength(2);
     expect(container.textContent).not.toMatch(/@/u);
     fireEvent.click(screen.getByRole('button', { name: en['notifications.markAllRead'] }));
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/notifications/read' && JSON.stringify(c.input) === '{"all":true}')).toBe(true));
+    await waitFor(() => expect(currentToasts()).toMatchObject([{ message: en['notifications.toast.read'] }]));
+    expect(calls).toContainEqual({ path: '/api/admin/notifications/read', input: { all: true } });
+  });
+
+  it('uses the category’s fallback, hint and links; following an unread row’s link marks it read silently', async () => {
+    items = [item({ person: null, detail: { unlistedCount: 37 } })];
+    render(wrap('en'));
+    const row = within(await screen.findByTestId('admin-notification-item'));
+    expect(row.getByText(en['notifications.adminItem.emailChangedUnknown'])).toBeTruthy();
+    expect(row.getByText(en['notifications.admin.emailChangedHint'])).toBeTruthy();
+    expect(row.queryByText(/unlistedCount|37/u)).toBeNull();
+    const accounts = row.getByRole('link', { name: en['notifications.admin.openAccounts'] });
+    const audit = row.getByRole('link', { name: en['notifications.admin.openAudit'] });
+    expect(accounts.getAttribute('href')).toBe('/admin/users');
+    expect(audit.getAttribute('href')).toBe('/admin/audit');
+    fireEvent.click(accounts);
+    await waitFor(() => expect(row.queryByText(en['notifications.new'])).toBeNull());
+    expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toEqual([{ path: '/api/admin/notifications/read', input: { ids: ['n1'] } }]);
+    fireEvent.click(audit);
+    expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toHaveLength(1);
+    expect(currentToasts()).toEqual([]);
   });
 
   it('says so when nothing happened, and speaks Turkish', async () => {
     const { unmount } = render(wrap('en'));
     await screen.findByText(en['notifications.empty']);
+    expect(screen.getByText(en['notifications.admin.emptyBody'])).toBeTruthy();
     unmount();
     items = [item()];
     render(wrap('tr'));
     await screen.findByText(tr['notifications.adminItem.emailChanged'].replace('{name}', 'Deniz Öğretmen'));
-    expect(tr['notifications.admin.intro']).not.toBe(en['notifications.admin.intro']);
+    expect(screen.getByText(tr['notifications.admin.emailChangedHint'])).toBeTruthy();
   });
 });

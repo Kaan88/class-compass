@@ -17,6 +17,25 @@ test('sign-in rejects a wrong password and lets the administrator in @mobile', a
   await submitSignIn(page);
   await expect(page.getByTestId('admin-home')).toBeVisible();
   await expect(page).toHaveURL(/\/admin$/);
+
+  // S40 (ACC-2, UX-6): the new bell must not cover the title at phone width.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const nav = page.getByRole('navigation', { name: 'Administration' });
+  const title = nav.getByRole('link', { name: 'Administration' });
+  const bell = nav.getByRole('link', { name: 'Notifications' });
+  await expect(bell).toBeVisible();
+  const text = await title.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const { right, bottom } = range.getBoundingClientRect();
+    return { right, bottom };
+  });
+  const box = (await bell.boundingBox())!;
+  expect(text.right <= box.x || text.bottom <= box.y).toBe(true);
+  await expect(page.getByTestId('admin-home').getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '/admin/notifications');
+  await bell.click();
+  await expect(page).toHaveURL(/\/admin\/notifications$/u);
+  await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
 });
 
 test('changing language affects only that teacher', async ({ browser }) => {

@@ -166,6 +166,12 @@ a {
   font-size: 1.2rem;
   margin-right: auto;
 }
+.cc-topbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+}
 .cc-nav {
   display: flex;
   flex-wrap: wrap;
@@ -223,22 +229,16 @@ a {
   }
 }
 @media (max-width: 40rem) {
-  /* The top bar keeps "Help" and "Sign out" on the title's row. */
+  /* Keep the bell, Help and Sign out together beside the title only while they fit. */
   .cc-topbar--compact {
     gap: 0.25rem;
-    flex-wrap: nowrap;
   }
   .cc-topbar--compact .cc-topbar__title {
-    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .cc-topbar--compact > .cc-btn {
+  .cc-topbar--compact .cc-topbar__actions > .cc-btn {
     padding-inline: 0.5rem;
     white-space: nowrap;
-  }
-  /* At 150–200 % text "Administration" no longer fits beside them and was drawn over them (S14i
-     review): then Help and Sign out move under the title. */
-  html[data-text='large'] .cc-topbar--compact {
-    flex-wrap: wrap;
   }
   .cc-menu-grid--compact {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));

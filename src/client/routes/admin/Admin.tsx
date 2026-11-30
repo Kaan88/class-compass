@@ -62,19 +62,21 @@ export function AdminLayout() {
             <Link to="/admin" className="cc-topbar__title" style={{ textDecoration: 'none', color: 'inherit' }}>
               {t('admin.title')}
             </Link>
-            <AdminBell />
-            <Link to="/help" search={{ guide: 'admin', lang: me?.locale }} className={buttonClass('ghost')} data-testid="help-link">
-              {t('help.link')}
-            </Link>
-            <Button
-              variant="ghost"
-              onPress={async () => {
-                await signOut(qc);
-                await navigate({ to: '/login', search: { next: undefined } });
-              }}
-            >
-              {t('auth.signOut')}
-            </Button>
+            <div className="cc-topbar__actions">
+              <AdminBell />
+              <Link to="/help" search={{ guide: 'admin', lang: me?.locale }} className={buttonClass('ghost')} data-testid="help-link">
+                {t('help.link')}
+              </Link>
+              <Button
+                variant="ghost"
+                onPress={async () => {
+                  await signOut(qc);
+                  await navigate({ to: '/login', search: { next: undefined } });
+                }}
+              >
+                {t('auth.signOut')}
+              </Button>
+            </div>
           </nav>
           <AdminSectionNav />
           {me ? <PasskeyOffer me={me} /> : null}

@@ -4,11 +4,12 @@
  * A line names the person and when, never the old or new address: the audit log has those, with who
  * did it. The administrator who made a change gets no line about it. Every query is `['sensitive', …]`.
  */
-import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, type RegisteredRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import * as C from '../../../shared/contracts/notifications.ts';
 import { formatDate, type MessageKey } from '../../../shared/i18n/index.ts';
+import type { AdminCategory } from '../../../shared/notifications.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { useRun } from '../../lib/useRun.ts';
@@ -18,16 +19,46 @@ import { EmptyState } from '../../ui/Feedback.tsx';
 import { Select } from '../../ui/Fields.tsx';
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+type AdminRoutePath = Exclude<Extract<keyof RegisteredRouter['routesByPath'], `/admin/${string}`>, '/admin/'>;
+
+interface AdminCategoryView {
+  title: MessageKey;
+  /** For categories about a person, use this when the account still exists; otherwise use `title`. */
+  personTitle?: MessageKey;
+  hint?: MessageKey;
+  links: readonly { to: AdminRoutePath; label: MessageKey }[];
+  /** Display only these detail keys, in order, with their own translated count labels. */
+  details?: readonly { key: string; label: MessageKey }[];
+}
+
+const ADMIN_CATEGORY_VIEWS: Readonly<Record<AdminCategory, AdminCategoryView>> = {
+  emailChanged: {
+    title: 'notifications.adminItem.emailChangedUnknown',
+    personTitle: 'notifications.adminItem.emailChanged',
+    hint: 'notifications.admin.emailChangedHint',
+    links: [
+      { to: '/admin/users', label: 'notifications.admin.openAccounts' },
+      { to: '/admin/audit', label: 'notifications.admin.openAudit' },
+    ],
+  },
+};
 
 export function AdminNotificationsPage() {
   const { t, locale } = useI18n();
+  const qc = useQueryClient();
   const run = useRun();
   const [unread, setUnread] = useState(false);
   const q = useQuery({ queryKey: [...ADMIN_NOTIFICATIONS_KEY, 'list', unread], queryFn: () => call(C.adminNotificationsList, { unread: unread ? '1' : undefined }) });
   const items = q.data?.items ?? [];
-  const markRead = (body: { ids: string[] } | { all: true }) => run(() => call(C.markAdminNotificationsRead, body), { success: t('notifications.toast.read'), invalidate: [ADMIN_NOTIFICATIONS_KEY] });
-  const opened = (id: string, read: boolean) => () => {
-    if (!read) void markRead({ ids: [id] });
+  const markAllRead = () => run(() => call(C.markAdminNotificationsRead, { all: true }), { success: t('notifications.toast.read'), invalidate: [ADMIN_NOTIFICATIONS_KEY] });
+  const opened = async (item: C.AdminNotificationItem) => {
+    if (item.read) return;
+    try {
+      await call(C.markAdminNotificationsRead, { ids: [item.id] });
+      void qc.invalidateQueries({ queryKey: ADMIN_NOTIFICATIONS_KEY });
+    } catch {
+      // Following a link is still useful if the implicit read mark fails. Leave it unread.
+    }
   };
   return (
     <main className="cc-page cc-stack" data-testid="admin-notifications-page">
@@ -44,7 +75,7 @@ export function AdminNotificationsPage() {
           ]}
         />
         {q.data?.unread ? (
-          <Button variant="primary" onPress={() => void markRead({ all: true })}>
+          <Button variant="primary" onPress={() => void markAllRead()}>
             {t('notifications.markAllRead')}
           </Button>
         ) : null}
@@ -53,25 +84,31 @@ export function AdminNotificationsPage() {
       {items.length ? (
         <section className="cc-card cc-stack">
           <ul className="cc-notifications__list">
-            {items.map((i) => (
-              <li key={i.id} className="cc-notifications__item" data-read={i.read ? 'true' : 'false'} data-testid="admin-notification-item">
-                <div className="cc-notifications__what">
-                  {!i.read ? <span className="cc-notifications__new">{t('notifications.new')}</span> : null}
-                  <strong>{i.person ? t(`notifications.adminItem.${i.category}` as MessageKey, { name: i.person.displayName }) : t('notifications.adminItem.unknown')}</strong>
-                  {i.count > 1 ? <span className="cc-muted">{t('notifications.times', { count: i.count })}</span> : null}
-                </div>
-                <p className="cc-muted">{t('notifications.admin.emailChangedHint')}</p>
-                <div className="cc-row cc-notifications__meta">
-                  <span className="cc-muted">{formatDate(i.updatedAt, locale, browserZone(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                  <Link to="/admin/users" className={buttonClass('secondary', 'small')} onClick={opened(i.id, i.read)}>
-                    {t('notifications.admin.openAccounts')}
-                  </Link>
-                  <Link to="/admin/audit" className={buttonClass('secondary', 'small')} onClick={opened(i.id, i.read)}>
-                    {t('notifications.admin.openAudit')}
-                  </Link>
-                </div>
-              </li>
-            ))}
+            {items.map((i) => {
+              const view = ADMIN_CATEGORY_VIEWS[i.category];
+              return (
+                <li key={i.id} className="cc-notifications__item" data-read={i.read ? 'true' : 'false'} data-testid="admin-notification-item">
+                  <div className="cc-notifications__what">
+                    {!i.read ? <span className="cc-notifications__new">{t('notifications.new')}</span> : null}
+                    <strong>{view.personTitle && i.person ? t(view.personTitle, { name: i.person.displayName }) : t(view.title)}</strong>
+                    {i.count > 1 ? <span className="cc-muted">{t('notifications.times', { count: i.count })}</span> : null}
+                  </div>
+                  {view.hint ? <p className="cc-muted">{t(view.hint)}</p> : null}
+                  {view.details?.map(({ key, label }) => {
+                    const count = i.detail?.[key];
+                    return count === undefined ? null : <p key={key} className="cc-muted">{t(label, { count })}</p>;
+                  })}
+                  <div className="cc-row cc-notifications__meta">
+                    <span className="cc-muted">{formatDate(i.updatedAt, locale, browserZone(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    {view.links.map(({ to, label }) => (
+                      <Link key={to} to={to} className={buttonClass('secondary', 'small')} onClick={() => void opened(i)}>
+                        {t(label)}
+                      </Link>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}

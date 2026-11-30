@@ -2,7 +2,7 @@
  * Configuration safety (OPS-5, SX): the e2e sign-in rate-limit override can never weaken production.
  */
 import { describe, expect, it } from 'vitest';
-import { LOGIN_RATE_LIMIT_MAX, PIN_UNLOCK_RATE_LIMIT_MAX, loadConfig, testClockFile, testIdSeed } from '../../src/server/config.ts';
+import { LOGIN_RATE_LIMIT_MAX, PIN_UNLOCK_RATE_LIMIT_MAX, REAUTH_RATE_LIMIT_MAX, loadConfig, testClockFile, testIdSeed } from '../../src/server/config.ts';
 import { newId, useSeededIds } from '../../src/server/lib/crypto.ts';
 
 const base = { SECRET_PEPPER: 'config-test-pepper-0123456789', DATA_DIR: './data-config-test' };
@@ -81,5 +81,21 @@ describe('PIN unlock rate limit override (test only)', () => {
 
   it('rejects nonsense values', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'test', CC_TEST_PIN_RATE_LIMIT: '0' })).toThrow(/CC_TEST_PIN_RATE_LIMIT/);
+  });
+});
+
+// S40, D-228 (ACC-2, OPS-5): the route override used by Playwright cannot weaken a live server.
+describe('re-authentication rate limit override (test only)', () => {
+  it('defaults to the production limit and honours the override only under NODE_ENV=test', () => {
+    expect(loadConfig({ ...base, NODE_ENV: 'test' }).reauthRateLimit).toBe(REAUTH_RATE_LIMIT_MAX);
+    const env = { ...base, CC_TEST_REAUTH_RATE_LIMIT: '1000' };
+    expect(loadConfig({ ...env, NODE_ENV: 'test' }).reauthRateLimit).toBe(1000);
+    for (const NODE_ENV of ['development', 'production']) {
+      expect(loadConfig({ ...env, NODE_ENV }).reauthRateLimit).toBe(REAUTH_RATE_LIMIT_MAX);
+    }
+  });
+
+  it('rejects nonsense values', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'test', CC_TEST_REAUTH_RATE_LIMIT: '0' })).toThrow(/CC_TEST_REAUTH_RATE_LIMIT/);
   });
 });

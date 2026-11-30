@@ -14,9 +14,9 @@
  * `contextId` names the class+subject, whose teacher (the one who can end its lessons) gets it. The sink writes only
  * for the student's current teachers of that subject, with the category's module on and the category
  * switched on in the teacher's settings, and never for `actorUserId` (the teacher who caused it).
- * A notice for administrators (S40, D-228: `ADMIN_CATEGORIES`, today `emailChanged`) has `studentId` null,
- * names the account it is about in `entityId` (never an address) and goes to every active administrator
- * except `actorUserId`.
+ * A notice for administrators (S40, D-228: `ADMIN_CATEGORIES`) has no student or class+subject.
+ * A category about a person names the account in `entityId` (never an address); the category
+ * rules decide whether to exclude `actorUserId`.
  */
 import type { NotificationCategory, NotificationEntity } from '../../shared/notifications.ts';
 import type { AppDeps } from './context.ts';
@@ -32,7 +32,7 @@ export interface NotifyEvent {
   entity: NotificationEntity;
   /** The record it is about (null for daily aggregates). */
   entityId: string | null;
-  /** A teacher who caused it (an award they gave): they get no notification about it. */
+  /** Who caused it, to omit them for teacher notifications and admin categories with `excludeActor`. */
   actorUserId?: string | null;
   /** How many (aggregates: points given in one go). Default 1. */
   count?: number;

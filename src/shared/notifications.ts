@@ -122,19 +122,17 @@ export const isLessonCategory = (c: NotificationCategory) => (LESSON_CATEGORIES 
 export type NotificationEntity = (typeof NOTIFICATION_ENTITIES)[number];
 
 /**
- * Categories for administrators (S40, D-228): rows without a student or a class+subject, about an
- * account (`entity: 'user'`, `entityId` the account). They are in no teacher group: teachers never see
- * them or their switches, and only an active administrator other than the actor gets one.
+ * Categories for administrators (S40, D-228): rows without a student or a class+subject. They are
+ * in no teacher group; only active administrators get them, with the rules below.
  */
 export const ADMIN_CATEGORIES = ['emailChanged'] as const satisfies readonly NotificationCategory[];
 export type AdminCategory = (typeof ADMIN_CATEGORIES)[number];
 export const isAdminCategory = (c: NotificationCategory): c is AdminCategory => (ADMIN_CATEGORIES as readonly string[]).includes(c);
 
 /**
- * How an administrator category is written (S40, D-228), next to the list so a new one is one entry here,
- * one in `DEFAULT_ON` (always on today: administrators have no switches) and one in the client registry
- * (`routes/admin/AdminNotifications.tsx`). Recipients are always the active administrators.
- * - `excludeActor`: not the administrator who caused it (the default for a notice about an act).
+ * How an administrator category is written (S40, D-228). Also declare its common category keys,
+ * `ADMIN_DETAILS` read rule, and `ADMIN_CATEGORY_VIEWS` client entry. Administrators have no switches.
+ * - `excludeActor`: omit the administrator who caused the event.
  * - `dedupe`: `entity` (an unread row about the same record), `daily` (one row a day, later events add
  *   to its count) or `dailyOnce` (one row a day, later events change nothing: a summary a tick writes).
  *   See `writeAdminNotification`.

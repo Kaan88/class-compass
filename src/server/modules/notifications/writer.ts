@@ -8,9 +8,8 @@
  * account, and never the teacher who caused the event (`actorUserId`). A deactivated student has no
  * current classes, so nobody is notified.
  *
- * An administrator notice (S40, D-228: `ADMIN_CATEGORIES`, today only "an address changed") has no student
- * and no class+subject: it goes to every active administrator except `actorUserId`, with the account it is
- * about in `entityId`.
+ * An administrator notice (S40, D-228) has no student or class+subject. `ADMIN_CATEGORY_RULES` decides
+ * whether to exclude the actor, how to dedupe and whether `entityId` names an account.
  *
  * Rows hold ids only. Daily aggregates add to the day's row; other categories add to an unread row
  * about the same record (a student editing one goal five times is one line with a count of 5).
