@@ -125,6 +125,14 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await expect(lines).toHaveCount(3);
     await expect(lines.first()).toContainText('Great idea');
 
+    // The give screen itself (children ticked, plus and minus groups, the list of this lesson): axe, and each
+    // rule button has an accessible name that holds the rule and its value in words (no label on a <strong>).
+    await expect(view.getByTestId('points-given-line').first()).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^Great idea,? plus 2 points$/ })).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^Did not listen,? minus 1 point$/ })).toBeVisible();
+    const giveAxe = await new AxeBuilder({ page: d }).include('[data-testid="points-screen"]').analyze();
+    expect(giveAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+
     // The Achievements tab keeps its own behaviour (the panel of the old Achievements button).
     await view.getByRole('tab', { name: 'Achievements' }).click();
     await expect(view.getByTestId('achievements-panel')).toBeVisible();
@@ -189,9 +197,14 @@ test('Class Points alone: the button keeps its own name and the screen has no ta
     const strip = d.getByTestId('points-strip');
     await expect(strip).toBeVisible();
     await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet');
+    const stripAxe = await new AxeBuilder({ page: d }).include('[data-testid="points-strip"]').analyze();
+    expect(stripAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await strip.getByTestId('points-strip-give').click();
     const view = d.getByTestId('dock-view-classPoints-box');
     await expect(view.getByRole('tab')).toHaveCount(0);
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    const boxAxe = await new AxeBuilder({ page: d }).include('[data-testid="dock-view-classPoints-box"]').analyze();
+    expect(boxAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await view.locator('label', { hasText: child.fullName }).getByTestId('points-student').check();
     await view.getByTestId('points-minus').getByTestId('points-rule').filter({ hasText: 'Did not listen' }).click();
     await view.getByTestId('dialog-close').click();

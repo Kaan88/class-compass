@@ -850,7 +850,10 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
     });
 
     await step(`classroom badge and celebrate ${where}`, async () => {
-      await d.getByTestId('dock-achievements').click();
+      // With Class Points on, the one "Points and achievements" button holds Achievements as its second tab (S38a, D-226).
+      const dockKey = (await d.getByTestId('dock-classPoints').count()) ? 'classPoints' : 'achievements';
+      await d.getByTestId(`dock-${dockKey}`).click();
+      if (dockKey === 'classPoints') await d.getByTestId('dock-view-classPoints').getByRole('tab', { name: nm('Achievements') }).click();
       const panel = d.getByTestId('achievements-panel');
       await panel.getByTestId('achievements-give').click();
       const dialog = d.getByTestId('achievements-dialog');
@@ -871,7 +874,7 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
       await expect(d.getByTestId('celebration')).toBeHidden({ timeout: 15_000 }).catch(() => undefined);
       await moment.getByTestId('achievements-moment-close').click();
       await S('dashboard', 'after-badge-undo-offered');
-      await d.getByTestId('dock-view-achievements').getByTestId('dialog-close').click();
+      await d.getByTestId(`dock-view-${dockKey}`).getByTestId('dialog-close').click();
     });
 
     await step(`classroom homework checking dialog ${where}`, async () => {

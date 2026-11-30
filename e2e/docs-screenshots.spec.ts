@@ -503,7 +503,9 @@ for (const lang of ['en', 'tr'] as const) {
         await expect
           .poll(async () => ((await api(tp, 'GET', `/api/classroom/contexts/${ctx3A.id}/lesson`)).body?.grouping?.groups ?? []).length, { timeout: 30_000 })
           .toBeGreaterThan(0);
-        const view = await openDock(tp, 'achievements');
+        // The one "Points and achievements" button (S38a, D-226): its Achievements tab holds the panel.
+        const view = await openDock(tp, 'classPoints');
+        await view.getByRole('tab', { name: T('achievements.title') }).click();
         await view.getByTestId('achievements-give').click();
         const dialog = tp.getByTestId('achievements-dialog');
         await expect(dialog.getByTestId('achievements-groups')).toBeVisible({ timeout: 30_000 });
