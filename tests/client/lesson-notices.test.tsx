@@ -71,7 +71,7 @@ const { EndLessonFlow, END_LESSON_IDLE_MS, END_LESSON_KEEPALIVE_MS } = await imp
 const { endLessonTarget } = await import('../../src/client/routes/Classroom.tsx');
 const { endStepUis } = await import('../../src/client/modules/registry.ts');
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
-const { secretFillInKey } = await import('../../src/client/modules/secret/SecretPanel.tsx');
+const { secretFillInKey, revealFromResult } = await import('../../src/client/modules/secret/SecretPanel.tsx');
 
 const tz = 'Europe/Istanbul';
 const startedAt = Date.UTC(2026, 10, 9, 7, 5); // 10:05 in Istanbul
@@ -422,7 +422,7 @@ describe('the Secret Students step of a late End Lesson (S42, D-230; SEC-3, SEC-
       expect(queued).toEqual([{ type: 'secret.reveal', payload: { contextId: 'ctx-3a', lessonId: 'lesson-auto' }, meta: { contextId: 'ctx-3a', lessonId: 'lesson-auto' } }]);
     });
 
-    it(`after the reveal the names come from the teacher-area read; no show, no celebration; an outcome is a command for that lesson (${locale})`, async () => {
+    it(`after the reveal the names come from the teacher-area read; no show, no celebration; an outcome is kept in the step and sent once, with Save, never as a command of its own (${locale}; D-230 third pass)`, async () => {
       queryClient.setQueryData(lessonFillInKey('lesson-auto'), lateData(state(true)));
       queryClient.setQueryData(secretFillInKey('lesson-auto'), { state: state(true), reveal });
       wrap(locale, <LateEndLesson lessonId="lesson-auto" onClose={() => {}} onSaved={() => {}} />);
@@ -430,16 +430,29 @@ describe('the Secret Students step of a late End Lesson (S42, D-230; SEC-3, SEC-
       expect(screen.queryByTestId('secret-countdown')).toBeNull();
       expect(screen.queryByTestId('secret-late-note')).toBeNull();
       expect(screen.queryByRole('switch')).toBeNull();
-      fireEvent.click(screen.getAllByRole('radio', { name: m['secret.outcome.goal_met'] })[0]!);
-      expect(queued).toEqual([expect.objectContaining({ type: 'secret.recordOutcome', payload: expect.objectContaining({ contextId: 'ctx-3a', lessonId: 'lesson-auto', selectionId: 'sel-1', outcome: 'goal_met' }) })]);
+      const goalMet = screen.getAllByRole('radio', { name: m['secret.outcome.goal_met'] })[0]!;
+      fireEvent.click(goalMet);
+      // M7: no second writer. The choice is shown from the step, nothing is queued before Save.
+      expect(queued).toEqual([]);
+      await waitFor(() => expect(screen.getAllByRole('radio', { name: m['secret.outcome.goal_met'] })[0]!.getAttribute('aria-checked')).toBe('true'));
       expect(calls.filter((c) => c.path.includes('/secret'))).toEqual([]); // the cached teacher-area read is used, never the classroom one
-      // The answers also go with the late End Lesson itself, so a separate command the server refused does not lose them with the window (S42 second review).
       fireEvent.click(screen.getByRole('button', { name: m['lesson.saveAndEnd'] }));
       await waitFor(() => expect(queued.some((q) => q.type === 'lesson.end')).toBe(true));
+      expect(queued.filter((q) => q.type === 'secret.recordOutcome')).toEqual([]);
       const end = queued.find((q) => q.type === 'lesson.end')!.payload as { steps: { secretStudents: { outcomes?: Array<{ selectionId: string; outcome: string }> } } };
       expect(end.steps.secretStudents.outcomes).toEqual([expect.objectContaining({ selectionId: 'sel-1', outcome: 'goal_met' })]);
     });
   }
+});
+
+describe('a reveal answered by an acknowledgement (S42 third pass, D-230; SEC-3)', () => {
+  it('is decoded as an acknowledgement, not cast to a reveal: no selections to read; the first answer with names is a reveal', () => {
+    expect(revealFromResult({ acknowledged: true })).toBeNull();
+    expect(revealFromResult(null)).toBeNull();
+    expect(revealFromResult({ selections: 'x' })).toBeNull();
+    const full = { roundId: 'r1', requestedCount: 1, selectedCount: 1, shortfall: null, revealedAt: 1, absent: [], selections: [{ selectionId: 'sel-1', student: { id: 'st-1', fullName: 'Ece Deniz Kaya', initials: 'EK', avatarHue: 1 }, outcome: null, note: null, celebration: false, replacedSelectionId: null }] };
+    expect(revealFromResult(full)?.selections).toHaveLength(1);
+  });
 });
 
 describe('?endLesson= on the classroom page (S37, D-218)', () => {

@@ -31,7 +31,7 @@ import { lessons, subjects, teachingContexts } from '../../db/schema.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
-import { requireUser, type Actor, type AppDeps, type RequestContext } from '../../lib/context.ts';
+import { actorUserId, requireUser, type Actor, type AppDeps, type RequestContext } from '../../lib/context.ts';
 import { notify, resolveNotifications } from '../../lib/notify.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { isPinUnlocked } from '../../lib/http.ts';
@@ -688,4 +688,43 @@ export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: Command
   audit(ctx.db, ctx.actor, { action: 'lesson.end', entity: 'lesson', entityId: lesson.id, after: { stageReached: ended.stageIndex, reflection: ended.reflectionJson?.rating ?? null }, opId: meta.opId }, now);
   closeLessonNotices(ctx, lesson.id, ['lessonStillRunning']);
   return summaryOf(ctx.db, ended);
+}
+
+/**
+ * A replay of a stored `lesson.end` (`CommandDef.redactReplay`, S42 third pass, D-230): the stored result is the summary
+ * as it was when the end was made, with the teacher's private reflection note. A replay does not run the handler, so
+ * it must not return what the classroom summary read (`lessonSummary`) would refuse now. The note is never handed back
+ * (the first answer carried it; a lost response is read again through the summary GET, which applies the day rule); when
+ * the lesson is no longer the actor's or the teaching context has ended, only a receipt is returned: the ids, the state,
+ * `autoEnded` and the non-sensitive `notApplied` (which End Lesson steps could not be saved), no names, no counts, no
+ * reflection, no goal. Also for a result stored before this rule. Never throws.
+ */
+export function redactEndReplay(ctx: RequestContext, stored: unknown, p: { lessonId: string }): unknown {
+  if (!stored || typeof stored !== 'object') return stored;
+  const s = stored as Partial<LessonSummary> & Record<string, unknown>;
+  const userId = actorUserId(ctx.actor);
+  const lesson = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
+  const context = lesson ? ctx.db.select().from(teachingContexts).where(eq(teachingContexts.id, lesson.contextId)).get() : undefined;
+  if (lesson && userId && lesson.teacherId === userId && context && context.endedAt === null) {
+    return { ...s, reflection: s.reflection ? { ...s.reflection, note: null } : null };
+  }
+  const receipt: LessonSummary = {
+    id: typeof s.id === 'string' ? s.id : p.lessonId,
+    contextId: typeof s.contextId === 'string' ? s.contextId : '',
+    status: s.status === 'active' || s.status === 'abandoned' ? s.status : 'ended',
+    className: '',
+    subjectName: {},
+    localDate: typeof s.localDate === 'string' ? s.localDate : '',
+    startedAt: typeof s.startedAt === 'number' ? s.startedAt : 0,
+    endedAt: typeof s.endedAt === 'number' ? s.endedAt : null,
+    routineName: {},
+    stageCount: 0,
+    stageReached: 0,
+    attendance: null,
+    reflection: null,
+    lessonGoal: null,
+    autoEnded: s.autoEnded === true,
+    ...(Array.isArray(s.notApplied) ? { notApplied: s.notApplied.filter((k): k is string => typeof k === 'string') } : {}),
+  };
+  return receipt;
 }

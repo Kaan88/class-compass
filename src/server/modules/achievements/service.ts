@@ -15,7 +15,7 @@
  */
 import { and, eq, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
-import { ruleProgress, ruleReached } from '../../../domain/achievements.ts';
+import { ruleProgress, ruleReached, type ActivityFacts } from '../../../domain/achievements.ts';
 import { CLASSROOM_UNDO_MS, EVENT_SOURCE, INACTIVE_EVENTS, TIER_POINTS, levelFor, type AchievementRule } from '../../../shared/achievements.ts';
 import type * as C from '../../../shared/contracts/achievements.ts';
 import type { AchievementDef, AchievementSettings, Award, StudentAchievementsSection } from '../../../shared/contracts/achievements.ts';
@@ -129,6 +129,9 @@ function notifyAward(ctx: RequestContext, context: ContextRow, row: AwardRow) {
   notify(ctx, { category: 'achievementEarned', studentId: row.studentId, subjectId: context.subjectId, contextId: context.id, entity: 'student_achievement', entityId: row.id, actorUserId: row.awardedBy });
 }
 
+/** The facts as the class may know them: Secret Student turns that were filled in late are left out (D-230). */
+const withoutLateSecret = (f: ActivityFacts): ActivityFacts => (f.secretEarned.some((t) => t.late) ? { ...f, secretEarned: f.secretEarned.filter((t) => !t.late) } : f);
+
 const liveAwardsOf = (db: Db, studentIds: readonly string[], contextId: string) =>
   studentIds.length ? db.select().from(studentAchievements).where(and(inArray(studentAchievements.studentId, [...studentIds]), eq(studentAchievements.contextId, contextId), isNull(studentAchievements.revokedAt))).all() : [];
 
@@ -150,7 +153,11 @@ export function evaluate(ctx: RequestContext, context: ContextRow, studentIds: r
     const f = facts.get(sid)!;
     for (const d of defs) {
       if (held.has(`${sid}:${d.id}`) || !ruleReached(ruleOf(d)!, f, since)) continue;
-      const row = insertAward(ctx, d, sid, context.id, { source: opts.source ?? 'auto', by: null, ref: opts.ref ?? null, batchId: opts.batchId ?? null, quiet: opts.quiet ?? false });
+      // The decision "may this be shown beside the child on a classroom screen" belongs to the award, not to the call that happened to
+      // create it: an award that only holds because of a Secret Student turn the class never saw (a late fill-in) is quiet however much
+      // later it is evaluated (badges were off meanwhile, an unrelated activity triggers the evaluation; S42 third pass, D-230).
+      const quiet = opts.quiet === true || !ruleReached(ruleOf(d)!, withoutLateSecret(f), since);
+      const row = insertAward(ctx, d, sid, context.id, { source: opts.source ?? 'auto', by: null, ref: opts.ref ?? null, batchId: opts.batchId ?? null, quiet });
       notifyAward(ctx, context, row);
       out.push(row);
       held.add(`${sid}:${d.id}`);

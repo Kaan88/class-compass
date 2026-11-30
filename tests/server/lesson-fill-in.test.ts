@@ -523,3 +523,159 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     expect(JSON.stringify(view)).not.toMatch(/Ece Deniz Kaya|Arda Yıldız/u);
   });
 });
+
+// ---------------------------------------------------------------- S42 third pass (Astra re-check, D-230)
+describe('Secret Students and lessons: what a classroom screen may show, third pass (S42, D-230; SEC-3, PIN-8)', () => {
+  const selections = (lessonId: string) =>
+    env.db.$client.prepare('select s.id, s.status, s.outcome, s.note, s.student_id as studentId from secret_selections s join secret_rounds r on r.id = s.round_id where r.lesson_id = ? order by s.id').all(lessonId) as Array<{ id: string; status: string; outcome: string | null; note: string | null; studentId: string }>;
+  const drawn = async (id: string) => void expect((await cmd(s.teacherA, 'secret.draw', ref(id), ref(id))).ok).toBe(true);
+  const base = () => `/api/teacher/contexts/${s.ctxA.id}/achievements`;
+  const awards = () => env.db.$client.prepare('select a.quiet, a.source, a.name_snapshot as name, a.student_id as studentId from student_achievements a where a.context_id = ?').all(s.ctxA.id) as Array<{ quiet: number; source: string; name: string; studentId: string }>;
+  const kidsIn = () => env.db.$client.prepare('select id, full_name as fullName from students').all() as Array<{ id: string; fullName: string }>;
+  /** A day-one lesson with a drawn round that ended by itself, then (day two, 10:00 local) the late reveal and goal-met outcomes. */
+  async function lateGoalMet() {
+    const lessonId = await forgotten('2026-11-09', drawn);
+    await at(Date.parse('2026-11-10T07:00:00Z'));
+    expect((await cmd(s.teacherA, 'secret.reveal', ref(lessonId), ref(lessonId))).ok).toBe(true);
+    env.clock.advance(1000);
+    for (const x of selections(lessonId)) expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref(lessonId), selectionId: x.id, outcome: 'goal_met' }, ref(lessonId))).ok).toBe(true);
+    return lessonId;
+  }
+  const customSecret = (en: string) => s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/achievement-definitions`, { name: { en, tr: `${en} TR` }, description: { en: 'Took the secret turn.', tr: 'Gizli turu üstlendi.' }, icon: 'mask', tier: 'bronze', kind: 'auto', rule: { event: 'secret_earned', threshold: 1 } });
+
+  it('H2 deferred: a late outcome recorded while automatic badges were off earns "Secret star" QUIET when an unrelated activity evaluates it later, so End Lesson never names the child', async () => {
+    await at(Date.parse('2026-11-09T05:00:00Z'));
+    await ok(s.teacherA.post(`${base()}/start`, { mode: 'fresh' }));
+    await ok(s.teacherA.put(`${base()}/settings`, { announce: 'endOfLesson', autoEnabled: false }));
+    await lateGoalMet();
+    // Switched off at the time: nothing was awarded, the fact is only stored.
+    expect(awards()).toEqual([]);
+    await ok(s.teacherA.put(`${base()}/settings`, { autoEnabled: true }));
+    // Today's lesson runs; an unrelated activity (homework marks) makes the engine look at both children.
+    const today = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
+    const hw = await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/homework`, { title: 'Workbook page 12', assignedOn: '2026-11-10', dueOn: '2026-11-10' }));
+    await ok(s.teacherA.post(`/api/teacher/homework/${hw.id}/marks`, { changes: kidsIn().map((k) => ({ studentId: k.id, status: 'completed' })) }));
+    const secret = awards().filter((a) => /Secret star|Gizli/u.test(a.name));
+    expect(secret.length).toBeGreaterThan(0);
+    expect(secret.every((a) => a.quiet === 1)).toBe(true);
+    const view = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/achievements?lessonId=${today}`));
+    expect(JSON.stringify(view.wellDone)).not.toMatch(/Secret star/u);
+    // The decision belongs to the award that depends on the late fact only: the homework badge is announced as before.
+    expect(awards().some((a) => a.quiet === 0)).toBe(true);
+  });
+
+  it('H2 immediate custom: a teacher’s own secret_earned badge awarded quietly from a late outcome is not on the classroom card (category custom, rule secret_earned)', async () => {
+    await at(Date.parse('2026-11-09T05:00:00Z'));
+    await ok(s.teacherA.post(`${base()}/start`, { mode: 'fresh' }));
+    const custom = await ok(customSecret('Brave volunteer'));
+    expect(custom.category).toBe('custom');
+    const lessonId = await lateGoalMet();
+    const mine = awards().filter((a) => /Brave volunteer/u.test(a.name));
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((a) => a.quiet === 1)).toBe(true);
+    for (const x of selections(lessonId)) {
+      const card = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${x.studentId}/card`));
+      expect(JSON.stringify(card)).not.toMatch(/Brave volunteer|Secret star/u);
+    }
+  });
+
+  it('H2: a custom secret_earned badge also stays off the card when the turn was seen in class (the card never carries Secret Student data)', async () => {
+    await at(Date.parse('2026-11-09T05:00:00Z'));
+    await ok(s.teacherA.post(`${base()}/start`, { mode: 'fresh' }));
+    await ok(customSecret('Brave volunteer'));
+    await at(Date.parse('2026-11-09T06:00:00Z'));
+    const lessonId = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
+    await drawn(lessonId);
+    expect((await cmd(s.teacherA, 'secret.reveal', ref(lessonId), ref(lessonId))).ok).toBe(true);
+    const chosen = selections(lessonId);
+    for (const x of chosen) expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref(lessonId), selectionId: x.id, outcome: 'goal_met' }, ref(lessonId))).ok).toBe(true);
+    expect(awards().some((a) => /Brave volunteer/u.test(a.name) && a.quiet === 0)).toBe(true); // seen in class: announced as before
+    const card = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${chosen[0]!.studentId}/card`));
+    expect(JSON.stringify(card)).not.toMatch(/Brave volunteer/u);
+  });
+
+  it('H3: between midnight and settlement a replayed reveal returns the acknowledgement, not the names the classroom read already refuses', async () => {
+    await at(Date.parse('2026-11-09T06:00:00Z'));
+    const lessonId = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
+    await drawn(lessonId);
+    const op = v7();
+    const first = await cmdAs(s.teacherA, op, 'secret.reveal', ref(lessonId), ref(lessonId));
+    expect(first.result.selections.length).toBeGreaterThan(0); // the first answer shows the class
+    // 00:30 the next local day, before the settlement sweep: the row is still active.
+    await at(Date.parse('2026-11-09T21:30:00Z'));
+    expect(row(lessonId)).toMatchObject({ status: 'active' });
+    expect((await s.teacherA.get(`/api/classroom/lessons/${lessonId}/secret`)).status).toBe(404);
+    const again = await cmdAs(s.teacherA, op, 'secret.reveal', ref(lessonId), ref(lessonId));
+    expect(again).toMatchObject({ ok: true, replayed: true, result: { acknowledged: true } });
+    expect(JSON.stringify(again)).not.toMatch(/Ece Deniz Kaya|Arda Yıldız/u);
+  });
+
+  it('H3: a replay stored BEFORE the upgrade (names and a note in the command log) is neutral once the module is off or the teaching ended', async () => {
+    await at(Date.parse('2026-11-09T06:00:00Z'));
+    const lessonId = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
+    await drawn(lessonId);
+    const revealOp = v7();
+    const noteOp = v7();
+    expect((await cmdAs(s.teacherA, revealOp, 'secret.reveal', ref(lessonId), ref(lessonId))).ok).toBe(true);
+    const sel = selections(lessonId)[0]!;
+    const payload = { ...ref(lessonId), selectionId: sel.id, outcome: 'goal_met', note: 'Shy but brave' };
+    expect((await cmdAs(s.teacherA, noteOp, 'secret.recordOutcome', payload, ref(lessonId))).ok).toBe(true);
+    // What the previous version had stored: the full result.
+    const legacy = { opId: noteOp, ok: true, replayed: false, result: { selectionId: sel.id, outcome: 'goal_met', note: 'Shy but brave', celebration: false, student: { fullName: 'Ece Deniz Kaya' } } };
+    env.db.$client.prepare('update command_log set result_json = ? where op_id = ?').run(JSON.stringify(legacy), noteOp);
+    // The module is switched off and the teaching context ended afterwards.
+    await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/secretStudents`, { enabled: false }));
+    env.db.$client.prepare('update teaching_contexts set ended_at = ? where id = ?').run(env.clock.t, s.ctxA.id);
+    for (const [op, type, p] of [
+      [revealOp, 'secret.reveal', ref(lessonId)],
+      [noteOp, 'secret.recordOutcome', payload],
+    ] as const) {
+      const again = await cmdAs(s.teacherA, op, type, p, ref(lessonId));
+      expect(again).toMatchObject({ ok: true, replayed: true, result: { acknowledged: true } });
+      expect(JSON.stringify(again)).not.toMatch(/Shy but brave|Ece Deniz Kaya|Arda Yıldız/u);
+    }
+  });
+
+  it('H3: a replayed End Lesson never returns the reflection note, also when it was stored before the upgrade; the receipt keeps notApplied', async () => {
+    await at(Date.parse('2026-11-09T06:00:00Z'));
+    const lessonId = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
+    const op = v7();
+    const steps = { reflection: { rating: 4, note: 'Private note about Ece' } };
+    const first = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
+    expect(first.result.reflection).toEqual({ rating: 4, note: 'Private note about Ece' }); // the first answer is the summary the board shows
+    // Stored by the previous version, with a receipt of a late end.
+    const stored = JSON.parse((env.db.$client.prepare('select result_json from command_log where op_id = ?').get(op) as { result_json: string }).result_json);
+    stored.result.notApplied = ['secretStudents'];
+    env.db.$client.prepare('update command_log set result_json = ? where op_id = ?').run(JSON.stringify(stored), op);
+    const again = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
+    expect(again).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, reflection: { rating: 4, note: null }, notApplied: ['secretStudents'] } });
+    expect(JSON.stringify(again)).not.toContain('Private note');
+    // Once the teaching context has ended, only a receipt: no class name, no attendance, no reflection.
+    env.db.$client.prepare('update teaching_contexts set ended_at = ? where id = ?').run(env.clock.t, s.ctxA.id);
+    const gone = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
+    expect(gone).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, className: '', attendance: null, reflection: null, lessonGoal: null, notApplied: ['secretStudents'] } });
+    expect(JSON.stringify(gone)).not.toContain('Private note');
+  });
+
+  it('M7: an answer that changes nothing writes nothing: no second audit row, no new timestamp, and a late Save that repeats it is not "not applied"', async () => {
+    const lessonId = await lateGoalMet();
+    const auditN = () => (env.db.$client.prepare("select count(*) n from audit_events where action = 'secret.outcome'").get() as { n: number }).n;
+    const stamp = () => (env.db.$client.prepare('select group_concat(updated_at) u from secret_selections').get() as { u: string }).u;
+    const n = auditN();
+    const u = stamp();
+    env.clock.advance(5000);
+    const chosen = selections(lessonId);
+    // The same answer again from a second device: nothing is written.
+    expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref(lessonId), selectionId: chosen[0]!.id, outcome: 'goal_met' }, ref(lessonId))).ok).toBe(true);
+    expect(auditN()).toBe(n);
+    expect(stamp()).toBe(u);
+    // A real change is still recorded.
+    env.clock.advance(1000);
+    expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref(lessonId), selectionId: chosen[0]!.id, outcome: 'still_practising' }, ref(lessonId))).ok).toBe(true);
+    expect(auditN()).toBe(n + 1);
+    // The late Save that repeats what the commands already recorded writes nothing more and is not named "not applied".
+    const outcomes = [{ selectionId: chosen[0]!.id, outcome: 'still_practising' }, { selectionId: chosen[1]!.id, outcome: 'goal_met' }];
+    expect(await lateEnd(s.teacherA, lessonId, { secretStudents: { outcomes }, reflection: { rating: 3, note: null } })).toMatchObject({ ok: true, result: { notApplied: [] } });
+    expect(auditN()).toBe(n + 1);
+  });
+});

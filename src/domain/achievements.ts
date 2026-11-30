@@ -22,7 +22,7 @@ export interface ActivityFacts {
   /** Days the student was the daily assistant (ticked or thanked). */
   assistantDays: Array<{ at: number; date: string; allDuties: boolean }>;
   /** Revealed Secret Student turns where the class earned it. */
-  secretEarned: Array<{ at: number }>;
+  secretEarned: Array<{ at: number; late?: boolean }>;
   /** Live (not voided) Super Speakers points, school-wide (S12, D-132). */
   speakerPoints: Array<{ at: number }>;
   /** Class Points (S38e, D-225): the PLUS points earned, one entry per live plus give (a minus is never a fact here). */

@@ -49,6 +49,15 @@ export const secretInvalidation: CommandInvalidation = {
   keys: (op) => [...(op.contextId ? [lessonKey(op.contextId)] : [['classroom', 'lesson']]), ...(op.lessonId ? [secretKey(op.lessonId), secretFillInKey(op.lessonId), ['sensitive', 'lessonFillIn', op.lessonId]] : [])],
 };
 
+/**
+ * What a reveal command answered: the names (the first answer) or only an acknowledgement (a replay, or filled in late, D-230). Decoded, never
+ * cast: an acknowledgement is not a reveal and has no `selections` to read (S42 third pass).
+ */
+export function revealFromResult(result: unknown): SecretReveal | null {
+  const parsed = S.SecretReveal.safeParse(result);
+  return parsed.success ? parsed.data : null;
+}
+
 export async function sendSecretCommand<T extends SecretCommandType>(type: T, payload: SecretCommandPayload<T>): Promise<string> {
   const p = payload as { contextId: string; lessonId: string };
   // Queued before anything is awaited, so it counts as pending at once (see sendCounterCommand).
@@ -151,9 +160,10 @@ export const secretDashboardSlot: DashboardSlot = {
 // ---------------------------------------------------------------- End Lesson: reveal + outcomes (SEC-5)
 /**
  * What the step sends with Save. Live, nothing: the outcomes went as commands during the lesson. Filling in late
- * (S42 second review, D-230), the outcomes are also kept here and sent with the late End Lesson, so an answer a
- * separate command lost (the screen was locked, the connection came back late) is not lost with the closing of the
- * window; the server applies them under the same rule and names what it could not save.
+ * (S42, D-230) the outcomes are kept here and are the ONLY writer: they go with the late End Lesson, once, and the server
+ * applies them under its one late rule and names what it could not save (`notApplied`). No separate command per tap (S42 third
+ * pass): two writers meant a second record for the same answer, a stale tab overwriting a newer correction and a Save that
+ * said "not saved" after the command had saved it.
  */
 interface SecretStepValue {
   outcomes?: Array<{ selectionId: string; outcome: NonNullable<RevealedSelection['outcome']>; note?: string | null; celebration?: boolean }>;
@@ -166,11 +176,15 @@ function SelectionCard({ lesson, sel, index, late, onRecord }: { lesson: LessonS
   const [celebrate, setCelebrate] = useState(0);
   const send = (patch: { outcome?: S.RevealedSelection['outcome']; note?: string | null; celebration?: boolean }) => {
     const outcome = patch.outcome ?? sel.outcome ?? 'not_assessed';
+    // Filled in late, the answer is only kept in the step (shown from there) and sent with Save: the one authoritative write.
+    if (late) {
+      onRecord({ selectionId: sel.selectionId, outcome, note: patch.note !== undefined ? patch.note : sel.note });
+      return;
+    }
     // Optimistic: show the choice right away; the outbox sends it once (UX-10/11).
-    qc.setQueryData(late ? secretFillInKey(lesson.id) : secretKey(lesson.id), (d: { reveal: SecretReveal | null } | undefined) =>
+    qc.setQueryData(secretKey(lesson.id), (d: { reveal: SecretReveal | null } | undefined) =>
       d?.reveal ? { ...d, reveal: { ...d.reveal, selections: d.reveal.selections.map((x) => (x.selectionId === sel.selectionId ? { ...x, outcome, ...(patch.note !== undefined ? { note: patch.note } : {}), ...(patch.celebration !== undefined ? { celebration: patch.celebration } : {}) } : x)) } } : d,
     );
-    if (late) onRecord({ selectionId: sel.selectionId, outcome, note: patch.note !== undefined ? patch.note : sel.note });
     void sendSecretCommand('secret.recordOutcome', {
       contextId: lesson.contextId,
       lessonId: lesson.id,
@@ -237,7 +251,8 @@ function SecretRevealStep({ lesson, value, onChange }: { lesson: LessonState; va
   const data = useQuery({ queryKey: dataKey, queryFn: () => (late ? call(S.lessonFillInSecret, { lessonId: lesson.id }) : call(S.lessonSecret, { lessonId: lesson.id })), enabled: Boolean(st?.revealed) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reveal = data.data?.reveal ?? null;
+  // Late, what the teacher chose in this screen is shown over the saved answers (nothing is sent before Save).
+  const reveal = late && data.data?.reveal ? { ...data.data.reveal, selections: data.data.reveal.selections.map((x) => { const o = value.outcomes?.find((y) => y.selectionId === x.selectionId); return o ? { ...x, outcome: o.outcome, note: o.note ?? null } : x; }) } : (data.data?.reveal ?? null);
   const [show, setShow] = useState<{ phase: 'countdown' | 'drumroll' | 'cards' | 'done'; count: number; shown: number } | null>(null);
   const display = useDisplay();
   const playSoundNow = useThemeSound();
@@ -279,13 +294,18 @@ function SecretRevealStep({ lesson, value, onChange }: { lesson: LessonState; va
     try {
       const opId = await sendSecretCommand('secret.reveal', { contextId: lesson.contextId, lessonId: lesson.id });
       const result = await awaitCommand(opId);
-      // Filled in late, the command only acknowledges (the names never travel in a command result, D-230): they come from the PIN-gated teacher read.
+      // The names come from the command result only when it is the first answer and carries them. Filled in late, or when the answer is
+      // an acknowledgement (a replayed command: a lost response, the outbox sent it again), the names are read through the proper GET
+      // (the PIN-gated teacher read late, the classroom read live), which applies every rule (D-230, S42 third pass).
+      const names = late ? null : revealFromResult(result);
+      if (names) qc.setQueryData(dataKey, { state: { ...st, revealed: true }, reveal: names });
+      else qc.setQueryData(dataKey, await (late ? call(S.lessonFillInSecret, { lessonId: lesson.id }) : call(S.lessonSecret, { lessonId: lesson.id })));
       if (late) {
-        qc.setQueryData(dataKey, await call(S.lessonFillInSecret, { lessonId: lesson.id }));
         setShow(null);
-      } else qc.setQueryData(dataKey, { state: { ...st, revealed: true }, reveal: result as SecretReveal });
-      if (late) void qc.invalidateQueries({ queryKey: ['sensitive', 'lessonFillIn', lesson.id] });
-      else if (motionMode(display) === 'none') {
+        void qc.invalidateQueries({ queryKey: ['sensitive', 'lessonFillIn', lesson.id] });
+      } else if (!names) {
+        setShow(null); // an acknowledgement of a replayed command: the class already saw (or missed) the show, nothing to play
+      } else if (motionMode(display) === 'none') {
         setShow(null);
         playRef.current('end');
       } else setShow({ phase: 'countdown', count: 3, shown: 0 });

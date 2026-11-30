@@ -12,8 +12,8 @@ import { draw, endStep, recordOutcome, redactSecretReplay, redraw, reveal, secre
 export const secretCommands = [
   command({ type: 'secret.draw', payload: SecretCommands['secret.draw'], handle: (ctx, p, meta) => draw(ctx, p, meta) }),
   command({ type: 'secret.redraw', payload: SecretCommands['secret.redraw'], handle: (ctx, p, meta) => redraw(ctx, p, meta) }),
-  command({ type: 'secret.reveal', payload: SecretCommands['secret.reveal'], handle: (ctx, p, meta) => reveal(ctx, p, meta), redactReplay: (ctx, stored, p) => redactSecretReplay(ctx, stored, p) }),
-  command({ type: 'secret.recordOutcome', payload: SecretCommands['secret.recordOutcome'], handle: (ctx, p, meta) => recordOutcome(ctx, p, meta), redactReplay: (ctx, stored, p) => redactSecretReplay(ctx, stored, p) })
+  command({ type: 'secret.reveal', payload: SecretCommands['secret.reveal'], handle: (ctx, p, meta) => reveal(ctx, p, meta), redactReplay: () => redactSecretReplay() }),
+  command({ type: 'secret.recordOutcome', payload: SecretCommands['secret.recordOutcome'], handle: (ctx, p, meta) => recordOutcome(ctx, p, meta), redactReplay: () => redactSecretReplay() })
 ];
 
 /** Before the core reflection (order 100): reveal + outcomes (SEC-5). */

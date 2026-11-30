@@ -368,12 +368,16 @@ export function reveal(ctx: RequestContext, p: P<'secret.reveal'>, meta: Command
 }
 
 /**
- * A replay of a stored Secret Student command (`CommandDef.redactReplay`): the stored result (names, a note) is
- * handed back only while the lesson still runs, as it was when the class saw it; afterwards only the acknowledgement.
+ * A replay of a stored Secret Student command (`CommandDef.redactReplay`): ALWAYS the acknowledgement (S42 third pass,
+ * D-230). A replay does not run the handler, so none of the checks the current classroom read makes (the lesson's day
+ * and settlement, the module switch, the teaching context, the PIN) are made; a stored result with names or a note is
+ * therefore never handed back, also not "while the lesson still runs" (between midnight and settlement the classroom
+ * read already refuses what a replay would have returned). A client that gets the acknowledgement for a reveal reads the
+ * names through the proper GET (`lessonSecret`, or `lessonFillInSecret` in the teacher area), which applies every rule.
+ * Also true for a result stored before this rule.
  */
-export function redactSecretReplay(ctx: RequestContext, stored: unknown, p: { lessonId: string }): unknown {
-  const status = ctx.db.select({ s: lessons.status }).from(lessons).where(eq(lessons.id, p.lessonId)).get()?.s;
-  return status === 'active' ? stored : SECRET_ACK;
+export function redactSecretReplay(): unknown {
+  return SECRET_ACK;
 }
 
 /**
@@ -391,6 +395,9 @@ function applyOutcome(ctx: RequestContext, round: RoundRow, o: { selectionId: st
   if (!sel || sel.roundId !== round.id || sel.status !== 'revealed') throw new AppError('CONFLICT', 'This secret student is not part of the revealed round', { reason: 'SECRET_SELECTION_UNKNOWN' });
   const note = o.note === undefined ? sel.note : o.note?.trim() ? o.note.trim() : null;
   const celebration = o.celebration ?? sel.celebration;
+  // An answer that changes nothing writes nothing (no audit row, no activity, no new `updatedAt`): a late Save that repeats what a
+  // command already recorded, or a second device with the same answer, is not a second record (S42 third pass, D-230).
+  if (sel.outcome === o.outcome && sel.note === note && sel.celebration === celebration) return;
   const now = ctx.now();
   ctx.db.update(secretSelections).set({ outcome: o.outcome, note, celebration, outcomeBy: requireUser(ctx).id, updatedAt: now }).where(eq(secretSelections.id, sel.id)).run();
   audit(
@@ -406,17 +413,33 @@ function applyOutcome(ctx: RequestContext, round: RoundRow, o: { selectionId: st
 }
 
 /**
+ * Whether the names of this round never were, or must not be, shown on the classroom board: the lesson ended by itself
+ * (also after its late End Lesson was saved: `wasAutoEnded` stays) or the round was revealed after the lesson ended (the
+ * late fill-in, S42, D-230). A round revealed in a lesson a teacher ended was revealed no later than its end (the end
+ * step runs before `endedAt` is set). One predicate for the classroom read AND for what may be disclosed beside a child on
+ * a classroom screen (an award that depends on such a turn is quiet and never on the card, S42 third pass).
+ */
+export function isLateSecretRound(lesson: Pick<LessonRow, 'wasAutoEnded' | 'autoEndedAt' | 'endedAt'>, round: { revealedAt: number | null } | undefined): boolean {
+  return lesson.wasAutoEnded || lesson.autoEndedAt !== null || (lesson.endedAt !== null && round?.revealedAt != null && round.revealedAt > lesson.endedAt);
+}
+
+/**
  * Revealed Secret Student turns of a student where the class earned it (S13c achievements,
  * `secret_earned`). Only revealed selections are read, so nothing about a sealed round leaves the module.
+ * `late` says the fact may not be disclosed on a classroom screen (`isLateSecretRound`). It is derived from what is stored
+ * (the lesson and the round), so it holds for a fact recorded long ago and evaluated much later, however the award came
+ * about (S42 third pass, D-230).
  */
-export function earnedSecretTurns(db: Db, studentId: string, contextId: string): Array<{ at: number }> {
+export function earnedSecretTurns(db: Db, studentId: string, contextId: string): Array<{ at: number; late: boolean }> {
   return db
-    .select({ at: secretSelections.updatedAt, outcome: secretSelections.outcome, status: secretSelections.status })
+    .select({ at: secretSelections.updatedAt, outcome: secretSelections.outcome, lesson: lessons, revealedAt: secretRounds.revealedAt })
     .from(secretSelections)
+    .innerJoin(secretRounds, eq(secretRounds.id, secretSelections.roundId))
+    .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
     .where(and(eq(secretSelections.studentId, studentId), eq(secretSelections.contextId, contextId), eq(secretSelections.status, 'revealed')))
     .all()
     .filter((r) => r.outcome === 'goal_met')
-    .map((r) => ({ at: r.at }));
+    .map((r) => ({ at: r.at, late: isLateSecretRound(r.lesson, { revealedAt: r.revealedAt }) }));
 }
 
 /** 'secret.recordOutcome' (SEC-5): Goal met / Still practising (/ not assessed), optional note and celebration. */
@@ -484,7 +507,7 @@ export function lessonSecret(ctx: RequestContext, lessonId: string) {
   // The names of a lesson that ended by itself (also after its late End Lesson was saved: `wasAutoEnded` stays), or of a round
   // revealed after the lesson ended (the late fill-in, S42, D-230), are teacher-area only: the board never shows them. A round revealed in a lesson
   // a teacher ended was revealed no later than its end (the end step runs before `endedAt` is set).
-  const late = lesson.wasAutoEnded || lesson.autoEndedAt !== null || (lesson.endedAt !== null && round?.revealedAt != null && round.revealedAt > lesson.endedAt);
+  const late = isLateSecretRound(lesson, round);
   return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt && !late ? revealDto(ctx.db, round) : null };
 }
 
