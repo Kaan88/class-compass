@@ -10,12 +10,13 @@
  * (`reachedFactsOf` does not carry it). Reads the ledger and the steps only through their owners'
  * helpers (`ledger.ts`, `steps.ts`).
  */
-import { key, lbl, n, NA, NR, col, scopeIds, student, table, text, countOrNr } from '../reports/cells.ts';
+import { CLOSED, key, lbl, n, NA, NR, col, scopeIds, student, table, text, countOrNr } from '../reports/cells.ts';
 import type { ReportSectionData, TimelineEvent } from '../../../shared/contracts/reports.ts';
 import { compareTr } from '../../../shared/intl.ts';
 import type { RequestContext } from '../../lib/context.ts';
 import type { ReportScope } from '../manifest.ts';
-import { localDate } from '../../../domain/dates.ts';
+import { endOfLocalDay, localDate } from '../../../domain/dates.ts';
+import { schoolDaysBetween } from '../../../domain/periods.ts';
 import { liveGivesOf, type LiveGive } from './ledger.ts';
 import { reachedFactsOf, stepsOf } from './steps.ts';
 
@@ -28,15 +29,26 @@ const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 function dataOf(ctx: RequestContext, scope: ReportScope) {
   const ids = scopeIds(scope);
   const minus = showsMinus(ctx, scope);
+  const visible = (g: LiveGive) => minus || g.value > 0;
   // A reset restarts a total, not what was given; voided gives are not here. A minus is dropped before anything else reads it.
-  const gives = liveGivesOf(ctx.db, scope.context.id, ids).filter((g) => inPeriod(scope, g.localDate) && (minus || g.value > 0));
+  const gives = liveGivesOf(ctx.db, scope.context.id, ids).filter((g) => inPeriod(scope, g.localDate) && visible(g));
   const reachedAll = reachedFactsOf(ctx.db, scope.context.id, ids).map((r) => ({ ...r, date: localDate(r.reachedAt, scope.timezone) }));
-  return { gives, reachedAll, reached: reachedAll.filter((r) => inPeriod(scope, r.date)), ladder: stepsOf(ctx.db, scope.context.id), minus };
+  const reached = reachedAll.filter((r) => inPeriod(scope, r.date));
+  // "Recorded" is a fact about the class+subject in the period, never about the one child a report is filtered to
+  // (a class report with 0 for her and an individual report with "not recorded" would disagree).
+  const everyone = scope.studentId === null;
+  const recorded = everyone
+    ? gives.length > 0 || reached.length > 0
+    : liveGivesOf(ctx.db, scope.context.id).some((g) => inPeriod(scope, g.localDate) && visible(g)) || reachedFactsOf(ctx.db, scope.context.id).some((r) => inPeriod(scope, localDate(r.reachedAt, scope.timezone)));
+  // The ladder as it stood at the end of the period: steps made by then and not archived by then (an archived step replaced by
+  // another one is no longer part of today's denominator for an earlier period).
+  const periodEnd = endOfLocalDay(scope.to, scope.timezone);
+  const ladder = stepsOf(ctx.db, scope.context.id, true).filter((l) => l.createdAt <= periodEnd && (l.archivedAt === null || l.archivedAt > periodEnd));
+  return { gives, reachedAll, reached, ladder, minus, recorded };
 }
 
 export function classPointsSection(ctx: RequestContext, scope: ReportScope): ReportSectionData {
-  const { gives, reachedAll, reached, ladder, minus } = dataOf(ctx, scope);
-  const recorded = gives.length > 0 || reached.length > 0;
+  const { gives, reachedAll, reached, ladder, minus, recorded } = dataOf(ctx, scope);
   const plus = gives.filter((g) => g.value > 0);
   // Steps and privileges in the tables below are counted up to the end of the period (reached once ever, done by then), so a
   // numerator never exceeds its denominator; the metric and the "reached" column count what was reached inside the period.
@@ -44,14 +56,24 @@ export function classPointsSection(ctx: RequestContext, scope: ReportScope): Rep
   const reachedBy = (r: (typeof reachedAll)[number]) => r.date <= scope.to;
   const doneBy = (r: (typeof reachedAll)[number]) => r.privilegeState === 'done' && r.doneDate !== null && r.doneDate <= scope.to;
   const classSize = scope.students.length;
+  // School weekdays of the period up to today, with and without the closure days (as the Attendance section tells "only holidays" from "nothing yet").
+  const weekdays = schoolDaysBetween({ from: scope.from, to: scope.to }, scope.today);
+  const schoolDays = weekdays.filter((d) => !scope.closed.has(d));
 
   const studentColumns = [col('student', key('report.col.student')), col('plus', key('report.classPoints.plus'), true), ...(minus ? [col('minus', key('report.classPoints.minus'), true)] : []), col('steps', key('report.classPoints.stepsBy'), true), col('privileges', key('report.classPoints.privileges'), true)];
   const studentRows = scope.students.map((s) => {
     const mine = gives.filter((g) => g.studentId === s.id);
     const myReached = reachedAll.filter((r) => r.studentId === s.id);
-    const inClass = scope.lessons.some((l) => scope.enrolledOn(s.id, l.localDate)) || mine.length > 0 || myReached.length > 0;
-    if (!inClass) return { key: s.id, cells: [student(s), ...studentColumns.slice(1).map(() => NA)] };
-    const stepsSoFar = myReached.filter(reachedBy).length;
+    // In the class on a school day of the period (a lesson or not), or only on closure days ("no school"), or not at all ("not in the class").
+    const hasData = mine.length > 0 || myReached.length > 0;
+    if (!hasData && !schoolDays.some((d) => scope.enrolledOn(s.id, d))) {
+      const onlyClosed = weekdays.some((d) => scope.closed.has(d) && scope.enrolledOn(s.id, d));
+      return { key: s.id, cells: [student(s), ...studentColumns.slice(1).map(() => (onlyClosed ? CLOSED : NA))] };
+    }
+    const earned = myReached.filter(reachedBy);
+    const stepsSoFar = earned.length;
+    // Out of the steps that applied at the end of the period plus any the child earned that are no longer on the ladder.
+    const applicable = new Set([...ladder.map((l) => l.id), ...earned.map((r) => r.stepId)]).size;
     const privilegesSoFar = myReached.filter((r) => r.kind === 'privilege' && reachedBy(r));
     return {
       key: s.id,
@@ -59,25 +81,27 @@ export function classPointsSection(ctx: RequestContext, scope: ReportScope): Rep
         student(s),
         countOrNr(sum(mine.filter((g) => g.value > 0).map((g) => g.value)), recorded),
         ...(minus ? [countOrNr(sum(mine.filter((g) => g.value < 0).map((g) => -g.value)), recorded)] : []),
-        ladder.length || stepsSoFar ? n(stepsSoFar, Math.max(ladder.length, stepsSoFar)) : none,
+        applicable ? n(stepsSoFar, applicable) : none,
         privilegesSoFar.length ? n(privilegesSoFar.filter(doneBy).length, privilegesSoFar.length) : none,
       ],
     };
   });
 
-  // One row per rule given in the period, plus rules first then by size of the value, never by how often it was given.
+  // One row per rule and recorded value given in the period (a rule whose value was edited shows both: what a child got is the recorded
+  // value, never today's), plus rules first then by size of the value, never by how often it was given.
   const byRule = new Map<string, LiveGive[]>();
-  for (const g of gives) byRule.set(g.ruleId, [...(byRule.get(g.ruleId) ?? []), g]);
-  const ruleRows = [...byRule.entries()]
-    .map(([ruleId, list]) => ({ ruleId, list, last: list[list.length - 1]! }))
-    .sort((a, b) => b.last.value - a.last.value || compareTr(a.last.label.en ?? a.last.label.tr ?? '', b.last.label.en ?? b.last.label.tr ?? ''))
-    .map(({ ruleId, list, last }) => ({ key: ruleId, cells: [lbl(text(last.label)), n(last.value), n(list.length), n(new Set(list.map((g) => g.studentId)).size, classSize)] }));
+  for (const g of gives) byRule.set(`${g.ruleId}:${g.value}`, [...(byRule.get(`${g.ruleId}:${g.value}`) ?? []), g]);
+  const valuesOf = (ruleId: string) => [...byRule.keys()].filter((k) => k.startsWith(`${ruleId}:`)).length;
+  const ruleRows = [...byRule.values()]
+    .map((list) => ({ ruleId: list[0]!.ruleId, list, last: list[list.length - 1]! }))
+    .sort((x, y) => y.last.value - x.last.value || compareTr(x.last.label.en ?? x.last.label.tr ?? '', y.last.label.en ?? y.last.label.tr ?? ''))
+    .map(({ ruleId, list, last }) => ({ key: valuesOf(ruleId) > 1 ? `${ruleId}:${last.value}` : ruleId, cells: [lbl(text(last.label)), n(last.value), n(list.length), n(new Set(list.map((g) => g.studentId)).size, classSize)] }));
 
-  // The ladder by threshold; steps taken off the ladder since stay while someone reached them in the period.
+  // The ladder by threshold as it stood at the end of the period; a step taken off it since stays while someone reached it by then.
   const ladderKeys = new Set(ladder.map((l) => l.id));
   const stepRows = [
     ...ladder.map((l) => ({ id: l.id, threshold: l.threshold, kind: l.kind, label: l.labelJson })),
-    ...[...new Map(reached.filter((r) => !ladderKeys.has(r.stepId)).map((r) => [r.stepId, { id: r.stepId, threshold: r.threshold, kind: r.kind, label: r.label }])).values()],
+    ...[...new Map(reachedAll.filter((r) => reachedBy(r) && !ladderKeys.has(r.stepId)).map((r) => [r.stepId, { id: r.stepId, threshold: r.threshold, kind: r.kind, label: r.label }])).values()],
   ]
     .sort((a, b) => a.threshold - b.threshold)
     .map((s) => {
@@ -85,7 +109,7 @@ export function classPointsSection(ctx: RequestContext, scope: ReportScope): Rep
       const here = reached.filter((r) => r.stepId === s.id);
       return {
         key: s.id,
-        cells: [lbl(text(s.label)), n(s.threshold), lbl(key(s.kind === 'privilege' ? 'report.classPoints.kind.privilege' : 'report.classPoints.kind.character')), n(new Set(here.map((r) => r.studentId)).size, classSize), s.kind === 'privilege' ? n(rows.filter(doneBy).length, rows.length) : none],
+        cells: [lbl(text(s.label)), n(s.threshold), lbl(key(s.kind === 'privilege' ? 'report.classPoints.kind.privilege' : 'report.classPoints.kind.character')), n(new Set(here.map((r) => r.studentId)).size, classSize), s.kind === 'privilege' && rows.length ? n(rows.filter(doneBy).length, rows.length) : none],
       };
     });
 
