@@ -183,7 +183,7 @@ describe('giving points (CPT-1, CPT-3)', () => {
   it('leaves out absent children, and refuses a give that has nobody left', async () => {
     const { lessonId, plus } = await lessonWithPoints();
     await ok(s.teacherA.post('/api/commands', { commands: [{ opId: v7(), type: 'attendance.setDaily', contextId: s.ctxA.id, lessonId, payload: { contextId: s.ctxA.id, lessonId, studentId: cem, status: 'absent' } }] }));
-    const both = await give(lessonId, plus, [ada, cem]);
+    await give(lessonId, plus, [ada, cem]);
     expect(events().map((e) => e.student_id)).toEqual([ada]);
     expect(await give(lessonId, plus, [cem])).toMatchObject({ ok: false, error: { reason: 'STUDENT_ABSENT' } });
   });
