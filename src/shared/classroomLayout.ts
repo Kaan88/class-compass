@@ -302,6 +302,32 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1): bool
   return false;
 }
 
+/**
+ * Swap the row box `old` for `key` where it stands (S38a, D-226). The new box keeps the width, widened to
+ * its own minimum from the row's other boxes; when that does not fit, nothing changes (the old box is
+ * then removed like any unavailable one and the new box is added in its default place).
+ */
+function takePlaceInRow(l: ClassroomLayout, old: BoxKey, key: BoxKey): boolean {
+  const ri = l.rows.findIndex((r) => r.boxes.some((b) => b.key === old));
+  if (ri < 0 || !BOX_CATALOGUE[key].row) return false;
+  const row = l.rows[ri]!;
+  const bi = row.boxes.findIndex((b) => b.key === old);
+  const was = row.boxes[bi]!;
+  const min = BOX_CATALOGUE[key].minW;
+  if (row.h < BOX_CATALOGUE[key].minH) return false;
+  row.boxes[bi] = { key, w: was.w };
+  if (was.w < min) {
+    const snapshot = row.boxes.map((b) => b.w);
+    if (!takeWidth(row, min - was.w, bi)) {
+      row.boxes[bi] = was;
+      snapshot.forEach((w, i) => (row.boxes[i]!.w = w));
+      return false;
+    }
+    row.boxes[bi]!.w = min;
+  }
+  return true;
+}
+
 /** Keys that are available in a class: the core boxes plus the module boxes whose slot is on. */
 export const availableBoxes = (moduleBoxes: Iterable<string>): Set<BoxKey> => {
   const out = new Set<BoxKey>(BOX_KEYS.filter((k) => BOX_CATALOGUE[k].core));
@@ -317,14 +343,16 @@ export const availableBoxes = (moduleBoxes: Iterable<string>): Set<BoxKey> => {
 export function effectiveLayout(stored: unknown, available: ReadonlySet<BoxKey>): ClassroomLayout {
   const l = cloneLayout(isValidLayout(stored) ? stored : DEFAULT_LAYOUT);
   const isAvailable = (k: BoxKey) => BOX_CATALOGUE[k].core || available.has(k);
-  for (const k of placedKeys(l)) if (!isAvailable(k) && !l.dock.includes(k)) removeFromRows(l, k);
-  // A box that stands in for another (D-226) takes its place in the dock, so the button does not move.
+  // A box that stands in for another (D-226) takes its place, in the dock (the button does not move) or in
+  // the row it was in (same index and width, widened to its own minimum from its neighbours).
   for (const k of BOX_KEYS) {
     const old = BOX_CATALOGUE[k].takesPlaceOf;
     if (!old || !isAvailable(k) || isAvailable(old) || placedKeys(l).includes(k)) continue;
     const at = l.dock.indexOf(old);
     if (at >= 0) l.dock[at] = k;
+    else takePlaceInRow(l, old, k);
   }
+  for (const k of placedKeys(l)) if (!isAvailable(k) && !l.dock.includes(k)) removeFromRows(l, k);
   l.dock = l.dock.filter(isAvailable);
   const placed = new Set(placedKeys(l));
   for (const k of BOX_KEYS) {

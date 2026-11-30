@@ -233,6 +233,26 @@ describe('edit operations (pointer and keyboard)', () => {
     expect(BOX_CATALOGUE.classPoints.defaultPlace).toBe('dock');
   });
 
+  it('a stored layout that holds Achievements as a row box gets the Class Points box in the same place, valid and without a duplicate (S38a, D-226)', () => {
+    const base = ['core.students', 'core.timer', 'core.dock', 'focus', 'routine', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework'] as const;
+    const stored = fromDock(DEFAULT_LAYOUT, 'achievements');
+    expect(placedKeys(stored).filter((k) => k === 'achievements').length).toBe(1);
+    expect(stored.dock).not.toContain('achievements');
+    const rowOf = (l: ClassroomLayout, key: BoxKey) => l.rows.findIndex((r) => r.boxes.some((b) => b.key === key));
+    const was = { ri: rowOf(stored, 'achievements'), bi: stored.rows[rowOf(stored, 'achievements')]!.boxes.findIndex((b) => b.key === 'achievements') };
+    const board = effectiveLayout(stored, new Set([...base, 'classPoints']));
+    expect(layoutIssues(board)).toEqual([]);
+    expect(placedKeys(board)).toContain('classPoints');
+    expect(placedKeys(board)).not.toContain('achievements');
+    expect(board.dock).not.toContain('classPoints'); // in the row, not the dock
+    expect(rowOf(board, 'classPoints')).toBe(was.ri);
+    expect(board.rows[was.ri]!.boxes.findIndex((b) => b.key === 'classPoints')).toBe(was.bi);
+    expect(board.rows[was.ri]!.boxes.find((b) => b.key === 'classPoints')!.w).toBeGreaterThanOrEqual(BOX_CATALOGUE.classPoints.minW);
+    expect(sorted(placedKeys(board))).toEqual(sorted([...new Set(placedKeys(board))]));
+    // With Achievements alone the stored layout is untouched.
+    expect(effectiveLayout(stored, new Set([...base, 'achievements']))).toEqual(stored);
+  });
+
   it('dock: a panel goes to the dock and comes back as a box; the dock order can change', () => {
     const docked = toDock(DEFAULT_LAYOUT, 'counters');
     expect(docked.rows[1]!.boxes).toEqual([{ key: 'focus', w: 12 }]);
