@@ -317,7 +317,8 @@ export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: Comman
   );
   undoReachedRows(ctx, context, p.batchId, live.map((r) => r.studentId));
   // The automatic Class Points achievements this give just earned are taken back if they no longer hold (D-221 row 21, D-225).
-  if (live[0]!.value > 0) retractStudentActivity(ctx, { source: 'classPoints', studentIds: live.map((r) => r.studentId), contextId: context.id, since: arrivals(ctx.db, rows).get(p.batchId) ?? rows[0]!.occurredAt });
+  // `since` is the give's own `occurredAt` (never later than the server time of the handler, so never later than an award the give made); the command log's arrival time is written AFTER the handler and can be later than the award.
+  if (live[0]!.value > 0) retractStudentActivity(ctx, { source: 'classPoints', studentIds: live.map((r) => r.studentId), contextId: context.id, since: Math.min(...rows.map((r) => r.occurredAt)) });
   updateLesson(ctx, lesson, {});
   return { batchId: p.batchId, alreadyUndone: false };
 }

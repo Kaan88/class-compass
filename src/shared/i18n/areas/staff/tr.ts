@@ -2623,7 +2623,7 @@ export const tr = {
   'report.classPoints.reached': 'Ulaşan çocuk',
   'report.classPoints.done': 'Yaşandı (dönem sonuna kadar)',
   'report.classPoints.noRankingNote': 'Sınıf Puanları çocuklar arasında asla sıralanmaz veya karşılaştırılmaz.',
-  'report.classPoints.minusNote': 'Eksi puanlar yalnızca sizin için sayılır. Yönetici raporlarında yer almaz ve yapay zekâ araçlarına sunulmaz.',
+  'report.classPoints.minusNote': 'Eksi puanlar yalnızca sizin raporlarınızda sayılır. Yönetici raporlarında yer almaz ve yapay zekâ araçlarına sunulmaz.',
   'report.timeline.pointsGiven': 'Sınıf puanı verildi: +{points}',
   'report.timeline.pointsTaken': 'Eksi puan: -{points}',
   'report.timeline.stepReached': 'Ödül basamağına ulaşıldı',

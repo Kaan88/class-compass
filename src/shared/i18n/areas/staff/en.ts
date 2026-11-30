@@ -2626,7 +2626,7 @@ export const en = {
   'report.classPoints.reached': 'Children who reached it',
   'report.classPoints.done': 'Done (to the end of the period)',
   'report.classPoints.noRankingNote': 'Class Points are never ranked or compared between children.',
-  'report.classPoints.minusNote': "Minus points are counted for you only. They are left out of the administrator's reports and are not offered to AI tools.",
+  'report.classPoints.minusNote': "Minus points are counted in your reports only. They are left out of the administrator's reports and are not offered to AI tools.",
   'report.timeline.pointsGiven': 'Class points given: +{points}',
   'report.timeline.pointsTaken': 'Minus points: -{points}',
   'report.timeline.stepReached': 'Reward step reached',

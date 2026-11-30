@@ -16,7 +16,7 @@
 import { and, eq, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ruleProgress, ruleReached } from '../../../domain/achievements.ts';
-import { CLASSROOM_UNDO_MS, INACTIVE_EVENTS, TIER_POINTS, levelFor, type AchievementRule } from '../../../shared/achievements.ts';
+import { CLASSROOM_UNDO_MS, EVENT_SOURCE, INACTIVE_EVENTS, TIER_POINTS, levelFor, type AchievementRule } from '../../../shared/achievements.ts';
 import type * as C from '../../../shared/contracts/achievements.ts';
 import type { AchievementDef, AchievementSettings, Award, StudentAchievementsSection } from '../../../shared/contracts/achievements.ts';
 import { initials } from '../../../shared/text/turkish.ts';
@@ -178,8 +178,8 @@ export function onActivity(ctx: RequestContext, a: StudentActivity): void {
 /**
  * Retract listener (manifest, S38e, D-225): the Undo of a Class Points give took points (and the steps they reached)
  * back, so the automatic Class Points achievements those children earned since the give arrived are checked again
- * and the ones whose rule no longer holds are taken back (reason 'undo', audited, same transaction). Only Class Points
- * achievements earned at or after the give's arrival are looked at; a manual award or an older one is never touched. A
+ * and the ones whose rule no longer holds are taken back (reason 'undo', audited, same transaction). Only awards whose rule
+ * event is fed by Class Points (built-in or custom) and that were earned at or after the give's own time are looked at; a manual award or an older one is never touched. A
  * notification about a taken-back award stays in the list and reads as "gone" (the notifications module already does).
  */
 export function onRetract(ctx: RequestContext, r: StudentActivityRetraction): void {
@@ -195,8 +195,9 @@ export function onRetract(ctx: RequestContext, r: StudentActivityRetraction): vo
   const now = ctx.now();
   for (const a of awards) {
     const d = defs.get(a.achievementId);
-    const rule = d && d.category === 'classPoints' ? ruleOf(d) : null;
-    if (!d || !rule || ruleReached(rule, facts.get(a.studentId)!, since)) continue;
+    const rule = d ? ruleOf(d) : null;
+    // Only a rule fed by Class Points (a teacher's custom automatic badge with such a rule too); every other rule event is never touched.
+    if (!d || !rule || EVENT_SOURCE[rule.event] !== 'classPoints' || ruleReached(rule, facts.get(a.studentId)!, since)) continue;
     ctx.db.update(studentAchievements).set({ revokedAt: now, revokedBy: actorUserId(ctx.actor), revokeReason: 'undo' }).where(eq(studentAchievements.id, a.id)).run();
     audit(ctx.db, ctx.actor, { action: 'achievement.revoke', entity: 'student_achievement', entityId: a.id, after: { studentId: a.studentId, contextId: context.id, reason: 'undo', automatic: true } }, now);
   }

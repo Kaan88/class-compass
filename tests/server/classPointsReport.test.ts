@@ -304,6 +304,44 @@ describe('Undo takes back the achievements the give earned (CPT-2, CPT-14, D-225
     expect(boraNow).toContain(sunshine);
   });
 
+  it('with a clock that ticks on every read the badges the give earned still go (the award is stamped inside the handler, the command log after it)', async () => {
+    const { hand } = await lessonWithPoints();
+    await startAchievements();
+    let t = env.clock.t;
+    Object.defineProperty(env.clock, 't', { get: () => (t += 1), set: (v: number) => { t = v; }, configurable: true });
+    const g = await give(hand, [ada]);
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    expect((await undo(g.result.batchId)).ok).toBe(true);
+    expect(await awardsOf(ada)).toEqual([]);
+  });
+
+  it('a badge a later give keeps true stays after an earlier give is undone', async () => {
+    const { hand, great } = await lessonWithPoints();
+    await startAchievements();
+    const first = await give(hand, [ada]);
+    await give(great, [ada]);
+    await undo(first.result.batchId);
+    // 3 plus points are still there: the first-point badge holds.
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    expect(revokeAudits().n).toBe(0);
+  });
+
+  it("a teacher's own automatic badge on a Class Points rule is taken back too; a badge on another rule event is never touched", async () => {
+    const { hand } = await lessonWithPoints();
+    await startAchievements();
+    const mine = await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/achievement-definitions`, { name: { en: 'Kind start', tr: 'Güzel başlangıç' }, description: { en: 'Got a class point.', tr: '' }, icon: 'star', tier: 'bronze', kind: 'auto', rule: { event: 'class_points_earned', threshold: 1 } }));
+    const other = await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/achievement-definitions`, { name: { en: 'Goal setter', tr: 'Hedef koyucu' }, description: { en: 'Set a goal.', tr: '' }, icon: 'star', tier: 'bronze', kind: 'auto', rule: { event: 'goal_set', threshold: 1 } }));
+    const g = await give(hand, [ada]);
+    expect(await awardsOf(ada)).toContain(mine.id);
+    // An award of another rule event made in the same moment (stands for any other badge): put it there by hand.
+    env.db.$client.prepare("insert into student_achievements (id, student_id, achievement_id, context_id, awarded_at, source, name_snapshot, icon_snapshot, tier_snapshot, quiet) select '00000000-0000-7000-8000-00000000f001', ?, ?, ?, awarded_at, 'auto', '{\"en\":\"Goal setter\"}', 'star', 'bronze', 0 from student_achievements where achievement_id = ?").run(ada, other.id, s.ctxA.id, mine.id);
+    await undo(g.result.batchId);
+    const left = await awardsOf(ada);
+    expect(left).not.toContain(mine.id);
+    expect(left).not.toContain(defaultAchievementId('classPoints.first'));
+    expect(left).toContain(other.id);
+  });
+
   it('a minus give that is undone never touches a badge', async () => {
     const { hand, minus } = await lessonWithPoints();
     await startAchievements();
@@ -324,7 +362,7 @@ describe('what a report counts up to the end of the period (CPT-14, D-225)', () 
     await ok(s.teacherA.post(`/api/teacher/class-points/reached/${item.reachedId}/privilege`, { state: 'done' }));
     // A period that ended before the give: the children are not in that report at all, so nothing is claimed about them.
     const early = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-02&to=2026-11-08`)))!;
-    for (const r of table(early, 'steps').rows) expect((r.cells[4] as any).t === 'n' ? (r.cells[4] as any).v : 0).toBeLessThanOrEqual((r.cells[4] as any).d ?? 0);
+    expect(table(early, 'students').rows.map((r) => r.key)).not.toContain(ada);
     const late = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-02&to=2026-11-15`)))!;
     expect(cellOf(late, 'students', ada, 'privileges')).toEqual({ t: 'n', v: 1, d: 1 });
     expect(cellOf(late, 'students', ada, 'steps')).toEqual({ t: 'n', v: 1, d: 1 });
