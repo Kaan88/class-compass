@@ -13,7 +13,7 @@
  * bottom of the screen. "Customise layout" (top bar, PIN) turns the board into the layout editor.
  */
 import { useCallback, useMemo, type ReactNode, type Ref } from 'react';
-import { BOX_CATALOGUE, effectiveLayout, type BoxKey, type ClassroomLayout } from '../../../../shared/classroomLayout.ts';
+import { BOX_CATALOGUE, effectiveLayout, storableLayout, type BoxKey, type ClassroomLayout } from '../../../../shared/classroomLayout.ts';
 import type { LessonState } from '../../../../shared/contracts/lessons.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
 import { FrameOverlay } from '../../../ui/Frame.tsx';
@@ -149,7 +149,7 @@ export function LessonBoard({ context, lesson, onEnd }: { context: ClassroomCont
     return (
       <>
         {watchers}
-        <LayoutEditor key={context.id} initial={layout} source={q.data?.source ?? 'default'} context={context} lesson={lesson} onEnd={onEnd} boardRef={boardRef} />
+        <LayoutEditor key={context.id} initial={layout} source={q.data?.source ?? 'default'} context={context} lesson={lesson} onEnd={onEnd} boardRef={boardRef} toStore={(edited) => storableLayout(edited, stored, layout, available)} />
       </>
     );
   return (

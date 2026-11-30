@@ -363,3 +363,45 @@ export function effectiveLayout(stored: unknown, available: ReadonlySet<BoxKey>)
   }
   return l;
 }
+
+/**
+ * The layout to STORE after the teacher edited what `effectiveLayout` showed. A box that stands in for another (D-226:
+ * Class Points for Achievements) is a display substitution only: saving an unrelated edit must not turn it into the
+ * teacher's own choice, or switching Class Points off later would leave her without the Achievements box where she
+ * had it. So a stand-in the teacher did not move (same dock index, or same row and place in the rows) goes back to the
+ * key the stored layout had there, keeping the width she sees. A box she moved is kept as she placed it, and so is
+ * the stand-in whenever the swap back would not make a valid layout (Astra review 2026-11-30).
+ */
+export function storableLayout(edited: ClassroomLayout, stored: unknown, shown: ClassroomLayout, available: ReadonlySet<BoxKey>): ClassroomLayout {
+  // What `effectiveLayout` started from: the stored layout, or the default board while nothing valid is stored.
+  const base = isValidLayout(stored) ? stored : DEFAULT_LAYOUT;
+  const isAvailable = (k: BoxKey) => BOX_CATALOGUE[k].core || available.has(k);
+  const baseKeys = placedKeys(base);
+  let out = edited;
+  for (const k of BOX_KEYS) {
+    const old = BOX_CATALOGUE[k].takesPlaceOf;
+    // The substitution applies only when the stored layout has the old box but not the new one and the old one is not available here.
+    if (!old || !isAvailable(k) || isAvailable(old) || baseKeys.includes(k) || !baseKeys.includes(old)) continue;
+    const next = cloneLayout(out);
+    const dockAt = shown.dock.indexOf(k);
+    if (dockAt >= 0) {
+      if (next.dock[dockAt] !== k) continue; // moved: the teacher's own choice now
+      next.dock[dockAt] = old;
+    } else {
+      const was = findShown(shown, k);
+      const now = was ? next.rows[was.row]?.boxes[was.index] : undefined;
+      if (!was || !now || now.key !== k) continue;
+      next.rows[was.row]!.boxes[was.index] = { key: old, w: now.w };
+    }
+    if (isValidLayout(next)) out = next;
+  }
+  return out;
+}
+
+function findShown(l: ClassroomLayout, key: BoxKey): { row: number; index: number } | null {
+  for (let row = 0; row < l.rows.length; row += 1) {
+    const index = l.rows[row]!.boxes.findIndex((b) => b.key === key);
+    if (index >= 0) return { row, index };
+  }
+  return null;
+}

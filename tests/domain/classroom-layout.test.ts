@@ -16,6 +16,7 @@ import {
   effectiveLayout,
   layoutIssues,
   placedKeys,
+  storableLayout,
   type BoxKey,
   type ClassroomLayout,
 } from '../../src/shared/classroomLayout.ts';
@@ -251,6 +252,59 @@ describe('edit operations (pointer and keyboard)', () => {
     expect(sorted(placedKeys(board))).toEqual(sorted([...new Set(placedKeys(board))]));
     // With Achievements alone the stored layout is untouched.
     expect(effectiveLayout(stored, new Set([...base, 'achievements']))).toEqual(stored);
+  });
+
+  describe('saving an edit never stores the Class Points stand-in the teacher did not choose (Astra review 2026-11-30, D-226)', () => {
+    const base = ['core.students', 'core.timer', 'core.dock', 'focus', 'routine', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework'] as const;
+    const both = new Set<BoxKey>([...base, 'classPoints']);
+
+    it('an unrelated edit leaves Achievements in its dock place; the stand-in is display only', () => {
+      const shown = effectiveLayout(DEFAULT_LAYOUT, both);
+      const edited = toDock(shown, 'counters'); // an unrelated change
+      const stored = storableLayout(edited, DEFAULT_LAYOUT, shown, both);
+      expect(layoutIssues(stored)).toEqual([]);
+      expect(stored.dock).toContain('achievements');
+      expect(stored.dock).not.toContain('classPoints');
+      expect(stored.dock.indexOf('achievements')).toBe(DEFAULT_LAYOUT.dock.indexOf('achievements'));
+      expect(stored.dock).toContain('counters'); // the edit itself is kept
+      // Nothing stored yet (the default board) is judged the same way.
+      expect(storableLayout(edited, null, shown, both).dock).toContain('achievements');
+    });
+
+    it('a stand-in that stands in a row goes back to Achievements in the same place, with the width she sees', () => {
+      const storedRow = fromDock(DEFAULT_LAYOUT, 'achievements');
+      const shown = effectiveLayout(storedRow, both);
+      expect(placedKeys(shown)).toContain('classPoints');
+      const edited = toDock(shown, 'counters');
+      const stored = storableLayout(edited, storedRow, shown, both);
+      expect(layoutIssues(stored)).toEqual([]);
+      expect(placedKeys(stored)).toContain('achievements');
+      expect(placedKeys(stored)).not.toContain('classPoints');
+      const at = (l: ClassroomLayout, key: BoxKey) => l.rows.findIndex((r) => r.boxes.some((b) => b.key === key));
+      expect(at(stored, 'achievements')).toBe(at(storedRow, 'achievements'));
+    });
+
+    it('a box she moved is hers: Class Points stays where she put it', () => {
+      const shown = effectiveLayout(DEFAULT_LAYOUT, both);
+      const moved = moveInDock(shown, 'classPoints', -1);
+      expect(moved).not.toBe(shown);
+      const stored = storableLayout(moved, DEFAULT_LAYOUT, shown, both);
+      expect(stored.dock).toContain('classPoints');
+      expect(stored.dock).not.toContain('achievements');
+      // Taken out of the dock into a row is hers too.
+      const docked = fromDock(shown, 'classPoints');
+      expect(placedKeys(storableLayout(docked, DEFAULT_LAYOUT, shown, both))).toContain('classPoints');
+    });
+
+    it('with Achievements itself available nothing is swapped, and Class Points alone (no Achievements stored) is untouched', () => {
+      const alone = new Set<BoxKey>([...base, 'achievements', 'classPoints']);
+      const shown = effectiveLayout(DEFAULT_LAYOUT, alone);
+      const edited = toDock(shown, 'counters');
+      expect(storableLayout(edited, DEFAULT_LAYOUT, shown, alone)).toBe(edited);
+      const noAch: ClassroomLayout = { ...cloneLayout(DEFAULT_LAYOUT), dock: DEFAULT_LAYOUT.dock.filter((k) => k !== 'achievements') };
+      const shownNo = effectiveLayout(noAch, both);
+      expect(storableLayout(shownNo, noAch, shownNo, both)).toBe(shownNo);
+    });
   });
 
   it('dock: a panel goes to the dock and comes back as a box; the dock order can change', () => {

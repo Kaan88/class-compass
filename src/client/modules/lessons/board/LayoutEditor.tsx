@@ -65,6 +65,7 @@ export function LayoutEditor({
   lesson,
   onEnd,
   boardRef,
+  toStore,
 }: {
   initial: ClassroomLayout;
   source: 'class' | 'all' | 'default';
@@ -72,6 +73,8 @@ export function LayoutEditor({
   lesson: LessonState;
   onEnd: () => void;
   boardRef: Ref<HTMLDivElement>;
+  /** Turns the edited layout into the one to store (a display substitution the teacher did not touch is undone, D-226). */
+  toStore?: (edited: ClassroomLayout) => ClassroomLayout;
 }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -171,7 +174,7 @@ export function LayoutEditor({
     setBusy(true);
     setError(null);
     try {
-      await saveLayout(context.id, scope, draftRef.current);
+      await saveLayout(context.id, scope, toStore ? toStore(draftRef.current) : draftRef.current);
       showToast({ message: t(scope === 'all' ? 'board.editor.savedAll' : 'board.editor.saved'), kind: 'success', scope: 'classroom' });
       await finish();
     } catch (err) {
