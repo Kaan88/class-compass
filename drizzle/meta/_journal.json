@@ -288,6 +288,13 @@
       "when": 1796004745913,
       "tag": "0040_s43_signin_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796006003466,
+      "tag": "0041_s38a_class_points",
+      "breakpoints": true
     }
   ]
 }
