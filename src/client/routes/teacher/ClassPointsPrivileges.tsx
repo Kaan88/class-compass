@@ -19,6 +19,7 @@ import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, TextField } from '../../ui/Fields.tsx';
 import { IconCalendar, IconCheck, IconClock, IconTrophy } from '../../ui/icons.tsx';
+import { StudentName } from '../../ui/StudentName.tsx';
 
 const ALL = [SENSITIVE, 'teacher', 'classPoints'] as const;
 const privilegesKey = (contextId: string) => [...ALL, 'privileges', contextId] as const;
@@ -49,7 +50,7 @@ function PlanDialog({ item, today, onClose }: { item: S.PrivilegeItem; today: st
   );
 }
 
-function Row({ item, today, onPlan }: { item: S.PrivilegeItem; today: string; onPlan: (i: S.PrivilegeItem) => void }) {
+function Row({ item, today, contextId, onPlan }: { item: S.PrivilegeItem; today: string; contextId: string; onPlan: (i: S.PrivilegeItem) => void }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const set = (state: S.PrivilegeState, date?: string) => void run(() => call(S.setPrivilegeState, { reachedId: item.reachedId, state, ...(date ? { date } : {}) }), { success: t('common.saved'), invalidate: [ALL] });
@@ -58,7 +59,7 @@ function Row({ item, today, onPlan }: { item: S.PrivilegeItem; today: string; on
     <li className="cc-row cc-points-priv-row" data-state={item.state} data-testid="points-priv-row">
       <IconTrophy />
       <span>
-        <strong>{item.fullName}</strong> · {text} <span className="cc-muted">({t('classPoints.cardTotal', { count: item.threshold })})</span>
+        <strong><StudentName id={item.studentId} name={item.fullName} contextId={contextId} /></strong> · {text} <span className="cc-muted">({t('classPoints.cardTotal', { count: item.threshold })})</span>
         <br />
         <span className="cc-muted">
           {item.state === 'planned' && item.plannedDate ? t('classPoints.priv.plannedFor', { day: formatDay(item.plannedDate, locale) }) : null}
@@ -116,7 +117,7 @@ function PrivilegesPanel({ contextId }: { contextId: string }) {
         {list.length ? (
           <ul className="cc-stack">
             {list.map((i) => (
-              <Row key={i.reachedId} item={i} today={d.today} onPlan={setPlanning} />
+              <Row key={i.reachedId} item={i} today={d.today} contextId={contextId} onPlan={setPlanning} />
             ))}
           </ul>
         ) : (

@@ -16,6 +16,9 @@ const step = (over: Record<string, unknown>) => ({ id: 'step-1', threshold: 3, k
 let steps: Array<ReturnType<typeof step>> = [];
 const sent: Array<{ path: string; input: Record<string, unknown> }> = [];
 let failWith: unknown = null;
+/** What the preview answers: a result, 'fail' (an error) or 'pending' (never answers). */
+let previewMode: { children: number; available: boolean } | 'fail' | 'pending' = { children: 0, available: true };
+const previewed: string[] = [];
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/client/lib/api.ts')>();
   return {
@@ -23,7 +26,16 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
     call: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
       if (ep.path === '/api/teacher/contexts') return { contexts: [{ id: 'ctx-1', className: '3-A', subjectName: { en: 'English' }, subjectId: 's', mainLanguage: 'en', secondLanguageEnabled: false, studentPageMainLanguage: null, studentPageSecondLanguageEnabled: null, modules: {} }], media: {}, available: {} };
       if (ep.path.endsWith('/class-points/steps') && ep.method === 'GET') return { enabled: true, steps };
-      if (ep.path.endsWith('/steps-preview')) return { children: 0, available: true };
+      if (ep.path.endsWith('/steps-preview')) {
+        previewed.push(`${input.threshold}:${String(input.stepId ?? 'new')}`);
+        if (previewMode === 'fail') throw new Error('preview failed');
+        if (previewMode === 'pending') return new Promise(() => {});
+        return previewMode;
+      }
+      if (ep.path === '/api/teacher/class-points/steps/:stepId/archive') {
+        sent.push({ path: ep.path, input });
+        return { step: step({}), quietly: 0 };
+      }
       if (ep.path === '/api/teacher/class-points/characters') {
         const art = (id: string, en: string) => ({ id, name: { en }, characterId: null, stage: null, starting: true, archived: false, uses: [] });
         return { uploadsEnabled: false, pictures: [art('pic-1', 'Kite Mouse'), art('pic-2', 'Night Owl')], contexts: [], groups: [] };
@@ -49,6 +61,8 @@ const renderPage = (node: React.ReactNode) => {
 
 beforeEach(() => {
   sent.length = 0;
+  previewed.length = 0;
+  previewMode = { children: 0, available: true };
   failWith = null;
   steps = [step({}), step({ id: 'step-2', threshold: 8, archived: true, pictureIds: [], pictureVersion: 'v0' })];
 });
@@ -67,6 +81,7 @@ describe('the step editor sends only the changed fields (CPT-12)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit the step at 3 points' }));
     fireEvent.click(await screen.findByLabelText(/Night Owl/u));
+    await waitFor(() => expect((screen.getByTestId('points-step-save') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId('points-step-save'));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.input).toEqual({ stepId: 'step-1', pictureIds: ['pic-1', 'pic-2'], pictureVersion: 'v1' });
@@ -77,6 +92,7 @@ describe('the step editor sends only the changed fields (CPT-12)', () => {
     renderPage(<ClassPointsStepsPage search={{}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit the step at 3 points' }));
     fireEvent.click(await screen.findByLabelText(/Night Owl/u));
+    await waitFor(() => expect((screen.getByTestId('points-step-save') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId('points-step-save'));
     await waitFor(() => expect(screen.queryByTestId('points-step-dialog')).toBeNull());
     expect(en['error.STEP_CHANGED']).toMatch(/Open it again/u);
@@ -92,6 +108,53 @@ describe('the step editor sends only the changed fields (CPT-12)', () => {
     fireEvent.click(screen.getByTestId('points-step-save'));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.input).toEqual({ stepId: 'step-2', pictureIds: ['pic-1'], pictureVersion: 'v0' });
+  });
+});
+
+describe('Save and Use again need a successful preview (CPT-5, Astra review 2026-11-30)', () => {
+  const saveButton = () => screen.getByTestId('points-step-save') as HTMLButtonElement;
+
+  it('Save is off while the preview is pending or failed, and on once it answered for the number in the box', async () => {
+    previewMode = 'pending';
+    renderPage(<ClassPointsStepsPage search={{}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the step at 3 points' }));
+    fireEvent.click(await screen.findByLabelText(/Night Owl/u));
+    await waitFor(() => expect(previewed).toContain('3:step-1'));
+    expect(saveButton().disabled).toBe(true);
+    cleanup();
+    previewMode = 'fail';
+    renderPage(<ClassPointsStepsPage search={{}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the step at 3 points' }));
+    fireEvent.click(await screen.findByLabelText(/Night Owl/u));
+    await screen.findByRole('alert');
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('a number typed after the preview has no preview yet, so Save waits for the new one', async () => {
+    renderPage(<ClassPointsStepsPage search={{}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the step at 3 points' }));
+    const points = await screen.findByTestId('points-step-points');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    previewMode = 'pending';
+    fireEvent.change(within(points).getByRole('textbox'), { target: { value: '5' } });
+    await waitFor(() => expect(saveButton().disabled).toBe(true));
+  });
+
+  it('Use again asks for the preview first: nothing is restored when it fails, a taken number says so, children who would reach it are shown before it is confirmed', async () => {
+    const restore = () => sent.filter((x) => x.path.endsWith('/archive'));
+    previewMode = 'fail';
+    renderPage(<ClassPointsStepsPage search={{}} />);
+    fireEvent.click(await screen.findByText(/Removed steps/u));
+    const useAgain = () => within(screen.getByTestId('points-steps-removed')).getByTestId('points-step-archive');
+    fireEvent.click(useAgain());
+    await waitFor(() => expect(previewed).toContain('8:step-2'));
+    expect(restore()).toEqual([]);
+    previewMode = { children: 2, available: true };
+    fireEvent.click(useAgain());
+    expect((await screen.findByTestId('points-step-restore-quiet')).textContent).toContain('2');
+    expect(restore()).toEqual([]);
+    fireEvent.click(screen.getByTestId('points-step-restore-ok'));
+    await waitFor(() => expect(restore()).toHaveLength(1));
   });
 });
 

@@ -70,7 +70,10 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
   const hasText = Boolean(label.en?.trim() || label.tr?.trim());
   const kindLocked = (step?.reachedBy ?? 0) > 0;
   const hasLivePicture = pictures.some((p) => !p.archived && selectedIds.includes(p.id));
-  const valid = (removed || (validPoints && preview.data?.available !== false)) && (kind === 'character' ? library.isSuccess && hasLivePicture : hasText);
+  // Save waits for a successful preview of the number in the box: the number is free, and the teacher has seen how many children reach
+  // the step at once (a failed or pending preview is never a reason to save blind; Astra review 2026-11-30).
+  const previewed = removed || (validPoints && preview.isSuccess && preview.data.available);
+  const valid = previewed && (kind === 'character' ? library.isSuccess && hasLivePicture : hasText);
   const save = async () => {
     // Send only what this editor changed: a list of pictures built on an older state must never be written back (D-223).
     const patch: Patch = {};
@@ -155,6 +158,8 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
             </div>
           </fieldset>
         )}
+        {preview.isError ? <Alert>{errorText(t, preview.error)}</Alert> : null}
+        {validPoints && !removed && preview.isPending ? <p className="cc-muted" role="status">{t('common.loading')}</p> : null}
         {preview.data && preview.data.children > 0 ? (
           <Alert kind="warning">
             <span data-testid="points-step-quiet">{t('classPoints.steps.quietWarning', { count: preview.data.children })}</span>
@@ -203,15 +208,26 @@ function StepsPanel({ contextId }: { contextId: string }) {
   const run = useRun();
   const q = useQuery({ queryKey: stepsKey(contextId), queryFn: () => call(S.listPointSteps, { contextId }) });
   const [editing, setEditing] = useState<S.PointStep | 'new' | null>(null);
+  const [restoring, setRestoring] = useState<{ step: S.PointStep; children: number } | null>(null);
   if (!q.data) return <p className="cc-muted">{t('common.loading')}</p>;
   const { enabled, steps } = q.data;
   if (!enabled) return <Alert kind="warning">{t('classPoints.moduleOff')}</Alert>;
   const live = steps.filter((s) => !s.archived);
   const removed = steps.filter((s) => s.archived);
-  const archive = (step: S.PointStep) =>
+  const setArchived = (step: S.PointStep) =>
     void run(() => call(S.setPointStepArchived, { stepId: step.id, archived: !step.archived }), { invalidate: [ALL] }).then((r) => {
       if (r && r.quietly > 0) showToast({ message: t('classPoints.steps.reachedAtOnce', { count: r.quietly }), kind: 'info' });
     });
+  // Bringing a removed step back can lift children over it at once: the teacher sees how many first, and a failed preview restores nothing.
+  const archive = (step: S.PointStep) => {
+    if (!step.archived) return setArchived(step);
+    void run(() => call(S.previewPointStep, { contextId, threshold: step.threshold, stepId: step.id })).then((p) => {
+      if (!p) return;
+      if (!p.available) return showToast({ message: t('classPoints.steps.taken'), kind: 'error' });
+      if (p.children > 0) return setRestoring({ step, children: p.children });
+      setArchived(step);
+    });
+  };
   return (
     <div className="cc-stack">
       <div className="cc-row">
@@ -245,6 +261,19 @@ function StepsPanel({ contextId }: { contextId: string }) {
             ))}
           </ul>
         </details>
+      ) : null}
+      {restoring ? (
+        <Modal isOpen onOpenChange={(v) => (v ? null : setRestoring(null))} title={t('classPoints.rules.useAgain')} testId="points-step-restore">
+          <Alert kind="warning">
+            <span data-testid="points-step-restore-quiet">{t('classPoints.steps.quietWarning', { count: restoring.children })}</span>
+          </Alert>
+          <DialogActions>
+            <Button onPress={() => setRestoring(null)}>{t('common.cancel')}</Button>
+            <Button variant="primary" onPress={() => { const st = restoring.step; setRestoring(null); setArchived(st); }} data-testid="points-step-restore-ok">
+              {t('classPoints.rules.useAgain')}
+            </Button>
+          </DialogActions>
+        </Modal>
       ) : null}
       {editing ? <StepEditor contextId={contextId} step={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
     </div>
