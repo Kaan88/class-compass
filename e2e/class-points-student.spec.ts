@@ -104,7 +104,7 @@ test('a child sees their own points, chooses a character at home and is celebrat
     await endActiveLessons(page);
     await p.goto(url);
     await expect(p.getByTestId('celebration')).toBeVisible();
-    await expect(p.getByTestId('celebration')).toContainText(/You reached \d+ points?|new rewards/u);
+    await expect(p.getByTestId('celebration')).toContainText(/You reached \d+ points?|new rewards?/u);
     await expect(p.getByTestId('student-points-total')).toHaveCount(0); // still on the home screen
     await p.getByTestId('student-tile-points').click();
     await expect(p.getByTestId('student-points-total')).toHaveText(`${target} ${target === 1 ? 'point' : 'points'}`);
