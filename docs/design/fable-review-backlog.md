@@ -72,6 +72,33 @@ files; both recovered and the lead checked the trees before merging. Workers are
 `tests/server/secret-leak.test.ts` failed once under full-suite load in two separate runs and passes alone;
 the Astra re-check looks at it.
 
+**Astra re-check of all fixes (one job, 2026-11-30, on `7a6ac1d`).** Most items fixed correctly; it found
+6 High and 10 Medium left, mostly in states a fresh-database test does not reach:
+- **Upgrade-state replay.** A pre-upgrade Class Points receipt still returns named deductions; an old
+  queued give without `ruleValue` can still change sign.
+- **Secret Student disclosure.** Deferred or custom Secret Student awards can still disclose. Command
+  replay is weaker than the classroom reads (including the End Lesson reflection note).
+- **Passkeys and PIN.** A passkey registration can survive lost-device recovery. A replaced PIN can
+  still finish an in-flight unlock.
+- **Class Points.** The named-minus window can be stretched by transit time. Stale step editors without
+  a version still re-grant pictures. The layout save can still persist the substitution when indexes
+  shift. Celebration queue states are confused, with heavy storage work. Report edge cases remain.
+  Re-saving a done privilege moves `done_at`.
+- **Backups, erasure and the sign-in summary.** Backup completeness counts listed keys rather than
+  copied ones. Erased bytes are not retried after hard deletion. A failed refusal-counter flush can be
+  skipped by the summary.
+
+It judged every changed lead decision sound and implemented, apart from the layout save (M2). On the
+secret-leak flake: the test compares status, ETag and body, and shares `./data-test`, so another test
+can change the maintenance output. That is plausible but not a diagnosis. Fixed in a third pass by
+Sonnet workers on `fix2-points`, `fix2-secret` and `fix2-auth`, verified by Opus (high), because the
+owner limited Astra to one re-check. Full report: kept by the lead; the summary is above.
+
+The table rows near the top still describe the state before these passes. In particular:
+- S41's log now drops provider prose entirely rather than scrubbing quotes.
+- Undo now attributes badges by batch, not by time.
+- The student page has one opening celebration, and a badge can still celebrate on arrival (D-122).
+
 ## Questions for Fable
 
 Design questions raised by workers that the plan does not settle; the owner asked (2026-11-30) that
