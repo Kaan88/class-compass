@@ -132,6 +132,24 @@ describe('achievements: the classPoints category (CPT-14)', () => {
   });
 });
 
+describe('Start fresh and a privilege done afterwards (CPT-14, D-225)', () => {
+  it('a privilege ticked done after "Start fresh" counts, even on the same day it was reached (the fact is dated by when it was ticked, not by its day at UTC midnight)', async () => {
+    const { great } = await lessonWithPoints();
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell' } }));
+    await give(great, [ada]); // reaches the privilege before the start is chosen
+    env.clock.advance(60_000);
+    await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/achievements/start`, { mode: 'fresh' }));
+    env.clock.advance(60 * 60_000);
+    const item = (await ok(s.teacherA.get(`${base()}/privileges`))).items[0];
+    await ok(s.teacherA.post(`/api/teacher/class-points/reached/${item.reachedId}/privilege`, { state: 'done' }));
+    expect(await awardsOf(ada)).toEqual([defaultAchievementId('classPoints.privilege')]);
+    expect(env.db.$client.prepare('select done_at from class_point_reached where id = ?').get(item.reachedId)).toEqual({ done_at: env.clock.t });
+    // Ticking it back to waiting clears the time.
+    await ok(s.teacherA.post(`/api/teacher/class-points/reached/${item.reachedId}/privilege`, { state: 'owed' }));
+    expect(env.db.$client.prepare('select done_at from class_point_reached where id = ?').get(item.reachedId)).toEqual({ done_at: null });
+  });
+});
+
 describe('the report section and the timeline (CPT-14, RPT-1, RPT-5)', () => {
   it('is served only while the module is on; with nothing given every count is "not recorded", never 0', async () => {
     expect(sectionOf(await reportOf())).toBeUndefined();
