@@ -101,6 +101,33 @@ The table rows near the top still describe the state before these passes. In par
 - Undo now attributes badges by batch, not by time.
 - The student page has one opening celebration, and a badge can still celebrate on arrival (D-122).
 
+**Third pass verified by Opus (high), 2026-11-30, on `1c9d203`.** Every High and Medium of the Astra
+re-check is fixed; M7 apart from small leftovers. The new problems it found were Low. Four of them
+were fixed in `a600f3d`:
+- the `ACCOUNT_CHANGED` message;
+- the same-day End Lesson replay keeping the note;
+- a log code when the summary waits for a flush;
+- consistent review notes.
+
+Verdict: ready for the test site, not yet for production. Still open for Fable:
+- **M7 leftovers.** A second late End Lesson from another fill-in tab can overwrite answers. The server
+  still accepts late `secret.recordOutcome` from old clients. Check that leaving the fill-in unsaved
+  warns the teacher.
+- **Old classroom tabs.** A tab running the client from before `ruleValue` has every give refused until
+  it reloads, and its old client shows a failing Retry. Teachers reload classroom screens once at the
+  production deploy.
+- **Celebration card.** This tab's own confirmed card can stay until closed.
+- **Passkey counter rows.** The `passkey_reg_epoch:` rows are never cleaned when an account is deleted.
+- **Step ladder.** It falls back to `archivedAt` when audit entries are missing.
+
+Before production:
+- a Fable (or Opus) review of the third pass;
+- check, build and the touched e2e specs green on CI;
+- a decision on the M7 leftover;
+- migrations 0039–0048 run on a copy of a production-shaped database, with a restore drill;
+- the real-device checks;
+- the owner's explicit request.
+
 ## Questions for Fable
 
 Design questions raised by workers that the plan does not settle; the owner asked (2026-11-30) that
