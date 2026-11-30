@@ -137,7 +137,7 @@ it('CPT-12 / ACC-10: only the owner, their running classroom and enrolled studen
   await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
   expect((await raw(s.teacherA, classUrl)).statusCode).toBe(404);
   expect((await raw(adaPhone, studentUrl)).statusCode).toBe(404);
-  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0 });
+  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, next: null, rewards: [] });
   expect((await lessonState(s.teacherA, s.ctxA.id)).classPoints.characterPictures).toBeUndefined();
   await expect(fs.stat(path.join(env.config.uploadsDir, f.storage_key))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(env.db.$client.prepare("select actor_id, entity_id, after_json from audit_events where action = 'classPoints.character_remove'").all()).toEqual([
@@ -224,7 +224,7 @@ it('CPT-12 / ACC-10: only the owner can rename or remove a stage group; removing
   expect(library.groups).toEqual([]);
   for (const p of library.pictures) expect(p).toMatchObject({ characterId: null, stage: null });
   expect(library.pictures.find((p: { id: string }) => p.id === two.id)).toMatchObject({ archived: true });
-  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, character: one });
+  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, character: one, next: null, rewards: [] });
   expect((await raw(s.teacherA, classroomImage(s.ctxA.id, one.id))).statusCode).toBe(200);
   expect(env.db.$client.prepare("select action from audit_events where entity_id = ? and action in ('classPoints.character_group_rename','classPoints.character_group_delete') order by id").all(group.id)).toEqual([
     { action: 'classPoints.character_group_rename' }, { action: 'classPoints.character_group_delete' },
@@ -258,10 +258,10 @@ it('CPT-7 / CPT-12: starters and groups are per teacher; choices, avatar replace
   expect(after.statusCode).toBe(200);
   expect(after.json().classPoints.characterPictures).toEqual({ [ada.id]: one!.id });
   expect((await lessonState(s.teacherA, otherSubject.id)).classPoints.characterPictures).toBeUndefined();
-  expect(pointsItem(await card(otherSubject.id))).toEqual({ total: 0 });
+  expect(pointsItem(await card(otherSubject.id))).toEqual({ total: 0, next: null, rewards: [] });
   expect((await choose(otherSubject.id, secondLesson, two!.id)).ok).toBe(true);
-  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, character: one });
-  expect(pointsItem(await card(otherSubject.id))).toEqual({ total: 0, character: two });
+  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, character: one, next: null, rewards: [] });
+  expect(pointsItem(await card(otherSubject.id))).toEqual({ total: 0, character: two, next: null, rewards: [] });
   expect((await ok(adaPhone.get('/api/student/page'))).avatar).toEqual(avatar);
   await ok(edit(one!.id, { name: one!.name, characterId: group.id, stage: 1, archived: true }));
   expect((await ok(options(s.ctxA.id, firstLesson))).options.map((p: { id: string }) => p.id)).not.toContain(one!.id);

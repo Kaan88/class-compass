@@ -302,6 +302,13 @@
       "when": 1796023761103,
       "tag": "0042_s38c_characters",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1796026574782,
+      "tag": "0043_s38b_reward_steps",
+      "breakpoints": true
     }
   ]
 }

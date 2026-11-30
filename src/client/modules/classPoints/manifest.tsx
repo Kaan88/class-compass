@@ -44,7 +44,7 @@ export const classPointsClientManifest = defineClientModule({
   teacherPages: [
     { key: 'classPoints', path: 'class-points', labelKey: 'classPoints.overview.title', Icon: IconPlus, order: 116, group: 'today', module: 'classPoints', Component: ClassPointsPage },
     { key: 'classPointsRules', path: 'class-points-rules', labelKey: 'classPoints.rules.title', Icon: IconFlag, order: 117, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsRulesPage },
-    { key: 'classPointsSteps', path: 'class-points-steps', labelKey: 'classPoints.steps.title', Icon: IconUp, order: 117, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsStepsPage },
+    { key: 'classPointsSteps', path: 'class-points-steps', labelKey: 'classPoints.steps.title', Icon: IconUp, order: 121, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsStepsPage },
     { key: 'classPointsPrivileges', path: 'class-points-privileges', labelKey: 'classPoints.priv.title', Icon: IconCalendar, order: 119, group: 'today', module: 'classPoints', useBadge: useOwedCount, Component: ClassPointsPrivilegesPage },
     { key: 'classPointCharacters', path: 'class-points-characters', labelKey: 'classPoints.character.library', Icon: IconCharacter, order: 118, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: CharacterLibrary },
   ],
