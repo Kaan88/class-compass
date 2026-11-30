@@ -11,7 +11,7 @@ import { achievementsCard } from './card.ts';
 import { achievementsCommands, achievementsEndStep } from './commands.ts';
 import { achievementsSection, achievementsTimeline } from './report.ts';
 import { registerAchievementRoutes } from './routes.ts';
-import { DEFAULT_SETTINGS, onActivity, studentSection } from './service.ts';
+import { DEFAULT_SETTINGS, onActivity, onRetract, studentSection } from './service.ts';
 
 export const achievementsConfigSchema = z.object({
   autoEnabled: z.boolean(),
@@ -28,6 +28,7 @@ export const achievementsManifest = defineServerModule({
   commands: achievementsCommands,
   endSteps: [achievementsEndStep],
   activityListeners: [onActivity],
+  activityRetractListeners: [onRetract],
   reports: [
     {
       key: 'achievements',

@@ -35,7 +35,7 @@ const enable = (enabled = true) => ok(s.teacherA.put(`/api/teacher/contexts/${s.
 const rules = async () => (await ok(s.teacherA.get(`${base()}/rules`))).rules as Array<{ id: string; label: { en?: string }; value: number }>;
 const rule = async (name: string) => (await rules()).find((r) => r.label.en === name)!.id;
 const give = (ruleId: string, studentIds: string[]) => cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId, studentIds });
-const awardsOf = async (studentId: string) => ((await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/students/${studentId}/achievements`))).awards as Array<{ achievementId: string }>).map((a) => a.achievementId);
+const awardsOf = async (studentId: string) => ((await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/students/${studentId}/achievements`))).awards as Array<{ achievementId: string; revokedAt: number | null }>).filter((a) => a.revokedAt === null).map((a) => a.achievementId);
 const startAchievements = () => ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/achievements/start`, { mode: 'quiet' }));
 const reportOf = (c = s.teacherA, scope: 'teacher' | 'admin' = 'teacher'): Promise<Report> => ok(c.get(`/api/${scope}/contexts/${s.ctxA.id}/report?sections=classPoints`));
 const sectionOf = (r: Report): ReportSection | undefined => r.sections.find((x) => x.key === 'classPoints');
@@ -153,7 +153,7 @@ describe('the report section and the timeline (CPT-14, RPT-1, RPT-5)', () => {
     expect(cellOf(sec, 'students', cem, 'steps')).toEqual({ t: 'n', v: 1, d: 1 });
     expect(cellOf(sec, 'students', bora, 'steps')).toEqual({ t: 'n', v: 0, d: 1 });
     expect(cellOf(sec, 'students', cem, 'privileges')).toEqual({ t: 'n', v: 0, d: 1 });
-    expect(cellOf(sec, 'students', bora, 'privileges')).toEqual({ t: 'na' });
+    expect(cellOf(sec, 'students', bora, 'privileges')).toEqual({ t: 'label', v: { k: 'report.classPoints.none' } });
     expect(sec.metrics!.find((m) => m.key === 'students')!.cell).toEqual({ t: 'n', v: 2, d: 3 });
     // The rules table lists the minus rule for the teacher; the steps table counts children out of the class.
     expect(table(sec, 'rules').rows.map((r) => [(r.cells[0] as any).v.text.en, (r.cells[1] as any).v, (r.cells[2] as any).v])).toEqual([
@@ -263,5 +263,86 @@ describe('AI tools read the report, without minus points (CPT-14, D-225)', () =>
     } finally {
       await setAi(s.admin, { mcpEnabled: false, aiStudentDataAllowed: false });
     }
+  });
+});
+
+describe('Undo takes back the achievements the give earned (CPT-2, CPT-14, D-225)', () => {
+  const undo = (batchId: string) => cmd(s.teacherA, 'classPoints.undo', { contextId: s.ctxA.id, lessonId, batchId });
+  const revokeAudits = () => env.db.$client.prepare("select count(*) as n from audit_events where action = 'achievement.revoke'").get() as { n: number };
+
+  it('an "Everyone here" give then Undo: the first-point badges of every child go, audited with reason undo', async () => {
+    const { hand } = await lessonWithPoints();
+    await startAchievements();
+    const g = await give(hand, [ada, bora, cem]);
+    for (const id of [ada, bora, cem]) expect(await awardsOf(id)).toContain(defaultAchievementId('classPoints.first'));
+    expect(revokeAudits().n).toBe(0);
+    expect((await undo(g.result.batchId)).result.alreadyUndone).toBe(false);
+    for (const id of [ada, bora, cem]) expect(await awardsOf(id)).toEqual([]);
+    expect(revokeAudits().n).toBe(3);
+    expect(env.db.$client.prepare("select count(*) as n from student_achievements where revoke_reason = 'undo' and revoked_at is not null").get()).toEqual({ n: 3 });
+    // The same Undo again does nothing more; giving again earns the badges again.
+    await undo(g.result.batchId);
+    expect(revokeAudits().n).toBe(3);
+    await give(hand, [ada]);
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+  });
+
+  it('keeps what an earlier give already earned, a manual award and a badge that still holds; takes back the step badge the give reached', async () => {
+    const { hand, great } = await lessonWithPoints();
+    await startAchievements();
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 3, kind: 'character' }));
+    await give(hand, [ada]); // ada: first badge from an earlier give, 1 point
+    const second = await give(great, [ada, bora]); // 3 points: ada reaches the step (3), bora earns first
+    expect(await awardsOf(ada)).toEqual(expect.arrayContaining([defaultAchievementId('classPoints.first'), defaultAchievementId('classPoints.step')]));
+    const sunshine = defaultAchievementId('teacher.sunshine');
+    expect((await cmd(s.teacherA, 'achievements.award', { contextId: s.ctxA.id, lessonId, achievementId: sunshine, studentIds: [bora] })).ok).toBe(true);
+    await undo(second.result.batchId);
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    expect(await awardsOf(ada)).not.toContain(defaultAchievementId('classPoints.step'));
+    const boraNow = await awardsOf(bora);
+    expect(boraNow).not.toContain(defaultAchievementId('classPoints.first'));
+    expect(boraNow).toContain(sunshine);
+  });
+
+  it('a minus give that is undone never touches a badge', async () => {
+    const { hand, minus } = await lessonWithPoints();
+    await startAchievements();
+    await give(hand, [ada]);
+    const m = await give(minus, [ada]);
+    await undo(m.result.batchId);
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    expect(revokeAudits().n).toBe(0);
+  });
+});
+
+describe('what a report counts up to the end of the period (CPT-14, D-225)', () => {
+  it('steps and privileges are counted by the end of the period, so a numerator never exceeds its denominator', async () => {
+    const { great } = await lessonWithPoints();
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell' } }));
+    await give(great, [ada]);
+    const item = (await ok(s.teacherA.get(`${base()}/privileges`))).items[0];
+    await ok(s.teacherA.post(`/api/teacher/class-points/reached/${item.reachedId}/privilege`, { state: 'done' }));
+    // A period that ended before the give: the children are not in that report at all, so nothing is claimed about them.
+    const early = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-02&to=2026-11-08`)))!;
+    for (const r of table(early, 'steps').rows) expect((r.cells[4] as any).t === 'n' ? (r.cells[4] as any).v : 0).toBeLessThanOrEqual((r.cells[4] as any).d ?? 0);
+    const late = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-02&to=2026-11-15`)))!;
+    expect(cellOf(late, 'students', ada, 'privileges')).toEqual({ t: 'n', v: 1, d: 1 });
+    expect(cellOf(late, 'students', ada, 'steps')).toEqual({ t: 'n', v: 1, d: 1 });
+    // The steps table: done out of reached, counted to the end of the period.
+    expect(cellOf(late, 'steps', table(late, 'steps').rows[0]!.key, 'done')).toEqual({ t: 'n', v: 1, d: 1 });
+  });
+});
+
+describe('who may see minus counts (CPT-14, D-225)', () => {
+  it('showsMinus is true for a teacher at her own screen and false for an administrator view and for every mcp actor, the Assistant chat included', async () => {
+    const { showsMinus } = await import('../../src/server/modules/classPoints/report.ts');
+    const user = { type: 'user', id: 'u1', role: 'teacher' } as const;
+    const mcp = { type: 'mcp', id: 'u1', role: 'teacher', tokenId: 'tok1' } as const;
+    const assistant = { type: 'mcp', id: 'u1', role: 'teacher', tokenId: 'assistant:chat-fictional' } as const;
+    expect(showsMinus({ actor: user } as any, { viewer: 'teacher' })).toBe(true);
+    expect(showsMinus({ actor: user } as any, { viewer: 'admin' })).toBe(false);
+    expect(showsMinus({ actor: mcp } as any, { viewer: 'teacher' })).toBe(false);
+    expect(showsMinus({ actor: assistant } as any, { viewer: 'teacher' })).toBe(false);
+    expect(showsMinus({ actor: { ...assistant, role: 'admin' } } as any, { viewer: 'admin' })).toBe(false);
   });
 });

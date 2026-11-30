@@ -423,7 +423,7 @@ In a class with both Class Points and Achievements on, the dock has one button, 
 Rules to remember:
 
 - A child's total never goes below 0: a minus point at 0 is recorded, the total stays 0.
-- **Undo** takes a give back, and anything it just reached, for 10 minutes from the moment the give reached the server. If the device was offline and the 10 minutes passed before it came back, the give stays and you take it back in the teacher area (below).
+- **Undo** takes a give back, and anything it just reached (reward steps and the Class Points achievements it earned), for 10 minutes from the moment the give reached the server. If the device was offline and the 10 minutes passed before it came back, the give stays and you take it back in the teacher area (below).
 - The board card of a child shows the total in words ("48 points").
 
 ### Minus points: what the class sees
@@ -468,7 +468,7 @@ The **Class points** page in **Today** lists each child's points in name order.
 
 ### Reports, achievements and AI tools
 
-- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted for you only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)).
+- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted in your reports only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)). The history of changes and the data exports (the full export and one child's export) still hold every point given, minus points too, so the school can answer for what happened and a family can ask to see their child's data. The step and privilege columns count up to the end of the period; where a child has no step or privilege it says "none".
 - **Achievements** has a **Class Points** group of automatic achievements: your first class point, 50, 100 and 200 plus points earned, a reward step reached, a privilege enjoyed. They count plus points only, so a minus point never stops one, and a reset does not take one away.
 - **My points**, the child's own page with the total, the character and the steps, is not built yet. Until it is, children see their points on the classroom screen only.
 
@@ -509,7 +509,7 @@ On the **Reports** page, choose the **Class and subject**, the **Period** (**Day
 
 A **View** is a choice of sections, so a report shows only what you need:
 
-- Built-in views: **Everything**, **Attendance & homework**, **Goals & reflections**, **Classroom tools**, **Achievements & Super Speakers** and **Student overview** (one row per student in each area).
+- Built-in views: **Everything**, **Attendance & homework**, **Goals & reflections**, **Classroom tools**, **Achievements, Class Points & Super Speakers** and **Student overview** (one row per student in each area).
 - **Customise** opens the list of sections and their tables; tick what to show. The view then says "(changed, not saved)". **Save as new view…** keeps the choice under a name (up to 30 views); **Save changes to “…”** updates a view of your own; **Undo changes** goes back; **Delete view** deletes only the saved choice, never report data. A view saves only the choice of sections, not the class, student or period.
 - **Make default**: the view marked ★ opens first on the Reports page, on every device you sign in on.
 

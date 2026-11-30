@@ -4,7 +4,7 @@
  * (attendance listeners: the assistant before Secret Students, as before SX).
  */
 import type { FastifyInstance } from 'fastify';
-import { registerActivityListener } from '../lib/activity.ts';
+import { registerActivityListener, registerActivityRetractListener } from '../lib/activity.ts';
 import { registerNotificationResolver, registerNotificationSink } from '../lib/notify.ts';
 import { defineCommand } from '../lib/commands.ts';
 import type { AppDeps } from '../lib/context.ts';
@@ -139,6 +139,7 @@ export function installModules(): void {
     for (const h of m.lessonCloseHooks ?? []) registerLessonCloseHook(h);
     for (const l of m.attendanceListeners ?? []) registerAttendanceListener(l);
     for (const l of m.activityListeners ?? []) registerActivityListener(l);
+    for (const l of m.activityRetractListeners ?? []) registerActivityRetractListener(l);
     if (m.notificationSink) registerNotificationSink(m.notificationSink);
     if (m.notificationResolver) registerNotificationResolver(m.notificationResolver);
     if (m.config) {

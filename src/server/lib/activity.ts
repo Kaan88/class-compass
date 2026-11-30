@@ -25,10 +25,32 @@ export interface StudentActivity {
 
 export type ActivityListener = (ctx: RequestContext, activity: StudentActivity) => void;
 
+/** What an activity that was taken back looked like: the same shape, and when the work first arrived (S38e, D-225: Undo of a give). */
+export interface StudentActivityRetraction extends StudentActivity {
+  /** Awards earned at or after this time (the arrival of what was taken back) are checked again. */
+  since: number;
+}
+export type ActivityRetractListener = (ctx: RequestContext, retraction: StudentActivityRetraction) => void;
+
 const listeners: ActivityListener[] = [];
+const retractListeners: ActivityRetractListener[] = [];
 
 export function registerActivityListener(l: ActivityListener): void {
   listeners.push(l);
+}
+
+export function registerActivityRetractListener(l: ActivityRetractListener): void {
+  retractListeners.push(l);
+}
+
+/**
+ * Call inside the writing transaction, after work was TAKEN BACK (the Undo of a Class Points give, 10 minutes): a listener
+ * re-checks what it awarded because of it and takes back what no longer holds. Only Undo calls it; a later void or a
+ * reset never takes an achievement away (D-225).
+ */
+export function retractStudentActivity(ctx: RequestContext, retraction: StudentActivityRetraction): void {
+  if (!retraction.studentIds.length) return;
+  for (const l of retractListeners) l(ctx, retraction);
 }
 
 /** Call inside the writing transaction, after the write. Listeners must be small and synchronous. */

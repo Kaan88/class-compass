@@ -38,25 +38,29 @@ export function classPointsSection(ctx: RequestContext, scope: ReportScope): Rep
   const { gives, reachedAll, reached, ladder, minus } = dataOf(ctx, scope);
   const recorded = gives.length > 0 || reached.length > 0;
   const plus = gives.filter((g) => g.value > 0);
-  const doneOn = (r: (typeof reachedAll)[number]) => r.privilegeState === 'done' && r.doneDate !== null && inPeriod(scope, r.doneDate);
+  // Steps and privileges in the tables below are counted up to the end of the period (reached once ever, done by then), so a
+  // numerator never exceeds its denominator; the metric and the "reached" column count what was reached inside the period.
+  const none = lbl(key('report.classPoints.none'));
+  const reachedBy = (r: (typeof reachedAll)[number]) => r.date <= scope.to;
+  const doneBy = (r: (typeof reachedAll)[number]) => r.privilegeState === 'done' && r.doneDate !== null && r.doneDate <= scope.to;
   const classSize = scope.students.length;
 
-  const studentColumns = [col('student', key('report.col.student')), col('plus', key('report.classPoints.plus'), true), ...(minus ? [col('minus', key('report.classPoints.minus'), true)] : []), col('steps', key('report.classPoints.steps'), true), col('privileges', key('report.classPoints.privileges'), true)];
+  const studentColumns = [col('student', key('report.col.student')), col('plus', key('report.classPoints.plus'), true), ...(minus ? [col('minus', key('report.classPoints.minus'), true)] : []), col('steps', key('report.classPoints.stepsBy'), true), col('privileges', key('report.classPoints.privileges'), true)];
   const studentRows = scope.students.map((s) => {
     const mine = gives.filter((g) => g.studentId === s.id);
     const myReached = reachedAll.filter((r) => r.studentId === s.id);
     const inClass = scope.lessons.some((l) => scope.enrolledOn(s.id, l.localDate)) || mine.length > 0 || myReached.length > 0;
     if (!inClass) return { key: s.id, cells: [student(s), ...studentColumns.slice(1).map(() => NA)] };
-    const stepsIn = myReached.filter((r) => inPeriod(scope, r.date)).length;
-    const privilegesOwned = myReached.filter((r) => r.kind === 'privilege').length;
+    const stepsSoFar = myReached.filter(reachedBy).length;
+    const privilegesSoFar = myReached.filter((r) => r.kind === 'privilege' && reachedBy(r));
     return {
       key: s.id,
       cells: [
         student(s),
         countOrNr(sum(mine.filter((g) => g.value > 0).map((g) => g.value)), recorded),
         ...(minus ? [countOrNr(sum(mine.filter((g) => g.value < 0).map((g) => -g.value)), recorded)] : []),
-        ladder.length || stepsIn ? n(stepsIn, Math.max(ladder.length, stepsIn)) : NA,
-        privilegesOwned ? n(myReached.filter(doneOn).length, privilegesOwned) : NA,
+        ladder.length || stepsSoFar ? n(stepsSoFar, Math.max(ladder.length, stepsSoFar)) : none,
+        privilegesSoFar.length ? n(privilegesSoFar.filter(doneBy).length, privilegesSoFar.length) : none,
       ],
     };
   });
@@ -77,11 +81,11 @@ export function classPointsSection(ctx: RequestContext, scope: ReportScope): Rep
   ]
     .sort((a, b) => a.threshold - b.threshold)
     .map((s) => {
-      const rows = reachedAll.filter((r) => r.stepId === s.id);
+      const rows = reachedAll.filter((r) => r.stepId === s.id && reachedBy(r));
       const here = reached.filter((r) => r.stepId === s.id);
       return {
         key: s.id,
-        cells: [lbl(text(s.label)), n(s.threshold), lbl(key(s.kind === 'privilege' ? 'report.classPoints.kind.privilege' : 'report.classPoints.kind.character')), n(new Set(here.map((r) => r.studentId)).size, classSize), s.kind === 'privilege' ? n(rows.filter(doneOn).length, rows.length) : NA],
+        cells: [lbl(text(s.label)), n(s.threshold), lbl(key(s.kind === 'privilege' ? 'report.classPoints.kind.privilege' : 'report.classPoints.kind.character')), n(new Set(here.map((r) => r.studentId)).size, classSize), s.kind === 'privilege' ? n(rows.filter(doneBy).length, rows.length) : none],
       };
     });
 

@@ -423,7 +423,7 @@ Hem Sınıf Puanları hem Başarılar açık olan bir sınıfta panoda tek bir d
 Aklınızda olsun:
 
 - Bir çocuğun toplamı hiçbir zaman 0'ın altına inmez: 0 puandayken verilen eksi puan kaydedilir ama toplam 0 kalır.
-- **Geri al**, verdiğiniz puanı ve bu puanla ulaşılan şeyleri, puanın sunucuya ulaştığı andan başlayarak 10 dakika içinde geri alır. Cihaz çevrimdışıydıysa ve bağlantı gelene kadar 10 dakika geçtiyse puan durur; öğretmen alanından geri alırsınız (aşağıda).
+- **Geri al**, verdiğiniz puanı ve bu puanla ulaşılan şeyleri (ödül basamakları ve kazanılan Sınıf Puanları başarıları), puanın sunucuya ulaştığı andan başlayarak 10 dakika içinde geri alır. Cihaz çevrimdışıydıysa ve bağlantı gelene kadar 10 dakika geçtiyse puan durur; öğretmen alanından geri alırsınız (aşağıda).
 - Çocuğun tahtadaki kartında toplam yazıyla görünür ("48 puan").
 
 ### Eksi puan: sınıf ne görür?
@@ -468,7 +468,7 @@ Basamaklar şöyle çalışır:
 
 ### Raporlar, başarılar ve yapay zekâ araçları
 
-- **Raporlar**'da bir **Sınıf Puanları** bölümü vardır: her çocuk için dönemde verilen artı puanlar, ulaşılan ödül basamakları ve yaşanan ayrıcalıklar; ardından kurallar ve basamaklar. Toplam bir başarı puanı ya da sıralama yoktur; hiçbir şey verilmediyse 0 değil "kaydedilmedi" yazar. **Eksi puanlar yalnızca sizin için sayılır**: yöneticinin raporlarında yoktur ve yapay zekâ araçlarına hiçbir zaman verilmez ([Yapay zekâ araçları](ai-tools.md) kılavuzuna bakın).
+- **Raporlar**'da bir **Sınıf Puanları** bölümü vardır: her çocuk için dönemde verilen artı puanlar, ulaşılan ödül basamakları ve yaşanan ayrıcalıklar; ardından kurallar ve basamaklar. Toplam bir başarı puanı ya da sıralama yoktur; hiçbir şey verilmediyse 0 değil "kaydedilmedi" yazar. **Eksi puanlar yalnızca sizin raporlarınızda sayılır**: yöneticinin raporlarında yoktur ve yapay zekâ araçlarına hiçbir zaman verilmez ([Yapay zekâ araçları](ai-tools.md) kılavuzuna bakın). Değişiklik geçmişi ve veri dışa aktarmaları (tam dışa aktarma ve tek bir çocuğun dışa aktarması) verilen her puanı, eksi puanları da içerir; böylece okul olanların hesabını verebilir ve bir aile çocuğunun verisini görmek isteyebilir. Basamak ve ayrıcalık sütunları dönem sonuna kadar sayar; bir çocuğun basamağı ya da ayrıcalığı yoksa "yok" yazar.
 - **Başarılar**'da otomatik başarılardan oluşan bir **Sınıf Puanları** grubu vardır: ilk sınıf puanı, 50, 100 ve 200 artı puan, ulaşılan bir ödül basamağı, yaşanan bir ayrıcalık. Yalnızca artı puanları sayarlar; bu yüzden bir eksi puan hiçbirini engellemez ve sıfırlama hiçbirini geri almaz.
 - Çocuğun kendi sayfasındaki **Puanlarım** (toplam, karakter ve basamaklar) henüz yapılmadı. O zamana kadar çocuklar puanlarını yalnızca sınıf ekranında görür.
 
@@ -509,7 +509,7 @@ artık seçilemez ama kullanan çocuklarda kalır. Silinirse çocukların kendi 
 
 **Görünüm**, raporda hangi bölümlerin görüneceğini belirler; böylece rapor yalnızca gerekeni gösterir:
 
-- Hazır görünümler: **Her şey**, **Yoklama ve ödevler**, **Hedefler ve düşünceler**, **Sınıf araçları**, **Başarılar ve Süper Konuşmacılar** ve **Öğrenci özeti** (her alanda öğrenci başına bir satır).
+- Hazır görünümler: **Her şey**, **Yoklama ve ödevler**, **Hedefler ve düşünceler**, **Sınıf araçları**, **Başarılar, Sınıf Puanları ve Süper Konuşmacılar** ve **Öğrenci özeti** (her alanda öğrenci başına bir satır).
 - **Özelleştir** bölümleri ve tablolarını listeler; göstermek istediklerinizi işaretleyin. Görünümün adının yanında "(değiştirildi, kaydedilmedi)" yazar. **Yeni görünüm olarak kaydet…** seçiminizi bir adla saklar (en çok 30 görünüm); **Değişiklikleri “…” görünümüne kaydet** kendi görünümünüzü günceller; **Değişiklikleri geri al** eski hâline döndürür; **Görünümü sil** yalnızca kaydedilmiş seçimi siler, rapor verisini asla. Görünüm yalnızca bölüm seçimini saklar; sınıfı, öğrenciyi ya da süreyi saklamaz.
 - **Varsayılan yap**: ★ işaretli görünüm Raporlar sayfasında ilk açılan görünüm olur; giriş yaptığınız her cihazda.
 

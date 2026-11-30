@@ -19,7 +19,7 @@ import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { initials, normaliseName, sortByName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets, classPointRules, commandLog, lessons, students, teachingContexts } from '../../db/schema.ts';
-import { emitStudentActivity } from '../../lib/activity.ts';
+import { emitStudentActivity, retractStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
 import type { RequestContext } from '../../lib/context.ts';
@@ -316,6 +316,8 @@ export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: Comman
     now,
   );
   undoReachedRows(ctx, context, p.batchId, live.map((r) => r.studentId));
+  // The automatic Class Points achievements this give just earned are taken back if they no longer hold (D-221 row 21, D-225).
+  if (live[0]!.value > 0) retractStudentActivity(ctx, { source: 'classPoints', studentIds: live.map((r) => r.studentId), contextId: context.id, since: arrivals(ctx.db, rows).get(p.batchId) ?? rows[0]!.occurredAt });
   updateLesson(ctx, lesson, {});
   return { batchId: p.batchId, alreadyUndone: false };
 }

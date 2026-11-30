@@ -9,7 +9,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { PolicyKey } from '../../shared/modules.ts';
-import type { ActivityListener } from '../lib/activity.ts';
+import type { ActivityListener, ActivityRetractListener } from '../lib/activity.ts';
 import type { AnyCommandDef } from '../lib/commands.ts';
 import type { NotificationResolver, NotificationSink } from '../lib/notify.ts';
 import type { AppDeps, RequestContext } from '../lib/context.ts';
@@ -180,6 +180,8 @@ export interface ServerModuleManifest {
   attendanceListeners?: readonly AttendanceListener[];
   /** Runs inside every write that records something a student did (S13c, `lib/activity.ts`). */
   activityListeners?: readonly ActivityListener[];
+  /** Runs inside the transaction that takes student work back (`retractStudentActivity`, S38e, D-225). */
+  activityRetractListeners?: readonly ActivityRetractListener[];
   /** Report sections (S11, served by the reports module). */
   reports?: readonly ReportContribution[];
   /** Student timeline events (S11, served by the reports module). */

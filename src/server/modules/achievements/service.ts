@@ -22,11 +22,11 @@ import type { AchievementDef, AchievementSettings, Award, StudentAchievementsSec
 import { initials } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { achievementDefinitions, defaultItemArchives, lessons, studentAchievements, students, teachingContexts, users } from '../../db/schema.ts';
-import type { StudentActivity } from '../../lib/activity.ts';
+import type { StudentActivity, StudentActivityRetraction } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import { notify } from '../../lib/notify.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
-import { requireStudent, requireUser, type RequestContext } from '../../lib/context.ts';
+import { actorUserId, requireStudent, requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { lessonForCommand } from '../lessons/service.ts';
@@ -160,10 +160,45 @@ export function evaluate(ctx: RequestContext, context: ContextRow, studentIds: r
 
 /** Activity listener (manifest): re-evaluate the students in the class+subjects the activity belongs to. */
 export function onActivity(ctx: RequestContext, a: StudentActivity): void {
+  // Nothing to do (and no facts to collect for every child of a group give) while achievements are off in this class+subject.
+  if (a.contextId && !isModuleEnabled(ctx.db, a.contextId, 'achievements')) return;
+  // One evaluation per class+subject for all the students of the activity (one facts pass, not one per child).
+  const byContext = new Map<string, { context: ContextRow; ids: string[] }>();
   for (const sid of a.studentIds) {
     const scope = studentScope(ctx, sid);
-    const contexts = scope.contexts.filter((c) => (a.contextId ? c.context.id === a.contextId : a.subjectId ? c.subject.id === a.subjectId : false));
-    for (const c of contexts) evaluate(ctx, c.context, [sid], { ref: `event:${a.source}` });
+    for (const c of scope.contexts.filter((x) => (a.contextId ? x.context.id === a.contextId : a.subjectId ? x.subject.id === a.subjectId : false))) {
+      const entry = byContext.get(c.context.id) ?? { context: c.context, ids: [] };
+      entry.ids.push(sid);
+      byContext.set(c.context.id, entry);
+    }
+  }
+  for (const { context, ids } of byContext.values()) evaluate(ctx, context, ids, { ref: `event:${a.source}` });
+}
+
+/**
+ * Retract listener (manifest, S38e, D-225): the Undo of a Class Points give took points (and the steps they reached)
+ * back, so the automatic Class Points achievements those children earned since the give arrived are checked again
+ * and the ones whose rule no longer holds are taken back (reason 'undo', audited, same transaction). Only Class Points
+ * achievements earned at or after the give's arrival are looked at; a manual award or an older one is never touched. A
+ * notification about a taken-back award stays in the list and reads as "gone" (the notifications module already does).
+ */
+export function onRetract(ctx: RequestContext, r: StudentActivityRetraction): void {
+  if (r.source !== 'classPoints' || !r.contextId || !isModuleEnabled(ctx.db, r.contextId, 'achievements')) return;
+  const context = ctx.db.select().from(teachingContexts).where(eq(teachingContexts.id, r.contextId)).get();
+  if (!context) return;
+  const awards = liveAwardsOf(ctx.db, r.studentIds, context.id).filter((a) => a.source === 'auto' && a.awardedAt >= r.since);
+  if (!awards.length) return;
+  const defs = new Map(ctx.db.select().from(achievementDefinitions).where(inArray(achievementDefinitions.id, [...new Set(awards.map((a) => a.achievementId))])).all().map((d) => [d.id, d]));
+  const settings = settingsOf(ctx.db, context.id);
+  const since = settings.startMode === 'fresh' ? settings.autoSince : null;
+  const facts = collectFactsMany(ctx.db, [...new Set(awards.map((a) => a.studentId))], context, factsOptions(ctx.db, context));
+  const now = ctx.now();
+  for (const a of awards) {
+    const d = defs.get(a.achievementId);
+    const rule = d && d.category === 'classPoints' ? ruleOf(d) : null;
+    if (!d || !rule || ruleReached(rule, facts.get(a.studentId)!, since)) continue;
+    ctx.db.update(studentAchievements).set({ revokedAt: now, revokedBy: actorUserId(ctx.actor), revokeReason: 'undo' }).where(eq(studentAchievements.id, a.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'achievement.revoke', entity: 'student_achievement', entityId: a.id, after: { studentId: a.studentId, contextId: context.id, reason: 'undo', automatic: true } }, now);
   }
 }
 
