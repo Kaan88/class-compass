@@ -22,8 +22,8 @@ import type { BoardWatcherProps } from '../types.ts';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
 import { queryClient } from '../../lib/queryClient.ts';
 import { playEvent } from '../../themes/index.tsx';
-import { activeLessonsKey, lessonKey, onLessonAnswer, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
-import { confirmedUndo, dropCelebrations, enqueueCelebration, noteCues, rememberLocalBatch, type CelebrationItem } from './stepCelebrations.ts';
+import { activeLessonsKey, awaitCommand, lessonKey, onLessonAnswer, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
+import { confirmedUndo, dropCelebrations, enqueueCelebrations, noteCues, rememberLocalBatch, settleLocalBatch, type CelebrationItem } from './stepCelebrations.ts';
 
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
@@ -96,9 +96,13 @@ export function RulesWarmWatcher({ context }: BoardWatcherProps): null {
 /** batch id -> the local time (ms) from which the line is hidden. Set once, the first time it is seen. */
 const endsAt = new Map<string, number>();
 
-/** Fixes the end of every change not seen before (from `receivedAt`, when the answer came); returns those still shown at `now`. */
-export function visibleChanges(changes: readonly PointChange[], now: number, receivedAt: number = now): PointChange[] {
-  for (const c of changes) if (!endsAt.has(c.batchId)) endsAt.set(c.batchId, receivedAt + MINUS_SHOWN_MS - c.ageMs);
+/**
+ * Fixes the end of every change not seen before, counted from `from` (the conservative moment: when the request left, see
+ * `onLessonAnswer`); returns those still shown at `now`. `from = null` registers nothing: a change that was never recorded at
+ * arrival gets no new lifetime from a cached object (third pass 2026-11-30).
+ */
+export function visibleChanges(changes: readonly PointChange[], now: number, from: number | null = now): PointChange[] {
+  if (from !== null) for (const c of changes) if (!endsAt.has(c.batchId)) endsAt.set(c.batchId, from + MINUS_SHOWN_MS - c.ageMs);
   if (endsAt.size > 500) for (const [k, t] of endsAt) if (t < now - 120_000) endsAt.delete(k);
   return changes.filter((c) => (endsAt.get(c.batchId) ?? 0) > now);
 }
@@ -106,13 +110,14 @@ export function visibleChanges(changes: readonly PointChange[], now: number, rec
 /**
  * What a lesson-state answer says is recorded AT ARRIVAL, under the batch id, before the query cache sees it: the cache's structural
  * sharing may hand a later render another object than the one the answer came in, so nothing here is looked up from the cached
- * object (Astra review 2026-11-30). A line's end is fixed from the moment this device received the answer; a celebration cue's age
- * from the moment the request left.
+ * object (Astra review 2026-11-30). A line's end and a celebration cue's age are both counted from the moment the REQUEST LEFT:
+ * the server's `ageMs` was taken at some instant after that, so `requestedAt` never lets a slow answer lengthen the
+ * 30 seconds (adding the server's remaining time to the arrival time would, third pass 2026-11-30).
  */
 onLessonAnswer((_contextId, data, times) => {
   const state = data.classPoints;
   if (!state) return;
-  visibleChanges(state.recent, times.receivedAt, times.receivedAt);
+  visibleChanges(state.recent, times.receivedAt, times.requestedAt);
   noteCues(state.reached ?? [], times);
 });
 
@@ -131,7 +136,8 @@ export function usePointsState(contextId: string): ClassPointsLessonState | null
 export function useChanges(state: ClassPointsLessonState | null): { shown: PointChange[]; lastPlus: PointChange | null } {
   const [, tick] = useState(0);
   const now = Date.now();
-  const shown = state ? visibleChanges(state.recent, now, receivedAtOf.get(state) ?? now) : [];
+  // Lines were fixed at arrival (or at the tap); a cached object that was never recorded gets no new lifetime here.
+  const shown = state ? visibleChanges(state.recent, now, null) : [];
   const next = Math.min(...shown.map((c) => endsAt.get(c.batchId) ?? Infinity));
   useEffect(() => {
     if (!Number.isFinite(next)) return;
@@ -175,6 +181,8 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   const queued = getOutbox().enqueue('classPoints.give', { contextId, lessonId, ruleId: rule.id, studentIds, givenAt: at, ruleValue: rule.value }, { contextId, lessonId });
   const opId = await queued;
   rememberLocalBatch(opId); // its confirmed cue is this tab's own, whether or not the tap predicted a step
+  // The server's answer settles what waits for it: a refusal takes the card away, an acceptance lets the polled list judge it (third pass 2026-11-30).
+  awaitCommand(opId).then(() => settleLocalBatch(opId, true), () => settleLocalBatch(opId, false));
   // The steps this give reaches, predicted from the lesson state with the same rule as the server (D-224): the
   // board celebrates them at the tap, in the path of the action; the poll that brings the same key plays nothing.
   const reachedNow = predictReached(contextId, lessonId, rule, studentIds, opId);
@@ -194,7 +202,7 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   endsAt.set(opId, Date.now() + MINUS_SHOWN_MS); // the line this tap made is shown from the tap
   const give: PointGive = { batchId: opId, ruleId: rule.id, label: rule.label, icon: rule.icon, value: rule.value, studentIds, undoable: true };
   queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: [give, ...v.gives] } : v));
-  for (const cue of reachedNow) enqueueCelebration(cue);
+  enqueueCelebrations(reachedNow);
   // A step reached has its own fanfare; the point's small cue is for a plain plus.
   if (rule.value > 0 && !reachedNow.length) playEvent('pointAwarded');
   void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });

@@ -363,9 +363,11 @@ describe('command outbox', () => {
     const op = (type: string, reason: string) => ({ opId: 'op-1', type, payload: {}, state: 'rejected', error: { code: 'CONFLICT', message: 'x', reason } }) as unknown as Parameters<typeof isRetryable>[0];
     expect(isRetryable(op('classPoints.undo', 'POINTS_UNDO_PASSED'))).toBe(false);
     expect(isRetryable(op('classPoints.give', 'RULE_CHANGED'))).toBe(false);
+    // A give queued before the value was sent (third pass 2026-11-30, H5): dismiss-only too, with its calm words.
+    expect(isRetryable(op('classPoints.give', 'RULE_NOT_CONFIRMED'))).toBe(false);
     // A give refused for another reason (a rule removed) can still be sent again.
     expect(isRetryable(op('classPoints.give', 'TOO_MANY_GIVES'))).toBe(true);
-    for (const key of ['error.POINTS_UNDO_PASSED', 'error.RULE_CHANGED'] as const) {
+    for (const key of ['error.POINTS_UNDO_PASSED', 'error.RULE_CHANGED', 'error.RULE_NOT_CONFIRMED'] as const) {
       expect(enMain[key]).toBeTruthy();
       expect(trMain[key]).toBeTruthy();
       expect(trMain[key]).not.toBe(enMain[key]);

@@ -6,8 +6,17 @@ import { ok } from './school-fixture.ts';
 
 export type CmdResult = { opId: string; ok: boolean; replayed: boolean; result?: any; error?: { code: string; reason?: string } };
 
+/**
+ * Sends one command. A `classPoints.give` without a `ruleValue` key gets the rule's current value, like the app's client (the
+ * server refuses a give that cannot say what the teacher saw, D-219 third pass); pass `ruleValue: undefined` to send it unversioned.
+ */
 export async function cmd(c: Client, type: string, payload: Record<string, unknown>, meta: { opId?: string } = {}): Promise<CmdResult> {
   const opId = meta.opId ?? v7();
+  if (type === 'classPoints.give' && !('ruleValue' in payload)) {
+    const r = await c.get(`/api/classroom/contexts/${payload.contextId}/class-points?lessonId=${payload.lessonId}`);
+    const value = (r.body?.pointRules as Array<{ id: string; value: number }> | undefined)?.find((x) => x.id === payload.ruleId)?.value;
+    if (value !== undefined) payload = { ...payload, ruleValue: value };
+  }
   const r = await ok(c.post('/api/commands', { commands: [{ opId, type, payload, contextId: payload.contextId, ...(payload.lessonId ? { lessonId: payload.lessonId } : {}) }] }));
   return r.results[0] as CmdResult;
 }

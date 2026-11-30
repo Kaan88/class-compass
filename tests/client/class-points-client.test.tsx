@@ -155,6 +155,40 @@ describe('a minus line keeps its end through real cache updates (CPT-8, D-220, A
   });
 });
 
+describe('a slow answer never lengthens a minus line (CPT-8, D-220, third pass 2026-11-30)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+
+  it('an answer that left with 5 s of the line to run and took 10 s to arrive shows nothing more: the end counts from when the request left', async () => {
+    outboxStatus = { pending: 0, rejected: [], online: true, retryAt: null };
+    vi.useFakeTimers({ toFake: ['Date'], now: 3_000_000 });
+    queryClient.clear();
+    forgetChanges();
+    const body = { lesson: { id: LESSON }, serverNow: 3_000_000, classPoints: { totals: {}, recent: [{ batchId: 'minus-slow', label: { en: 'Did not listen' }, icon: 'star', value: -1, studentIds: ['s1'], ageMs: 25_000 }], lastPlus: null, steps: [], reachedIds: {}, reached: [] } };
+    // The network is slow: the answer arrives 10 s after the request left.
+    vi.stubGlobal('fetch', async () => {
+      vi.setSystemTime(3_010_000);
+      return new Response(JSON.stringify(body), { status: 200, headers: { etag: '"slow"' } });
+    });
+    await queryClient.fetchQuery({ ...lessonQueryOptions(CTX), staleTime: 0 });
+    // 2 s after arrival the line is already over (it was due to end 5 s after the request left); arrival time plus 5 s would still show it.
+    vi.setSystemTime(3_012_000);
+    const board = renderHook(() => useChanges(usePointsState(CTX)), { wrapper });
+    expect(board.result.current.shown).toEqual([]);
+  });
+
+  it('a cached state that was never recorded at arrival gets no new 30 seconds from a late render', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 4_000_000 });
+    queryClient.clear();
+    forgetChanges();
+    const state: ClassPointsLessonState = { totals: {}, recent: [{ batchId: 'minus-cached', label: { en: 'Did not listen' }, icon: 'star', value: -1, studentIds: ['s1'], ageMs: 0 }], lastPlus: null, steps: [], reachedIds: {}, reached: [] };
+    expect(renderHook(() => useChanges(state), { wrapper }).result.current.shown).toEqual([]);
+  });
+});
+
 describe('a group on the give screen leaves out the children who are away (CPT-3)', () => {
   const rule: PointRule = { id: 'rule-1', label: { en: 'Raised hand' }, icon: 'star', value: 1, archived: false };
   const student = (id: string, fullName: string, effective: 'present' | 'absent') => ({ id, fullName, initials: fullName.slice(0, 2), avatarHue: 10, daily: null, exception: null, effective });

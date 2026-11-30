@@ -3651,6 +3651,7 @@ export const tr = {
   'classPoints.undoFailed': 'Bu puanlar buradan geri alınamadı. Öğretmen alanından geri alın.',
   'classPoints.savedNeutral': 'Kaydedildi.',
   'classPoints.giveRuleChanged': 'Kural, puanlar kaydedilmeden önce değişti; bu yüzden hiçbir şey verilmedi. Kuralı kontrol edip yeniden deneyin.',
+  'classPoints.giveNotConfirmed': 'Bu puanlar kurala göre kontrol edilemedi; bu yüzden hiçbir şey verilmedi. Puanları yeniden seçin.',
   'command.classPoints.give': 'Sınıf puanı ver',
   'command.classPoints.undo': 'Sınıf puanını geri al',
   'classPoints.thisLesson': 'Bu derste verilenler',

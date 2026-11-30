@@ -99,7 +99,7 @@ test('a child sees their own points, chooses a character at home and is celebrat
     const lessonId = ((await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>)[0]!.lessonId;
     const rules = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; label: { en: string } }>;
     const raised = rules.find((r) => r.label.en === 'Raised hand')!;
-    const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: raised.id, studentIds: [child.id] } }] });
+    const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: raised.id, ruleValue: 1, studentIds: [child.id] } }] });
     expect(given.body.results[0].ok).toBe(true);
     await endActiveLessons(page);
     await p.goto(url);

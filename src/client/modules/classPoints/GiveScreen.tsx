@@ -86,7 +86,8 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
     awaitCommand(batchId).catch((err: unknown) => {
       setResult(null);
       // A rule changed after the tap is refused with its own calm words; anything else is the general "not saved".
-      setNote({ text: t(err instanceof Error && err.message === 'RULE_CHANGED' ? 'classPoints.giveRuleChanged' : 'classPoints.giveFailed'), kind: 'error' });
+      const why = err instanceof Error ? err.message : '';
+      setNote({ text: t(why === 'RULE_CHANGED' ? 'classPoints.giveRuleChanged' : why === 'RULE_NOT_CONFIRMED' ? 'classPoints.giveNotConfirmed' : 'classPoints.giveFailed'), kind: 'error' });
     });
   };
   const undo = (batchId: string) => {

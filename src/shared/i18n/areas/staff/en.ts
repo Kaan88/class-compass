@@ -3655,6 +3655,7 @@ export const en = {
   'classPoints.undoFailed': 'These points could not be taken back here. Take them back in the teacher area.',
   'classPoints.savedNeutral': 'Saved.',
   'classPoints.giveRuleChanged': 'The rule changed before these points were saved, so nothing was given. Check the rule and try again.',
+  'classPoints.giveNotConfirmed': 'These points could not be checked against the rule, so nothing was given. Choose the points again.',
   'command.classPoints.give': 'Give class points',
   'command.classPoints.undo': 'Take back class points',
   'classPoints.thisLesson': 'Given this lesson',

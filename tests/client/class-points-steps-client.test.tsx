@@ -47,7 +47,7 @@ const { lessonKey } = await import('../../src/client/modules/lessons/lessonClien
 const { forgetChanges, giveToStudents, undoGive } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
 const celebration = await import('../../src/client/themes/Celebration.tsx');
 const cele = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
-const { acceptPolledCues: acceptCues, confirmedUndo, claimFanfare, dropCelebrations, enqueueCelebration: enqueue1, forgetCelebrations, noteCues, PLAYED_TTL_MS, reconcileWaiting, useCelebration } = cele;
+const { acceptPolledCues: acceptCues, confirmedUndo, claimFanfare, dropCelebrations, dropContext, enqueueCelebration: enqueue1, enqueueCelebrations, forgetCelebrations, markDisplayed, noteCues, PLAYED_TTL_MS, reconcileWaiting, rememberLocalBatch, settleLocalBatch, useCelebration } = cele;
 const { StepCelebrationWatcher } = await import('../../src/client/modules/classPoints/StepCelebration.tsx');
 
 const CTX = 'context-fictional-1';
@@ -120,14 +120,26 @@ describe('the tap predicts the step it reaches (CPT-4, D-224)', () => {
     const view = waiting();
     const opId = await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
     expect(view.current.items).toEqual([]); // nothing predicted
-    // The poll brings the confirmed cue for the batch this tab sent (old enough that a remote one would be dropped).
-    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId, kind: 'character', ageMs: REACHED_CUE_FRESH_MS })], 1_000, 20_000));
+    // The poll brings the confirmed cue for the batch this tab sent, while it is fresh.
+    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId, kind: 'character', ageMs: 500 })], 1_000));
     expect(view.current.items).toMatchObject([{ key: `${opId}:s1:step-1`, studentId: 's1' }]);
     expect(view.current.items[0]!.auto).toBeFalsy(); // it waits for OK and offers Choose now, like a predicted one
     // And a cue of a batch this tab did not send stays remote.
     act(() => view.current.done());
     act(() => acceptPolledCues(CTX, [cue({ key: 'theirs:s2:step-1', batchId: 'theirs', studentId: 's2' })], 1_000, 1_000));
     expect(view.current.items[0]!.auto).toBe(true);
+  });
+
+  it('third pass M3: the age gate applies to this tab own give too: a confirmation that arrives long after the tap is only marked as played', async () => {
+    putState({ totals: { s1: 0 }, steps: [{ ...STEP, threshold: 3, kind: 'character', hasPictures: true }] });
+    const view = waiting();
+    const opId = await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
+    // An offline give uploaded late: the cue is older than the freshness limit when it comes.
+    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId, kind: 'character', ageMs: REACHED_CUE_FRESH_MS + 1_000 })], 1_000));
+    expect(view.current.items).toEqual([]);
+    // And it stays played: the same cue again plays nothing either.
+    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId, kind: 'character', ageMs: 0 })], 2_000));
+    expect(view.current.items).toEqual([]);
   });
 
   it('an Undo drops what the give reached while it is still waiting in line (L2)', async () => {
@@ -247,6 +259,9 @@ describe('CPT-12: choosing from a character celebration', () => {
     </I18nProvider>,
   );
   const character = { ...cue({ kind: 'character' }), contextId: CTX, hasPictures: true };
+  beforeEach(() => {
+    lessonState = { totals: {}, recent: [], lastPlus: null, steps: [], reachedIds: {}, reached: [] }; // the module is on
+  });
 
   it('opens the chooser once per child across steps, marks a confirmed child done and refocuses the card', () => {
     enqueueCelebration(character);
@@ -401,12 +416,16 @@ describe('second review (Astra, 2026-11-30): the celebration queue (CPT-4, CPT-1
     const view = waiting();
     act(() => acceptPolledCues(CTX, [cue({ key: 'g1:s1:a', batchId: 'g1', stepId: 'a' }), cue({ key: 'g2:s2:a', batchId: 'g2', studentId: 's2', stepId: 'a' })], 1_000));
     expect(keysOf(view)).toEqual(['g1:s1:a']); // the first give's card is the one on screen
+    markDisplayed(CTX, 'g1'); // a mounted watcher says so (the head of the queue alone is not "on screen")
     act(() => reconcileWaiting(CTX, LESSON, new Set(['g1:s1:a', 'g2:s2:a'])));
     act(() => reconcileWaiting(CTX, LESSON, new Set(['g1:s1:a']))); // g2 was taken back
     act(() => view.current.done());
     expect(view.current.items).toEqual([]);
-    // The giving tab's own waiting card (not from the poll) is not touched by what the poll says.
+    markDisplayed(CTX, null);
+    // The giving tab's own waiting card (not from the poll) is not touched by what the poll says while its give is pending.
     act(() => {
+      rememberLocalBatch('mine');
+      rememberLocalBatch('mine2');
       enqueueCelebration({ ...cue({ key: 'mine:s1:b', batchId: 'mine', stepId: 'b' }), contextId: CTX });
       enqueueCelebration({ ...cue({ key: 'mine2:s2:b', batchId: 'mine2', studentId: 's2', stepId: 'b' }), contextId: CTX });
       reconcileWaiting(CTX, LESSON, new Set());
@@ -417,6 +436,7 @@ describe('second review (Astra, 2026-11-30): the celebration queue (CPT-4, CPT-1
   });
 
   it('the fanfare plays once per give for the tab, not once per mount: leaving the board and coming back before OK is silent', () => {
+    lessonState = { totals: {}, recent: [], lastPlus: null, steps: [], reachedIds: {}, reached: [] };
     vi.mocked(celebration.celebrate).mockClear();
     enqueueCelebration({ ...cue({ key: 'one:s1:step-1', batchId: 'one' }), contextId: CTX });
     const first = renderBoard();
@@ -434,5 +454,105 @@ describe('second review (Astra, 2026-11-30): the celebration queue (CPT-4, CPT-1
     enqueueCelebration({ ...cue({ key: 'safe:s1:step-1', batchId: 'safe' }), contextId: CTX });
     expect(() => renderBoard()).not.toThrow();
     expect(screen.getByTestId('step-celebration-card')).toBeTruthy();
+  });
+});
+
+describe('third pass (Astra, 2026-11-30): waiting, confirmed, refused and displayed cards (M3), one storage pass per answer (M4)', () => {
+  const renderBoard = () =>
+    render(
+      <I18nProvider locale="en">
+        <StepCelebrationWatcher context={{ id: CTX } as BoardWatcherProps['context']} layoutSource="default" />
+      </I18nProvider>,
+    );
+  beforeEach(() => {
+    lessonState = { totals: {}, recent: [], lastPlus: null, steps: [], reachedIds: {}, reached: [] };
+  });
+
+  it('a card of this tab own give stays while the give is pending and goes when the server refuses the give', () => {
+    const view = waiting();
+    rememberLocalBatch('mine', t0);
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'mine:s1:step-1', batchId: 'mine' }), contextId: CTX });
+      reconcileWaiting(CTX, LESSON, new Set(), t0 + 5_000, t0 + 5_000); // nothing listed yet: the command has not been answered
+    });
+    expect(keysOf(view)).toEqual(['mine:s1:step-1']);
+    act(() => settleLocalBatch('mine', false)); // refused: nothing was given
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('a confirmed card of this tab own give goes when a LATER answer, still inside the cue window, no longer lists it (another device took the give back); an earlier answer proves nothing', () => {
+    const view = waiting();
+    rememberLocalBatch('mine', t0);
+    act(() => {
+      enqueueCelebration({ ...cue({ key: 'mine:s1:step-1', batchId: 'mine' }), contextId: CTX });
+      settleLocalBatch('mine', true, t0 + 2_000);
+      // An answer whose request left BEFORE the confirmation cannot know the give.
+      reconcileWaiting(CTX, LESSON, new Set(), t0 + 1_000, t0 + 3_000);
+    });
+    expect(keysOf(view)).toEqual(['mine:s1:step-1']);
+    // A listed cue keeps it.
+    act(() => reconcileWaiting(CTX, LESSON, new Set(['mine:s1:step-1']), t0 + 4_000, t0 + 5_000));
+    expect(keysOf(view)).toEqual(['mine:s1:step-1']);
+    // Asked for after the confirmation and no longer listed: taken back elsewhere.
+    act(() => reconcileWaiting(CTX, LESSON, new Set(), t0 + 4_000, t0 + 5_000));
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('the head of the queue is not "on screen" until a mounted watcher says so: with no watcher a waiting card another device brought is dropped when its give is gone', () => {
+    const view = waiting();
+    act(() => acceptPolledCues(CTX, [cue({ key: 'g1:s1:a', batchId: 'g1', stepId: 'a' })], 1_000));
+    expect(keysOf(view)).toEqual(['g1:s1:a']);
+    act(() => reconcileWaiting(CTX, LESSON, new Set()));
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('switching the module off (no Class Points state any more) leaves nothing renderable for the class, and a mounted watcher clears the queue', () => {
+    enqueueCelebration({ ...cue({ key: 'off:s1:step-1', batchId: 'off' }), contextId: CTX });
+    const board = renderBoard();
+    expect(screen.getByTestId('step-celebration-card')).toBeTruthy();
+    lessonState = undefined; // the module was switched off
+    board.rerender(
+      <I18nProvider locale="en">
+        <StepCelebrationWatcher context={{ id: CTX } as BoardWatcherProps['context']} layoutSource="default" />
+      </I18nProvider>,
+    );
+    expect(screen.queryByTestId('step-celebration-card')).toBeNull();
+    const view = waiting();
+    expect(view.current.items).toEqual([]);
+    enqueueCelebration({ ...cue({ key: 'two:s1:step-1', batchId: 'two' }), contextId: CTX });
+    act(() => dropContext(CTX));
+    expect(view.current.items).toEqual([]);
+  });
+
+  it('M4: a whole class reaching a step (400 children) costs one write of each remembered set and one change of the queue', () => {
+    const view = waiting();
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    const items = Array.from({ length: 400 }, (_, i) => ({ ...cue({ key: `big:c${i}:step-1`, batchId: 'big', studentId: `c${i}` }), contextId: CTX, lessonId: LESSON }));
+    let queued = 0;
+    act(() => {
+      queued = enqueueCelebrations(items, t0).length;
+    });
+    expect(queued).toBe(400);
+    // played + predicted: two sets, one write each.
+    expect(writes.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(view.current.items).toHaveLength(400);
+    // The same batch again queues nothing and writes nothing.
+    writes.mockClear();
+    act(() => {
+      queued = enqueueCelebrations(items, t0 + 1).length;
+    });
+    expect(queued).toBe(0);
+    expect(writes).not.toHaveBeenCalled();
+    writes.mockRestore();
+  });
+
+  it('M4: a poll that brings 400 cues is one pass: the keys of the answer are marked and queued with one write', () => {
+    const view = waiting();
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    const cues = Array.from({ length: 400 }, (_, i) => cue({ key: `poll:c${i}:step-1`, batchId: 'poll', studentId: `c${i}` }));
+    act(() => acceptPolledCues(CTX, cues, 1_000));
+    expect(view.current.items).toHaveLength(400);
+    expect(writes.mock.calls.length).toBeLessThanOrEqual(1);
+    writes.mockRestore();
   });
 });

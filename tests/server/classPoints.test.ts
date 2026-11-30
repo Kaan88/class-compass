@@ -8,6 +8,7 @@ import { v7 } from 'uuid';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LESSON_AUTO_END_AFTER_MS, LESSON_IDLE_BEFORE_AUTO_END_MS } from '../../src/shared/lessonLimits.ts';
 import { STARTER_RULES } from '../../src/shared/classPoints.ts';
+import { sha256, stableStringify } from '../../src/server/lib/crypto.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { cmd, endLesson, lessonState, startLesson } from '../lesson-helpers.ts';
@@ -601,6 +602,37 @@ describe('second review (Astra, 2026-11-30): the ledger stays sound (CPT-1, CPT-
     expect((await give(lessonId, plus, [ada], { ruleValue: -1 })).ok).toBe(true);
     expect(await totalOf(ada)).toBe(0);
     expect(events().map((e) => e.value)).toEqual([-1]);
+  });
+
+  it('third pass H1: a success row stored BEFORE the acknowledgement-only result (children and a minus value) is projected to the acknowledgement on a replay', async () => {
+    const { lessonId, minus } = await lessonWithPoints();
+    const opId = v7();
+    await give(lessonId, minus, [ada], {}, { opId });
+    // The state of a database upgraded from before the fix: the stored success row still names the child and the deduction.
+    env.db.$client.prepare('update command_log set result_json = ? where op_id = ?').run(JSON.stringify({ opId, ok: true, replayed: false, result: { batchId: opId, studentIds: [ada], value: -1 } }), opId);
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
+    const again = await give(lessonId, minus, [ada], {}, { opId });
+    expect(again).toMatchObject({ ok: true, replayed: true, result: { batchId: opId } });
+    expect(again.result).toEqual({ batchId: opId });
+    expect(JSON.stringify(again)).not.toContain(ada);
+  });
+
+  it('third pass H5: a give queued without the value seen at the tap is refused on its first execution (a +1 turned into a -1 never deducts), and a replay of one that already ran is acknowledged', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    await ok(s.teacherA.patch(`/api/teacher/class-points/rules/${plus}`, { value: -1 }));
+    // A command queued by a version from before the check: no `ruleValue` at all.
+    const old = await give(lessonId, plus, [ada], { ruleValue: undefined });
+    expect(old).toMatchObject({ ok: false, error: { code: 'CONFLICT', reason: 'RULE_NOT_CONFIRMED' } });
+    expect(events()).toEqual([]);
+    expect(await totalOf(ada)).toBe(0);
+    // The same kind of command whose FIRST execution happened before the upgrade: its stored success is answered, never run again.
+    const opId = v7();
+    const payload = { contextId: s.ctxA.id, lessonId, ruleId: plus, studentIds: [ada] };
+    const hash = sha256(stableStringify({ type: 'classPoints.give', payload, lessonId, contextId: s.ctxA.id }));
+    env.db.$client.prepare('insert into command_log (op_id, actor_key, type, request_hash, result_json, created_at) values (?, ?, ?, ?, ?, ?)').run(opId, `user:${s.ayse.id}`, 'classPoints.give', hash, JSON.stringify({ opId, ok: true, replayed: false, result: { batchId: opId, studentIds: [ada], value: 1 } }), env.clock.t);
+    const replay = await give(lessonId, plus, [ada], { ruleValue: undefined }, { opId });
+    expect(replay).toMatchObject({ ok: true, replayed: true, result: { batchId: opId } });
+    expect(events()).toEqual([]);
   });
 
   it('the give list never serves a lesson that has already ended by itself (idle or past its end)', async () => {

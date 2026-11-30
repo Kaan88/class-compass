@@ -81,31 +81,31 @@ export const classPointsGenerator: HistoryGenerator = {
     if (here.length < 3 || !h.chance(0.8)) return;
     const { plus, minus } = rulesOf(h, plan);
     if (!plus.length) return;
-    const give = (ruleId: string, studentIds: string[]) => h.command(plan.ctx, 'classPoints.give', { ...ref, ruleId, studentIds });
+    const give = (rule: { id: string; value: number }, studentIds: string[]) => h.command(plan.ctx, 'classPoints.give', { ...ref, ruleId: rule.id, studentIds, ruleValue: rule.value });
 
     const ones = plus.filter((r) => r.value === 1);
     const steps = h.int(2, 4);
     for (let i = 0; i < steps; i++) {
       h.during(lesson, 0.2 + 0.1 * i);
-      give(h.pick(ones).id, h.shuffle(here).slice(0, h.int(1, 3)));
+      give(h.pick(ones), h.shuffle(here).slice(0, h.int(1, 3)));
       h.count(KEY, 'plus gives');
     }
     if (minus.length && h.chance(0.25)) {
       h.during(lesson, 0.6);
-      give(h.pick(minus).id, [h.pick(here)]);
+      give(h.pick(minus), [h.pick(here)]);
       h.count(KEY, 'minus gives');
     }
     const great = plus.find((r) => r.value > 1);
     if (great && h.chance(0.15)) {
       h.during(lesson, 0.7);
-      give(great.id, here);
+      give(great, here);
       h.count(KEY, 'gives to everyone in the room');
     }
     const s = stateOf(h);
     if (!s.undone && lesson.index >= 2) {
       // A mis-tap, taken back at once.
       h.during(lesson, 0.85);
-      const wrong = give(h.pick(plus).id, [h.pick(here)]);
+      const wrong = give(h.pick(plus), [h.pick(here)]);
       if (wrong.ok) {
         h.during(lesson, 0.86);
         h.command(plan.ctx, 'classPoints.undo', { ...ref, batchId: wrong.result.batchId });

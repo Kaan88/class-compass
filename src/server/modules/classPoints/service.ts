@@ -242,9 +242,12 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   assertModuleEnabled(ctx.db, context.id, MODULE);
   const rule = ctx.db.select().from(classPointRules).where(eq(classPointRules.id, p.ruleId)).get();
   if (!rule || rule.contextId !== context.id || rule.archivedAt !== null) throw new AppError('CONFLICT', 'This rule is not in use in this class', { reason: 'RULE_NOT_AVAILABLE' });
-  // A give queued offline carries the value the teacher saw at the tap: a rule that changed since (a +1 turned into a -1)
-  // is refused, never given as something else (Astra review 2026-11-30). An old queued command without it is judged as before.
-  if (p.ruleValue !== undefined && p.ruleValue !== rule.value) throw new AppError('CONFLICT', 'This rule has changed since you tapped it', { reason: 'RULE_CHANGED' });
+  // A give carries the value the teacher saw at the tap: a rule that changed since (a +1 turned into a -1) is refused, never
+  // given as something else (Astra review 2026-11-30). A give without it (queued by a version before this check, or an old tab)
+  // cannot say what was shown, so its FIRST execution is refused with a calm "choose again" (third pass 2026-11-30, D-219);
+  // a REPLAY of one that already ran never gets here (the command log answers it, see `giveReplay`).
+  if (p.ruleValue === undefined) throw new AppError('CONFLICT', 'The value of this rule at the tap is unknown', { reason: 'RULE_NOT_CONFIRMED' });
+  if (p.ruleValue !== rule.value) throw new AppError('CONFLICT', 'This rule has changed since you tapped it', { reason: 'RULE_CHANGED' });
 
   const roster = rosterWithAttendance(ctx.db, cls.id, lesson.localDate, lesson.id, isModuleEnabled(ctx.db, context.id, 'attendance'));
   const chosen = p.studentIds.map((id) => {
@@ -303,6 +306,13 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   // An acknowledgement only: the stored (and replayed) result never names a child or carries a minus value, so an outbox retry after the lesson ended reveals nothing.
   return { batchId: meta.opId };
 }
+
+/**
+ * What a replay of a give may return (`CommandDef.redactReplay`, D-230): the acknowledgement and nothing else, whatever was
+ * stored. A success row written before the acknowledgement-only result (it carried the children and the minus value) is
+ * projected here too, so a retry after the lesson ended can never disclose a named deduction.
+ */
+export const giveReplay = (_ctx: RequestContext, _stored: unknown, _p: P<'classPoints.give'>, meta: CommandMeta) => ({ batchId: meta.opId });
 
 export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: CommandMeta) {
   const { context, lesson } = lessonForCommand(ctx, p, meta);

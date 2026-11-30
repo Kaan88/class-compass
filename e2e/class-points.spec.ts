@@ -375,7 +375,7 @@ test('teacher area: the rules editor (add, reorder, remove, use again) and the c
   const raised = rules.find((r) => r.label.en === 'Raised hand')!;
   const lessonId = ((await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>)[0]!.lessonId;
   for (const value of [raised.id, raised.id]) {
-    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: value, studentIds: [child.id] } }] });
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: value, ruleValue: raised.value, studentIds: [child.id] } }] });
   }
   await endActiveLessons(page);
   const overviewOf = async () => (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points`)).body.students as Array<{ id: string; total: number }>;
@@ -617,7 +617,7 @@ test('reward steps (S38b, D-221, D-222, D-224): the editor, a step reached on an
     const lessonId = ((await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>)[0]!.lessonId;
     const rules = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; label: { en: string } }>;
     const raised = rules.find((r) => r.label.en === 'Raised hand')!;
-    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: raised.id, studentIds: [top.id] } }] });
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: raised.id, ruleValue: 1, studentIds: [top.id] } }] });
     const cele = display.p.getByTestId('step-celebration');
     await expect(cele).toBeVisible({ timeout: 30_000 });
     await expect(cele.getByTestId('step-celebration-text')).toContainText(`${top.fullName} reached ${target} ${target === 1 ? "point" : "points"}!`);
