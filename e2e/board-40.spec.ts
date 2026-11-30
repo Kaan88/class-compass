@@ -31,8 +31,9 @@
  * pills a phone card stays under 120 px. S25a (D-185): in the narrowest layout (`tight`, checked at
  * 1536×703@1.25 with 40 students) every mark sits on the count's line (icon and number only), also on
  * the cards of Late students (whose Late chip goes after the marks; such a card is no taller than the
- * others). Axe on the student grid. Screenshots for review in `test-results/s27c/` (CC_SHOTS_DIR to
- * change it).
+ * others). CPT-12: a board of 40 with Class Points and a loaded character on every card keeps the
+ * same marked-board floors. Axe on the student grid. Screenshots for review in `test-results/s27c/`
+ * (CC_SHOTS_DIR to change it).
  */
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -210,15 +211,15 @@ async function overlaps(page: Page) {
 }
 
 /**
- * S25a (D-185): marks that are not on the count's line (their middle outside the count's box) on the
- * cards that show a count.
+ * S25a (D-185): group and achievement marks that are not on the count's line on cards with a count.
+ * The additional Class Points mark can wrap; the floor and overlap checks still apply.
  */
 async function marksOffCountLine(page: Page) {
   return page.locator('.cc-student-card').evaluateAll((cards) =>
     cards.flatMap((card) => {
       const count = card.querySelector('.cc-student-card__count')?.getBoundingClientRect();
       if (!count) return [];
-      return [...card.querySelectorAll<HTMLElement>('.cc-student-card__mark')]
+      return [...card.querySelectorAll<HTMLElement>('[data-mark="group"], [data-mark="achievements"]')]
         .filter((m) => {
           const r = m.getBoundingClientRect();
           const mid = (r.top + r.bottom) / 2;
@@ -388,6 +389,24 @@ async function giveMarks(teacher: Page, cls: TestClass) {
   expect(applied.body.results[0].ok, JSON.stringify(applied.body.results[0])).toBe(true);
 }
 
+/** Put a real starter image on every card. No upload switch or shared library changes are needed. */
+async function chooseCharacters(teacher: Page, cls: TestClass) {
+  const contextId = cls.contextId!;
+  const lessonId = cls.lessonId!;
+  const options = await api(teacher, 'GET', `/api/classroom/contexts/${contextId}/class-points/characters/students/${cls.students[0]!.id}?lessonId=${lessonId}`);
+  expect(options.status).toBe(200);
+  const starters = options.body.options as Array<{ id: string }>;
+  expect(starters.length).toBeGreaterThan(1);
+  const commands = cls.students.map(({ id: studentId }, i) => ({
+    opId: randomUUID(), type: 'classPoints.chooseCharacter', contextId, lessonId,
+    payload: { contextId, lessonId, studentId, pictureId: starters[i % starters.length]!.id },
+  }));
+  const r = await api(teacher, 'POST', '/api/commands', { commands });
+  expect(r.status).toBe(200);
+  expect(r.body.results).toHaveLength(cls.size);
+  for (const result of r.body.results) expect(result.ok, JSON.stringify(result)).toBe(true);
+}
+
 /** The marks given by `giveMarks` on the board, with every board check. */
 async function checkMarks(p: Page, cls: TestClass, label: string) {
   const card = (i: number) => p.locator('.cc-student-card').filter({ has: p.getByRole('button', { name: cls.students[i]!.fullName, exact: true }) });
@@ -513,6 +532,32 @@ for (const classSize of CLASS_SIZES) {
           } finally {
             await ctx.close();
           }
+        }
+      }
+
+      if (classSize === 40) {
+        // CPT-12: keep the existing achievements/group marks and add Class Points with images loaded.
+        const policy = `/api/teacher/contexts/${cls.contextId}/modules/classPoints`;
+        try {
+          expect((await api(teacher, 'PUT', policy, { enabled: true })).status).toBe(200);
+          await chooseCharacters(teacher, cls);
+          for (const size of SIZES) {
+            const { ctx, p } = await openDisplay(browser, size);
+            try {
+              await showClass(p, cls);
+              await expect(p.locator('.cc-student-card [data-mark="classPoints"]')).toHaveCount(cls.size);
+              const images = p.locator('.cc-student-card [data-avatar="replacement"] img');
+              await expect.poll(() => images.evaluateAll((els) => els.filter((e) => (e as HTMLImageElement).naturalWidth === 512).length)).toBe(cls.size);
+              const label = `${size.name} ${classSize} characters and marks`;
+              const seen = await checkMarks(p, cls, label);
+              expect(seen.visible, `${label}: whole cards on screen`).toBeGreaterThanOrEqual(FLOOR[size.name].marks);
+              expect(seen.rows, `${label}: full rows of cards on screen`).toBeGreaterThanOrEqual(2);
+            } finally {
+              await ctx.close();
+            }
+          }
+        } finally {
+          expect((await api(teacher, 'PUT', policy, { enabled: false })).status).toBe(200);
         }
       }
 

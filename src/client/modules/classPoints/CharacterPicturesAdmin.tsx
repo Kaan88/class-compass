@@ -33,10 +33,10 @@ export default function CharacterPicturesAdmin() {
               <ul className="cc-character-library">
                 {list.data.pictures.map((p) => (
                   <li className="cc-card cc-stack" key={p.id}>
-                    <h3 className="cc-h3">{pickText(p.name, locale)}</h3>
+                    <h3 id={`admin-character-${p.id}`} className="cc-h3">{pickText(p.name, locale)}</h3>
                     <p>{p.ownerName}</p>
-                    <p className="cc-muted">{t(p.builtIn ? 'classPoints.character.original' : 'classPoints.character.uploadedKind')}{p.archived ? ` · ${t('classPoints.character.archived')}` : ''}</p>
-                    <Button variant="danger-outline" onPress={() => setSelected(p.id)}>{t('classPoints.character.remove')}</Button>
+                    <p className="cc-muted">{t(p.builtIn ? 'classPoints.character.original' : 'classPoints.character.uploadedKind')}{p.archived ? ` · ${t('classPoints.character.archivedStatus')}` : ''}</p>
+                    <Button aria-describedby={`admin-character-${p.id}`} variant="danger-outline" onPress={() => setSelected(p.id)}>{t('classPoints.character.remove')}</Button>
                   </li>
                 ))}
               </ul>

@@ -130,6 +130,9 @@ it('CPT-12 / ACC-10: only the owner, their running classroom and enrolled studen
   expect((await raw(adaPhone, studentUrl)).statusCode).toBe(200); // upload switch, not module availability
   const listed = (await ok(s.admin.get(ADMIN))).pictures.find((p: { id: string }) => p.id === picture.id);
   expect(listed).toEqual({ id: picture.id, name: { en: 'Kite Mouse', tr: 'Uçurtmacı Fare' }, archived: false, builtIn: false, ownerName: s.ayse.displayName });
+  expect((await s.teacherB.req('DELETE', `${LIB}/pictures/${picture.id}`, { confirm: 'REMOVE' })).status).toBe(404);
+  expect((await s.teacherB.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' })).status).toBe(403);
+  expect((await s.admin.req('DELETE', `${LIB}/pictures/${picture.id}`, { confirm: 'REMOVE' })).status).toBe(403);
   expect((await s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'no' })).status).toBe(400);
   await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
   expect((await raw(s.teacherA, classUrl)).statusCode).toBe(404);
@@ -137,7 +140,95 @@ it('CPT-12 / ACC-10: only the owner, their running classroom and enrolled studen
   expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0 });
   expect((await lessonState(s.teacherA, s.ctxA.id)).classPoints.characterPictures).toBeUndefined();
   await expect(fs.stat(path.join(env.config.uploadsDir, f.storage_key))).rejects.toMatchObject({ code: 'ENOENT' });
-  expect(env.db.$client.prepare("select actor_id, entity_id from audit_events where action = 'classPoints.character_remove'").all()).toEqual([{ actor_id: s.adminUser.id, entity_id: picture.id }]);
+  expect(env.db.$client.prepare("select actor_id, entity_id, after_json from audit_events where action = 'classPoints.character_remove'").all()).toEqual([
+    { actor_id: s.adminUser.id, entity_id: picture.id, after_json: JSON.stringify({ ownerId: s.ayse.id, name: listed.name }) },
+  ]);
+});
+
+it('CPT-7 / CPT-12: an archived class no longer serves its chosen art to the classroom or student', async () => {
+  const lessonId = await run();
+  const { options: [picture] } = await ok(options(s.ctxA.id, lessonId));
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
+  const boardUrl = classroomImage(s.ctxA.id, picture.id);
+  const phoneUrl = studentImage(s.ctxA.id, picture.id);
+  expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(200);
+  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(200);
+  await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`));
+  expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(404);
+  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(404);
+  expect((await raw(s.teacherA, preview(picture.id))).statusCode).toBe(200); // still in the owner's library
+});
+
+it('CPT-12 / UX-11: 40 choices keep the ETag short and RFC-valid; changing and changing back at the same clock time are seen', async () => {
+  const studentIds = [ada.id];
+  for (let i = 1; i < 40; i++) {
+    studentIds.push((await addStudent(s.teacherA, s.c3a.id, { fullName: `Kurgu Öğrenci ${i}` })).id);
+  }
+  const lessonId = await run();
+  const { options: [one, two] } = await ok(options(s.ctxA.id, lessonId));
+  const url = `/api/classroom/contexts/${s.ctxA.id}/lesson`;
+  const poll = (since?: string) => raw(s.teacherA, url, since ? { 'if-none-match': since } : {});
+  const etag = (res: Awaited<ReturnType<typeof poll>>) => String(res.headers.etag);
+  const empty = await poll();
+  const commands = studentIds.map((studentId) => ({
+    opId: v7(), type: 'classPoints.chooseCharacter', contextId: s.ctxA.id, lessonId,
+    payload: { contextId: s.ctxA.id, lessonId, studentId, pictureId: one.id },
+  }));
+  const { results } = await ok(s.teacherA.post('/api/commands', { commands }));
+  expect(results).toHaveLength(40);
+  for (const result of results) expect(result.ok, JSON.stringify(result)).toBe(true);
+
+  const a = await poll(etag(empty));
+  expect(a.statusCode).toBe(200);
+  expect(Object.keys(a.json().classPoints.characterPictures)).toHaveLength(40);
+  expect(etag(a)).toMatch(/^"[\x21\x23-\x7e\x80-\xff]*"$/u); // RFC 9110 etagc: no spaces or embedded quotes
+  expect(etag(a).length).toBeLessThan(512);
+  expect(etag(a)).toHaveLength(etag(empty).length);
+  expect(etag(a)).not.toContain(ada.id);
+  expect((await poll(etag(a))).statusCode).toBe(304);
+
+  // Change the last sorted choice, so the validator must cover the tail as well as the first row.
+  const moved = [...studentIds].sort().at(-1)!;
+  expect((await choose(s.ctxA.id, lessonId, two.id, undefined, moved)).ok).toBe(true);
+  const b = await poll(etag(a));
+  expect(b.statusCode).toBe(200);
+  expect(b.json().classPoints.characterPictures[moved]).toBe(two.id);
+  expect((await choose(s.ctxA.id, lessonId, one.id, undefined, moved)).ok).toBe(true);
+  const aAgain = await poll(etag(b));
+  expect(aAgain.statusCode).toBe(200);
+  expect(etag(aAgain)).toBe(etag(a));
+  expect(aAgain.json().classPoints.characterPictures[moved]).toBe(one.id);
+  expect([b.json().serverNow, aAgain.json().serverNow]).toEqual([a.json().serverNow, a.json().serverNow]);
+});
+
+it('CPT-12 / ACC-10: only the owner can rename or remove a stage group; removing it detaches all stages without changing choices', async () => {
+  const lessonId = await run();
+  const { options: [one, two, gone] } = await ok(options(s.ctxA.id, lessonId));
+  const group = await ok(s.teacherA.post(`${LIB}/groups`, { name: { en: 'Garden friends' } }));
+  const url = `${LIB}/groups/${group.id}`;
+  const name = { en: 'Woodland friends', tr: 'Orman arkadaşları' };
+  for (const [i, p] of [one, two, gone].entries()) {
+    await ok(edit(p.id, { name: p.name, characterId: group.id, stage: i + 1 }));
+  }
+  expect((await choose(s.ctxA.id, lessonId, one.id)).ok).toBe(true);
+  await ok(edit(two.id, { name: two.name, characterId: group.id, stage: 2, archived: true }));
+  await ok(s.teacherA.req('DELETE', `${LIB}/pictures/${gone.id}`, { confirm: 'REMOVE' }));
+
+  expect((await s.teacherB.patch(url, { name })).status).toBe(404);
+  expect((await s.teacherB.req('DELETE', url, { confirm: 'REMOVE' })).status).toBe(404);
+  expect((await s.teacherA.req('DELETE', url, { confirm: 'no' })).status).toBe(400);
+  expect(await ok(s.teacherA.patch(url, { name }))).toEqual({ id: group.id, name });
+  expect((await ok(s.teacherA.get(LIB))).groups).toEqual([{ id: group.id, name }]);
+  await ok(s.teacherA.req('DELETE', url, { confirm: 'REMOVE' }));
+  const library = await ok(s.teacherA.get(LIB));
+  expect(library.groups).toEqual([]);
+  for (const p of library.pictures) expect(p).toMatchObject({ characterId: null, stage: null });
+  expect(library.pictures.find((p: { id: string }) => p.id === two.id)).toMatchObject({ archived: true });
+  expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, character: one });
+  expect((await raw(s.teacherA, classroomImage(s.ctxA.id, one.id))).statusCode).toBe(200);
+  expect(env.db.$client.prepare("select action from audit_events where entity_id = ? and action in ('classPoints.character_group_rename','classPoints.character_group_delete') order by id").all(group.id)).toEqual([
+    { action: 'classPoints.character_group_rename' }, { action: 'classPoints.character_group_delete' },
+  ]);
 });
 
 it('CPT-7 / CPT-12: starters and groups are per teacher; choices, avatar replacement and archive retention are per class+subject', async () => {

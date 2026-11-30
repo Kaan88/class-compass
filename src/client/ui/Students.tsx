@@ -229,7 +229,7 @@ export function StudentCard({
           <span key={key} className="cc-student-card__mark" role="img" aria-label={label} data-mark={key}>
             <Icon />
             {value}
-            {words ? <span className="cc-student-card__mark-words">{words}</span> : null}
+            {words ? <span className="cc-student-card__mark-words">{` ${words}`}</span> : null}
           </span>
         ))}
         {notice ? (

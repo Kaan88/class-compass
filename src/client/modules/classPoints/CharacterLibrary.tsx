@@ -92,21 +92,23 @@ function PictureEditor({ picture, groups, onClose }: { picture: C.LibraryPicture
   );
 }
 
-function NewGroup({ onClose }: { onClose: () => void }) {
+function GroupEditor({ group, onClose }: { group: C.CharacterOption | null; onClose: () => void }) {
   const { t } = useI18n();
   const locales = useEditorLocales();
   const run = useRun();
-  const [name, setName] = useState<LocalizedTextValue>({});
+  const [name, setName] = useState<LocalizedTextValue>(group?.name ?? {});
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const result = await run(() => call(C.createCharacterGroup, { name }), { success: t('save.saved'), invalidate: [LIBRARY_KEY] });
+    const result = await run(() => group ? call(C.renameCharacterGroup, { groupId: group.id, name }) : call(C.createCharacterGroup, { name }), {
+      success: t('save.saved'), invalidate: [LIBRARY_KEY],
+    });
     setBusy(false);
     if (result) onClose();
   };
   return (
-    <Modal isOpen onOpenChange={(open) => !open && !busy && onClose()} title={t('classPoints.character.makeGroup')}>
-      <p>{t('classPoints.character.groupHint')}</p>
+    <Modal isOpen onOpenChange={(open) => !open && !busy && onClose()} title={t(group ? 'classPoints.character.renameGroup' : 'classPoints.character.makeGroup')}>
+      {group ? null : <p>{t('classPoints.character.groupHint')}</p>}
       <LangFields label={t('classPoints.character.group')} value={name} onChange={setName} locales={locales} maxLength={C.CHARACTER_NAME_MAX} />
       <DialogActions>
         <Button onPress={onClose} isDisabled={busy}>{t('common.cancel')}</Button>
@@ -120,7 +122,8 @@ export function CharacterLibrary() {
   const { t, locale } = useI18n();
   const run = useRun();
   const qc = useQueryClient();
-  const [groupOpen, setGroupOpen] = useState(false);
+  const [groupEdit, setGroupEdit] = useState<C.CharacterOption | 'new' | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState<C.CharacterOption | null>(null);
   const [editing, setEditing] = useState<C.LibraryPicture | null>(null);
   const [removing, setRemoving] = useState<C.LibraryPicture | null>(null);
   const [context, setContext] = useState('');
@@ -137,7 +140,7 @@ export function CharacterLibrary() {
       {pictures.map((p) => (
         <li key={p.id} className="cc-card cc-stack">
           <img className="cc-character-art" src={urlFor(C.teacherCharacterImage, { pictureId: p.id })} alt="" loading="lazy" />
-          {staged ? <h4 className="cc-h3">{nameOf(p)}</h4> : <h3 className="cc-h3">{nameOf(p)}</h3>}
+          {staged ? <h4 id={`character-picture-${p.id}`} className="cc-h3">{nameOf(p)}</h4> : <h3 id={`character-picture-${p.id}`} className="cc-h3">{nameOf(p)}</h3>}
           {p.characterId && p.stage !== null ? (
             <p>{t('classPoints.character.stageLabel', { name: nameOf(data!.groups.find((g) => g.id === p.characterId) ?? p), stage: p.stage })}</p>
           ) : null}
@@ -149,9 +152,9 @@ export function CharacterLibrary() {
             </ul>
           ) : null}
           <div className="cc-row cc-wrap">
-            <Button onPress={() => setEditing(p)}>{t('classPoints.character.edit')}</Button>
-            <Button variant={p.archived ? 'secondary' : 'danger-outline'} onPress={() => void archive(p)}>{t(p.archived ? 'classPoints.character.restore' : 'classPoints.character.archive')}</Button>
-            {p.archived ? <Button variant="danger-outline" onPress={() => setRemoving(p)}>{t('classPoints.character.remove')}</Button> : null}
+            <Button aria-describedby={`character-picture-${p.id}`} onPress={() => setEditing(p)}>{t('classPoints.character.edit')}</Button>
+            <Button aria-describedby={`character-picture-${p.id}`} variant={p.archived ? 'secondary' : 'danger-outline'} onPress={() => void archive(p)}>{t(p.archived ? 'classPoints.character.restore' : 'classPoints.character.archive')}</Button>
+            {p.archived ? <Button aria-describedby={`character-picture-${p.id}`} variant="danger-outline" onPress={() => setRemoving(p)}>{t('classPoints.character.remove')}</Button> : null}
           </div>
         </li>
       ))}
@@ -162,7 +165,7 @@ export function CharacterLibrary() {
   const standalone = active.filter((p) => p.characterId === null);
   const grouped = data?.groups.flatMap((g) => {
     const stages = active.filter((p) => p.characterId === g.id).sort((a, b) => (a.stage ?? 0) - (b.stage ?? 0));
-    return stages.length ? [{ group: g, stages }] : [];
+    return !context || stages.length ? [{ group: g, stages }] : [];
   }) ?? [];
   return (
     <main className="cc-page cc-stack" data-testid="character-library">
@@ -174,7 +177,7 @@ export function CharacterLibrary() {
         <>
           {data.uploadsEnabled ? <PictureUpload /> : <p className="cc-muted">{t('classPoints.character.uploadOff')}</p>}
           <div className="cc-row cc-wrap">
-            <Button onPress={() => setGroupOpen(true)}>{t('classPoints.character.makeGroup')}</Button>
+            <Button onPress={() => setGroupEdit('new')}>{t('classPoints.character.makeGroup')}</Button>
             <Select label={t('classPoints.character.filter')} value={context} items={[{ id: '', label: t('classPoints.character.allClasses') }, ...[...contextNames].map(([id, label]) => ({ id, label }))]} onChange={setContext} />
           </div>
           <section className="cc-stack" aria-labelledby="active-characters">
@@ -182,7 +185,11 @@ export function CharacterLibrary() {
             {grouped.map(({ group, stages }) => (
               <section className="cc-stack" aria-labelledby={`character-group-${group.id}`} key={group.id}>
                 <h3 id={`character-group-${group.id}`} className="cc-h3">{nameOf(group)}</h3>
-                {displayPictures(stages, true)}
+                <div className="cc-row cc-wrap">
+                  <Button aria-describedby={`character-group-${group.id}`} onPress={() => setGroupEdit(group)}>{t('classPoints.character.renameGroup')}</Button>
+                  <Button aria-describedby={`character-group-${group.id}`} variant="danger-outline" onPress={() => setDeletingGroup(group)}>{t('classPoints.character.deleteGroup')}</Button>
+                </div>
+                {stages.length ? displayPictures(stages, true) : <p className="cc-muted">{t('classPoints.character.noActiveStages')}</p>}
               </section>
             ))}
             {standalone.length ? displayPictures(standalone) : null}
@@ -192,7 +199,7 @@ export function CharacterLibrary() {
             <h2 className="cc-h2" id="archived-characters">{t('classPoints.character.archived')}</h2>
             {displayPictures(archived)}
           </section> : null}
-          {groupOpen ? <NewGroup onClose={() => setGroupOpen(false)} /> : null}
+          {groupEdit ? <GroupEditor group={groupEdit === 'new' ? null : groupEdit} onClose={() => setGroupEdit(null)} /> : null}
           {editing ? <PictureEditor picture={editing} groups={data.groups} onClose={() => setEditing(null)} /> : null}
         </>
       ) : null}
@@ -201,6 +208,14 @@ export function CharacterLibrary() {
           description={t('classPoints.character.removeHint')} confirmText={C.REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.remove')}
           onConfirm={async () => {
             await call(C.removeOwnCharacter, { pictureId: removing.id, confirm: C.REMOVE_CHARACTER_CONFIRM });
+            await qc.invalidateQueries({ queryKey: LIBRARY_KEY });
+          }} />
+      ) : null}
+      {deletingGroup ? (
+        <ConfirmDestructive isOpen onOpenChange={(open) => !open && setDeletingGroup(null)} title={t('classPoints.character.deleteGroupTitle', { name: nameOf(deletingGroup) })}
+          description={t('classPoints.character.deleteGroupHint')} confirmText={C.REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.deleteGroup')}
+          onConfirm={async () => {
+            await call(C.deleteCharacterGroup, { groupId: deletingGroup.id, confirm: C.REMOVE_CHARACTER_CONFIRM });
             await qc.invalidateQueries({ queryKey: LIBRARY_KEY });
           }} />
       ) : null}

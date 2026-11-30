@@ -1,4 +1,5 @@
 /** D-223: one owner for the four character tables, the library policy and classroom choices. */
+import { createHash } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -11,7 +12,7 @@ import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
 import { requireStudent, requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
-import { AppError, invalid, notFound } from '../../lib/errors.ts';
+import { AppError, forbidden, invalid, notFound } from '../../lib/errors.ts';
 import { assertMediaAllowed, deleteFileRow, getFileRow, ingestUpload, sendFile } from '../files/service.ts';
 import { assertLessonRunning, getActiveLesson, lessonForCommand, settleLesson } from '../lessons/service.ts';
 import { studentScope } from '../links/scope.ts';
@@ -35,6 +36,10 @@ const libraryWhere = (ownerId: string) => and(eq(classPointPictures.ownerUserId,
 
 function assertLibraryAvailable(db: Db) {
   if (!isModuleAvailable(db, MODULE)) throw new AppError('FEATURE_DISABLED', 'Class Points is turned off', { module: MODULE });
+}
+
+function assertRemoveConfirmed(confirm: string) {
+  if (lowerTr(confirm.trim()) !== lowerTr(C.REMOVE_CHARACTER_CONFIRM)) throw invalid('Type REMOVE to confirm', { reason: 'CONFIRMATION_MISMATCH' });
 }
 
 /** Idempotent defaults per account. Archived and removed rows prevent the stock art coming back. */
@@ -96,6 +101,36 @@ export function createGroup(ctx: RequestContext, input: z.infer<typeof C.createC
   return { id, name };
 }
 
+function ownGroup(db: Db, groupId: string, ownerId: string) {
+  const group = db.select().from(classPointCharacters).where(and(eq(classPointCharacters.id, groupId), eq(classPointCharacters.ownerUserId, ownerId))).get();
+  if (!group) throw notFound('Character');
+  return group;
+}
+
+export function renameGroup(ctx: RequestContext, input: z.infer<typeof C.renameCharacterGroup.input>) {
+  assertLibraryAvailable(ctx.db);
+  const name = cleanName(input.name);
+  return tx(ctx.db, () => {
+    const group = ownGroup(ctx.db, input.groupId, requireUser(ctx).id);
+    ctx.db.update(classPointCharacters).set({ nameJson: name }).where(eq(classPointCharacters.id, group.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'classPoints.character_group_rename', entity: 'class_point_character', entityId: group.id, before: { name: group.nameJson }, after: { name } }, ctx.now());
+    return { id: group.id, name };
+  });
+}
+
+export function deleteGroup(ctx: RequestContext, input: z.infer<typeof C.deleteCharacterGroup.input>) {
+  assertLibraryAvailable(ctx.db);
+  return tx(ctx.db, () => {
+    const group = ownGroup(ctx.db, input.groupId, requireUser(ctx).id);
+    assertRemoveConfirmed(input.confirm);
+    // Clear both columns even on archived and removed pictures. The pictures and choices stay.
+    const { changes } = ctx.db.update(classPointPictures).set({ characterId: null, stage: null }).where(eq(classPointPictures.characterId, group.id)).run();
+    ctx.db.delete(classPointCharacters).where(eq(classPointCharacters.id, group.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'classPoints.character_group_delete', entity: 'class_point_character', entityId: group.id, before: { name: group.nameJson }, after: { detached: changes } }, ctx.now());
+    return { ok: true as const };
+  });
+}
+
 export async function uploadPicture(ctx: RequestContext, input: z.infer<typeof C.uploadCharacter.input>, req: FastifyRequest) {
   const ownerUserId = requireUser(ctx).id;
   const checkPolicy = () => {
@@ -128,9 +163,7 @@ export function editPicture(ctx: RequestContext, input: z.infer<typeof C.editCha
     const { name, characterId, stage, starting, archived } = input;
     if ((characterId === null) !== (stage === null)) throw invalid('Set both the character group and stage, or neither', { reason: 'CHARACTER_STAGE_REQUIRED' });
     if (characterId !== null && stage !== null) {
-      if (!ctx.db.select({ id: classPointCharacters.id }).from(classPointCharacters).where(and(eq(classPointCharacters.id, characterId), eq(classPointCharacters.ownerUserId, ownerId))).get()) {
-        throw notFound('Character');
-      }
+      ownGroup(ctx.db, characterId, ownerId);
       if (ctx.db.select({ id: classPointPictures.id }).from(classPointPictures)
         .where(and(libraryWhere(ownerId), eq(classPointPictures.characterId, characterId), eq(classPointPictures.stage, stage), ne(classPointPictures.id, old.id))).get()) {
         throw new AppError('CONFLICT', 'That stage already has a picture', { reason: 'CHARACTER_STAGE_TAKEN' });
@@ -152,15 +185,24 @@ export function adminLibrary(ctx: RequestContext): z.infer<typeof C.listAdminCha
   };
 }
 
-export async function removePicture(ctx: RequestContext, input: z.infer<typeof C.removeAdminCharacter.input>) {
-  const user = requireUser(ctx);
-  const row = getPicture(ctx.db, input.pictureId, user.role === 'admin' ? undefined : user.id);
-  if (lowerTr(input.confirm.trim()) !== lowerTr(C.REMOVE_CHARACTER_CONFIRM)) throw invalid('Type REMOVE to confirm', { reason: 'CONFIRMATION_MISMATCH' });
+export function removeOwnPicture(ctx: RequestContext, input: z.infer<typeof C.removeOwnCharacter.input>) {
+  const row = getPicture(ctx.db, input.pictureId, requireUser(ctx).id);
+  return removePicture(ctx, row, input.confirm, 'owner');
+}
+
+export function removeAdminPicture(ctx: RequestContext, input: z.infer<typeof C.removeAdminCharacter.input>) {
+  if (requireUser(ctx).role !== 'admin') throw forbidden('Administrator account required');
+  const row = getPicture(ctx.db, input.pictureId);
+  return removePicture(ctx, row, input.confirm, 'admin');
+}
+
+async function removePicture(ctx: RequestContext, row: Picture, confirm: string, scope: 'owner' | 'admin') {
+  assertRemoveConfirmed(confirm);
   const remove = () => {
     // Keep the choices as student history, but never read associated art again.
     ctx.db.update(classPointPictures).set({ removedAt: ctx.now(), archivedAt: row.archivedAt ?? ctx.now() }).where(eq(classPointPictures.id, row.id)).run();
     ctx.db.delete(classPointStepPictures).where(eq(classPointStepPictures.pictureId, row.id)).run();
-    auditPicture(ctx, 'remove', row.id, { ownerId: row.ownerUserId });
+    auditPicture(ctx, 'remove', row.id, { ownerId: row.ownerUserId, ...(scope === 'admin' ? { name: row.nameJson } : {}) });
   };
   const file = row.fileId ? getFileRow(ctx.db, row.fileId) : null;
   if (file?.kind === 'character_picture' && file.uploadedById === row.ownerUserId && file.deletedAt === null) await deleteFileRow(ctx, file, remove);
@@ -185,7 +227,9 @@ export function boardCharacters(ctx: RequestContext, context: ContextRow, studen
 }
 
 export function characterStamp(db: Db, context: ContextRow): string {
-  return JSON.stringify(choicesIn(db, context).all().map((r) => [r.studentId, r.picture.id]));
+  // Hash the complete, ordered map (not a timestamp or count). An ETag must not contain embedded quotes.
+  const choices = choicesIn(db, context).orderBy(classPointChoices.studentId).all().map((r) => [r.studentId, r.picture.id]);
+  return createHash('sha256').update(JSON.stringify(choices)).digest('base64url').slice(0, 16);
 }
 
 export const cardCharacter = currentChoice;
@@ -271,11 +315,13 @@ export function teacherImage(ctx: RequestContext, input: z.infer<typeof C.teache
 export function classroomImage(ctx: RequestContext, input: z.infer<typeof C.classroomCharacterImage.input>, req: FastifyRequest, reply: FastifyReply) {
   const context = ownsForRead(ctx, input.contextId);
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) throw missing();
+  const cls = getClass(ctx.db, context.classId);
+  if (!isClassWritable(ctx.db, cls)) throw missing();
   const lesson = getActiveLesson(ctx.db, context.id);
   if (!lesson || settleLesson(ctx, lesson)?.status !== 'active') throw missing();
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
   if (!picture.starting || picture.archivedAt !== null) {
-    const roster = rosterRows(ctx, getClass(ctx.db, context.classId)).map((r) => r.student.id);
+    const roster = rosterRows(ctx, cls).map((r) => r.student.id);
     if (!roster.length || !ctx.db.select({ studentId: classPointChoices.studentId }).from(classPointChoices)
       .where(and(eq(classPointChoices.pictureId, picture.id), eq(classPointChoices.contextId, context.id), inArray(classPointChoices.studentId, roster))).get()) throw missing();
   }
@@ -284,8 +330,9 @@ export function classroomImage(ctx: RequestContext, input: z.infer<typeof C.clas
 
 export function studentImage(ctx: RequestContext, input: z.infer<typeof C.studentCharacterImage.input>, req: FastifyRequest, reply: FastifyReply) {
   const { studentId } = requireStudent(ctx);
-  const context = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId)?.context;
-  if (!context || !isModuleEnabled(ctx.db, context.id, MODULE)) throw missing();
+  const target = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId);
+  if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE) || !isClassWritable(ctx.db, target.cls)) throw missing();
+  const { context } = target;
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
   if ((!picture.starting || picture.archivedAt !== null) && currentChoice(ctx.db, context, studentId)?.id !== picture.id) throw missing();
   return serve(ctx, req, reply, picture);

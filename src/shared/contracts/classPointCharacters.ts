@@ -42,6 +42,14 @@ export const createCharacterGroup = endpoint({
   method: 'POST', path: `${teacherPath}/groups`, access: 'teacher',
   input: z.object({ name: CharacterName }), output: CharacterGroup,
 });
+export const renameCharacterGroup = endpoint({
+  method: 'PATCH', path: `${teacherPath}/groups/:groupId`, access: 'teacher',
+  input: z.object({ groupId: Id, name: CharacterName }), output: CharacterGroup,
+});
+export const deleteCharacterGroup = endpoint({
+  method: 'DELETE', path: `${teacherPath}/groups/:groupId`, access: 'teacher',
+  input: z.object({ groupId: Id, confirm: z.string().max(20) }), output: Ok,
+});
 export const uploadCharacter = endpoint({
   method: 'POST', path: `${teacherPath}/pictures`, access: 'teacher',
   input: z.object({ en: nameField, tr: nameField, confirmed: QueryBool.optional() }),

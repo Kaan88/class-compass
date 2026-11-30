@@ -1,5 +1,5 @@
 /**
- * The Class Points marks on the classroom student cards (S38a, D-220): the child's total in words (a real
+ * The Class Points marks on the classroom student cards (S38a, D-220): the child's total (a real
  * number from 0 up, never a failure state) and, for 30 seconds after a give, the change line ("-1 Did not
  * listen": an icon, the signed value and the rule's words, never colour alone; the words are left to the
  * accessible name on a small board). No sound and no animation. The selected character replaces the
@@ -27,7 +27,10 @@ export const classPointsCardAddon: StudentCardAddon = {
       cardProps: (studentId: string): StudentCardExtras => {
         const total = state.totals[studentId] ?? 0;
         const change = shown.find((c) => c.studentIds.includes(studentId));
-        const marks: StudentCardMark[] = [{ key: 'classPoints', Icon: IconStar, value: t('classPoints.cardTotal', { count: total }), label: t('classPoints.cardTotalLabel', { count: total }) }];
+        const marks: StudentCardMark[] = [{
+          key: 'classPoints', Icon: IconStar, value: String(total), words: t('classPoints.cardTotalUnit', { count: total }),
+          label: t('classPoints.cardTotalLabel', { count: total }),
+        }];
         if (change) {
           const rule = pickText(change.label, locale);
           // The sign is the icon's shape (a bar or a cross), the number follows it; the rule's words too where there is room.

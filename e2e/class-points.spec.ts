@@ -325,6 +325,7 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
   const adminLib = '/api/admin/class-points/characters';
   const name = `Sunny Kite ${test.info().project.name === 'mobile' ? 'Phone' : 'Board'}`;
   let pictureId: string | undefined;
+  let groupId: string | undefined;
   const axe = async (p: Page, selector: string) => {
     const result = await new AxeBuilder({ page: p }).include(selector).analyze();
     expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
@@ -352,13 +353,35 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     pictureId = (await saved.json()).id as string;
     const row = library.getByRole('listitem').filter({ has: teacher.p.getByRole('heading', { name, exact: true }) });
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: 'Edit picture' }).click();
+    const initialGroup = `Garden ${name}`;
+    const renamedGroup = `Woodland ${name}`;
+    await library.getByRole('button', { name: 'Make a character in stages' }).click();
+    const makeGroup = teacher.p.getByRole('dialog', { name: 'Make a character in stages' });
+    await makeGroup.getByLabel('Stage group (English)').fill(initialGroup);
+    const [createdGroup] = await Promise.all([
+      teacher.p.waitForResponse((r) => r.url().endsWith(`${lib}/groups`) && r.request().method() === 'POST' && r.ok()),
+      makeGroup.getByRole('button', { name: 'Save', exact: true }).click(),
+    ]);
+    groupId = (await createdGroup.json()).id as string;
+    const edit = row.getByRole('button', { name: 'Edit picture' });
+    await expect(edit).toHaveAccessibleDescription(name);
+    await expect(row.getByRole('button', { name: 'Archive picture' })).toHaveAccessibleDescription(name);
+    await edit.click();
     const editor = teacher.p.getByTestId('character-edit');
     const starting = editor.getByRole('switch', { name: 'Starting set' });
     await starting.press('Space');
     await expect(starting).toBeChecked();
+    await editor.getByLabel('Stage group', { exact: true }).selectOption({ label: initialGroup });
+    await editor.getByLabel('Stage number (1–99)').fill('1');
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(row.getByText('Starting set', { exact: true })).toBeVisible();
+    const group = library.getByRole('region', { name: initialGroup, exact: true });
+    await expect(group.getByRole('heading', { name, exact: true })).toBeVisible();
+    await group.getByRole('button', { name: 'Rename group' }).click();
+    const rename = teacher.p.getByRole('dialog', { name: 'Rename group' });
+    await rename.getByLabel('Stage group (English)').fill(renamedGroup);
+    await rename.getByRole('button', { name: 'Save', exact: true }).click();
+    const newGroup = library.getByRole('region', { name: renamedGroup, exact: true });
+    await expect(newGroup.getByText(`${renamedGroup} · Stage 1`, { exact: true })).toBeVisible();
     await axe(teacher.p, '[data-testid="character-library"]');
 
     await startLesson(page, ctx.id);
@@ -381,11 +404,23 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect.poll(() => studentCard.locator(replacement).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
 
+    await newGroup.getByRole('button', { name: 'Delete group' }).click();
+    const deleteGroup = teacher.p.getByRole('alertdialog');
+    await deleteGroup.getByLabel(/To confirm, type/u).fill('REMOVE');
+    await deleteGroup.getByRole('button', { name: 'Delete group' }).click();
+    await expect(newGroup).toHaveCount(0);
+    groupId = undefined;
+    await expect(row.getByText('Starting set', { exact: true })).toBeVisible();
+    await expect(studentCard.locator(replacement)).toBeVisible();
+    await row.getByRole('button', { name: 'Archive picture' }).click();
+    await expect(row.getByRole('button', { name: 'Bring back' })).toBeVisible();
+
     await admin.getByRole('button', { name: 'List character pictures' }).click();
     const adminSection = admin.locator('section[aria-labelledby="character-pictures-admin-title"]');
     const adminRow = adminSection.getByRole('listitem').filter({ has: admin.getByRole('heading', { name, exact: true }) });
     await expect(adminRow).toBeVisible();
     await expect(adminRow.locator('img')).toHaveCount(0);
+    await expect(adminRow.getByText('Teacher upload · Archived')).toBeVisible();
     await axe(admin, 'section[aria-labelledby="character-pictures-admin-title"]');
     await adminRow.getByRole('button', { name: 'Delete picture' }).click();
     const confirmation = admin.getByRole('alertdialog');
@@ -395,6 +430,7 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     await expect(studentCard.locator(replacement)).toHaveCount(0, { timeout: 15_000 });
     pictureId = undefined;
   } finally {
+    if (groupId) await api(teacher.p, 'DELETE', `${lib}/groups/${groupId}`, { confirm: 'REMOVE' });
     if (pictureId) await api(admin, 'DELETE', `${adminLib}/pictures/${pictureId}`, { confirm: 'REMOVE' });
     await api(admin, 'PUT', mediaPath, { availability: before });
     await endActiveLessons(page);

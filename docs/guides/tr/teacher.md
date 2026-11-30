@@ -405,6 +405,8 @@ hareketsiz bir JPG, PNG veya WebP ekleyin. Resimde gerçek bir çocuk ya da kamu
 olmadığını ve resmi sınıfta kullanma hakkınız olduğunu onaylayın. İlk dersten itibaren seçilebilmesi
 için **Resmi düzenle** bölümünde **Başlangıç seti** seçeneğini açın. Bir karakterin farklı aşamalarda
 resimleri olsun istiyorsanız **Aşamalı karakter oluştur** düğmesine basın ve her resme bir aşama numarası verin.
+Grubun adını değiştirirseniz aşamalar kalır. Grubu silerseniz resimler gruptan çıkarılır;
+resimler silinmez ve çocukların seçimleri değişmez.
 
 Tahtada çocuğun adına dokunun ve **Karakter seç** düğmesine basın. Çocuk resmini seçip **Bu olsun!**
 düğmesine basar. Karakter avatarın yerini yalnızca o sınıfta ve derste alır. Resim arşive alınırsa

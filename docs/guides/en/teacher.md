@@ -404,7 +404,8 @@ original characters to start with. If the school allows uploads, add a still JPG
 (up to 8 MB), and confirm that it shows no real child or private person and you may use it in
 your class. Under **Edit picture**, turn on **Starting set** to offer it from the first lesson.
 To organise a character into different pictures, use **Make a character in stages**, then edit
-the pictures to assign each a stage number.
+the pictures to assign each a stage number. Renaming a group keeps its stages. Deleting a group
+moves its pictures to **No group**; it does not delete pictures or change children's choices.
 
 On the board, tap the child's name and open **Choose a character**. The child picks a picture
 and presses **This one!** Their choice replaces the avatar in that class and subject only.
