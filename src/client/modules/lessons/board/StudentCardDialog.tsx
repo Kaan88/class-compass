@@ -21,6 +21,7 @@ import { Alert } from '../../../ui/Feedback.tsx';
 import { Avatar } from '../../../ui/Students.tsx';
 import { Button } from '../../../ui/Button.tsx';
 import { CharacterChooser } from '../../classPoints/CharacterChooser.tsx';
+import { OPEN_REVALIDATE_MS, useRefetchOnPictureChange } from '../../classPoints/classPointsClient.ts';
 
 export const classroomCardKey = (contextId: string, studentId: string) => ['classroom', 'studentCard', contextId, studentId] as const;
 
@@ -110,7 +111,9 @@ export function StudentCardDialog({ contextId, lessonId, student, onClose }: { c
   const { t, locale } = useI18n();
   const [choosing, setChoosing] = useState(false);
   const chooseButtonId = useId();
-  const q = useQuery({ queryKey: classroomCardKey(contextId, student.id), queryFn: () => call(classroomStudentCard, { contextId, studentId: student.id }), staleTime: 0 });
+  const q = useQuery({ queryKey: classroomCardKey(contextId, student.id), queryFn: () => call(classroomStudentCard, { contextId, studentId: student.id }), staleTime: 0, refetchInterval: OPEN_REVALIDATE_MS });
+  // A picture taken down while the card is open must not stay on it: ask again when the board's picture map changes.
+  useRefetchOnPictureChange(contextId, student.id, q.refetch);
   const points = q.data?.items.find((item) => item.key === 'classPoints');
   const character = points?.data.character;
   const replacementPictureUrl = character && urlFor(classroomCharacterImage, { contextId, pictureId: character.id });

@@ -6,6 +6,7 @@ import { offsetClock } from './lib/testClock.ts';
 import { purgeOldChats, RETENTION_TICK_MS } from './modules/assistantChat/retention.ts';
 import { cleanupExpiredExports } from './modules/maintenance/exports.ts';
 import { PICTURE_SWEEP_MS, sweepAvatarPictures } from './modules/avatars/pictures.ts';
+import { DELETED_BYTES_SWEEP_MS, sweepDeletedFileBytes } from './modules/files/sweep.ts';
 import { SOURCE_SWEEP_MS, sweepUnusedImportSources } from './modules/import/sweep.ts';
 import { LESSON_SWEEP_MS, sweepForgottenLessons } from './modules/lessons/autoEnd.ts';
 import { setSettleErrorReporter } from './modules/lessons/service.ts';
@@ -64,6 +65,11 @@ const importSourceSweep = () => void sweepUnusedImportSources({ db, config, now 
 importSourceSweep();
 const importSourceSweepTimer = setInterval(importSourceSweep, SOURCE_SWEEP_MS);
 importSourceSweepTimer.unref();
+// Bytes of deleted files whose unlink failed after the row was committed (D-223 second review): retried at start-up and every 30 minutes.
+const deletedBytesSweep = () => void sweepDeletedFileBytes({ db, config }).catch((err: unknown) => app.log.warn({ err }, 'deleted file clean-up failed'));
+deletedBytesSweep();
+const deletedBytesSweepTimer = setInterval(deletedBytesSweep, DELETED_BYTES_SWEEP_MS);
+deletedBytesSweepTimer.unref();
 // Forgotten lessons (S37, D-218): the "still running" reminder and the end by itself (shared/lessonLimits.ts),
 // at start-up and every 5 minutes. Every read of lesson state does the same lazily. One lesson that
 // fails is logged and the others are still settled.
@@ -87,6 +93,7 @@ const shutdown = async () => {
   clearInterval(chatRetentionTimer);
   clearInterval(pictureSweepTimer);
   clearInterval(importSourceSweepTimer);
+  clearInterval(deletedBytesSweepTimer);
   clearInterval(lessonSweepTimer);
   await app.close();
   db.$client.close();

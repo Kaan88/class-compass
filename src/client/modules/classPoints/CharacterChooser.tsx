@@ -10,7 +10,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Alert, OutboxAttentionTray, OutboxSaveBadge } from '../../ui/Feedback.tsx';
 import { IconCheck, IconImage } from '../../ui/icons.tsx';
 import { awaitOrQueued } from '../lessons/lessonClient.ts';
-import { characterOptionsKey } from './classPointsClient.ts';
+import { characterOptionsKey, OPEN_REVALIDATE_MS, useRefetchOnPictureChange } from './classPointsClient.ts';
 
 /** Can be embedded in the tapped card or a reward screen without nesting dialogs. */
 export function CharacterChooser({ contextId, lessonId, studentId, onClose, onChosen }: {
@@ -26,7 +26,9 @@ export function CharacterChooser({ contextId, lessonId, studentId, onClose, onCh
     queryKey: characterOptionsKey(contextId, lessonId, studentId),
     queryFn: () => call(classroomCharacterOptions, { contextId, lessonId, studentId }),
     refetchOnMount: 'always',
+    refetchInterval: OPEN_REVALIDATE_MS, // a picture an administrator removes while this is open stops being offered
   });
+  useRefetchOnPictureChange(contextId, studentId, q.refetch);
   const selected = picked ?? q.data?.current?.id ?? null;
   const valid = q.data?.options.some((p) => p.id === selected) ?? false;
   useEffect(() => { heading.current?.focus(); }, []);

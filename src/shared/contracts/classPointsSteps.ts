@@ -55,6 +55,12 @@ export const PointStep = z.object({
   /** How many children have reached it (taken away or not); a kind can only change while this is 0. */
   reachedBy: z.number().int().min(0),
   pictureIds: z.array(Id),
+  /**
+   * A short digest of the pictures linked now (D-223, second review). An editor sends it back with a changed
+   * picture list; a list built on an older state (another tab, or an administrator's removal) is refused with
+   * `STEP_CHANGED` instead of granting a picture someone had unlinked.
+   */
+  pictureVersion: z.string(),
 });
 export type PointStep = z.infer<typeof PointStep>;
 
@@ -85,7 +91,8 @@ export const updatePointStep = endpoint({
   method: 'PATCH',
   path: '/api/teacher/class-points/steps/:stepId',
   access: 'teacher',
-  input: z.object({ stepId: Id, threshold: StepThreshold.optional(), kind: StepKind.optional(), label: LocalizedText.optional(), pictureIds: PictureIds.optional() }),
+  /** Send only what changed. `pictureIds` needs `pictureVersion` of the step as the editor opened it. A removed step takes only a picture change. */
+  input: z.object({ stepId: Id, threshold: StepThreshold.optional(), kind: StepKind.optional(), label: LocalizedText.optional(), pictureIds: PictureIds.optional(), pictureVersion: z.string().max(40).optional() }),
   output: StepSaved,
 });
 

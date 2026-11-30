@@ -486,8 +486,10 @@ moves its pictures to **No group**; it does not delete pictures or change childr
 
 In **Class point rewards**, a character step unlocks the pictures or stages you select. Adding a
 picture also opens it for children who already reached that step; unlinking it doesn't take it
-away from them. When a child reaches the step, use **Choose now** on the device that gave the
-points, or **Later** to close the celebration.
+away from them. When a child reaches the step, use **Choose now** (on the device that gave the points, or on the
+classroom board where the child can walk up) or **Later** to close the celebration. A celebration
+that another device brought closes by itself unless someone starts choosing. A removed character
+step can only be used again when it still has a picture; use **Edit pictures** on it first.
 
 To choose later on the board, tap the child's name and open **Choose a character**. They can
 pick from the starting set and any pictures they've unlocked, then press **This one!** Their

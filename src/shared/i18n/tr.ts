@@ -86,6 +86,8 @@ export const tr = {
   'error.NETWORK': 'Sunucuya bağlanılamadı. Ağı kontrol edip yeniden deneyin.',
   'error.VALIDATION': 'Bazı bilgiler geçerli değil. Kontrol edip yeniden deneyin.',
   'error.STEP_PICTURES_REQUIRED': 'Arşivde olmayan en az bir resim seçin.',
+  'error.STEP_CHANGED': 'Bu basamak başka bir yerde değiştirildi. Değişikliğinizi yapmak için basamağı yeniden açın.',
+  'error.CHARACTER_READ_ONLY': 'Bu sınıf kapandığı için karakter şimdi değiştirilemez.',
   'error.UNAUTHENTICATED': 'Lütfen yeniden giriş yapın.',
   'error.NOT_FOUND': 'Bu öge artık yok.',
   'error.CONFLICT': 'Bu, mevcut bilgilerle çakışıyor.',

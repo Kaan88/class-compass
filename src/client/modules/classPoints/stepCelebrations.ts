@@ -55,6 +55,17 @@ const predicted = new Map<string, number>();
 const PREDICTED_MS = REACHED_CUE_FRESH_MS;
 const predictedKey = (i: { studentId: string; stepId: string }) => `${i.studentId}:${i.stepId}`;
 
+/**
+ * Batch ids this tab gave itself (D-223 second review). A give whose reach the tap could not predict (another board
+ * gave since the last poll, so the cached totals were stale) still brings its confirmed cue back with this batch id:
+ * that cue is this tab's own celebration (it waits for OK and offers "Choose now"), not a remote one.
+ */
+const localBatches = new Set<string>();
+export function rememberLocalBatch(batchId: string): void {
+  localBatches.add(batchId);
+  if (localBatches.size > 200) localBatches.delete(localBatches.values().next().value as string);
+}
+
 let queue: readonly CelebrationItem[] = [];
 const listeners = new Set<() => void>();
 const emit = (next: readonly CelebrationItem[]) => {
@@ -81,6 +92,11 @@ export function dropCelebrations(batchId: string): void {
  */
 export function acceptPolledCues(contextId: string, cues: readonly ReachedCue[], receivedAt: number, now: number = Date.now()): void {
   for (const { ageMs, ...cue } of cues) {
+    if (localBatches.has(cue.batchId)) {
+      // Not remote: this tab made the give. An old key is still skipped by `markPlayed` (a reload forgets the batch ids, so the age gate below applies then).
+      enqueueCelebration({ ...cue, contextId }, now);
+      continue;
+    }
     const item: CelebrationItem = { ...cue, contextId, auto: true };
     const mine = predicted.get(predictedKey(item));
     if (mine !== undefined && now - mine <= PREDICTED_MS) markPlayed(item.key);
@@ -108,6 +124,7 @@ export function useCelebration(contextId: string): { items: CelebrationItem[]; d
 export function forgetCelebrations(): void {
   memory.length = 0;
   predicted.clear();
+  localBatches.clear();
   try {
     window.sessionStorage.removeItem(STORE_KEY);
   } catch {

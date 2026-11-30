@@ -5,12 +5,12 @@ import * as ST from '../../../shared/contracts/classPointsStudent.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { route } from '../../lib/http.ts';
 import type { LessonStateContributor } from '../lessons/service.ts';
-import { onClassLanguageChanged } from '../school/service.ts';
+import { onClassLanguageChanged, onContextModuleEnabled } from '../school/service.ts';
 import { registerCharacterRoutes } from './characterRoutes.ts';
 import * as svc from './service.ts';
 import * as steps from './steps.ts';
 import * as student from './student.ts';
-import { studentChoose } from './characters.ts';
+import { ensureCharacterStarters, studentChoose } from './characters.ts';
 
 // Totals and the last 30 seconds ride on the polled lesson state (D-045, D-220); the rules and this lesson's gives come from the module's own classroom GET.
 export const classPointsLessonState: LessonStateContributor = {
@@ -22,6 +22,8 @@ export const classPointsLessonState: LessonStateContributor = {
 export function registerClassPointsRoutes(app: FastifyInstance, deps: AppDeps) {
   // The starter rules follow the class language (D-172): untouched names get a language switched on later.
   onClassLanguageChanged(svc.completeStarterLabels);
+  // The teacher's three starting pictures exist from the day Class Points is switched on, so a child's first visit already has something to choose (D-223).
+  onContextModuleEnabled((ctx, context, module) => { if (module === 'classPoints') ensureCharacterStarters(ctx, context.teacherId); });
   route(app, deps, C.classroomClassPoints, (ctx, input) => svc.classroomView(ctx, input.contextId, input.lessonId));
   route(app, deps, C.listPointRules, (ctx, input) => svc.listRules(ctx, input.contextId));
   route(app, deps, C.createPointRule, (ctx, input) => svc.createRule(ctx, input));

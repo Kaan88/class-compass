@@ -9,7 +9,9 @@
  * the celebration ends (nobody is standing at it); the giving screen's card waits for OK. Minus points never
  * reach a step, so nothing here ever sounds or moves for one.
  *
- * Character steps offer the chooser on the giving device only, inside the same dialog.
+ * Character steps offer "Choose now" on every board, the celebrating one too (the child may walk up to the board;
+ * D-223 second review), inside the same dialog. An untouched card another device brought still closes by itself;
+ * the timer stops for good once someone starts choosing.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pickText } from '../../../shared/i18n/index.ts';
@@ -46,6 +48,7 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
   const { items, done } = useCelebration(context.id);
   const [choice, setChoice] = useState<{ batchId: string; contextId: string; studentId: string } | null>(null);
+  const [touched, setTouched] = useState<string | null>(null); // the give whose card someone started to use: it no longer closes by itself
   const [completed, setCompleted] = useState<{ batchId: string; contextId: string; students: string[] } | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const [returnFocus, setReturnFocus] = useState(false);
@@ -76,17 +79,17 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
 
   // A screen nobody gave on closes the card by itself, after the celebration has had its time.
   useEffect(() => {
-    if (!batchId || !auto) return;
+    if (!batchId || !auto || touched === batchId) return;
     const h = setTimeout(done, CELEBRATION_MS + AUTO_CLOSE_EXTRA_MS);
     return () => clearTimeout(h);
-  }, [batchId, auto]); // the timer belongs to the give
+  }, [batchId, auto, touched]); // the timer belongs to the give; starting to choose stops it
 
   if (!items.length) return null;
   const children = [...new Set(items.map((i) => i.studentId))].map((id) => roster.find((s) => s.id === id)).filter((s) => s !== undefined);
   const hasPictures = (i: CelebrationItem) => state?.steps.find((s) => s.id === i.stepId)?.hasPictures ?? i.hasPictures ?? false;
   const eligible = new Set(items.filter((i) => i.kind === 'character' && hasPictures(i) && nameOf(i.studentId)).map((i) => i.studentId));
   const chosen = completed?.batchId === batchId && completed.contextId === context.id ? completed.students : [];
-  const canChoose = !auto && lessonId !== null && eligible.size > 0;
+  const canChoose = lessonId !== null && eligible.size > 0;
   const later = canChoose && [...eligible].some((id) => !chosen.includes(id));
   const seen = new Set<string>();
   const actions = (g: (typeof sections)[number]) => {
@@ -103,6 +106,7 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
         ) : (
           <Button key={id} variant="primary" onPress={() => {
             setReturnFocus(false);
+            setTouched(g.first.batchId);
             setChoice({ batchId: g.first.batchId, contextId: context.id, studentId: id });
           }}>
             {eligible.size === 1 ? t('classPoints.cele.chooseNow') : t('classPoints.cele.chooseNowNamed', { name: nameOf(id) })}

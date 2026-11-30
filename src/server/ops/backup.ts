@@ -67,7 +67,7 @@ const stampOf = (ms: number) => new Date(ms).toISOString().replace(/[:.]/gu, '-'
 const msOfStamp = (s: string) => Date.parse(s.replace(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/u, '$1:$2:$3.$4Z'));
 
 /** Every file under the uploads folder except temporary parts, as storage keys ('xx/yy/uuid'). */
-async function uploadKeys(uploadsDir: string): Promise<string[]> {
+export async function uploadKeys(uploadsDir: string): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string, rel: string) => {
     let entries: fs.Dirent[];
@@ -138,8 +138,12 @@ export async function createBackup(opts: { config: Pick<Config, 'backupsDir' | '
     let bytes = 0;
     let missingReferenced = 0;
     if (opts.includeUploads) {
+      // Only what the database snapshot still points at (D-223 second review): bytes of a deleted file that
+      // could not be unlinked yet (the sweep retries) or of a file whose row is not in the snapshot never
+      // leave the server in a backup.
       const keys = await uploadKeys(config.uploadsDir);
-      for (const key of keys) {
+      const wanted = new Set(referenced);
+      for (const key of keys.filter((k) => wanted.has(k))) {
         let info: TarEntryInfo;
         try {
           info = await writer.addFile(`${UPLOADS_PREFIX}${key}`, path.join(config.uploadsDir, key));

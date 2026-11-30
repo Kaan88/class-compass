@@ -309,8 +309,11 @@ export function undoReachedRows(ctx: RequestContext, context: ContextRow, batchI
 }
 
 // ---------------------------------------------------------------- the steps editor
+/** A digest of the linked picture ids: the version of a step's picture list (D-223, second review). */
+const pictureVersionOf = (ids: readonly string[]) => createHash('sha256').update([...ids].sort().join(',')).digest('base64url').slice(0, 12);
+
 const stepDto = (s: StepRow, reachedBy: number, pictureIds: string[] = []): C.PointStep =>
-  ({ id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson, archived: s.archivedAt !== null, reachedBy, pictureIds });
+  ({ id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson, archived: s.archivedAt !== null, reachedBy, pictureIds, pictureVersion: pictureVersionOf(pictureIds) });
 
 function reachedCounts(db: Db, contextId: string): Map<string, number> {
   return new Map(
@@ -344,6 +347,7 @@ const getStep = (db: Db, id: string): StepRow => {
 
 const takenThreshold = () => new AppError('CONFLICT', 'Another step already has this number of points', { reason: 'STEP_THRESHOLD_TAKEN' });
 const textRequired = () => new AppError('VALIDATION', 'A privilege needs its text', { reason: 'STEP_TEXT_REQUIRED' });
+const stepChanged = () => new AppError('CONFLICT', 'This step was changed somewhere else', { reason: 'STEP_CHANGED' });
 const picturesRequired = () => new AppError('VALIDATION', 'A character step needs at least one available picture', { reason: 'STEP_PICTURES_REQUIRED' });
 
 function saved(ctx: RequestContext, context: ContextRow, stepId: string, quietly: number): C.StepSaved {
@@ -396,7 +400,13 @@ export function updateStep(ctx: RequestContext, input: In<typeof C.updatePointSt
   return tx(ctx.db, () => {
     const step = getStep(ctx.db, input.stepId);
     const { context } = writableContext(ctx, step.contextId);
-    if (step.archivedAt !== null) throw new AppError('CONFLICT', 'This step was removed', { reason: 'STEP_REMOVED' });
+    // A removed step takes one change only: its pictures, so the teacher can fix them before using it again.
+    const removed = step.archivedAt !== null;
+    if (removed && (step.kind !== 'character' || input.pictureIds === undefined || input.threshold !== undefined || input.kind !== undefined || input.label !== undefined)) {
+      throw new AppError('CONFLICT', 'This step was removed', { reason: 'STEP_REMOVED' });
+    }
+    // A picture list built on an older state (another tab, an administrator's removal) must not grant what someone unlinked.
+    if (input.pictureIds !== undefined && input.pictureVersion !== undefined && input.pictureVersion !== pictureVersionOf(stepPictureIds(ctx.db, context.teacherId, [step.id]).get(step.id) ?? [])) throw stepChanged();
     const kind = input.kind ?? step.kind;
     if (kind !== step.kind && (reachedCounts(ctx.db, context.id).get(step.id) ?? 0) > 0) throw new AppError('CONFLICT', 'A step children have reached cannot change kind', { reason: 'STEP_KIND_LOCKED' });
     const threshold = input.threshold ?? step.threshold;
@@ -414,7 +424,7 @@ export function updateStep(ctx: RequestContext, input: In<typeof C.updatePointSt
       ctx.db.update(classPointReached).set({ labelSnapshotJson: label }).where(and(eq(classPointReached.stepId, step.id), isNull(classPointReached.doneDate))).run();
     }
     audit(ctx.db, ctx.actor, { action: 'classPoints.step_update', entity: 'class_point_step', entityId: step.id, before: { threshold: step.threshold, kind: step.kind, label: step.labelJson, pictureIds: beforePictures }, after: { threshold, kind, label, pictureIds } }, now);
-    return saved(ctx, context, step.id, reachQuietly(ctx, context, 'step_changed'));
+    return saved(ctx, context, step.id, removed ? 0 : reachQuietly(ctx, context, 'step_changed'));
   });
 }
 
@@ -428,6 +438,8 @@ export function setStepArchived(ctx: RequestContext, stepId: string, archived: b
       if (!archived) {
         if (live.length >= MAX_LIVE_STEPS) throw new AppError('CONFLICT', 'The class already has the most steps', { reason: 'TOO_MANY_STEPS' });
         if (!thresholdAvailable(live.map(domainStep), step.threshold)) throw takenThreshold();
+        // Children reach a character step quietly the moment it is back: it needs a picture they can choose (admin removal may have emptied it).
+        if (step.kind === 'character' && !stepPictureIds(ctx.db, context.teacherId, [step.id], true).has(step.id)) throw picturesRequired();
       }
       const now = ctx.now();
       ctx.db.update(classPointSteps).set({ archivedAt: archived ? now : null, updatedAt: now }).where(eq(classPointSteps.id, step.id)).run();

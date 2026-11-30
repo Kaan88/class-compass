@@ -129,6 +129,14 @@ export function rewardPictures(db: Db, ownerId: string, ids: ReadonlySet<string>
   return new Map(rows.filter((r) => ids.has(r.id)).map((r) => [r.id, option(r)]));
 }
 
+/**
+ * A class+subject whose pictures can no longer be changed from home: an archived class or year (DAT-1), or a teacher
+ * whose account was deactivated (DAT-3: the library and the choices are kept read-only, never handed to anyone).
+ */
+function choicesClosed(db: Db, context: ContextRow, cls: ClassRow): boolean {
+  return !isClassWritable(db, cls) || !db.select({ id: users.id }).from(users).where(and(eq(users.id, context.teacherId), isNull(users.disabledAt))).get();
+}
+
 /** Only called inside a step write's transaction, with its checked context, kind and id. */
 export function replaceStepPictures(db: Db, ownerId: string, stepId: string, requested: readonly string[]): string[] {
   const ids = [...new Set(requested)].sort();
@@ -363,7 +371,7 @@ export function chooseCharacter(ctx: RequestContext, input: z.infer<typeof C.Cho
  * the student's own scope. A class that can no longer be written offers nothing to choose.
  */
 export function studentCharacterState(ctx: RequestContext, context: ContextRow, cls: ClassRow, studentId: string) {
-  const canChoose = isClassWritable(ctx.db, cls);
+  const canChoose = !choicesClosed(ctx.db, context, cls);
   if (!canChoose) return { canChoose, options: [] as C.CharacterOption[], current: currentChoice(ctx.db, context, studentId) };
   // Read-only: the starting pictures are seeded on the teacher's side (the library, the rules and steps pages, the give screen), never here.
   return { canChoose, ...optionsFor(ctx.db, context, studentId) };
@@ -375,6 +383,7 @@ export function studentChoose(ctx: RequestContext, input: z.infer<typeof S.stude
   const target = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId);
   if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE)) throw notFound('Class Points');
   if (!isClassWritable(ctx.db, target.cls)) throw new AppError('CONFLICT', 'This class is archived and read-only', { reason: 'CLASS_ARCHIVED' });
+  if (choicesClosed(ctx.db, target.context, target.cls)) throw new AppError('CONFLICT', 'Choosing is closed for this class now', { reason: 'CHARACTER_READ_ONLY' });
   return tx(ctx.db, () => applyChoice(ctx, target.context, studentId, input.pictureId));
 }
 
@@ -423,8 +432,8 @@ export function studentImage(ctx: RequestContext, input: z.infer<typeof C.studen
   if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE)) throw missing();
   const { context } = target;
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
-  // A class that can no longer be written still shows the child's CURRENT character, read-only: nothing else is served (S38d).
-  if (!isClassWritable(ctx.db, target.cls) && currentChoice(ctx.db, context, studentId)?.id !== picture.id) throw missing();
+  // A class that can no longer be written, or whose teacher was deactivated, still shows the child's CURRENT character, read-only: nothing else is served (S38d).
+  if (choicesClosed(ctx.db, context, target.cls) && currentChoice(ctx.db, context, studentId)?.id !== picture.id) throw missing();
   if ((!picture.starting || picture.archivedAt !== null) && currentChoice(ctx.db, context, studentId)?.id !== picture.id &&
       (picture.archivedAt !== null || !earnedPictureIds(ctx.db, context.id, [studentId]).has(picture.id))) throw missing();
   return serve(ctx, req, reply, picture);

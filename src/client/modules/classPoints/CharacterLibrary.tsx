@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { pictureRef } from '../../../shared/classPoints.ts';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { ACCEPT_HINT } from '../../../shared/contracts/files.ts';
@@ -144,6 +145,7 @@ export function CharacterLibrary() {
           {p.characterId && p.stage !== null ? (
             <p>{t('classPoints.character.stageLabel', { name: nameOf(data!.groups.find((g) => g.id === p.characterId) ?? p), stage: p.stage })}</p>
           ) : null}
+          <p className="cc-muted" data-testid="character-ref">{t('classPoints.character.ref', { ref: pictureRef(p.id) })}</p>
           {p.starting && !p.archived ? <p className="cc-chip">{t('classPoints.character.starting')}</p> : null}
           {p.archived ? <p className="cc-muted">{t('classPoints.character.archivedHint')}</p> : null}
           {p.uses.length ? (
@@ -205,7 +207,7 @@ export function CharacterLibrary() {
       ) : null}
       {removing ? (
         <ConfirmDestructive isOpen onOpenChange={(open) => !open && setRemoving(null)} title={t('classPoints.character.removeTitle', { name: nameOf(removing) })}
-          description={t('classPoints.character.removeHint')} confirmText={C.REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.remove')}
+          description={`${t('classPoints.character.removeHint')} ${t('classPoints.character.ref', { ref: pictureRef(removing.id) })}`} confirmText={C.REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.remove')}
           onConfirm={async () => {
             await call(C.removeOwnCharacter, { pictureId: removing.id, confirm: C.REMOVE_CHARACTER_CONFIRM });
             await qc.invalidateQueries({ queryKey: LIBRARY_KEY });

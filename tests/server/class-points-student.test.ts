@@ -62,14 +62,15 @@ describe('the section on the student page (CPT-13)', () => {
   it('appears only while Class Points is on for the class+subject; a fresh child has 0 points, the starting pictures and no character', async () => {
     expect(await section()).toBeUndefined();
     await enable();
-    // The student's page read seeds nothing: the starting pictures come from the teacher's side (S38d), with no audit row of a student.
-    expect((await section()).options).toEqual([]);
-    expect(env.db.$client.prepare("select count(*) as n from audit_events where action = 'classPoints.character_starters'").get()).toEqual({ n: 0 });
-    await ok(s.teacherA.get(`${base()}/rules`));
+    // Switching the module on seeds the teacher's starting pictures (D-223 second review): a fresh class has something to choose on day one.
+    // The student's own page read writes nothing (a student never seeds).
+    const starters = () => env.db.$client.prepare("select actor_type from audit_events where action = 'classPoints.character_starters'").all();
+    expect(starters()).toEqual([{ actor_type: 'user' }]);
     const data = await section();
+    await section();
+    expect(starters()).toEqual([{ actor_type: 'user' }]);
     expect(data).toMatchObject({ contextId: s.ctxA.id, total: 0, canChoose: true, character: null, steps: [], privileges: [], fresh: [] });
     expect(data.options).toHaveLength(3); // the original starting set (D-223)
-    expect(env.db.$client.prepare("select actor_type from audit_events where action = 'classPoints.character_starters'").all()).toEqual([{ actor_type: 'user' }]);
     expect(await section(cemPhone)).toBeUndefined(); // the other class+subject has it off
     await enable(s.ctxA.id, false);
     expect(await section()).toBeUndefined();
@@ -263,6 +264,24 @@ describe('choosing a character at home (CPT-12, CPT-13, D-223)', () => {
     expect(refused.body.error.details.reason).toBe('CLASS_ARCHIVED');
     expect(env.db.$client.prepare('select count(*) as n from class_point_choices').get()).toEqual({ n: 1 });
     // The image of the current choice is still served; any other picture, and Bora's view of it, is not.
+    expect((await image(adaPhone, options[0].id)).statusCode).toBe(200);
+    expect((await image(adaPhone, options[1].id)).statusCode).toBe(404);
+    expect((await image(boraPhone, options[0].id)).statusCode).toBe(404);
+  });
+
+  it('CPT-13 / DAT-3: a deactivated teacher’s class is read-only from home: the current picture stays, nothing else is offered or accepted (D-223 second review)', async () => {
+    await enable();
+    const { options } = await section();
+    expect((await choose(adaPhone, s.ctxA.id, options[0].id)).status).toBe(200);
+    await ok(s.admin.post(`/api/admin/users/${s.ayse.id}/deactivate`));
+    expect(await section()).toMatchObject({ canChoose: false, options: [], character: options[0] });
+    expect(await section(boraPhone)).toMatchObject({ canChoose: false, options: [], character: null });
+    const refused = await choose(adaPhone, s.ctxA.id, options[1].id);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.details.reason).toBe('CHARACTER_READ_ONLY');
+    expect((await choose(boraPhone, s.ctxA.id, options[0].id)).status).toBe(409);
+    expect(env.db.$client.prepare('select picture_id from class_point_choices').all()).toEqual([{ picture_id: options[0].id }]);
+    // Their current picture is still drawn; no other picture is served to them.
     expect((await image(adaPhone, options[0].id)).statusCode).toBe(200);
     expect((await image(adaPhone, options[1].id)).statusCode).toBe(404);
     expect((await image(boraPhone, options[0].id)).statusCode).toBe(404);

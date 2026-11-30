@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listAdminCharacters, removeAdminCharacter, REMOVE_CHARACTER_CONFIRM } from '../../../shared/contracts/classPointCharacters.ts';
+import { pictureRef } from '../../../shared/classPoints.ts';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { errorText } from '../../lib/errors.ts';
@@ -35,6 +36,7 @@ export default function CharacterPicturesAdmin() {
                   <li className="cc-card cc-stack" key={p.id}>
                     <h3 id={`admin-character-${p.id}`} className="cc-h3">{pickText(p.name, locale)}</h3>
                     <p>{p.ownerName}</p>
+                    <p className="cc-muted" data-testid="character-ref">{t('classPoints.character.ref', { ref: pictureRef(p.id) })}</p>
                     <p className="cc-muted">{t(p.builtIn ? 'classPoints.character.original' : 'classPoints.character.uploadedKind')}{p.archived ? ` · ${t('classPoints.character.archivedStatus')}` : ''}</p>
                     <Button aria-describedby={`admin-character-${p.id}`} variant="danger-outline" onPress={() => setSelected(p.id)}>{t('classPoints.character.remove')}</Button>
                   </li>
@@ -46,7 +48,7 @@ export default function CharacterPicturesAdmin() {
       </div>
       {removing ? (
         <ConfirmDestructive isOpen onOpenChange={(o) => !o && setSelected(null)} title={t('classPoints.character.removeTitle', { name: pickText(removing.name, locale) })}
-          description={t('classPoints.character.removeHint')} confirmText={REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.remove')}
+          description={`${t('classPoints.character.removeHint')} ${t('classPoints.character.ref', { ref: pictureRef(removing.id) })}`} confirmText={REMOVE_CHARACTER_CONFIRM} actionLabel={t('classPoints.character.remove')}
           onConfirm={async () => {
             await call(removeAdminCharacter, { pictureId: removing.id, confirm: REMOVE_CHARACTER_CONFIRM });
             await qc.invalidateQueries({ queryKey: KEY });

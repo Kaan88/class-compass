@@ -8,7 +8,8 @@
  * children reached with it. Nothing repeats by itself after the last step: the teacher adds more.
  */
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { z } from 'zod';
 import { MAX_LIVE_STEPS, STEP_THRESHOLD_MAX } from '../../../shared/classPoints.ts';
 import { listCharacters, teacherCharacterImage } from '../../../shared/contracts/classPointCharacters.ts';
 import * as S from '../../../shared/contracts/classPointsSteps.ts';
@@ -16,7 +17,7 @@ import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import * as School from '../../../shared/contracts/school.ts';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call, urlFor } from '../../lib/api.ts';
-import { errorText } from '../../lib/errors.ts';
+import { errorText, reasonOf } from '../../lib/errors.ts';
 import { showToast } from '../../lib/toast.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { SENSITIVE } from '../../lib/queryClient.ts';
@@ -39,9 +40,16 @@ export function stepWords(t: ReturnType<typeof useI18n>['t'], locale: 'en' | 'tr
   return step.kind === 'privilege' ? pickText(step.label, locale) : t('classPoints.steps.characterWords');
 }
 
+type Patch = Partial<Omit<z.infer<typeof S.updatePointStep.input>, 'stepId'>>;
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().every((id, i) => id === [...b].sort()[i]);
+const sameWords = (a: LocalizedTextValue, b: LocalizedTextValue) => (a.en ?? '').trim() === (b.en ?? '').trim() && (a.tr ?? '').trim() === (b.tr ?? '').trim();
+
 function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.PointStep | null; onClose: () => void }) {
   const { t, locale } = useI18n();
   const run = useRun();
+  const qc = useQueryClient();
+  // A removed step takes one change only: its pictures (so a character step can be fixed before it is used again).
+  const removed = step?.archived === true;
   const locales = useEditorLocales([contextId]);
   const [points, setPoints] = useState(String(step?.threshold ?? ''));
   const [kind, setKind] = useState<S.StepKind>(step?.kind ?? 'privilege');
@@ -57,24 +65,51 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
   const preview = useQuery({
     queryKey: [...ALL, 'steps-preview', contextId, step?.id ?? 'new', threshold],
     queryFn: () => call(S.previewPointStep, { contextId, threshold, ...(step ? { stepId: step.id } : {}) }),
-    enabled: validPoints,
+    enabled: validPoints && !removed,
   });
   const hasText = Boolean(label.en?.trim() || label.tr?.trim());
   const kindLocked = (step?.reachedBy ?? 0) > 0;
   const hasLivePicture = pictures.some((p) => !p.archived && selectedIds.includes(p.id));
-  const valid = validPoints && (kind === 'character' ? library.isSuccess && hasLivePicture : hasText) && preview.data?.available !== false;
+  const valid = (removed || (validPoints && preview.data?.available !== false)) && (kind === 'character' ? library.isSuccess && hasLivePicture : hasText);
   const save = async () => {
-    const body = { threshold, kind, label: kind === 'privilege' ? label : {}, pictureIds: kind === 'character' ? selectedIds : [] };
-    const r = await run(() => (step ? call(S.updatePointStep, { stepId: step.id, ...body }) : call(S.createPointStep, { contextId, ...body })), { success: t('common.saved'), invalidate: [ALL] });
-    if (!r) return;
+    // Send only what this editor changed: a list of pictures built on an older state must never be written back (D-223).
+    const patch: Patch = {};
+    if (step) {
+      if (!removed && threshold !== step.threshold) patch.threshold = threshold;
+      if (!removed && kind !== step.kind) patch.kind = kind;
+      if (!removed && kind === 'privilege' && !sameWords(label, step.label)) patch.label = label;
+      if (kind === 'character' && (removed || kind !== step.kind || !sameIds(selectedIds, step.pictureIds))) {
+        patch.pictureIds = selectedIds;
+        patch.pictureVersion = step.pictureVersion;
+      }
+      if (!Object.keys(patch).length) return onClose();
+    }
+    let stale = false;
+    const r = await run(async () => {
+      try {
+        return step
+          ? await call(S.updatePointStep, { stepId: step.id, ...patch })
+          : await call(S.createPointStep, { contextId, threshold, kind, label: kind === 'privilege' ? label : {}, pictureIds: kind === 'character' ? selectedIds : [] });
+      } catch (err) {
+        stale = reasonOf(err) === 'STEP_CHANGED';
+        throw err;
+      }
+    }, { success: t('common.saved'), invalidate: [ALL] });
+    if (!r) {
+      if (stale) {
+        void qc.invalidateQueries({ queryKey: ALL });
+        onClose();
+      }
+      return;
+    }
     if (r.quietly > 0) showToast({ message: t('classPoints.steps.reachedAtOnce', { count: r.quietly }), kind: 'info' });
     onClose();
   };
   return (
-    <Modal isOpen onOpenChange={(v) => (v ? null : onClose())} title={t(step ? 'classPoints.steps.edit' : 'classPoints.steps.add')} size="wide" testId="points-step-dialog" closeButton>
+    <Modal isOpen onOpenChange={(v) => (v ? null : onClose())} title={t(removed ? 'classPoints.steps.editPictures' : step ? 'classPoints.steps.edit' : 'classPoints.steps.add')} size="wide" testId="points-step-dialog" closeButton>
       <div className="cc-stack">
         <div className="cc-row">
-          <TextField label={t('classPoints.steps.points')} value={points} onChange={setPoints} inputMode="numeric" description={t('classPoints.steps.pointsHint', { max: STEP_THRESHOLD_MAX })} errorMessage={preview.data?.available === false ? t('classPoints.steps.taken') : null} data-testid="points-step-points" />
+          <TextField label={t('classPoints.steps.points')} value={points} onChange={setPoints} inputMode="numeric" description={t('classPoints.steps.pointsHint', { max: STEP_THRESHOLD_MAX })} errorMessage={preview.data?.available === false ? t('classPoints.steps.taken') : null} data-testid="points-step-points" isDisabled={removed} />
           <Select
             label={t('classPoints.steps.kind')}
             items={[
@@ -84,7 +119,7 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
             value={kind}
             onChange={(v) => setKind(v as S.StepKind)}
             description={kindLocked ? t('classPoints.steps.kindLocked') : undefined}
-            disabled={kindLocked}
+            disabled={kindLocked || removed}
           />
         </div>
         {kind === 'privilege' ? (
@@ -148,10 +183,10 @@ function StepRow({ step, onEdit, onArchive }: { step: S.PointStep; onEdit: () =>
       </span>
       {step.reachedBy > 0 ? <span className="cc-muted">{t('classPoints.steps.reachedBy', { count: step.reachedBy })}</span> : null}
       <span className="cc-push-right cc-row">
-        {step.archived ? null : (
-          <Button size="small" onPress={onEdit} aria-label={t('classPoints.steps.editNamed', { count: step.threshold })} data-testid="points-step-edit">
+        {step.archived && step.kind !== 'character' ? null : (
+          <Button size="small" onPress={onEdit} aria-label={t(step.archived ? 'classPoints.steps.editPicturesNamed' : 'classPoints.steps.editNamed', { count: step.threshold })} data-testid="points-step-edit">
             <IconPencil />
-            {t('common.edit')}
+            {t(step.archived ? 'classPoints.steps.editPictures' : 'common.edit')}
           </Button>
         )}
         <Button size="small" onPress={onArchive} aria-label={t(step.archived ? 'classPoints.steps.useAgainNamed' : 'classPoints.steps.removeNamed', { count: step.threshold })} data-testid="points-step-archive">
@@ -206,7 +241,7 @@ function StepsPanel({ contextId }: { contextId: string }) {
           <summary>{t('classPoints.steps.removed', { count: removed.length })}</summary>
           <ul className="cc-stack">
             {removed.map((s) => (
-              <StepRow key={s.id} step={s} onEdit={() => undefined} onArchive={() => archive(s)} />
+              <StepRow key={s.id} step={s} onEdit={() => setEditing(s)} onArchive={() => archive(s)} />
             ))}
           </ul>
         </details>

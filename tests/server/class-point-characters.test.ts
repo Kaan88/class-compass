@@ -5,9 +5,10 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import sharp from 'sharp';
 import { v7 } from 'uuid';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { UPLOAD_LIMITS } from '../../src/shared/contracts/files.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
+import { sweepDeletedFileBytes } from '../../src/server/modules/files/sweep.ts';
 import { createBackup } from '../../src/server/ops/backup.ts';
 import { readTarEntry } from '../../src/server/ops/tar.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
@@ -475,4 +476,92 @@ it('CPT-12 / DAT-3: on teacher deactivation the library and choices remain under
   expect(env.db.$client.prepare('select picture_id from class_point_choices where student_id = ?').get(ada.id)).toEqual({ picture_id: picture.id });
   await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
   expect((await raw(adaPhone, studentImage(s.ctxA.id, picture.id))).statusCode).toBe(404);
+});
+
+it('CPT-12 / DAT-4 (D-223 second review): a removal whose unlink fails still commits, never reaches a backup, and the sweep retries it', async () => {
+  const picture = await uploaded();
+  const f = stored(picture.id);
+  const file = path.join(env.config.uploadsDir, f.storage_key);
+  const bytes = await fs.readFile(file);
+  // The disk refuses the unlink (a locked file, a read-only volume): the row and audit are already committed.
+  const rm = vi.spyOn(fs, 'rm').mockRejectedValue(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+  try {
+    await ok(s.teacherA.req('DELETE', `${LIB}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
+  } finally {
+    rm.mockRestore();
+  }
+  expect(env.db.$client.prepare('select deleted_at from files where id = ?').get(f.id)).not.toEqual({ deleted_at: null });
+  expect(await fs.readFile(file)).toEqual(bytes); // the bytes are still on disk
+  expect((await raw(s.teacherA, preview(picture.id))).statusCode).toBe(404);
+  // A backup copies only the keys the database snapshot still points at: the leftover bytes stay home.
+  const b = await createBackup({ config: env.config, sqlite: env.db.$client, now: env.clock.now(), kind: 'local', includeUploads: true });
+  expect(await readTarEntry(b.file, `uploads/${f.storage_key}`)).toBeNull();
+  expect(b.manifest.uploads.count).toBe(0);
+  // The sweep (start-up and every 30 minutes) unlinks it; running it again finds nothing.
+  expect(await sweepDeletedFileBytes(env)).toBe(1);
+  await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await sweepDeletedFileBytes(env)).toBe(0);
+});
+
+it('CPT-12 / DAT-4: other file kinds keep their behaviour: a live upload is backed up, the sweep never touches a live file', async () => {
+  const picture = await uploaded();
+  const f = stored(picture.id);
+  expect(await sweepDeletedFileBytes(env)).toBe(0);
+  const b = await createBackup({ config: env.config, sqlite: env.db.$client, now: env.clock.now(), kind: 'local', includeUploads: true });
+  expect((await readTarEntry(b.file, `uploads/${f.storage_key}`))?.length).toBeGreaterThan(0);
+  expect(b.manifest.uploads.count).toBe(1);
+});
+
+it('CPT-12 (D-223 second review): a stale step editor cannot grant a picture someone unlinked; only a picture change needs the version', async () => {
+  const lessonId = await run();
+  const keep = await uploaded();
+  const gone = await ok(upload(await drawing('#70a6be')));
+  const { step } = await ok(newStep(1, [keep.id, gone.id]));
+  const stale = (await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0]; // tab B opened the step now
+  expect(stale.pictureVersion).toEqual(expect.any(String));
+  // Tab A unlinks one picture; a child reaches the step with the shorter list.
+  await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id], pictureVersion: stale.pictureVersion }));
+  await plus(lessonId);
+  expect((await rewardRows())[0].pictures).toEqual([keep]);
+  // Tab B sends its old list with the version it opened: refused, nothing is granted.
+  const refused = await s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id, gone.id], pictureVersion: stale.pictureVersion });
+  expect(refused.status).toBe(409);
+  expect(refused.body.error.details.reason).toBe('STEP_CHANGED');
+  expect((await rewardRows())[0].pictures).toEqual([keep]);
+  expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].pictureIds).toEqual([keep.id]);
+  // The same editor changing only the number sends no picture list and is not in conflict.
+  expect((await ok(s.teacherA.patch(stepUrl(step.id), { threshold: 2 }))).step.threshold).toBe(2);
+  // With the fresh version a new list is accepted and extends the earlier grant (decision a).
+  const fresh = (await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0];
+  await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id, gone.id], pictureVersion: fresh.pictureVersion }));
+  expect((await rewardRows())[0].pictures).toEqual(expect.arrayContaining([keep, expect.objectContaining({ id: gone.id })]));
+  // An administrator's removal changes the version too: the editor that still lists the removed picture is told so, calmly.
+  const both = (await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0]; // an editor opened with both pictures
+  await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${gone.id}`, { confirm: 'REMOVE' }));
+  const afterRemoval = await s.teacherA.patch(stepUrl(step.id), { pictureIds: [keep.id, gone.id], pictureVersion: both.pictureVersion });
+  expect(afterRemoval.body.error.details.reason).toBe('STEP_CHANGED');
+});
+
+it('CPT-12 (D-223 second review): a removed character step cannot be used again without a live picture; its pictures can be fixed first', async () => {
+  const lessonId = await run();
+  const picture = await uploaded();
+  const { step } = await ok(newStep(1, [picture.id]));
+  await ok(s.teacherA.post(`${stepUrl(step.id)}/archive`, { archived: true }));
+  // The only picture is removed by an administrator while the step is archived.
+  await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
+  const blocked = await s.teacherA.post(`${stepUrl(step.id)}/archive`, { archived: false });
+  expect(blocked.status).toBe(400);
+  expect(blocked.body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
+  await plus(lessonId); // nothing reached: the step is still removed
+  expect(await rewardRows()).toEqual([]);
+  // A removed step takes a pictures-only edit; nothing else.
+  const next = await ok(upload(await drawing('#af93ab')));
+  const removed = (await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps.find((x: { id: string }) => x.id === step.id);
+  expect((await s.teacherA.patch(stepUrl(step.id), { threshold: 5 })).body.error.details.reason).toBe('STEP_REMOVED');
+  expect((await s.teacherA.patch(stepUrl(step.id), { threshold: 5, pictureIds: [next.id], pictureVersion: removed.pictureVersion })).body.error.details.reason).toBe('STEP_REMOVED');
+  expect((await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [next.id], pictureVersion: removed.pictureVersion }))).step.pictureIds).toEqual([next.id]);
+  const back = await ok(s.teacherA.post(`${stepUrl(step.id)}/archive`, { archived: false }));
+  expect(back.step.archived).toBe(false);
+  expect(back.quietly).toBe(1); // Ada has 1 point and reaches it quietly, with a picture to choose
+  expect((await rewardRows())[0].pictures).toEqual([next]);
 });

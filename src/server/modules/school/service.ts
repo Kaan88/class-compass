@@ -627,6 +627,17 @@ export function getContextModules(ctx: RequestContext, contextId: string) {
 
 const MAX_CONFIG_BYTES = 8 * 1024;
 
+/**
+ * A module that must prepare something when a teacher switches it on for a class+subject (Class Points seeds the
+ * teacher's starting pictures, D-223) registers a listener. It runs inside the transaction of `setContextModule`
+ * whenever the switch is saved as on, so it must be synchronous, small and safe to repeat.
+ */
+export type ContextModuleEnabledListener = (ctx: RequestContext, context: ContextRow, module: string) => void;
+const moduleEnabledListeners: ContextModuleEnabledListener[] = [];
+export function onContextModuleEnabled(fn: ContextModuleEnabledListener): void {
+  if (!moduleEnabledListeners.includes(fn)) moduleEnabledListeners.push(fn);
+}
+
 /** Teachers customise within admin policy (ACC-5, ACC-12). Turning a module off keeps its data and config (CFG-2). */
 export function setContextModule(ctx: RequestContext, input: In<typeof C.setContextModule>): ContextModuleState {
   return tx(ctx.db, () => {
@@ -658,6 +669,7 @@ export function setContextModule(ctx: RequestContext, input: In<typeof C.setCont
       { action: 'context_module.set', entity: 'teaching_context', entityId: t.id, before: existing ? { module: input.module, enabled: existing.enabled } : { module: input.module, enabled: contextDefaultOn(input.module) }, after: { module: input.module, enabled: input.enabled, configChanged: input.config !== undefined } },
       now,
     );
+    if (input.enabled) for (const fn of moduleEnabledListeners) fn(ctx, t, input.module);
     return contextModuleStates(ctx.db, t.id).find((s) => s.module === input.module)!;
   });
 }

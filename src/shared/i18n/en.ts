@@ -93,6 +93,8 @@ export const en = {
   'error.NETWORK': 'No connection to the server. Check the network and try again.',
   'error.VALIDATION': 'Some of the information is not valid. Check it and try again.',
   'error.STEP_PICTURES_REQUIRED': 'Select at least one picture that is not archived.',
+  'error.STEP_CHANGED': 'This step was changed somewhere else. Open it again to make your change.',
+  'error.CHARACTER_READ_ONLY': 'This class is closed, so the character cannot be changed now.',
   'error.UNAUTHENTICATED': 'Please sign in again.',
   'error.NOT_FOUND': 'This item no longer exists.',
   'error.CONFLICT': 'This conflicts with existing information.',

@@ -99,6 +99,22 @@ describe('the tap predicts the step it reaches (CPT-4, D-224)', () => {
     expect(view.current.items).toEqual([]);
   });
 
+  it('a reach the tap could not predict (stale totals) still has "Choose now": the confirmed cue of this tab’s own batch is local, not remote (D-223 second review)', async () => {
+    // Another board gave since this phone's last poll: the cached total (0) says this plus reaches nothing.
+    putState({ totals: { s1: 0 }, steps: [{ ...STEP, threshold: 3, kind: 'character', hasPictures: true }] });
+    const view = waiting();
+    const opId = await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
+    expect(view.current.items).toEqual([]); // nothing predicted
+    // The poll brings the confirmed cue for the batch this tab sent (old enough that a remote one would be dropped).
+    act(() => acceptPolledCues(CTX, [cue({ key: `${opId}:s1:step-1`, batchId: opId, kind: 'character', ageMs: REACHED_CUE_FRESH_MS })], 1_000, 20_000));
+    expect(view.current.items).toMatchObject([{ key: `${opId}:s1:step-1`, studentId: 's1' }]);
+    expect(view.current.items[0]!.auto).toBeFalsy(); // it waits for OK and offers Choose now, like a predicted one
+    // And a cue of a batch this tab did not send stays remote.
+    act(() => view.current.done());
+    act(() => acceptPolledCues(CTX, [cue({ key: 'theirs:s2:step-1', batchId: 'theirs', studentId: 's2' })], 1_000, 1_000));
+    expect(view.current.items[0]!.auto).toBe(true);
+  });
+
   it('an Undo drops what the give reached while it is still waiting in line (L2)', async () => {
     putState();
     const view = waiting();
@@ -235,7 +251,7 @@ describe('CPT-12: choosing from a character celebration', () => {
     expect(screen.queryByText('Ada Kurgu chose a character')).toBeNull();
   });
 
-  it('Later dismisses the giving tab in Turkish; a remote display has OK, no choice buttons, and closes itself', () => {
+  it('Later dismisses the giving tab in Turkish; a card another device brought also offers Choose now (D-223 second review), and an untouched one closes itself', () => {
     enqueueCelebration(character);
     const local = renderBoard('tr');
     expect(screen.getByRole('button', { name: 'Şimdi seç' })).toBeTruthy();
@@ -247,10 +263,32 @@ describe('CPT-12: choosing from a character celebration', () => {
       enqueueCelebration({ ...character, key: 'another-batch:s1:step-1', batchId: 'another-batch', auto: true });
       renderBoard();
       expect(screen.getByText('A new character reward!')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Choose now' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Great!' })).toBeTruthy();
+      // The child may walk up to the celebrating board.
+      expect(screen.getByRole('button', { name: 'Choose now' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Later' })).toBeTruthy();
       act(() => vi.advanceTimersByTime(5_000));
+      expect(screen.queryByTestId('step-celebration')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starting to choose on a card another device brought stops its timer for good; Later then closes it', () => {
+    vi.useFakeTimers();
+    try {
+      enqueueCelebration({ ...character, key: 'remote:s1:step-1', batchId: 'remote', auto: true });
+      enqueueCelebration({ ...character, key: 'remote:s2:step-1', batchId: 'remote', studentId: 's2', auto: true });
+      renderBoard();
+      act(() => vi.advanceTimersByTime(3_000));
+      fireEvent.click(screen.getByRole('button', { name: 'Choose now: Ada Kurgu' }));
+      expect(screen.getByTestId('embedded-chooser').textContent).toBe(`${LESSON}/s1`);
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(screen.getByTestId('embedded-chooser')).toBeTruthy();
+      // Back to the card without choosing: the timer does not start again.
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel test choice' }));
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(screen.getByTestId('step-celebration-card')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Later' }));
       expect(screen.queryByTestId('step-celebration')).toBeNull();
     } finally {
       vi.useRealTimers();

@@ -11,7 +11,7 @@
  * server's clock. Minus points make no sound and no animation; a plus plays the existing
  * `pointAwarded` cue, only on the device where the teacher tapped, at the tap.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { applyPoints, reachedByGive } from '../../../domain/classPoints.ts';
 import { MINUS_SHOWN_MS } from '../../../shared/classPoints.ts';
@@ -22,7 +22,7 @@ import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts'
 import { queryClient } from '../../lib/queryClient.ts';
 import { playEvent } from '../../themes/index.tsx';
 import { activeLessonsKey, lessonKey, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
-import { dropCelebrations, enqueueCelebration, type CelebrationItem } from './stepCelebrations.ts';
+import { dropCelebrations, enqueueCelebration, rememberLocalBatch, type CelebrationItem } from './stepCelebrations.ts';
 
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
@@ -53,6 +53,25 @@ export function useClassPointsView(contextId: string, lessonId: string | undefin
     refetchInterval: 30_000,
     enabled,
   });
+}
+
+/** How often an open card or chooser asks again (an administrator can remove a picture while it is open). */
+export const OPEN_REVALIDATE_MS = 10_000;
+
+/**
+ * Keeps a mounted card or chooser true (D-223 second review): refetches `refetch` when the polled lesson state's
+ * picture of this child changes (a removal by an administrator or the owner drops the choice from that map),
+ * and `OPEN_REVALIDATE_MS` is the interval the caller's own query uses for everything the map cannot show (an
+ * earned or starting picture nobody had chosen). Skips the first render: the query just ran.
+ */
+export function useRefetchOnPictureChange(contextId: string, studentId: string, refetch: () => unknown): void {
+  const pictureId = usePointsState(contextId)?.characterPictures?.[studentId] ?? null;
+  const last = useRef(pictureId);
+  useEffect(() => {
+    if (last.current === pictureId) return;
+    last.current = pictureId;
+    void refetch();
+  }, [pictureId, refetch]);
 }
 
 // ---------------------------------------------------------------- the 30-second lines
@@ -124,6 +143,7 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   const at = serverNow();
   const queued = getOutbox().enqueue('classPoints.give', { contextId, lessonId, ruleId: rule.id, studentIds, givenAt: at }, { contextId, lessonId });
   const opId = await queued;
+  rememberLocalBatch(opId); // its confirmed cue is this tab's own, whether or not the tap predicted a step
   // The steps this give reaches, predicted from the lesson state with the same rule as the server (D-224): the
   // board celebrates them at the tap, in the path of the action; the poll that brings the same key plays nothing.
   const reachedNow = predictReached(contextId, rule, studentIds, opId);

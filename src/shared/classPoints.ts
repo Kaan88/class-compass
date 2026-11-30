@@ -56,3 +56,10 @@ export const REACHED_CUE_FRESH_MS = 15_000;
 /** A reason for taking a reward away: only the teacher sees it. */
 export const TAKE_REASON_MIN = 3;
 export const TAKE_REASON_MAX = 200;
+
+/**
+ * A short reference of a character picture (D-223 second review): the last six characters of its id, so a teacher and
+ * an administrator can tell two uploads with the same owner and name apart. Shown on the library card and in the
+ * administrator's list; never a secret and not unique by itself.
+ */
+export const pictureRef = (id: string): string => id.replace(/-/gu, '').slice(-6).toUpperCase();

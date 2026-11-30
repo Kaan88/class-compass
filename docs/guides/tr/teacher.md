@@ -487,8 +487,10 @@ resimler silinmez ve çocukların seçimleri değişmez.
 
 **Sınıf puanı ödülleri** bölümünde bir karakter basamağı, seçtiğiniz resimleri veya aşamaları açar.
 Eklediğiniz bir resim, o basamağa daha önce ulaşmış çocuklar için de açılır. Resmi basamaktan
-çıkarmak onu bu çocuklardan geri almaz. Çocuk basamağa ulaştığında puanı verdiğiniz cihazda
-**Şimdi seç** düğmesini kullanın veya **Sonra** ile kutlamayı kapatın.
+çıkarmak onu bu çocuklardan geri almaz. Çocuk basamağa ulaştığında **Şimdi seç** düğmesini (puanı verdiğiniz cihazda ya da çocuğun
+yanına gelebileceği sınıf tahtasında) kullanın veya **Sonra** ile kutlamayı kapatın. Başka bir
+cihazın getirdiği kutlama, biri seçmeye başlamadıkça kendiliğinden kapanır. Kaldırılmış bir karakter
+basamağı ancak resmi varsa yeniden kullanılabilir; önce **Resimleri düzenle** düğmesini kullanın.
 
 Sonradan seçim yapmak için tahtada çocuğun adına dokunup **Karakter seç** düğmesine basın. Çocuk
 başlangıç setinden veya açtığı resimlerden birini seçip **Bu olsun!** düğmesine basar. Karakter
