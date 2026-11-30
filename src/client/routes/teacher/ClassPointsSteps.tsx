@@ -61,7 +61,8 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
   });
   const hasText = Boolean(label.en?.trim() || label.tr?.trim());
   const kindLocked = (step?.reachedBy ?? 0) > 0;
-  const valid = validPoints && (kind === 'character' ? library.isSuccess && selectedIds.length > 0 : hasText) && preview.data?.available !== false;
+  const hasLivePicture = pictures.some((p) => !p.archived && selectedIds.includes(p.id));
+  const valid = validPoints && (kind === 'character' ? library.isSuccess && hasLivePicture : hasText) && preview.data?.available !== false;
   const save = async () => {
     const body = { threshold, kind, label: kind === 'privilege' ? label : {}, pictureIds: kind === 'character' ? selectedIds : [] };
     const r = await run(() => (step ? call(S.updatePointStep, { stepId: step.id, ...body }) : call(S.createPointStep, { contextId, ...body })), { success: t('common.saved'), invalidate: [ALL] });
@@ -95,6 +96,7 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
             {library.isPending ? <p role="status">{t('common.loading')}</p> : null}
             {library.error ? <Alert>{errorText(t, library.error)}</Alert> : null}
             {library.isSuccess && !pictures.length ? <p>{t('classPoints.steps.noPictures')}</p> : null}
+            {selectedIds.length > 0 && !hasLivePicture ? <Alert kind="warning">{t('error.STEP_PICTURES_REQUIRED')}</Alert> : null}
             <div className="cc-step-pictures">
               {pictures.map((p) => {
                 const selected = pictureIds.includes(p.id);

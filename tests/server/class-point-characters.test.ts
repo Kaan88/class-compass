@@ -60,6 +60,10 @@ const stepUrl = (id: string) => `/api/teacher/class-points/steps/${id}`;
 const rewardUrl = (id: string, action: 'take-away' | 'give-back') => `/api/teacher/class-points/reached/${id}/${action}`;
 const newStep = (threshold: number, pictureIds?: string[]) => s.teacherA.post(`${pointsBase()}/steps`, { threshold, kind: 'character', pictureIds });
 const rewardRows = async (studentId = ada.id) => (await ok(s.teacherA.get(pointsBase()))).students.find((r: { id: string }) => r.id === studentId).rewards;
+const auditAfter = (action: string, id: string) => {
+  const row = env.db.$client.prepare('select after_json from audit_events where action = ? and entity_id = ? order by id desc limit 1').get(action, id) as { after_json: string };
+  return JSON.parse(row.after_json);
+};
 const plus = async (lessonId: string, studentId = ada.id) => {
   const { rules } = await ok(s.teacherA.get(`${pointsBase()}/rules`));
   const ruleId = rules.find((r: { value: number }) => r.value === 1).id;
@@ -205,7 +209,9 @@ it('CPT-12 / ACC-10: a reached step opens only the earned picture; only losing t
   expect(rewards.map((r: { stepId: string; pictures: unknown }) => [r.stepId, r.pictures])).toEqual([[first.id, [picture]], [second.id, [picture]]]);
   await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
   expect((await ok(options(s.ctxA.id, lessonId))).current).toEqual(picture);
+  expect(auditAfter('classPoints.reward_take_away', rewards[0].reachedId)).toEqual({ studentId: ada.id, stepId: first.id });
   await ok(s.teacherA.post(rewardUrl(rewards[1].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
+  expect(auditAfter('classPoints.reward_take_away', rewards[1].reachedId)).toEqual({ studentId: ada.id, stepId: second.id, choiceCleared: picture.id });
   expect(await ok(options(s.ctxA.id, lessonId))).toEqual({ current: null, options: starters });
   expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(false);
   expect((await lessonState(s.teacherA, s.ctxA.id)).classPoints.characterPictures?.[ada.id]).toBeUndefined();
@@ -214,14 +220,20 @@ it('CPT-12 / ACC-10: a reached step opens only the earned picture; only losing t
 
   await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'give-back')));
   expect(await ok(options(s.ctxA.id, lessonId))).toMatchObject({ current: null, options: expect.arrayContaining([picture]) });
-  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
   await ok(edit(picture.id, { starting: true }));
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
   await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
   expect((await ok(options(s.ctxA.id, lessonId))).current?.id).toBe(picture.id); // Still a starting choice.
+  await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'give-back')));
+  await ok(edit(picture.id, { starting: false }));
+  expect((await ok(options(s.ctxA.id, lessonId))).current?.id).toBe(picture.id);
+  await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
+  expect((await ok(options(s.ctxA.id, lessonId))).current).toBeNull(); // It is no longer a starting choice.
 });
 
-it('CPT-6 / CPT-12: configured pictures must be owned and available; edits and archive preserve earlier grants, but Undo removes a lost grant', async () => {
+it('CPT-6 / CPT-12: changing links adds to earlier grants without revoking; Undo audits only choices whose grants it removed', async () => {
   const bora = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Bora Kurgu' });
+  const boraPhone = await openLink(env, await linkUrl(s.teacherA, s.c3a.id, bora.id));
   const lessonId = await run();
   const old = await uploaded();
   const next = await ok(upload(await drawing('#70a6be')));
@@ -238,10 +250,11 @@ it('CPT-6 / CPT-12: configured pictures must be owned and available; edits and a
   expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [foreign.id] })).status).toBe(404);
   expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].pictureIds).toEqual([old.id]);
   expect((await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [next.id] }))).step.pictureIds).toEqual([next.id]);
+  expect((await ok(options(s.ctxA.id, lessonId))).options).toEqual(expect.arrayContaining([old, next]));
   const batchId = await plus(lessonId, bora.id);
   expect((await choose(s.ctxA.id, lessonId, next.id, undefined, bora.id)).ok).toBe(true);
   await ok(s.teacherA.post(`${stepUrl(step.id)}/archive`, { archived: true }));
-  expect((await rewardRows())[0].pictures).toEqual([old]);
+  expect((await rewardRows())[0].pictures).toEqual([old, next]);
   expect((await rewardRows(bora.id))[0].pictures).toEqual([next]);
   expect((await ok(options(s.ctxA.id, lessonId))).options).toContainEqual(old);
   expect((await ok(options(s.ctxA.id, lessonId, bora.id))).options).not.toContainEqual(old);
@@ -249,19 +262,60 @@ it('CPT-6 / CPT-12: configured pictures must be owned and available; edits and a
   expect(undo.ok, JSON.stringify(undo)).toBe(true);
   expect(await rewardRows(bora.id)).toEqual([]);
   expect((await ok(options(s.ctxA.id, lessonId, bora.id))).current).toBeNull();
-  expect((await raw(s.teacherA, classroomImage(s.ctxA.id, next.id))).statusCode).toBe(404);
+  expect(auditAfter('classPoints.steps_undo', batchId)).toEqual({
+    removed: [{ studentId: bora.id, stepId: step.id }], kept: 0, choiceCleared: [{ studentId: bora.id, pictureId: next.id }],
+  });
+  expect((await raw(boraPhone, studentImage(s.ctxA.id, next.id))).statusCode).toBe(404);
+  expect((await raw(s.teacherA, classroomImage(s.ctxA.id, next.id))).statusCode).toBe(200); // Ada still earned it.
   expect((await ok(options(s.ctxA.id, lessonId))).current).toEqual(old);
 });
 
 it('CPT-12: a previously unconfigured character step grants its first pictures to children who already reached it', async () => {
   const lessonId = await run();
-  const step = (await ok(newStep(1))).step;
+  const id = v7();
+  // S38b allowed a character step before links existed.
+  env.db.$client.prepare("insert into class_point_steps (id, context_id, threshold, kind, label_json, created_by, created_at, updated_at) values (?, ?, 1, 'character', '{}', ?, 1, 1)")
+    .run(id, s.ctxA.id, s.ayse.id);
   await plus(lessonId);
   expect((await rewardRows())[0].pictures).toEqual([]);
   const picture = await uploaded();
-  await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [picture.id] }));
+  await ok(s.teacherA.patch(stepUrl(id), { pictureIds: [picture.id] }));
   expect((await rewardRows())[0].pictures).toEqual([picture]);
   expect((await ok(options(s.ctxA.id, lessonId))).options).toContainEqual(picture);
+});
+
+it('CPT-12: saving a character step requires live art, and poll availability follows picture archive', async () => {
+  const lessonId = await run();
+  const picture = await uploaded();
+  expect((await newStep(1)).body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
+  expect((await newStep(1, [])).status).toBe(400);
+  const { step } = await ok(newStep(1, [picture.id]));
+  expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [] })).body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
+  const url = `/api/classroom/contexts/${s.ctxA.id}/lesson`;
+  const before = await raw(s.teacherA, url);
+  expect(before.json().classPoints.steps).toEqual([expect.objectContaining({ id: step.id, hasPictures: true })]);
+  await ok(edit(picture.id, { starting: false, archived: true }));
+  const after = await raw(s.teacherA, url, { 'if-none-match': String(before.headers.etag) });
+  expect(after.statusCode).toBe(200);
+  expect(after.json().classPoints.steps).toEqual([expect.objectContaining({ id: step.id, hasPictures: false })]);
+  expect((await s.teacherA.patch(stepUrl(step.id), { threshold: 2 })).body.error.details.reason).toBe('STEP_PICTURES_REQUIRED');
+  expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].threshold).toBe(1);
+  expect((await ok(options(s.ctxA.id, lessonId))).options).not.toContainEqual(picture);
+});
+
+it('CPT-12 / ACC-10: admin removal deletes step links and hides a linked, earned and chosen picture', async () => {
+  const lessonId = await run();
+  const picture = await uploaded();
+  const { step } = await ok(newStep(1, [picture.id]));
+  await plus(lessonId);
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
+  await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
+  expect(env.db.$client.prepare('select * from class_point_step_pictures where step_id = ?').all(step.id)).toEqual([]);
+  expect((await ok(options(s.ctxA.id, lessonId))).current).toBeNull();
+  expect((await lessonState(s.teacherA, s.ctxA.id)).classPoints.steps[0].hasPictures).toBe(false);
+  expect((await rewardRows())[0]).toMatchObject({ stepId: step.id, pictures: [] });
+  expect((await raw(s.teacherA, classroomImage(s.ctxA.id, picture.id))).statusCode).toBe(404);
+  expect((await raw(adaPhone, studentImage(s.ctxA.id, picture.id))).statusCode).toBe(404);
 });
 
 it('CPT-12 / UX-11: 40 choices keep the ETag short and RFC-valid; changing and changing back at the same clock time are seen', async () => {

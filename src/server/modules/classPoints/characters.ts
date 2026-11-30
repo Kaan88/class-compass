@@ -19,7 +19,7 @@ import { studentScope } from '../links/scope.ts';
 import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../school/modules.ts';
 import { assertOwnsContext, getClass, isClassWritable, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
-import { STARTER_CHARACTERS, starterRaster } from './starterArt.ts';
+import { DEMO_REWARD_CHARACTER, STARTER_CHARACTERS, starterRaster } from './starterArt.ts';
 import { earnedPictureIds } from './steps.ts';
 
 type Picture = typeof classPointPictures.$inferSelect;
@@ -59,6 +59,23 @@ export function ensureCharacterStarters(ctx: RequestContext, ownerId: string): v
   });
 }
 
+/** Demo history only: an original that must be earned, not a fourth default starting choice. */
+export function ensureDemoRewardPicture(ctx: RequestContext): string {
+  assertLibraryAvailable(ctx.db);
+  const ownerUserId = requireUser(ctx).id;
+  return tx(ctx.db, () => {
+    const { key, name } = DEMO_REWARD_CHARACTER;
+    const inserted = ctx.db.insert(classPointPictures).values({ id: newId(), ownerUserId, starterKey: key, nameJson: name, starting: false })
+      .onConflictDoNothing({ target: [classPointPictures.ownerUserId, classPointPictures.starterKey] }).returning({ id: classPointPictures.id }).get();
+    if (inserted) {
+      auditPicture(ctx, 'starters', inserted.id, { ownerId: ownerUserId, count: 1 });
+      return inserted.id;
+    }
+    return ctx.db.select({ id: classPointPictures.id }).from(classPointPictures)
+      .where(and(eq(classPointPictures.ownerUserId, ownerUserId), eq(classPointPictures.starterKey, key))).get()!.id;
+  });
+}
+
 function getPicture(db: Db, pictureId: string, ownerId?: string): Picture {
   const r = db.select().from(classPointPictures).where(and(live, eq(classPointPictures.id, pictureId), ownerId ? eq(classPointPictures.ownerUserId, ownerId) : undefined)).get();
   if (!r) throw missing();
@@ -91,12 +108,13 @@ export function library(ctx: RequestContext): z.infer<typeof C.listCharacters.ou
 }
 
 /** The configured links of steps already resolved in their context by steps.ts. */
-export function stepPictureIds(db: Db, ownerId: string, stepIds: string[]): Map<string, string[]> {
+export function stepPictureIds(db: Db, ownerId: string, stepIds: string[], activeOnly = false): Map<string, string[]> {
   const byStep = new Map<string, string[]>();
   if (!stepIds.length) return byStep;
   const rows = db.select({ stepId: classPointStepPictures.stepId, pictureId: classPointStepPictures.pictureId }).from(classPointStepPictures)
     .innerJoin(classPointPictures, eq(classPointPictures.id, classPointStepPictures.pictureId))
-    .where(and(inArray(classPointStepPictures.stepId, stepIds), libraryWhere(ownerId))).orderBy(classPointStepPictures.pictureId).all();
+    .where(and(inArray(classPointStepPictures.stepId, stepIds), libraryWhere(ownerId), activeOnly ? isNull(classPointPictures.archivedAt) : undefined))
+    .orderBy(classPointStepPictures.pictureId).all();
   for (const { stepId, pictureId } of rows) {
     if (!byStep.has(stepId)) byStep.set(stepId, []);
     byStep.get(stepId)!.push(pictureId);
@@ -273,12 +291,14 @@ export function hasCharacterChoice(db: Db, studentId: string, contextIds: string
     .where(and(eq(classPointChoices.studentId, studentId), inArray(classPointChoices.contextId, contextIds))).get();
 }
 
-/** Drop only a choice this lost grant supported, and only when no other source still supports it. */
-export function clearRevokedChoice(db: Db, context: ContextRow, studentId: string, lost: readonly string[]) {
-  if (!lost.length) return;
+/** Drop only a choice this lost grant supported, and return its picture ID for the caller's audit. */
+export function clearRevokedChoice(db: Db, context: ContextRow, studentId: string, lost: readonly string[]): string | undefined {
+  if (!lost.length) return undefined;
   const choice = choicesIn(db, context, studentId).get()?.picture;
-  if (!choice || choice.starting || !lost.includes(choice.id) || earnedPictureIds(db, context.id, [studentId]).has(choice.id)) return;
+  // Use current eligibility: having been in the starting set when chosen does not replace a lost grant.
+  if (!choice || !lost.includes(choice.id) || choice.starting || earnedPictureIds(db, context.id, [studentId]).has(choice.id)) return undefined;
   db.delete(classPointChoices).where(and(eq(classPointChoices.contextId, context.id), eq(classPointChoices.studentId, studentId))).run();
+  return choice.id;
 }
 
 function ownsForRead(ctx: RequestContext, contextId: string) {

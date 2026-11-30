@@ -12,6 +12,7 @@
  * the peak rule. Taking a reward away is a mark on the row (`taken_*`) with a reason only the teacher sees:
  * the reason is in no audit entry, classroom or student response.
  */
+import { createHash } from 'node:crypto';
 import { and, asc, count, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import type { z } from 'zod';
 import { childrenReachingAtOnce, nextStep, reachedByGive, reachedQuietly, thresholdAvailable, undoReached, type LadderStep as DomainStep, type ReachedInsert } from '../../../domain/classPoints.ts';
@@ -71,7 +72,8 @@ export function earnedPictureIds(db: Db, contextId: string, studentIds: readonly
 }
 
 const domainStep = (s: StepRow): DomainStep => ({ id: s.id, threshold: s.threshold, archived: s.archivedAt !== null });
-const ladderDto = (s: StepRow): C.LadderStep => ({ id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson });
+const characterStepsWithPictures = (db: Db, ownerId: string, steps: readonly StepRow[]) =>
+  stepPictureIds(db, ownerId, steps.filter((s) => s.kind === 'character').map((s) => s.id), true);
 const cardStep = (s: { threshold: number; kind: C.StepKind; label: LocalizedTextValue }): C.CardStep => ({ threshold: s.threshold, kind: s.kind, label: s.label });
 const rosterIds = (ctx: RequestContext, context: ContextRow): string[] => {
   const cls = getClass(ctx.db, context.classId);
@@ -79,11 +81,13 @@ const rosterIds = (ctx: RequestContext, context: ContextRow): string[] => {
 };
 
 /** Changes whenever a row is reached, taken away or given back, or a step is edited (the lesson state's ETag). */
-export function stepsStamp(db: Db, contextId: string): string {
+export function stepsStamp(db: Db, contextId: string, ownerId?: string): string {
   const reached = db.select({ n: count(), at: max(classPointReached.reachedAt), taken: max(classPointReached.takenAt) }).from(classPointReached).where(eq(classPointReached.contextId, contextId)).get();
   const given = db.select({ n: count() }).from(classPointReached).where(and(eq(classPointReached.contextId, contextId), isNotNull(classPointReached.takenAt))).get();
   const steps = db.select({ n: count(), at: max(classPointSteps.updatedAt) }).from(classPointSteps).where(eq(classPointSteps.contextId, contextId)).get();
-  return `${reached?.n ?? 0}.${reached?.at ?? 0}.${reached?.taken ?? 0}.${given?.n ?? 0}.${steps?.n ?? 0}.${steps?.at ?? 0}`;
+  const pictureSteps = ownerId ? [...characterStepsWithPictures(db, ownerId, stepsOf(db, contextId)).keys()].sort() : [];
+  const pictures = pictureSteps.length ? createHash('sha256').update(JSON.stringify(pictureSteps)).digest('base64url').slice(0, 16) : 'none';
+  return `${reached?.n ?? 0}.${reached?.at ?? 0}.${reached?.taken ?? 0}.${given?.n ?? 0}.${steps?.n ?? 0}.${steps?.at ?? 0}.${pictures}`;
 }
 
 /**
@@ -91,8 +95,13 @@ export function stepsStamp(db: Db, contextId: string): string {
  * running lesson that still stand (`batchId:studentId`, not voided): only a step one of them reached is a cue (D-224).
  * `reachedIds` keeps a reward the teacher took away: the child still does not earn it again (D-221).
  */
-export function lessonStepState(db: Db, contextId: string, studentIds: readonly string[], liveGives: ReadonlySet<string>, now: number) {
-  const steps = stepsOf(db, contextId).map(ladderDto);
+export function lessonStepState(db: Db, contextId: string, studentIds: readonly string[], liveGives: ReadonlySet<string>, now: number, ownerId?: string) {
+  const live = stepsOf(db, contextId);
+  const pictureSteps = ownerId ? characterStepsWithPictures(db, ownerId, live) : new Map();
+  const steps: C.LadderStep[] = live.map((s) => ({
+    id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson,
+    ...(s.kind === 'character' ? { hasPictures: pictureSteps.has(s.id) } : {}),
+  }));
   const rows = reachedOf(db, contextId, studentIds);
   const reachedIds: Record<string, string[]> = {};
   for (const r of rows) (reachedIds[r.studentId] ??= []).push(r.stepId);
@@ -248,13 +257,18 @@ export function undoReachedRows(ctx: RequestContext, context: ContextRow, batchI
   const unbatchIds = plan.unbatch.map((r) => byKey.get(keyOf(r))!.id);
   if (removeIds.length) ctx.db.delete(classPointReached).where(inArray(classPointReached.id, removeIds)).run();
   if (unbatchIds.length) ctx.db.update(classPointReached).set({ batchId: null }).where(inArray(classPointReached.id, unbatchIds)).run();
-  if (removeIds.length || unbatchIds.length) {
-    audit(ctx.db, ctx.actor, { action: 'classPoints.steps_undo', entity: 'class_point_batch', entityId: batchId, after: { removed: plan.remove.map((r) => ({ studentId: r.studentId, stepId: r.stepId })), kept: unbatchIds.length } }, now);
-  }
   writeReached(ctx, context, plan.add, now, 'undo');
+  const choiceCleared: Array<{ studentId: string; pictureId: string }> = [];
   for (const removed of plan.remove) {
     const row = byKey.get(keyOf(removed))!;
-    clearRevokedChoice(ctx.db, context, row.studentId, row.pictureIdsSnapshotJson ?? []);
+    const pictureId = clearRevokedChoice(ctx.db, context, row.studentId, row.pictureIdsSnapshotJson ?? []);
+    if (pictureId) choiceCleared.push({ studentId: row.studentId, pictureId });
+  }
+  if (removeIds.length || unbatchIds.length) {
+    audit(ctx.db, ctx.actor, {
+      action: 'classPoints.steps_undo', entity: 'class_point_batch', entityId: batchId,
+      after: { removed: plan.remove.map((r) => ({ studentId: r.studentId, stepId: r.stepId })), kept: unbatchIds.length, ...(choiceCleared.length ? { choiceCleared } : {}) },
+    }, now);
   }
 }
 
@@ -293,6 +307,7 @@ const getStep = (db: Db, id: string): StepRow => {
 
 const takenThreshold = () => new AppError('CONFLICT', 'Another step already has this number of points', { reason: 'STEP_THRESHOLD_TAKEN' });
 const textRequired = () => new AppError('VALIDATION', 'A privilege needs its text', { reason: 'STEP_TEXT_REQUIRED' });
+const picturesRequired = () => new AppError('VALIDATION', 'A character step needs at least one available picture', { reason: 'STEP_PICTURES_REQUIRED' });
 
 function saved(ctx: RequestContext, context: ContextRow, stepId: string, quietly: number): C.StepSaved {
   const s = getStep(ctx.db, stepId);
@@ -300,16 +315,25 @@ function saved(ctx: RequestContext, context: ContextRow, stepId: string, quietly
   return { step: stepDto(s, reachedCounts(ctx.db, s.contextId).get(s.id) ?? 0, pictureIds), quietly };
 }
 
-function setStepPictures(ctx: RequestContext, context: ContextRow, stepId: string, kind: C.StepKind, requested: readonly string[]) {
+function setStepPictures(ctx: RequestContext, context: ContextRow, stepId: string, kind: C.StepKind, requested: readonly string[], before: readonly string[] = []) {
   if (kind !== 'character' && requested.length) throw new AppError('VALIDATION', 'Only character steps unlock pictures', { reason: 'STEP_PICTURES_REQUIRE_CHARACTER' });
   const ids = replaceStepPictures(ctx.db, context.teacherId, stepId, requested);
-  if (ids.length) {
-    // S38b and legacy/unconfigured character steps can have reached rows without any grant yet.
-    // Their first configuration is quiet, and still respects any existing take-away.
-    ctx.db.update(classPointReached).set({ pictureIdsSnapshotJson: ids }).where(and(
+  if (kind === 'character' && !stepPictureIds(ctx.db, context.teacherId, [stepId], true).has(stepId)) throw picturesRequired();
+  const added = ids.filter((id) => !before.includes(id));
+  if (added.length) {
+    // Extend existing grants quietly, including taken ones (which stay inactive until given back).
+    // Removing a link only changes future reaches; it never removes a picture from a snapshot.
+    const grants = ctx.db.select().from(classPointReached).where(and(
       eq(classPointReached.contextId, context.id), eq(classPointReached.stepId, stepId),
-      eq(classPointReached.kindSnapshot, 'character'), isNull(classPointReached.pictureIdsSnapshotJson),
-    )).run();
+      eq(classPointReached.kindSnapshot, 'character'),
+    )).all();
+    for (const row of grants) {
+      const existing = row.pictureIdsSnapshotJson ?? [];
+      const merged = [...new Set([...existing, ...added])];
+      if (merged.length !== existing.length) {
+        ctx.db.update(classPointReached).set({ pictureIdsSnapshotJson: merged }).where(eq(classPointReached.id, row.id)).run();
+      }
+    }
   }
   return ids;
 }
@@ -325,7 +349,7 @@ export function createStep(ctx: RequestContext, input: In<typeof C.createPointSt
     const now = ctx.now();
     const id = newId();
     ctx.db.insert(classPointSteps).values({ id, contextId: context.id, threshold: input.threshold, kind: input.kind, labelJson: label, archivedAt: null, createdBy: userId(ctx), createdAt: now, updatedAt: now }).run();
-    const pictureIds = input.pictureIds ? setStepPictures(ctx, context, id, input.kind, input.pictureIds) : [];
+    const pictureIds = setStepPictures(ctx, context, id, input.kind, input.pictureIds ?? []);
     audit(ctx.db, ctx.actor, { action: 'classPoints.step_create', entity: 'class_point_step', entityId: id, after: { contextId: context.id, threshold: input.threshold, kind: input.kind, label, pictureIds } }, now);
     return saved(ctx, context, id, reachQuietly(ctx, context, 'step_added'));
   });
@@ -346,7 +370,8 @@ export function updateStep(ctx: RequestContext, input: In<typeof C.updatePointSt
     const beforePictures = stepPictureIds(ctx.db, context.teacherId, [step.id]).get(step.id) ?? [];
     ctx.db.update(classPointSteps).set({ threshold, kind, labelJson: label, updatedAt: now }).where(eq(classPointSteps.id, step.id)).run();
     const requested = input.pictureIds ?? (kind !== step.kind ? [] : undefined);
-    const pictureIds = requested ? setStepPictures(ctx, context, step.id, kind, requested) : beforePictures;
+    const pictureIds = requested ? setStepPictures(ctx, context, step.id, kind, requested, beforePictures) : beforePictures;
+    if (!requested && kind === 'character' && !stepPictureIds(ctx.db, context.teacherId, [step.id], true).has(step.id)) throw picturesRequired();
     // A privilege still waiting shows the corrected words; a done one keeps what it said.
     if (kind === 'privilege' && JSON.stringify(label) !== JSON.stringify(step.labelJson)) {
       ctx.db.update(classPointReached).set({ labelSnapshotJson: label }).where(and(eq(classPointReached.stepId, step.id), isNull(classPointReached.doneDate))).run();
@@ -473,9 +498,9 @@ export function takeAway(ctx: RequestContext, reachedId: string, reason: string)
     if (row.takenAt !== null) throw new AppError('CONFLICT', 'This reward was already taken away', { reason: 'REWARD_TAKEN_AWAY' });
     const now = ctx.now();
     ctx.db.update(classPointReached).set({ takenAt: now, takenBy: userId(ctx), takeReason: reason }).where(eq(classPointReached.id, row.id)).run();
-    clearRevokedChoice(ctx.db, context, row.studentId, row.pictureIdsSnapshotJson ?? []);
+    const choiceCleared = clearRevokedChoice(ctx.db, context, row.studentId, row.pictureIdsSnapshotJson ?? []);
     // The reason is the teacher's alone: not in the audit entry either.
-    audit(ctx.db, ctx.actor, { action: 'classPoints.reward_take_away', entity: 'class_point_reached', entityId: row.id, after: { studentId: row.studentId, stepId: row.stepId } }, now);
+    audit(ctx.db, ctx.actor, { action: 'classPoints.reward_take_away', entity: 'class_point_reached', entityId: row.id, after: { studentId: row.studentId, stepId: row.stepId, ...(choiceCleared ? { choiceCleared } : {}) } }, now);
     return { ok: true as const };
   });
 }

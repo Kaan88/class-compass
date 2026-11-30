@@ -85,6 +85,7 @@ export const tr = {
   'card.level.2': 'Epey',
   'error.NETWORK': 'Sunucuya bağlanılamadı. Ağı kontrol edip yeniden deneyin.',
   'error.VALIDATION': 'Bazı bilgiler geçerli değil. Kontrol edip yeniden deneyin.',
+  'error.STEP_PICTURES_REQUIRED': 'Arşivde olmayan en az bir resim seçin.',
   'error.UNAUTHENTICATED': 'Lütfen yeniden giriş yapın.',
   'error.NOT_FOUND': 'Bu öge artık yok.',
   'error.CONFLICT': 'Bu, mevcut bilgilerle çakışıyor.',

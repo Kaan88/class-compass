@@ -30,7 +30,13 @@ vi.mock('../../src/client/modules/lessons/lessonClient.ts', async (importOrigina
   useLessonRoster: () => ({ data: { students: [{ id: 's1', fullName: 'Ada Kurgu' }, { id: 's2', fullName: 'Bora Kurgu' }] } }),
 }));
 vi.mock('../../src/client/modules/classPoints/CharacterChooser.tsx', () => ({
-  CharacterChooser: ({ studentId, lessonId }: { studentId: string; lessonId: string }) => <div data-testid="embedded-chooser">{lessonId}/{studentId}</div>,
+  CharacterChooser: ({ studentId, lessonId, onClose, onChosen }: { studentId: string; lessonId: string; onClose: () => void; onChosen: () => void }) => (
+    <>
+      <div data-testid="embedded-chooser">{lessonId}/{studentId}</div>
+      <button type="button" onClick={onChosen}>Confirm test choice</button>
+      <button type="button" onClick={onClose}>Cancel test choice</button>
+    </>
+  ),
 }));
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
@@ -209,18 +215,27 @@ describe('CPT-12: choosing from a character celebration', () => {
       <StepCelebrationWatcher context={{ id: CTX } as BoardWatcherProps['context']} layoutSource="default" />
     </I18nProvider>,
   );
-  const character = { ...cue({ kind: 'character' }), contextId: CTX };
+  const character = { ...cue({ kind: 'character' }), contextId: CTX, hasPictures: true };
 
-  it('the giving tab opens the chooser for the named child of the batch', () => {
+  it('opens the chooser once per child across steps, marks a confirmed child done and refocuses the card', () => {
     enqueueCelebration(character);
     enqueueCelebration({ ...character, key: 'b1:s2:step-1', studentId: 's2' });
+    enqueueCelebration({ ...character, key: 'b1:s2:step-2', studentId: 's2', stepId: 'step-2', threshold: 4 });
     renderBoard();
     fireEvent.click(screen.getByRole('button', { name: 'Choose now: Bora Kurgu' }));
     expect(screen.getByTestId('embedded-chooser').textContent).toBe(`${LESSON}/s2`);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm test choice' }));
+    expect(document.activeElement).toBe(screen.getByTestId('step-celebration-card'));
+    expect(screen.getByText('Bora Kurgu chose a character')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose now: Bora Kurgu' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose now: Ada Kurgu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel test choice' }));
+    expect(screen.getByRole('button', { name: 'Choose now: Ada Kurgu' })).toBeTruthy();
+    expect(screen.queryByText('Ada Kurgu chose a character')).toBeNull();
   });
 
-  it('Later dismisses the giving tab in Turkish; a remote display has no choice buttons and closes itself', () => {
+  it('Later dismisses the giving tab in Turkish; a remote display has OK, no choice buttons, and closes itself', () => {
     enqueueCelebration(character);
     const local = renderBoard('tr');
     expect(screen.getByRole('button', { name: 'Şimdi seç' })).toBeTruthy();
@@ -234,10 +249,20 @@ describe('CPT-12: choosing from a character celebration', () => {
       expect(screen.getByText('A new character reward!')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Choose now' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Great!' })).toBeTruthy();
       act(() => vi.advanceTimersByTime(5_000));
       expect(screen.queryByTestId('step-celebration')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not offer Choose now when the predicted step has no live picture', async () => {
+    putState({ steps: [{ ...STEP, kind: 'character', hasPictures: false }] });
+    await giveToStudents({ contextId: CTX, lessonId: LESSON, rule: rule(1), studentIds: ['s1'] });
+    renderBoard();
+    expect(screen.getByTestId('step-celebration-step').getAttribute('data-kind')).toBe('character');
+    expect(screen.queryByRole('button', { name: 'Choose now' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Great!' })).toBeTruthy();
   });
 });

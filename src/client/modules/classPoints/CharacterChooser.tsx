@@ -13,7 +13,9 @@ import { awaitOrQueued } from '../lessons/lessonClient.ts';
 import { characterOptionsKey } from './classPointsClient.ts';
 
 /** Can be embedded in the tapped card or a reward screen without nesting dialogs. */
-export function CharacterChooser({ contextId, lessonId, studentId, onClose }: { contextId: string; lessonId: string; studentId: string; onClose: () => void }) {
+export function CharacterChooser({ contextId, lessonId, studentId, onClose, onChosen }: {
+  contextId: string; lessonId: string; studentId: string; onClose: () => void; onChosen?: () => void;
+}) {
   const { t, locale } = useI18n();
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -30,13 +32,13 @@ export function CharacterChooser({ contextId, lessonId, studentId, onClose }: { 
   useEffect(() => { heading.current?.focus(); }, []);
   const save = async () => {
     if (!selected || !valid) return;
-    if (selected === q.data?.current?.id) return onClose();
+    if (selected === q.data?.current?.id) return (onChosen ?? onClose)();
     setBusy(true);
     setNotice(null);
     try {
       const opId = await getOutbox().enqueue('classPoints.chooseCharacter', { contextId, lessonId, studentId, pictureId: selected }, { contextId, lessonId });
       if ((await awaitOrQueued(opId)).queued) setNotice('queued');
-      else onClose();
+      else (onChosen ?? onClose)();
     } catch {
       setNotice('failed');
       void q.refetch();

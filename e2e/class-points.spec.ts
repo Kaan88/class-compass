@@ -247,6 +247,7 @@ test('CPT-12: a character step opens its picture from the giving display; taking
     await expect(local.getByRole('button', { name: 'Later' })).toBeVisible();
     await expect(remote.locator(character)).toBeVisible({ timeout: 20_000 });
     await expect(remote.getByRole('button', { name: /Choose now|Later/ })).toHaveCount(0);
+    await expect(remote.getByRole('button', { name: 'Great!' })).toBeVisible();
     await display.p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
     await axe(display.p, 'step-celebration');
     await local.getByRole('button', { name: 'Choose now', exact: true }).click();

@@ -138,7 +138,7 @@ export function classPointsStamp(ctx: RequestContext, context: ContextRow): stri
     .from(classPointResets)
     .where(eq(classPointResets.contextId, context.id))
     .get();
-  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}-${stepsStamp(ctx.db, context.id)}`;
+  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}-${stepsStamp(ctx.db, context.id, context.teacherId)}`;
 }
 
 /**
@@ -189,7 +189,7 @@ export function classPointsState(ctx: RequestContext, context: ContextRow, lesso
     totals: Object.fromEntries([...totalsOf(ctx.db, context.id, roster)].filter(([, total]) => total > 0)),
     ...(Object.keys(characters).length ? { characterPictures: characters } : {}),
     ...lessonChanges(ctx.db, lesson.id, ctx.now()),
-    ...lessonStepState(ctx.db, context.id, roster, lessonLiveGives(ctx.db, lesson.id), ctx.now()),
+    ...lessonStepState(ctx.db, context.id, roster, lessonLiveGives(ctx.db, lesson.id), ctx.now(), context.teacherId),
   };
 }
 

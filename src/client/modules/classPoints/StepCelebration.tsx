@@ -11,7 +11,7 @@
  *
  * Character steps offer the chooser on the giving device only, inside the same dialog.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { CELEBRATION_MS, celebrate } from '../../themes/Celebration.tsx';
@@ -46,6 +46,9 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
   const { items, done } = useCelebration(context.id);
   const [choice, setChoice] = useState<{ batchId: string; contextId: string; studentId: string } | null>(null);
+  const [completed, setCompleted] = useState<{ batchId: string; contextId: string; students: string[] } | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const [returnFocus, setReturnFocus] = useState(false);
 
   // Steps other devices' gives reached (D-224): queued when fresh, otherwise only marked as played.
   useEffect(() => {
@@ -61,6 +64,10 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const batchId = items[0]?.batchId ?? null;
   const headline = sections[0]?.headline ?? null;
   const auto = items.length > 0 && items.every((i) => i.auto);
+  const selected = lessonId && choice?.batchId === batchId && choice.contextId === context.id ? choice.studentId : null;
+  useLayoutEffect(() => {
+    if (!selected && returnFocus) card.current?.focus();
+  }, [selected, returnFocus]);
 
   // One fanfare and full-screen show per give, when its card appears (never on load: only a step reached by a give is queued).
   useEffect(() => {
@@ -76,12 +83,42 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
 
   if (!items.length) return null;
   const children = [...new Set(items.map((i) => i.studentId))].map((id) => roster.find((s) => s.id === id)).filter((s) => s !== undefined);
-  const characterChildren = new Set(items.filter((i) => i.kind === 'character').map((i) => i.studentId));
-  const selected = lessonId && choice?.batchId === batchId && choice.contextId === context.id ? choice.studentId : null;
-  const close = () => { setChoice(null); done(); };
+  const hasPictures = (i: CelebrationItem) => state?.steps.find((s) => s.id === i.stepId)?.hasPictures ?? i.hasPictures ?? false;
+  const eligible = new Set(items.filter((i) => i.kind === 'character' && hasPictures(i) && nameOf(i.studentId)).map((i) => i.studentId));
+  const chosen = completed?.batchId === batchId && completed.contextId === context.id ? completed.students : [];
+  const canChoose = !auto && lessonId !== null && eligible.size > 0;
+  const later = canChoose && [...eligible].some((id) => !chosen.includes(id));
+  const seen = new Set<string>();
+  const actions = (g: (typeof sections)[number]) => {
+    if (!canChoose || !hasPictures(g.first)) return null;
+    const ids = g.studentIds.filter((id) => {
+      if (!eligible.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    return ids.length ? (
+      <div className="cc-row cc-wrap">
+        {ids.map((id) => chosen.includes(id) ? (
+          <span className="cc-chip" key={id}>{t('classPoints.cele.chosenNamed', { name: nameOf(id) })}</span>
+        ) : (
+          <Button key={id} variant="primary" onPress={() => {
+            setReturnFocus(false);
+            setChoice({ batchId: g.first.batchId, contextId: context.id, studentId: id });
+          }}>
+            {eligible.size === 1 ? t('classPoints.cele.chooseNow') : t('classPoints.cele.chooseNowNamed', { name: nameOf(id) })}
+          </Button>
+        ))}
+      </div>
+    ) : null;
+  };
+  const close = () => { setChoice(null); setCompleted(null); setReturnFocus(false); done(); };
+  const backToCard = () => {
+    setReturnFocus(true);
+    setChoice(null);
+  };
   const content = (
     <>
-      <div className="cc-stack cc-step-cele" data-testid="step-celebration-card">
+      <div className="cc-stack cc-step-cele" data-testid="step-celebration-card" tabIndex={-1} ref={card}>
         <div className="cc-row cc-step-cele__faces">
           {children.slice(0, 8).map((s) => (
             <Avatar key={s.id} name={s.fullName} id={s.id} hue={s.avatarHue} initials={s.initials} size="lg" />
@@ -106,34 +143,29 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
                   <IconImage />
                   <span>{t('classPoints.cele.character')}</span>
                 </p>
-                {!auto && lessonId ? (
-                  <div className="cc-row cc-wrap">
-                    {g.studentIds.filter((id) => nameOf(id)).map((id) => (
-                      <Button key={id} variant="primary" onPress={() => setChoice({ batchId: g.first.batchId, contextId: context.id, studentId: id })}>
-                        {characterChildren.size === 1 ? t('classPoints.cele.chooseNow') : t('classPoints.cele.chooseNowNamed', { name: nameOf(id) })}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
+                {actions(g)}
               </>
             )}
           </section>
         ))}
       </div>
-      {!auto || !characterChildren.size ? (
-        <DialogActions>
-          <Button variant={characterChildren.size ? 'secondary' : 'primary'} onPress={close} autoFocus data-testid="step-celebration-ok">
-            {t(characterChildren.size ? 'classPoints.cele.later' : 'classPoints.cele.ok')}
-          </Button>
-        </DialogActions>
-      ) : null}
+      <DialogActions>
+        <Button variant={later ? 'secondary' : 'primary'} onPress={close} autoFocus={!returnFocus} data-testid="step-celebration-ok">
+          {t(later ? 'classPoints.cele.later' : 'classPoints.cele.ok')}
+        </Button>
+      </DialogActions>
     </>
   );
   return (
     <Modal isOpen onOpenChange={(open) => (open ? null : close())} title={selected ? t('classPoints.cele.chooseFor', { name: nameOf(selected) }) : t('classPoints.cele.title')} testId="step-celebration">
       {selected && lessonId ? (
         <CharacterChooser key={selected} contextId={context.id} lessonId={lessonId} studentId={selected}
-          onClose={() => (characterChildren.size <= 1 ? close() : setChoice(null))} />
+          onClose={() => (children.length <= 1 ? close() : backToCard())}
+          onChosen={() => {
+            if (children.length <= 1) return close();
+            setCompleted({ batchId: batchId!, contextId: context.id, students: [...chosen, selected] });
+            backToCard();
+          }} />
       ) : content}
     </Modal>
   );

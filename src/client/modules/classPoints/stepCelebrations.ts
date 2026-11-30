@@ -18,7 +18,7 @@ import { REACHED_CUE_FRESH_MS } from '../../../shared/classPoints.ts';
 import type { ReachedCue } from '../../../shared/contracts/classPointsSteps.ts';
 
 /** `auto`: it came from the poll (another device gave), so the card closes by itself; the giving tab's card waits for OK. */
-export type CelebrationItem = Omit<ReachedCue, 'ageMs'> & { contextId: string; auto?: boolean };
+export type CelebrationItem = Omit<ReachedCue, 'ageMs'> & { contextId: string; auto?: boolean; hasPictures?: boolean };
 
 const STORE_KEY = 'cc.classPoints.celebrated';
 const STORE_MAX = 300;

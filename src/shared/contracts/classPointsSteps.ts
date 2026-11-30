@@ -20,7 +20,11 @@ export type PrivilegeState = z.infer<typeof PrivilegeState>;
 export const StepThreshold = z.number().int().min(1).max(STEP_THRESHOLD_MAX);
 
 /** A live step as the classroom sees it: positive things only. A character step's text may be empty. */
-export const LadderStep = z.object({ id: z.string(), threshold: z.number().int(), kind: StepKind, label: LocalizedText });
+export const LadderStep = z.object({
+  id: z.string(), threshold: z.number().int(), kind: StepKind, label: LocalizedText,
+  /** Whether a character step has a live picture; older cached ladders may omit this. */
+  hasPictures: z.boolean().optional(),
+});
 export type LadderStep = z.infer<typeof LadderStep>;
 
 /**

@@ -20,7 +20,7 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 | UI icons | Original SVG paths in `src/client/ui/icons.tsx` | Part of this code base |
 | Badge icons (94) and tier frames (S13c) | Original SVG paths drawn for Class Compass (`src/client/achievements/icons.tsx`), stroked and filled with theme tokens. No third-party icon set (D-125) | Part of this code base |
 | Avatars: 120+ ready-made characters and the layered creator parts (S13c) | Original SVG shapes drawn in code (`src/client/avatars/AvatarArt.tsx`) from a catalogue (`src/shared/avatars.ts`), coloured with theme tokens. Not copied from or imitating South Park or any other show or game (D-125) | Part of this code base |
-| Class Points starting characters: Pebble Bot, Puff Cloud and Fern Snail (S38c) | Original SVG illustrations made for Class Compass (`src/server/modules/classPoints/starterArt.ts`), rendered as WebP by the server and never published as public assets. No third-party characters or art. | Part of this code base |
+| Class Points characters: Pebble Bot, Puff Cloud and Fern Snail (starting set); Moon Moth (earned in demo history, S38c) | Original SVG illustrations made for Class Compass (`src/server/modules/classPoints/starterArt.ts`), rendered as WebP by the server and never published as public assets. No third-party characters or art. | Part of this code base |
 
 ## Fonts (test only, never shipped)
 

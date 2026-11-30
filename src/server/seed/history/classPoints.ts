@@ -15,12 +15,12 @@
  * Fictional children only; every number comes from the deterministic generator.
  */
 import { classPointsOverview, listPointRules, resetPoints } from '../../../shared/contracts/classPoints.ts';
-import { classroomCharacterOptions, listCharacters } from '../../../shared/contracts/classPointCharacters.ts';
+import { classroomCharacterOptions } from '../../../shared/contracts/classPointCharacters.ts';
 import { createPointStep, listPrivileges, setPrivilegeState } from '../../../shared/contracts/classPointsSteps.ts';
 import { setContextModule as setContextModuleEp } from '../../../shared/contracts/school.ts';
 import * as svc from '../../modules/classPoints/service.ts';
 import * as stepsSvc from '../../modules/classPoints/steps.ts';
-import { classroomOptions, library } from '../../modules/classPoints/characters.ts';
+import { classroomOptions, ensureDemoRewardPicture } from '../../modules/classPoints/characters.ts';
 import { setContextModule } from '../../modules/school/service.ts';
 import type { ContextPlan, HistoryGenerator, HistoryRun, LessonRun } from './types.ts';
 
@@ -36,7 +36,7 @@ interface State {
 }
 const stateOf = (h: HistoryRun) => h.memo<State>(`${KEY}:state`, () => ({ undone: false, reset: false, planned: null, done: false }));
 
-/** The demo ladder: small numbers, so the history's gives reach all three steps for some children. */
+/** The demo ladder: a quick character unlock, a privilege, and another character step later. */
 const DEMO_STEPS = [
   { threshold: 6, kind: 'character' as const, label: {} },
   { threshold: 12, kind: 'privilege' as const, label: { en: 'Sit next to a friend', tr: 'Bir arkadaşının yanına otur' } },
@@ -57,11 +57,10 @@ export const classPointsGenerator: HistoryGenerator = {
       if (!isDemoClass(plan)) continue;
       h.call(setContextModuleEp, setContextModule, plan.ctx, { contextId: plan.context.id, module: 'classPoints', enabled: true });
       h.count(KEY, 'class+subjects switched on');
-      const starters = h.call(listCharacters, library, plan.ctx, {}).pictures.filter((p) => p.starting && !p.archived);
+      const rewardPictureId = ensureDemoRewardPicture(plan.ctx);
       for (const step of DEMO_STEPS) {
-        const picture = step.kind === 'character' ? starters[step.threshold === 6 ? 0 : 1] : undefined;
         h.call(createPointStep, (ctx, input) => stepsSvc.createStep(ctx, input), plan.ctx, {
-          contextId: plan.context.id, ...step, ...(picture ? { pictureIds: [picture.id] } : {}),
+          contextId: plan.context.id, ...step, ...(step.kind === 'character' ? { pictureIds: [rewardPictureId] } : {}),
         });
         h.count(KEY, 'reward steps');
       }

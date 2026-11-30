@@ -35,8 +35,9 @@ const enable = (contextId = s.ctxA.id, enabled = true) => ok(s.teacherA.put(`/ap
 const rules = async () => (await ok(s.teacherA.get(`${base()}/rules`))).rules as Array<{ id: string; label: { en?: string }; value: number }>;
 const rule = async (name: string) => (await rules()).find((r) => r.label.en === name)!.id;
 const steps = async () => (await ok(s.teacherA.get(`${base()}/steps`))).steps as Array<{ id: string; threshold: number; kind: string; label: { en?: string; tr?: string }; archived: boolean; reachedBy: number }>;
-const addStep = (threshold: number, kind: 'character' | 'privilege' = 'privilege', label: Record<string, string> | undefined = kind === 'privilege' ? { en: `Privilege at ${threshold}`, tr: `Ayrıcalık ${threshold}` } : undefined) =>
-  s.teacherA.post(`${base()}/steps`, { threshold, kind, ...(label ? { label } : {}) });
+const startingPicture = async () => (await ok(s.teacherA.get('/api/teacher/class-points/characters'))).pictures[0].id as string;
+const addStep = async (threshold: number, kind: 'character' | 'privilege' = 'privilege', label: Record<string, string> | undefined = kind === 'privilege' ? { en: `Privilege at ${threshold}`, tr: `Ayrıcalık ${threshold}` } : undefined) =>
+  s.teacherA.post(`${base()}/steps`, { threshold, kind, ...(label ? { label } : {}), ...(kind === 'character' ? { pictureIds: [await startingPicture()] } : {}) });
 const stepAt = async (threshold: number) => (await steps()).find((x) => x.threshold === threshold && !x.archived)!.id;
 const state = async () => (await lessonState(s.teacherA, s.ctxA.id)).classPoints;
 const give = (lessonId: string, ruleId: string, studentIds: string[], meta: { opId?: string } = {}) => cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId, studentIds }, meta);
@@ -97,7 +98,7 @@ describe('the steps editor (CPT-4, CPT-5)', () => {
     const { lessonId, great } = await lessonWithPoints();
     await ok(addStep(2));
     const id = await stepAt(2);
-    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character' }));
+    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character', pictureIds: [await startingPicture()] }));
     await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'privilege', label: { en: 'Show and tell' } }));
     await give(lessonId, great, [ada]);
     expect((await s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { kind: 'character' })).body.error.details.reason).toBe('STEP_KIND_LOCKED');

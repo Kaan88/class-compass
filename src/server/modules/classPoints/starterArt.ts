@@ -10,7 +10,9 @@ export const STARTER_CHARACTERS = [
   { key: 'puff', name: { en: 'Puff Cloud', tr: 'Pofuduk Bulut' } },
   { key: 'fern', name: { en: 'Fern Snail', tr: 'Eğrelti Salyangozu' } },
 ] as const;
-type ArtKey = (typeof STARTER_CHARACTERS)[number]['key'];
+export const DEMO_REWARD_CHARACTER = { key: 'moon-moth', name: { en: 'Moon Moth', tr: 'Ay Güvesi' } } as const;
+const BUILT_IN_CHARACTERS = [...STARTER_CHARACTERS, DEMO_REWARD_CHARACTER];
+type ArtKey = (typeof BUILT_IN_CHARACTERS)[number]['key'];
 const art: Record<ArtKey, string> = {
   pebble: `<rect width="100" height="100" rx="20" fill="#f4e3bb"/>
     <path d="M31 63v12m37-12v12M49 31V21" stroke-width="5"/>
@@ -27,11 +29,17 @@ const art: Record<ArtKey, string> = {
     <circle cx="57" cy="50" r="21" fill="#f5bf82"/>
     <path d="M57 41c9-2 14 11 6 16-5 3-12 0-13-6m-23-3-5-10m13 7 2-11m-9 21h1m8 0h1m-9 6q4 4 8 0" stroke-width="3"/>
     <path d="M76 31q5-9 12-7-1 8-11 10" fill="#9bc98c"/>`,
+  'moon-moth': `<rect width="100" height="100" rx="20" fill="#e3e1f5"/>
+    <path d="M50 57C33 35 14 35 13 51c-1 12 14 19 24 17-8 12 4 16 13 5 9 11 21 7 13-5 10 2 25-5 24-17-1-16-20-16-37 6z" fill="#eeb898"/>
+    <circle cx="50" cy="58" r="12" fill="#f7db9d"/>
+    <path d="M45 48q-3-10-10-12m20 12q3-10 10-12m-20 20h1m8 0h1m-10 6q5 5 10 0" stroke-width="3"/>
+    <path d="M27 22c-2 7 3 12 10 11-4 4-12 3-14-3-1-3 1-7 4-8z" fill="#f7db9d"/>
+    <path d="M72 19v10m-5-5h10" stroke="#7760a0"/>`,
 };
 
 const encoded = new Map<ArtKey, Promise<Buffer>>();
 export function starterRaster(key: string): Promise<Buffer> | null {
-  const found = STARTER_CHARACTERS.find((s) => s.key === key);
+  const found = BUILT_IN_CHARACTERS.find((s) => s.key === key);
   if (!found) return null;
   let raster = encoded.get(found.key);
   if (!raster) {

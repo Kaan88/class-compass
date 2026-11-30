@@ -482,10 +482,17 @@ To organise a character into different pictures, use **Make a character in stage
 the pictures to assign each a stage number. Renaming a group keeps its stages. Deleting a group
 moves its pictures to **No group**; it does not delete pictures or change children's choices.
 
-On the board, tap the child's name and open **Choose a character**. The child picks a picture
-and presses **This one!** Their choice replaces the avatar in that class and subject only.
-Archiving stops new choices; children using the picture keep it. Deleting it brings back their
-own avatar.
+In **Class point rewards**, a character step unlocks the pictures or stages you select. Adding a
+picture also opens it for children who already reached that step; unlinking it doesn't take it
+away from them. When a child reaches the step, use **Choose now** on the device that gave the
+points, or **Later** to close the celebration.
+
+To choose later on the board, tap the child's name and open **Choose a character**. They can
+pick from the starting set and any pictures they've unlocked, then press **This one!** Their
+choice replaces the avatar in that class and subject only. If you **Take away** a reward in the
+class overview, the child goes back to their own avatar only if that reward was their last way
+to use the picture. Archiving a picture stops new choices but keeps existing ones; deleting the
+picture brings back the child's own avatar.
 
 ## Class settings
 

@@ -77,6 +77,14 @@ describe('seed:demo-history', () => {
     expect(rows(`goal_entries where kind = 'self_assessment'`)).toBeGreaterThan(0);
     expect(rows(`evidence where kind = 'link'`)).toBeGreaterThan(0);
 
+    // CPT-12: Moon Moth is original demo art, earned rather than part of the starting set.
+    expect(env.db.$client.prepare(`select s.threshold, p.starting, p.starter_key from class_point_steps s
+      join class_point_step_pictures l on l.step_id = s.id join class_point_pictures p on p.id = l.picture_id
+      where s.kind = 'character' order by s.threshold`).all()).toEqual([
+      { threshold: 6, starting: 0, starter_key: 'moon-moth' }, { threshold: 25, starting: 0, starter_key: 'moon-moth' },
+    ]);
+    expect(rows(`class_point_reached where kind_snapshot = 'character' and picture_ids_snapshot_json is not null`)).toBeGreaterThan(0);
+
     // Holiday calendar (S25b, D-186): the demo year got the Turkish fixed-date holidays (audited once),
     // and no lesson or attendance falls on a closure day (29 October 2026 is a Thursday in the history).
     const closures = env.db.$client.prepare('select starts_on as d from school_closures order by starts_on').all() as Array<{ d: string }>;

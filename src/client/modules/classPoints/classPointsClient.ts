@@ -110,7 +110,7 @@ function predictReached(contextId: string, rule: PointRule, studentIds: readonly
   const have = Object.entries(state.reachedIds).flatMap(([studentId, ids]) => ids.map((stepId) => ({ studentId, stepId })));
   return reachedByGive(state.steps, totals, have, batchId, rule.value).flatMap((r) => {
     const step = state.steps.find((x) => x.id === r.stepId);
-    return step ? [{ key: `${batchId}:${r.studentId}:${r.stepId}`, contextId, batchId, studentId: r.studentId, stepId: r.stepId, kind: step.kind, threshold: step.threshold, label: step.label }] : [];
+    return step ? [{ key: `${batchId}:${r.studentId}:${r.stepId}`, contextId, batchId, studentId: r.studentId, stepId: r.stepId, kind: step.kind, threshold: step.threshold, label: step.label, ...(step.hasPictures ? { hasPictures: true } : {}) }] : [];
   });
 }
 

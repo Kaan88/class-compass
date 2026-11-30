@@ -483,9 +483,17 @@ resimleri olsun istiyorsanız **Aşamalı karakter oluştur** düğmesine basın
 Grubun adını değiştirirseniz aşamalar kalır. Grubu silerseniz resimler gruptan çıkarılır;
 resimler silinmez ve çocukların seçimleri değişmez.
 
-Tahtada çocuğun adına dokunun ve **Karakter seç** düğmesine basın. Çocuk resmini seçip **Bu olsun!**
-düğmesine basar. Karakter avatarın yerini yalnızca o sınıfta ve derste alır. Resim arşive alınırsa
-artık seçilemez ama kullanan çocuklarda kalır. Silinirse çocukların kendi avatarları yeniden görünür.
+**Sınıf puanı ödülleri** bölümünde bir karakter basamağı, seçtiğiniz resimleri veya aşamaları açar.
+Eklediğiniz bir resim, o basamağa daha önce ulaşmış çocuklar için de açılır. Resmi basamaktan
+çıkarmak onu bu çocuklardan geri almaz. Çocuk basamağa ulaştığında puanı verdiğiniz cihazda
+**Şimdi seç** düğmesini kullanın veya **Sonra** ile kutlamayı kapatın.
+
+Sonradan seçim yapmak için tahtada çocuğun adına dokunup **Karakter seç** düğmesine basın. Çocuk
+başlangıç setinden veya açtığı resimlerden birini seçip **Bu olsun!** düğmesine basar. Karakter
+avatarın yerini yalnızca o sınıfta ve derste alır. Sınıf özetinde **Ödülü geri al** düğmesine
+bastığınızda, seçili resmi kullanmasının başka bir yolu kalmadıysa çocuğun kendi avatarı
+yeniden görünür. Arşivlenen resim yeniden seçilemez ama kullanan çocuklarda kalır. Resim
+silinirse çocuğun kendi avatarı geri gelir.
 
 ## Sınıf ayarları
 
