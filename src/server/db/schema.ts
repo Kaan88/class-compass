@@ -1465,6 +1465,8 @@ export const studentAchievements = sqliteTable(
     source: text('source', { enum: AWARD_SOURCES }).notNull(),
     /** What caused it, e.g. the command opId or `event:<kind>`. Never free text. */
     sourceRef: text('source_ref'),
+    /** The Class Points give (its batch id) whose automatic award this is; Undo of that give re-checks exactly these awards (S38e, D-225). Null for every other award. */
+    sourceBatchId: text('source_batch_id'),
     nameSnapshot: text('name_snapshot', { mode: 'json' }).$type<LocalizedText>().notNull(),
     iconSnapshot: text('icon_snapshot').notNull(),
     tierSnapshot: text('tier_snapshot', { enum: ACHIEVEMENT_TIER_VALUES }).notNull(),
@@ -2503,6 +2505,8 @@ export const classPointReached = sqliteTable(
     privilegeState: text('privilege_state', { enum: CLASS_POINT_PRIVILEGE_STATES }),
     plannedDate: text('planned_date'),
     doneDate: text('done_date'),
+    /** When the teacher ticked the privilege done (server clock); `done_date` is the day she sees. Null while not done (S38e). */
+    doneAt: integer('done_at'),
     takenAt: integer('taken_at'),
     takenBy: text('taken_by'),
     takeReason: text('take_reason'),
