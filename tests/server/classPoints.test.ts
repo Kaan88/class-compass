@@ -480,7 +480,7 @@ describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', (
     // Everything else on a classroom screen: no minus name, no minus count, in the polled lesson state only inside `classPoints.recent`.
     const lesson = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/lesson`));
     expect(JSON.stringify({ ...lesson, classPoints: undefined })).not.toContain(MARK);
-    expect(Object.keys(lesson.classPoints).sort()).toEqual(['lastPlus', 'recent', 'totals']);
+    expect(Object.keys(lesson.classPoints).sort()).toEqual(['lastPlus', 'reached', 'reachedIds', 'recent', 'steps', 'totals']);
     const everyRead = classroomPaths(first);
     expect(everyRead.length).toBeGreaterThan(8);
     expect(everyRead.some((x) => x.includes('/class-points'))).toBe(true);
@@ -506,7 +506,7 @@ describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', (
     for (const id of [first, second, undefined]) expect(JSON.stringify(await view(id)), String(id)).not.toContain(MARK);
     expect((await view(first)).gives).toEqual([]);
     const card = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${ada}/card`));
-    expect(card.items.find((i: { key: string }) => i.key === 'classPoints')).toEqual({ key: 'classPoints', data: { total: 1 } });
+    expect(card.items.find((i: { key: string }) => i.key === 'classPoints')).toEqual({ key: 'classPoints', data: { total: 1, next: null, rewards: [] } });
     const st = await state();
     expect(st.recent).toEqual([]);
     expect(Object.values(st.totals as Record<string, number>).every((n) => n >= 0)).toBe(true);
@@ -530,7 +530,7 @@ describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', (
     await give(lessonId, minus, [ada]);
     await give(lessonId, minus, [ada]);
     const card = await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/students/${ada}/card`));
-    expect(card.items.find((i: { key: string }) => i.key === 'classPoints')).toEqual({ key: 'classPoints', data: { total: 0 } });
+    expect(card.items.find((i: { key: string }) => i.key === 'classPoints')).toEqual({ key: 'classPoints', data: { total: 0, next: null, rewards: [] } });
     // Totals never go below 0 and the minus line is not a number on the card; once the 30 seconds are over
     // the whole polled state holds no negative number at all (ids are not numbers, so nothing else can match).
     expect(numbersIn((await state()).totals).every((n) => n >= 0)).toBe(true);

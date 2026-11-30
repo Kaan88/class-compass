@@ -7919,6 +7919,56 @@ html[data-cursor='off'] * {
 .cc-points-rule-row[data-archived] strong {
   text-decoration: line-through;
 }
+/* S38b (D-221, D-222, D-224): reward steps. The step celebration card on the board, the steps editor, the
+   privileges list and a child's rewards in the class overview. A reward taken away is struck through and
+   named in words (never colour alone). No animation of its own: the full-screen celebration is the
+   theme's and follows the class's animation, sound and reduced-motion switches. */
+.cc-step-cele {
+  align-items: center;
+  text-align: center;
+}
+.cc-step-cele__big {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.cc-step-cele__reward {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.cc-step-cele__reward svg {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+}
+.cc-points-step-row,
+.cc-points-priv-row {
+  flex-wrap: wrap;
+}
+.cc-points-rewards {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.cc-points-reward {
+  flex-wrap: wrap;
+}
+.cc-points-reward[data-taken] > span:first-of-type {
+  text-decoration: line-through;
+}
+.cc-points-reward[data-taken] .cc-chip {
+  text-decoration: none;
+}
 /* Units and rule words on a card are for boards with room; the accessible name always has them. */
 .cc-student-card__mark-words {
   margin-inline-start: 0.25em;

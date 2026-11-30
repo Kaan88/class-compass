@@ -233,7 +233,8 @@ export interface TeacherPage {
 /** Per-class module settings shown under the module's switch on the class settings page. */
 /**
  * S16c (D-165): a component mounted once with the lesson board of a class+subject. It must render
- * nothing visible and send nothing about students. `layoutSource` says where the board's layout came
+ * nothing visible (the one exception is the Class Points step celebration, D-224: a dialog) and send
+ * nothing about students. `layoutSource` says where the board's layout came
  * from (null while it loads).
  */
 export interface BoardWatcherProps {

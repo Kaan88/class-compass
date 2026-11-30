@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import * as C from '../../../shared/contracts/classPoints.ts';
+import * as S from '../../../shared/contracts/classPointsSteps.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { route } from '../../lib/http.ts';
 import type { LessonStateContributor } from '../lessons/service.ts';
 import { onClassLanguageChanged } from '../school/service.ts';
 import { registerCharacterRoutes } from './characterRoutes.ts';
 import * as svc from './service.ts';
+import * as steps from './steps.ts';
 
 // Totals and the last 30 seconds ride on the polled lesson state (D-045, D-220); the rules and this lesson's gives come from the module's own classroom GET.
 export const classPointsLessonState: LessonStateContributor = {
@@ -30,4 +32,15 @@ export function registerClassPointsRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.resetPoints, (ctx, input) => svc.reset(ctx, input));
   route(app, deps, C.undoPointReset, (ctx, input) => svc.undoReset(ctx, input.batchId));
   registerCharacterRoutes(app, deps);
+  // Reward steps, privileges and taking a reward away (S38b): all teacher access.
+  route(app, deps, S.listPointSteps, (ctx, input) => steps.listSteps(ctx, input.contextId));
+  route(app, deps, S.createPointStep, (ctx, input) => steps.createStep(ctx, input));
+  route(app, deps, S.updatePointStep, (ctx, input) => steps.updateStep(ctx, input));
+  route(app, deps, S.setPointStepArchived, (ctx, input) => steps.setStepArchived(ctx, input.stepId, input.archived));
+  route(app, deps, S.previewPointStep, (ctx, input) => steps.previewStep(ctx, input.contextId, input.threshold, input.stepId));
+  route(app, deps, S.listPrivileges, (ctx, input) => steps.listPrivileges(ctx, input.contextId));
+  route(app, deps, S.setPrivilegeState, (ctx, input) => steps.setPrivilegeState(ctx, input));
+  route(app, deps, S.privilegesOwed, (ctx) => steps.privilegesOwed(ctx));
+  route(app, deps, S.takeAwayReward, (ctx, input) => steps.takeAway(ctx, input.reachedId, input.reason));
+  route(app, deps, S.giveBackReward, (ctx, input) => steps.giveBack(ctx, input.reachedId));
 }

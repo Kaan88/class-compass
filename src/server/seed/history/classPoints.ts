@@ -9,12 +9,17 @@
  * (given in class through the outbox command, no sound, no animation). One give is taken back with Undo
  * right away (a mis-tap), and one child's points are reset from the teacher area late in the history.
  * In the first lesson, a few children pick different original starting characters on the board.
+ * S38b adds the reward ladder of that class (a character step, a privilege "Sit next to a friend" and a second
+ * character step), which children reach through the gives above (the module writes the rows), one privilege
+ * the teacher plans for a day and, a lesson later, ticks off as done; the others stay on her owed list.
  * Fictional children only; every number comes from the deterministic generator.
  */
 import { classPointsOverview, listPointRules, resetPoints } from '../../../shared/contracts/classPoints.ts';
 import { classroomCharacterOptions } from '../../../shared/contracts/classPointCharacters.ts';
+import { createPointStep, listPrivileges, setPrivilegeState } from '../../../shared/contracts/classPointsSteps.ts';
 import { setContextModule as setContextModuleEp } from '../../../shared/contracts/school.ts';
 import * as svc from '../../modules/classPoints/service.ts';
+import * as stepsSvc from '../../modules/classPoints/steps.ts';
 import { classroomOptions } from '../../modules/classPoints/characters.ts';
 import { setContextModule } from '../../modules/school/service.ts';
 import type { ContextPlan, HistoryGenerator, HistoryRun, LessonRun } from './types.ts';
@@ -25,8 +30,18 @@ const isDemoClass = (plan: ContextPlan) => plan.cls.name === '3-A' && plan.subje
 interface State {
   undone: boolean;
   reset: boolean;
+  /** The privilege the teacher planned (its row id) and the lesson index she planned it after. */
+  planned: { reachedId: string; index: number } | null;
+  done: boolean;
 }
-const stateOf = (h: HistoryRun) => h.memo<State>(`${KEY}:state`, () => ({ undone: false, reset: false }));
+const stateOf = (h: HistoryRun) => h.memo<State>(`${KEY}:state`, () => ({ undone: false, reset: false, planned: null, done: false }));
+
+/** The demo ladder: small numbers, so the history's gives reach all three steps for some children. */
+const DEMO_STEPS = [
+  { threshold: 6, kind: 'character' as const, label: {} },
+  { threshold: 12, kind: 'privilege' as const, label: { en: 'Sit next to a friend', tr: 'Bir arkadaşının yanına otur' } },
+  { threshold: 25, kind: 'character' as const, label: {} },
+];
 
 /** The context's active rules: plus and minus ids, read through the teacher endpoint (which writes the starter set once). */
 function rulesOf(h: HistoryRun, plan: ContextPlan) {
@@ -42,6 +57,10 @@ export const classPointsGenerator: HistoryGenerator = {
       if (!isDemoClass(plan)) continue;
       h.call(setContextModuleEp, setContextModule, plan.ctx, { contextId: plan.context.id, module: 'classPoints', enabled: true });
       h.count(KEY, 'class+subjects switched on');
+      for (const step of DEMO_STEPS) {
+        h.call(createPointStep, (ctx, input) => stepsSvc.createStep(ctx, input), plan.ctx, { contextId: plan.context.id, ...step });
+        h.count(KEY, 'reward steps');
+      }
     }
   },
   duringLesson(h, lesson: LessonRun) {
@@ -95,6 +114,7 @@ export const classPointsGenerator: HistoryGenerator = {
   afterLesson(h, lesson) {
     const plan = lesson.plan;
     const s = stateOf(h);
+    if (isDemoClass(plan)) planPrivilege(h, lesson, s);
     // Late in the history one child starts again from 0 (a new term for her), from the teacher area.
     if (s.reset || !isDemoClass(plan) || lesson.index < Math.floor(plan.lessonDates.length * 0.7)) return;
     const { students } = h.call(classPointsOverview, (ctx, input) => svc.overview(ctx, input.contextId), plan.ctx, { contextId: plan.context.id });
@@ -105,3 +125,24 @@ export const classPointsGenerator: HistoryGenerator = {
     h.count(KEY, 'children reset');
   },
 };
+
+/**
+ * The teacher plans the first waiting privilege for the lesson's day, and ticks it off as done after a later
+ * lesson (from the teacher area, with her own request context). The other waiting ones stay on the list.
+ */
+function planPrivilege(h: HistoryRun, lesson: LessonRun, s: State): void {
+  const plan = lesson.plan;
+  if (s.done) return;
+  const { items } = h.call(listPrivileges, (ctx, input) => stepsSvc.listPrivileges(ctx, input.contextId), plan.ctx, { contextId: plan.context.id });
+  if (!s.planned) {
+    const owed = items.find((i) => i.state === 'owed');
+    if (!owed) return;
+    h.call(setPrivilegeState, (ctx, input) => stepsSvc.setPrivilegeState(ctx, input), plan.ctx, { reachedId: owed.reachedId, state: 'planned', date: lesson.date });
+    s.planned = { reachedId: owed.reachedId, index: lesson.index };
+    h.count(KEY, 'privileges planned');
+  } else if (lesson.index > s.planned.index && items.some((i) => i.reachedId === s.planned!.reachedId && i.state === 'planned')) {
+    h.call(setPrivilegeState, (ctx, input) => stepsSvc.setPrivilegeState(ctx, input), plan.ctx, { reachedId: s.planned.reachedId, state: 'done', date: lesson.date });
+    s.done = true;
+    h.count(KEY, 'privileges done');
+  }
+}

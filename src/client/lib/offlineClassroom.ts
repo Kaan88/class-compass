@@ -46,7 +46,8 @@ export function lockedMe(me: Me): Me {
 /**
  * Query data as it is stored: a lesson state loses its ETag, so the first poll online is a full read, and
  * its Class Points change lines (the last 30 seconds' gives, minus points included) are never stored, so
- * a reload never shows an old minus point again (D-220).
+ * a reload never shows an old minus point again (D-220), and neither are its reached-step cues, so a stored
+ * copy never celebrates a step again (S38b, D-224).
  */
 const storable = (key: QueryKey, data: unknown): unknown => {
   if (key[0] !== 'classroom' || key[1] !== 'lesson' || !data || typeof data !== 'object' || !('etag' in data)) return data;
@@ -54,7 +55,7 @@ const storable = (key: QueryKey, data: unknown): unknown => {
   const body = out.data as { classPoints?: { recent?: unknown; characterPictures?: unknown } | null } | undefined;
   if (body?.classPoints && typeof body.classPoints === 'object') {
     const { characterPictures: _pictures, ...classPoints } = body.classPoints;
-    out.data = { ...body, classPoints: { ...classPoints, recent: [] } };
+    out.data = { ...body, classPoints: { ...classPoints, recent: [], reached: [] } };
   }
   return out;
 };

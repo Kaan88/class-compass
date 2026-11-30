@@ -167,6 +167,12 @@ describe('seed:demo-history', () => {
     // CPT-12: the fictional 3-A board has choices from the original starting set, no uploads.
     expect(rows('class_point_pictures where starter_key is not null and starting = 1')).toBe(3);
     expect(rows('class_point_choices')).toBe(3);
+    // S38b (CPT-4, CPT-11): the demo ladder, children who reached it by gives, one privilege planned and ticked off.
+    expect(rows('class_point_steps where archived_at is null')).toBe(3);
+    expect(rows('class_point_reached')).toBeGreaterThan(3);
+    expect(rows("class_point_reached where privilege_state = 'done' and done_date is not null")).toBe(1);
+    expect(rows("class_point_reached where privilege_state = 'owed'")).toBeGreaterThan(0);
+    expect(rows('(select student_id, step_id from class_point_reached group by student_id, step_id having count(*) > 1)')).toBe(0);
 
     // No lesson on a weekend or in the future; nothing is left running.
     const all = env.db.select().from(lessons).all();

@@ -1,0 +1,202 @@
+/**
+ * The Class Points reward steps editor in the teacher area (S38b, D-221; PIN-gated in classroom mode, setup
+ * group): one ladder per class+subject, the same for every child. A step has a number of points and a kind: a
+ * character step (opens pictures; the pictures come with S38c) or a privilege step (text in the class's
+ * languages, such as "Sit next to a friend"). A step added or lowered below points some children already have
+ * is reached by them at once, quietly (no celebration): the dialog says how many before it saves. A kind
+ * cannot change once a child has reached the step (remove it and add a new one). Removing a step keeps what
+ * children reached with it. Nothing repeats by itself after the last step: the teacher adds more.
+ */
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { MAX_LIVE_STEPS, STEP_THRESHOLD_MAX } from '../../../shared/classPoints.ts';
+import * as S from '../../../shared/contracts/classPointsSteps.ts';
+import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
+import * as School from '../../../shared/contracts/school.ts';
+import { pickText } from '../../../shared/i18n/index.ts';
+import { call } from '../../lib/api.ts';
+import { showToast } from '../../lib/toast.ts';
+import { useI18n } from '../../lib/i18n.tsx';
+import { SENSITIVE } from '../../lib/queryClient.ts';
+import { useRun } from '../../lib/useRun.ts';
+import type { TeacherPageSearch } from '../../modules/types.ts';
+import { Button } from '../../ui/Button.tsx';
+import { DialogActions, Modal } from '../../ui/Dialog.tsx';
+import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { Select, TextField } from '../../ui/Fields.tsx';
+import { IconArchive, IconImage, IconPencil, IconPlus, IconTrophy } from '../../ui/icons.tsx';
+import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
+
+const ALL = [SENSITIVE, 'teacher', 'classPoints'] as const;
+const stepsKey = (contextId: string) => [...ALL, 'steps', contextId] as const;
+const CONTEXTS_KEY = ['classroom', 'contexts'] as const;
+
+/** What a step gives, in words: a privilege its text, a character step "New characters". */
+export function stepWords(t: ReturnType<typeof useI18n>['t'], locale: 'en' | 'tr', step: { kind: S.StepKind; label: LocalizedTextValue }): string {
+  return step.kind === 'privilege' ? pickText(step.label, locale) : t('classPoints.steps.characterWords');
+}
+
+function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.PointStep | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const run = useRun();
+  const locales = useEditorLocales([contextId]);
+  const [points, setPoints] = useState(String(step?.threshold ?? ''));
+  const [kind, setKind] = useState<S.StepKind>(step?.kind ?? 'privilege');
+  const [label, setLabel] = useState<LocalizedTextValue>(step?.label ?? {});
+  const threshold = Number.parseInt(points, 10);
+  const validPoints = Number.isInteger(threshold) && threshold >= 1 && threshold <= STEP_THRESHOLD_MAX && String(threshold) === points.trim();
+  // Before it saves: is the number free, and how many children reach the step at once (quietly)?
+  const preview = useQuery({
+    queryKey: [...ALL, 'steps-preview', contextId, step?.id ?? 'new', threshold],
+    queryFn: () => call(S.previewPointStep, { contextId, threshold, ...(step ? { stepId: step.id } : {}) }),
+    enabled: validPoints,
+  });
+  const hasText = Boolean(label.en?.trim() || label.tr?.trim());
+  const kindLocked = (step?.reachedBy ?? 0) > 0;
+  const valid = validPoints && (kind === 'character' || hasText) && preview.data?.available !== false;
+  const save = async () => {
+    const body = { threshold, kind, label: kind === 'privilege' ? (label as { en?: string; tr?: string }) : {} };
+    const r = await run(() => (step ? call(S.updatePointStep, { stepId: step.id, ...body }) : call(S.createPointStep, { contextId, ...body })), { success: t('common.saved'), invalidate: [ALL] });
+    if (!r) return;
+    if (r.quietly > 0) showToast({ message: t('classPoints.steps.reachedAtOnce', { count: r.quietly }), kind: 'info' });
+    onClose();
+  };
+  return (
+    <Modal isOpen onOpenChange={(v) => (v ? null : onClose())} title={t(step ? 'classPoints.steps.edit' : 'classPoints.steps.add')} size="wide" testId="points-step-dialog" closeButton>
+      <div className="cc-stack">
+        <div className="cc-row">
+          <TextField label={t('classPoints.steps.points')} value={points} onChange={setPoints} inputMode="numeric" description={t('classPoints.steps.pointsHint', { max: STEP_THRESHOLD_MAX })} errorMessage={preview.data?.available === false ? t('classPoints.steps.taken') : null} data-testid="points-step-points" />
+          <Select
+            label={t('classPoints.steps.kind')}
+            items={[
+              { id: 'privilege', label: t('classPoints.steps.kindPrivilege') },
+              { id: 'character', label: t('classPoints.steps.kindCharacter') },
+            ]}
+            value={kind}
+            onChange={(v) => setKind(v as S.StepKind)}
+            description={kindLocked ? t('classPoints.steps.kindLocked') : undefined}
+            disabled={kindLocked}
+          />
+        </div>
+        {kind === 'privilege' ? (
+          <LangFields label={t('classPoints.steps.text')} value={label} onChange={setLabel} locales={locales} description={t('classPoints.rules.classSees')} testId="points-step-text" />
+        ) : (
+          <p className="cc-muted" data-testid="points-step-character-note">
+            {t('classPoints.steps.characterNote')}
+          </p>
+        )}
+        {preview.data && preview.data.children > 0 ? (
+          <Alert kind="warning">
+            <span data-testid="points-step-quiet">{t('classPoints.steps.quietWarning', { count: preview.data.children })}</span>
+          </Alert>
+        ) : null}
+      </div>
+      <DialogActions>
+        <Button onPress={onClose}>{t('common.cancel')}</Button>
+        <Button variant="primary" isDisabled={!valid} onPress={() => void save()} data-testid="points-step-save">
+          {t('common.save')}
+        </Button>
+      </DialogActions>
+    </Modal>
+  );
+}
+
+function StepRow({ step, onEdit, onArchive }: { step: S.PointStep; onEdit: () => void; onArchive: () => void }) {
+  const { t, locale } = useI18n();
+  const words = stepWords(t, locale, step);
+  return (
+    <li className="cc-row cc-points-step-row" data-kind={step.kind} data-archived={step.archived ? '' : undefined} data-testid="points-step-row">
+      {step.kind === 'privilege' ? <IconTrophy /> : <IconImage />}
+      <strong>{t('classPoints.cardTotal', { count: step.threshold })}</strong>
+      <span>
+        <span className="cc-chip">{t(step.kind === 'privilege' ? 'classPoints.steps.kindPrivilege' : 'classPoints.steps.kindCharacter')}</span> {words}
+      </span>
+      {step.reachedBy > 0 ? <span className="cc-muted">{t('classPoints.steps.reachedBy', { count: step.reachedBy })}</span> : null}
+      <span className="cc-push-right cc-row">
+        {step.archived ? null : (
+          <Button size="small" onPress={onEdit} aria-label={t('classPoints.steps.editNamed', { count: step.threshold })} data-testid="points-step-edit">
+            <IconPencil />
+            {t('common.edit')}
+          </Button>
+        )}
+        <Button size="small" onPress={onArchive} aria-label={t(step.archived ? 'classPoints.steps.useAgainNamed' : 'classPoints.steps.removeNamed', { count: step.threshold })} data-testid="points-step-archive">
+          {step.archived ? null : <IconArchive />}
+          {t(step.archived ? 'classPoints.rules.useAgain' : 'classPoints.rules.remove')}
+        </Button>
+      </span>
+    </li>
+  );
+}
+
+function StepsPanel({ contextId }: { contextId: string }) {
+  const { t } = useI18n();
+  const run = useRun();
+  const q = useQuery({ queryKey: stepsKey(contextId), queryFn: () => call(S.listPointSteps, { contextId }) });
+  const [editing, setEditing] = useState<S.PointStep | 'new' | null>(null);
+  if (!q.data) return <p className="cc-muted">{t('common.loading')}</p>;
+  const { enabled, steps } = q.data;
+  if (!enabled) return <Alert kind="warning">{t('classPoints.moduleOff')}</Alert>;
+  const live = steps.filter((s) => !s.archived);
+  const removed = steps.filter((s) => s.archived);
+  const archive = (step: S.PointStep) =>
+    void run(() => call(S.setPointStepArchived, { stepId: step.id, archived: !step.archived }), { invalidate: [ALL] }).then((r) => {
+      if (r && r.quietly > 0) showToast({ message: t('classPoints.steps.reachedAtOnce', { count: r.quietly }), kind: 'info' });
+    });
+  return (
+    <div className="cc-stack">
+      <div className="cc-row">
+        <Button variant="primary" onPress={() => setEditing('new')} isDisabled={live.length >= MAX_LIVE_STEPS} data-testid="points-step-add">
+          <IconPlus />
+          {t('classPoints.steps.add')}
+        </Button>
+      </div>
+      <p className="cc-muted">{t('classPoints.steps.intro')}</p>
+      <section className="cc-card cc-stack" aria-labelledby="cc-points-steps-title">
+        <h2 className="cc-h2" id="cc-points-steps-title">
+          {t('classPoints.steps.ladder')} <span className="cc-muted">({live.length}/{MAX_LIVE_STEPS})</span>
+        </h2>
+        {live.length ? (
+          <ol className="cc-stack" data-testid="points-steps-list">
+            {live.map((s) => (
+              <StepRow key={s.id} step={s} onEdit={() => setEditing(s)} onArchive={() => archive(s)} />
+            ))}
+          </ol>
+        ) : (
+          <p className="cc-muted">{t('classPoints.steps.none')}</p>
+        )}
+        <p className="cc-muted">{t('classPoints.steps.keeps')}</p>
+      </section>
+      {removed.length ? (
+        <details className="cc-disclosure" data-testid="points-steps-removed">
+          <summary>{t('classPoints.steps.removed', { count: removed.length })}</summary>
+          <ul className="cc-stack">
+            {removed.map((s) => (
+              <StepRow key={s.id} step={s} onEdit={() => undefined} onArchive={() => archive(s)} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {editing ? <StepEditor contextId={contextId} step={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
+    </div>
+  );
+}
+
+export function ClassPointsStepsPage({ search }: { search: TeacherPageSearch }) {
+  const { t, locale } = useI18n();
+  const contexts = useQuery({ queryKey: CONTEXTS_KEY, queryFn: () => call(School.myContexts, {}) });
+  const list = contexts.data?.contexts ?? [];
+  const [picked, setPicked] = useState<string>(search.contextId ?? '');
+  const ctx = list.find((c) => c.id === picked) ?? list[0];
+  return (
+    <main className="cc-page cc-stack" data-testid="points-steps-page">
+      <h1 className="cc-h1">{t('classPoints.steps.title')}</h1>
+      {contexts.isSuccess && !ctx ? <EmptyState title={t('classroom.noClasses.title')} /> : null}
+      {ctx ? (
+        <>
+          <Select label={t('teacher.chooseClass')} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} value={ctx.id} onChange={setPicked} />
+          <StepsPanel key={ctx.id} contextId={ctx.id} />
+        </>
+      ) : null}
+    </main>
+  );
+}

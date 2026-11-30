@@ -101,7 +101,7 @@ describe('the 30-second line starts when the answer arrived (D-220)', () => {
   });
 
   it('the stamp of the polled answer is looked up by the state object', () => {
-    const s: ClassPointsLessonState = { totals: {}, recent: [], lastPlus: null };
+    const s: ClassPointsLessonState = { totals: {}, recent: [], lastPlus: null, steps: [], reachedIds: {}, reached: [] };
     receivedAtOf.set(s, 123);
     expect(receivedAtOf.get({ ...s })).toBeUndefined();
     expect(receivedAtOf.get(s)).toBe(123);

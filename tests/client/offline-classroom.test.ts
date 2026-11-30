@@ -121,6 +121,18 @@ describe('the store (D-190)', () => {
     expect(stored.data.classPoints).not.toHaveProperty('characterPictures');
   });
 
+  it('never stores the cues of steps reached either, so a reload does not celebrate an old step again (S38b, D-224)', async () => {
+    await store.saveSession(teacher);
+    const cue = { key: 'b:s1:st1', batchId: 'b', studentId: 's1', stepId: 'st1', kind: 'privilege', threshold: 2, label: { en: 'Sit next to a friend' }, ageMs: 100 };
+    const state = { totals: { s1: 2 }, recent: [], lastPlus: null, steps: [{ id: 'st1', threshold: 2, kind: 'privilege', label: { en: 'Sit next to a friend' } }], reachedIds: { s1: ['st1'] }, reached: [cue] };
+    await store.saveQuery(teacher.id, ['classroom', 'lesson', 'c1'], { etag: 'W/"7"', data: { lesson: null, classPoints: state } });
+    const stored = (await store.load())?.queries.find((q) => q.queryKey[1] === 'lesson')?.data as { data: { classPoints: { reached: unknown[]; reachedIds: unknown; steps: unknown[] } } };
+    expect(stored.data.classPoints.reached).toEqual([]);
+    // The ladder and who has a row are not personal lines and stay: the offline give predicts from them.
+    expect(stored.data.classPoints.reachedIds).toEqual({ s1: ['st1'] });
+    expect(stored.data.classPoints.steps).toHaveLength(1);
+  });
+
   it('keeps nothing for a query without a saved account, or of another account', async () => {
     await store.saveQuery(teacher.id, ['classroom', 'contexts'], { contexts: [] });
     expect(await store.load()).toBeNull();

@@ -3,14 +3,20 @@
  * screen (it takes the Achievements slot's place while both are on), the S strip box, the marks on the
  * student cards, and the teacher pages (rules editor, class overview).
  */
+import { useQuery } from '@tanstack/react-query';
+import { privilegesOwed } from '../../../shared/contracts/classPointsSteps.ts';
+import { call } from '../../lib/api.ts';
 import { ClassPointsPage } from '../../routes/teacher/ClassPointsOverview.tsx';
+import { ClassPointsPrivilegesPage, OWED_COUNT_KEY } from '../../routes/teacher/ClassPointsPrivileges.tsx';
 import { ClassPointsRulesPage } from '../../routes/teacher/ClassPointsRules.tsx';
-import { IconCharacter, IconFlag, IconPlus, IconStar } from '../../ui/icons.tsx';
+import { ClassPointsStepsPage } from '../../routes/teacher/ClassPointsSteps.tsx';
+import { IconCalendar, IconCharacter, IconFlag, IconPlus, IconStar, IconUp } from '../../ui/icons.tsx';
 import { defineClientModule, type DashboardSlot } from '../types.ts';
 import { classPointsCardAddon } from './cardAddon.tsx';
 import { classPointsInvalidation } from './classPointsClient.ts';
 import { ClassPointsSlot, dockLabelFor } from './GiveScreen.tsx';
 import { CharacterLibrary } from './CharacterLibrary.tsx';
+import { StepCelebrationWatcher } from './StepCelebration.tsx';
 
 export const classPointsDashboardSlot: DashboardSlot = {
   key: 'classPoints',
@@ -20,6 +26,12 @@ export const classPointsDashboardSlot: DashboardSlot = {
   Component: ClassPointsSlot,
 };
 
+/** The number of privileges waiting, polled every minute (a background poll, PIN-7); nothing while none are owed. */
+function useOwedCount(): number | null {
+  const q = useQuery({ queryKey: OWED_COUNT_KEY, queryFn: () => call(privilegesOwed, {}), refetchInterval: 60_000, refetchIntervalInBackground: false, staleTime: 15_000 });
+  return q.data?.owed ?? null;
+}
+
 export const classPointsClientManifest = defineClientModule({
   key: 'classPoints',
   policyKey: 'classPoints',
@@ -27,9 +39,13 @@ export const classPointsClientManifest = defineClientModule({
   dashboardSlots: [classPointsDashboardSlot],
   studentCardAddons: [classPointsCardAddon],
   invalidations: [classPointsInvalidation],
+  // Celebrates a reward step on every board that has this lesson open, also one reached from another device (D-224).
+  boardWatchers: [{ key: 'classPointsSteps', Component: StepCelebrationWatcher }],
   teacherPages: [
     { key: 'classPoints', path: 'class-points', labelKey: 'classPoints.overview.title', Icon: IconPlus, order: 116, group: 'today', module: 'classPoints', Component: ClassPointsPage },
     { key: 'classPointsRules', path: 'class-points-rules', labelKey: 'classPoints.rules.title', Icon: IconFlag, order: 117, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsRulesPage },
+    { key: 'classPointsSteps', path: 'class-points-steps', labelKey: 'classPoints.steps.title', Icon: IconUp, order: 117, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsStepsPage },
+    { key: 'classPointsPrivileges', path: 'class-points-privileges', labelKey: 'classPoints.priv.title', Icon: IconCalendar, order: 119, group: 'today', module: 'classPoints', useBadge: useOwedCount, Component: ClassPointsPrivilegesPage },
     { key: 'classPointCharacters', path: 'class-points-characters', labelKey: 'classPoints.character.library', Icon: IconCharacter, order: 118, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: CharacterLibrary },
   ],
 });

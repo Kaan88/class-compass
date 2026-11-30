@@ -438,3 +438,108 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     await Promise.all([adminContext.close(), teacher.context.close(), display.context.close()]);
   }
 });
+
+test('reward steps (S38b, D-221, D-222, D-224): the editor, a step reached on another device is celebrated once, the privileges list, take away and give back', async ({ page, browser }) => {
+  test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
+  test.setTimeout(240_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = await modulesOf(page, ctx.id);
+  await setModule(page, ctx.id, 'classPoints', true);
+  const overviewOf = async () => (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points`)).body.students as Array<{ id: string; fullName: string; total: number }>;
+  // The child with the most points: a step one above her total is reached by nobody quietly when it is added.
+  const top = [...(await overviewOf())].sort((a, b) => b.total - a.total)[0]!;
+  const target = top.total + 1;
+  const stepsPath = `/api/teacher/contexts/${ctx.id}/class-points/steps`;
+  const liveSteps = async () => ((await api(page, 'GET', stepsPath)).body.steps as Array<{ id: string; threshold: number; archived: boolean }>).filter((s) => !s.archived);
+  const takenBySeed = (await liveSteps()).find((s) => s.threshold === target);
+  const WORDS = 'Sit next to a friend';
+  const { context, p } = await teacherPage(browser);
+  const display = await displayPage(browser);
+  let createdId: string | null = null;
+  try {
+    // The steps editor: add a privilege step above everyone's total (the dialog says nobody reaches it at once).
+    await p.goto(`/teacher/class-points-steps?contextId=${ctx.id}`);
+    const stepsPage = p.getByTestId('points-steps-page');
+    await expect(stepsPage.getByTestId('points-steps-list').or(stepsPage.getByText('No steps yet.'))).toBeVisible();
+    if (!takenBySeed) {
+      await stepsPage.getByTestId('points-step-add').click();
+      const dialog = p.getByTestId('points-step-dialog');
+      await dialog.getByLabel('Points', { exact: true }).fill(String(target));
+      await dialog.getByLabel(/^Privilege text \(English\)$/u).fill(WORDS);
+      await expect(dialog.getByTestId('points-step-quiet')).toHaveCount(0);
+      const axeDialog = await new AxeBuilder({ page: p }).include('[data-testid="points-step-dialog"]').analyze();
+      expect(axeDialog.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+      await dialog.getByTestId('points-step-save').click();
+      await expect(stepsPage.getByTestId('points-step-row').filter({ hasText: new RegExp(`^${target} ${target === 1 ? "point" : "points"}`, "u") })).toBeVisible();
+      createdId = (await liveSteps()).find((s) => s.threshold === target)!.id;
+    }
+    const stepsAxe = await new AxeBuilder({ page: p }).include('[data-testid="points-steps-page"]').analyze();
+    expect(stepsAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+
+    // The board on a display; the teacher gives from another device (the API session): the display celebrates the step once.
+    await startLesson(page, ctx.id);
+    await enterBoard(display.p);
+    const lessonId = ((await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>)[0]!.lessonId;
+    const rules = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; label: { en: string } }>;
+    const raised = rules.find((r) => r.label.en === 'Raised hand')!;
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: raised.id, studentIds: [top.id] } }] });
+    const cele = display.p.getByTestId('step-celebration');
+    await expect(cele).toBeVisible({ timeout: 30_000 });
+    await expect(cele.getByTestId('step-celebration-text')).toContainText(`${top.fullName} reached ${target} ${target === 1 ? "point" : "points"}!`);
+    await display.p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    const celeAxe = await new AxeBuilder({ page: display.p }).include('[data-testid="step-celebration"]').analyze();
+    expect(celeAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+    await cele.getByTestId('step-celebration-ok').click();
+    await expect(cele).toHaveCount(0);
+    // The same step is never played again on this browser: not by the next poll, not after a reload.
+    await display.p.waitForTimeout(6_000);
+    await expect(cele).toHaveCount(0);
+    await display.p.reload();
+    await expect(display.p.getByTestId('lesson-dashboard')).toBeVisible();
+    await display.p.waitForTimeout(6_000);
+    await expect(display.p.getByTestId('step-celebration')).toHaveCount(0);
+    await endActiveLessons(page);
+
+    // The privileges list: waiting, planned, done.
+    await p.goto(`/teacher/class-points-privileges?contextId=${ctx.id}`);
+    const priv = p.getByTestId('points-privileges-page');
+    const row = priv.getByTestId('points-priv-row').filter({ hasText: top.fullName }).filter({ hasText: WORDS }).first();
+    await expect(row).toBeVisible();
+    await expect(priv.getByTestId('points-priv-owed')).toContainText(top.fullName);
+    const privAxe = await new AxeBuilder({ page: p }).include('[data-testid="points-privileges-page"]').analyze();
+    expect(privAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+    await row.getByTestId('points-priv-plan').click();
+    await p.getByTestId('points-plan-save').click();
+    const planned = priv.getByTestId('points-priv-planned').getByTestId('points-priv-row').filter({ hasText: top.fullName }).first();
+    await expect(planned).toBeVisible();
+    await planned.getByTestId('points-priv-done').click();
+    await expect(priv.getByTestId('points-priv-done').getByTestId('points-priv-row').filter({ hasText: top.fullName }).first()).toBeVisible();
+
+    // The class overview: take the reward away with a reason, then give it back.
+    await p.goto(`/teacher/class-points?contextId=${ctx.id}`);
+    const overview = p.getByTestId('points-page');
+    const childRow = overview.getByTestId('points-student-row').filter({ hasText: top.fullName });
+    const reward = childRow.getByTestId('points-reward').filter({ hasText: WORDS }).first();
+    await expect(reward).toBeVisible();
+    await reward.getByTestId('points-reward-take').click();
+    await expect(p.getByTestId('points-take-confirm')).toBeDisabled();
+    await p.getByTestId('points-take-reason').getByRole('textbox').fill('Talked through the story');
+    const takeAxe = await new AxeBuilder({ page: p }).include('[data-testid="points-take-dialog"]').analyze();
+    expect(takeAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+    await p.getByTestId('points-take-confirm').click();
+    await expect(childRow.getByTestId('points-reward-taken')).toContainText('Taken away: Talked through the story');
+    await childRow.getByTestId('points-reward-give-back').click();
+    await expect(childRow.getByTestId('points-reward-taken')).toHaveCount(0);
+    const overviewAxe = await new AxeBuilder({ page: p }).include('[data-testid="points-page"]').analyze();
+    expect(overviewAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  } finally {
+    await context.close();
+    await display.context.close();
+    await endActiveLessons(page);
+    if (createdId) await api(page, 'POST', `/api/teacher/class-points/steps/${createdId}/archive`, { archived: true });
+    for (const m of original.filter((x) => x.module === 'classPoints')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});

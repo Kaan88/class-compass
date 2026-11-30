@@ -11,6 +11,7 @@ import { MAX_GIVE_CHILDREN, RULE_VALUE_MAX } from '../classPoints.ts';
 import { BadgeIconKey } from './achievements.ts';
 import { ChooseCharacter } from './classPointCharacters.ts';
 import { LocalizedText, Ok, endpoint, pii } from './define.ts';
+import { LadderStep, ReachedCue, RewardRow } from './classPointsSteps.ts';
 import { Id, RequiredLocalizedText } from './school.ts';
 
 export const RuleValue = z
@@ -58,6 +59,12 @@ export const ClassPointsLessonState = z.object({
   lastPlus: PointChange.nullable(),
   /** Only selected, displayable pictures in this context's roster (D-223). */
   characterPictures: z.record(z.string(), Id).optional(),
+  /** The live reward steps (S38b), by threshold: the board predicts a step reached at the tap from them (D-224). */
+  steps: z.array(LadderStep),
+  /** The steps each child has a row for (taken away or not), ids only; a child with none is not listed. */
+  reachedIds: z.record(z.string(), z.array(z.string())),
+  /** Steps reached by gives of this lesson in the last two minutes, for the boards that did not give them (D-224). */
+  reached: z.array(ReachedCue),
 });
 export type ClassPointsLessonState = z.infer<typeof ClassPointsLessonState>;
 
@@ -184,6 +191,8 @@ export const classPointsOverview = endpoint({
         initials: z.string().meta(pii('studentInitials')),
         avatarHue: z.number().int(),
         total: z.number().int().min(0),
+        /** The rewards the child has reached (taken away ones marked, with the teacher's reason). */
+        rewards: z.array(RewardRow),
       }),
     ),
   }),

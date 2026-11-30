@@ -43,3 +43,16 @@ export const STARTER_RULES: readonly StarterRule[] = [
 
 /** "+2" or "−1" (a real minus sign, so it reads as one at a distance). */
 export const signedValue = (value: number): string => (value < 0 ? `−${-value}` : `+${value}`);
+
+// ---------------------------------------------------------------- reward steps (S38b, D-221, D-222, D-224)
+/** The highest threshold a step can have (rules are worth at most 10 a time). */
+export const STEP_THRESHOLD_MAX = 10_000;
+/** Live steps per class+subject (a ladder a teacher can keep in her head and a card can list). */
+export const MAX_LIVE_STEPS = 30;
+/** How long the lesson state carries a step reached by a give, for the boards that did not give it (D-224). */
+export const REACHED_CUE_WINDOW_MS = 2 * 60_000;
+/** A board plays a cue only when the server answered within this long of the give (a board opened later stays quiet). */
+export const REACHED_CUE_FRESH_MS = 15_000;
+/** A reason for taking a reward away: only the teacher sees it. */
+export const TAKE_REASON_MIN = 3;
+export const TAKE_REASON_MAX = 200;

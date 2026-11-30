@@ -157,8 +157,11 @@ describe('classroom card boundary (D-154; GRP-7, SEC-3, GOL-6)', () => {
     for (const d of declared) expect(['achievements', 'classPoints', 'superSpeakers', 'assistant', 'counters']).toContain(d.module);
     // CPT-8 (D-220): the Class Points item can only say a total, never below 0.
     const points = ClassroomCardItem.options.find((o) => o.shape.key.value === 'classPoints')!;
-    expect(points.safeParse({ key: 'classPoints', data: { total: -1 } }).success).toBe(false);
-    expect(points.parse({ key: 'classPoints', data: { total: 3, lines: [{ value: -1 }] } })).toEqual({ key: 'classPoints', data: { total: 3 } });
+    expect(points.safeParse({ key: 'classPoints', data: { total: -1, next: null, rewards: [] } }).success).toBe(false);
+    expect(points.parse({ key: 'classPoints', data: { total: 3, next: null, rewards: [], lines: [{ value: -1 }] } })).toEqual({ key: 'classPoints', data: { total: 3, next: null, rewards: [] } });
+    // S38b: the next step and the rewards reached are words and a number of points, never a taken-away reward or a reason.
+    const step = { threshold: 5, kind: 'privilege', label: { en: 'Sit next to a friend' } };
+    expect(points.parse({ key: 'classPoints', data: { total: 3, next: step, rewards: [{ ...step, takeReason: 'x', taken: true }] } }).data).toEqual({ total: 3, next: step, rewards: [step] });
   });
 });
 

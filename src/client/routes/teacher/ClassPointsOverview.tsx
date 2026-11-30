@@ -3,6 +3,7 @@
  * child's points (name order, never sorted by points, no ranking), reset one child or the whole class
  * (confirmed, audited, undoable for 10 minutes; a reset never deletes anything), and the history of every
  * point given with filters and "Take back" (a void with a reason, audited; the line stays in the history).
+ * S38b: under each child the rewards reached, with "Take away" / "Give back" by hand (a reason only she sees).
  */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, TextField } from '../../ui/Fields.tsx';
 import { IconStar, IconUndo } from '../../ui/icons.tsx';
 import { Avatar } from '../../ui/Students.tsx';
+import { RewardList } from './ClassPointsRewards.tsx';
 
 const ALL = [SENSITIVE, 'teacher', 'classPoints'] as const;
 const overviewKey = (contextId: string) => [...ALL, 'overview', contextId] as const;
@@ -211,6 +213,7 @@ function OverviewPanel({ contextId }: { contextId: string }) {
                   {t('classPoints.overview.resetOne')}
                 </Button>
               </span>
+              <RewardList name={s.fullName} rewards={s.rewards} invalidate={ALL} />
             </li>
           ))}
         </ul>

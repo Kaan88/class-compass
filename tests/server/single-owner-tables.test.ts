@@ -1,7 +1,7 @@
 /**
  * Single-owner tables (CONVENTIONS; audit finding 3): only `avatars/pictures.ts` reads or writes
  * `avatar_pictures` (S24, D-184) and only `school/closures.ts` reads or writes `school_closures`
- * (S25b, D-186), and only `classPoints/service.ts` the three class points tables (S38a, D-219).
+ * (S25b, D-186), and only `classPoints/service.ts` and `ledger.ts` the ledger tables, `classPoints/steps.ts` the reward step tables (S38a/b, D-219, D-221).
  * Other modules ask the owner's exported helpers. The generic erasure, exports and the
  * import revert may name a table as a string; none may use its Drizzle table object.
  */
@@ -10,16 +10,21 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SRC = path.resolve(import.meta.dirname, '../../src/server');
-const OWNERS: Record<string, string> = {
-  avatarPictures: 'modules/avatars/pictures.ts',
-  schoolClosures: 'modules/school/closures.ts',
-  classPointRules: 'modules/classPoints/service.ts',
-  classPointEvents: 'modules/classPoints/service.ts',
-  classPointResets: 'modules/classPoints/service.ts',
-  classPointCharacters: 'modules/classPoints/characters.ts',
-  classPointPictures: 'modules/classPoints/characters.ts',
-  classPointStepPictures: 'modules/classPoints/characters.ts',
-  classPointChoices: 'modules/classPoints/characters.ts',
+const OWNERS: Record<string, string[]> = {
+  avatarPictures: ['modules/avatars/pictures.ts'],
+  schoolClosures: ['modules/school/closures.ts'],
+  classPointRules: ['modules/classPoints/service.ts'],
+  // The ledger is written in service.ts and read (totals, peaks) in ledger.ts.
+  classPointEvents: ['modules/classPoints/service.ts', 'modules/classPoints/ledger.ts'],
+  classPointResets: ['modules/classPoints/service.ts', 'modules/classPoints/ledger.ts'],
+  // S38b: the reward steps and what children reached.
+  classPointSteps: ['modules/classPoints/steps.ts'],
+  classPointReached: ['modules/classPoints/steps.ts'],
+  // S38c: the character library, the pictures a step offers and the children's choices.
+  classPointCharacters: ['modules/classPoints/characters.ts'],
+  classPointPictures: ['modules/classPoints/characters.ts'],
+  classPointStepPictures: ['modules/classPoints/characters.ts'],
+  classPointChoices: ['modules/classPoints/characters.ts'],
 };
 
 function serverFiles(dir: string): string[] {
@@ -38,7 +43,7 @@ describe('single-owner tables (audit finding 3: these tables are read only by th
       const text = fs.readFileSync(file, 'utf8');
       // The names a file imports from the schema (multi-line import lists included).
       const imported = [...text.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'[^']*db\/schema\.ts'/gu)].flatMap((m) => m[1]!.split(',').map((n) => n.trim().replace(/^type\s+/u, '')));
-      for (const [table, owner] of Object.entries(OWNERS)) if (rel !== owner && imported.includes(table)) offenders.push(`${rel} uses ${table}`);
+      for (const [table, owner] of Object.entries(OWNERS)) if (!owner.includes(rel) && imported.includes(table)) offenders.push(`${rel} uses ${table}`);
     }
     expect(offenders).toEqual([]);
   });

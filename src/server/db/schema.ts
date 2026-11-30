@@ -2436,3 +2436,68 @@ export const classPointChoices = sqliteTable(
     index('class_point_choices_picture_idx').on(t.pictureId),
   ],
 );
+
+// ---------------------------------------------------------------- class points: reward steps (S38b, D-221, D-222)
+export const CLASS_POINT_STEP_KINDS = ['character', 'privilege'] as const;
+export const CLASS_POINT_PRIVILEGE_STATES = ['owed', 'planned', 'done'] as const;
+
+/**
+ * - `class_point_steps`: the reward ladder of one class+subject (the same for every child): a threshold
+ *   (total points), a `kind` (a character step opens pictures, S38c; a privilege step carries class-facing
+ *   text in `label_json`) and `archived_at` (removed steps keep their rows). One LIVE step per threshold.
+ *   The ladder is ordered by threshold, so there is no sort column.
+ * - `class_point_reached`: a child reached a step. Unique `(student_id, step_id)`: reached once ever, also
+ *   after a reset (D-221). `batch_id` is the give that reached it (celebrated), null when it was reached
+ *   quietly or its give was undone while the child still had the points. The kind, threshold and text are
+ *   copied so the history survives a removed or edited step. A privilege row walks owed -> planned ->
+ *   done (D-222); `taken_*` is the teacher taking a reward away by hand (she can give it back; the
+ *   reason is hers alone). Only the give screen's Undo deletes a row.
+ * Only `server/modules/classPoints/steps.ts` reads or writes these two tables.
+ */
+export const classPointSteps = sqliteTable(
+  'class_point_steps',
+  {
+    id: text('id').primaryKey(),
+    contextId: text('context_id')
+      .notNull()
+      .references(() => teachingContexts.id),
+    threshold: integer('threshold').notNull(),
+    kind: text('kind', { enum: CLASS_POINT_STEP_KINDS }).notNull(),
+    labelJson: text('label_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
+    archivedAt: integer('archived_at'),
+    createdBy: text('created_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('class_point_steps_live_threshold_uq').on(t.contextId, t.threshold).where(sql`archived_at IS NULL`), index('class_point_steps_context_idx').on(t.contextId)],
+);
+
+export const classPointReached = sqliteTable(
+  'class_point_reached',
+  {
+    id: text('id').primaryKey(),
+    contextId: text('context_id')
+      .notNull()
+      .references(() => teachingContexts.id),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => students.id),
+    stepId: text('step_id')
+      .notNull()
+      .references(() => classPointSteps.id),
+    batchId: text('batch_id'),
+    reachedAt: integer('reached_at').notNull(),
+    kindSnapshot: text('kind_snapshot', { enum: CLASS_POINT_STEP_KINDS }).notNull(),
+    thresholdSnapshot: integer('threshold_snapshot').notNull(),
+    labelSnapshotJson: text('label_snapshot_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
+    /** The student page's first-visit celebration (S38d); null until the child has seen it. */
+    seenAt: integer('seen_at'),
+    privilegeState: text('privilege_state', { enum: CLASS_POINT_PRIVILEGE_STATES }),
+    plannedDate: text('planned_date'),
+    doneDate: text('done_date'),
+    takenAt: integer('taken_at'),
+    takenBy: text('taken_by'),
+    takeReason: text('take_reason'),
+  },
+  (t) => [uniqueIndex('class_point_reached_student_step_idx').on(t.studentId, t.stepId), index('class_point_reached_context_idx').on(t.contextId), index('class_point_reached_batch_idx').on(t.batchId)],
+);

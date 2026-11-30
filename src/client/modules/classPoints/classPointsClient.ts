@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { applyPoints } from '../../../domain/classPoints.ts';
+import { applyPoints, reachedByGive } from '../../../domain/classPoints.ts';
 import { MINUS_SHOWN_MS } from '../../../shared/classPoints.ts';
 import { classroomClassPoints, type PointChange, type PointGive, type PointRule } from '../../../shared/contracts/classPoints.ts';
 import type { ClassPointsLessonState } from '../../../shared/contracts/classPoints.ts';
@@ -22,6 +22,7 @@ import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts'
 import { queryClient } from '../../lib/queryClient.ts';
 import { playEvent } from '../../themes/index.tsx';
 import { activeLessonsKey, lessonKey, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
+import { enqueueCelebration, type CelebrationItem } from './stepCelebrations.ts';
 
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
@@ -99,6 +100,18 @@ function patchState(contextId: string, fn: (s: ClassPointsLessonState) => ClassP
   });
 }
 
+/** The steps a give to `studentIds` would reach on the cached lesson state (nothing without state, steps or a plus rule). */
+function predictReached(contextId: string, rule: PointRule, studentIds: readonly string[], batchId: string): CelebrationItem[] {
+  const state = queryClient.getQueryData<LessonQueryData>(lessonKey(contextId))?.data.classPoints;
+  if (!state || !state.steps.length || !(rule.value > 0)) return [];
+  const totals = new Map(studentIds.map((id) => [id, applyPoints(state.totals[id] ?? 0, rule.value)] as const));
+  const have = Object.entries(state.reachedIds).flatMap(([studentId, ids]) => ids.map((stepId) => ({ studentId, stepId })));
+  return reachedByGive(state.steps, totals, have, batchId, rule.value).flatMap((r) => {
+    const step = state.steps.find((x) => x.id === r.stepId);
+    return step ? [{ key: `${batchId}:${r.studentId}:${r.stepId}`, contextId, batchId, studentId: r.studentId, stepId: r.stepId, kind: step.kind, threshold: step.threshold, label: step.label }] : [];
+  });
+}
+
 /**
  * Gives `rule` to `studentIds` from the classroom: queued first (so it counts as pending at once),
  * the cached totals and lines changed at the tap, the cue played for a plus only. Resolves with the
@@ -109,6 +122,9 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   const at = serverNow();
   const queued = getOutbox().enqueue('classPoints.give', { contextId, lessonId, ruleId: rule.id, studentIds, givenAt: at }, { contextId, lessonId });
   const opId = await queued;
+  // The steps this give reaches, predicted from the lesson state with the same rule as the server (D-224): the
+  // board celebrates them at the tap, in the path of the action; the poll that brings the same key plays nothing.
+  const reachedNow = predictReached(contextId, rule, studentIds, opId);
   // The same running sum as the server (a minus at 0 stays 0, so it never shows -1 for a moment).
   patchState(contextId, (s) => {
     const totals = { ...s.totals };
@@ -117,13 +133,17 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
       if (next > 0) totals[id] = next;
       else delete totals[id];
     }
+    const reachedIds = { ...s.reachedIds };
+    for (const r of reachedNow) reachedIds[r.studentId] = [...(reachedIds[r.studentId] ?? []), r.stepId];
     const change: PointChange = { batchId: opId, label: rule.label, icon: rule.icon, value: rule.value, studentIds, ageMs: 0 };
-    return { ...s, totals, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
+    return { ...s, totals, reachedIds, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
   });
   endsAt.set(opId, Date.now() + MINUS_SHOWN_MS); // the line this tap made is shown from the tap
   const give: PointGive = { batchId: opId, ruleId: rule.id, label: rule.label, icon: rule.icon, value: rule.value, studentIds, undoable: true };
   queryClient.setQueryData<ClassPointsView>(classPointsKey(contextId, lessonId), (v) => (v ? { ...v, gives: [give, ...v.gives] } : v));
-  if (rule.value > 0) playEvent('pointAwarded');
+  for (const cue of reachedNow) enqueueCelebration(cue);
+  // A step reached has its own fanfare; the point's small cue is for a plain plus.
+  if (rule.value > 0 && !reachedNow.length) playEvent('pointAwarded');
   void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });
   return opId;
 }

@@ -9,7 +9,6 @@
 import { and, asc, count, countDistinct, desc, eq, gt, inArray, isNotNull, isNull, lte, max } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
-import { classTotals } from '../../../domain/classPoints.ts';
 import { localDate } from '../../../domain/dates.ts';
 import type { BadgeIcon } from '../../../shared/achievements.ts';
 import { completeDefault, inLocales, seedLocales } from '../../../shared/classLanguage.ts';
@@ -22,10 +21,13 @@ import { tx, type Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets, classPointRules, commandLog, lessons, students, teachingContexts } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
-import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
+import type { RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance } from '../attendance/service.ts';
+import { MODULE, userId, writableContext } from './access.ts';
+import { lastSeq, lessonBatchIds, totalsOf } from './ledger.ts';
+import { cardRewards, hasReached, lessonStepState, reachAfterGive, reachQuietly, rewardsByStudent, stepsStamp, undoReachedRows } from './steps.ts';
 import type { ClassroomCardInput } from '../manifest.ts';
 import { getActiveLesson, lessonForCommand, updateLesson } from '../lessons/service.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
@@ -39,10 +41,6 @@ type RuleRow = typeof classPointRules.$inferSelect;
 type EventRow = typeof classPointEvents.$inferSelect;
 type LessonRow = typeof lessons.$inferSelect;
 
-const MODULE = 'classPoints';
-
-/** The account behind the actor (an AI tool acts as `mcp` for an account, so never read `ctx.user` directly). */
-const userId = (ctx: RequestContext): string => actorUserId(ctx.actor) ?? requireUser(ctx).id;
 
 const ruleDto = (r: RuleRow): C.PointRule => ({ id: r.id, label: r.labelJson, icon: r.icon as BadgeIcon, value: r.value, archived: r.archivedAt !== null });
 
@@ -118,31 +116,6 @@ export function completeStarterLabels(ctx: RequestContext, cls: ClassRow): void 
   if (changed) audit(ctx.db, ctx.actor, { action: 'classPoints.defaults_translated', entity: 'class', entityId: cls.id, after: { rules: changed, locales } }, ctx.now());
 }
 
-// ---------------------------------------------------------------- totals
-/**
- * Every child's total in this class+subject (one pass over its ledger). With `studentIds` (the children in
- * the class on the day) the map holds exactly those, so a child who left the class is never sent to a screen.
- */
-function totalsOf(db: Db, contextId: string, studentIds?: readonly string[]): Map<string, number> {
-  const entries = db
-    .select({ studentId: classPointEvents.studentId, seq: classPointEvents.seq, value: classPointEvents.value, voidedAt: classPointEvents.voidedAt })
-    .from(classPointEvents)
-    .where(eq(classPointEvents.contextId, contextId))
-    .all();
-  const resets = db
-    .select({ studentId: classPointResets.studentId, afterSeq: classPointResets.afterSeq, undoneAt: classPointResets.undoneAt })
-    .from(classPointResets)
-    .where(eq(classPointResets.contextId, contextId))
-    .all();
-  return classTotals(
-    entries.map((e) => ({ studentId: e.studentId, seq: e.seq, value: e.value, voided: e.voidedAt !== null })),
-    resets.map((r) => ({ studentId: r.studentId, afterSeq: r.afterSeq, undone: r.undoneAt !== null })),
-    studentIds,
-  );
-}
-
-const lastSeq = (db: Db, contextId: string) => db.select({ m: max(classPointEvents.seq) }).from(classPointEvents).where(eq(classPointEvents.contextId, contextId)).get()?.m ?? 0;
-
 // ---------------------------------------------------------------- lesson state (classroom)
 /**
  * Changes with the ledger (`seq`), teacher-area voids, resets and the module switch; gives bump the lesson
@@ -164,7 +137,7 @@ export function classPointsStamp(ctx: RequestContext, context: ContextRow): stri
     .from(classPointResets)
     .where(eq(classPointResets.contextId, context.id))
     .get();
-  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}`;
+  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}-${stepsStamp(ctx.db, context.id)}`;
 }
 
 /**
@@ -215,6 +188,7 @@ export function classPointsState(ctx: RequestContext, context: ContextRow, lesso
     totals: Object.fromEntries([...totalsOf(ctx.db, context.id, roster)].filter(([, total]) => total > 0)),
     ...(Object.keys(characters).length ? { characterPictures: characters } : {}),
     ...lessonChanges(ctx.db, lesson.id, ctx.now()),
+    ...lessonStepState(ctx.db, context.id, roster, lessonBatchIds(ctx.db, lesson.id), ctx.now()),
   };
 }
 
@@ -247,7 +221,8 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
 /** The classroom student card (D-154, D-220, D-223): the child's total and their selected picture. */
 export function classPointsCard(ctx: RequestContext, input: ClassroomCardInput): Extract<ClassroomCardItem, { key: 'classPoints' }>['data'] {
   const character = cardCharacter(ctx.db, input.context, input.studentId);
-  return { total: totalsOf(ctx.db, input.context.id).get(input.studentId) ?? 0, ...(character ? { character } : {}) };
+  const total = totalsOf(ctx.db, input.context.id).get(input.studentId) ?? 0;
+  return { total, ...(character ? { character } : {}), ...cardRewards(ctx.db, input.context.id, input.studentId, total) };
 }
 
 // ---------------------------------------------------------------- commands
@@ -304,6 +279,8 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
     )
     .run();
   audit(ctx.db, ctx.actor, { action: 'classPoints.give', entity: 'class_point_batch', entityId: meta.opId, opId: meta.opId, after: { contextId: context.id, lessonId: lesson.id, ruleId: rule.id, value: rule.value, studentIds } }, now);
+  // The steps this give reaches are written in the same transaction; the board celebrates them (D-224).
+  reachAfterGive(ctx, context, { batchId: meta.opId, studentIds, value: rule.value });
   updateLesson(ctx, lesson, {});
   return { batchId: meta.opId, studentIds, value: rule.value };
 }
@@ -335,19 +312,12 @@ export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: Comman
     { action: 'classPoints.undo', entity: 'class_point_batch', entityId: p.batchId, before: { lessonId: lesson.id, studentIds: live.map((r) => r.studentId), value: rows[0]!.value }, after: { voided: true }, opId: meta.opId },
     now,
   );
+  undoReachedRows(ctx, context, p.batchId, live.map((r) => r.studentId));
   updateLesson(ctx, lesson, {});
   return { batchId: p.batchId, alreadyUndone: false };
 }
 
 // ---------------------------------------------------------------- rules (teacher area)
-function writableContext(ctx: RequestContext, contextId: string): { context: ContextRow; cls: ClassRow } {
-  const context = assertOwnsContext(ctx, contextId);
-  const cls = getClass(ctx.db, context.classId);
-  assertClassWritable(ctx.db, cls);
-  assertModuleEnabled(ctx.db, context.id, MODULE);
-  return { context, cls };
-}
-
 function ownRule(ctx: RequestContext, ruleId: string): RuleRow {
   const rule = ctx.db.select().from(classPointRules).where(eq(classPointRules.id, ruleId)).get();
   if (!rule) throw notFound('Rule');
@@ -483,6 +453,7 @@ export function overview(ctx: RequestContext, contextId: string) {
   const cls = getClass(ctx.db, context.classId);
   const roster = rosterRowsOn(ctx.db, cls.id, todayFor(ctx, cls));
   const totals = totalsOf(ctx.db, context.id, roster.map((r) => r.student.id));
+  const rewards = rewardsByStudent(ctx.db, context.id, roster.map((r) => r.student.id));
   return {
     enabled: true,
     students: roster.map(({ student: s }) => ({
@@ -491,6 +462,7 @@ export function overview(ctx: RequestContext, contextId: string) {
       initials: initials(s.fullName),
       avatarHue: s.avatarHue,
       total: totals.get(s.id) ?? 0,
+      rewards: rewards.get(s.id) ?? [],
     })),
   };
 }
@@ -582,6 +554,8 @@ export function voidPoint(ctx: RequestContext, eventId: string, reason: string) 
     const now = ctx.now();
     ctx.db.update(classPointEvents).set({ voidedAt: now, voidedBy: userId(ctx), voidReason: reason }).where(eq(classPointEvents.id, event.id)).run();
     audit(ctx.db, ctx.actor, { action: 'classPoints.void', entity: 'class_point_event', entityId: event.id, before: { studentId: event.studentId, value: event.value, voided: false }, after: { voided: true, reason } }, now);
+    // A void of a minus can lift the total past a step: reached quietly. A reward is never taken back by a void (D-221).
+    reachQuietly(ctx, context, 'void', [event.studentId]);
     return { ok: true as const };
   });
 }
@@ -624,6 +598,7 @@ export function undoReset(ctx: RequestContext, batchId: string) {
     if (now - rows[0]!.resetAt > CLASS_POINTS_UNDO_MS) throw new AppError('CONFLICT', 'A reset can only be undone for 10 minutes', { reason: 'POINTS_RESET_UNDO_PASSED' });
     ctx.db.update(classPointResets).set({ undoneAt: now, undoneBy: userId(ctx) }).where(eq(classPointResets.batchId, batchId)).run();
     audit(ctx.db, ctx.actor, { action: 'classPoints.reset_undo', entity: 'class_point_reset', entityId: batchId, after: { students: rows.length } }, now);
+    reachQuietly(ctx, context, 'reset_undo', rows.map((r) => r.studentId));
     return { ok: true as const };
   });
 }
@@ -631,8 +606,10 @@ export function undoReset(ctx: RequestContext, batchId: string) {
 /** Has anything been recorded for the student in these class+subjects? (The import revert, IMP-5.) */
 export function hasClassPoints(db: Db, studentId: string, contextIds: readonly string[]): boolean {
   if (!contextIds.length) return false;
-  return Boolean(
-    db.select({ id: classPointEvents.id }).from(classPointEvents).where(and(eq(classPointEvents.studentId, studentId), inArray(classPointEvents.contextId, [...contextIds]))).limit(1).get() ??
-      db.select({ id: classPointResets.id }).from(classPointResets).where(and(eq(classPointResets.studentId, studentId), inArray(classPointResets.contextId, [...contextIds]))).limit(1).get(),
+  const ids = [...contextIds];
+  return (
+    Boolean(db.select({ id: classPointEvents.id }).from(classPointEvents).where(and(eq(classPointEvents.studentId, studentId), inArray(classPointEvents.contextId, ids))).limit(1).get()) ||
+    Boolean(db.select({ id: classPointResets.id }).from(classPointResets).where(and(eq(classPointResets.studentId, studentId), inArray(classPointResets.contextId, ids))).limit(1).get()) ||
+    hasReached(db, studentId, ids)
   );
 }

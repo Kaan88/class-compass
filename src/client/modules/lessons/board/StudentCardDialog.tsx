@@ -62,6 +62,22 @@ function CardItem({ item }: { item: ClassroomCardItem }) {
         <section className="cc-class-card__item">
           <h3 className="cc-h3">{t('classroomCard.classPoints')}</h3>
           <p className="cc-class-card__big" data-testid="class-card-points">{t('classPoints.cardTotal', { count: item.data.total })}</p>
+          {/* S38b: the rewards reached and what is next, as words (a character step has no words of its own). */}
+          {item.data.rewards.length ? (
+            <ul className="cc-class-card__counts" aria-label={t('classPoints.card.rewards')} data-testid="class-card-rewards">
+              {item.data.rewards.map((r) => (
+                <li key={`${r.threshold}-${r.kind}`}>
+                  <span>{r.kind === 'privilege' ? pickText(r.label, locale) : t('classPoints.steps.characterWords')}</span>
+                  <strong>{t('classPoints.cardTotal', { count: r.threshold })}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {item.data.next ? (
+            <p className="cc-muted" data-testid="class-card-next">
+              {t('classPoints.card.next', { count: item.data.next.threshold, reward: item.data.next.kind === 'privilege' ? pickText(item.data.next.label, locale) : t('classPoints.steps.characterWords') })}
+            </p>
+          ) : null}
         </section>
       );
     case 'assistant':

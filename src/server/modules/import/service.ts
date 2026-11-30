@@ -1010,6 +1010,7 @@ export const ENROLMENT_HISTORY_TABLES = [
   'class_point_events', // through hasClassPoints (single owner, S38a)
   'class_point_resets', // through hasClassPoints
   'class_point_choices', // through hasCharacterChoice (D-223)
+  'class_point_reached', // through hasClassPoints (S38b)
   'counter_events',
   SELECTIONS_TABLE_NAME, // through studentInContextSelections (Secret Student boundary, D-064)
   'assistant_assignments',

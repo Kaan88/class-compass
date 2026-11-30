@@ -210,17 +210,19 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 - CPT-1 A teacher gives a rule's points to one child, several or everyone present, from the classroom board without a PIN; a repeated `opId` changes nothing; a child not in the class today is dropped; the give is rate-limited.
 - CPT-2 Undo takes back a give for 10 minutes; a later void in the teacher area (reason, audited) takes back only the points.
 - CPT-3 A total is the running sum of the live events after the latest reset in `seq` order, never below 0, never stored (property test).
-- CPT-4 A reward step is reached exactly once ever, also on replay, after a void, a reset and a second give (S38b, not built yet).
-- CPT-5 A step added or lowered below existing totals is reached quietly (S38b, not built yet).
-- CPT-6 Undo on the give screen takes back the steps its give reached, not a privilege already done; voids and resets never remove a step (S38b, not built yet).
+- CPT-4 A reward step is reached exactly once ever, also on replay, after a void, a reset and a second give (S38b, D-221).
+- CPT-5 A step added, lowered or brought back below existing totals is reached quietly, and the editor says how many children first (S38b, D-221).
+- CPT-6 Undo on the give screen takes back the steps its give reached, not a privilege already done; voids, resets and minus points never remove a step (S38b, D-221).
 - CPT-7 The module off serves nothing; an archived class refuses writes; only the owning teacher reaches it; student erasure and enrolment import cover the new tables.
 - CPT-8 Rule 7 exception (D-220): a minus shows in three places only, for 30 seconds or in the running lesson's list; the classroom card and every other classroom response carry no minus; the stored offline copy keeps none.
 - CPT-9 One dock button and one give screen give points and achievements; a class with one of the two modules keeps that module's own name and screen.
 - CPT-10 The board card shows the total in words and, for 30 seconds, the last change with icon, sign and words; no sound or animation for a minus.
-- CPT-11 Privileges: an owed list the teacher plans and ticks off (S38b, not built yet).
+- CPT-11 Privileges: an owed list the teacher plans and ticks off, with the number waiting on the menu tile (S38b, D-222).
 - CPT-12 Characters: a private per-teacher picture library with original starters, optional stages, school-gated and attested uploads, and audited admin removal. Children choose per class+subject; character art replaces the avatar only on that board and its tapped card. Character uploads are backed up and in the full admin export, not the per-student export.
 - CPT-13 The student page (S38d, not built yet): total only, no minus points.
 - CPT-14 Reports, achievements and AI read access (S38e, not built yet).
 - CPT-15 Rules: -10 to +10, never 0; add, edit, archive, reorder, copy from another class; at most 8 plus and 8 minus active; a starter set on first enable; a new value counts from then on.
 - CPT-16 A reset of one child or of the whole class is never automatic, needs a confirmation, is audited and can be undone for 10 minutes.
 - CPT-17 History with filters and a void with a reason, for the teacher only.
+- CPT-18 The board celebrates a step reached by a give of the running lesson, on every device with the lesson open, once per browser; a quiet reach, an old cue and a reload celebrate nothing; the giving device celebrates at the tap (S38b, D-224).
+- CPT-19 The teacher takes a reward away with a reason only she sees (no points change, no audit text, no classroom or student response) and can give it back; the classroom card shows the next step and the rewards reached in words (S38b, D-221).
