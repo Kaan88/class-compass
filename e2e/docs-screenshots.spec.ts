@@ -288,6 +288,16 @@ for (const lang of ['en', 'tr'] as const) {
       await tp.getByLabel(T('teacher.chooseClass'), { exact: true }).first().selectOption({ label: classLabel }).catch(() => undefined);
       await shot(tp, lang, 'achievements', { from: 'main h1' });
 
+      // S38e: the Class Points reward steps and the class overview (module on in the demo 3-A English).
+      await tp.goto(`/teacher/class-points-steps?contextId=${ctx3A.id}`);
+      await expect(tp.getByTestId('points-steps-page')).toBeVisible();
+      await tp.waitForTimeout(600);
+      await shot(tp, lang, 'class-points-steps', { from: 'main h1' });
+      await tp.goto(`/teacher/class-points?contextId=${ctx3A.id}`);
+      await expect(tp.getByTestId('points-page')).toBeVisible();
+      await tp.waitForTimeout(600);
+      await shot(tp, lang, 'class-points-overview', { from: 'main h1' });
+
       await tp.goto('/teacher/avatars');
       await expect(tp.getByRole('heading', { name: T('teacher.avatars'), level: 1 })).toBeVisible();
       await shot(tp, lang, 'avatars', { from: 'main h1' });
@@ -505,6 +515,9 @@ for (const lang of ['en', 'tr'] as const) {
           .toBeGreaterThan(0);
         // The one "Points and achievements" button (S38a, D-226): its Achievements tab holds the panel.
         const view = await openDock(tp, 'classPoints');
+        // S38e: the give screen's Points tab for the Class Points guide.
+        await tp.waitForTimeout(600);
+        await shot(tp, lang, 'class-points-give');
         await view.getByRole('tab', { name: T('achievements.title') }).click();
         await view.getByTestId('achievements-give').click();
         const dialog = tp.getByTestId('achievements-dialog');

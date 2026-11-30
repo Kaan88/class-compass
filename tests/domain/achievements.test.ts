@@ -58,3 +58,19 @@ describe('achievement rules', () => {
     expect(ruleReached({ event: 'speaker_points', threshold: 2 }, f, 6)).toBe(false); // "start fresh" counts only later points
   });
 });
+
+describe('Class Points achievement rules (S38e, D-225, CPT-14)', () => {
+  it('count the plus points earned over the lifetime, the steps reached and the privileges done', () => {
+    const f = emptyFacts();
+    f.classPointsEarned.push({ at: 1, value: 2 }, { at: 2, value: 30 }, { at: 3, value: 20 });
+    expect(ruleProgress({ event: 'class_points_earned', threshold: 100 }, f)).toEqual({ current: 52, target: 100 });
+    expect(ruleReached({ event: 'class_points_earned', threshold: 50 }, f)).toBe(true);
+    expect(ruleReached({ event: 'class_points_earned', threshold: 50 }, f, 3)).toBe(false); // "start fresh" counts only later points
+    expect(ruleReached({ event: 'class_points_step', threshold: 1 }, f)).toBe(false);
+    f.classPointSteps.push({ at: 4 });
+    expect(ruleReached({ event: 'class_points_step', threshold: 1 }, f)).toBe(true);
+    expect(ruleReached({ event: 'class_points_privilege', threshold: 1 }, f)).toBe(false);
+    f.classPointPrivileges.push({ at: 5 });
+    expect(ruleReached({ event: 'class_points_privilege', threshold: 1 }, f)).toBe(true);
+  });
+});

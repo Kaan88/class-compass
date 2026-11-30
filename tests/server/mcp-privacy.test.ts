@@ -18,7 +18,7 @@ import { allTools, inputJsonSchema, type McpTool } from '../../src/server/module
 import { allResources, linkDocs } from '../../src/server/modules/mcp/resources.ts';
 import { PROMPTS } from '../../src/server/modules/mcp/prompts.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
-import { endLesson, startLesson } from '../lesson-helpers.ts';
+import { cmd, endLesson, startLesson } from '../lesson-helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
@@ -41,7 +41,8 @@ const EVIDENCE = 'My list of Plimsolltext books for the term.';
 const EVIDENCE_URL = 'https://example.org/plimsolllink';
 const STUDENT_TEXT_MARKERS = ['zorbuxtext', 'quillfernote', 'plimsolltext', 'plimsolllink'];
 // Things that never leave in either mode.
-const NEVER_MARKERS = ['privnotemarker', 'hwnotemarker', 'marknotemarker', 'lvlmarker'];
+// S38e (D-225): a minus rule's name (minus points are never offered to AI tools) and the reason a reward was taken away.
+const NEVER_MARKERS = ['privnotemarker', 'hwnotemarker', 'marknotemarker', 'lvlmarker', 'minusrulemarker', 'takereasonmarker'];
 
 let env: TestEnv;
 let s: School;
@@ -100,6 +101,16 @@ beforeAll(async () => {
   const at = env.db.select().from(lessons).where(eq(lessons.id, endedLessonId)).get()!.startedAt;
   env.db.insert(lessonGoals).values({ lessonId: endedLessonId, contextId: s.ctxA.id, text: 'Kuzeyzed and the class can name the weather.', outcome: 'reached', createdAt: at, updatedAt: at, reviewedAt: at }).run();
   runningLessonId = await startLesson(s.teacherA, s.ctxA.id);
+
+  // Class Points (S38e, D-225): a plus and a minus point, a privilege reached and taken away with a private reason.
+  const cp = `/api/teacher/contexts/${s.ctxA.id}/class-points`;
+  await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/classPoints`, { enabled: true }));
+  const minusRule = await ok(s.teacherA.post(`${cp}/rules`, { label: { en: 'Minusrulemarker', tr: 'Minusrulemarker' }, icon: 'bell', value: -2 }));
+  const plusRule = (await ok(s.teacherA.get(`${cp}/rules`))).rules.find((r: { value: number }) => r.value === 2);
+  await ok(s.teacherA.post(`${cp}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell', tr: 'Göster ve anlat' } }));
+  for (const rid of [plusRule.id, minusRule.id]) await cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId: runningLessonId, ruleId: rid, studentIds: [mavi.id] });
+  const owed = (await ok(s.teacherA.get(`${cp}/privileges`))).items[0];
+  await ok(s.teacherA.post(`/api/teacher/class-points/reached/${owed.reachedId}/take-away`, { reason: 'Takereasonmarker after the trip' }));
 });
 afterAll(async () => env.app.close());
 

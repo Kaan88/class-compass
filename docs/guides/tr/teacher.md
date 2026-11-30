@@ -170,7 +170,7 @@ Sınıf ekranını bir bilgisayarda daha önce (son 7 gün içinde) açtıysanı
 1. **Geniş bir satır**: bütün aşamaları görünen **rutin** ve yanında büyük bir **zamanlayıcı**.
 2. **Bugünün odağı** (dersin konusu, kalem simgeli **Değiştir** düğmesiyle) ve **sınıf çubuğu** (sayaç). Bugünün odağı tek satırda kalır: iki ya da üç konu varsa sığanları gösterir, ötekiler için **+1** ya da **+2** yazar (hepsi rutinin **Öğrenme hedefi** aşamasında ve **Değiştir**'de görünür); böylece öğrenci kartlarının yeri daralmaz.
 3. Bütün genişliği kaplayan **öğrenci kartları**. Üstlerindeki **Öğrencileri gizle** / **Öğrencileri göster** kartları katlar (örneğin tahtada bir şey gösterirken). Seçilecek bir boyut yoktur: kartlar, hepsinin kutuya sığdığı en büyük boyutu alır; az öğrencili bir sınıfta daha büyük, kalabalık bir sınıfta daha küçük olur, ama okunabilir bir boyutun altına inmez, **+** düğmesi her zaman rahatça dokunulacak büyüklükte kalır ve bir ad hiçbir zaman bir kelimenin ortasından bölünmez. **Profil ve PIN**'deki **Yazı boyutu** her şeyi yine büyütür ya da küçültür. Kartların hepsi sığmadığında (pencere içindeki bir sınıf ekranında rutin, zamanlayıcı ve sayacın altında yaklaşık 24 öğrenciden fazlası, kartlarda işaretler varken ya da sınıf sekmeleriniz iki satıra yayıldığında daha azı; tam ekranda yaklaşık 28) kartlar kendi kutularının içinde kayar, **Öğrencileri gizle** satırının sonundaki **Aşağıda … öğrenci daha var** düğmesi kaç öğrencinin görünmediğini söyler ve onlara kaydırır. Kartta sayının yanında küçük işaretler de görünebilir: öğrencinin bu derste aldığı başarı sayısıyla bir kupa ve gruplar gösterilirken grup numarası (grup simgesi ve numara). Yalnızca olumlu bir şey gösterirler, asla sıfır göstermezler; modül o sınıf için kapatılınca kaybolurlar.
-4. **Ders araçları**: altta büyük düğmelerden oluşan bir satır: **Yoklama**, **Günün Yardımcısı**, **Gizli Öğrenciler**, **Gruplar**, **Ödevler** ve **Başarılar**. Bir düğme kendi panelini tam ekran açar; siz paneli **Kapat** düğmesiyle (ya da Esc tuşuyla) kapatana kadar alttaki pano bekler. Bir panelde yaptığınız işlerin mesajları ve **Geri al** düğmesi panelin içinde görünür. Bir düğmenin üstündeki küçük sayı sınıfla ilgili bir şeyi sayar, örneğin seçilen gizli öğrencileri; özel hiçbir şey göstermez. **Dersi bitir** her zaman satırın sonunda kalır. Telefonda bu satır kısa tek bir satırdır: sığan düğmeler, kalanların sayısını gösteren **Diğer** ve **Dersi bitir**. Dar bir telefonda **Diğer** yalnızca sayıyı gösterebilir (örneğin **+5**). **Diğer** bütün düğmeleri birkaç satırda açar; **Daha az** onları yeniden katlar.
+4. **Ders araçları**: altta büyük düğmelerden oluşan bir satır: **Yoklama**, **Günün Yardımcısı**, **Gizli Öğrenciler**, **Gruplar**, **Ödevler** ve **Başarılar**. Sınıf Puanları açık olan bir sınıfta **Başarılar** ile puanlar tek düğmeyi paylaşır: **Puan ve başarı** ([Sınıf Puanları](#sınıf-puanları) bölümüne bakın). Bir düğme kendi panelini tam ekran açar; siz paneli **Kapat** düğmesiyle (ya da Esc tuşuyla) kapatana kadar alttaki pano bekler. Bir panelde yaptığınız işlerin mesajları ve **Geri al** düğmesi panelin içinde görünür. Bir düğmenin üstündeki küçük sayı sınıfla ilgili bir şeyi sayar, örneğin seçilen gizli öğrencileri; özel hiçbir şey göstermez. **Dersi bitir** her zaman satırın sonunda kalır. Telefonda bu satır kısa tek bir satırdır: sığan düğmeler, kalanların sayısını gösteren **Diğer** ve **Dersi bitir**. Dar bir telefonda **Diğer** yalnızca sayıyı gösterebilir (örneğin **+5**). **Diğer** bütün düğmeleri birkaç satırda açar; **Daha az** onları yeniden katlar.
 
 Modülü bu sınıfta kapalı olan bir kutu hiç görünmez; boşalan yeri yanındaki kutular alır. Kısa mesajlar (örneğin **Ders başladı: 3-A · İngilizce**) sol altta kısa bir süre görünür. **Geri al** içeren mesajlar biraz daha uzun kalır.
 
@@ -397,6 +397,81 @@ Onaylanan resimler diğer yüklemeler gibi okulun yedeklerinde tutulur; eski yed
 
 **Nazik sözcük denetimi** sayfası öğrenci metinlerinin nasıl denetlendiğini açıklar. **Sınıflarımda engellediğim sözcükler** alanına sözcük ekleyebilirsiniz (satır başına bir). **Öğrenciler kaba sözcük denediğinde bana söyle** (varsayılan olarak kapalı) yalnızca her öğrencinin kaç kez denediğini gösterir; sözcüklerin kendisi hiçbir zaman saklanmaz.
 
+## Sınıf Puanları
+
+**Sınıf Puanları**, sınıfınızda önemli saydığınız davranışlar için çocuklara puan verir: "Parmak kaldırdı", "Arkadaşına yardım etti", "Dinlemedi". Her sınıfta kapalı gelir; **Sınıf ayarları** → **Modüller** → **Sınıf Puanları** ile açarsınız. Puanlar tek bir sınıfa ve derse, bir de size aittir; diğer öğretmenlerle paylaşılmaz. Hiçbir yerde sıralama yoktur: çocuklar her zaman ada göre listelenir, puana göre asla; "ilk beş" gibi bir şey de yoktur.
+
+### Kurallarınız
+
+**Sınıf kurulumu** → **İlerleme** → **Sınıf puanı kuralları** sayfasını açın. İlk seferde Sınıf Pusulası, sınıfın dilinde bir başlangıç seti (altı artı, üç eksi kural) ekler; bunları değiştirebilirsiniz.
+
+- **Kural ekle**: bir **Kural adı** (sınıf bunu tahtada görür), bir **Resim** ve **Puan**: −10 ile +10 arasında bir tam sayı, hiçbir zaman 0 değil. Artı kurallar önce gelir; eksi kurallar kendi çerçevesinde durur.
+- Bir kuralı **düzenleyebilir** ya da **Kaldır**abilirsiniz (**Yeniden kullan** geri getirir). Yeni değer, bundan sonra verilen puanlar için geçerli olur; verilmiş puanlar eski değerinde kalır, kaldırılan kuralın verdiği puanlar da durur.
+- En çok kullandıklarınız başta olsun diye kuralları yukarı ya da aşağı taşıyın. Diğer sınıflarınızdan **Kuralları şuradan kopyala** ile kural alabilirsiniz.
+- Puan verme ekranı tek ekran kalsın diye aynı anda en fazla 8 artı ve 8 eksi kural kullanılabilir.
+
+### Derste puan vermek
+
+![Puan vermek](../img/tr/class-points-give.png)
+
+Hem Sınıf Puanları hem Başarılar açık olan bir sınıfta panoda tek bir düğme vardır: **Puan ve başarı**; yalnızca Sınıf Puanları açıksa düğmenin adı **Sınıf Puanları**'dır. Düğme, **Puan** ve **Başarılar** sekmeli puan verme ekranını açar ([Başarılar: derste başarı vermek](#başarılar-derste-başarı-vermek) bölümüne bakın). Puan vermek için PIN gerekmez; bu yüzden telefonda da çalışır.
+
+1. **Çocukları seçin** altında bir çocuğu, birkaçını, **bu dersin bir grubunu** ya da **Sınıftaki herkes**'i işaretleyin. Yok olarak işaretlenmiş bir çocuk, grup seçtiğinizde dışarıda kalır.
+2. **Artı puan** ya da **Eksi puan** altındaki bir kurala dokunun. Puanlar hemen verilir; kimin ne aldığını söyleyen bir satır ve **Geri al** düğmesi görünür.
+3. **Bu derste verilenler** bu derste verilen her şeyi listeler; her verişin yanında **Geri al** vardır.
+
+Aklınızda olsun:
+
+- Bir çocuğun toplamı hiçbir zaman 0'ın altına inmez: 0 puandayken verilen eksi puan kaydedilir ama toplam 0 kalır.
+- **Geri al**, verdiğiniz puanı ve bu puanla ulaşılan şeyleri, puanın sunucuya ulaştığı andan başlayarak 10 dakika içinde geri alır. Cihaz çevrimdışıydıysa ve bağlantı gelene kadar 10 dakika geçtiyse puan durur; öğretmen alanından geri alırsınız (aşağıda).
+- Çocuğun tahtadaki kartında toplam yazıyla görünür ("48 puan").
+
+### Eksi puan: sınıf ne görür?
+
+Eksi puana izin verilir ve sınıf onu görebilir, ama yalnızca verildiği derste ve kısa bir süre için; ses de animasyon da yoktur:
+
+- çocuğun kartında **30 saniye** ("−1 Dinlemedi": simge ve sözcüklerle, yalnızca renkle değil);
+- **Sınıf Puanları** kutusunda son değişiklik olarak, yine 30 saniye;
+- puan verme ekranındaki **Bu derste verilenler** listesinde, ders bitene kadar (**Geri al** bu listededir).
+
+Hiçbir sınıf ekranı, çocuğun şu anki dersten önceki eksi puanlarını ya da sayısını göstermez. Çocuğun adına dokunduğunuzda yalnızca toplam, karakter, sıradaki basamak ve ulaşılan ödüller görünür. Düşen bir toplam, daha küçük bir sayı olarak görünür. Çocuğun kendi sayfası eksi puanları hiçbir zaman listelemez. PIN olmadığı için tahtadaki herkes bir eksi puana dokunabilir: **Geri al** vardır ve geçmiş her verişi kaydeder.
+
+### Ödül basamakları
+
+![Ödül basamakları](../img/tr/class-points-steps.png)
+
+**Sınıf kurulumu** → **İlerleme** → **Sınıf puanı ödülleri** sayfasını açın. Sınıf ve ders için, her çocukta aynı olan tek bir basamak dizisi vardır. Her basamağın bir **Puan** sayısı ve bir türü vardır:
+
+- **Ayrıcalık**: "Bir arkadaşının yanına otur" ya da "Göster ve anlat" gibi bir metin (sınıfın dillerinde);
+- **Karakter**: çocuğun aralarından seçeceği resimleri açar ([Sınıf Puanları karakterleri](#sınıf-puanları-karakterleri) bölümüne bakın). Bir karakter basamağının hangi resimleri açacağı henüz bağlanmadı: şimdilik basamak yalnızca kimin ulaştığını kaydeder, çocuk başlangıç setinden seçer.
+
+Basamaklar şöyle çalışır:
+
+- Çocuk her basamağa **bir kez, ömür boyu** ulaşır. Eksi puan hiçbir basamağı geri almaz; sıfırlamadan sonra ulaşılmış bir ödül yeniden kazanılmaz.
+- Son basamaktan sonra kendiliğinden bir şey tekrarlanmaz: gerektiğinde basamak ekleyin.
+- Bazı çocukların şimdiden sahip olduğu puanın altına bir basamak eklerseniz ya da bir basamağı oraya indirirseniz, çocuklar basamağa hemen ve kutlama olmadan ulaşır. Kaydetmeden önce düzenleyici bunun kaç çocuk olduğunu söyler. Bir çocuk ulaştıktan sonra basamağın türü değişmez: basamağı kaldırıp yenisini ekleyin. Basamağı kaldırmak, çocukların onunla kazandıklarını silmez.
+- Verdiğiniz bir puan bir basamağa ulaştırırsa pano kutlar; puanı telefonunuzdan verdiyseniz de. Ayrıcalık için "Listeye eklendi. Günü öğretmen seçer." yazar, karakter basamağı için "Yeni bir karakter ödülü!". Sınıfın ses ve animasyon anahtarları ile azaltılmış hareket, her kutlamada olduğu gibi geçerlidir.
+
+### Ayrıcalıklar
+
+**Bugün** altındaki **Ayrıcalıklar** sayfası, çocukların ulaştığı tüm ayrıcalıkları listeler; bekleyenlerin sayısı menü kutucuğunda görünür. **Bekleyenler**'e **Gün planla** ile bir gün verirsiniz; **Planlananlar** gerçekleşince **Yapıldı** olarak işaretlenir (**Günü değiştir** ve **Yapılmadı, geri al** bir adım geri götürür). Günü siz seçersiniz; Sınıf Pusulası hiçbir zaman seçmez.
+
+### Sıfırlama, geçmiş ve geri alma
+
+![Sınıfın puanları](../img/tr/class-points-overview.png)
+
+**Bugün** altındaki **Sınıf puanları** sayfası her çocuğun puanını ad sırasıyla listeler.
+
+- **Sıfırla** bir çocuğu yeniden 0'dan başlatır; **Tüm sınıfı sıfırla** bunu her çocuk için yapar. Hiçbir şey kendiliğinden sıfırlanmaz ve dönem yoktur. Onay penceresi nelerin kaldığını söyler: geçmiş ve ulaşılan ödüller. Sıfırlamayı 10 dakika içinde geri alabilirsiniz.
+- **Geçmiş** verilen her puanı listeler; **Çocuk** ve **Tür** süzgeçleri vardır. **Geri al** bir satırın puanlarını, yalnızca sizin göreceğiniz bir nedenle geri alır. Satır geçmişte kalır, geri alındı olarak işaretlenir. Sonradan puan geri almak, o puanların ulaştırdığı basamağı kaldırmaz; puan verme ekranındaki **Geri al** ise, 10 dakikası içinde kaldırır.
+- **Ödüller**: bir çocuktan ödülü elle **Ödülü geri al** ile, yalnızca sizin göreceğiniz bir sebeple geri alabilir, sonra **Geri ver** ile geri verebilirsiniz (çocuk ve sınıf sebebi hiç görmez). Puanlar değişmez.
+
+### Raporlar, başarılar ve yapay zekâ araçları
+
+- **Raporlar**'da bir **Sınıf Puanları** bölümü vardır: her çocuk için dönemde verilen artı puanlar, ulaşılan ödül basamakları ve yaşanan ayrıcalıklar; ardından kurallar ve basamaklar. Toplam bir başarı puanı ya da sıralama yoktur; hiçbir şey verilmediyse 0 değil "kaydedilmedi" yazar. **Eksi puanlar yalnızca sizin için sayılır**: yöneticinin raporlarında yoktur ve yapay zekâ araçlarına hiçbir zaman verilmez ([Yapay zekâ araçları](ai-tools.md) kılavuzuna bakın).
+- **Başarılar**'da otomatik başarılardan oluşan bir **Sınıf Puanları** grubu vardır: ilk sınıf puanı, 50, 100 ve 200 artı puan, ulaşılan bir ödül basamağı, yaşanan bir ayrıcalık. Yalnızca artı puanları sayarlar; bu yüzden bir eksi puan hiçbirini engellemez ve sıfırlama hiçbirini geri almaz.
+- Çocuğun kendi sayfasındaki **Puanlarım** (toplam, karakter ve basamaklar) henüz yapılmadı. O zamana kadar çocuklar puanlarını yalnızca sınıf ekranında görür.
+
 ## Sınıf Puanları karakterleri
 
 **Sınıf kurulumu → İlerleme → Karakterlerim** bölümündeki kütüphane tüm sınıflarınız için ortaktır.
@@ -426,7 +501,7 @@ artık seçilemez ama kullanan çocuklarda kalır. Silinirse çocukların kendi 
 
 ![Raporlar](../img/tr/reports.png)
 
-**Raporlar** sayfasında **Sınıf ve ders**'i, **Süre**'yi (**Gün**, **Hafta**, **Ay**, **Dönem**, **Öğretim yılı** ya da **Özel**) ve isterseniz tek bir **Öğrenci**'yi seçin (bu durumda onun **Zaman çizelgesi** de görünür). Bölümler modülleri izler: genel bakış, yoklama, sayaçlar, ödev, hedefler ve beceriler, değerlendirmeler, yardımcı, Gizli Öğrenciler, gruplama, başarılar, Süper Konuşmacılar, konular ve ders hedefleri. Her bölüm başlığından katlanabilir; **Tüm bölümleri aç** ve **Tüm bölümleri kapat** bunu bütün bölümler için yapar.
+**Raporlar** sayfasında **Sınıf ve ders**'i, **Süre**'yi (**Gün**, **Hafta**, **Ay**, **Dönem**, **Öğretim yılı** ya da **Özel**) ve isterseniz tek bir **Öğrenci**'yi seçin (bu durumda onun **Zaman çizelgesi** de görünür). Bölümler modülleri izler: genel bakış, yoklama, sayaçlar, ödev, hedefler ve beceriler, değerlendirmeler, yardımcı, Gizli Öğrenciler, gruplama, başarılar, Sınıf Puanları, Süper Konuşmacılar, konular ve ders hedefleri. Her bölüm başlığından katlanabilir; **Tüm bölümleri aç** ve **Tüm bölümleri kapat** bunu bütün bölümler için yapar.
 
 ### Rapor görünümleri
 

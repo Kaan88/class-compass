@@ -1409,7 +1409,7 @@ export const goalCategoryNames = sqliteTable(
 
 // ---------------------------------------------------------------- achievements (S13c)
 export const ACHIEVEMENT_TIER_VALUES = ['bronze', 'silver', 'gold', 'none'] as const;
-export const ACHIEVEMENT_CATEGORY_VALUES = ['goals', 'evidence', 'reflections', 'homework', 'skills', 'roles', 'secret', 'speakers', 'teacher', 'custom'] as const;
+export const ACHIEVEMENT_CATEGORY_VALUES = ['goals', 'evidence', 'reflections', 'homework', 'skills', 'roles', 'secret', 'speakers', 'classPoints', 'teacher', 'custom'] as const;
 export const AWARD_SOURCES = ['auto', 'manual', 'backfill'] as const;
 
 /**

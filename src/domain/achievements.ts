@@ -25,9 +25,15 @@ export interface ActivityFacts {
   secretEarned: Array<{ at: number }>;
   /** Live (not voided) Super Speakers points, school-wide (S12, D-132). */
   speakerPoints: Array<{ at: number }>;
+  /** Class Points (S38e, D-225): the PLUS points earned, one entry per live plus give (a minus is never a fact here). */
+  classPointsEarned: Array<{ at: number; value: number }>;
+  /** Reward steps reached (a row once ever per step; a reset does not remove it). */
+  classPointSteps: Array<{ at: number }>;
+  /** Privileges the teacher ticked done. */
+  classPointPrivileges: Array<{ at: number }>;
 }
 
-export const emptyFacts = (): ActivityFacts => ({ goalsSet: [], goalsAchieved: [], selfAssessments: [], reflections: [], notes: [], evidence: [], homework: [], assistantDays: [], secretEarned: [], speakerPoints: [] });
+export const emptyFacts = (): ActivityFacts => ({ goalsSet: [], goalsAchieved: [], selfAssessments: [], reflections: [], notes: [], evidence: [], homework: [], assistantDays: [], secretEarned: [], speakerPoints: [], classPointsEarned: [], classPointSteps: [], classPointPrivileges: [] });
 
 const DAY = 86_400_000;
 const dayNumber = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / DAY);
@@ -129,6 +135,16 @@ export function ruleProgress(rule: AchievementRule, all: ActivityFacts, since: n
     case 'speaker_points':
       // Super Speakers (S12, D-132): live points only (a voided point never counts).
       current = f(all.speakerPoints).length;
+      break;
+    case 'class_points_earned':
+      // Lifetime plus points of the class+subject (D-225): the sum of the live plus gives; resets and minus points never change it.
+      current = f(all.classPointsEarned).reduce((sum, p) => sum + p.value, 0);
+      break;
+    case 'class_points_step':
+      current = f(all.classPointSteps).length;
+      break;
+    case 'class_points_privilege':
+      current = f(all.classPointPrivileges).length;
       break;
   }
   return { current: Math.min(current, rule.threshold), target: rule.threshold };

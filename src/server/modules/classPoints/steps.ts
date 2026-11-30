@@ -22,6 +22,7 @@ import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { normaliseName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { classPointReached, classPointSteps, teachingContexts } from '../../db/schema.ts';
+import { emitStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -182,6 +183,8 @@ function writeReached(ctx: RequestContext, context: ContextRow, inserts: readonl
     { action: 'classPoints.steps_reached', entity: 'teaching_context', entityId: context.id, after: { why, celebrated: inserts[0]!.batchId !== null, rows: inserts.map((i) => ({ studentId: i.studentId, stepId: i.stepId })) } },
     now,
   );
+  // A step reached quietly (a give emits for itself) can open an achievement (S38e, D-225).
+  if (inserts[0]!.batchId === null) emitStudentActivity(ctx, { source: 'classPoints', studentIds: [...new Set(inserts.map((i) => i.studentId))], contextId: context.id });
 }
 
 /** After a give wrote its events: the steps the given children reached with it (celebrated, batch id set). A minus reaches none. */
@@ -421,6 +424,7 @@ export function setPrivilegeState(ctx: RequestContext, input: In<typeof C.setPri
       patch = { privilegeState: 'done', doneDate: doneOn };
     }
     ctx.db.update(classPointReached).set(patch).where(eq(classPointReached.id, row.id)).run();
+    if (patch.privilegeState === 'done') emitStudentActivity(ctx, { source: 'classPoints', studentIds: [row.studentId], contextId: context.id });
     audit(ctx.db, ctx.actor, { action: 'classPoints.privilege', entity: 'class_point_reached', entityId: row.id, before: { state: row.privilegeState }, after: { state: patch.privilegeState, plannedDate: patch.plannedDate ?? null, doneDate: patch.doneDate ?? null } }, ctx.now());
     return { ok: true as const };
   });
@@ -447,4 +451,33 @@ export function giveBack(ctx: RequestContext, reachedId: string) {
     audit(ctx.db, ctx.actor, { action: 'classPoints.reward_give_back', entity: 'class_point_reached', entityId: row.id, after: { studentId: row.studentId, stepId: row.stepId } }, ctx.now());
     return { ok: true as const };
   });
+}
+
+/**
+ * What reports and the achievement rules may read of one reached reward (S38e, D-225): when and what, and for a
+ * privilege its state and done date. The teacher's reason for taking a reward away, who took it and the
+ * `taken_*` mark are never part of it.
+ */
+export interface ReachedFact {
+  studentId: string;
+  stepId: string;
+  kind: C.StepKind;
+  threshold: number;
+  label: LocalizedTextValue;
+  reachedAt: number;
+  privilegeState: ReachedRow['privilegeState'];
+  doneDate: string | null;
+}
+
+export function reachedFactsOf(db: Db, contextId: string, studentIds?: readonly string[]): ReachedFact[] {
+  return reachedOf(db, contextId, studentIds).map((r) => ({
+    studentId: r.studentId,
+    stepId: r.stepId,
+    kind: r.kindSnapshot,
+    threshold: r.thresholdSnapshot,
+    label: r.labelSnapshotJson,
+    reachedAt: r.reachedAt,
+    privilegeState: r.privilegeState,
+    doneDate: r.doneDate,
+  }));
 }

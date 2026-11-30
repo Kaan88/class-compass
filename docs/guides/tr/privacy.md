@@ -18,7 +18,7 @@ Sitede başka sistemlerden gelen sınav ya da karne notları, ev adresleri, tele
 
 - Her şey okulun kendi Sınıf Pusulası sunucusunda ve okulun yedeklerinde saklanır. Veriler satılmaz, reklam için kullanılmaz.
 - Öğretmen, ders verdiği sınıfları ve dersleri görür. Okulun yöneticisi okulun verilerini görür. Öğrenci kendi sayfasını görür. Başka öğrenciler ve başka veliler bir öğrencinin sayfasını göremez.
-- Sınıf ekranında sınıf yalnızca adları, avatarları ve olumlu şeyleri görür.
+- Sınıf ekranında sınıf yalnızca adları, avatarları ve olumlu şeyleri görür. Tek istisna Sınıf Puanları'dır: öğretmen eksi puan verebilir; bu puan ekranda yalnızca o derste ve kısa bir süre görünür, hiçbir zaman bir çocuğun eksi puanlarının geçmişi ya da sayısı olarak görünmez ve çocuğun kendi sayfasında hiç yer almaz.
 - E-postalar (davetler, giriş bağlantıları, şifre sıfırlama, öğretmenin günlük özeti) okulun e-posta sunucusu üzerinden gönderilir.
 - Okul sınıfta hava durumunu gösteriyorsa, hava durumu hizmetine yalnızca okulun harita koordinatları gider.
 - Yapay zekâ araçları, okul yöneticisi açmadıkça kapalıdır. Bu araçlara nelerin gidip nelerin gidemeyeceği, uygulamadaki Yardım bölümünde yer alan öğrenciler ve veliler kılavuzunda anlatılır.

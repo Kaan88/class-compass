@@ -19,6 +19,7 @@ import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { initials, normaliseName, sortByName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets, classPointRules, commandLog, lessons, students, teachingContexts } from '../../db/schema.ts';
+import { emitStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
 import type { RequestContext } from '../../lib/context.ts';
@@ -281,6 +282,8 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   audit(ctx.db, ctx.actor, { action: 'classPoints.give', entity: 'class_point_batch', entityId: meta.opId, opId: meta.opId, after: { contextId: context.id, lessonId: lesson.id, ruleId: rule.id, value: rule.value, studentIds } }, now);
   // The steps this give reaches are written in the same transaction; the board celebrates them (D-224).
   reachAfterGive(ctx, context, { batchId: meta.opId, studentIds, value: rule.value });
+  // Plus points feed the lifetime achievements (S38e, D-225); a minus feeds nothing, so it never blocks one.
+  if (rule.value > 0) emitStudentActivity(ctx, { source: 'classPoints', studentIds, contextId: context.id });
   updateLesson(ctx, lesson, {});
   return { batchId: meta.opId, studentIds, value: rule.value };
 }

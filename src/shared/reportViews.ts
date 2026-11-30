@@ -49,7 +49,7 @@ export const BUILTIN_VIEWS: Readonly<Record<BuiltinViewId, ReportViewSpec | null
   attendanceHomework: { sections: all('overview', 'attendance', 'homework') },
   goalsReflections: { sections: all('overview', 'lessonTopics', 'goals', 'studentReflections', 'lessonReflections') },
   classroomTools: { sections: all('overview', 'counters', 'assistant', 'secretStudents', 'groupingHistory') },
-  achievementsSpeakers: { sections: all('overview', 'achievements', 'superSpeakers') },
+  achievementsSpeakers: { sections: all('overview', 'achievements', 'classPoints', 'superSpeakers') },
   // One row per student in each area: the view the student stats drawer opens (S14e2).
   studentOverview: {
     sections: [
@@ -61,6 +61,7 @@ export const BUILTIN_VIEWS: Readonly<Record<BuiltinViewId, ReportViewSpec | null
       { key: 'counters', tables: ['students'] },
       { key: 'assistant', tables: null },
       { key: 'achievements', tables: ['students'] },
+      { key: 'classPoints', tables: ['students'] },
       { key: 'superSpeakers', tables: ['students'] },
     ],
   },

@@ -170,7 +170,7 @@ Under the top bar the lesson board is built from boxes, from top to bottom:
 1. **A wide row** with the **routine**, every stage visible, next to a big **timer**.
 2. **Today's focus** (the lesson topic, with a pencil button **Change**) and the **counter bar**. Today's focus keeps to one line: with two or three topics it shows the ones that fit and **+1** or **+2** for the others (all of them are on the routine's **Learning goal** stage and in **Change**), so the student cards keep their room.
 3. **The student cards**, across the whole width. **Hide students** / **Show students** above them folds the cards away (for example while you show something on the board). There is no size to choose: the cards take the largest size at which every card fits their box, bigger for a small class and smaller for a large one, never below a readable size, with the **+** button always big enough to tap and a name never broken inside a word. Your **Text size** in **Profile and PIN** still makes everything bigger or smaller. When not every card fits (on a classroom display in its window, more than about 24 students under the routine, the timer and the counter, fewer when the cards show marks or your class tabs take two lines; in full screen about 28), the cards scroll inside their box, and a **… more students below** button at the end of the line with **Hide students** says how many are hidden and scrolls to them. A card can also show small marks next to the count: a trophy with the number of achievements the student got in this lesson, and the group number while groups are shown (the groups icon and the number). They show only something positive, never a zero, and disappear when the module is switched off for the class.
-4. **Lesson tools**: a row of big buttons at the bottom: **Attendance**, **Daily Assistant**, **Secret Students**, **Groups**, **Homework** and **Achievements**. A button opens its panel full screen; the board under it waits until you close the panel with **Close** (or the Escape key). Messages and **Undo** for what you do in a panel appear inside the panel. A small number on a button counts something for the class, for example the secret students chosen; it never shows anything private. **End lesson** always stays at the end of the row. On a phone the row is one short line: the buttons that fit, **More** with the number of the others, and **End lesson**. On a narrow phone **More** may show only the number (for example **+5**). **More** opens all the buttons over a few lines; **Fewer** folds them again.
+4. **Lesson tools**: a row of big buttons at the bottom: **Attendance**, **Daily Assistant**, **Secret Students**, **Groups**, **Homework** and **Achievements**. In a class where Class Points is on, **Achievements** and the points share one button, **Points and achievements** (see [Class Points](#class-points)). A button opens its panel full screen; the board under it waits until you close the panel with **Close** (or the Escape key). Messages and **Undo** for what you do in a panel appear inside the panel. A small number on a button counts something for the class, for example the secret students chosen; it never shows anything private. **End lesson** always stays at the end of the row. On a phone the row is one short line: the buttons that fit, **More** with the number of the others, and **End lesson**. On a narrow phone **More** may show only the number (for example **+5**). **More** opens all the buttons over a few lines; **Fewer** folds them again.
 
 A box whose module is switched off for this class is simply not there, and its neighbours take the space. Short messages (for example **Lesson started: 3-A · English**) appear for a moment at the bottom left. Messages with **Undo** stay a little longer.
 
@@ -397,6 +397,81 @@ Approved pictures are kept in the school's backups like other uploads; copies in
 
 The **Kind words check** page explains how student texts are checked. You can add **Words I block for my classes** (one per line). **Tell me when students try unkind words** (off by default) shows only how many times each student tried; the words themselves are never stored.
 
+## Class Points
+
+**Class Points** gives children points for the things you decide matter in your class: "Raised hand", "Helped a friend", "Did not listen". It is off in every class until you switch it on under **Class settings** → **Modules** → **Class Points**. The points belong to one class and subject and to you: they are not shared with other teachers. Nothing anywhere is ranked: children are always listed by name, never by points, and there is no "top five".
+
+### Your rules
+
+Open **Class setup** → **Progress** → **Class point rules**. The first time, Class Compass adds a starter set (six plus rules and three minus rules, in the class's languages) that you can change.
+
+- **Add a rule**: a **Rule name** (the class sees it on the board), a **Picture** and the **Points**: a whole number from −10 to +10, never 0. Plus rules are shown first; minus rules are in their own framed group.
+- **Edit** a rule or **Remove** it (**Use again** brings it back). A new value counts for points given from then on; points already given keep theirs, and a removed rule keeps the points it gave.
+- Move rules up or down to put the ones you use most first. **Copy rules from** another of your classes.
+- Up to 8 plus rules and 8 minus rules can be in use at a time, so the give screen stays one screen.
+
+### Giving points in a lesson
+
+![Giving points](../img/en/class-points-give.png)
+
+In a class with both Class Points and Achievements on, the dock has one button, **Points and achievements**; with only Class Points on it is called **Class Points**. It opens the give screen with a **Points** tab and an **Achievements** tab (see [Achievements: giving an achievement in class](#achievements-giving-an-achievement-in-class)). You do not need your PIN to give points, so it works on a phone too.
+
+1. Under **Choose children**, tick one child, several, a **group of this lesson** or **Everyone here**. A child marked absent is left out when you give to a group.
+2. Tap a rule in **Plus points** or **Minus points**. The points are given at once and a line says who got what, with **Undo**.
+3. **Given this lesson** lists everything given in this lesson, with **Undo** for each give.
+
+Rules to remember:
+
+- A child's total never goes below 0: a minus point at 0 is recorded, the total stays 0.
+- **Undo** takes a give back, and anything it just reached, for 10 minutes from the moment the give reached the server. If the device was offline and the 10 minutes passed before it came back, the give stays and you take it back in the teacher area (below).
+- The board card of a child shows the total in words ("48 points").
+
+### Minus points: what the class sees
+
+Minus points are allowed, and the class can see them, but only in the lesson where they were given and only for a short time, without any sound or animation:
+
+- on the child's card for **30 seconds** ("−1 Did not listen", with the icon and the words, not just a colour);
+- as the last change in the **Class Points** box, also for 30 seconds;
+- in **Given this lesson** on the give screen, until the lesson ends (that list holds **Undo**).
+
+No classroom screen ever shows a child's minus points from before the running lesson, or a count of them. Tapping a child's name shows only the total, the character, the next step and the rewards reached. A total that went down simply shows as a smaller number. The child's own page never lists minus points. Everyone at the board can tap a minus point, because there is no PIN: **Undo** is there, and the history records every give.
+
+### Reward steps
+
+![The reward steps](../img/en/class-points-steps.png)
+
+Open **Class setup** → **Progress** → **Class point rewards**. There is one ladder for the class and subject, the same for every child. Each step has a number of **Points** and a kind:
+
+- **Privilege**: words such as "Sit next to a friend" or "Show and tell" (in the class's languages);
+- **Character**: opens pictures for the child to choose from (see [Class Points characters](#class-points-characters)). Which pictures a character step opens is not connected yet: today the step records who reached it, and the child chooses from the starting set.
+
+How steps work:
+
+- A child reaches each step **once, ever**. Minus points never take a step away, and after a reset a reward already reached is not earned again.
+- After the last step nothing repeats by itself: add more steps when you need them.
+- If you add a step, or lower one, below points some children already have, they reach it at once, without a celebration. The editor tells you how many before you save. A step cannot change its kind once a child has reached it: remove it and add a new one. Removing a step keeps what children already reached with it.
+- When a point you give reaches a step, the board celebrates, also when you gave the point from your phone. A privilege says "Added to the list. The teacher chooses the day." A character step says "A new character reward!". The class's sound and animation switches and reduced motion apply as for any celebration.
+
+### Privileges
+
+The **Privileges** page in **Today** lists every privilege a child reached, with the number waiting on its tile. **Waiting** privileges get a day with **Plan a day**, then **Planned** ones are ticked **Done** when it happens (**Change the day** and **Not done after all** go back a step). You choose the day; Class Compass never does.
+
+### Resets, history and taking back
+
+![Class points of the class](../img/en/class-points-overview.png)
+
+The **Class points** page in **Today** lists each child's points in name order.
+
+- **Reset** starts one child again from 0; **Reset the whole class** does it for every child. Nothing resets by itself and there are no periods. The dialog says what stays: the history, and the rewards already reached. You can undo a reset for 10 minutes.
+- **History** lists every point given, with filters (**Child**, **Kind**). **Take back** removes a line's points, with a reason only you see. The line stays in the history, marked as taken back. Taking back later points does not remove a step the points reached; Undo on the give screen does, within its 10 minutes.
+- **Rewards**: you can take a reward away from a child by hand with **Take away** and a reason only you see (the child and the class never see it), and **Give back** later. The points do not change.
+
+### Reports, achievements and AI tools
+
+- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted for you only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)).
+- **Achievements** has a **Class Points** group of automatic achievements: your first class point, 50, 100 and 200 plus points earned, a reward step reached, a privilege enjoyed. They count plus points only, so a minus point never stops one, and a reset does not take one away.
+- **My points**, the child's own page with the total, the character and the steps, is not built yet. Until it is, children see their points on the classroom screen only.
+
 ## Class Points characters
 
 In **Class setup → Progress → My characters**, your classes share one library. There are three
@@ -426,7 +501,7 @@ Choose the class and subject at the top.
 
 ![Reports](../img/en/reports.png)
 
-On the **Reports** page, choose the **Class and subject**, the **Period** (**Day**, **Week**, **Month**, **Term**, **School year** or **Custom**) and, optionally, one **Student** (then you also see their **Timeline**). Sections follow the modules: overview, attendance, counters, homework, goals and skills, reflections, assistant, Secret Students, grouping, achievements, Super Speakers, topics and lesson goals. Each section can be folded with its title; **Open all sections** and **Close all sections** do it for every section.
+On the **Reports** page, choose the **Class and subject**, the **Period** (**Day**, **Week**, **Month**, **Term**, **School year** or **Custom**) and, optionally, one **Student** (then you also see their **Timeline**). Sections follow the modules: overview, attendance, counters, homework, goals and skills, reflections, assistant, Secret Students, grouping, achievements, Class Points, Super Speakers, topics and lesson goals. Each section can be folded with its title; **Open all sections** and **Close all sections** do it for every section.
 
 ### Report views
 

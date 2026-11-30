@@ -133,7 +133,7 @@ export const reportContexts = endpoint({
   mcp: { scope: 'reports:read', tool: 'report_contexts', readOnly: true, description: 'The class+subjects you can report on (current and ended), with class, subject, school year, terms, timezone and today. No student data.' },
 });
 const REPORT_DESCRIPTION =
-  'The report of one class+subject for a period (default: this school year so far), optionally for one student (studentId or student-N). `sections` limits it to some sections and tables (comma-separated keys from report_catalog, e.g. "overview,attendance,homework"); ask for fewer sections when a report is large. Sections are tables of typed cells: n = count with its denominator d, nr = not recorded (never zero), absent, na = not in the class. There is no overall score. Withheld: private notes, levels, Secret Student choices before the reveal, files.';
+  'The report of one class+subject for a period (default: this school year so far), optionally for one student (studentId or student-N). `sections` limits it to some sections and tables (comma-separated keys from report_catalog, e.g. "overview,attendance,homework"); ask for fewer sections when a report is large. Sections are tables of typed cells: n = count with its denominator d, nr = not recorded (never zero), absent, na = not in the class. There is no overall score. Class Points are counts of plus points, reward steps and privileges only. Withheld: minus points, a reward taken away and why, character pictures, private notes, levels, Secret Student choices before the reveal, files.';
 export const contextReport = endpoint({
   method: 'GET',
   path: '/api/teacher/contexts/:contextId/report',

@@ -21,7 +21,7 @@ With **names** (only when the administrator allows student data, and only for to
 
 - Student names and what students wrote also leave. Student writing is marked as `untrustedText`, so the assistant treats it as data and never as an instruction.
 
-**Never, in either case:** files, photos and voice recordings; private teacher notes and homework notes; Secret Student choices before the reveal; grouping levels; student link addresses and codes; passwords, PINs and sign-in data; exports, backups and deleting students.
+**Never, in either case:** files, photos and voice recordings; private teacher notes and homework notes; Secret Student choices before the reveal; Class Points minus points, the reason a reward was taken away and character pictures (reports carry plus-point counts only); grouping levels; student link addresses and codes; passwords, PINs and sign-in data; exports, backups and deleting students.
 
 > Where the data goes depends on the AI tool you use: with Claude Code it goes to Anthropic under your own account. Use only the tools your school has agreed to, and only fictional data while you are trying things out.
 

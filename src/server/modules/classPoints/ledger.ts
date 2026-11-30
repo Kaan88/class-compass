@@ -4,8 +4,9 @@
  * `steps.ts` (the reached rule). Reads only; the writes stay in `service.ts` (single owner, test-enforced:
  * these two files are the owners of the ledger tables).
  */
-import { and, eq, isNull, max } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 import { classPeaks, classTotals, type PointEvent, type PointReset } from '../../../domain/classPoints.ts';
+import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import type { Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets } from '../../db/schema.ts';
 
@@ -57,4 +58,30 @@ export function lessonLiveGives(db: Db, lessonId: string): Set<string> {
       .all()
       .map((r) => `${r.batchId}:${r.studentId}`),
   );
+}
+
+/** What the reports and the achievement rules may read of one live give (never a void reason, never who gave it). */
+export interface LiveGive {
+  studentId: string;
+  ruleId: string;
+  value: number;
+  localDate: string;
+  occurredAt: number;
+  label: LocalizedTextValue;
+  icon: string;
+}
+
+/**
+ * The live (not voided) gives of one class+subject, resets ignored: a reset restarts the total, not what was
+ * earned or given (S38e, D-225). Oldest first by `seq`. Reports and the achievements facts read the ledger only here.
+ */
+export function liveGivesOf(db: Db, contextId: string, studentIds?: readonly string[]): LiveGive[] {
+  if (studentIds && !studentIds.length) return [];
+  return db
+    .select()
+    .from(classPointEvents)
+    .where(and(eq(classPointEvents.contextId, contextId), isNull(classPointEvents.voidedAt), studentIds ? inArray(classPointEvents.studentId, [...studentIds]) : undefined))
+    .orderBy(asc(classPointEvents.seq))
+    .all()
+    .map((e) => ({ studentId: e.studentId, ruleId: e.ruleId, value: e.value, localDate: e.localDate, occurredAt: e.occurredAt, label: e.labelSnapshotJson, icon: e.iconSnapshot }));
 }

@@ -9,6 +9,9 @@ import { emptyFacts, type ActivityFacts } from '../../../domain/achievements.ts'
 import { SKILL_OF_CATEGORY_ICON, type AchievementSkill, type EvidenceFilterKind } from '../../../shared/achievements.ts';
 import type { Db } from '../../db/client.ts';
 import { assistantAssignments, assistantDutyChecks, assistantResponsibilities, evidence, files, goalEntries, goals, homeworkAssignments, homeworkMarkChanges, homeworkMarks, skillCategories } from '../../db/schema.ts';
+import { liveGivesOf } from '../classPoints/ledger.ts';
+import { reachedFactsOf } from '../classPoints/steps.ts';
+import { isModuleEnabled } from '../school/modules.ts';
 import { earnedSecretTurns } from '../secret/service.ts';
 import { livePointTimes } from '../superSpeakers/points.ts';
 import { badgeSubject } from '../superSpeakers/service.ts';
@@ -128,6 +131,16 @@ export function collectFactsMany(db: Db, studentIds: readonly string[], context:
 
   // Super Speakers (S12, D-132): live points, school-wide, only in the badge subject's class+subjects.
   if (badgeSubjectId(db) === context.subjectId) for (const [id, times] of livePointTimes(db, ids)) get(id).speakerPoints.push(...times.map((at) => ({ at })));
+
+  // Class Points (S38e, D-225): the plus points a child earned (a minus is never read), the reward steps reached and the
+  // privileges ticked done, in this class+subject, lifetime (a reset does not take them back). Only while the module is on.
+  if (isModuleEnabled(db, context.id, 'classPoints')) {
+    for (const g of liveGivesOf(db, context.id, ids)) if (g.value > 0) get(g.studentId).classPointsEarned.push({ at: g.occurredAt, value: g.value });
+    for (const r of reachedFactsOf(db, context.id, ids)) {
+      get(r.studentId).classPointSteps.push({ at: r.reachedAt });
+      if (r.privilegeState === 'done') get(r.studentId).classPointPrivileges.push({ at: Math.max(r.reachedAt, r.doneDate ? Date.parse(`${r.doneDate}T00:00:00Z`) : 0) });
+    }
+  }
   return out;
 }
 

@@ -18,7 +18,7 @@ The site keeps no grades from other systems, no home addresses, no phone numbers
 
 - Everything is stored on the school's own Class Compass server and in the school's backups. It is not sold and not used for advertising.
 - A teacher sees the classes and subjects they teach. An administrator of the school sees the school's data. A student sees their own page. Other students and other parents do not see a student's page.
-- On the classroom screen the class sees names, avatars and positive things only.
+- On the classroom screen the class sees names, avatars and positive things only. The one exception is Class Points, where a teacher may give a minus point: it shows on the screen only in that lesson and for a short time, never as a history or a count of a child's minus points, and never on the child's own page.
 - Emails (invites, sign-in links, password resets, a teacher's daily summary) are sent through the school's mail server.
 - If the school shows the weather in the classroom, the weather service receives the school's map coordinates and nothing else.
 - AI tools are off unless the school's administrator switches them on. The students and parents guide in the app's Help says what they can and cannot receive.

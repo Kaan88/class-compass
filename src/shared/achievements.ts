@@ -17,7 +17,7 @@ export type AchievementTier = (typeof ACHIEVEMENT_TIERS)[number];
 /** Points for the optional private level path (D-121). */
 export const TIER_POINTS: Record<AchievementTier, number> = { bronze: 1, silver: 3, gold: 5, none: 1 };
 
-export const ACHIEVEMENT_CATEGORIES = ['goals', 'evidence', 'reflections', 'homework', 'skills', 'roles', 'secret', 'speakers', 'teacher', 'custom'] as const;
+export const ACHIEVEMENT_CATEGORIES = ['goals', 'evidence', 'reflections', 'homework', 'skills', 'roles', 'secret', 'speakers', 'classPoints', 'teacher', 'custom'] as const;
 export type AchievementCategory = (typeof ACHIEVEMENT_CATEGORIES)[number];
 
 export const ACHIEVEMENT_KINDS = ['auto', 'manual'] as const;
@@ -54,6 +54,9 @@ export const RULE_EVENTS = [
   'assistant_all_duties',
   'secret_earned',
   'speaker_points',
+  'class_points_earned',
+  'class_points_step',
+  'class_points_privilege',
 ] as const;
 export type RuleEvent = (typeof RULE_EVENTS)[number];
 /** Events whose rules may filter by skill / by evidence kind. */
@@ -65,7 +68,7 @@ export const KIND_FILTER_EVENTS: readonly RuleEvent[] = ['evidence'];
  */
 export const INACTIVE_EVENTS: readonly RuleEvent[] = [];
 /** Which module's data each event reads (the rule is skipped while that module is off for the class+subject). */
-export const EVENT_SOURCE: Record<RuleEvent, 'goals' | 'homework' | 'assistant' | 'secretStudents' | 'speakers'> = {
+export const EVENT_SOURCE: Record<RuleEvent, 'goals' | 'homework' | 'assistant' | 'secretStudents' | 'speakers' | 'classPoints'> = {
   goal_set: 'goals',
   goal_achieved: 'goals',
   self_assessment: 'goals',
@@ -82,6 +85,9 @@ export const EVENT_SOURCE: Record<RuleEvent, 'goals' | 'homework' | 'assistant' 
   assistant_all_duties: 'assistant',
   secret_earned: 'secretStudents',
   speaker_points: 'speakers',
+  class_points_earned: 'classPoints',
+  class_points_step: 'classPoints',
+  class_points_privilege: 'classPoints',
 };
 
 export interface AchievementRule {
@@ -202,6 +208,16 @@ export const DEFAULT_ACHIEVEMENTS: readonly DefaultAchievement[] = [
     ['speakers.p5', 'Super speaker', 'Süper konuşmacı', 'Earn 5 Super Speakers points.', '5 Süper Konuşmacı puanı kazan.', 'microphone', 'bronze', r('speaker_points', 5)],
     ['speakers.p10', 'Super speaker', 'Süper konuşmacı', 'Earn 10 Super Speakers points.', '10 Süper Konuşmacı puanı kazan.', 'microphone', 'silver', r('speaker_points', 10)],
     ['speakers.p25', 'Super speaker', 'Süper konuşmacı', 'Earn 25 Super Speakers points.', '25 Süper Konuşmacı puanı kazan.', 'trophy', 'gold', r('speaker_points', 25)],
+  ]),
+  // Class Points (S38e, D-225): lifetime rules in the class+subject. They count the PLUS points a child earned
+  // (a minus never blocks one and is never counted), the reward steps reached and a privilege the teacher ticked done.
+  ...make('classPoints', [
+    ['classPoints.first', 'First class point', 'İlk sınıf puanı', 'Earn your first class point.', 'İlk sınıf puanını kazan.', 'star', 'bronze', r('class_points_earned', 1)],
+    ['classPoints.p50', 'Point collector', 'Puan toplayıcı', 'Earn 50 class points.', '50 sınıf puanı kazan.', 'stars', 'bronze', r('class_points_earned', 50)],
+    ['classPoints.p100', 'Point collector', 'Puan toplayıcı', 'Earn 100 class points.', '100 sınıf puanı kazan.', 'medal', 'silver', r('class_points_earned', 100)],
+    ['classPoints.p200', 'Point collector', 'Puan toplayıcı', 'Earn 200 class points.', '200 sınıf puanı kazan.', 'trophy', 'gold', r('class_points_earned', 200)],
+    ['classPoints.step', 'Reward reached', 'Ödüle ulaştın', 'Reach your first reward step.', 'İlk ödül basamağına ulaş.', 'ladder', 'bronze', r('class_points_step', 1)],
+    ['classPoints.privilege', 'Privilege enjoyed', 'Ayrıcalığın tadını çıkardın', 'Enjoy a privilege you earned.', 'Kazandığın bir ayrıcalıktan yararlan.', 'gift', 'bronze', r('class_points_privilege', 1)],
   ]),
   ...make('teacher', [
     ['teacher.kind', 'Kind helper', 'Nazik yardımcı', 'Helped others kindly.', 'Başkalarına nazikçe yardım etti.', 'heart', 'none', null],
