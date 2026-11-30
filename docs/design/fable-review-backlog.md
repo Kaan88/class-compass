@@ -56,6 +56,22 @@ nothing was missed; the full finding lists are summarised below (fix commits are
 
 The lead accepted every **changed** decision above; Fable should confirm or reverse them.
 
+**Fix commits (all Sonnet workers, merged 2026-11-30 after `npm run check` and `npm run build` on the rebased branch):**
+
+| Fix branch | Commits on main | Migration | Notes for Fable |
+|---|---|---|---|
+| fix-s40-s43 | `56b1f5b` | none | Shared admin/CLI reset (`auth/passwordReset.ts`), re-verification inside the write transaction, 429s counted in memory and flushed every minute (loss bound ~1 min, D-231), `endOfLocalDay` corrected for skipped midnights (also moves lesson day-end in such zones). |
+| fix-s39-s44 | `0de3490`…`6b2ec33` | none | Passkey challenge single use via a marker row in `auth_attempts` (no new table; reasoning in D-232); guarded credential update in the session transaction; `userHandle` required. |
+| fix-s38c | `8a39c05` | none | File-bytes sweep and backups copy only referenced keys (generic for all files); `pictureVersion` against stale step editors; starters seeded on module enablement (`onContextModuleEnabled`). |
+| fix-s41-s42 | `1efc29b`…`cc3db69` | 0045 (`lessons.was_auto_ended`, backfilled) | Provider prose never logged; `redactReplay` on secret commands; late Secret Student awards are quiet; one PIN/arrival rule for secret answers on both paths; a late save never reveals. |
+| fix-s38de | `daa6b62`…`623662e` | 0046 (award `source_batch_id`, privilege `done_at`) | Undo by batch provenance; student page gets the class display switches; second class of a subject reachable at home; report coverage/denominators/rule rows; a later reward waits for the next visit (badges still celebrate on arrival, D-122). |
+| fix-s38ab | `d721d9d`…`d0a1bee` | 0047 (`class_point_seq` counter, `accepted_at`, hand-written backfills) | Durable seq counter; `ruleValue` at the tap (`RULE_CHANGED`); minus window timed on arrival; give answer is only `{ batchId }`; void reason blank in the per-student export; celebration queue rewritten (per lesson, fanfare claimed once per give per tab, played keys expire after 12 h). |
+
+A note on process: two workers used `git stash`, which is shared across worktrees, and briefly swapped
+files; both recovered and the lead checked the trees before merging. Workers are now told never to use it.
+`tests/server/secret-leak.test.ts` failed once under full-suite load in two separate runs and passes alone;
+the Astra re-check looks at it.
+
 ## Questions for Fable
 
 Design questions raised by workers that the plan does not settle; the owner asked (2026-11-30) that
