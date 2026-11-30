@@ -17,7 +17,7 @@ import { applyAdminPasswordReset } from '../auth/passwordReset.ts';
 import { createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
 import { applyEmailChange, emailLinkEnabled, inviteStatus, issueInvite, revokeEmailLinks, revokeInvite, sendPolicyCode, usePolicyCode } from '../auth/emailSignIn.ts';
 import { emailLinkRequired, passwordBlocked, passwordsOff } from '../auth/signInPolicy.ts';
-import { passkeyCount, removeAllPasskeys } from '../auth/passkeys.ts';
+import { invalidatePendingRegistrations, passkeyCount, removeAllPasskeys } from '../auth/passkeys.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 
@@ -172,6 +172,8 @@ export function removePasskeysByAdmin(ctx: RequestContext, userId: string) {
   return tx(ctx.db, () => {
     const u = getUser(ctx.db, userId);
     const now = ctx.now();
+    // A registration that was started and is still being verified must not finish afterwards (third pass, D-210).
+    invalidatePendingRegistrations(ctx.db, u.id, now);
     if (removeAllPasskeys(ctx.db, ctx.actor, u.id, now)) revokeAllUserSessions(ctx.db, u.id, now);
     return dtoOf(ctx, u);
   });

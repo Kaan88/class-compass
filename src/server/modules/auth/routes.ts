@@ -344,7 +344,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     async (ctx, input, { reply }) => {
       const user = requireUser(ctx);
       await svc.assertReauth(ctx, user, ctx.session!, input.currentPassword);
-      const started = await passkey.startRegistration(ctx, user);
+      const started = await passkey.startRegistration(ctx, user, ctx.session!);
       reply.setCookie(passkey.PASSKEY_REG_COOKIE, started.cookie, { ...passkeyCookie, maxAge: passkeyMaxAge });
       return { options: started.options as unknown as Record<string, unknown> };
     },
@@ -356,7 +356,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     C.finishPasskeyRegistration,
     async (ctx, input, { req, reply }) => {
       reply.clearCookie(passkey.PASSKEY_REG_COOKIE, passkeyCookie);
-      return passkey.finishRegistration(ctx, requireUser(ctx), req.cookies?.[passkey.PASSKEY_REG_COOKIE], input.response, input.name);
+      return passkey.finishRegistration(ctx, requireUser(ctx), ctx.session!, req.cookies?.[passkey.PASSKEY_REG_COOKIE], input.response, input.name);
     },
     passkeyLimit,
   );

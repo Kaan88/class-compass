@@ -35,7 +35,7 @@ import type { Actor, AppDeps, SessionRow, UserRow } from '../../lib/context.ts';
 import { newId, openSecret, sealSecret } from '../../lib/crypto.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
-import { actorFor, createSession, isFreshEmailSession, SESSION_ABSOLUTE_MS } from './service.ts';
+import { actorFor, createSession, isFreshEmailSession, isUserSessionLive, SESSION_ABSOLUTE_MS } from './service.ts';
 
 // One cookie per step (S44, D-232): the sign-in page starts sign-ins in the background (autofill), and a
 // sign-in tab must never replace the challenge of a passkey being added in Profile.
@@ -64,6 +64,10 @@ interface Pending {
   kind: 'register' | 'signin';
   challenge: string;
   userId: string | null;
+  /** A registration: the session that was re-authenticated when it started (third pass, D-210). */
+  sessionId: string | null;
+  /** A registration: the account's recovery counter when it started; a lost-device recovery moves it. */
+  epoch: number;
   exp: number;
 }
 
@@ -75,7 +79,14 @@ function openPending(deps: AppDeps, cookie: string | undefined, kind: Pending['k
   try {
     const p = JSON.parse(raw) as Partial<Pending>;
     if (p.kind !== kind || typeof p.challenge !== 'string' || typeof p.exp !== 'number' || p.exp < deps.now()) return null;
-    return { kind, challenge: p.challenge, userId: typeof p.userId === 'string' ? p.userId : null, exp: p.exp };
+    return {
+      kind,
+      challenge: p.challenge,
+      userId: typeof p.userId === 'string' ? p.userId : null,
+      sessionId: typeof p.sessionId === 'string' ? p.sessionId : null,
+      epoch: typeof p.epoch === 'number' ? p.epoch : 0,
+      exp: p.exp,
+    };
   } catch {
     return null;
   }
@@ -99,6 +110,22 @@ function claimChallenge(deps: AppDeps, p: Pending): boolean {
   });
 }
 
+const EPOCH_PREFIX = 'passkey_reg_epoch:';
+
+/** The account's recovery counter: a registration started before a lost-device recovery must not finish after it. */
+const registrationEpoch = (db: Db, userId: string): number => db.select({ n: authAttempts.failures }).from(authAttempts).where(eq(authAttempts.key, EPOCH_PREFIX + userId)).get()?.n ?? 0;
+
+/**
+ * Lost-device recovery (D-210): registrations that were started but not finished can no longer finish,
+ * whether or not the account had keys or live sessions to remove. Called inside the recovery's transaction.
+ */
+export function invalidatePendingRegistrations(db: Db, userId: string, now: number) {
+  db.insert(authAttempts)
+    .values({ key: EPOCH_PREFIX + userId, failures: 1, lockedUntil: null, updatedAt: now })
+    .onConflictDoUpdate({ target: authAttempts.key, set: { failures: sql`${authAttempts.failures} + 1`, updatedAt: now } })
+    .run();
+}
+
 /** `crossOrigin: true` in the client data: the ceremony ran inside a frame of another site. */
 function isCrossOrigin(response: unknown): boolean {
   try {
@@ -119,7 +146,7 @@ export const listPasskeys = (db: Db, userId: string) => ofUser(db, userId).map(p
 export const passkeyCount = (db: Db, userId: string): number => db.select({ n: sql<number>`count(*)` }).from(passkeys).where(eq(passkeys.userId, userId)).get()?.n ?? 0;
 
 // ---------------------------------------------------------------- adding a passkey
-export async function startRegistration(deps: AppDeps, user: UserRow) {
+export async function startRegistration(deps: AppDeps, user: UserRow, session: SessionRow) {
   if (!passkeysEnabled(deps)) throw notAvailable();
   const existing = ofUser(deps.db, user.id);
   if (existing.length >= PASSKEYS_PER_ACCOUNT) throw invalid('Remove a passkey first', { reason: 'PASSKEY_LIMIT' });
@@ -134,15 +161,17 @@ export async function startRegistration(deps: AppDeps, user: UserRow) {
     excludeCredentials: existing.map((p) => ({ id: p.credentialId, transports: p.transportsJson })),
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
   });
-  return { options, cookie: seal(deps, { kind: 'register', challenge: options.challenge, userId: user.id, exp: deps.now() + PASSKEY_CHALLENGE_TTL_MS }) };
+  const epoch = registrationEpoch(deps.db, user.id);
+  return { options, cookie: seal(deps, { kind: 'register', challenge: options.challenge, userId: user.id, sessionId: session.id, epoch, exp: deps.now() + PASSKEY_CHALLENGE_TTL_MS }) };
 }
 
 const cleanName = (name: string | undefined, now: number) => name?.trim().slice(0, 60) || `Passkey ${new Date(now).toISOString().slice(0, 10)}`;
 
-export async function finishRegistration(deps: AppDeps, user: UserRow, cookie: string | undefined, response: unknown, name: string | undefined) {
+export async function finishRegistration(deps: AppDeps, user: UserRow, session: SessionRow, cookie: string | undefined, response: unknown, name: string | undefined) {
   if (!passkeysEnabled(deps)) throw notAvailable();
   const pending = openPending(deps, cookie, 'register');
-  if (!pending || pending.userId !== user.id || !claimChallenge(deps, pending) || isCrossOrigin(response)) throw addFailed();
+  // The challenge belongs to the account AND to the session that re-authenticated to start it.
+  if (!pending || pending.userId !== user.id || pending.sessionId !== session.id || !claimChallenge(deps, pending) || isCrossOrigin(response)) throw addFailed();
   let info;
   try {
     const v = await verifyRegistrationResponse({
@@ -159,6 +188,12 @@ export async function finishRegistration(deps: AppDeps, user: UserRow, cookie: s
   }
   const now = deps.now();
   return tx(deps.db, () => {
+    // The verification awaited: a lost-device recovery, a deactivation or the person ending this session
+    // may have happened since the registration began, and a new key must not bring a sign-in method back
+    // (third pass, D-210). The account must be active, the authorizing session live, and no recovery since.
+    const owner = deps.db.select({ disabledAt: users.disabledAt }).from(users).where(eq(users.id, user.id)).get();
+    if (!owner || owner.disabledAt !== null || !isUserSessionLive(deps.db, user.id, session.id, now)) throw new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.');
+    if (registrationEpoch(deps.db, user.id) !== pending.epoch) throw addFailed();
     if (deps.db.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.credentialId, info.credential.id)).get()) throw invalid('This passkey is already added', { reason: 'PASSKEY_EXISTS' });
     if (passkeyCount(deps.db, user.id) >= PASSKEYS_PER_ACCOUNT) throw invalid('Remove a passkey first', { reason: 'PASSKEY_LIMIT' });
     const row: PasskeyRow = {
@@ -215,16 +250,18 @@ export async function startSignIn(deps: AppDeps) {
   if (!passkeysEnabled(deps)) throw notAvailable();
   // No list of credentials: the browser offers the passkeys it holds for this site (no username needed).
   const options = await generateAuthenticationOptions({ rpID: rpId(deps), userVerification: 'required' });
-  return { options, cookie: seal(deps, { kind: 'signin', challenge: options.challenge, userId: null, exp: deps.now() + PASSKEY_CHALLENGE_TTL_MS }) };
+  return { options, cookie: seal(deps, { kind: 'signin', challenge: options.challenge, userId: null, sessionId: null, epoch: 0, exp: deps.now() + PASSKEY_CHALLENGE_TTL_MS }) };
 }
 
 export async function finishSignIn(deps: AppDeps, cookie: string | undefined, response: unknown) {
   if (!passkeysEnabled(deps)) throw notAvailable();
   const pending = openPending(deps, cookie, 'signin');
+  if (!pending) throw signInFailed();
+  // Claimed before the first await and before any look at the answer's shape: a replay or a second finish
+  // in flight finds it spent, and a malformed answer spends it too (one try per challenge, third pass D-232).
+  if (!claimChallenge(deps, pending)) throw signInFailed();
   const credentialId = (response as { id?: unknown } | null)?.id;
-  if (!pending || typeof credentialId !== 'string') throw signInFailed();
-  // Claimed before the first await: a replay or a second finish in flight finds it spent.
-  if (!claimChallenge(deps, pending) || isCrossOrigin(response)) throw signInFailed();
+  if (typeof credentialId !== 'string' || isCrossOrigin(response)) throw signInFailed();
   const row = deps.db.select().from(passkeys).where(eq(passkeys.credentialId, credentialId)).get();
   if (!row) throw signInFailed();
   // A key found without a username must name its owner: the user handle of the answer is the owner's id.

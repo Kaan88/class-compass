@@ -7,14 +7,14 @@
 import crypto from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { passkeys, users } from '../../src/server/db/schema.ts';
+import { passkeys, sessions, users } from '../../src/server/db/schema.ts';
 import { NEVER_EXPORTED } from '../../src/server/modules/maintenance/exports.ts';
 import { PASSKEY_REG_COOKIE, PASSKEY_SIGNIN_COOKIE, PASSKEYS_PER_ACCOUNT } from '../../src/server/modules/auth/passkeys.ts';
 import { Client, FakeMailer, makeEnv, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok } from '../school-fixture.ts';
 
 // A seam in the signature check: a test can act while a sign-in is "being verified" (the real library runs first).
-const verifying = vi.hoisted(() => ({ after: null as null | (() => void) }));
+const verifying = vi.hoisted(() => ({ after: null as null | (() => void), afterRegistration: null as null | (() => void | Promise<void>) }));
 vi.mock('@simplewebauthn/server', async (importOriginal) => {
   const real = await importOriginal<typeof import('@simplewebauthn/server')>();
   return {
@@ -24,12 +24,18 @@ vi.mock('@simplewebauthn/server', async (importOriginal) => {
       verifying.after?.();
       return result;
     },
+    verifyRegistrationResponse: async (...args: Parameters<typeof real.verifyRegistrationResponse>) => {
+      const result = await real.verifyRegistrationResponse(...args);
+      await verifying.afterRegistration?.();
+      return result;
+    },
   };
 });
 
 let env: TestEnv;
 afterEach(async () => {
   verifying.after = null;
+  verifying.afterRegistration = null;
   await env.app.close();
 });
 
@@ -362,6 +368,63 @@ describe('passkeys (S33, D-210)', () => {
     const both = await Promise.all([x.post('/api/auth/passkeys/signin/finish', { response: answers[0] }), y.post('/api/auth/passkeys/signin/finish', { response: answers[1] })]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
     expect(env.db.select().from(passkeys).where(eq(passkeys.id, again.made.id)).get()!.counter).toBe(5);
+  });
+
+  it('a registration in flight does not survive lost-device recovery: the new key is refused and nothing is added (third pass, D-210)', async () => {
+    const { s } = await school();
+    await addPasskey(s.teacherA); // the lost device's key: recovery removes it and ends the sessions
+    const started = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    const keysOf = () => count('select count(*) n from passkeys where user_id = ?', s.ayse.id);
+    // The administrator's recovery lands while the browser's answer is being verified.
+    verifying.afterRegistration = async () => {
+      await ok(s.admin.post(`/api/admin/users/${s.ayse.id}/passkeys/remove`));
+    };
+    const r = await s.teacherA.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(started.options) });
+    verifying.afterRegistration = null;
+    expect(r.status).toBe(401);
+    expect(keysOf()).toBe(0);
+    expect(audits('auth.passkey_add')).toBe(1); // only the first, original key
+  });
+
+  it('recovery also voids a registration of an account that had no key yet, and a registration whose session ended opens nothing (third pass, D-210)', async () => {
+    const { s } = await school();
+    const started = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    // No key and so no session to end: only the pending registration is voided.
+    await ok(s.admin.post(`/api/admin/users/${s.ayse.id}/passkeys/remove`));
+    expect(reason(await s.teacherA.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(started.options) }))).toBe('PASSKEY_ADD_FAILED');
+    expect(count('select count(*) n from passkeys where user_id = ?', s.ayse.id)).toBe(0);
+    // A registration started after the recovery works.
+    expect((await addPasskey(s.teacherA)).made.name).toBe('My phone');
+
+    // The session that asked ends while the answer is verified (signed out elsewhere, deactivated, idle).
+    const again = await ok(s.teacherB.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    verifying.afterRegistration = () => {
+      env.db.update(sessions).set({ revokedAt: env.clock.now() }).where(eq(sessions.userId, s.mehmet.id)).run();
+    };
+    expect((await s.teacherB.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(again.options) })).status).toBe(401);
+    expect(count('select count(*) n from passkeys where user_id = ?', s.mehmet.id)).toBe(0);
+  });
+
+  it('a registration challenge belongs to the session that re-authenticated, not to any session of the account (third pass, D-210)', async () => {
+    const { s } = await school();
+    const started = await ok(s.teacherA.post('/api/auth/passkeys/register/start', { currentPassword: PASSWORD }));
+    const other = new Client(env);
+    await other.login('ayse.teacher', PASSWORD); // the same person, another browser, no re-authentication here
+    other.cookies.set(PASSKEY_REG_COOKIE, s.teacherA.cookies.get(PASSKEY_REG_COOKIE)!);
+    expect(reason(await other.post('/api/auth/passkeys/register/finish', { response: new Authenticator().create(started.options) }))).toBe('PASSKEY_ADD_FAILED');
+    expect(count('select count(*) n from passkeys')).toBe(0);
+  });
+
+  it('a malformed finish spends the challenge like any other try: one try per challenge, literally (third pass, D-232)', async () => {
+    const { s } = await school();
+    const { device } = await addPasskey(s.teacherA);
+    const c = new Client(env);
+    const started = await ok(c.post('/api/auth/passkeys/signin/start'));
+    const cookie = c.cookies.get(PASSKEY_SIGNIN_COOKIE)!;
+    expect(reason(await c.post('/api/auth/passkeys/signin/finish', { response: { type: 'public-key' } }))).toBe('PASSKEY_SIGNIN_FAILED'); // no credential id
+    c.cookies.set(PASSKEY_SIGNIN_COOKIE, cookie);
+    expect(reason(await c.post('/api/auth/passkeys/signin/finish', { response: device.get(started.options) }))).toBe('PASSKEY_SIGNIN_FAILED');
+    expect((await c.get('/api/auth/me')).status).toBe(401);
   });
 
   it('a sign-in started in the background never replaces the challenge of a passkey being added, and the other way round (S44, D-232)', async () => {
