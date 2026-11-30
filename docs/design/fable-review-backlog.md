@@ -28,6 +28,9 @@ does not back.
 | S43 daily sign-in summary for admins (D-231, migration 0040) | `a25bbff`, `355a146` | Sonnet worker, finished by a GPT-6.2 Sol worker | Opus (one round, 2026-11-30; fixes made) | Counts only (no identities, IPs or credentials); single wrong PINs not counted; also by email; catch-up before 07:00 dated yesterday. Real SMTP delivery and the owner's screen check open. |
 | S38a Class Points: rules, points, combined give screen (D-219..D-226, migration 0041) | `97e6cc3`…`e28038d` | Sonnet worker | Opus (two rounds, 2026-11-30; fixes made) | Rule 7 exception (minus points only as they happen), Undo 10 min on the server's clock from the give's arrival, combined dock button replacing Achievements in place, marker scan over every classroom GET. Largest item; worth the first Fable look. |
 
+| S38c Class Points characters (D-223, migration 0042) | up to `1cf964b` | GPT-6.2 Sol worker | Opus (one round, 2026-11-30; fixes made) | Teacher picture uploads (tick, admin media switch, admin removal audited), picture route access (owner, own classroom, enrolled students; else 404), lesson-state ETag hashed. Privacy-relevant. |
+| S38b Class Points reward steps, privileges, celebrations (D-221, D-222, D-224, migration 0043) | `fc3f7c1`…`16c4513` | Sonnet worker | Opus (one round, 2026-11-30; fixes made) | Reached-once rule on every write path, Undo by the peak, take-away reason private (blank in the per-student export, tap to show), one celebration card per give, auto-closing on other boards (calmer than the plan's one-after-another; judged by me, owner not asked). |
+
 ## Checked: nothing older is missing a review
 
 On 2026-11-30 the commits since 2026-11-15 were checked. S35, S36 and S37 and the sign-in guide
