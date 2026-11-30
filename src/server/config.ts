@@ -170,8 +170,8 @@ export function pinUnlockRateLimitMax(e: { NODE_ENV: string; CC_TEST_PIN_RATE_LI
   return e.NODE_ENV === 'test' && e.CC_TEST_PIN_RATE_LIMIT !== undefined ? e.CC_TEST_PIN_RATE_LIMIT : PIN_UNLOCK_RATE_LIMIT_MAX;
 }
 
-/** Requests per 15 minutes per address to the routes that ask for the current password (S40, D-228). */
-export const REAUTH_RATE_LIMIT_MAX = 20;
+/** Requests per 15 minutes per address to the routes that ask for the current password (S40, D-228). Generous because a school shares one address (about 30 teachers set PINs and change temporary passwords on the first day); the per-account lock bounds guessing. */
+export const REAUTH_RATE_LIMIT_MAX = 100;
 
 /** The re-authentication route limit to use; like the others, the e2e override applies only under NODE_ENV=test. */
 export function reauthRateLimitMax(e: { NODE_ENV: string; CC_TEST_REAUTH_RATE_LIMIT?: number | undefined }): number {

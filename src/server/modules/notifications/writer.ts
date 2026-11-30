@@ -88,17 +88,20 @@ export function adminRecipientsOf(deps: NotifyDeps, actorUserId: string | null |
  * to every active administrator (except the actor, unless the rule says otherwise) with the category on.
  * `dedupe` decides what a second event does, all of it synchronous (so two ticks or two requests cannot
  * both insert; there is no unique index for rows without a student, which SQLite would not dedupe):
- * - `entity`: an unread row about the same record (`entityId`) takes the event as one more.
+ * - `entity`: an unread row about the same record (`entityId`) takes the event as one more; with a null
+ *   `entityId` it always inserts.
  * - `daily`: one row per administrator, category and local day; a later event adds to its count and
  *   makes it new again.
  * - `dailyOnce`: the same row, but a later event the same day changes nothing (a summary written by a
  *   tick that may run twice).
+ * The day is the event's `localDate` when it has one (a notice about an earlier day), else today at the school.
  */
 export function writeAdminNotification(deps: NotifyDeps, e: NotifyEvent, rule: AdminCategoryRule = ADMIN_CATEGORY_RULES[e.category as AdminCategory]): void {
   const recipients = adminRecipientsOf(deps, rule.excludeActor ? e.actorUserId : null);
   if (!recipients.length) return;
   const now = deps.now();
-  const date = localDate(now, getSchoolSettings(deps.db).timezone);
+  if (e.localDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/u.test(e.localDate)) throw new Error(`Invalid notification localDate: ${e.localDate}`);
+  const date = e.localDate ?? localDate(now, getSchoolSettings(deps.db).timezone);
   const add = Math.max(1, Math.floor(e.count ?? 1));
   for (const userId of recipients) {
     if (!categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) continue;

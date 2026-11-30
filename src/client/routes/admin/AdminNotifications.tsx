@@ -101,7 +101,7 @@ export function AdminNotificationsPage() {
                   <div className="cc-row cc-notifications__meta">
                     <span className="cc-muted">{formatDate(i.updatedAt, locale, browserZone(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                     {view.links.map(({ to, label }) => (
-                      <Link key={to} to={to} className={buttonClass('secondary', 'small')} onClick={() => void opened(i)}>
+                      <Link key={to} to={to} className={buttonClass('secondary', 'small')} onClick={() => void opened(i)} onAuxClick={() => void opened(i)}>
                         {t(label)}
                       </Link>
                     ))}

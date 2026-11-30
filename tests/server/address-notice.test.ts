@@ -203,6 +203,29 @@ describe('administrator notice writer dedupe (ACC-9, D-228)', () => {
     expect(rows()).toHaveLength(4);
     expect(rows().filter((r) => r.localDate === '2026-11-10').map((r) => r.count)).toEqual([4, 4]);
   });
+
+  it('entity with a null entityId always inserts a new row', async () => {
+    await school();
+    const write = () => tx(env.db, () => writeAdminNotification(env.deps, { category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: null }));
+    write();
+    write();
+    expect(rows()).toHaveLength(4); // two administrators, two events
+  });
+
+  it('an event may name the school day it is about: that day is the row date and the daily lookup key', async () => {
+    const { second } = await school();
+    const write = (localDate?: string) => tx(env.db, () => writeAdminNotification(env.deps, {
+      category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: null, actorUserId: second.id, ...(localDate ? { localDate } : {}),
+    }, { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false }));
+    write('2026-11-08'); // written on 2026-11-09 about the day before
+    expect(rows().map((r) => r.localDate)).toEqual(['2026-11-08', '2026-11-08']);
+    write('2026-11-08'); // the same day again changes nothing
+    expect(rows()).toHaveLength(2);
+    write(); // today's own row is separate
+    expect(rows().map((r) => r.localDate).sort()).toEqual(['2026-11-08', '2026-11-08', '2026-11-09', '2026-11-09']);
+    expect(() => write('9 Nov 2026')).toThrow(/localDate/u);
+    expect(() => write('2026-11-08x')).toThrow(/localDate/u);
+  });
 });
 
 describe('wrong passwords at re-authentication count per account (S40, D-228)', () => {

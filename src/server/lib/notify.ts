@@ -36,6 +36,8 @@ export interface NotifyEvent {
   actorUserId?: string | null;
   /** How many (aggregates: points given in one go). Default 1. */
   count?: number;
+  /** Administrator categories only: the school-local day (`YYYY-MM-DD`) the notice is about, when it is not the day it is written (a summary written after midnight). Default: today. */
+  localDate?: string;
 }
 
 export type NotifyDeps = Pick<AppDeps, 'db' | 'now'>;

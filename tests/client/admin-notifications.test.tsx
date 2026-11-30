@@ -27,8 +27,8 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 }));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  Link: ({ to, onClick, children }: { to: string; onClick: MouseEventHandler<HTMLAnchorElement>; children: ReactNode }) => (
-    <a href={to} onClick={(event) => { event.preventDefault(); onClick(event); }}>{children}</a>
+  Link: ({ to, onClick, onAuxClick, children }: { to: string; onClick: MouseEventHandler<HTMLAnchorElement>; onAuxClick?: MouseEventHandler<HTMLAnchorElement>; children: ReactNode }) => (
+    <a href={to} onClick={(event) => { event.preventDefault(); onClick(event); }} onAuxClick={onAuxClick}>{children}</a>
   ),
 }));
 
@@ -93,6 +93,18 @@ describe('Admin → Notifications (S40, D-228)', () => {
     await waitFor(() => expect(row.queryByText(en['notifications.new'])).toBeNull());
     expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toEqual([{ path: '/api/admin/notifications/read', input: { ids: ['n1'] } }]);
     fireEvent.click(audit);
+    expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toHaveLength(1);
+    expect(currentToasts()).toEqual([]);
+  });
+
+  it('a middle click on a row link marks the row read silently, once', async () => {
+    items = [item()];
+    render(wrap('en'));
+    const row = within(await screen.findByTestId('admin-notification-item'));
+    fireEvent(row.getByRole('link', { name: en['notifications.admin.openAudit'] }), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+    await waitFor(() => expect(row.queryByText(en['notifications.new'])).toBeNull());
+    expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toEqual([{ path: '/api/admin/notifications/read', input: { ids: ['n1'] } }]);
+    fireEvent(row.getByRole('link', { name: en['notifications.admin.openAccounts'] }), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
     expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toHaveLength(1);
     expect(currentToasts()).toEqual([]);
   });
