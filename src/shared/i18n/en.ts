@@ -755,6 +755,7 @@ export const en = {
   'error.TOO_MANY_PLUS_RULES': 'This class already has 8 plus rules. Remove one first.',
   'error.TOO_MANY_MINUS_RULES': 'This class already has 8 minus rules. Remove one first.',
   'error.RULES_CHANGED': 'The rules changed meanwhile. Check the list and try again.',
+  'error.RULE_CHANGED': 'This rule changed after you tapped it, so nothing was given. Check the rule and try again.',
   'error.SAME_CLASS_SUBJECT': 'Choose another class to copy from.',
   'error.POINT_ALREADY_VOIDED': 'This line was already taken back.',
   'error.NO_STUDENTS': 'There are no students in this class today.',

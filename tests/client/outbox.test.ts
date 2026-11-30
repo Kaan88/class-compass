@@ -359,6 +359,20 @@ describe('command outbox', () => {
     expect(await box.all()).toEqual([]);
   });
 
+  it('Class Points: an Undo that came too late and a give whose rule changed are dismiss-only, with EN and TR words that name the teacher area (Astra review 2026-11-30)', () => {
+    const op = (type: string, reason: string) => ({ opId: 'op-1', type, payload: {}, state: 'rejected', error: { code: 'CONFLICT', message: 'x', reason } }) as unknown as Parameters<typeof isRetryable>[0];
+    expect(isRetryable(op('classPoints.undo', 'POINTS_UNDO_PASSED'))).toBe(false);
+    expect(isRetryable(op('classPoints.give', 'RULE_CHANGED'))).toBe(false);
+    // A give refused for another reason (a rule removed) can still be sent again.
+    expect(isRetryable(op('classPoints.give', 'TOO_MANY_GIVES'))).toBe(true);
+    for (const key of ['error.POINTS_UNDO_PASSED', 'error.RULE_CHANGED'] as const) {
+      expect(enMain[key]).toBeTruthy();
+      expect(trMain[key]).toBeTruthy();
+      expect(trMain[key]).not.toBe(enMain[key]);
+    }
+    expect(enMain['error.POINTS_UNDO_PASSED']).toContain('teacher area');
+  });
+
   it('review of the audit fixes (point 7): a lesson start refused as START_STALE is dismiss-only, with its own EN/TR explanation', () => {
     const op = (reason: string) => ({ opId: 'op-1', type: 'lesson.start', payload: {}, state: 'rejected', error: { code: 'CONFLICT', message: 'x', reason } }) as unknown as Parameters<typeof isRetryable>[0];
     expect(isRetryable(op('START_STALE'))).toBe(false);

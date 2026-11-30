@@ -9,6 +9,7 @@ import {
   createOfflineStore,
   installOfflineClassroom,
   isOfflineKey,
+  restorable,
   isUnreachable,
   lockedMe,
   MAX_AGE_MS,
@@ -68,6 +69,7 @@ describe('which data is kept (D-190)', () => {
       ['classroom', 'lessonPrefs'],
       ['classroom', 'topics', 'c1'],
       ['classroom', 'assistant', 'today', 'c1'],
+      ['classroom', 'classPoints', 'c1', 'l1'],
       ['themes', 'available'],
     ])
       expect(isOfflineKey(k), JSON.stringify(k)).toBe(true);
@@ -131,6 +133,25 @@ describe('the store (D-190)', () => {
     // The ladder and who has a row are not personal lines and stay: the offline give predicts from them.
     expect(stored.data.classPoints.reachedIds).toEqual({ s1: ['st1'] });
     expect(stored.data.classPoints.steps).toHaveLength(1);
+  });
+
+  it('keeps the give screen’s rules for an offline reload but never its named list of gives (Astra review 2026-11-30, D-220)', async () => {
+    await store.saveSession(teacher);
+    const rules = [{ id: 'r1', label: { en: 'Raised hand' }, icon: 'star', value: 1, archived: false }, { id: 'r2', label: { en: 'Did not listen' }, icon: 'bell', value: -1, archived: false }];
+    const gives = [{ batchId: 'b', ruleId: 'r2', label: { en: 'Did not listen' }, icon: 'bell', value: -1, studentIds: ['s1'], undoable: true }];
+    await store.saveQuery(teacher.id, ['classroom', 'classPoints', 'c1', 'l1'], { enabled: true, pointRules: rules, gives });
+    const stored = (await store.load())?.queries.find((q) => q.queryKey[1] === 'classPoints')?.data;
+    expect(stored).toEqual({ enabled: true, pointRules: rules, gives: [] });
+  });
+
+  it('a lesson state saved by an older build (no steps, no rows, no cues) comes back with them empty, so nothing throws (Astra review 2026-11-30)', async () => {
+    const old = { etag: null, data: { lesson: null, classPoints: { totals: { s1: 1 }, recent: [], lastPlus: null } } };
+    expect(restorable(['classroom', 'lesson', 'c1'], old)).toEqual({ etag: null, data: { lesson: null, classPoints: { totals: { s1: 1 }, recent: [], lastPlus: null, steps: [], reachedIds: {}, reached: [] } } });
+    // Other queries and a lesson without Class Points are untouched.
+    const other = { contexts: [] };
+    expect(restorable(['classroom', 'contexts'], other)).toBe(other);
+    const none = { etag: null, data: { lesson: null, classPoints: null } };
+    expect(restorable(['classroom', 'lesson', 'c1'], none)).toBe(none);
   });
 
   it('keeps nothing for a query without a saved account, or of another account', async () => {

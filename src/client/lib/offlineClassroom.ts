@@ -10,6 +10,8 @@
  * shows and a lesson can be started (the start waits in the outbox).
  *
  * Boundaries:
+ * - Class Points: the give screen keeps its RULES only (so a reload offline can still give points); the named "Given this lesson"
+ *   list, the minus lines and the cues are never stored (D-220, D-224);
  * - only keys in OFFLINE_KEYS (never `['sensitive', …]`, never Secret Student, student cards, summaries
  *   or anything of the teacher area); only while the classroom screen is open;
  * - one account: a different account signing in, a sign-out, an expired or revoked session (401,
@@ -33,6 +35,8 @@ export function isOfflineKey(key: QueryKey): boolean {
     const part = key[1];
     if (typeof part !== 'string') return false;
     if (part === 'assistant') return key[2] === 'today';
+    // The give screen's own read: ['classroom', 'classPoints', contextId, lessonId] (its rules; see `storable`).
+    if (part === 'classPoints') return key.length === 4;
     return CLASSROOM_PARTS.has(part);
   }
   return key[0] === 'themes' && key[1] === 'available' && key.length === 2;
@@ -50,6 +54,11 @@ export function lockedMe(me: Me): Me {
  * copy never celebrates a step again (S38b, D-224).
  */
 const storable = (key: QueryKey, data: unknown): unknown => {
+  // The give screen's list: the rules stay, every give (names, minus lines) goes.
+  if (key[0] === 'classroom' && key[1] === 'classPoints') {
+    const view = data as { enabled?: unknown; pointRules?: unknown } | null;
+    return view && typeof view === 'object' ? { enabled: view.enabled === true, pointRules: Array.isArray(view.pointRules) ? view.pointRules : [], gives: [] } : data;
+  }
   if (key[0] !== 'classroom' || key[1] !== 'lesson' || !data || typeof data !== 'object' || !('etag' in data)) return data;
   const out: Record<string, unknown> = { ...(data as Record<string, unknown>), etag: null };
   const body = out.data as { classPoints?: { recent?: unknown; characterPictures?: unknown } | null } | undefined;
@@ -57,7 +66,29 @@ const storable = (key: QueryKey, data: unknown): unknown => {
     const { characterPictures: _pictures, ...classPoints } = body.classPoints;
     out.data = { ...body, classPoints: { ...classPoints, recent: [], reached: [] } };
   }
-  return out;
+  return restorable(key, out);
+};
+
+/**
+ * A stored query as it goes back into the cache. A lesson state saved by an older build has no ladder, no rows and no cues in its Class
+ * Points part; those read as empty rather than missing, so nothing on the board throws on a copy from before (Astra review 2026-11-30).
+ */
+export const restorable = (key: QueryKey, data: unknown): unknown => {
+  if (key[0] !== 'classroom' || key[1] !== 'lesson' || !data || typeof data !== 'object') return data;
+  const body = (data as { data?: { classPoints?: Record<string, unknown> | null } }).data;
+  const cp = body?.classPoints;
+  if (!body || !cp || typeof cp !== 'object') return data;
+  const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  const classPoints = {
+    ...cp,
+    totals: isObject(cp.totals) ? cp.totals : {},
+    recent: Array.isArray(cp.recent) ? cp.recent : [],
+    lastPlus: cp.lastPlus ?? null,
+    steps: Array.isArray(cp.steps) ? cp.steps : [],
+    reachedIds: isObject(cp.reachedIds) ? cp.reachedIds : {},
+    reached: Array.isArray(cp.reached) ? cp.reached : [],
+  };
+  return { ...(data as object), data: { ...body, classPoints } };
 };
 
 interface SavedQuery {
@@ -234,7 +265,7 @@ export async function restoreOfflineClassroom(qc: QueryClient): Promise<Me | nul
   restoring = true;
   try {
     for (const q of snap.queries) {
-      if (qc.getQueryData(q.queryKey) === undefined) qc.setQueryData(q.queryKey, q.data, { updatedAt: q.savedAt });
+      if (qc.getQueryData(q.queryKey) === undefined) qc.setQueryData(q.queryKey, restorable(q.queryKey, q.data), { updatedAt: q.savedAt });
     }
     qc.setQueryData([ME_ROOT], snap.me, { updatedAt: snap.savedAt });
   } finally {

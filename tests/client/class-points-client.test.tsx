@@ -5,7 +5,7 @@
  * - a 30-second line is timed from when the answer arrived, not from the first render (D-220);
  * - choosing a group never ticks, counts or gives points to a child who is away.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClassPointsLessonState, PointRule } from '../../src/shared/contracts/classPoints.ts';
@@ -23,8 +23,8 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => {
 vi.mock('../../src/client/themes/index.tsx', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/client/themes/index.tsx')>()), playEvent: vi.fn() }));
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
-const { activeLessonsKey, lessonKey, receivedAtOf, rosterKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
-const { classPointsInvalidation, classPointsKey, forgetChanges, restoreAfterRefusedUndo, undoGive, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
+const { activeLessonsKey, lessonKey, lessonQueryOptions, receivedAtOf, rosterKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
+const { classPointsInvalidation, classPointsKey, forgetChanges, restoreAfterRefusedUndo, undoGive, useChanges, usePointsState, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
 const { ClassPointsSlot } = await import('../../src/client/modules/classPoints/GiveScreen.tsx');
 
 const CTX = 'context-fictional-1';
@@ -108,6 +108,53 @@ describe('the 30-second line starts when the answer arrived (D-220)', () => {
   });
 });
 
+describe('a minus line keeps its end through real cache updates (CPT-8, D-220, Astra review 2026-11-30)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  const answer = (totals: Record<string, number>, ageMs: number) => ({
+    lesson: { id: LESSON },
+    serverNow: Date.now(),
+    classPoints: {
+      totals,
+      recent: [{ batchId: 'minus-1', label: { en: 'Did not listen' }, icon: 'star', value: -1, studentIds: ['s1'], ageMs }],
+      lastPlus: null,
+      steps: [],
+      reachedIds: {},
+      reached: [],
+    },
+  });
+
+  it('two real answers (the second changes the totals, so the cache copies the state) and a board mounted late still show an expired line as gone', async () => {
+    outboxStatus = { pending: 0, rejected: [], online: true, retryAt: null };
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
+    const bodies = [answer({ s1: 1 }, 1_000), answer({ s1: 1, s2: 2 }, 11_000)];
+    let n = 0;
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify(bodies[n++]), { status: 200, headers: { etag: `"e${n}"` } }));
+    await queryClient.fetchQuery({ ...lessonQueryOptions(CTX), staleTime: 0 });
+    vi.setSystemTime(1_010_000);
+    await queryClient.fetchQuery({ ...lessonQueryOptions(CTX), staleTime: 0 });
+    expect(n).toBe(2);
+    // The line was 1 s old when the first answer came: it ends 29 s after that answer, whatever object the cache holds now.
+    vi.setSystemTime(1_000_000 + 31_000);
+    const late = renderHook(() => useChanges(usePointsState(CTX)), { wrapper });
+    expect(late.result.current.shown).toEqual([]);
+    // And at 20 s a board mounted then still shows it, with 9 s left.
+    queryClient.clear();
+    forgetChanges();
+    vi.setSystemTime(2_000_000);
+    n = 0;
+    await queryClient.fetchQuery({ ...lessonQueryOptions(CTX), staleTime: 0 });
+    vi.setSystemTime(2_000_000 + 10_000);
+    await queryClient.fetchQuery({ ...lessonQueryOptions(CTX), staleTime: 0 });
+    vi.setSystemTime(2_000_000 + 20_000);
+    const early = renderHook(() => useChanges(usePointsState(CTX)), { wrapper });
+    expect(early.result.current.shown.map((c) => c.batchId)).toEqual(['minus-1']);
+  });
+});
+
 describe('a group on the give screen leaves out the children who are away (CPT-3)', () => {
   const rule: PointRule = { id: 'rule-1', label: { en: 'Raised hand' }, icon: 'star', value: 1, archived: false };
   const student = (id: string, fullName: string, effective: 'present' | 'absent') => ({ id, fullName, initials: fullName.slice(0, 2), avatarHue: 10, daily: null, exception: null, effective });
@@ -150,5 +197,58 @@ describe('a group on the give screen leaves out the children who are away (CPT-3
     await vi.waitFor(() => expect(enqueue).toHaveBeenCalled());
     const payload = enqueue.mock.calls[0]![1] as { studentIds: string[] };
     expect([...payload.studentIds].sort()).toEqual(['s1', 's3']);
+  });
+});
+
+describe('the give screen’s receipt (CPT-1, CPT-8, D-220, Astra review 2026-11-30)', () => {
+  const plus: PointRule = { id: 'rule-plus', label: { en: 'Raised hand' }, icon: 'star', value: 1, archived: false };
+  const minus: PointRule = { id: 'rule-minus', label: { en: 'Did not listen' }, icon: 'bell', value: -1, archived: false };
+  const student = (id: string, fullName: string) => ({ id, fullName, initials: fullName.slice(0, 2), avatarHue: 10, daily: null, exception: null, effective: 'present' as const });
+  const open = async () => {
+    queryClient.setQueryData(classPointsKey(CTX, LESSON), { enabled: true, pointRules: [plus, minus], gives: [] });
+    queryClient.setQueryData(rosterKey(CTX, LESSON), { localDate: '2026-11-30', attendanceEnabled: false, students: [student('s1', 'Ada Example'), student('s2', 'Ben Example')] });
+    queryClient.setQueryData(lessonKey(CTX), { etag: null, data: { grouping: null, classPoints: null } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ClassPointsSlot context={context} lesson={lesson} presentation="dock" />
+      </QueryClientProvider>,
+    );
+    await screen.findAllByTestId('points-student');
+  };
+  const tick = (ids: string[]) => {
+    const boxes = screen.getAllByTestId('points-student') as HTMLInputElement[];
+    ids.forEach((id) => fireEvent.click(boxes[['s1', 's2'].indexOf(id)]!));
+  };
+
+  it('a give carries the rule value shown at the tap, so a rule changed in the meantime is refused by the server', async () => {
+    await open();
+    tick(['s1']);
+    fireEvent.click(screen.getAllByTestId('points-rule').find((b) => b.getAttribute('data-sign') === 'plus')!);
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalled());
+    expect(enqueue.mock.calls[0]![1]).toMatchObject({ ruleId: 'rule-plus', ruleValue: 1, studentIds: ['s1'] });
+  });
+
+  it('a minus is received without a name or the rule in the banner (the live list below says who); a plus names who got it', async () => {
+    await open();
+    tick(['s1', 's2']);
+    fireEvent.click(screen.getAllByTestId('points-rule').find((b) => b.getAttribute('data-sign') === 'minus')!);
+    const receipt = await screen.findByTestId('points-result-text');
+    expect(receipt.textContent).toBe(en['classPoints.savedNeutral']);
+    expect(screen.getByTestId('points-result').textContent).not.toContain('Ada');
+    expect(screen.getByTestId('points-result').textContent).not.toContain('Did not listen');
+    // The give screen's own list (the rule 7 exception) is where the named line is.
+    expect(screen.getByTestId('points-given').textContent).toContain('Ada Example');
+    cleanup();
+    queryClient.clear();
+    enqueue.mockClear();
+    await open();
+    tick(['s1', 's2']);
+    fireEvent.click(screen.getAllByTestId('points-rule').find((b) => b.getAttribute('data-sign') === 'plus')!);
+    expect((await screen.findByTestId('points-result-text')).textContent).toContain('Ada Example, Ben Example');
+    // One child's line taken back in the teacher area: the next read of the list drops it, and the receipt follows the live list.
+    const gives = queryClient.getQueryData<{ gives: Array<{ batchId: string; studentIds: string[] }> }>(classPointsKey(CTX, LESSON))!.gives;
+    queryClient.setQueryData(classPointsKey(CTX, LESSON), { enabled: true, pointRules: [plus, minus], gives: [{ ...gives[0]!, studentIds: ['s2'], undoable: true, label: plus.label, icon: 'star', ruleId: plus.id, value: 1 }] });
+    await vi.waitFor(() => expect(screen.getByTestId('points-result-text').textContent).not.toContain('Ada'));
+    expect(screen.getByTestId('points-result-text').textContent).toContain('Ben Example');
   });
 });

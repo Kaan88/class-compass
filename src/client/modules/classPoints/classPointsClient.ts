@@ -18,11 +18,12 @@ import { MINUS_SHOWN_MS } from '../../../shared/classPoints.ts';
 import { classroomClassPoints, type PointChange, type PointGive, type PointRule } from '../../../shared/contracts/classPoints.ts';
 import type { ClassPointsLessonState } from '../../../shared/contracts/classPoints.ts';
 import { call } from '../../lib/api.ts';
+import type { BoardWatcherProps } from '../types.ts';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
 import { queryClient } from '../../lib/queryClient.ts';
 import { playEvent } from '../../themes/index.tsx';
-import { activeLessonsKey, lessonKey, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
-import { dropCelebrations, enqueueCelebration, rememberLocalBatch, type CelebrationItem } from './stepCelebrations.ts';
+import { activeLessonsKey, lessonKey, onLessonAnswer, receivedAtOf, serverNow, useLessonState, type LessonQueryData } from '../lessons/lessonClient.ts';
+import { confirmedUndo, dropCelebrations, enqueueCelebration, noteCues, rememberLocalBatch, type CelebrationItem } from './stepCelebrations.ts';
 
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
@@ -74,6 +75,23 @@ export function useRefetchOnPictureChange(contextId: string, studentId: string, 
   }, [pictureId, refetch]);
 }
 
+/**
+ * A board watcher that renders nothing: while a lesson of a class+subject with Class Points runs, it reads the give screen's rules once
+ * (and again when they are older than five minutes) so the offline copy of the classroom (`offlineClassroom.ts`) holds them even if the give
+ * screen was never opened; a reload without a connection can then still give points. Only the rules are copied to the device, never the
+ * named "Given this lesson" list.
+ */
+export function RulesWarmWatcher({ context }: BoardWatcherProps): null {
+  const q = useLessonState(context.id);
+  const lessonId = q.data?.data.lesson?.id;
+  const on = Boolean(lessonId && q.data?.data.classPoints);
+  useEffect(() => {
+    if (!on || !lessonId) return;
+    void queryClient.prefetchQuery({ queryKey: classPointsKey(context.id, lessonId), queryFn: () => call(classroomClassPoints, { contextId: context.id, lessonId }), staleTime: 5 * 60_000 });
+  }, [on, context.id, lessonId]);
+  return null;
+}
+
 // ---------------------------------------------------------------- the 30-second lines
 /** batch id -> the local time (ms) from which the line is hidden. Set once, the first time it is seen. */
 const endsAt = new Map<string, number>();
@@ -84,6 +102,19 @@ export function visibleChanges(changes: readonly PointChange[], now: number, rec
   if (endsAt.size > 500) for (const [k, t] of endsAt) if (t < now - 120_000) endsAt.delete(k);
   return changes.filter((c) => (endsAt.get(c.batchId) ?? 0) > now);
 }
+
+/**
+ * What a lesson-state answer says is recorded AT ARRIVAL, under the batch id, before the query cache sees it: the cache's structural
+ * sharing may hand a later render another object than the one the answer came in, so nothing here is looked up from the cached
+ * object (Astra review 2026-11-30). A line's end is fixed from the moment this device received the answer; a celebration cue's age
+ * from the moment the request left.
+ */
+onLessonAnswer((_contextId, data, times) => {
+  const state = data.classPoints;
+  if (!state) return;
+  visibleChanges(state.recent, times.receivedAt, times.receivedAt);
+  noteCues(state.reached ?? [], times);
+});
 
 /** The test hook: forget every line (a new lesson in a test). */
 export const forgetChanges = () => endsAt.clear();
@@ -122,14 +153,14 @@ function patchState(contextId: string, fn: (s: ClassPointsLessonState) => ClassP
 }
 
 /** The steps a give to `studentIds` would reach on the cached lesson state (nothing without state, steps or a plus rule). */
-function predictReached(contextId: string, rule: PointRule, studentIds: readonly string[], batchId: string): CelebrationItem[] {
+function predictReached(contextId: string, lessonId: string, rule: PointRule, studentIds: readonly string[], batchId: string): CelebrationItem[] {
   const state = queryClient.getQueryData<LessonQueryData>(lessonKey(contextId))?.data.classPoints;
-  if (!state || !state.steps.length || !(rule.value > 0)) return [];
+  if (!state || !state.steps?.length || !(rule.value > 0)) return [];
   const totals = new Map(studentIds.map((id) => [id, applyPoints(state.totals[id] ?? 0, rule.value)] as const));
-  const have = Object.entries(state.reachedIds).flatMap(([studentId, ids]) => ids.map((stepId) => ({ studentId, stepId })));
+  const have = Object.entries(state.reachedIds ?? {}).flatMap(([studentId, ids]) => ids.map((stepId) => ({ studentId, stepId })));
   return reachedByGive(state.steps, totals, have, batchId, rule.value).flatMap((r) => {
     const step = state.steps.find((x) => x.id === r.stepId);
-    return step ? [{ key: `${batchId}:${r.studentId}:${r.stepId}`, contextId, batchId, studentId: r.studentId, stepId: r.stepId, kind: step.kind, threshold: step.threshold, label: step.label, ...(step.hasPictures ? { hasPictures: true } : {}) }] : [];
+    return step ? [{ key: `${batchId}:${r.studentId}:${r.stepId}`, contextId, lessonId, batchId, studentId: r.studentId, stepId: r.stepId, kind: step.kind, threshold: step.threshold, label: step.label, ...(step.hasPictures ? { hasPictures: true } : {}) }] : [];
   });
 }
 
@@ -141,12 +172,12 @@ function predictReached(contextId: string, rule: PointRule, studentIds: readonly
 export async function giveToStudents(p: { contextId: string; lessonId: string; rule: PointRule; studentIds: string[] }): Promise<string> {
   const { contextId, lessonId, rule, studentIds } = p;
   const at = serverNow();
-  const queued = getOutbox().enqueue('classPoints.give', { contextId, lessonId, ruleId: rule.id, studentIds, givenAt: at }, { contextId, lessonId });
+  const queued = getOutbox().enqueue('classPoints.give', { contextId, lessonId, ruleId: rule.id, studentIds, givenAt: at, ruleValue: rule.value }, { contextId, lessonId });
   const opId = await queued;
   rememberLocalBatch(opId); // its confirmed cue is this tab's own, whether or not the tap predicted a step
   // The steps this give reaches, predicted from the lesson state with the same rule as the server (D-224): the
   // board celebrates them at the tap, in the path of the action; the poll that brings the same key plays nothing.
-  const reachedNow = predictReached(contextId, rule, studentIds, opId);
+  const reachedNow = predictReached(contextId, lessonId, rule, studentIds, opId);
   // The same running sum as the server (a minus at 0 stays 0, so it never shows -1 for a moment).
   patchState(contextId, (s) => {
     const totals = { ...s.totals };
@@ -155,10 +186,10 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
       if (next > 0) totals[id] = next;
       else delete totals[id];
     }
-    const reachedIds = { ...s.reachedIds };
+    const reachedIds = { ...(s.reachedIds ?? {}) };
     for (const r of reachedNow) reachedIds[r.studentId] = [...(reachedIds[r.studentId] ?? []), r.stepId];
     const change: PointChange = { batchId: opId, label: rule.label, icon: rule.icon, value: rule.value, studentIds, ageMs: 0 };
-    return { ...s, totals, reachedIds, recent: [change, ...s.recent], lastPlus: rule.value > 0 ? change : s.lastPlus };
+    return { ...s, totals, reachedIds, recent: [change, ...(s.recent ?? [])], lastPlus: rule.value > 0 ? change : s.lastPlus };
   });
   endsAt.set(opId, Date.now() + MINUS_SHOWN_MS); // the line this tap made is shown from the tap
   const give: PointGive = { batchId: opId, ruleId: rule.id, label: rule.label, icon: rule.icon, value: rule.value, studentIds, undoable: true };
@@ -169,6 +200,9 @@ export async function giveToStudents(p: { contextId: string; lessonId: string; r
   void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });
   return opId;
 }
+
+/** The server accepted an Undo: this tab's predicted steps of that give are forgotten (D-224). */
+export const undoConfirmed = (batchId: string) => confirmedUndo(batchId);
 
 /** An Undo was refused (too late, or it failed): the give is still there, so read the list and the state again. */
 export function restoreAfterRefusedUndo(contextId: string) {

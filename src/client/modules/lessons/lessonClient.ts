@@ -38,8 +38,26 @@ export const POLL_MS = 5000;
  * object, which a spread of the state keeps, so a later render still knows how old a line really is.
  */
 export const receivedAtOf = new WeakMap<object, number>();
-const noteReceived = (data: LessonStateData, at: number) => {
-  if (data.classPoints) receivedAtOf.set(data.classPoints, at);
+
+/** When a lesson-state answer left (`requestedAt`) and arrived (`receivedAt`) on this device, in this device's own clock. */
+export interface LessonAnswerTimes {
+  requestedAt: number;
+  receivedAt: number;
+}
+type LessonAnswerListener = (contextId: string, data: LessonStateData, times: LessonAnswerTimes) => void;
+const answerListeners = new Set<LessonAnswerListener>();
+/**
+ * A module records what it needs of an answer AT ARRIVAL, before the query cache sees it. The cache's structural sharing can
+ * replace the objects of an answer (a WeakMap keyed by one then loses its entry), so a time that must not move (a minus line's end,
+ * a celebration's age) is stored by the module under its own key here, never looked up from the cached object (Astra review 2026-11-30).
+ */
+export function onLessonAnswer(fn: LessonAnswerListener): () => void {
+  answerListeners.add(fn);
+  return () => answerListeners.delete(fn);
+}
+const noteReceived = (contextId: string, data: LessonStateData, times: LessonAnswerTimes) => {
+  if (data.classPoints) receivedAtOf.set(data.classPoints, times.receivedAt);
+  answerListeners.forEach((fn) => fn(contextId, data, times));
 };
 
 // ---------------------------------------------------------------- server clock
@@ -71,7 +89,7 @@ async function fetchLesson(contextId: string): Promise<LessonQueryData> {
   if (r.notModified && prev) return keepWhilePending(contextId, prev);
   if (r.notModified) return fetchLessonFresh(contextId);
   learnOffset(r.data.serverNow, r.receivedAt);
-  noteReceived(r.data, r.receivedAt);
+  noteReceived(contextId, r.data, r);
   // A changed attendance stamp means someone (maybe another teacher) changed attendance.
   if (prev && prev.data.attendanceStamp !== r.data.attendanceStamp) void queryClient.invalidateQueries({ queryKey: ['classroom', 'roster', contextId] });
   return keepWhilePending(contextId, { etag: r.etag, data: r.data });
@@ -91,7 +109,7 @@ async function fetchLessonFresh(contextId: string): Promise<LessonQueryData> {
   const r = await callConditional(L.getLessonState, { contextId }, null);
   if (r.notModified) throw new Error('unexpected 304');
   learnOffset(r.data.serverNow, r.receivedAt);
-  noteReceived(r.data, r.receivedAt);
+  noteReceived(contextId, r.data, r);
   return { etag: r.etag, data: r.data };
 }
 

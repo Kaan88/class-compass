@@ -51,8 +51,11 @@ export interface OutboxError {
   reason?: string | undefined;
 }
 
-/** Refusals a retry can never change: the command can only be dismissed. */
-const FINAL_REASONS = new Set(['OP_ID_REUSED', 'UNKNOWN_COMMAND', 'START_STALE']);
+/**
+ * Refusals a retry can never change: the command can only be dismissed. An Undo that came too late stays too late, and a give
+ * whose rule changed carries the old value again on every retry (Class Points, Astra review 2026-11-30).
+ */
+const FINAL_REASONS = new Set(['OP_ID_REUSED', 'UNKNOWN_COMMAND', 'START_STALE', 'POINTS_UNDO_PASSED', 'RULE_CHANGED']);
 /** Signals whose refusal needs nobody (S37, D-218: "Still teaching" for a lesson that has ended): dropped, never in Needs attention. */
 const DROP_WHEN_REFUSED = new Set(['lesson.stillTeaching']);
 

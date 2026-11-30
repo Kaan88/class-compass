@@ -748,6 +748,7 @@ export const tr = {
   'error.TOO_MANY_PLUS_RULES': 'Bu sınıfta zaten 8 artı puan kuralı var. Önce birini kaldırın.',
   'error.TOO_MANY_MINUS_RULES': 'Bu sınıfta zaten 8 eksi puan kuralı var. Önce birini kaldırın.',
   'error.RULES_CHANGED': 'Kurallar bu arada değişti. Listeyi kontrol edip yeniden deneyin.',
+  'error.RULE_CHANGED': 'Bu kural siz dokunduktan sonra değişti; bu yüzden hiçbir puan verilmedi. Kuralı kontrol edip yeniden deneyin.',
   'error.SAME_CLASS_SUBJECT': 'Kopyalamak için başka bir sınıf seçin.',
   'error.POINT_ALREADY_VOIDED': 'Bu satır zaten geri alınmış.',
   'error.NO_STUDENTS': 'Bu sınıfta bugün öğrenci yok.',

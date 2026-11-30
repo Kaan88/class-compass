@@ -27,7 +27,7 @@ import { Tabs } from '../../ui/Tabs.tsx';
 import { awaitCommand, useLessonGroups, useLessonRoster } from '../lessons/lessonClient.ts';
 import { giveTabsFor } from '../registry.ts';
 import type { ClassroomContext, DashboardSlotProps } from '../types.ts';
-import { giveToStudents, restoreAfterRefusedUndo, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
+import { giveToStudents, restoreAfterRefusedUndo, undoConfirmed, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
 
 /** The button's name: "Points and achievements" while both modules are on, "Class Points" when it is alone. */
 export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.name');
@@ -52,7 +52,9 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
   const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
   const groups = useLessonGroups(context.id, roster);
   const [picked, setPicked] = useState<string[]>([]);
-  const [result, setResult] = useState<{ batchId: string; text: string } | null>(null);
+  // The last give of this screen: only its id. What the banner says comes from the live list below, so a line taken back elsewhere
+  // (a void of one child) is never named again here, and a minus is never named in the banner at all.
+  const [result, setResult] = useState<{ batchId: string } | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
   const here = roster.filter((s) => !isAway(s.effective));
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
@@ -80,16 +82,18 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
     setPicked([]);
     setNote(null);
     const batchId = await giveToStudents({ contextId: context.id, lessonId, rule, studentIds });
-    setResult({ batchId, text: t('classPoints.givenLine', { who: who(studentIds), value: signedValue(rule.value), rule: ruleText(rule) }) });
-    awaitCommand(batchId).catch(() => {
+    setResult({ batchId });
+    awaitCommand(batchId).catch((err: unknown) => {
       setResult(null);
-      setNote({ text: t('classPoints.giveFailed'), kind: 'error' });
+      // A rule changed after the tap is refused with its own calm words; anything else is the general "not saved".
+      setNote({ text: t(err instanceof Error && err.message === 'RULE_CHANGED' ? 'classPoints.giveRuleChanged' : 'classPoints.giveFailed'), kind: 'error' });
     });
   };
   const undo = (batchId: string) => {
     void undoGive({ contextId: context.id, lessonId, batchId })
       .then((opId) => awaitCommand(opId))
       .then(() => {
+        undoConfirmed(batchId);
         setResult((r) => (r?.batchId === batchId ? null : r));
         setNote({ text: t('classPoints.undone'), kind: 'info' });
       })
@@ -174,7 +178,7 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
         {note ? <span className={note.kind === 'error' ? 'cc-field__error' : 'cc-muted'}>{note.text}</span> : null}
         {result && resultGive ? (
           <span className="cc-row">
-            <span>{result.text}</span>
+            <span data-testid="points-result-text">{resultGive.value < 0 ? t('classPoints.savedNeutral') : t('classPoints.givenLine', { who: who(resultGive.studentIds), value: signedValue(resultGive.value), rule: pickText(resultGive.label, locale) })}</span>
             {resultGive.undoable ? (
               <Button size="small" onPress={() => undo(result.batchId)} data-testid="points-undo-last">
                 <IconUndo />

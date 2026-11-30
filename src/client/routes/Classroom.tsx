@@ -94,6 +94,8 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
   'assistant.checkDuty': 'command.assistant.checkDuty',
   'lessonGoals.set': 'command.lessonGoals.set',
   'classPoints.chooseCharacter': 'classPoints.character.command',
+  'classPoints.give': 'command.classPoints.give',
+  'classPoints.undo': 'command.classPoints.undo',
 };
 
 /**

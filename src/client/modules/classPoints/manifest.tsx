@@ -13,7 +13,7 @@ import { ClassPointsStepsPage } from '../../routes/teacher/ClassPointsSteps.tsx'
 import { IconCalendar, IconCharacter, IconFlag, IconPlus, IconStar, IconUp } from '../../ui/icons.tsx';
 import { defineClientModule, type DashboardSlot } from '../types.ts';
 import { classPointsCardAddon } from './cardAddon.tsx';
-import { classPointsInvalidation } from './classPointsClient.ts';
+import { classPointsInvalidation, RulesWarmWatcher } from './classPointsClient.ts';
 import { ClassPointsSlot, dockLabelFor } from './GiveScreen.tsx';
 import { CharacterLibrary } from './CharacterLibrary.tsx';
 import { StepCelebrationWatcher } from './StepCelebration.tsx';
@@ -40,7 +40,11 @@ export const classPointsClientManifest = defineClientModule({
   studentCardAddons: [classPointsCardAddon],
   invalidations: [classPointsInvalidation],
   // Celebrates a reward step on every board that has this lesson open, also one reached from another device (D-224).
-  boardWatchers: [{ key: 'classPointsSteps', Component: StepCelebrationWatcher }],
+  boardWatchers: [
+    { key: 'classPointsSteps', Component: StepCelebrationWatcher },
+    // Keeps the give screen's rules in the offline copy of the classroom (no names, no lines).
+    { key: 'classPointsRules', Component: RulesWarmWatcher },
+  ],
   teacherPages: [
     { key: 'classPoints', path: 'class-points', labelKey: 'classPoints.overview.title', Icon: IconPlus, order: 116, group: 'today', module: 'classPoints', Component: ClassPointsPage },
     { key: 'classPointsRules', path: 'class-points-rules', labelKey: 'classPoints.rules.title', Icon: IconFlag, order: 117, group: 'setup', setupTab: 'progress', module: 'classPoints', Component: ClassPointsRulesPage },
