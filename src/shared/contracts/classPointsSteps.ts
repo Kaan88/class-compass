@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import { STEP_THRESHOLD_MAX, TAKE_REASON_MAX, TAKE_REASON_MIN } from '../classPoints.ts';
+import { CharacterOption } from './classPointCharacters.ts';
 import { LocalizedText, Ok, endpoint, pii } from './define.ts';
 import { Id, IsoDate } from './school.ts';
 
@@ -49,12 +50,15 @@ export const PointStep = z.object({
   archived: z.boolean(),
   /** How many children have reached it (taken away or not); a kind can only change while this is 0. */
   reachedBy: z.number().int().min(0),
+  pictureIds: z.array(Id),
 });
 export type PointStep = z.infer<typeof PointStep>;
 
 /** A saved step and how many children reached something at once because of the save (quietly, no celebration). */
 export const StepSaved = z.object({ step: PointStep, quietly: z.number().int().min(0) });
 export type StepSaved = z.infer<typeof StepSaved>;
+export const STEP_PICTURES_MAX = 40;
+const PictureIds = z.array(Id).max(STEP_PICTURES_MAX);
 
 export const listPointSteps = endpoint({
   method: 'GET',
@@ -69,7 +73,7 @@ export const createPointStep = endpoint({
   method: 'POST',
   path: '/api/teacher/contexts/:contextId/class-points/steps',
   access: 'teacher',
-  input: z.object({ contextId: Id, threshold: StepThreshold, kind: StepKind, label: LocalizedText.optional() }),
+  input: z.object({ contextId: Id, threshold: StepThreshold, kind: StepKind, label: LocalizedText.optional(), pictureIds: PictureIds.optional() }),
   output: StepSaved,
 });
 
@@ -77,7 +81,7 @@ export const updatePointStep = endpoint({
   method: 'PATCH',
   path: '/api/teacher/class-points/steps/:stepId',
   access: 'teacher',
-  input: z.object({ stepId: Id, threshold: StepThreshold.optional(), kind: StepKind.optional(), label: LocalizedText.optional() }),
+  input: z.object({ stepId: Id, threshold: StepThreshold.optional(), kind: StepKind.optional(), label: LocalizedText.optional(), pictureIds: PictureIds.optional() }),
   output: StepSaved,
 });
 
@@ -168,6 +172,7 @@ export const RewardRow = z.object({
   privilegeState: PrivilegeState.nullable(),
   taken: z.boolean(),
   takeReason: z.string().nullable().meta(pii('teacherText')),
+  pictures: z.array(CharacterOption),
 });
 export type RewardRow = z.infer<typeof RewardRow>;
 

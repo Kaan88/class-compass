@@ -46,6 +46,7 @@ export function RewardList({ name, rewards, invalidate }: { name: string; reward
   const { t, locale } = useI18n();
   const run = useRun();
   const [taking, setTaking] = useState<S.RewardRow | null>(null);
+  const names = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' });
   if (!rewards.length) return <p className="cc-muted cc-points-rewards">{t('classPoints.rewards.none')}</p>;
   return (
     <ul className="cc-points-rewards" aria-label={t('classPoints.rewards.of', { name })} data-testid="points-rewards">
@@ -57,6 +58,7 @@ export function RewardList({ name, rewards, invalidate }: { name: string; reward
             {r.kind === 'privilege' ? <IconTrophy /> : <IconImage />}
             <span>
               {t('classPoints.cardTotal', { count: r.threshold })}: {words}
+              {r.pictures.length ? <> · {names.format(r.pictures.map((p) => pickText(p.name, locale)))}</> : null}
               {state && !r.taken ? <span className="cc-chip">{state}</span> : null}
             </span>
             {r.taken ? (

@@ -1,0 +1,1 @@
+ALTER TABLE `class_point_reached` ADD `picture_ids_snapshot_json` text;

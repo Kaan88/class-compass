@@ -8,7 +8,9 @@
  * - a minus, a give below the number and a step already reached are not predicted.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { I18nProvider } from '../../src/client/lib/i18n.tsx';
+import type { BoardWatcherProps } from '../../src/client/modules/types.ts';
 import type { ClassPointsLessonState, PointRule } from '../../src/shared/contracts/classPoints.ts';
 import type { ReachedCue } from '../../src/shared/contracts/classPointsSteps.ts';
 import { REACHED_CUE_FRESH_MS } from '../../src/shared/classPoints.ts';
@@ -20,11 +22,22 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => {
 });
 const playEvent = vi.fn();
 vi.mock('../../src/client/themes/index.tsx', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/client/themes/index.tsx')>()), playEvent }));
+vi.mock('../../src/client/themes/Celebration.tsx', () => ({ CELEBRATION_MS: 1_000, celebrate: vi.fn() }));
+vi.mock('../../src/client/ui/Students.tsx', () => ({ Avatar: () => null }));
+vi.mock('../../src/client/modules/lessons/lessonClient.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/client/modules/lessons/lessonClient.ts')>()),
+  useLessonState: () => ({ data: { data: { lesson: { id: LESSON } } } }),
+  useLessonRoster: () => ({ data: { students: [{ id: 's1', fullName: 'Ada Kurgu' }, { id: 's2', fullName: 'Bora Kurgu' }] } }),
+}));
+vi.mock('../../src/client/modules/classPoints/CharacterChooser.tsx', () => ({
+  CharacterChooser: ({ studentId, lessonId }: { studentId: string; lessonId: string }) => <div data-testid="embedded-chooser">{lessonId}/{studentId}</div>,
+}));
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
 const { forgetChanges, giveToStudents, undoGive } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
 const { acceptPolledCues, dropCelebrations, enqueueCelebration, forgetCelebrations, useCelebration } = await import('../../src/client/modules/classPoints/stepCelebrations.ts');
+const { StepCelebrationWatcher } = await import('../../src/client/modules/classPoints/StepCelebration.tsx');
 
 const CTX = 'context-fictional-1';
 const LESSON = 'lesson-fictional-1';
@@ -43,7 +56,10 @@ beforeEach(() => {
   forgetCelebrations();
   window.sessionStorage.clear();
 });
-afterEach(() => queryClient.clear());
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+});
 
 describe('the tap predicts the step it reaches (CPT-4, D-224)', () => {
   it('a plus that lifts a child to the number is celebrated at the tap, with no small point cue, and the cached state knows the row', async () => {
@@ -183,6 +199,45 @@ describe('the poll brings a step another device reached (CPT-18, D-224)', () => 
     } finally {
       get.mockRestore();
       set.mockRestore();
+    }
+  });
+});
+
+describe('CPT-12: choosing from a character celebration', () => {
+  const renderBoard = (locale: 'en' | 'tr' = 'en') => render(
+    <I18nProvider locale={locale}>
+      <StepCelebrationWatcher context={{ id: CTX } as BoardWatcherProps['context']} layoutSource="default" />
+    </I18nProvider>,
+  );
+  const character = { ...cue({ kind: 'character' }), contextId: CTX };
+
+  it('the giving tab opens the chooser for the named child of the batch', () => {
+    enqueueCelebration(character);
+    enqueueCelebration({ ...character, key: 'b1:s2:step-1', studentId: 's2' });
+    renderBoard();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose now: Bora Kurgu' }));
+    expect(screen.getByTestId('embedded-chooser').textContent).toBe(`${LESSON}/s2`);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('Later dismisses the giving tab in Turkish; a remote display has no choice buttons and closes itself', () => {
+    enqueueCelebration(character);
+    const local = renderBoard('tr');
+    expect(screen.getByRole('button', { name: 'Şimdi seç' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sonra' }));
+    expect(screen.queryByTestId('step-celebration')).toBeNull();
+    local.unmount();
+    vi.useFakeTimers();
+    try {
+      enqueueCelebration({ ...character, key: 'another-batch:s1:step-1', batchId: 'another-batch', auto: true });
+      renderBoard();
+      expect(screen.getByText('A new character reward!')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Choose now' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(screen.queryByTestId('step-celebration')).toBeNull();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

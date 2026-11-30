@@ -27,6 +27,7 @@ import { dropCelebrations, enqueueCelebration, type CelebrationItem } from './st
 const classPointsPrefix = (contextId: string) => ['classroom', 'classPoints', contextId] as const;
 export const classPointsKey = (contextId: string, lessonId?: string | null) => ['classroom', 'classPoints', contextId, lessonId ?? null] as const;
 export const characterOptionsKey = (contextId: string, lessonId: string, studentId: string) => ['classroom', 'characterOptions', contextId, lessonId, studentId] as const;
+export const CHARACTER_LIBRARY_KEY = ['sensitive', 'classPoints', 'characters'] as const;
 
 /** Listed in the manifest: a give or an Undo refreshes the lesson state and the give screen's list. */
 export const classPointsInvalidation: CommandInvalidation = {
@@ -34,7 +35,8 @@ export const classPointsInvalidation: CommandInvalidation = {
   // By prefix: the real key ends in the lesson id (or null), so a key ending in null would match only one of them.
   keys: (op) => {
     const keys = op.contextId ? [classPointsPrefix(op.contextId), lessonKey(op.contextId), activeLessonsKey] : [['classroom', 'classPoints'], ['classroom', 'lesson']];
-    return op.type === 'classPoints.chooseCharacter' ? [...keys, ['classroom', 'studentCard', op.contextId], ['classroom', 'characterOptions', op.contextId]] : keys;
+    // Give and Undo can change which pictures a chooser that is already open may offer.
+    return op.contextId ? [...keys, ['classroom', 'studentCard', op.contextId], ['classroom', 'characterOptions', op.contextId]] : keys;
   },
 };
 

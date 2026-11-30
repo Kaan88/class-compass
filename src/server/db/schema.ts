@@ -2415,7 +2415,7 @@ export const classPointPictures = sqliteTable(
 export const classPointStepPictures = sqliteTable(
   'class_point_step_pictures',
   {
-    // S38b owns the step and its context. Add its FK when both schemas are present.
+    // D-223: steps.ts validates the step, context and owner; adding an FK would rebuild this table.
     stepId: text('step_id').notNull(),
     pictureId: text('picture_id').notNull().references(() => classPointPictures.id),
   },
@@ -2490,6 +2490,8 @@ export const classPointReached = sqliteTable(
     kindSnapshot: text('kind_snapshot', { enum: CLASS_POINT_STEP_KINDS }).notNull(),
     thresholdSnapshot: integer('threshold_snapshot').notNull(),
     labelSnapshotJson: text('label_snapshot_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
+    /** Null until a character step has pictures; later ladder edits do not rewrite this grant. */
+    pictureIdsSnapshotJson: text('picture_ids_snapshot_json', { mode: 'json' }).$type<string[]>(),
     /** The student page's first-visit celebration (S38d); null until the child has seen it. */
     seenAt: integer('seen_at'),
     privilegeState: text('privilege_state', { enum: CLASS_POINT_PRIVILEGE_STATES }),

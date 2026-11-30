@@ -1,7 +1,7 @@
 /**
  * The Class Points reward steps editor in the teacher area (S38b, D-221; PIN-gated in classroom mode, setup
  * group): one ladder per class+subject, the same for every child. A step has a number of points and a kind: a
- * character step (opens pictures; the pictures come with S38c) or a privilege step (text in the class's
+ * character step (opens pictures) or a privilege step (text in the class's
  * languages, such as "Sit next to a friend"). A step added or lowered below points some children already have
  * is reached by them at once, quietly (no celebration): the dialog says how many before it saves. A kind
  * cannot change once a child has reached the step (remove it and add a new one). Removing a step keeps what
@@ -10,15 +10,18 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MAX_LIVE_STEPS, STEP_THRESHOLD_MAX } from '../../../shared/classPoints.ts';
+import { listCharacters, teacherCharacterImage } from '../../../shared/contracts/classPointCharacters.ts';
 import * as S from '../../../shared/contracts/classPointsSteps.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import * as School from '../../../shared/contracts/school.ts';
 import { pickText } from '../../../shared/i18n/index.ts';
-import { call } from '../../lib/api.ts';
+import { call, urlFor } from '../../lib/api.ts';
+import { errorText } from '../../lib/errors.ts';
 import { showToast } from '../../lib/toast.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { SENSITIVE } from '../../lib/queryClient.ts';
 import { useRun } from '../../lib/useRun.ts';
+import { CHARACTER_LIBRARY_KEY } from '../../modules/classPoints/classPointsClient.ts';
 import type { TeacherPageSearch } from '../../modules/types.ts';
 import { Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
@@ -37,12 +40,17 @@ export function stepWords(t: ReturnType<typeof useI18n>['t'], locale: 'en' | 'tr
 }
 
 function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.PointStep | null; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const run = useRun();
   const locales = useEditorLocales([contextId]);
   const [points, setPoints] = useState(String(step?.threshold ?? ''));
   const [kind, setKind] = useState<S.StepKind>(step?.kind ?? 'privilege');
   const [label, setLabel] = useState<LocalizedTextValue>(step?.label ?? {});
+  const [pictureIds, setPictureIds] = useState(step?.pictureIds ?? []);
+  const library = useQuery({ queryKey: CHARACTER_LIBRARY_KEY, queryFn: () => call(listCharacters, {}), enabled: kind === 'character' });
+  const pictures = library.data?.pictures.filter((p) => !p.archived || pictureIds.includes(p.id)) ?? [];
+  const selectedIds = pictures.filter((p) => pictureIds.includes(p.id)).map((p) => p.id);
+  const groups = new Map(library.data?.groups.map((g) => [g.id, pickText(g.name, locale)]));
   const threshold = Number.parseInt(points, 10);
   const validPoints = Number.isInteger(threshold) && threshold >= 1 && threshold <= STEP_THRESHOLD_MAX && String(threshold) === points.trim();
   // Before it saves: is the number free, and how many children reach the step at once (quietly)?
@@ -53,9 +61,9 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
   });
   const hasText = Boolean(label.en?.trim() || label.tr?.trim());
   const kindLocked = (step?.reachedBy ?? 0) > 0;
-  const valid = validPoints && (kind === 'character' || hasText) && preview.data?.available !== false;
+  const valid = validPoints && (kind === 'character' ? library.isSuccess && selectedIds.length > 0 : hasText) && preview.data?.available !== false;
   const save = async () => {
-    const body = { threshold, kind, label: kind === 'privilege' ? (label as { en?: string; tr?: string }) : {} };
+    const body = { threshold, kind, label: kind === 'privilege' ? label : {}, pictureIds: kind === 'character' ? selectedIds : [] };
     const r = await run(() => (step ? call(S.updatePointStep, { stepId: step.id, ...body }) : call(S.createPointStep, { contextId, ...body })), { success: t('common.saved'), invalidate: [ALL] });
     if (!r) return;
     if (r.quietly > 0) showToast({ message: t('classPoints.steps.reachedAtOnce', { count: r.quietly }), kind: 'info' });
@@ -81,9 +89,34 @@ function StepEditor({ contextId, step, onClose }: { contextId: string; step: S.P
         {kind === 'privilege' ? (
           <LangFields label={t('classPoints.steps.text')} value={label} onChange={setLabel} locales={locales} description={t('classPoints.rules.classSees')} testId="points-step-text" />
         ) : (
-          <p className="cc-muted" data-testid="points-step-character-note">
-            {t('classPoints.steps.characterNote')}
-          </p>
+          <fieldset className="cc-stack cc-step-picture-picker">
+            <legend>{t('classPoints.steps.pictures')}</legend>
+            <p className="cc-muted">{t('classPoints.steps.picturesHint', { max: S.STEP_PICTURES_MAX })}</p>
+            {library.isPending ? <p role="status">{t('common.loading')}</p> : null}
+            {library.error ? <Alert>{errorText(t, library.error)}</Alert> : null}
+            {library.isSuccess && !pictures.length ? <p>{t('classPoints.steps.noPictures')}</p> : null}
+            <div className="cc-step-pictures">
+              {pictures.map((p) => {
+                const selected = pictureIds.includes(p.id);
+                const group = p.characterId ? groups.get(p.characterId) : undefined;
+                return (
+                  <label key={p.id} className="cc-character-check cc-step-picture">
+                    <input type="checkbox" checked={selected} disabled={!selected && selectedIds.length >= S.STEP_PICTURES_MAX}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setPictureIds((ids) => checked ? [...ids, p.id] : ids.filter((id) => id !== p.id));
+                      }} />
+                    <img className="cc-character-art" src={urlFor(teacherCharacterImage, { pictureId: p.id })} alt="" loading="lazy" />
+                    <span>
+                      {pickText(p.name, locale)}
+                      {group && p.stage !== null ? <small>{t('classPoints.character.stageLabel', { name: group, stage: p.stage })}</small> : null}
+                      {p.archived ? <small>{t('classPoints.character.archivedStatus')}</small> : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
         )}
         {preview.data && preview.data.children > 0 ? (
           <Alert kind="warning">

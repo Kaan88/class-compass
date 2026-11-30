@@ -1,7 +1,7 @@
 /** D-223: one owner for the four character tables, the library policy and classroom choices. */
 import { createHash } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
@@ -20,6 +20,7 @@ import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../scho
 import { assertOwnsContext, getClass, isClassWritable, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
 import { STARTER_CHARACTERS, starterRaster } from './starterArt.ts';
+import { earnedPictureIds } from './steps.ts';
 
 type Picture = typeof classPointPictures.$inferSelect;
 const MODULE = 'classPoints';
@@ -87,6 +88,39 @@ export function library(ctx: RequestContext): z.infer<typeof C.listCharacters.ou
     contexts,
     groups: ctx.db.select().from(classPointCharacters).where(eq(classPointCharacters.ownerUserId, ownerId)).all().map((r) => ({ id: r.id, name: r.nameJson })).sort(orderByName),
   };
+}
+
+/** The configured links of steps already resolved in their context by steps.ts. */
+export function stepPictureIds(db: Db, ownerId: string, stepIds: string[]): Map<string, string[]> {
+  const byStep = new Map<string, string[]>();
+  if (!stepIds.length) return byStep;
+  const rows = db.select({ stepId: classPointStepPictures.stepId, pictureId: classPointStepPictures.pictureId }).from(classPointStepPictures)
+    .innerJoin(classPointPictures, eq(classPointPictures.id, classPointStepPictures.pictureId))
+    .where(and(inArray(classPointStepPictures.stepId, stepIds), libraryWhere(ownerId))).orderBy(classPointStepPictures.pictureId).all();
+  for (const { stepId, pictureId } of rows) {
+    if (!byStep.has(stepId)) byStep.set(stepId, []);
+    byStep.get(stepId)!.push(pictureId);
+  }
+  return byStep;
+}
+
+export function rewardPictures(db: Db, ownerId: string, ids: ReadonlySet<string>): Map<string, C.CharacterOption> {
+  if (!ids.size) return new Map();
+  const rows = db.select().from(classPointPictures).where(libraryWhere(ownerId)).all();
+  return new Map(rows.filter((r) => ids.has(r.id)).map((r) => [r.id, option(r)]));
+}
+
+/** Only called inside a step write's transaction, with its checked context, kind and id. */
+export function replaceStepPictures(db: Db, ownerId: string, stepId: string, requested: readonly string[]): string[] {
+  const ids = [...new Set(requested)].sort();
+  const existing = new Set(stepPictureIds(db, ownerId, [stepId]).get(stepId));
+  for (const id of ids) {
+    const r = getPicture(db, id, ownerId);
+    if (r.archivedAt !== null && !existing.has(id)) throw missing();
+  }
+  db.delete(classPointStepPictures).where(eq(classPointStepPictures.stepId, stepId)).run();
+  if (ids.length) db.insert(classPointStepPictures).values(ids.map((pictureId) => ({ stepId, pictureId }))).run();
+  return ids;
 }
 
 export function createGroup(ctx: RequestContext, input: z.infer<typeof C.createCharacterGroup.input>) {
@@ -239,6 +273,14 @@ export function hasCharacterChoice(db: Db, studentId: string, contextIds: string
     .where(and(eq(classPointChoices.studentId, studentId), inArray(classPointChoices.contextId, contextIds))).get();
 }
 
+/** Drop only a choice this lost grant supported, and only when no other source still supports it. */
+export function clearRevokedChoice(db: Db, context: ContextRow, studentId: string, lost: readonly string[]) {
+  if (!lost.length) return;
+  const choice = choicesIn(db, context, studentId).get()?.picture;
+  if (!choice || choice.starting || !lost.includes(choice.id) || earnedPictureIds(db, context.id, [studentId]).has(choice.id)) return;
+  db.delete(classPointChoices).where(and(eq(classPointChoices.contextId, context.id), eq(classPointChoices.studentId, studentId))).run();
+}
+
 function ownsForRead(ctx: RequestContext, contextId: string) {
   try {
     return assertOwnsContext(ctx, contextId);
@@ -250,15 +292,13 @@ function ownsForRead(ctx: RequestContext, contextId: string) {
 
 /** Only callable with a class+subject and a student already verified by the caller. */
 function optionsFor(db: Db, context: ContextRow, studentId: string) {
+  const earned = [...earnedPictureIds(db, context.id, [studentId])];
+  const rows = db.select().from(classPointPictures).where(and(libraryWhere(context.teacherId), isNull(classPointPictures.archivedAt),
+    or(eq(classPointPictures.starting, true), earned.length ? inArray(classPointPictures.id, earned) : undefined))).all();
   return {
-    options: startingPictures(db, context.teacherId).map(option).sort(orderByName),
+    options: rows.map(option).sort(orderByName),
     current: currentChoice(db, context, studentId),
   };
-}
-
-function startingPictures(db: Db, ownerId: string) {
-  return db.select().from(classPointPictures)
-    .where(and(libraryWhere(ownerId), eq(classPointPictures.starting, true), isNull(classPointPictures.archivedAt))).all();
 }
 
 export function classroomOptions(ctx: RequestContext, input: z.infer<typeof C.classroomCharacterOptions.input>) {
@@ -278,7 +318,9 @@ export function chooseCharacter(ctx: RequestContext, input: z.infer<typeof C.Cho
   assertModuleEnabled(ctx.db, context.id, MODULE);
   if (!rosterRows(ctx, cls).some((r) => r.student.id === input.studentId)) throw new AppError('CONFLICT', 'This student is not in this class today', { reason: 'STUDENT_NOT_IN_CLASS' });
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
-  if (!picture.starting || picture.archivedAt !== null) throw new AppError('CONFLICT', 'This picture cannot be chosen now', { reason: 'CHARACTER_NOT_AVAILABLE' });
+  if (picture.archivedAt !== null || (!picture.starting && !earnedPictureIds(ctx.db, context.id, [input.studentId]).has(picture.id))) {
+    throw new AppError('CONFLICT', 'This picture cannot be chosen now', { reason: 'CHARACTER_NOT_AVAILABLE' });
+  }
   const { studentId, pictureId } = input;
   const chosenAt = ctx.now();
   const prev = currentChoice(ctx.db, context, studentId);
@@ -322,8 +364,9 @@ export function classroomImage(ctx: RequestContext, input: z.infer<typeof C.clas
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
   if (!picture.starting || picture.archivedAt !== null) {
     const roster = rosterRows(ctx, cls).map((r) => r.student.id);
-    if (!roster.length || !ctx.db.select({ studentId: classPointChoices.studentId }).from(classPointChoices)
-      .where(and(eq(classPointChoices.pictureId, picture.id), eq(classPointChoices.contextId, context.id), inArray(classPointChoices.studentId, roster))).get()) throw missing();
+    const chosen = roster.length > 0 && ctx.db.select({ studentId: classPointChoices.studentId }).from(classPointChoices)
+      .where(and(eq(classPointChoices.pictureId, picture.id), eq(classPointChoices.contextId, context.id), inArray(classPointChoices.studentId, roster))).get();
+    if (!chosen && (picture.archivedAt !== null || !earnedPictureIds(ctx.db, context.id, roster).has(picture.id))) throw missing();
   }
   return serve(ctx, req, reply, picture);
 }
@@ -334,6 +377,7 @@ export function studentImage(ctx: RequestContext, input: z.infer<typeof C.studen
   if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE) || !isClassWritable(ctx.db, target.cls)) throw missing();
   const { context } = target;
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
-  if ((!picture.starting || picture.archivedAt !== null) && currentChoice(ctx.db, context, studentId)?.id !== picture.id) throw missing();
+  if ((!picture.starting || picture.archivedAt !== null) && currentChoice(ctx.db, context, studentId)?.id !== picture.id &&
+      (picture.archivedAt !== null || !earnedPictureIds(ctx.db, context.id, [studentId]).has(picture.id))) throw missing();
   return serve(ctx, req, reply, picture);
 }

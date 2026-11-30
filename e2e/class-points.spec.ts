@@ -166,6 +166,121 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
   }
 });
 
+test('CPT-12: a character step opens its picture from the giving display; taking the reward away restores the avatar', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = (await modulesOf(page, ctx.id)).find((m) => m.module === 'classPoints')!;
+  const base = `/api/teacher/contexts/${ctx.id}/class-points`;
+  const lib = '/api/teacher/class-points/characters';
+  const teacher = await teacherPage(browser);
+  const display = await displayPage(browser);
+  const mirror = await displayPage(browser);
+  let stepId: string | undefined;
+  let restorePicture: { path: string; picture: Record<string, unknown> } | undefined;
+  let batch: { contextId: string; lessonId: string; batchId: string } | undefined;
+  const axe = async (p: Page, testId: string) => {
+    const result = await new AxeBuilder({ page: p }).include(`[data-testid="${testId}"]`).analyze();
+    expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  };
+  try {
+    await setModule(page, ctx.id, 'classPoints', true);
+    await startLesson(page, ctx.id);
+    const lessonId = ((await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>)[0]!.lessonId;
+    const steps = (await api(page, 'GET', `${base}/steps`)).body.steps as Array<{ id: string; threshold: number; archived: boolean; pictureIds: string[] }>;
+    const totals = (await api(page, 'GET', base)).body.students as Array<{ id: string; fullName: string; total: number }>;
+    const highest = Math.max(...totals.map((s) => s.total)); // The test step must not quietly grant rewards to other children.
+    expect(steps.some((s) => !s.archived && s.threshold === highest + 1)).toBe(false);
+    const choices = (id: string) => `/api/classroom/contexts/${ctx.id}/class-points/characters/students/${id}?lessonId=${lessonId}`;
+    let child: (typeof totals)[number] | undefined;
+    for (const student of totals.filter((s) => s.total === highest)) {
+      if ((await api(page, 'GET', choices(student.id))).body.current === null) {
+        child = student;
+        break;
+      }
+    }
+    expect(child).toBeDefined();
+    const { id: studentId, fullName, total } = child!;
+    const picture = ((await api(page, 'GET', lib)).body.pictures as Array<{ id: string; name: { en: string }; starting: boolean; archived: boolean }>)
+      .find((p) => p.starting && !p.archived && !steps.some((s) => s.pictureIds.includes(p.id)))!;
+    const picturePath = `${lib}/pictures/${picture.id}`;
+    restorePicture = { path: picturePath, picture };
+    expect((await api(page, 'PATCH', picturePath, { ...picture, starting: false })).status).toBe(200);
+    expect((await api(page, 'GET', choices(studentId))).body.options).not.toContainEqual({ id: picture.id, name: picture.name });
+
+    await teacher.p.setViewportSize({ width: 375, height: 812 });
+    await teacher.p.goto(`/teacher/class-points-steps?contextId=${ctx.id}`);
+    await teacher.p.getByTestId('points-step-add').click();
+    const editor = teacher.p.getByTestId('points-step-dialog');
+    await editor.getByLabel('Points', { exact: true }).fill(String(total + 1));
+    await editor.getByRole('combobox').selectOption('character');
+    await expect(editor.getByTestId('points-step-save')).toBeDisabled();
+    await editor.getByRole('checkbox', { name: picture.name.en }).check();
+    expect(await editor.getByRole('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await axe(teacher.p, 'points-step-dialog');
+    const [saved] = await Promise.all([
+      teacher.p.waitForResponse((r) => r.url().endsWith(`${base}/steps`) && r.request().method() === 'POST' && r.ok()),
+      editor.getByTestId('points-step-save').click(),
+    ]);
+    const { step, quietly } = await saved.json();
+    stepId = step.id as string;
+    expect(quietly).toBe(0);
+    expect(step.pictureIds).toEqual([picture.id]);
+
+    await Promise.all([enterBoard(display.p), enterBoard(mirror.p)]);
+    const view = await openGiveScreen(display.p);
+    const give = view.getByTestId('points-screen');
+    await give.locator('label', { hasText: fullName }).getByTestId('points-student').check();
+    const [gave] = await Promise.all([
+      display.p.waitForResponse((r) => r.url().endsWith('/api/commands') && r.request().postDataJSON()?.commands?.some((c: { type: string }) => c.type === 'classPoints.give')),
+      give.getByTestId('points-plus').getByTestId('points-rule').filter({ hasText: 'Raised hand' }).click(),
+    ]);
+    const { results } = await gave.json();
+    expect(results[0].ok).toBe(true);
+    batch = { contextId: ctx.id, lessonId, batchId: results[0].result.batchId as string };
+    const local = display.p.getByTestId('step-celebration');
+    const remote = mirror.p.getByTestId('step-celebration');
+    const character = '[data-testid="step-celebration-step"][data-kind="character"]';
+    await expect(local.locator(character)).toContainText(fullName);
+    await expect(local.getByRole('button', { name: 'Later' })).toBeVisible();
+    await expect(remote.locator(character)).toBeVisible({ timeout: 20_000 });
+    await expect(remote.getByRole('button', { name: /Choose now|Later/ })).toHaveCount(0);
+    await display.p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await axe(display.p, 'step-celebration');
+    await local.getByRole('button', { name: 'Choose now', exact: true }).click();
+    await expect(local.getByRole('heading', { name: 'Choose a character', exact: true })).toBeFocused();
+    const option = local.getByRole('button', { name: picture.name.en, exact: true });
+    await expect.poll(() => option.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
+    await axe(display.p, 'step-celebration');
+    await option.click();
+    await local.getByRole('button', { name: 'This one!' }).click();
+    await expect(local).toHaveCount(0);
+    await expect(remote).toHaveCount(0, { timeout: 15_000 });
+    if (await view.isVisible()) await view.getByTestId('dialog-close').click();
+    const replacement = cardOf(display.p, fullName).locator('[data-avatar="replacement"] img');
+    await expect(replacement).toHaveAttribute('src', new RegExp(picture.id, 'u'));
+
+    await teacher.p.goto(`/teacher/class-points?contextId=${ctx.id}`);
+    const reward = teacher.p.getByTestId('points-student-row').filter({ hasText: fullName })
+      .getByTestId('points-reward').filter({ hasText: `${total + 1} ${total === 0 ? 'point' : 'points'}: New characters` });
+    await expect(reward).toContainText(picture.name.en);
+    await reward.getByTestId('points-reward-take').click();
+    await teacher.p.getByTestId('points-take-reason').getByRole('textbox').fill('Fictional agreement');
+    await teacher.p.getByTestId('points-take-confirm').click();
+    await expect(reward.getByTestId('points-reward-taken')).toBeVisible();
+    await expect(replacement).toHaveCount(0, { timeout: 15_000 });
+  } finally {
+    if (batch) await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.undo', contextId: batch.contextId, lessonId: batch.lessonId, payload: batch }] });
+    await endActiveLessons(page);
+    if (stepId) await api(page, 'POST', `/api/teacher/class-points/steps/${stepId}/archive`, { archived: true });
+    if (restorePicture) await api(page, 'PATCH', restorePicture.path, restorePicture.picture);
+    await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/classPoints`, { enabled: original.enabled, config: original.config });
+    await Promise.all([teacher.context.close(), display.context.close(), mirror.context.close()]);
+  }
+});
+
 test('Class Points alone: the button keeps its own name and the screen has no tabs; the S strip box shows the last change and opens the same screen', async ({ page, browser }) => {
   test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
   test.setTimeout(180_000);

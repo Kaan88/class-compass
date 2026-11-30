@@ -31,6 +31,7 @@ import { isModuleEnabled, moduleEnabledLookup } from '../school/modules.ts';
 import { assertOwnsContext, effectiveTimezone, getClass, todayFor, type ContextRow } from '../school/policy.ts';
 import { rosterRowsOn } from '../students/service.ts';
 import { MODULE, userId, writableContext } from './access.ts';
+import { clearRevokedChoice, replaceStepPictures, rewardPictures, stepPictureIds } from './characters.ts';
 import { peaksOf, totalsOf } from './ledger.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -63,6 +64,11 @@ const reachedOf = (db: Db, contextId: string, studentIds?: readonly string[]): R
         .from(classPointReached)
         .where(and(eq(classPointReached.contextId, contextId), studentIds ? inArray(classPointReached.studentId, [...studentIds]) : undefined))
         .all();
+
+export function earnedPictureIds(db: Db, contextId: string, studentIds: readonly string[]): Set<string> {
+  return new Set(reachedOf(db, contextId, studentIds).flatMap((r) =>
+    r.kindSnapshot === 'character' && r.takenAt === null ? (r.pictureIdsSnapshotJson ?? []) : []));
+}
 
 const domainStep = (s: StepRow): DomainStep => ({ id: s.id, threshold: s.threshold, archived: s.archivedAt !== null });
 const ladderDto = (s: StepRow): C.LadderStep => ({ id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson });
@@ -122,9 +128,11 @@ export function cardRewards(db: Db, contextId: string, studentId: string, total:
 }
 
 /** The class overview's reward rows per child (teacher only: a taken-away row carries the teacher's reason). */
-export function rewardsByStudent(db: Db, contextId: string, studentIds: readonly string[]): Map<string, C.RewardRow[]> {
+export function rewardsByStudent(db: Db, context: ContextRow, studentIds: readonly string[]): Map<string, C.RewardRow[]> {
   const out = new Map<string, C.RewardRow[]>();
-  for (const r of reachedOf(db, contextId, studentIds).sort((a, b) => a.thresholdSnapshot - b.thresholdSnapshot)) {
+  const rows = reachedOf(db, context.id, studentIds);
+  const pictures = rewardPictures(db, context.teacherId, new Set(rows.flatMap((r) => r.pictureIdsSnapshotJson ?? [])));
+  for (const r of rows.sort((a, b) => a.thresholdSnapshot - b.thresholdSnapshot)) {
     const list = out.get(r.studentId) ?? [];
     list.push({
       reachedId: r.id,
@@ -135,6 +143,7 @@ export function rewardsByStudent(db: Db, contextId: string, studentIds: readonly
       privilegeState: r.privilegeState,
       taken: r.takenAt !== null,
       takeReason: r.takenAt !== null ? r.takeReason : null,
+      pictures: (r.pictureIdsSnapshotJson ?? []).flatMap((id) => pictures.get(id) ?? []),
     });
     out.set(r.studentId, list);
   }
@@ -151,6 +160,7 @@ export function hasReached(db: Db, studentId: string, contextIds: readonly strin
 function writeReached(ctx: RequestContext, context: ContextRow, inserts: readonly ReachedInsert[], now: number, why: string): void {
   if (!inserts.length) return;
   const byId = new Map(stepsOf(ctx.db, context.id, true).map((s) => [s.id, s]));
+  const pictures = stepPictureIds(ctx.db, context.teacherId, [...new Set(inserts.map((i) => i.stepId))].filter((id) => byId.get(id)?.kind === 'character'));
   ctx.db
     .insert(classPointReached)
     .values(
@@ -166,6 +176,7 @@ function writeReached(ctx: RequestContext, context: ContextRow, inserts: readonl
           kindSnapshot: s.kind,
           thresholdSnapshot: s.threshold,
           labelSnapshotJson: s.labelJson,
+          pictureIdsSnapshotJson: pictures.get(s.id) ?? null,
           seenAt: null,
           privilegeState: s.kind === 'privilege' ? ('owed' as const) : null,
           plannedDate: null,
@@ -241,10 +252,15 @@ export function undoReachedRows(ctx: RequestContext, context: ContextRow, batchI
     audit(ctx.db, ctx.actor, { action: 'classPoints.steps_undo', entity: 'class_point_batch', entityId: batchId, after: { removed: plan.remove.map((r) => ({ studentId: r.studentId, stepId: r.stepId })), kept: unbatchIds.length } }, now);
   }
   writeReached(ctx, context, plan.add, now, 'undo');
+  for (const removed of plan.remove) {
+    const row = byKey.get(keyOf(removed))!;
+    clearRevokedChoice(ctx.db, context, row.studentId, row.pictureIdsSnapshotJson ?? []);
+  }
 }
 
 // ---------------------------------------------------------------- the steps editor
-const stepDto = (s: StepRow, reachedBy: number): C.PointStep => ({ id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson, archived: s.archivedAt !== null, reachedBy });
+const stepDto = (s: StepRow, reachedBy: number, pictureIds: string[] = []): C.PointStep =>
+  ({ id: s.id, threshold: s.threshold, kind: s.kind, label: s.labelJson, archived: s.archivedAt !== null, reachedBy, pictureIds });
 
 function reachedCounts(db: Db, contextId: string): Map<string, number> {
   return new Map(
@@ -265,7 +281,8 @@ export function listSteps(ctx: RequestContext, contextId: string): { enabled: bo
   const all = stepsOf(ctx.db, context.id, true);
   const live = all.filter((s) => s.archivedAt === null);
   const removed = all.filter((s) => s.archivedAt !== null).sort((a, b) => a.threshold - b.threshold);
-  return { enabled: true, steps: [...live, ...removed].map((s) => stepDto(s, counts.get(s.id) ?? 0)) };
+  const pictures = stepPictureIds(ctx.db, context.teacherId, all.filter((s) => s.kind === 'character').map((s) => s.id));
+  return { enabled: true, steps: [...live, ...removed].map((s) => stepDto(s, counts.get(s.id) ?? 0, pictures.get(s.id))) };
 }
 
 const getStep = (db: Db, id: string): StepRow => {
@@ -277,9 +294,24 @@ const getStep = (db: Db, id: string): StepRow => {
 const takenThreshold = () => new AppError('CONFLICT', 'Another step already has this number of points', { reason: 'STEP_THRESHOLD_TAKEN' });
 const textRequired = () => new AppError('VALIDATION', 'A privilege needs its text', { reason: 'STEP_TEXT_REQUIRED' });
 
-function saved(ctx: RequestContext, stepId: string, quietly: number): C.StepSaved {
+function saved(ctx: RequestContext, context: ContextRow, stepId: string, quietly: number): C.StepSaved {
   const s = getStep(ctx.db, stepId);
-  return { step: stepDto(s, reachedCounts(ctx.db, s.contextId).get(s.id) ?? 0), quietly };
+  const pictureIds = s.kind === 'character' ? stepPictureIds(ctx.db, context.teacherId, [s.id]).get(s.id) : undefined;
+  return { step: stepDto(s, reachedCounts(ctx.db, s.contextId).get(s.id) ?? 0, pictureIds), quietly };
+}
+
+function setStepPictures(ctx: RequestContext, context: ContextRow, stepId: string, kind: C.StepKind, requested: readonly string[]) {
+  if (kind !== 'character' && requested.length) throw new AppError('VALIDATION', 'Only character steps unlock pictures', { reason: 'STEP_PICTURES_REQUIRE_CHARACTER' });
+  const ids = replaceStepPictures(ctx.db, context.teacherId, stepId, requested);
+  if (ids.length) {
+    // S38b and legacy/unconfigured character steps can have reached rows without any grant yet.
+    // Their first configuration is quiet, and still respects any existing take-away.
+    ctx.db.update(classPointReached).set({ pictureIdsSnapshotJson: ids }).where(and(
+      eq(classPointReached.contextId, context.id), eq(classPointReached.stepId, stepId),
+      eq(classPointReached.kindSnapshot, 'character'), isNull(classPointReached.pictureIdsSnapshotJson),
+    )).run();
+  }
+  return ids;
 }
 
 export function createStep(ctx: RequestContext, input: In<typeof C.createPointStep>): C.StepSaved {
@@ -293,8 +325,9 @@ export function createStep(ctx: RequestContext, input: In<typeof C.createPointSt
     const now = ctx.now();
     const id = newId();
     ctx.db.insert(classPointSteps).values({ id, contextId: context.id, threshold: input.threshold, kind: input.kind, labelJson: label, archivedAt: null, createdBy: userId(ctx), createdAt: now, updatedAt: now }).run();
-    audit(ctx.db, ctx.actor, { action: 'classPoints.step_create', entity: 'class_point_step', entityId: id, after: { contextId: context.id, threshold: input.threshold, kind: input.kind, label } }, now);
-    return saved(ctx, id, reachQuietly(ctx, context, 'step_added'));
+    const pictureIds = input.pictureIds ? setStepPictures(ctx, context, id, input.kind, input.pictureIds) : [];
+    audit(ctx.db, ctx.actor, { action: 'classPoints.step_create', entity: 'class_point_step', entityId: id, after: { contextId: context.id, threshold: input.threshold, kind: input.kind, label, pictureIds } }, now);
+    return saved(ctx, context, id, reachQuietly(ctx, context, 'step_added'));
   });
 }
 
@@ -310,13 +343,16 @@ export function updateStep(ctx: RequestContext, input: In<typeof C.updatePointSt
     const label = kind === 'privilege' ? cleanLabel(input.label ?? step.labelJson) : {};
     if (kind === 'privilege' && !hasText(label)) throw textRequired();
     const now = ctx.now();
+    const beforePictures = stepPictureIds(ctx.db, context.teacherId, [step.id]).get(step.id) ?? [];
     ctx.db.update(classPointSteps).set({ threshold, kind, labelJson: label, updatedAt: now }).where(eq(classPointSteps.id, step.id)).run();
+    const requested = input.pictureIds ?? (kind !== step.kind ? [] : undefined);
+    const pictureIds = requested ? setStepPictures(ctx, context, step.id, kind, requested) : beforePictures;
     // A privilege still waiting shows the corrected words; a done one keeps what it said.
     if (kind === 'privilege' && JSON.stringify(label) !== JSON.stringify(step.labelJson)) {
       ctx.db.update(classPointReached).set({ labelSnapshotJson: label }).where(and(eq(classPointReached.stepId, step.id), isNull(classPointReached.doneDate))).run();
     }
-    audit(ctx.db, ctx.actor, { action: 'classPoints.step_update', entity: 'class_point_step', entityId: step.id, before: { threshold: step.threshold, kind: step.kind, label: step.labelJson }, after: { threshold, kind, label } }, now);
-    return saved(ctx, step.id, reachQuietly(ctx, context, 'step_changed'));
+    audit(ctx.db, ctx.actor, { action: 'classPoints.step_update', entity: 'class_point_step', entityId: step.id, before: { threshold: step.threshold, kind: step.kind, label: step.labelJson, pictureIds: beforePictures }, after: { threshold, kind, label, pictureIds } }, now);
+    return saved(ctx, context, step.id, reachQuietly(ctx, context, 'step_changed'));
   });
 }
 
@@ -336,7 +372,7 @@ export function setStepArchived(ctx: RequestContext, stepId: string, archived: b
       audit(ctx.db, ctx.actor, { action: archived ? 'classPoints.step_archive' : 'classPoints.step_unarchive', entity: 'class_point_step', entityId: step.id }, now);
       if (!archived) quietly = reachQuietly(ctx, context, 'step_back');
     }
-    return saved(ctx, step.id, quietly);
+    return saved(ctx, context, step.id, quietly);
   });
 }
 
@@ -433,10 +469,11 @@ export function setPrivilegeState(ctx: RequestContext, input: In<typeof C.setPri
 // ---------------------------------------------------------------- taking a reward away by hand
 export function takeAway(ctx: RequestContext, reachedId: string, reason: string) {
   return tx(ctx.db, () => {
-    const { row } = ownReached(ctx, reachedId);
+    const { row, context } = ownReached(ctx, reachedId);
     if (row.takenAt !== null) throw new AppError('CONFLICT', 'This reward was already taken away', { reason: 'REWARD_TAKEN_AWAY' });
     const now = ctx.now();
     ctx.db.update(classPointReached).set({ takenAt: now, takenBy: userId(ctx), takeReason: reason }).where(eq(classPointReached.id, row.id)).run();
+    clearRevokedChoice(ctx.db, context, row.studentId, row.pictureIdsSnapshotJson ?? []);
     // The reason is the teacher's alone: not in the audit entry either.
     audit(ctx.db, ctx.actor, { action: 'classPoints.reward_take_away', entity: 'class_point_reached', entityId: row.id, after: { studentId: row.studentId, stepId: row.stepId } }, now);
     return { ok: true as const };

@@ -55,6 +55,18 @@ const run = async (contextId = s.ctxA.id, teacher = s.teacherA) => {
   await enable(contextId, true, teacher);
   return startLesson(teacher, contextId, { othersPresent: true });
 };
+const pointsBase = () => `/api/teacher/contexts/${s.ctxA.id}/class-points`;
+const stepUrl = (id: string) => `/api/teacher/class-points/steps/${id}`;
+const rewardUrl = (id: string, action: 'take-away' | 'give-back') => `/api/teacher/class-points/reached/${id}/${action}`;
+const newStep = (threshold: number, pictureIds?: string[]) => s.teacherA.post(`${pointsBase()}/steps`, { threshold, kind: 'character', pictureIds });
+const rewardRows = async (studentId = ada.id) => (await ok(s.teacherA.get(pointsBase()))).students.find((r: { id: string }) => r.id === studentId).rewards;
+const plus = async (lessonId: string, studentId = ada.id) => {
+  const { rules } = await ok(s.teacherA.get(`${pointsBase()}/rules`));
+  const ruleId = rules.find((r: { value: number }) => r.value === 1).id;
+  const give = await cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, studentIds: [studentId], ruleId });
+  expect(give.ok, JSON.stringify(give)).toBe(true);
+  return give.result.batchId as string;
+};
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cc-characters-'));
@@ -157,6 +169,99 @@ it('CPT-7 / CPT-12: an archived class no longer serves its chosen art to the cla
   expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(404);
   expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(404);
   expect((await raw(s.teacherA, preview(picture.id))).statusCode).toBe(200); // still in the owner's library
+});
+
+it('CPT-12 / ACC-10: a reached step opens only the earned picture; only losing the last entitlement clears the choice', async () => {
+  const bora = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Bora Kurgu' });
+  const boraPhone = await openLink(env, await linkUrl(s.teacherA, s.c3a.id, bora.id));
+  const lessonId = await run();
+  const { options: starters } = await ok(options(s.ctxA.id, lessonId));
+  const picture = await uploaded(); // Not in the starting set.
+  const boardUrl = classroomImage(s.ctxA.id, picture.id);
+  const phoneUrl = studentImage(s.ctxA.id, picture.id);
+  const first = (await ok(newStep(1, [picture.id, picture.id]))).step;
+  const second = (await ok(newStep(2, [picture.id]))).step;
+  expect(first.pictureIds).toEqual([picture.id]); // The link's composite key is unique.
+  expect((await ok(options(s.ctxA.id, lessonId))).options).toEqual(starters);
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(false);
+  expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(404);
+  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(404);
+
+  await plus(lessonId);
+  expect((await ok(options(s.ctxA.id, lessonId))).options).toEqual(expect.arrayContaining([...starters, picture]));
+  expect((await ok(options(s.ctxA.id, lessonId, bora.id))).options).toEqual(starters);
+  expect((await choose(s.ctxA.id, lessonId, picture.id, undefined, bora.id)).ok).toBe(false);
+  expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(200); // Before any child chooses it.
+  expect((await raw(s.teacherB, boardUrl)).statusCode).toBe(404);
+  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(200);
+  expect((await raw(boraPhone, phoneUrl)).statusCode).toBe(404);
+  expect((await raw(adaPhone, studentImage(s.ctxB.id, picture.id))).statusCode).toBe(404);
+  const otherSubject = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.ayse.id, classId: s.c3a.id, subjectId: s.maths.id }));
+  await enable(otherSubject.id);
+  expect((await raw(adaPhone, studentImage(otherSubject.id, picture.id))).statusCode).toBe(404); // Enrolled, same teacher, different grant scope.
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
+  await plus(lessonId);
+  const rewards = await rewardRows();
+  expect(rewards.map((r: { stepId: string; pictures: unknown }) => [r.stepId, r.pictures])).toEqual([[first.id, [picture]], [second.id, [picture]]]);
+  await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
+  expect((await ok(options(s.ctxA.id, lessonId))).current).toEqual(picture);
+  await ok(s.teacherA.post(rewardUrl(rewards[1].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
+  expect(await ok(options(s.ctxA.id, lessonId))).toEqual({ current: null, options: starters });
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(false);
+  expect((await lessonState(s.teacherA, s.ctxA.id)).classPoints.characterPictures?.[ada.id]).toBeUndefined();
+  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(404);
+  expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(404);
+
+  await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'give-back')));
+  expect(await ok(options(s.ctxA.id, lessonId))).toMatchObject({ current: null, options: expect.arrayContaining([picture]) });
+  expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
+  await ok(edit(picture.id, { starting: true }));
+  await ok(s.teacherA.post(rewardUrl(rewards[0].reachedId, 'take-away'), { reason: 'Fictional agreement' }));
+  expect((await ok(options(s.ctxA.id, lessonId))).current?.id).toBe(picture.id); // Still a starting choice.
+});
+
+it('CPT-6 / CPT-12: configured pictures must be owned and available; edits and archive preserve earlier grants, but Undo removes a lost grant', async () => {
+  const bora = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Bora Kurgu' });
+  const lessonId = await run();
+  const old = await uploaded();
+  const next = await ok(upload(await drawing('#70a6be')));
+  const foreign = await ok(upload(await drawing(), true, s.teacherB));
+  const archived = await ok(upload(await drawing('#af93ab')));
+  await ok(edit(archived.id, { starting: false, archived: true }));
+  expect((await newStep(1, [foreign.id])).status).toBe(404);
+  expect((await newStep(1, [archived.id])).status).toBe(404);
+  expect((await s.teacherA.post(`${pointsBase()}/steps`, { threshold: 1, kind: 'privilege', label: { en: 'Go first' }, pictureIds: [old.id] })).status).toBe(400);
+  const step = (await ok(newStep(1, [old.id]))).step;
+  expect((await s.teacherB.patch(stepUrl(step.id), { pictureIds: [foreign.id] })).status).toBe(403);
+  await plus(lessonId);
+  expect((await choose(s.ctxA.id, lessonId, old.id)).ok).toBe(true);
+  expect((await s.teacherA.patch(stepUrl(step.id), { pictureIds: [foreign.id] })).status).toBe(404);
+  expect((await ok(s.teacherA.get(`${pointsBase()}/steps`))).steps[0].pictureIds).toEqual([old.id]);
+  expect((await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [next.id] }))).step.pictureIds).toEqual([next.id]);
+  const batchId = await plus(lessonId, bora.id);
+  expect((await choose(s.ctxA.id, lessonId, next.id, undefined, bora.id)).ok).toBe(true);
+  await ok(s.teacherA.post(`${stepUrl(step.id)}/archive`, { archived: true }));
+  expect((await rewardRows())[0].pictures).toEqual([old]);
+  expect((await rewardRows(bora.id))[0].pictures).toEqual([next]);
+  expect((await ok(options(s.ctxA.id, lessonId))).options).toContainEqual(old);
+  expect((await ok(options(s.ctxA.id, lessonId, bora.id))).options).not.toContainEqual(old);
+  const undo = await cmd(s.teacherA, 'classPoints.undo', { contextId: s.ctxA.id, lessonId, batchId });
+  expect(undo.ok, JSON.stringify(undo)).toBe(true);
+  expect(await rewardRows(bora.id)).toEqual([]);
+  expect((await ok(options(s.ctxA.id, lessonId, bora.id))).current).toBeNull();
+  expect((await raw(s.teacherA, classroomImage(s.ctxA.id, next.id))).statusCode).toBe(404);
+  expect((await ok(options(s.ctxA.id, lessonId))).current).toEqual(old);
+});
+
+it('CPT-12: a previously unconfigured character step grants its first pictures to children who already reached it', async () => {
+  const lessonId = await run();
+  const step = (await ok(newStep(1))).step;
+  await plus(lessonId);
+  expect((await rewardRows())[0].pictures).toEqual([]);
+  const picture = await uploaded();
+  await ok(s.teacherA.patch(stepUrl(step.id), { pictureIds: [picture.id] }));
+  expect((await rewardRows())[0].pictures).toEqual([picture]);
+  expect((await ok(options(s.ctxA.id, lessonId))).options).toContainEqual(picture);
 });
 
 it('CPT-12 / UX-11: 40 choices keep the ETag short and RFC-valid; changing and changing back at the same clock time are seen', async () => {

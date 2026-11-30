@@ -15,8 +15,8 @@ import { Select, Toggle, TextField } from '../../ui/Fields.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
 import { IconImage, IconUpload } from '../../ui/icons.tsx';
+import { CHARACTER_LIBRARY_KEY as LIBRARY_KEY } from './classPointsClient.ts';
 
-const LIBRARY_KEY = ['sensitive', 'classPoints', 'characters'] as const;
 const hasName = (name: LocalizedTextValue) => Boolean(name.en?.trim() || name.tr?.trim());
 
 function PictureUpload() {

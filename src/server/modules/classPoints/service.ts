@@ -459,7 +459,7 @@ export function overview(ctx: RequestContext, contextId: string) {
   const cls = getClass(ctx.db, context.classId);
   const roster = rosterRowsOn(ctx.db, cls.id, todayFor(ctx, cls));
   const totals = totalsOf(ctx.db, context.id, roster.map((r) => r.student.id));
-  const rewards = rewardsByStudent(ctx.db, context.id, roster.map((r) => r.student.id));
+  const rewards = rewardsByStudent(ctx.db, context, roster.map((r) => r.student.id));
   return {
     enabled: true,
     students: roster.map(({ student: s }) => ({

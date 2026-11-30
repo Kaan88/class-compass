@@ -23,6 +23,7 @@ export function CharacterChooser({ contextId, lessonId, studentId, onClose }: { 
   const q = useQuery({
     queryKey: characterOptionsKey(contextId, lessonId, studentId),
     queryFn: () => call(classroomCharacterOptions, { contextId, lessonId, studentId }),
+    refetchOnMount: 'always',
   });
   const selected = picked ?? q.data?.current?.id ?? null;
   const valid = q.data?.options.some((p) => p.id === selected) ?? false;

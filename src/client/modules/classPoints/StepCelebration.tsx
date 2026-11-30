@@ -9,10 +9,9 @@
  * the celebration ends (nobody is standing at it); the giving screen's card waits for OK. Minus points never
  * reach a step, so nothing here ever sounds or moves for one.
  *
- * S38c adds the character part: for a character step the card offers "Choose now" / "Later" where the
- * `data-kind="character"` branch below says so.
+ * Character steps offer the chooser on the giving device only, inside the same dialog.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { CELEBRATION_MS, celebrate } from '../../themes/Celebration.tsx';
@@ -22,6 +21,7 @@ import { IconImage, IconTrophy } from '../../ui/icons.tsx';
 import { Avatar } from '../../ui/Students.tsx';
 import { receivedAtOf, useLessonRoster, useLessonState } from '../lessons/lessonClient.ts';
 import type { BoardWatcherProps } from '../types.ts';
+import { CharacterChooser } from './CharacterChooser.tsx';
 import { acceptPolledCues, useCelebration, type CelebrationItem } from './stepCelebrations.ts';
 
 /** A card another device's give brought closes this long after the celebration itself ends. */
@@ -45,6 +45,7 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const lessonId = lessonQuery.data?.data.lesson?.id ?? null;
   const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
   const { items, done } = useCelebration(context.id);
+  const [choice, setChoice] = useState<{ batchId: string; contextId: string; studentId: string } | null>(null);
 
   // Steps other devices' gives reached (D-224): queued when fresh, otherwise only marked as played.
   useEffect(() => {
@@ -75,8 +76,11 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
 
   if (!items.length) return null;
   const children = [...new Set(items.map((i) => i.studentId))].map((id) => roster.find((s) => s.id === id)).filter((s) => s !== undefined);
-  return (
-    <Modal isOpen onOpenChange={(open) => (open ? null : done())} title={t('classPoints.cele.title')} testId="step-celebration">
+  const characterChildren = new Set(items.filter((i) => i.kind === 'character').map((i) => i.studentId));
+  const selected = lessonId && choice?.batchId === batchId && choice.contextId === context.id ? choice.studentId : null;
+  const close = () => { setChoice(null); done(); };
+  const content = (
+    <>
       <div className="cc-stack cc-step-cele" data-testid="step-celebration-card">
         <div className="cc-row cc-step-cele__faces">
           {children.slice(0, 8).map((s) => (
@@ -97,19 +101,40 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
                 <p className="cc-muted">{t('classPoints.cele.addedToList')}</p>
               </>
             ) : (
-              <p className="cc-step-cele__reward">
-                <IconImage />
-                <span>{t('classPoints.cele.character')}</span>
-              </p>
+              <>
+                <p className="cc-step-cele__reward">
+                  <IconImage />
+                  <span>{t('classPoints.cele.character')}</span>
+                </p>
+                {!auto && lessonId ? (
+                  <div className="cc-row cc-wrap">
+                    {g.studentIds.filter((id) => nameOf(id)).map((id) => (
+                      <Button key={id} variant="primary" onPress={() => setChoice({ batchId: g.first.batchId, contextId: context.id, studentId: id })}>
+                        {characterChildren.size === 1 ? t('classPoints.cele.chooseNow') : t('classPoints.cele.chooseNowNamed', { name: nameOf(id) })}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </>
             )}
           </section>
         ))}
       </div>
-      <DialogActions>
-        <Button variant="primary" onPress={done} autoFocus data-testid="step-celebration-ok">
-          {t('classPoints.cele.ok')}
-        </Button>
-      </DialogActions>
+      {!auto || !characterChildren.size ? (
+        <DialogActions>
+          <Button variant={characterChildren.size ? 'secondary' : 'primary'} onPress={close} autoFocus data-testid="step-celebration-ok">
+            {t(characterChildren.size ? 'classPoints.cele.later' : 'classPoints.cele.ok')}
+          </Button>
+        </DialogActions>
+      ) : null}
+    </>
+  );
+  return (
+    <Modal isOpen onOpenChange={(open) => (open ? null : close())} title={selected ? t('classPoints.cele.chooseFor', { name: nameOf(selected) }) : t('classPoints.cele.title')} testId="step-celebration">
+      {selected && lessonId ? (
+        <CharacterChooser key={selected} contextId={context.id} lessonId={lessonId} studentId={selected}
+          onClose={() => (characterChildren.size <= 1 ? close() : setChoice(null))} />
+      ) : content}
     </Modal>
   );
 }
