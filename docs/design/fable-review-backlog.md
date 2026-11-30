@@ -31,6 +31,15 @@ does not back.
 | S38c Class Points characters (D-223, migration 0042) | up to `1cf964b` | GPT-6.2 Sol worker | Opus (one round, 2026-11-30; fixes made) | Teacher picture uploads (tick, admin media switch, admin removal audited), picture route access (owner, own classroom, enrolled students; else 404), lesson-state ETag hashed. Privacy-relevant. |
 | S38b Class Points reward steps, privileges, celebrations (D-221, D-222, D-224, migration 0043) | `fc3f7c1`…`16c4513` | Sonnet worker | Opus (one round, 2026-11-30; fixes made) | Reached-once rule on every write path, Undo by the peak, take-away reason private (blank in the per-student export, tap to show), one celebration card per give, auto-closing on other boards (calmer than the plan's one-after-another; judged by me, owner not asked). |
 
+## Questions for Fable
+
+Design questions raised by workers that the plan does not settle; the owner asked (2026-11-30) that
+Fable look at them. Answer here, then record the outcome in the plan or a decision.
+
+| Raised | Question | Context |
+|---|---|---|
+| S38b builder, 2026-11-30 | Should a teacher get a notification when a child earns a privilege (a privilege step becomes owed)? Not built. | Today the privileges page and its menu tile badge show what is owed (D-222). A notification would go through `notify()` (CONVENTIONS → "Teacher notifications"); weigh noise in a class where many children pass a step at once (one per give, or a daily line?). |
+
 ## Checked: nothing older is missing a review
 
 On 2026-11-30 the commits since 2026-11-15 were checked. S35, S36 and S37 and the sign-in guide
