@@ -10,9 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DELETE_ALL_PICTURES_CONFIRM, PENDING_MS } from '../../src/shared/avatarPictures.ts';
 import { sweepAvatarPictures } from '../../src/server/modules/avatars/pictures.ts';
+import { sweepDeletedFileBytes } from '../../src/server/modules/files/sweep.ts';
 import { createBackup } from '../../src/server/ops/backup.ts';
 import { readTar } from '../../src/server/ops/tar.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
@@ -68,6 +69,7 @@ beforeEach(async () => {
   adaPhone = await openLink(env, await linkUrl(s.teacherA, s.c3a.id, ada.id));
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await env.app.close();
   await fsp.rm(dir, { recursive: true, force: true });
 });
@@ -188,6 +190,41 @@ describe('sending (re-encode, one waiting picture, limits)', () => {
     expect(rows()).toEqual([]);
     expect(env.db.$client.prepare('select count(*) as n from files where id = ?').get(fileId)).toEqual({ n: 0 });
     expect(auditRows('avatar_picture.remove')).toHaveLength(1);
+  });
+
+  it('a purge whose unlink is refused is queued and retried by the sweep, for the waiting copy and the approved file (third pass, D-223, DAT-5)', async () => {
+    await openAll();
+    const queue = () => (env.db.$client.prepare('select area, key from pending_file_removals order by area').all() as Array<{ area: string; key: string }>);
+    const realRm = fsp.rm.bind(fsp);
+    let refuse = true;
+    vi.spyOn(fsp, 'rm').mockImplementation((async (p: any, ...rest: any[]) => {
+      const where = String(p);
+      if (refuse && (where.startsWith(env.config.uploadsDir) || where.startsWith(env.config.avatarQuarantineDir))) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return (realRm as any)(p, ...rest);
+    }) as any);
+
+    // The student takes a waiting picture back: its quarantine bytes stay, queued.
+    await sendOne();
+    await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'pending' }));
+    expect(rows()).toEqual([]);
+    expect(quarantined()).toHaveLength(1);
+    expect(queue().map((r) => r.area)).toEqual(['quarantine']);
+
+    // An approved picture is stopped: the file row is gone, the bytes stay, queued.
+    const id = await sendOne();
+    await ok(s.teacherA.post(`/api/teacher/avatar-pictures/${id}/approve`, { confirm: true }));
+    const stored = (env.db.$client.prepare('select storage_key k from files').get() as { k: string }).k;
+    await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'approved' }));
+    expect(env.db.$client.prepare('select count(*) as n from files').get()).toEqual({ n: 0 });
+    expect(fs.existsSync(path.join(env.config.uploadsDir, ...stored.split('/')))).toBe(true);
+    expect(queue().map((r) => r.area).sort()).toEqual(['quarantine', 'quarantine', 'uploads']);
+    expect(await sweepDeletedFileBytes(env.deps)).toBe(0); // still refused: stays queued
+
+    refuse = false;
+    expect(await sweepDeletedFileBytes(env.deps)).toBe(3);
+    expect(queue()).toEqual([]);
+    expect(quarantined()).toEqual([]);
+    expect(fs.existsSync(path.join(env.config.uploadsDir, ...stored.split('/')))).toBe(false);
   });
 });
 

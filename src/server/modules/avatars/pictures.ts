@@ -57,6 +57,7 @@ import { taughtClassIds } from '../school/service.ts';
 import { liveClassIdsOf, rosterRows } from '../students/service.ts';
 import { sniffFile } from '../files/sniff.ts';
 import { encodeSquarePicture } from '../files/squarePicture.ts';
+import { queueRemovals, runRemovals, type Removal } from '../files/removals.ts';
 import { newStorageKey, removeKey, removeQuietly, storagePath } from '../files/storage.ts';
 
 type PictureRow = typeof avatarPictures.$inferSelect;
@@ -240,7 +241,7 @@ export async function removeOwnPicture(ctx: RequestContext, which: 'pending' | '
   const row = rowsOf(ctx.db, studentId).find((r) => r.status === which);
   if (row) {
     const purged = tx(ctx.db, () => {
-      const p = purgeRows(ctx.db, [row]);
+      const p = purgeRows(ctx.db, [row], ctx.now());
       if (which !== 'refused')
         audit(
           ctx.db,
@@ -250,7 +251,7 @@ export async function removeOwnPicture(ctx: RequestContext, which: 'pending' | '
         );
       return p;
     });
-    await removeBytes(ctx.config, purged);
+    await removeBytes(ctx, purged);
   }
   return studentPictureInfo(ctx.db, scope.student, scope.classes);
 }
@@ -262,7 +263,7 @@ interface Purged {
 }
 
 /** Deletes the rows and their files rows inside the caller's transaction; the bytes go afterwards (`removeBytes`). */
-function purgeRows(db: Db, rows: readonly PictureRow[]): Purged {
+function purgeRows(db: Db, rows: readonly PictureRow[], now: number): Purged {
   const out: Purged = { quarantineKeys: [], storageKeys: [] };
   if (!rows.length) return out;
   const fileIds = rows.flatMap((r) => (r.fileId ? [r.fileId] : []));
@@ -283,12 +284,17 @@ function purgeRows(db: Db, rows: readonly PictureRow[]): Purged {
     // Purge means gone: the files row too (nothing else refers to an avatar picture's file).
     db.delete(files).where(inArray(files.id, fileIds)).run();
   }
+  // The bytes are queued in this very transaction (third pass, D-223): an unlink that fails after the commit is retried by the sweep.
+  queuePurged(db, out, now);
   return out;
 }
 
-async function removeBytes(config: Config, p: Purged): Promise<void> {
-  for (const k of p.quarantineKeys) await removeQuarantined(config, k);
-  for (const k of p.storageKeys) await removeKey(config, k);
+const removalsOf = (p: Purged): Removal[] => [...p.quarantineKeys.map((key): Removal => ({ area: 'quarantine', key })), ...p.storageKeys.map((key): Removal => ({ area: 'uploads', key }))];
+const queuePurged = (db: Db, p: Purged, now: number) => queueRemovals(db, removalsOf(p), now);
+
+/** Unlinks the bytes after the commit; a key leaves the queue only when its bytes are gone. */
+async function removeBytes(deps: { db: Db; config: Pick<Config, 'uploadsDir' | 'avatarQuarantineDir'> }, p: Purged): Promise<void> {
+  await runRemovals(deps, removalsOf(p));
 }
 
 /** Quarantine keys of a student's waiting pictures (the erasure removes them after its commit). */
@@ -436,7 +442,7 @@ export async function approvePicture(ctx: RequestContext, pictureId: string, con
       const cur = getRow(ctx.db, pictureId);
       if (cur.status !== 'pending') throw new AppError('CONFLICT', 'This picture is no longer waiting', { reason: 'PICTURE_NOT_PENDING' });
       const previous = rowsOf(ctx.db, row.studentId).filter((r) => r.status === 'approved');
-      const purged = purgeRows(ctx.db, previous);
+      const purged = purgeRows(ctx.db, previous, now);
       const fileId = newId();
       ctx.db
         .insert(files)
@@ -471,13 +477,14 @@ export async function approvePicture(ctx: RequestContext, pictureId: string, con
         now,
       );
       purged.quarantineKeys.push(row.quarantineKey!);
+      queueRemovals(ctx.db, [{ area: 'quarantine', key: row.quarantineKey! }], now);
       return purged;
     });
   } catch (err) {
     await removeKey(ctx.config, key);
     throw err;
   }
-  await removeBytes(ctx.config, old);
+  await removeBytes(ctx, old);
 }
 
 export async function refusePicture(ctx: RequestContext, pictureId: string, reason: RefusalReason | undefined): Promise<void> {
@@ -505,11 +512,11 @@ export async function removePicture(ctx: RequestContext, pictureId: string): Pro
   if (row.status === 'refused') throw notFound('Picture');
   assertWritableFor(ctx, row.studentId);
   const purged = tx(ctx.db, () => {
-    const p = purgeRows(ctx.db, [row]);
+    const p = purgeRows(ctx.db, [row], ctx.now());
     audit(ctx.db, ctx.actor, { action: 'avatar_picture.remove', entity: 'student', entityId: row.studentId, before: { pictureId, status: row.status } }, ctx.now());
     return p;
   });
-  await removeBytes(ctx.config, purged);
+  await removeBytes(ctx, purged);
 }
 
 /** Admin: delete every uploaded picture (waiting and approved) and empty the quarantine folder. */
@@ -518,11 +525,11 @@ export async function deleteAllPictures(ctx: RequestContext, confirm: string) {
   const { purged, counts } = tx(ctx.db, () => {
     const rows = ctx.db.select().from(avatarPictures).all();
     const counts = { pending: rows.filter((r) => r.status === 'pending').length, approved: rows.filter((r) => r.status === 'approved').length };
-    const purged = purgeRows(ctx.db, rows);
+    const purged = purgeRows(ctx.db, rows, ctx.now());
     audit(ctx.db, ctx.actor, { action: 'avatar_picture.delete_all', entity: 'avatar_picture', entityId: null, after: counts }, ctx.now());
     return { purged, counts };
   });
-  await removeBytes(ctx.config, purged);
+  await removeBytes(ctx, purged);
   await fsp.rm(ctx.config.avatarQuarantineDir, { recursive: true, force: true });
   return counts;
 }
@@ -626,12 +633,12 @@ export async function sweepAvatarPictures(deps: Pick<AppDeps, 'db' | 'config' | 
   }
   if (expired.length || notes.length || dead.length) {
     const purged = tx(deps.db, () => {
-      const p = purgeRows(deps.db, [...expired, ...notes, ...dead]);
+      const p = purgeRows(deps.db, [...expired, ...notes, ...dead], now);
       if (expired.length) audit(deps.db, { type: 'system', id: null }, { action: 'avatar_picture.expire', entity: 'avatar_picture', entityId: null, after: { deleted: expired.length } }, now);
       if (dead.length) audit(deps.db, { type: 'system', id: null }, { action: 'avatar_picture.remove_missing', entity: 'avatar_picture', entityId: null, after: { deleted: dead.length } }, now);
       return p;
     });
-    await removeBytes(deps.config as Config, purged);
+    await removeBytes({ db: deps.db, config: deps.config as Config }, purged);
   }
   // Files without a row.
   let orphans = 0;
