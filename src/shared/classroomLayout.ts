@@ -368,11 +368,14 @@ export function effectiveLayout(stored: unknown, available: ReadonlySet<BoxKey>)
  * The layout to STORE after the teacher edited what `effectiveLayout` showed. A box that stands in for another (D-226:
  * Class Points for Achievements) is a display substitution only: saving an unrelated edit must not turn it into the
  * teacher's own choice, or switching Class Points off later would leave her without the Achievements box where she
- * had it. So a stand-in the teacher did not move (same dock index, or same row and place in the rows) goes back to the
- * key the stored layout had there, keeping the width she sees. A box she moved is kept as she placed it, and so is
- * the stand-in whenever the swap back would not make a valid layout (Astra review 2026-11-30).
+ * had it. `touched` are the boxes the teacher herself moved or resized (the editor records them as she edits; a box
+ * another edit merely pushed along is not in it). A stand-in she did not touch goes back to the key the stored layout
+ * had, wherever it ended up in the edited layout (found by key, never by its absolute dock index or row place, which an
+ * unrelated edit may shift); in a row it gets the width the stored layout had when nothing in that row was touched, else
+ * the width she sees. A stand-in she touched is kept as she placed it, and so is it whenever the swap back would not
+ * make a valid layout (Astra review 2026-11-30, third pass 2026-11-30).
  */
-export function storableLayout(edited: ClassroomLayout, stored: unknown, shown: ClassroomLayout, available: ReadonlySet<BoxKey>): ClassroomLayout {
+export function storableLayout(edited: ClassroomLayout, stored: unknown, shown: ClassroomLayout, available: ReadonlySet<BoxKey>, touched: ReadonlySet<BoxKey>): ClassroomLayout {
   // What `effectiveLayout` started from: the stored layout, or the default board while nothing valid is stored.
   const base = isValidLayout(stored) ? stored : DEFAULT_LAYOUT;
   const isAvailable = (k: BoxKey) => BOX_CATALOGUE[k].core || available.has(k);
@@ -382,16 +385,22 @@ export function storableLayout(edited: ClassroomLayout, stored: unknown, shown: 
     const old = BOX_CATALOGUE[k].takesPlaceOf;
     // The substitution applies only when the stored layout has the old box but not the new one and the old one is not available here.
     if (!old || !isAvailable(k) || isAvailable(old) || baseKeys.includes(k) || !baseKeys.includes(old)) continue;
+    if (touched.has(k) || (!findShown(shown, k) && !shown.dock.includes(k))) continue; // hers now (or never shown)
     const next = cloneLayout(out);
-    const dockAt = shown.dock.indexOf(k);
-    if (dockAt >= 0) {
-      if (next.dock[dockAt] !== k) continue; // moved: the teacher's own choice now
-      next.dock[dockAt] = old;
-    } else {
-      const was = findShown(shown, k);
-      const now = was ? next.rows[was.row]?.boxes[was.index] : undefined;
-      if (!was || !now || now.key !== k) continue;
-      next.rows[was.row]!.boxes[was.index] = { key: old, w: now.w };
+    const dockAt = next.dock.indexOf(k);
+    if (dockAt >= 0) next.dock[dockAt] = old;
+    else {
+      const at = findShown(next, k);
+      if (!at) continue;
+      const row = next.rows[at.row]!;
+      const keys = row.boxes.map((b) => b.key);
+      const wanted = keys.map((x) => (x === k ? old : x));
+      // The stored row with exactly these boxes keeps its widths when nobody in it was touched; otherwise she keeps the width she sees.
+      const baseRow = keys.some((x) => touched.has(x)) ? undefined : base.rows.find((r) => r.boxes.length === wanted.length && r.boxes.every((b) => wanted.includes(b.key)));
+      row.boxes = row.boxes.map((b) => {
+        const key = b.key === k ? old : b.key;
+        return { key, w: baseRow?.boxes.find((x) => x.key === key)?.w ?? b.w };
+      });
     }
     if (isValidLayout(next)) out = next;
   }

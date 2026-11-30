@@ -73,14 +73,17 @@ export function LayoutEditor({
   lesson: LessonState;
   onEnd: () => void;
   boardRef: Ref<HTMLDivElement>;
-  /** Turns the edited layout into the one to store (a display substitution the teacher did not touch is undone, D-226). */
-  toStore?: (edited: ClassroomLayout) => ClassroomLayout;
+  /** Turns the edited layout into the one to store; `touched` are the boxes the teacher moved or resized (a display substitution she did not touch is undone, D-226). */
+  toStore?: (edited: ClassroomLayout, touched: ReadonlySet<BoxKey>) => ClassroomLayout;
 }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [draft, setDraftState] = useState(initial);
   const draftRef = useRef(initial);
-  const setDraft = (l: ClassroomLayout) => {
+  // The boxes the teacher herself moved or resized, kept per state of the draft so Undo and a cancelled drag bring the earlier set back.
+  const touchedOf = useRef(new WeakMap<ClassroomLayout, ReadonlySet<BoxKey>>());
+  const setDraft = (l: ClassroomLayout, touched: readonly BoxKey[] = []) => {
+    if (l !== draftRef.current && !touchedOf.current.has(l)) touchedOf.current.set(l, new Set([...(touchedOf.current.get(draftRef.current) ?? []), ...touched]));
     draftRef.current = l;
     setDraftState(l);
   };
@@ -107,14 +110,14 @@ export function LayoutEditor({
   };
 
   /** Apply an edit as one undo step; tell the teacher when there was no room for it. */
-  const commit = (next: ClassroomLayout, said?: string) => {
+  const commit = (next: ClassroomLayout, said?: string, touched: readonly BoxKey[] = []) => {
     const before = draftRef.current;
     if (next === before) {
       setAnnounce(t('board.editor.noRoom'));
       return false;
     }
     setHistory((h) => [...h, before].slice(-50));
-    setDraft(next);
+    setDraft(next, touched);
     if (said) setAnnounce(said);
     return true;
   };
@@ -174,7 +177,7 @@ export function LayoutEditor({
     setBusy(true);
     setError(null);
     try {
-      await saveLayout(context.id, scope, toStore ? toStore(draftRef.current) : draftRef.current);
+      await saveLayout(context.id, scope, toStore ? toStore(draftRef.current, touchedOf.current.get(draftRef.current) ?? new Set()) : draftRef.current);
       showToast({ message: t(scope === 'all' ? 'board.editor.savedAll' : 'board.editor.saved'), kind: 'success', scope: 'classroom' });
       await finish();
     } catch (err) {
@@ -234,7 +237,7 @@ export function LayoutEditor({
     e.preventDefault();
     if (e.shiftKey) {
       refocus.current = key;
-      commit(stepSize(draftRef.current, key, dir), describe(stepSize(draftRef.current, key, dir), key));
+      commit(stepSize(draftRef.current, key, dir), describe(stepSize(draftRef.current, key, dir), key), [key]);
       return;
     }
     if (picked?.key === key) {
@@ -242,7 +245,7 @@ export function LayoutEditor({
       if (next === draftRef.current) setAnnounce(t('board.editor.noRoom'));
       else {
         refocus.current = key;
-        setDraft(next);
+        setDraft(next, [key]);
         setAnnounce(describe(next, key));
       }
       return;
@@ -301,7 +304,10 @@ export function LayoutEditor({
       if (!d.moved && Math.hypot(p.x - d.x, p.y - d.y) < 6) return;
       d.moved = true;
       setGhost({ x: p.x, y: p.y, label: name(d.key) });
-    } else if (d.kind === 'w') setDraft(resizeW(d.start, d.row, d.index, Math.round((p.x - d.x) / d.unit)));
+    } else if (d.kind === 'w') {
+      const key = d.start.rows[d.row]?.boxes[d.index]?.key;
+      setDraft(resizeW(d.start, d.row, d.index, Math.round((p.x - d.x) / d.unit)), key ? [key] : []);
+    }
     else setDraft(resizeH(d.start, d.row, Math.round((p.y - d.y) / d.unit)));
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -321,7 +327,7 @@ export function LayoutEditor({
       const next = dropTarget(d.start, d.key, e.clientX, e.clientY);
       if (next !== d.start) {
         const hadFocus = focusIn(d.key);
-        if (commit(next, describe(next, d.key))) handOver(d.start, next, d.key, hadFocus);
+        if (commit(next, describe(next, d.key), [d.key])) handOver(d.start, next, d.key, hadFocus);
       } else setAnnounce(t('board.editor.noRoom'));
       return;
     }
@@ -389,7 +395,7 @@ export function LayoutEditor({
                 const before = draftRef.current;
                 const next = toDock(before, key);
                 // The pressed button goes away with its frame: the focus moves to the next box's handle.
-                if (commit(next, t('board.editor.docked', { name: name(key) }))) handOver(before, next, key, true);
+                if (commit(next, t('board.editor.docked', { name: name(key) }), [key])) handOver(before, next, key, true);
               }}
               data-testid={`layout-to-dock-${key}`}
             >
@@ -437,10 +443,10 @@ export function LayoutEditor({
           {draft.dock.map((k, i) => (
             <li key={k} className="cc-layout-dock__item" data-dock-item={k}>
               <span>{name(k)}</span>
-              <Button size="small" aria-label={t('board.editor.dockLeft', { name: name(k) })} isDisabled={i === 0} onPress={() => commit(moveInDock(draftRef.current, k, -1))}>
+              <Button size="small" aria-label={t('board.editor.dockLeft', { name: name(k) })} isDisabled={i === 0} onPress={() => commit(moveInDock(draftRef.current, k, -1), undefined, [k])}>
                 <IconPrev />
               </Button>
-              <Button size="small" aria-label={t('board.editor.dockRight', { name: name(k) })} isDisabled={i === draft.dock.length - 1} onPress={() => commit(moveInDock(draftRef.current, k, 1))}>
+              <Button size="small" aria-label={t('board.editor.dockRight', { name: name(k) })} isDisabled={i === draft.dock.length - 1} onPress={() => commit(moveInDock(draftRef.current, k, 1), undefined, [k])}>
                 <IconNext />
               </Button>
               {BOX_CATALOGUE[k].row ? (
@@ -448,7 +454,7 @@ export function LayoutEditor({
                   size="small"
                   data-testid={`layout-from-dock-${k}`}
                   onPress={() => {
-                    if (commit(fromDock(draftRef.current, k), t('board.editor.undocked', { name: name(k) }))) setSelected(k);
+                    if (commit(fromDock(draftRef.current, k), t('board.editor.undocked', { name: name(k) }), [k])) setSelected(k);
                   }}
                 >
                   {t('board.editor.fromDock')}
@@ -476,7 +482,7 @@ export function LayoutEditor({
   const step = (fn: (l: ClassroomLayout, k: BoxKey, d: KeyboardMove) => ClassroomLayout, dir: KeyboardMove) => {
     if (!sel) return;
     const next = fn(draftRef.current, sel, dir);
-    commit(next, describe(next, sel));
+    commit(next, describe(next, sel), [sel]);
   };
 
   const toolbar = (

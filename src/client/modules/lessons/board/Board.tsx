@@ -149,7 +149,7 @@ export function LessonBoard({ context, lesson, onEnd }: { context: ClassroomCont
     return (
       <>
         {watchers}
-        <LayoutEditor key={context.id} initial={layout} source={q.data?.source ?? 'default'} context={context} lesson={lesson} onEnd={onEnd} boardRef={boardRef} toStore={(edited) => storableLayout(edited, stored, layout, available)} />
+        <LayoutEditor key={context.id} initial={layout} source={q.data?.source ?? 'default'} context={context} lesson={lesson} onEnd={onEnd} boardRef={boardRef} toStore={(edited, touched) => storableLayout(edited, stored, layout, available, touched)} />
       </>
     );
   return (

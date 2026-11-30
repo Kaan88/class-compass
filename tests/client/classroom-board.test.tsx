@@ -207,6 +207,37 @@ describe('classroom board (D-148)', () => {
     expect(lockNow).not.toHaveBeenCalled();
   });
 
+  it('third pass M2: taking another dock button out before saving does not turn the Class Points stand-in into her own choice (it is stored as Achievements, where it stood)', async () => {
+    setLayoutEditing('ctx-board-1');
+    const bodies: Array<{ layout?: ClassroomLayout }> = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: { body?: string }) => {
+      const body = init?.body ? (JSON.parse(init.body) as { layout?: ClassroomLayout }) : {};
+      bodies.push(body);
+      return new Response(JSON.stringify({ layout: body.layout ?? null, source: 'class' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    try {
+      renderBoard(ctx({ routines: true, counters: true, assistant: true, classPoints: true }), null);
+      const dock = () => [...document.querySelectorAll<HTMLElement>('[data-dock-item]')].map((b) => b.dataset.dockItem);
+      const before = dock();
+      expect(before).toContain('classPoints');
+      const leaving = before.find((k) => k !== 'classPoints' && document.querySelector(`[data-testid="layout-from-dock-${k}"]`))!;
+      expect(before.indexOf(leaving)).toBeLessThan(before.indexOf('classPoints')); // it stands before the stand-in: its index shifts
+      await act(async () => {
+        fireEvent.click(screen.getByTestId(`layout-from-dock-${leaving}`));
+      });
+      expect(dock().indexOf('classPoints')).toBe(before.indexOf('classPoints') - 1);
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('layout-save'));
+      });
+      const saved = bodies.find((b) => b.layout)?.layout;
+      expect(saved).toBeDefined();
+      expect(saved!.dock).toContain('achievements');
+      expect(saved!.dock).not.toContain('classPoints');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('the PIN unlock never outlives the editor: opened with no lesson board on screen, it closes and relocks (PIN-1)', async () => {
     setLayoutEditing('ctx-board-1');
     await tick();
