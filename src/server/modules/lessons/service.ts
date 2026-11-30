@@ -356,8 +356,8 @@ export function settleForRead(deps: AppDeps, row: LessonRow): LessonRow {
   }
 }
 
-/** The context's running lesson after settling (undefined when there is none, or it just closed). */
-function activeSettled(deps: AppDeps, contextId: string): LessonRow | undefined {
+/** The context's running lesson after settling (undefined when there is none, or it just closed). A read that lists a lesson's own data must use this, never `getActiveLesson`: an idle or past-midnight lesson is not served as running. */
+export function activeSettled(deps: AppDeps, contextId: string): LessonRow | undefined {
   const active = getActiveLesson(deps.db, contextId);
   if (!active) return undefined;
   const settled = settleForRead(deps, active);

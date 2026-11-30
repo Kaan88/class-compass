@@ -220,6 +220,12 @@ export interface ReachedRow {
   done?: boolean;
   /** The teacher took it away by hand (informational here; Undo treats it like any other row). */
   takenAway?: boolean;
+  /**
+   * The step's threshold when the child reached it (the row's own snapshot). Undo judges against THIS, not today's
+   * threshold: a step raised or lowered since must not delete a reward that was legitimately earned (Astra review
+   * 2026-11-30). Absent = the live ladder's threshold.
+   */
+  thresholdSnapshot?: number;
 }
 
 /** A row the rule wants written. `batchId` null = quiet (no celebration). */
@@ -338,7 +344,7 @@ export interface UndoReachedPlan {
  * (children in the class today). For each row of the batch:
  * - a privilege already done stays (batch id cleared);
  * - otherwise it stays (batch id cleared, all state untouched) when the child's peak without the batch
- *   is at or above the step's threshold, that is, a replay of the history without the batch would have
+ *   is at or above the threshold the row was reached at (`thresholdSnapshot`; the live step's only when the row has none), that is, a replay of the history without the batch would have
  *   reached the step anyway; a later minus or a reset in between does not change that (decision 10);
  * - it is deleted when the peak is below the threshold, taken away or not;
  * - a child with no entry in `peaksAfterUndo` (left the class) keeps the row: removal is destructive.
@@ -357,7 +363,7 @@ export function undoReached(
   const unbatch: ReachedRow[] = [];
   for (const r of reached) {
     if (r.batchId !== batchId) continue;
-    const threshold = thresholds.get(r.stepId);
+    const threshold = r.thresholdSnapshot ?? thresholds.get(r.stepId);
     const peak = peaksAfterUndo.get(r.studentId);
     const keep = r.done || peak === undefined || (threshold !== undefined && Number.isFinite(peak) && threshold <= peak);
     if (keep) unbatch.push(r);

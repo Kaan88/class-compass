@@ -15,7 +15,7 @@ import { ensureCharacterStarters, studentChoose } from './characters.ts';
 // Totals and the last 30 seconds ride on the polled lesson state (D-045, D-220); the rules and this lesson's gives come from the module's own classroom GET.
 export const classPointsLessonState: LessonStateContributor = {
   key: 'classPoints',
-  stamp: (ctx, context) => svc.classPointsStamp(ctx, context),
+  stamp: (ctx, context, lesson) => svc.classPointsStamp(ctx, context, lesson),
   body: (ctx, context, lesson) => svc.classPointsState(ctx, context, lesson),
 };
 

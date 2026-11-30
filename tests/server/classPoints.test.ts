@@ -6,6 +6,7 @@
  */
 import { v7 } from 'uuid';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LESSON_AUTO_END_AFTER_MS, LESSON_IDLE_BEFORE_AUTO_END_MS } from '../../src/shared/lessonLimits.ts';
 import { STARTER_RULES } from '../../src/shared/classPoints.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -138,8 +139,8 @@ describe('giving points (CPT-1, CPT-3)', () => {
   it('gives one or several children the rule’s value; the state has the totals, the screen’s list has this lesson’s gives', async () => {
     const { lessonId, great, minus } = await lessonWithPoints();
     const first = await give(lessonId, great, [ada, bora]);
-    expect(first.result).toMatchObject({ batchId: first.opId, value: 2 });
-    expect([...first.result.studentIds].sort()).toEqual([ada, bora].sort());
+    // The answer is an acknowledgement only: no child and no value (Astra review 2026-11-30).
+    expect(first.result).toEqual({ batchId: first.opId });
     expect((await give(lessonId, minus, [ada])).ok).toBe(true);
     const st = await state();
     expect(st.totals).toEqual({ [ada]: 1, [bora]: 2 });
@@ -183,7 +184,7 @@ describe('giving points (CPT-1, CPT-3)', () => {
     const { lessonId, plus } = await lessonWithPoints();
     await ok(s.teacherA.post('/api/commands', { commands: [{ opId: v7(), type: 'attendance.setDaily', contextId: s.ctxA.id, lessonId, payload: { contextId: s.ctxA.id, lessonId, studentId: cem, status: 'absent' } }] }));
     const both = await give(lessonId, plus, [ada, cem]);
-    expect(both.result.studentIds).toEqual([ada]);
+    expect(events().map((e) => e.student_id)).toEqual([ada]);
     expect(await give(lessonId, plus, [cem])).toMatchObject({ ok: false, error: { reason: 'STUDENT_ABSENT' } });
   });
 
@@ -459,7 +460,8 @@ describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', (
       const params: Record<string, string> = { contextId: s.ctxA.id, lessonId, studentId: ada, classId: s.c3a.id };
       let path = e.path.replace(/:([A-Za-z0-9_]+)/g, (_m, k: string) => (k === 'lessonId' && e.path.includes('/lessons/') && endedLessonId ? endedLessonId : (params[k] ?? '0190f0f0-0000-7000-8000-000000000000')));
       const shape = (e.input as unknown as { shape?: Record<string, unknown> }).shape ?? {};
-      if ('lessonId' in shape && !e.path.includes(':lessonId')) path += `?lessonId=${lessonId}`;
+      const query = [...('lessonId' in shape && !e.path.includes(':lessonId') ? [`lessonId=${lessonId}`] : []), ...('contextId' in shape && !e.path.includes(':contextId') ? [`contextId=${s.ctxA.id}`] : [])];
+      if (query.length) path += `?${query.join('&')}`;
       found.push(path);
     }
     return [...found, '/api/teacher/contexts'];
@@ -484,13 +486,25 @@ describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', (
     const everyRead = classroomPaths(first);
     expect(everyRead.length).toBeGreaterThan(8);
     expect(everyRead.some((x) => x.includes('/class-points'))).toBe(true);
-    let answered = 0;
-    for (const path of everyRead.filter((x) => !mayHoldMinus(x))) {
+    // Every scanned read must really ANSWER (a refusal body proves nothing about what it would carry), except these file
+    // reads, which answer 404 here only because this test uploaded no such file: each is listed with its reason.
+    const NOTHING_UPLOADED: Array<[(path: string) => boolean, string]> = [
+      [(p) => p.includes('/homework/') && p.endsWith('/check'), 'a check of a homework item this test never created'],
+      [(p) => p.endsWith('/time-up-clip'), 'no time-up clip uploaded'],
+      [(p) => p.includes('/students/') && p.endsWith('/photo'), 'no student photo uploaded'],
+      [(p) => p.includes('/students/') && p.endsWith('/avatar-picture'), 'no avatar picture uploaded'],
+      [(p) => p.includes('/class-points/characters/pictures/') && p.endsWith('/image'), 'a character picture id that does not exist'],
+    ];
+    const scanned = everyRead.filter((x) => !mayHoldMinus(x));
+    const unexpected: string[] = [];
+    for (const path of scanned) {
       const res = await s.teacherA.get(path);
-      if (res.status === 200) answered++;
+      const skip = NOTHING_UPLOADED.find(([matches]) => matches(path.split('?')[0]!));
+      if (skip ? res.status !== 404 : res.status !== 200) unexpected.push(`${res.status} ${path}`);
       expect(JSON.stringify(res.body), path).not.toContain(MARK);
     }
-    expect(answered, 'most of the scanned reads really answer').toBeGreaterThan(4);
+    expect(unexpected, 'every scanned read answers 200 (or is a listed skip that answers 404)').toEqual([]);
+    expect(scanned.length - NOTHING_UPLOADED.length).toBeGreaterThan(8);
     // 31 seconds later the lesson state has no line of it; only the running lesson's list still does.
     env.clock.t += 31_000;
     expect(JSON.stringify(await state())).not.toContain(MARK);
@@ -546,5 +560,118 @@ describe('rule 7 exception: minus points on classroom screens (CPT-8, D-220)', (
     expect((await s.teacherA.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '2468' })).status).toBe(200);
     expect((await s.teacherA.post('/api/classroom/enter')).status).toBe(200);
     expect((await s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/class-points/history`)).status).toBe(423);
+  });
+});
+
+describe('second review (Astra, 2026-11-30): the ledger stays sound (CPT-1, CPT-2, CPT-3, CPT-7)', () => {
+  const eraseChild = async (id: string, fullName: string) => {
+    await ok(s.admin.post(`/api/admin/students/${id}/deactivate`));
+    await ok(s.admin.post(`/api/admin/students/${id}/erase`, { confirm: fullName }));
+  };
+
+  it('erasing the child whose row held the highest number never lets a later give fall under another child’s reset (CPT-7, D-109)', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    await give(lessonId, plus, [ada]); // seq 1
+    await give(lessonId, plus, [bora]); // seq 2
+    await reset(ada); // boundary 2
+    await eraseChild(bora, 'Bora Kaya');
+    expect(await totalOf(ada)).toBe(0);
+    await give(lessonId, plus, [ada]);
+    expect(await totalOf(ada)).toBe(1);
+    // The numbers are never reused: the new row is above the boundary, and the durable counter says so.
+    expect(events().map((e) => e.seq)).toEqual([1, 3]);
+    expect(env.db.$client.prepare('select last_seq from class_point_seq where context_id = ?').get(s.ctxA.id)).toEqual({ last_seq: 3 });
+  });
+
+  it('the durable counter alone keeps a number from coming back after its row was erased', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    await give(lessonId, plus, [ada]);
+    await give(lessonId, plus, [bora]);
+    await eraseChild(bora, 'Bora Kaya');
+    await give(lessonId, plus, [cem]);
+    expect(events().map((e) => e.seq)).toEqual([1, 3]);
+  });
+
+  it('a give queued with the value seen at the tap is refused when the rule has changed since (a +1 that became a -1 never deducts)', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    await ok(s.teacherA.patch(`/api/teacher/class-points/rules/${plus}`, { value: -1 }));
+    const stale = await give(lessonId, plus, [ada], { ruleValue: 1 });
+    expect(stale).toMatchObject({ ok: false, error: { code: 'CONFLICT', reason: 'RULE_CHANGED' } });
+    expect(events()).toEqual([]);
+    expect((await give(lessonId, plus, [ada], { ruleValue: -1 })).ok).toBe(true);
+    expect(await totalOf(ada)).toBe(0);
+    expect(events().map((e) => e.value)).toEqual([-1]);
+  });
+
+  it('the give list never serves a lesson that has already ended by itself (idle or past its end)', async () => {
+    const { lessonId, minus } = await lessonWithPoints();
+    await give(lessonId, minus, [ada]);
+    expect((await view(lessonId)).gives).toHaveLength(1);
+    env.clock.t += LESSON_AUTO_END_AFTER_MS + LESSON_IDLE_BEFORE_AUTO_END_MS + 1000;
+    expect((await view(lessonId)).gives).toEqual([]);
+  });
+
+  it('a retried give after the lesson ended answers with the acknowledgement, never a child or a minus value', async () => {
+    const { lessonId, minus } = await lessonWithPoints();
+    const opId = v7();
+    await give(lessonId, minus, [ada], {}, { opId });
+    await endLesson(s.teacherA, s.ctxA.id, lessonId);
+    const again = await give(lessonId, minus, [ada], {}, { opId });
+    expect(again).toMatchObject({ ok: true, replayed: true, result: { batchId: opId } });
+    expect(JSON.stringify(again)).not.toContain(ada);
+    expect(JSON.stringify(again.result)).not.toContain('value');
+    const stored = env.db.$client.prepare('select result_json from command_log where op_id = ?').get(opId) as { result_json: string };
+    expect(stored.result_json).not.toContain(ada);
+  });
+
+  it('the 100-gives limit counts gives the server accepted in the last 10 minutes, whatever tap time a device claims', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    for (let i = 0; i < 100; i++) expect((await give(lessonId, plus, [ada])).ok).toBe(true);
+    const claimed = env.clock.t - 30 * 60_000;
+    expect(await give(lessonId, plus, [ada], { givenAt: claimed })).toMatchObject({ ok: false, error: { reason: 'TOO_MANY_GIVES' } });
+    env.clock.t += 10 * 60_000 + 1;
+    expect((await give(lessonId, plus, [ada], { givenAt: claimed })).ok).toBe(true);
+  });
+
+  it('with the module off the rules listing is empty and a copy from a disabled class is refused', async () => {
+    const other = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.ayse.id, classId: s.c3b.id, subjectId: s.english.id }));
+    await enable();
+    await enable(other.id);
+    await rules(other.id);
+    await enable(other.id, false);
+    expect(await ok(s.teacherA.get(rulesPath(other.id)))).toEqual({ enabled: false, rules: [] });
+    const copy = await s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/class-points/rules-copy`, { fromContextId: other.id });
+    expect(copy.body.error.code).toBe('FEATURE_DISABLED');
+    expect((await rules()).length).toBe(STARTER_RULES.length);
+  });
+
+  it('the Undo window counts from the row’s own acceptance time, so erasing another recipient or losing the command log changes nothing', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    const tapped = env.clock.t;
+    env.clock.t += 5 * 60_000;
+    const g = await give(lessonId, plus, [ada, bora], { givenAt: tapped });
+    expect(events().every((e) => e.accepted_at === env.clock.t)).toBe(true);
+    await eraseChild(bora, 'Bora Kaya');
+    // The acknowledgement names nobody, so the erasure no longer takes the log row along; the row's own time decides anyway.
+    env.db.$client.prepare('delete from command_log where op_id = ?').run(g.opId);
+    env.clock.t += 9 * 60_000;
+    expect((await view(lessonId)).gives[0]).toMatchObject({ undoable: true });
+    env.clock.t += 2 * 60_000;
+    expect((await view(lessonId)).gives[0]).toMatchObject({ undoable: false });
+  });
+
+  it('the polling stamp and the change lines are bound to the roster: a child deactivated with attendance off leaves them at once', async () => {
+    const { lessonId, plus } = await lessonWithPoints();
+    await give(lessonId, plus, [ada, bora]);
+    const url = `/api/classroom/contexts/${s.ctxA.id}/lesson`;
+    const first = await s.teacherA.get(url);
+    expect(first.body.classPoints.totals).toEqual({ [ada]: 1, [bora]: 1 });
+    expect([...first.body.classPoints.recent[0].studentIds].sort()).toEqual([ada, bora].sort());
+    await ok(s.admin.post(`/api/admin/students/${bora}/deactivate`));
+    const after = await s.teacherA.req('GET', url, undefined, { 'if-none-match': String(first.headers.etag) });
+    expect(after.status).toBe(200);
+    expect(after.body.classPoints.totals).toEqual({ [ada]: 1 });
+    expect(after.body.classPoints.recent[0].studentIds).toEqual([ada]);
+    expect(after.body.classPoints.lastPlus.studentIds).toEqual([ada]);
   });
 });

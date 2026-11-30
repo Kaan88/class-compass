@@ -145,11 +145,15 @@ export const setPrivilegeState = endpoint({
   output: Ok,
 });
 
-/** The tile badge: privileges waiting (owed) across the teacher's class+subjects that have the module on. */
+/**
+ * The tile badge: privileges waiting (owed) across the teacher's class+subjects that have the module on. Polled every
+ * minute, so it is a background poll (PIN-7): it checks the PIN unlock but never slides its window.
+ */
 export const privilegesOwed = endpoint({
   method: 'GET',
   path: '/api/teacher/class-points/privileges-owed',
   access: 'teacher',
+  background: true,
   input: z.object({}),
   output: z.object({ owed: z.number().int().min(0) }),
 });

@@ -2352,6 +2352,12 @@ export const classPointEvents = sqliteTable(
     labelSnapshotJson: text('label_snapshot_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
     iconSnapshot: text('icon_snapshot').notNull(),
     occurredAt: integer('occurred_at').notNull(),
+    /**
+     * When the server accepted the give (its own clock, `ctx.now()`), kept on the row so the 10 minutes of an Undo and the
+     * give limit never depend on the erasable command log (Astra review 2026-11-30). Null only on rows from before this
+     * column: those fall back to the command log, then to `occurred_at`.
+     */
+    acceptedAt: integer('accepted_at'),
     localDate: text('local_date').notNull(),
     givenBy: text('given_by').notNull(),
     voidedAt: integer('voided_at'),
@@ -2365,6 +2371,19 @@ export const classPointEvents = sqliteTable(
     index('class_point_events_lesson_idx').on(t.lessonId),
   ],
 );
+
+/**
+ * The durable `seq` counter of one class+subject's ledger (Astra review 2026-11-30): the last number handed out, so erasing
+ * the child whose row held the highest `seq` can never let a later give reuse a number at or below another child's reset
+ * boundary. It holds no child data, so erasure leaves it alone. The next number is `max(counter, highest event, highest
+ * reset boundary) + 1`, so a context from before the counter existed heals itself.
+ */
+export const classPointSeq = sqliteTable('class_point_seq', {
+  contextId: text('context_id')
+    .primaryKey()
+    .references(() => teachingContexts.id),
+  lastSeq: integer('last_seq').notNull(),
+});
 
 export const classPointResets = sqliteTable(
   'class_point_resets',

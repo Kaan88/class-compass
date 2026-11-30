@@ -6,7 +6,7 @@
  * (`domain/classPoints.ts`). Nothing here sends the classroom a child's minus points from earlier
  * lessons: totals and the running lesson's gives only (CONVENTIONS "Class points").
  */
-import { and, asc, count, countDistinct, desc, eq, gt, inArray, isNotNull, isNull, lte, max } from 'drizzle-orm';
+import { and, asc, count, countDistinct, desc, eq, gt, inArray, isNotNull, isNull, lte, max, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
 import { localDate } from '../../../domain/dates.ts';
@@ -23,14 +23,14 @@ import { emitStudentActivity, retractStudentActivity } from '../../lib/activity.
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
 import type { RequestContext } from '../../lib/context.ts';
-import { newId } from '../../lib/crypto.ts';
+import { newId, sha256 } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance } from '../attendance/service.ts';
 import { MODULE, userId, writableContext } from './access.ts';
-import { lastSeq, lessonLiveGives, totalsOf } from './ledger.ts';
+import { allocateSeq, lastSeq, lessonLiveGives, totalsOf } from './ledger.ts';
 import { cardRewards, hasReached, lessonStepState, reachAfterGive, reachQuietly, rewardsByStudent, stepsStamp, undoReachedRows } from './steps.ts';
 import type { ClassroomCardInput } from '../manifest.ts';
-import { getActiveLesson, lessonForCommand, updateLesson } from '../lessons/service.ts';
+import { activeSettled, lessonForCommand, updateLesson } from '../lessons/service.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, getYear, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRowsOn } from '../students/service.ts';
@@ -119,15 +119,18 @@ export function completeStarterLabels(ctx: RequestContext, cls: ClassRow): void 
 
 // ---------------------------------------------------------------- lesson state (classroom)
 /**
- * Changes with the ledger (`seq`), teacher-area voids, resets and the module switch; gives bump the lesson
- * version. It does NOT cover rule edits (a give keeps a snapshot of the rule's label and icon, and the
- * give screen reads the rules from its own GET) nor roster changes (a child who joined or left changes
- * the totals sent to screens only at the next change of the lesson version, which attendance, a give or
- * any lesson command makes; the totals of children who stayed are unaffected, so a late refresh is
- * harmless). Reads only: the starter rules are written by the module's own GET and the teacher area.
+ * Changes with the ledger (`seq`, the row count), teacher-area voids, resets, the module switch and the roster of the
+ * lesson's day (the totals and the change lines are bound to the children in the class, so a child who left must not
+ * keep a cached total on a 304); gives bump the lesson version. It does NOT cover rule edits (a give keeps a snapshot of
+ * the rule's label and icon, and the give screen reads the rules from its own GET). Reads only: the starter rules are
+ * written by the module's own GET and the teacher area.
  */
-export function classPointsStamp(ctx: RequestContext, context: ContextRow): string {
+export function classPointsStamp(ctx: RequestContext, context: ContextRow, lesson: LessonRow | null = null): string {
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) return 'off';
+  // The state is bound to the children in the class on the lesson's day, so a child who joins or leaves (or is deactivated)
+  // changes the stamp (Astra review 2026-11-30); the count of rows moves when an erasure deletes some.
+  const roster = lesson ? sha256(rosterRowsOn(ctx.db, context.classId, lesson.localDate).map((r) => r.student.id).sort().join(',')).slice(0, 12) : 'none';
+  const rows = ctx.db.select({ n: count() }).from(classPointEvents).where(eq(classPointEvents.contextId, context.id)).get()?.n ?? 0;
   const voids = ctx.db
     .select({ n: count(), m: max(classPointEvents.voidedAt) })
     .from(classPointEvents)
@@ -138,19 +141,22 @@ export function classPointsStamp(ctx: RequestContext, context: ContextRow): stri
     .from(classPointResets)
     .where(eq(classPointResets.contextId, context.id))
     .get();
-  return `${lastSeq(ctx.db, context.id)}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}-${stepsStamp(ctx.db, context.id, context.teacherId)}`;
+  return `${lastSeq(ctx.db, context.id)}-${rows}-${roster}-${voids?.n ?? 0}-${voids?.m ?? 0}-${resets?.n ?? 0}-${resets?.m ?? 0}-${resets?.u ?? 0}-${characterStamp(ctx.db, context)}-${stepsStamp(ctx.db, context.id, context.teacherId)}`;
 }
 
 /**
- * When each give ARRIVED on the server (the command log's time, `ctx.now()` when it was applied). The 10
- * minutes of an Undo count from here, never from `occurredAt`, which a device may have claimed (a give
- * tapped offline keeps its tap time there). A give without a log row (not given through a command) falls
- * back to `occurredAt`.
+ * When each give ARRIVED on the server (`accepted_at`, `ctx.now()` when it was applied). The 10 minutes of an
+ * Undo count from here, never from `occurredAt`, which a device may have claimed (a give tapped offline keeps
+ * its tap time there). A row from before the column falls back to the command log's time, then `occurredAt`.
  */
 function arrivals(db: Db, rows: readonly EventRow[]): Map<string, number> {
-  const ids = [...new Set(rows.map((r) => r.batchId))];
-  const logged = new Map(ids.length ? db.select({ opId: commandLog.opId, at: commandLog.createdAt }).from(commandLog).where(inArray(commandLog.opId, ids)).all().map((r) => [r.opId, r.at] as const) : []);
-  return new Map(rows.map((r) => [r.batchId, logged.get(r.batchId) ?? r.occurredAt]));
+  // The row's own `accepted_at` is the server's time of arrival and survives the erasure of a recipient (which deletes the
+  // command-log row of a group give). Only rows from before the column fall back to the log, then to the tap time.
+  const old = [...new Set(rows.filter((r) => r.acceptedAt === null).map((r) => r.batchId))];
+  const logged = new Map(old.length ? db.select({ opId: commandLog.opId, at: commandLog.createdAt }).from(commandLog).where(inArray(commandLog.opId, old)).all().map((r) => [r.opId, r.at] as const) : []);
+  const out = new Map<string, number>();
+  for (const r of rows) if (!out.has(r.batchId)) out.set(r.batchId, r.acceptedAt ?? logged.get(r.batchId) ?? r.occurredAt);
+  return out;
 }
 
 /** One line per give (batch) of the rows, newest first; `live` keeps only the children whose point still counts. */
@@ -168,8 +174,9 @@ function batchesOf(rows: readonly EventRow[]): Array<{ first: EventRow; live: Ev
  * The classroom's view of this lesson's gives (D-220): the live gives that are less than 30 seconds old
  * (plus and minus) and the last plus of the lesson. Nothing else of the ledger leaves the server here.
  */
-function lessonChanges(db: Db, lessonId: string, now: number): { recent: C.PointChange[]; lastPlus: C.PointChange | null } {
-  const rows = db.select().from(classPointEvents).where(and(eq(classPointEvents.lessonId, lessonId), isNull(classPointEvents.voidedAt))).orderBy(desc(classPointEvents.seq)).all();
+function lessonChanges(db: Db, lessonId: string, now: number, roster: ReadonlySet<string>): { recent: C.PointChange[]; lastPlus: C.PointChange | null } {
+  // Only children in the class on the lesson's day: a child who left is in no line of any screen (the same roster as the totals).
+  const rows = db.select().from(classPointEvents).where(and(eq(classPointEvents.lessonId, lessonId), isNull(classPointEvents.voidedAt))).orderBy(desc(classPointEvents.seq)).all().filter((r) => roster.has(r.studentId));
   const lines = batchesOf(rows).map(({ first, live }): C.PointChange => ({
     batchId: first.batchId,
     label: first.labelSnapshotJson,
@@ -188,7 +195,7 @@ export function classPointsState(ctx: RequestContext, context: ContextRow, lesso
   return {
     totals: Object.fromEntries([...totalsOf(ctx.db, context.id, roster)].filter(([, total]) => total > 0)),
     ...(Object.keys(characters).length ? { characterPictures: characters } : {}),
-    ...lessonChanges(ctx.db, lesson.id, ctx.now()),
+    ...lessonChanges(ctx.db, lesson.id, ctx.now(), new Set(roster)),
     ...lessonStepState(ctx.db, context.id, roster, lessonLiveGives(ctx.db, lesson.id), ctx.now(), context.teacherId),
   };
 }
@@ -200,7 +207,8 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
   ensureStarterRules(ctx, context, getClass(ctx.db, context.classId));
   // The starting pictures are seeded on the teacher's side, never in a student's page read (S38d).
   ensureCharacterStarters(ctx, context.teacherId);
-  const active = getActiveLesson(ctx.db, context.id);
+  // Settled first: a lesson that ran past its idle limit or midnight is ended here, never listed as running (Astra review 2026-11-30).
+  const active = activeSettled(ctx, context.id);
   const now = ctx.now();
   const lessonRows = active && active.id === lessonId ? ctx.db.select().from(classPointEvents).where(eq(classPointEvents.lessonId, active.id)).orderBy(desc(classPointEvents.seq)).all() : [];
   const arrived = arrivals(ctx.db, lessonRows);
@@ -234,6 +242,9 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   assertModuleEnabled(ctx.db, context.id, MODULE);
   const rule = ctx.db.select().from(classPointRules).where(eq(classPointRules.id, p.ruleId)).get();
   if (!rule || rule.contextId !== context.id || rule.archivedAt !== null) throw new AppError('CONFLICT', 'This rule is not in use in this class', { reason: 'RULE_NOT_AVAILABLE' });
+  // A give queued offline carries the value the teacher saw at the tap: a rule that changed since (a +1 turned into a -1)
+  // is refused, never given as something else (Astra review 2026-11-30). An old queued command without it is judged as before.
+  if (p.ruleValue !== undefined && p.ruleValue !== rule.value) throw new AppError('CONFLICT', 'This rule has changed since you tapped it', { reason: 'RULE_CHANGED' });
 
   const roster = rosterWithAttendance(ctx.db, cls.id, lesson.localDate, lesson.id, isModuleEnabled(ctx.db, context.id, 'attendance'));
   const chosen = p.studentIds.map((id) => {
@@ -248,14 +259,15 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   // When she tapped: a give queued offline keeps its time (never before the lesson, never in the future).
   const now = ctx.now();
   const at = p.givenAt === undefined ? now : Math.min(now, Math.max(p.givenAt, lesson.startedAt));
+  // The limit counts gives ACCEPTED in the last 10 minutes on the server's clock, never a window around a tap time a device claimed.
   const recent = ctx.db
     .select({ n: countDistinct(classPointEvents.batchId) })
     .from(classPointEvents)
-    .where(and(eq(classPointEvents.contextId, context.id), gt(classPointEvents.occurredAt, at - GIVE_LIMIT_WINDOW_MS), lte(classPointEvents.occurredAt, at)))
+    .where(and(eq(classPointEvents.contextId, context.id), gt(sql`coalesce(${classPointEvents.acceptedAt}, ${classPointEvents.occurredAt})`, now - GIVE_LIMIT_WINDOW_MS)))
     .get();
   if ((recent?.n ?? 0) >= GIVE_LIMIT) throw new AppError('RATE_LIMITED', 'Too many points given in a short time', { reason: 'TOO_MANY_GIVES' });
 
-  const firstSeq = lastSeq(ctx.db, context.id) + 1;
+  const firstSeq = allocateSeq(ctx.db, context.id, studentIds.length);
   const tz = effectiveTimezone(ctx.db, cls);
   const by = userId(ctx);
   ctx.db
@@ -273,6 +285,7 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
         labelSnapshotJson: rule.labelJson,
         iconSnapshot: rule.icon,
         occurredAt: at,
+        acceptedAt: now,
         localDate: localDate(at, tz),
         givenBy: by,
         voidedAt: null,
@@ -287,7 +300,8 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   // Plus points feed the lifetime achievements (S38e, D-225); a minus feeds nothing, so it never blocks one.
   if (rule.value > 0) emitStudentActivity(ctx, { source: 'classPoints', studentIds, contextId: context.id, batchId: meta.opId });
   updateLesson(ctx, lesson, {});
-  return { batchId: meta.opId, studentIds, value: rule.value };
+  // An acknowledgement only: the stored (and replayed) result never names a child or carries a minus value, so an outbox retry after the lesson ended reveals nothing.
+  return { batchId: meta.opId };
 }
 
 export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: CommandMeta) {
@@ -348,10 +362,12 @@ const getRule = (db: Db, id: string) => db.select().from(classPointRules).where(
 
 export function listRules(ctx: RequestContext, contextId: string) {
   const context = assertOwnsContext(ctx, contextId);
+  // Module off: an empty, disabled listing (the rules are kept, but nothing serves them while it is off; Astra review 2026-11-30).
+  if (!isModuleEnabled(ctx.db, context.id, MODULE)) return { enabled: false, rules: [] };
   ensureStarterRules(ctx, context, getClass(ctx.db, context.classId));
-  if (isModuleEnabled(ctx.db, context.id, MODULE)) ensureCharacterStarters(ctx, context.teacherId);
+  ensureCharacterStarters(ctx, context.teacherId);
   const all = rulesOf(ctx.db, context.id, true);
-  return { enabled: isModuleEnabled(ctx.db, context.id, MODULE), rules: [...all.filter((r) => r.archivedAt === null), ...all.filter((r) => r.archivedAt !== null)].map(ruleDto) };
+  return { enabled: true, rules: [...all.filter((r) => r.archivedAt === null), ...all.filter((r) => r.archivedAt !== null)].map(ruleDto) };
 }
 
 export function createRule(ctx: RequestContext, input: In<typeof C.createPointRule>) {
@@ -433,6 +449,8 @@ export function copyRules(ctx: RequestContext, input: In<typeof C.copyPointRules
     const { context, cls } = writableContext(ctx, input.contextId);
     const from = assertOwnsContext(ctx, input.fromContextId);
     if (from.id === context.id) throw new AppError('CONFLICT', 'Choose another class', { reason: 'SAME_CLASS_SUBJECT' });
+    // The source's rules are served only while the module is on there too (a disabled source reads as empty, never copied).
+    assertModuleEnabled(ctx.db, from.id, MODULE);
     ensureStarterRules(ctx, context, cls);
     const now = ctx.now();
     let added = 0;

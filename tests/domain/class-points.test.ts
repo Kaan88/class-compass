@@ -331,6 +331,19 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     expect(Object.fromEntries(classPeaks([ev(1, 7, false, 'a'), ev(2, 9, false, 'z')], [], ['a', 'b']))).toEqual({ a: 7, b: 0 });
   });
 
+  it('Undo judges against the threshold the row was reached at, not today’s: a step raised after the reach never costs an earned reward (Astra review 2026-11-30)', () => {
+    const raised: LadderStep[] = [{ id: 'st50', threshold: 80 }]; // was 50 when the child reached it
+    const events = [ev(1, 45), ev(2, 10, true), ev(3, 20)]; // without the undone +10 the history peaks at 65
+    const reached: ReachedRow[] = [{ studentId: 's1', stepId: 'st50', batchId: 'b1', thresholdSnapshot: 50 }];
+    const plan = undoReached(raised, classTotals(events, [], ['s1']), classPeaks(events, [], ['s1']), reached, 'b1');
+    expect(plan.remove).toEqual([]);
+    expect(plan.unbatch).toEqual(reached);
+    // lowered since: the snapshot is still what the row was earned against
+    const lowered: LadderStep[] = [{ id: 'st50', threshold: 10 }];
+    const lost = undoReached(lowered, classTotals([ev(1, 20)], [], ['s1']), classPeaks([ev(1, 20)], [], ['s1']), reached, 'b1');
+    expect(lost.remove).toEqual(reached);
+  });
+
   it('Undo judges by what a replay without the batch would reach, not by the current total (a later give earned it, a later minus must not take it back)', () => {
     // total 45; b1 +10 reaches st50 (55); b2 +20 (75); b3 -40 (35); undo b1: 45 -> 65 -> 25, so b2 reaches st50 anyway
     const events = [ev(1, 45), ev(2, 10), ev(3, 20), ev(4, -40)];
@@ -364,6 +377,7 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     | { t: 'reset'; student: number }
     | { t: 'undoReset'; at: number }
     | { t: 'addStep'; threshold: number }
+    | { t: 'editStep'; at: number; threshold: number }
     | { t: 'undoGive'; at: number }
     | { t: 'markDone'; at: number }
     | { t: 'takeAway'; at: number }
@@ -376,6 +390,7 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     { weight: 1, arbitrary: fc.record({ t: fc.constant('reset' as const), student: fc.nat(2) }) },
     { weight: 1, arbitrary: fc.record({ t: fc.constant('undoReset' as const), at: fc.nat(10) }) },
     { weight: 1, arbitrary: fc.record({ t: fc.constant('addStep' as const), threshold: fc.integer({ min: 1, max: 25 }) }) },
+    { weight: 2, arbitrary: fc.record({ t: fc.constant('editStep' as const), at: fc.nat(10), threshold: fc.integer({ min: 1, max: 30 }) }) },
     { weight: 3, arbitrary: fc.record({ t: fc.constant('undoGive' as const), at: fc.nat(50) }) },
     { weight: 1, arbitrary: fc.record({ t: fc.constant('markDone' as const), at: fc.nat(50) }) },
     { weight: 1, arbitrary: fc.record({ t: fc.constant('takeAway' as const), at: fc.nat(50) }) },
@@ -410,7 +425,7 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     const before = s.reached.map((r) => ({ ...r }));
     const insert = (rows: { studentId: string; stepId: string; batchId: string | null }[]) => {
       for (const r of rows) {
-        s.reached.push({ studentId: r.studentId, stepId: r.stepId, batchId: r.batchId });
+        s.reached.push({ studentId: r.studentId, stepId: r.stepId, batchId: r.batchId, thresholdSnapshot: thresholdOf(s, r.stepId) });
         if (r.batchId) s.celebrated.push(`${r.batchId}/${r.studentId}/${r.stepId}`);
       }
     };
@@ -449,8 +464,16 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
         break;
       }
       case 'addStep': {
-        if (!thresholdAvailable(s.steps, op.threshold)) break;
+        if (!thresholdAvailable(s.steps, op.threshold) || s.steps.some((x) => x.id === `t${op.threshold}`)) break;
         s.steps.push({ id: `t${op.threshold}`, threshold: op.threshold });
+        insert(reachedQuietly(s.steps, totalsNow(s), s.reached));
+        break;
+      }
+      case 'editStep': {
+        // A step raised or lowered after children reached it: their rows keep the threshold they were reached at (Astra review 2026-11-30).
+        const step = s.steps[op.at % s.steps.length]!;
+        if (!thresholdAvailable(s.steps, op.threshold, step.id)) break;
+        step.threshold = op.threshold;
         insert(reachedQuietly(s.steps, totalsNow(s), s.reached));
         break;
       }
@@ -475,7 +498,7 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
         expect([...plan.remove, ...plan.unbatch].map(keyOf).sort()).toEqual(batchRows.map(keyOf).sort());
         // a row survives iff replaying the history without the batch reaches its step (a done privilege always survives)
         for (const r of batchRows) {
-          const replayReaches = refPeak(s.events, s.resets, r.studentId) >= thresholdOf(s, r.stepId);
+          const replayReaches = refPeak(s.events, s.resets, r.studentId) >= r.thresholdSnapshot!;
           const kept = plan.unbatch.some((u) => keyOf(u) === keyOf(r));
           expect(kept).toBe(replayReaches || Boolean(r.done));
         }
@@ -483,10 +506,15 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
           expect(r.batchId).toBe(batch);
           expect(r.done).toBeFalsy();
           // nobody who lost a row is still at or above that threshold
-          expect(totals.get(r.studentId) ?? 0).toBeLessThan(thresholdOf(s, r.stepId));
+          expect(totals.get(r.studentId) ?? 0).toBeLessThan(r.thresholdSnapshot!);
         }
         // undoing a plus never lifts a total, so it writes nothing new
-        if (s.plusBatches.has(batch)) expect(plan.add).toEqual([]);
+        // (the live ladder can have moved since a row was earned, so a removed row whose child is past today's threshold is written again, quietly)
+        for (const r of plan.add) {
+          expect(r.batchId).toBeNull();
+          expect(totals.get(r.studentId) ?? 0).toBeGreaterThanOrEqual(thresholdOf(s, r.stepId));
+        }
+        if (s.plusBatches.has(batch)) expect(plan.add.filter((r) => !plan.remove.some((x) => keyOf(x) === keyOf(r)))).toEqual([]);
         const gone = new Set(plan.remove.map(keyOf));
         const unbatch = new Set(plan.unbatch.map(keyOf));
         s.reached = s.reached.filter((r) => !gone.has(keyOf(r)));
@@ -554,7 +582,7 @@ describe('the step rule (CPT-4, CPT-5, decisions 7, 8 and 10)', () => {
     apply(s, { t: 'give', students: [0], value: 4 }, 0);
     expect(s.reached).toEqual([]);
     apply(s, { t: 'give', students: [0], value: 2 }, 1); // total 6 >= 5
-    expect(s.reached).toEqual([{ studentId: 's0', stepId: 't5', batchId: 'b1' }]);
+    expect(s.reached).toEqual([{ studentId: 's0', stepId: 't5', batchId: 'b1', thresholdSnapshot: 5 }]);
     apply(s, { t: 'give', students: [0], value: 1 }, 2);
     expect(s.celebrated).toEqual(['b1/s0/t5']);
   });

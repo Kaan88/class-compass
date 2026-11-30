@@ -8,7 +8,7 @@ import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 import { classPeaks, classTotals, type PointEvent, type PointReset } from '../../../domain/classPoints.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import type { Db } from '../../db/client.ts';
-import { classPointEvents, classPointResets } from '../../db/schema.ts';
+import { classPointEvents, classPointResets, classPointSeq } from '../../db/schema.ts';
 
 function ledgerOf(db: Db, contextId: string): { events: PointEvent[]; resets: PointReset[] } {
   const events = db
@@ -42,21 +42,42 @@ export function peaksOf(db: Db, contextId: string, studentIds?: readonly string[
   return classPeaks(events, resets, studentIds);
 }
 
-/** The highest `seq` of the class+subject's ledger (0 when empty). */
-export const lastSeq = (db: Db, contextId: string): number => db.select({ m: max(classPointEvents.seq) }).from(classPointEvents).where(eq(classPointEvents.contextId, contextId)).get()?.m ?? 0;
+/**
+ * The last `seq` handed out in this class+subject (0 when none): the durable counter, the highest surviving event and the
+ * highest surviving reset boundary, whichever is largest. The counter alone makes erasure of the child who held the top
+ * number harmless; the other two heal a class+subject whose counter row is missing (Astra review 2026-11-30, D-219).
+ */
+export function lastSeq(db: Db, contextId: string): number {
+  const counter = db.select({ n: classPointSeq.lastSeq }).from(classPointSeq).where(eq(classPointSeq.contextId, contextId)).get()?.n ?? 0;
+  const event = db.select({ m: max(classPointEvents.seq) }).from(classPointEvents).where(eq(classPointEvents.contextId, contextId)).get()?.m ?? 0;
+  const boundary = db.select({ m: max(classPointResets.afterSeq) }).from(classPointResets).where(eq(classPointResets.contextId, contextId)).get()?.m ?? 0;
+  return Math.max(counter, event, boundary);
+}
+
+/** Hands out `count` consecutive numbers above everything already given (never reused, even after an erasure); returns the first. */
+export function allocateSeq(db: Db, contextId: string, count: number): number {
+  const first = lastSeq(db, contextId) + 1;
+  db.insert(classPointSeq)
+    .values({ contextId, lastSeq: first + count - 1 })
+    .onConflictDoUpdate({ target: classPointSeq.contextId, set: { lastSeq: first + count - 1 } })
+    .run();
+  return first;
+}
 
 /**
- * The gives of one lesson that still stand, as `batchId:studentId` keys: a child's line taken back (Undo, or a void in
- * the teacher area) is not here, so a step her give reached stops being a cue to celebrate (D-224).
+ * The gives of one lesson that still stand, as `batchId:studentId` keys with the time of the give (`occurred_at`: the
+ * tap, clamped by the server): a child's line taken back (Undo, or a void in the teacher area) is not here, so a step
+ * her give reached stops being a cue to celebrate; the time is how old a cue is, never when the server happened to
+ * receive an offline give (D-224, Astra review 2026-11-30).
  */
-export function lessonLiveGives(db: Db, lessonId: string): Set<string> {
-  return new Set(
+export function lessonLiveGives(db: Db, lessonId: string): Map<string, number> {
+  return new Map(
     db
-      .select({ batchId: classPointEvents.batchId, studentId: classPointEvents.studentId })
+      .select({ batchId: classPointEvents.batchId, studentId: classPointEvents.studentId, at: classPointEvents.occurredAt })
       .from(classPointEvents)
       .where(and(eq(classPointEvents.lessonId, lessonId), isNull(classPointEvents.voidedAt)))
       .all()
-      .map((r) => `${r.batchId}:${r.studentId}`),
+      .map((r) => [`${r.batchId}:${r.studentId}`, r.at] as const),
   );
 }
 

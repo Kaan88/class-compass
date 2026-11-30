@@ -113,6 +113,8 @@ export const ClassPointsCommands = {
       .max(MAX_GIVE_CHILDREN)
       .refine((ids) => new Set(ids).size === ids.length, 'Each child once'),
     givenAt: z.number().int().nonnegative().optional(),
+    /** The rule's value as the teacher saw it at the tap: a rule changed since (even to a minus) is refused with RULE_CHANGED. */
+    ruleValue: z.number().int().optional(),
   }),
   /** Takes a give of this lesson back (voids it, never deletes) within 10 minutes. Idempotent. */
   'classPoints.undo': z.object({ ...LessonRef, batchId: z.string().uuid() }),
@@ -121,7 +123,8 @@ export const ClassPointsCommands = {
 export type ClassPointsCommandType = keyof typeof ClassPointsCommands;
 export type ClassPointsCommandPayload<T extends ClassPointsCommandType> = z.input<(typeof ClassPointsCommands)[T]>;
 
-export const GiveResult = z.object({ batchId: z.string(), studentIds: z.array(z.string()), value: z.number().int() });
+/** A give's answer is an acknowledgement: no child, no value (a retry after the lesson ended must not reveal a minus). */
+export const GiveResult = z.object({ batchId: z.string() });
 
 // ---------------------------------------------------------------- rules (teacher area)
 export const listPointRules = endpoint({

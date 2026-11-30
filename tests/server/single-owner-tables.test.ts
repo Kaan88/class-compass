@@ -17,6 +17,8 @@ const OWNERS: Record<string, string[]> = {
   // The ledger is written in service.ts and read (totals, peaks) in ledger.ts.
   classPointEvents: ['modules/classPoints/service.ts', 'modules/classPoints/ledger.ts'],
   classPointResets: ['modules/classPoints/service.ts', 'modules/classPoints/ledger.ts'],
+  // The durable seq counter (Astra review 2026-11-30): handed out in ledger.ts only.
+  classPointSeq: ['modules/classPoints/ledger.ts'],
   // S38b: the reward steps and what children reached.
   classPointSteps: ['modules/classPoints/steps.ts'],
   classPointReached: ['modules/classPoints/steps.ts'],

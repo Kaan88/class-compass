@@ -21,9 +21,9 @@ import { MAX_LIVE_STEPS, REACHED_CUE_WINDOW_MS } from '../../../shared/classPoin
 import type * as C from '../../../shared/contracts/classPointsSteps.ts';
 import type * as S from '../../../shared/contracts/classPointsStudent.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
-import { normaliseName } from '../../../shared/text/turkish.ts';
+import { compareNames, normaliseName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { classPointReached, classPointSteps, teachingContexts } from '../../db/schema.ts';
+import { classes, classPointReached, classPointSteps, schoolYears, teachingContexts } from '../../db/schema.ts';
 import { emitStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
@@ -114,10 +114,11 @@ export function stepsStamp(db: Db, contextId: string, ownerId?: string): string 
 
 /**
  * The reward parts of the polled lesson state (positive things only). `liveGives` are the gives of the
- * running lesson that still stand (`batchId:studentId`, not voided): only a step one of them reached is a cue (D-224).
+ * running lesson that still stand (`batchId:studentId` to the time of the give, not voided): only a step one of them reached
+ * is a cue, and its age is the give's own age (an offline give uploaded late is an old cue, not a fresh one; D-224).
  * `reachedIds` keeps a reward the teacher took away: the child still does not earn it again (D-221).
  */
-export function lessonStepState(db: Db, contextId: string, studentIds: readonly string[], liveGives: ReadonlySet<string>, now: number, ownerId?: string) {
+export function lessonStepState(db: Db, contextId: string, studentIds: readonly string[], liveGives: ReadonlyMap<string, number>, now: number, ownerId?: string) {
   const live = stepsOf(db, contextId);
   const pictureSteps = ownerId ? characterStepsWithPictures(db, ownerId, live) : new Map();
   const steps: C.LadderStep[] = live.map((s) => ({
@@ -138,7 +139,7 @@ export function lessonStepState(db: Db, contextId: string, studentIds: readonly 
       kind: r.kindSnapshot,
       threshold: r.thresholdSnapshot,
       label: r.labelSnapshotJson,
-      ageMs: Math.max(0, now - r.reachedAt),
+      ageMs: Math.max(0, now - (liveGives.get(`${r.batchId}:${r.studentId}`) ?? r.reachedAt)),
     }));
   return { steps, reachedIds, reached };
 }
@@ -306,7 +307,7 @@ export function undoReachedRows(ctx: RequestContext, context: ContextRow, batchI
     steps.map(domainStep),
     totalsOf(ctx.db, context.id, ids),
     peaksOf(ctx.db, context.id, ids),
-    rows.map((r) => ({ studentId: r.studentId, stepId: r.stepId, batchId: r.batchId, done: r.privilegeState === 'done', takenAway: r.takenAt !== null })),
+    rows.map((r) => ({ studentId: r.studentId, stepId: r.stepId, batchId: r.batchId, done: r.privilegeState === 'done', takenAway: r.takenAt !== null, thresholdSnapshot: r.thresholdSnapshot })),
     batchId,
   );
   const now = ctx.now();
@@ -511,16 +512,25 @@ export function listPrivileges(ctx: RequestContext, contextId: string) {
   });
   const by = (state: C.PrivilegeState) => rows.filter((r) => r.privilegeState === state);
   const name = (r: ReachedRow) => names.get(r.studentId) ?? '';
-  const owed = by('owed').sort((a, b) => a.reachedAt - b.reachedAt || name(a).localeCompare(name(b)));
-  const planned = by('planned').sort((a, b) => (a.plannedDate ?? '').localeCompare(b.plannedDate ?? '') || name(a).localeCompare(name(b)));
-  const done = by('done').sort((a, b) => (b.doneDate ?? '').localeCompare(a.doneDate ?? '') || name(a).localeCompare(name(b)));
+  const owed = by('owed').sort((a, b) => a.reachedAt - b.reachedAt || compareNames(name(a), name(b)));
+  const planned = by('planned').sort((a, b) => (a.plannedDate ?? '').localeCompare(b.plannedDate ?? '') || compareNames(name(a), name(b)));
+  const done = by('done').sort((a, b) => (b.doneDate ?? '').localeCompare(a.doneDate ?? '') || compareNames(name(a), name(b)));
   return { enabled: true, today, timezone, items: [...owed, ...planned, ...done].map(item) };
 }
 
 /** The tile badge: privileges waiting across the teacher's class+subjects with the module on (children in the class today). */
 export function privilegesOwed(ctx: RequestContext): { owed: number } {
   const tid = requireUser(ctx).id;
-  const contexts = ctx.db.select().from(teachingContexts).where(and(eq(teachingContexts.teacherId, tid), isNull(teachingContexts.endedAt))).all();
+  // The same scope as the teacher's own context list (`myContexts`): a class or school year that is archived is not on the
+  // privileges page, so its owed rewards are not on the badge either (Astra review 2026-11-30).
+  const contexts = ctx.db
+    .select({ context: teachingContexts })
+    .from(teachingContexts)
+    .innerJoin(classes, eq(classes.id, teachingContexts.classId))
+    .innerJoin(schoolYears, eq(schoolYears.id, classes.schoolYearId))
+    .where(and(eq(teachingContexts.teacherId, tid), isNull(teachingContexts.endedAt), isNull(classes.archivedAt), isNull(schoolYears.archivedAt)))
+    .all()
+    .map((r) => r.context);
   const enabled = moduleEnabledLookup(ctx.db, contexts.map((c) => c.id));
   let owed = 0;
   for (const context of contexts) {

@@ -573,3 +573,86 @@ describe('erasing a student (CPT-7, D-109)', () => {
     expect(rows().map((r) => r.student_id)).toEqual([bora]);
   });
 });
+
+describe('second review (Astra, 2026-11-30): reward steps (CPT-4, CPT-6, CPT-11, CPT-18)', () => {
+  it('Undo judges against the threshold the row was reached at: a step raised afterwards never deletes a reward that was earned (CPT-6)', async () => {
+    const { lessonId, hand } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, hand, [ada]);
+    const reaching = await give(lessonId, hand, [ada]); // total 2: reaches the step (threshold 2)
+    await give(lessonId, hand, [ada]); // total 3
+    const id = await stepAt(2);
+    expect(rows()[0]).toMatchObject({ threshold_snapshot: 2, batch_id: reaching.result.batchId });
+    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${id}`, { threshold: 5 }));
+    // Without the reaching give her history peaks at 2, which is what the row was earned against (not today's 5): it stays, quietly.
+    expect((await undo(lessonId, reaching.result.batchId)).ok).toBe(true);
+    expect(rows().map((r) => [r.threshold_snapshot, r.batch_id])).toEqual([[2, null]]);
+  });
+
+  it('a planned privilege survives the same Undo after the step was raised', async () => {
+    const { lessonId, hand } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, hand, [ada]);
+    const reaching = await give(lessonId, hand, [ada]);
+    await give(lessonId, hand, [ada]);
+    const reward = (await rewardsOf(ada))[0]!;
+    await ok(s.teacherA.post(`/api/teacher/class-points/reached/${reward.reachedId}/privilege`, { state: 'planned', date: '2026-11-12' }));
+    await ok(s.teacherA.patch(`/api/teacher/class-points/steps/${await stepAt(2)}`, { threshold: 9 }));
+    await undo(lessonId, reaching.result.batchId);
+    expect(rows().map((r) => r.privilege_state)).toEqual(['planned']);
+  });
+
+  it('a cue is as old as its give: an offline give uploaded late is an old cue, not a fresh one (CPT-18, D-224)', async () => {
+    const { lessonId, hand } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, hand, [ada]);
+    const tapped = env.clock.t;
+    env.clock.t += 5 * 60_000;
+    await cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId: hand, studentIds: [ada], givenAt: tapped });
+    const cue = (await state()).reached[0];
+    expect(cue.ageMs).toBe(5 * 60_000);
+    // A give made now is fresh.
+    await give(lessonId, hand, [bora]);
+    await give(lessonId, hand, [bora]);
+    expect((await state()).reached.map((c: any) => [c.studentId, c.ageMs])).toEqual([[ada, 5 * 60_000], [bora, 0]]);
+  });
+
+  it('the privileges badge is a background poll: polling across the unlock window never extends it (PIN-7)', async () => {
+    await enable();
+    expect((await s.teacherA.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '2468' })).status).toBe(200);
+    expect((await s.teacherA.post('/api/classroom/enter')).status).toBe(200);
+    expect((await s.teacherA.post('/api/auth/pin/unlock', { pin: '2468' })).status).toBe(200);
+    const poll = () => s.teacherA.get('/api/teacher/class-points/privileges-owed');
+    env.clock.t += 4 * 60_000;
+    expect((await poll()).status).toBe(200);
+    // Eight minutes after the unlock a poll that had slid the window would still pass; a background poll must not.
+    env.clock.t += 4 * 60_000;
+    const late = await poll();
+    expect(late.status).toBe(423);
+    expect(late.body.error.code).toBe('PIN_REQUIRED');
+  });
+
+  it('the privileges badge counts only the teacher’s active classes, the same scope as the privileges page (and lists children in Turkish order)', async () => {
+    const { lessonId, great } = await lessonWithPoints();
+    await ok(addStep(2));
+    await give(lessonId, great, [ada]);
+    const other = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.ayse.id, classId: s.c3b.id, subjectId: s.english.id }));
+    await enable(other.id);
+    const pupil = await addStudent(s.teacherA, s.c3b.id, { fullName: 'Dilek Tan' });
+    await ok(s.teacherA.get(`/api/teacher/contexts/${other.id}/class-points/rules`));
+    await ok(s.teacherA.post(`/api/teacher/contexts/${other.id}/class-points/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Pick a game' } }));
+    const otherLesson = await startLesson(s.teacherA, other.id, { othersPresent: true });
+    const otherGreat = ((await ok(s.teacherA.get(`/api/teacher/contexts/${other.id}/class-points/rules`))).rules as Array<{ id: string; label: { en?: string } }>).find((r) => r.label.en === 'Great idea')!.id;
+    await cmd(s.teacherA, 'classPoints.give', { contextId: other.id, lessonId: otherLesson, ruleId: otherGreat, studentIds: [pupil.id] });
+    expect(await ok(s.teacherA.get('/api/teacher/class-points/privileges-owed'))).toEqual({ owed: 2 });
+    await endLesson(s.teacherA, other.id, otherLesson);
+    await ok(s.admin.post(`/api/admin/classes/${s.c3b.id}/archive`, {}));
+    expect(await ok(s.teacherA.get('/api/teacher/class-points/privileges-owed'))).toEqual({ owed: 1 });
+    // The list itself is in the Turkish alphabet: dotless "Irmak" before dotted "İpek" (a plain compare puts İpek first).
+    const irmak = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Irmak Test' });
+    const ipek = await addStudent(s.teacherA, s.c3a.id, { fullName: 'İpek Test' });
+    await give(lessonId, great, [irmak.id, ipek.id]);
+    const names = ((await ok(s.teacherA.get(`${base()}/privileges`))).items as Array<{ fullName: string; state: string }>).filter((i) => i.state === 'owed').map((i) => i.fullName);
+    expect(names.slice(-2)).toEqual(['Irmak Test', 'İpek Test']);
+  });
+});
