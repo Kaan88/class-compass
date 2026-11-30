@@ -82,7 +82,5 @@ export const classroomCharacterImage = endpoint({
   method: 'GET', path: `${classroomPath}/pictures/:pictureId/image`, access: 'classroom',
   input: z.object({ contextId: Id, pictureId: Id }), output: z.unknown(), concealImageAccess: true,
 });
-export const studentCharacterImage = endpoint({
-  method: 'GET', path: '/api/student/class-points/contexts/:contextId/characters/pictures/:pictureId/image', access: 'student',
-  input: z.object({ contextId: Id, pictureId: Id }), output: z.unknown(), concealImageAccess: true,
-});
+/** Defined with the student page contracts (S38d) so the student page loads no teacher endpoint. */
+export { studentCharacterImage } from './classPointsStudent.ts';

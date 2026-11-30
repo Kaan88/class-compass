@@ -19,6 +19,7 @@ import { childrenReachingAtOnce, nextStep, reachedByGive, reachedQuietly, thresh
 import { localDate } from '../../../domain/dates.ts';
 import { MAX_LIVE_STEPS, REACHED_CUE_WINDOW_MS } from '../../../shared/classPoints.ts';
 import type * as C from '../../../shared/contracts/classPointsSteps.ts';
+import type * as S from '../../../shared/contracts/classPointsStudent.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { normaliseName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
@@ -134,6 +135,40 @@ export function cardRewards(db: Db, contextId: string, studentId: string, total:
       .sort((a, b) => a.thresholdSnapshot - b.thresholdSnapshot)
       .map((r) => cardStep({ threshold: r.thresholdSnapshot, kind: r.kindSnapshot, label: r.labelSnapshotJson })),
   };
+}
+
+/**
+ * The student page's reward parts (S38d, D-221, D-222): the ladder with what is next, the privileges as an owed /
+ * planned / done list and the rewards reached since the child last saw the page. Positive things only: a reward the
+ * teacher took away is not in the ladder, not in the list and not in `fresh`, and her reason is never read here.
+ * The caller passes a class+subject it found in the student's own scope.
+ */
+export function studentRewards(db: Db, contextId: string, studentId: string, total: number) {
+  const live = stepsOf(db, contextId);
+  const rows = reachedOf(db, contextId, [studentId]);
+  const have = new Set(rows.map((r) => r.stepId));
+  const next = nextStep(live.map(domainStep), total, have);
+  const mine = rows.filter((r) => r.takenAt === null).sort((a, b) => a.thresholdSnapshot - b.thresholdSnapshot);
+  const steps: S.StudentLadderStep[] = [
+    ...mine.map((r) => ({ threshold: r.thresholdSnapshot, kind: r.kindSnapshot, label: r.labelSnapshotJson, state: 'reached' as const })),
+    ...live.filter((s) => !have.has(s.id)).map((s) => ({ threshold: s.threshold, kind: s.kind, label: s.labelJson, state: s.id === next?.id ? ('next' as const) : ('later' as const) })),
+  ].sort((a, b) => a.threshold - b.threshold);
+  const order = { owed: 0, planned: 1, done: 2 } as const;
+  const privileges: S.StudentPrivilege[] = mine
+    .filter((r) => r.privilegeState !== null)
+    .map((r) => ({ threshold: r.thresholdSnapshot, label: r.labelSnapshotJson, state: r.privilegeState!, plannedDate: r.plannedDate, doneDate: r.doneDate, at: r.reachedAt }))
+    .sort((a, b) => order[a.state] - order[b.state] || (a.state === 'planned' ? (a.plannedDate ?? '').localeCompare(b.plannedDate ?? '') : b.at - a.at))
+    .map(({ at: _at, ...p }) => p);
+  const fresh: S.StudentFreshReward[] = mine.filter((r) => r.seenAt === null).map((r) => ({ reachedId: r.id, kind: r.kindSnapshot, threshold: r.thresholdSnapshot, label: r.labelSnapshotJson }));
+  return { steps, privileges, fresh };
+}
+
+/** The child's own rewards, celebrated: marked seen. Rows of other children or other classes are skipped without a word. */
+export function markRewardsSeen(db: Db, studentId: string, contextIds: readonly string[], reachedIds: readonly string[], now: number): void {
+  if (!contextIds.length || !reachedIds.length) return;
+  db.update(classPointReached).set({ seenAt: now })
+    .where(and(eq(classPointReached.studentId, studentId), inArray(classPointReached.contextId, [...contextIds]), inArray(classPointReached.id, [...new Set(reachedIds)]), isNull(classPointReached.seenAt)))
+    .run();
 }
 
 /** The class overview's reward rows per child (teacher only: a taken-away row carries the teacher's reason). */

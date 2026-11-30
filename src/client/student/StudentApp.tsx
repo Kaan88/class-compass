@@ -1,7 +1,7 @@
 /**
  * The personal student page shell (STU-2, UX-2..4): mobile-first, one column, large touch targets.
  * - S14d (D-151, refines D-085): a home screen (avatar, "Hello", a subject switch remembered on this
- *   device, and big tiles: My goals · New goal · How is it going? · Show my work · My achievements ·
+ *   device, and big tiles: My goals · New goal · How is it going? · Show my work · My points · My achievements ·
  *   My homework · My avatar; a tile shows only when its section exists) and one screen per tile, in
  *   short steps. Screens live in the query string (`nav.ts`), never in the fragment, which carries
  *   the link's token. Every screen change moves the focus to the screen's h1; Back goes back in the
@@ -30,6 +30,7 @@ import { STUDENT_PAGE_KEY } from './keys.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
 import { useCelebrateNewAchievements } from './AchievementsSection.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
+import { useCelebrateNewRewards } from './PointsCelebration.ts';
 import { navHref, useStudentNav, type NavApi, type Screen } from './nav.ts';
 import { preloadWritingScreens, tilesOf, type Tile } from './sections.tsx';
 import { displayLocale, type ClassLanguage } from '../../shared/classLanguage.ts';
@@ -207,6 +208,11 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
   // New achievements are celebrated on whichever screen the page opens (D-122).
   useCelebrateNewAchievements(
     (q.data?.subjects ?? []).flatMap((s) => s.sections.flatMap((x) => (x.key === 'achievements' ? [{ subjectId: s.subjectId, data: x.data }] : []))),
+    q.data?.language ?? null,
+  );
+  // New Class Points rewards are celebrated the same way, once per visit (S38d).
+  useCelebrateNewRewards(
+    (q.data?.subjects ?? []).flatMap((s) => s.sections.flatMap((x) => (x.key === 'classPoints' ? [{ data: x.data }] : []))),
     q.data?.language ?? null,
   );
   // Every screen change (not the first one) starts at the top with the focus on the screen's h1.

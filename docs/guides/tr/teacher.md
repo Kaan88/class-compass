@@ -495,6 +495,13 @@ bastığınızda, seçili resmi kullanmasının başka bir yolu kalmadıysa çoc
 yeniden görünür. Arşivlenen resim yeniden seçilemez ama kullanan çocuklarda kalır. Resim
 silinirse çocuğun kendi avatarı geri gelir.
 
+Çocuklar evde de seçebilir: Sınıf Puanları açıkken kendi sayfalarında **Puanlarım** kutucuğu ve
+**Karakterimi seç** bölümü bulunur; burada başlangıç seti ile ödüllerinin açtığı resimler sunulur.
+Sayfa çocuğun toplam puanını, sıradakini gösteren ödül basamaklarını, ayrıcalıklarını (bekleyen,
+bir güne planlanan, yapıldı) ve karakterini gösterir. Geri alınan puanları hiç listelemez, başka bir
+çocuğu göstermez; geri aldığınız ödül listede yer almaz ve gerekçeniz gönderilmez. Çocuğun son
+ziyaretinden sonra ulaştığı ödül, sayfasında bir kez kutlanır.
+
 ## Sınıf ayarları
 
 ![Sınıf ayarları](../img/tr/class-settings.png)

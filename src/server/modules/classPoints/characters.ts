@@ -5,6 +5,7 @@ import { and, count, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
+import type * as S from '../../../shared/contracts/classPointsStudent.ts';
 import { compareNames, lowerTr } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { classes, classPointCharacters, classPointChoices, classPointPictures, classPointStepPictures, subjects, teachingContexts, users } from '../../db/schema.ts';
@@ -17,7 +18,7 @@ import { assertMediaAllowed, deleteFileRow, getFileRow, ingestUpload, sendFile }
 import { assertLessonRunning, getActiveLesson, lessonForCommand, settleLesson } from '../lessons/service.ts';
 import { studentScope } from '../links/scope.ts';
 import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../school/modules.ts';
-import { assertOwnsContext, getClass, isClassWritable, type ContextRow } from '../school/policy.ts';
+import { assertOwnsContext, getClass, isClassWritable, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
 import { DEMO_REWARD_CHARACTER, STARTER_CHARACTERS, starterRaster } from './starterArt.ts';
 import { earnedPictureIds } from './steps.ts';
@@ -332,24 +333,49 @@ export function classroomOptions(ctx: RequestContext, input: z.infer<typeof C.cl
   return optionsFor(ctx.db, context, input.studentId);
 }
 
-export function chooseCharacter(ctx: RequestContext, input: z.infer<typeof C.ChooseCharacter>, meta: CommandMeta) {
-  const { context, cls, lesson } = lessonForCommand(ctx, input, meta);
-  assertLessonRunning(lesson);
-  assertModuleEnabled(ctx.db, context.id, MODULE);
-  if (!rosterRows(ctx, cls).some((r) => r.student.id === input.studentId)) throw new AppError('CONFLICT', 'This student is not in this class today', { reason: 'STUDENT_NOT_IN_CLASS' });
-  const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
-  if (picture.archivedAt !== null || (!picture.starting && !earnedPictureIds(ctx.db, context.id, [input.studentId]).has(picture.id))) {
+/** The picture rule of choosing (D-223): the teacher's own, not archived, and a starting or an earned one. Then it is the child's character. */
+function applyChoice(ctx: RequestContext, context: ContextRow, studentId: string, pictureId: string, opId?: string) {
+  const picture = getPicture(ctx.db, pictureId, context.teacherId);
+  if (picture.archivedAt !== null || (!picture.starting && !earnedPictureIds(ctx.db, context.id, [studentId]).has(picture.id))) {
     throw new AppError('CONFLICT', 'This picture cannot be chosen now', { reason: 'CHARACTER_NOT_AVAILABLE' });
   }
-  const { studentId, pictureId } = input;
   const chosenAt = ctx.now();
   const prev = currentChoice(ctx.db, context, studentId);
   if (prev?.id !== pictureId) {
     ctx.db.insert(classPointChoices).values({ contextId: context.id, studentId, pictureId, chosenAt })
       .onConflictDoUpdate({ target: [classPointChoices.contextId, classPointChoices.studentId], set: { pictureId, chosenAt } }).run();
-    audit(ctx.db, ctx.actor, { action: 'classPoints.character_choose', entity: 'student', entityId: studentId, opId: meta.opId, after: { contextId: context.id, pictureId } }, chosenAt);
+    audit(ctx.db, ctx.actor, { action: 'classPoints.character_choose', entity: 'student', entityId: studentId, ...(opId ? { opId } : {}), after: { contextId: context.id, pictureId } }, chosenAt);
   }
   return { pictureId };
+}
+
+export function chooseCharacter(ctx: RequestContext, input: z.infer<typeof C.ChooseCharacter>, meta: CommandMeta) {
+  const { context, cls, lesson } = lessonForCommand(ctx, input, meta);
+  assertLessonRunning(lesson);
+  assertModuleEnabled(ctx.db, context.id, MODULE);
+  if (!rosterRows(ctx, cls).some((r) => r.student.id === input.studentId)) throw new AppError('CONFLICT', 'This student is not in this class today', { reason: 'STUDENT_NOT_IN_CLASS' });
+  return applyChoice(ctx, context, input.studentId, input.pictureId, meta.opId);
+}
+
+/**
+ * The child's character part of "My points" (S38d, D-223): their current picture and the ones they may choose
+ * (the starting set and what they earned, never an archived one). Only for a class+subject the caller found in
+ * the student's own scope. A class that can no longer be written offers nothing to choose.
+ */
+export function studentCharacterState(ctx: RequestContext, context: ContextRow, cls: ClassRow, studentId: string) {
+  const canChoose = isClassWritable(ctx.db, cls);
+  if (!canChoose) return { canChoose, options: [] as C.CharacterOption[], current: currentChoice(ctx.db, context, studentId) };
+  ensureCharacterStarters(ctx, context.teacherId);
+  return { canChoose, ...optionsFor(ctx.db, context, studentId) };
+}
+
+/** The child chooses at home (S38d): the same picture rule as on the board, in the child's own class+subject only. */
+export function studentChoose(ctx: RequestContext, input: z.infer<typeof S.studentChooseCharacter.input>) {
+  const { studentId } = requireStudent(ctx);
+  const target = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId);
+  if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE)) throw notFound('Class Points');
+  if (!isClassWritable(ctx.db, target.cls)) throw new AppError('CONFLICT', 'This class is archived and read-only', { reason: 'CLASS_ARCHIVED' });
+  return tx(ctx.db, () => applyChoice(ctx, target.context, studentId, input.pictureId));
 }
 
 async function serve(ctx: RequestContext, req: FastifyRequest, reply: FastifyReply, picture: Picture) {

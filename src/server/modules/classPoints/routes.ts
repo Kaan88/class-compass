@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import * as C from '../../../shared/contracts/classPoints.ts';
 import * as S from '../../../shared/contracts/classPointsSteps.ts';
+import * as ST from '../../../shared/contracts/classPointsStudent.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { route } from '../../lib/http.ts';
 import type { LessonStateContributor } from '../lessons/service.ts';
@@ -8,6 +9,8 @@ import { onClassLanguageChanged } from '../school/service.ts';
 import { registerCharacterRoutes } from './characterRoutes.ts';
 import * as svc from './service.ts';
 import * as steps from './steps.ts';
+import * as student from './student.ts';
+import { studentChoose } from './characters.ts';
 
 // Totals and the last 30 seconds ride on the polled lesson state (D-045, D-220); the rules and this lesson's gives come from the module's own classroom GET.
 export const classPointsLessonState: LessonStateContributor = {
@@ -43,4 +46,7 @@ export function registerClassPointsRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, S.privilegesOwed, (ctx) => steps.privilegesOwed(ctx));
   route(app, deps, S.takeAwayReward, (ctx, input) => steps.takeAway(ctx, input.reachedId, input.reason));
   route(app, deps, S.giveBackReward, (ctx, input) => steps.giveBack(ctx, input.reachedId));
+  // The student page's own part (S38d): student access, the child from the link session.
+  route(app, deps, ST.studentChooseCharacter, (ctx, input) => studentChoose(ctx, input));
+  route(app, deps, ST.studentSeenRewards, (ctx, input) => student.markSeen(ctx, input.reachedIds));
 }

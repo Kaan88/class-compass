@@ -8068,3 +8068,134 @@ html[data-cursor='off'] * {
   overflow-wrap: anywhere;
   text-align: center;
 }
+
+/* Class Points on the student page: "My points" (S38d). Tokens only; no colour alone (every state has an icon and words). */
+.cc-points {
+  min-width: 0;
+}
+.cc-points__me {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.cc-points__total {
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: 0.35rem;
+}
+.cc-points__big {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1.8rem;
+  color: var(--cc-accent-strong);
+}
+.cc-points__big svg {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+.cc-points-art {
+  display: block;
+  flex: none;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--cc-radius);
+}
+.cc-points-art--lg {
+  inline-size: 6rem;
+}
+.cc-points-art--sm {
+  inline-size: 4rem;
+}
+.cc-points-art--none {
+  display: grid;
+  place-items: center;
+  color: var(--cc-text-muted);
+  background: var(--cc-surface-2);
+  border: var(--cc-border-width) solid var(--cc-border);
+}
+.cc-points__choices,
+.cc-points__privs,
+.cc-points__ladder {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-points__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+.cc-points__choices > li {
+  display: flex;
+  min-width: 0;
+}
+.cc-points__choices .cc-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--cc-touch);
+  flex-direction: column;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.cc-points__mine {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.cc-points__status {
+  min-height: 1.5em;
+  margin: 0;
+}
+.cc-points__privs {
+  display: grid;
+  gap: 0.5rem;
+}
+.cc-points__priv {
+  align-items: center;
+  gap: 0.75rem;
+}
+.cc-points__ladder {
+  display: grid;
+  gap: 0.5rem;
+}
+.cc-points__rung {
+  display: grid;
+  grid-template-columns: minmax(5rem, auto) 1fr;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: var(--cc-border-width) solid var(--cc-border);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-surface);
+}
+.cc-points__rung[data-state='reached'] {
+  background: var(--cc-success-soft);
+}
+.cc-points__rung[data-state='next'] {
+  border-color: var(--cc-accent-strong);
+  border-width: var(--cc-border-width-strong);
+}
+.cc-points__what {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cc-points__what svg,
+.cc-points__state svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.cc-points__state {
+  grid-column: 1 / -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}

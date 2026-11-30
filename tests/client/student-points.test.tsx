@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+/**
+ * "My points" on the student page (S38d, CPT-13, D-220, D-221, D-222, D-223): the tile and its "New!" mark, the
+ * screen (total, what is next, the ladder in words, privileges, the character and choosing one at home), no minus
+ * anywhere, and the first-visit celebration that tells the server which rewards were seen. Fictional data only.
+ */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StudentClassPointsSection } from '../../src/shared/contracts/classPointsStudent.ts';
+import type { Locale } from '../../src/shared/i18n/index.ts';
+import { I18nProvider } from '../../src/client/lib/i18n.tsx';
+import { preloadWritingScreens, tilesOf } from '../../src/client/student/sections.tsx';
+import { ClassPointsSection } from '../../src/client/student/ClassPointsSection.tsx';
+import { resetPointsCelebrationForTests } from '../../src/client/student/PointsCelebration.ts';
+import { StudentApp } from '../../src/client/student/StudentApp.tsx';
+import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
+import { en, tr } from '../messages.ts';
+
+afterEach(() => {
+  cleanup();
+  resetPointsCelebrationForTests();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const CTX = '0190aaaa-0000-7000-8000-0000000000c1';
+const PIC_A = '0190aaaa-0000-7000-8000-0000000000a1';
+const PIC_B = '0190aaaa-0000-7000-8000-0000000000a2';
+const data = (over: Partial<StudentClassPointsSection> = {}): StudentClassPointsSection => ({
+  contextId: CTX,
+  total: 7,
+  canChoose: true,
+  character: { id: PIC_A, name: { en: 'Pebble Bot', tr: 'Çakıl Robot' } },
+  options: [
+    { id: PIC_A, name: { en: 'Pebble Bot', tr: 'Çakıl Robot' } },
+    { id: PIC_B, name: { en: 'Puff Cloud', tr: 'Pofuduk Bulut' } },
+  ],
+  steps: [
+    { threshold: 5, kind: 'privilege', label: { en: 'Show and tell', tr: 'Göster ve anlat' }, state: 'reached' },
+    { threshold: 10, kind: 'character', label: {}, state: 'next' },
+    { threshold: 25, kind: 'privilege', label: { en: 'Sit next to a friend', tr: 'Arkadaşının yanına otur' }, state: 'later' },
+  ],
+  privileges: [
+    { threshold: 5, label: { en: 'Show and tell', tr: 'Göster ve anlat' }, state: 'planned', plannedDate: '2026-11-12', doneDate: null },
+    { threshold: 3, label: { en: 'Be line leader', tr: 'Sıra başı ol' }, state: 'owed', plannedDate: null, doneDate: null },
+    { threshold: 2, label: { en: 'Pick a song', tr: 'Şarkı seç' }, state: 'done', plannedDate: null, doneDate: '2026-11-02' },
+  ],
+  fresh: [],
+  ...over,
+});
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const wrap = (node: ReactNode, locale: Locale = 'en') => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <I18nProvider locale={locale}>{node}</I18nProvider>
+  </QueryClientProvider>
+);
+
+describe('the tile (CPT-13)', () => {
+  it('shows "My points" between Show my work and the achievements, with "New!" only while a reward is unseen', () => {
+    const sections = (fresh: StudentClassPointsSection['fresh']) => [
+      { key: 'achievements' as const, data: { earned: [], locked: [], level: null } },
+      { key: 'classPoints' as const, data: data({ fresh }) },
+    ];
+    expect(tilesOf(sections([])).map((x) => x.screen)).toEqual(['points', 'achievements']);
+    expect(tilesOf(sections([]))[0]!.isNew).toBe(false);
+    expect(tilesOf(sections([{ reachedId: 'r1', kind: 'character', threshold: 10, label: {} }]))[0]!.isNew).toBe(true);
+    expect(en['student.tile.points']).toBe('My points');
+    expect(tr['student.tile.points']).toBe('Puanlarım');
+  });
+});
+
+describe('the screen (CPT-13, D-221, D-222)', () => {
+  it('shows the total in words, what is next, the ladder with a word for every state and the privileges as positive items', () => {
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    expect(screen.getByTestId('student-points-total').textContent).toBe('7 points');
+    expect(screen.getByTestId('student-points-next').textContent).toBe('3 more points to go: New characters');
+    expect(screen.getByRole('progressbar').getAttribute('aria-label')).toContain('2 of 5');
+    const rungs = within(screen.getByTestId('student-points-ladder')).getAllByRole('listitem');
+    expect(rungs.map((r) => [r.getAttribute('data-state'), r.textContent])).toEqual([
+      ['reached', 'At 5 pointsShow and tellReached'],
+      ['next', 'At 10 pointsNew charactersNext'],
+      ['later', 'At 25 pointsSit next to a friendLater'],
+    ]);
+    const privs = within(screen.getByTestId('student-points-privileges')).getAllByRole('listitem').map((x) => x.textContent);
+    expect(privs[0]).toContain('Show and tell');
+    expect(privs[0]).toContain('On 12 Nov 2026');
+    expect(privs[1]).toContain(en['studentPoints.privOwed']);
+    expect(privs[2]).toContain('Done on 2 Nov 2026');
+    // Positive things only: no minus sign, no "minus", no rank, no other child.
+    expect(screen.getByTestId('student-points').textContent).not.toMatch(/[−-]\d|minus|rank|top/iu);
+  });
+
+  it('says so in Turkish, and shows a calm message when there is no step or no privilege yet', () => {
+    const { rerender } = render(wrap(<ClassPointsSection data={data()} titleId="t" />, 'tr'));
+    expect(screen.getByTestId('student-points-total').textContent).toBe('7 puan');
+    expect(screen.getByTestId('student-points-next').textContent).toBe('Sıradaki ödüle 3 puan kaldı: Yeni karakterler');
+    rerender(wrap(<ClassPointsSection data={data({ steps: [], privileges: [], character: null, options: [] })} titleId="t" />));
+    expect(screen.getByText(en['studentPoints.noSteps'])).toBeTruthy();
+    expect(screen.getByText(en['studentPoints.noCharacter'])).toBeTruthy();
+    expect(screen.getByText(en['studentPoints.chooseNone'])).toBeTruthy();
+    expect(screen.getByText(en['studentPoints.privilegesNone'])).toBeTruthy();
+    expect(screen.queryByTestId('student-points-ladder')).toBeNull();
+  });
+
+  it('after the last step it says every reward is reached (nothing repeats by itself)', () => {
+    render(wrap(<ClassPointsSection data={data({ total: 30, steps: [{ threshold: 5, kind: 'privilege', label: { en: 'Show and tell' }, state: 'reached' }] })} titleId="t" />));
+    expect(screen.getByText(en['studentPoints.allReached'])).toBeTruthy();
+    expect(screen.queryByTestId('student-points-next')).toBeNull();
+  });
+
+  it('choosing a character saves at once, marks it "Mine" and says so in words; a failure says so and keeps the old choice', async () => {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({ pictureId: PIC_B }));
+    vi.stubGlobal('fetch', fetch);
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    const options = screen.getAllByTestId('student-points-option');
+    expect(options.map((o) => o.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    fireEvent.click(options[1]!);
+    expect((await screen.findByTestId('student-points-status')).textContent).toBe('Saved. Puff Cloud is now your character.');
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe(`/api/student/class-points/contexts/${CTX}/character`);
+    expect(init?.method).toBe('PUT');
+    expect(JSON.parse(String(init?.body))).toEqual({ pictureId: PIC_B });
+    expect(screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+
+    fetch.mockImplementationOnce(async () => json({ error: { code: 'CONFLICT', message: 'x', details: { reason: 'CHARACTER_NOT_AVAILABLE' } } }, 409));
+    fireEvent.click(screen.getAllByTestId('student-points-option')[0]!);
+    expect((await screen.findByTestId('student-points-status')).textContent).toBe(en['studentPoints.choiceFailed']);
+    expect(screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+  });
+
+  it('a closed class shows the character and the total but offers no choice', () => {
+    render(wrap(<ClassPointsSection data={data({ canChoose: false, options: [] })} titleId="t" />));
+    expect(screen.queryByTestId('student-points-options')).toBeNull();
+    expect(screen.getByText(en['studentPoints.readOnly'])).toBeTruthy();
+    expect(screen.getByTestId('student-points-total').textContent).toBe('7 points');
+  });
+
+  it('a picture that cannot be loaded leaves no broken frame', () => {
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    const art = document.querySelector('img.cc-points-art--lg')!;
+    expect(art.getAttribute('src')).toBe(`/api/student/class-points/contexts/${CTX}/characters/pictures/${PIC_A}/image`);
+    fireEvent.error(art);
+    expect(document.querySelector('img.cc-points-art--lg')).toBeNull();
+    expect(document.querySelector('.cc-points-art--none')).not.toBeNull();
+  });
+});
+
+describe('the first-visit celebration (CPT-13, D-221)', () => {
+  const page = (section: StudentClassPointsSection, language = { mainLanguage: 'en', secondLanguageEnabled: false }) => ({
+    student: { fullName: 'Deniz Örnek', initials: 'DÖ', avatarHue: 120 },
+    className: '3-Demo',
+    theme: 'default',
+    language,
+    media: { photos: false, audio: false, documents: false, video: false },
+    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'classPoints', data: section }] }],
+    avatar: { spec: null, generated: generatedAvatar('student-1'), locked: false, fallback: 'initials', earned: [], picture: { state: 'off', approvedUrl: null, pending: null, refused: null } },
+    textLimits: { minGoalWords: 1, minGoalLetters: 1 },
+  });
+  const serve = (pages: unknown[]) =>
+    vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => (String(url).includes('/api/student/page') ? json(pages.length > 1 ? pages.shift() : pages[0]) : json({ ok: true })));
+  const seenBodies = (f: ReturnType<typeof serve>) =>
+    f.mock.calls.filter(([u]) => String(u).includes('/class-points/seen')).map(([, init]) => (JSON.parse(String(init?.body)) as { reachedIds: string[] }).reachedIds);
+  const open = () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <StudentApp token={null} />
+      </QueryClientProvider>,
+    );
+  };
+
+  it('a reward reached since the last visit is celebrated once, in words, and reported as seen; the page is fetched again', async () => {
+    const fresh = [{ reachedId: 'r-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell', tr: 'Göster ve anlat' } }];
+    const fetch = serve([page(data({ fresh })), page(data({ fresh: [] }))]);
+    vi.stubGlobal('fetch', fetch);
+    await preloadWritingScreens();
+    open();
+    const shown = await screen.findByTestId('celebration');
+    expect(shown.textContent).toContain('You reached 5 points: Show and tell!');
+    await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['r-1']]));
+    await vi.waitFor(() => expect(fetch.mock.calls.filter(([u]) => String(u).includes('/api/student/page')).length).toBeGreaterThan(1));
+    expect(seenBodies(fetch)).toEqual([['r-1']]); // once
+  });
+
+  it('several rewards make one celebration and one report; a character step says new characters are open', async () => {
+    const fresh = [
+      { reachedId: 'r-1', kind: 'character' as const, threshold: 10, label: {} },
+      { reachedId: 'r-2', kind: 'privilege' as const, threshold: 25, label: { en: 'Sit next to a friend' } },
+    ];
+    const fetch = serve([page(data({ fresh }))]);
+    vi.stubGlobal('fetch', fetch);
+    open();
+    expect((await screen.findByTestId('celebration')).textContent).toContain('2 new rewards!');
+    await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['r-1', 'r-2']]));
+  });
+
+  it('a Turkish-only class celebrates in Turkish; nothing is celebrated or reported when no reward is fresh', async () => {
+    const tr1 = [{ reachedId: 'r-1', kind: 'character' as const, threshold: 10, label: {} }];
+    vi.stubGlobal('fetch', serve([page(data({ fresh: tr1 }), { mainLanguage: 'tr', secondLanguageEnabled: false })]));
+    open();
+    expect((await screen.findByTestId('celebration')).textContent).toContain('10 puana ulaştın! Yeni karakterler açıldı!');
+    cleanup();
+    resetPointsCelebrationForTests();
+    const quiet = serve([page(data({ fresh: [] }))]);
+    vi.stubGlobal('fetch', quiet);
+    open();
+    await screen.findByTestId('student-tile-points');
+    expect(screen.queryByTestId('celebration')).toBeNull();
+    expect(seenBodies(quiet)).toEqual([]);
+  });
+});

@@ -4,6 +4,7 @@ import { classPointsCommands } from './commands.ts';
 import { classPointsSection, classPointsTimeline } from './report.ts';
 import { classPointsLessonState, registerClassPointsRoutes } from './routes.ts';
 import { classPointsCard } from './service.ts';
+import { studentPointsSection } from './student.ts';
 
 export const classPointsManifest = defineServerModule({
   key: 'classPoints',
@@ -30,4 +31,6 @@ export const classPointsManifest = defineServerModule({
     },
   ],
   timeline: [{ key: 'classPoints', order: 92, build: classPointsTimeline }],
+  // "My points" on the student page (S38d): the child's own total, ladder, privileges and character; positive things only.
+  studentPage: [{ key: 'classPoints', order: 40, build: studentPointsSection }],
 });

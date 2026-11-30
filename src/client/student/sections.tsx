@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import type { StudentPage, StudentPageSection } from '../../shared/contracts/goals.ts';
 import type { MessageKey } from '../../shared/i18n/index.ts';
-import { IconClipboardCheck, IconFace, IconPlus, IconTarget, IconTrophy, IconUpload } from '../ui/icons.tsx';
+import { IconClipboardCheck, IconFace, IconPlus, IconStar, IconTarget, IconTrophy, IconUpload } from '../ui/icons.tsx';
 import { AchievementsSection } from './AchievementsSection.tsx';
 import { HomeworkSection } from './HomeworkSection.tsx';
 import type { NavApi, Screen } from './nav.ts';
@@ -27,13 +27,16 @@ import { MyGoals, preloadAddWork } from './screens/MyGoals.tsx';
 const newGoal = preloadable(() => import('./screens/NewGoal.tsx').then((m) => m.NewGoal));
 const howIsItGoing = preloadable(() => import('./screens/HowIsItGoing.tsx').then((m) => m.HowIsItGoing));
 const showMyWork = preloadable(() => import('./screens/ShowMyWork.tsx').then((m) => m.ShowMyWork));
+// "My points" (S38d) is a lazy chunk too: the page renders without it and it is preloaded with the writing screens.
+const classPoints = preloadable(() => import('./ClassPointsSection.tsx').then((m) => m.ClassPointsSection));
+const ClassPointsScreen = classPoints.Screen;
 const NewGoal = newGoal.Screen;
 const HowIsItGoing = howIsItGoing.Screen;
 const ShowMyWork = showMyWork.Screen;
 
 /** Fetches the lazy writing screens in the background (errors are ignored here; opening a screen loads it). */
 export function preloadWritingScreens(): Promise<void> {
-  return Promise.all([newGoal.preload, howIsItGoing.preload, showMyWork.preload, preloadAddWork].map((load) => load().catch(() => undefined))).then(() => undefined);
+  return Promise.all([newGoal.preload, howIsItGoing.preload, showMyWork.preload, classPoints.preload, preloadAddWork].map((load) => load().catch(() => undefined))).then(() => undefined);
 }
 
 export type SectionKey = StudentPageSection['key'];
@@ -80,11 +83,20 @@ export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = 
       render: (p) => <AchievementsSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} />,
     },
   ],
+  classPoints: [
+    {
+      screen: 'points',
+      label: 'student.tile.points',
+      Icon: IconStar,
+      isNew: (d) => d.fresh.length > 0,
+      render: (p) => <ClassPointsScreen data={p.data} titleId={p.titleId} />,
+    },
+  ],
   homework: [{ screen: 'homework', label: 'student.tile.homework', Icon: IconClipboardCheck, render: (p) => <HomeworkSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} /> }],
 };
 
 /** The order of the tiles on the home screen (the avatar tile comes last and belongs to no section). */
-export const TILE_ORDER: readonly Screen[] = ['goals', 'newGoal', 'howIsItGoing', 'showMyWork', 'achievements', 'homework'];
+export const TILE_ORDER: readonly Screen[] = ['goals', 'newGoal', 'howIsItGoing', 'showMyWork', 'points', 'achievements', 'homework'];
 
 export interface Tile {
   screen: Screen;

@@ -494,6 +494,13 @@ class overview, the child goes back to their own avatar only if that reward was 
 to use the picture. Archiving a picture stops new choices but keeps existing ones; deleting the
 picture brings back the child's own avatar.
 
+Children can also choose at home: when Class Points is on, their own page has a **My points** tile
+with **Choose my character**, which offers the starting set and the pictures their rewards opened.
+The page shows the child's total, the reward steps with what is next, their privileges (waiting,
+planned for a day, done) and their character. It never lists points taken away, never shows another
+child, and a reward you took away is not listed and your reason is not sent. A reward reached since
+the child's last visit is celebrated once on their page.
+
 ## Class settings
 
 ![Class settings](../img/en/class-settings.png)

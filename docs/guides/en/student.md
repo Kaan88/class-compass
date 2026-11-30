@@ -26,6 +26,7 @@ Your page starts with your avatar, **Hello** and your name, and your class. Unde
 - **New goal**
 - **How is it going?**
 - **Show my work**
+- **My points**
 - **My achievements**
 - **My homework**
 - **My avatar**
@@ -108,6 +109,17 @@ Class Compass checks what you type before it is saved. When you press **Save**, 
 
 **My homework** shows your newest homework and its status. Each status has its own little picture: a tick for **Completed**, a clock for **Not checked yet** (your teacher has not looked at it yet). **Show older homework** shows the rest.
 
+## My points
+
+If your class uses Class Points, your teacher gives you points for good things you do in class. **My points** shows only your own page:
+
+- **Your total**, for example **48 points**. It stays until your teacher decides to start again; it does not drop to zero by itself. Nobody is ranked, and you never see anybody else's points.
+- **My character.** Tap a picture under **Choose my character** and it is yours at once; you can change it any time. You start with a few pictures, and reaching some rewards opens more. If a picture cannot be chosen, the page says so.
+- **My rewards** is the ladder your teacher set up. Every step has its points and a word: **Reached**, **Next** or **Later**. Under the next step it says how many more points to go. A reward you have reached stays yours.
+- **My privileges** lists the special things you earned, for example **Show and tell**. A new one says **Your teacher will choose the day**; later it shows the day your teacher planned, and when it has happened, **Done**.
+
+The page shows only the good news: it does not list the points your teacher took away, and your total is the only number. When you reach a new reward, the page celebrates it once the next time you open it (with the sound off or without movement if your class has those switched off), and the tile says **New!**. Your teacher can also see your points and your character on the classroom card.
+
 ## My achievements
 
 Achievements celebrate your effort: setting goals, showing your work, writing about your learning, doing homework, helping as the class assistant and more. Some come automatically; your teacher gives others.
@@ -159,7 +171,7 @@ Your classmates cannot see your page. On the classroom screen they see your avat
 
 What Class Compass does with your child's page, in plain words:
 
-- **Where the data is kept.** On the school's own Class Compass server. The page shows only your child's learning items: goals, reflections, evidence, feedback, homework status, achievements and avatar. There are no grades and no contact details on it.
+- **Where the data is kept.** On the school's own Class Compass server. The page shows only your child's learning items: goals, reflections, evidence, feedback, homework status, achievements, Class Points (your own total, rewards and character, never a list of points taken away) and avatar. There are no grades and no contact details on it.
 - **The link is a key.** Anyone who has the link or card can open the page and add to it, until the school stops the link. Keep the card at home, do not post it online, and tell the teacher at once if it is lost. The teacher or the administrator can then stop the old link immediately and make a new card. When a student leaves the school and is deactivated, the link stops working.
 - **Who sees what.** The child's teachers in that subject and the school's Class Compass administrators. Other students and other parents do not. Teachers may write private notes for themselves; these are not shown to the student, and the school's full data export (made by administrators) includes them.
 - **Notifications for teachers.** When your child adds something to the page, their teachers may see a short line about it in their own teacher area. A teacher can choose a daily email that says how many new things are waiting, and optionally the children's names; it never contains what your child wrote.

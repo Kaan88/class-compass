@@ -15,6 +15,7 @@ import { TOPIC_ICONS } from '../lessons.ts';
 import { LocalizedText, Ok, endpoint, pii } from './define.ts';
 import { StudentAchievementsSection } from './achievements.ts';
 import { StudentAvatarInfo } from './avatars.ts';
+import { StudentClassPointsSection } from './classPointsStudent.ts';
 import { Id, IsoDate, QueryBool, RequiredLocalizedText, Theme } from './school.ts';
 import { STARTER_KINDS } from '../text/starters.ts';
 
@@ -444,6 +445,7 @@ export const StudentPageSection = z.discriminatedUnion('key', [
   z.object({ key: z.literal('goals'), data: StudentGoalsSection }),
   z.object({ key: z.literal('homework'), data: StudentHomeworkSection }),
   z.object({ key: z.literal('achievements'), data: StudentAchievementsSection }),
+  z.object({ key: z.literal('classPoints'), data: StudentClassPointsSection }),
 ]);
 export type StudentPageSection = z.infer<typeof StudentPageSection>;
 
