@@ -268,6 +268,21 @@ describe('choosing a character at home (CPT-12, CPT-13, D-223)', () => {
     expect((await choose(adaPhone, s.ctxA.id, pic.id)).status).toBe(409);
   });
 
+  it('an archived class keeps its rewards readable but offers no celebration and cannot be marked seen (D-221)', async () => {
+    const { lessonId, great } = await running();
+    await addStep(2, 'privilege');
+    await give(lessonId, great, [ada.id]);
+    const before = await section();
+    expect(before.fresh).toHaveLength(1);
+    await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`));
+    const after = await section();
+    expect(after.fresh).toEqual([]);
+    expect(after.privileges).toHaveLength(1); // still readable
+    expect(after.steps.map((x: any) => x.state)).toEqual(['reached']);
+    await ok(seen(adaPhone, [before.fresh[0].reachedId as string]));
+    expect(reachedRows().find((r) => r.student_id === ada.id)!.seen_at).toBeNull();
+  });
+
   it('module off: nothing is chosen; an archived class: no new choice, but the child still sees their CURRENT character (the image too)', async () => {
     await enable();
     await ok(s.teacherA.get(`${base()}/rules`)); // seeds the starting pictures on the teacher's side

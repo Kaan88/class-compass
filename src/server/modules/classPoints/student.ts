@@ -12,6 +12,7 @@ import { requireStudent, type RequestContext } from '../../lib/context.ts';
 import type { StudentPageInput } from '../manifest.ts';
 import { studentScope } from '../links/scope.ts';
 import { isModuleEnabled } from '../school/modules.ts';
+import { isClassWritable } from '../school/policy.ts';
 import { studentCharacterState } from './characters.ts';
 import { totalsOf } from './ledger.ts';
 import { markRewardsSeen, studentRewards } from './steps.ts';
@@ -23,13 +24,17 @@ export function studentPointsSection(ctx: RequestContext, input: StudentPageInpu
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) return null;
   const total = totalsOf(ctx.db, context.id, [studentId]).get(studentId) ?? 0;
   const character = studentCharacterState(ctx, context, cls, studentId);
-  return { contextId: context.id, total, canChoose: character.canChoose, character: character.current, options: character.options, ...studentRewards(ctx.db, context.id, studentId, total) };
+  const rewards = studentRewards(ctx.db, context.id, studentId, total);
+  // The records of a class that can no longer be written stay readable, but nothing in them is new: no celebration is offered and nothing is marked seen (S38d review).
+  return { contextId: context.id, total, canChoose: character.canChoose, character: character.current, options: character.options, ...rewards, fresh: character.canChoose ? rewards.fresh : [] };
 }
 
 export function markSeen(ctx: RequestContext, reachedIds: readonly string[]) {
   const { studentId } = requireStudent(ctx);
   if (!reachedIds.length) return { ok: true as const };
-  const contextIds = studentScope(ctx, studentId).contexts.filter((c) => isModuleEnabled(ctx.db, c.context.id, MODULE)).map((c) => c.context.id);
+  const contextIds = studentScope(ctx, studentId).contexts
+    .filter((c) => isModuleEnabled(ctx.db, c.context.id, MODULE) && isClassWritable(ctx.db, c.cls))
+    .map((c) => c.context.id);
   tx(ctx.db, () => markRewardsSeen(ctx.db, studentId, contextIds, reachedIds, ctx.now()));
   return { ok: true as const };
 }
