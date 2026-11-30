@@ -131,6 +131,28 @@ describe('the section on the student page (CPT-13)', () => {
     expect(Object.keys(sectionOf(JSON.parse(page))).sort()).toEqual(['canChoose', 'character', 'contextId', 'fresh', 'options', 'privileges', 'steps', 'total']);
   });
 
+  it('the student page, the classroom card and the report never even READ the take-away reason or who took it (D-221)', async () => {
+    const { lessonId, great } = await running();
+    await addStep(2, 'privilege');
+    await give(lessonId, great, [ada.id]);
+    const reachedId = (await ok(s.teacherA.get(`${base()}/privileges`))).items[0].reachedId as string;
+    await ok(s.teacherA.post(`/api/teacher/class-points/reached/${reachedId}/take-away`, { reason: 'Secret reason of the teacher' }));
+    const client = env.db.$client;
+    const prepare = client.prepare.bind(client);
+    const seen: string[] = [];
+    (client as any).prepare = (sql: string) => (seen.push(sql), prepare(sql));
+    try {
+      await pageOf(adaPhone);
+      await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints`));
+      await ok(s.teacherA.get(`${base()}/privileges`));
+      await ok(s.teacherA.get(`/api/classroom/contexts/${s.ctxA.id}/class-points?lessonId=${lessonId}`));
+    } finally {
+      (client as any).prepare = prepare;
+    }
+    expect(seen.some((q) => /class_point_reached/u.test(q))).toBe(true);
+    expect(seen.filter((q) => /take_reason|taken_by/u.test(q))).toEqual([]);
+  });
+
   it('a reward the teacher took away is not listed, not fresh and not next; giving it back lists it again (D-221)', async () => {
     const { lessonId, great } = await running();
     await addStep(2, 'privilege');

@@ -203,6 +203,62 @@ describe('the report section and the timeline (CPT-14, RPT-1, RPT-5)', () => {
     expect(cellOf(sectionOf(await reportOf())!, 'students', cem, 'plus')).toEqual({ t: 'n', v: 2 });
   });
 
+  it('"recorded" is about the class in the period, so a single child report agrees with the class report (CPT-14, RPT-5)', async () => {
+    const { great } = await lessonWithPoints();
+    await give(great, [cem]);
+    const classReport = sectionOf(await reportOf())!;
+    expect(cellOf(classReport, 'students', ada, 'plus')).toEqual({ t: 'n', v: 0 });
+    const one = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&studentId=${ada}`)))!;
+    expect(cellOf(one, 'students', ada, 'plus')).toEqual({ t: 'n', v: 0 });
+    // Nothing recorded for anyone in the period: not recorded in both views, never a 0.
+    const early = `from=2026-11-10&to=2026-11-15`;
+    const eachWeek = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&${early}&studentId=${ada}`)))!;
+    expect(eachWeek.metrics!.find((m) => m.key === 'points')!.cell).toEqual({ t: 'nr' });
+  });
+
+  it('a child in the class on school days with no lesson held reads "not recorded", never "not in the class"; only closure days read "no school" (CPT-14, RPT-5, D-186)', async () => {
+    await enable();
+    const week = 'from=2026-11-09&to=2026-11-15'; // no lesson was held in it
+    const noLesson = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&${week}`)))!;
+    expect(cellOf(noLesson, 'students', ada, 'plus')).toEqual({ t: 'nr' });
+    await ok(s.admin.post(`/api/admin/years/${s.year.id}/closures`, { name: { en: 'Fictional week', tr: 'Hayali hafta' }, startsOn: '2026-11-09', endsOn: '2026-11-13' }));
+    const closed = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&${week}`)))!;
+    expect(cellOf(closed, 'students', ada, 'plus')).toEqual({ t: 'closed' });
+  });
+
+  it('the step denominators are the ladder at the end of the period: a step replaced since does not count for an earlier period and an earned one is kept (CPT-14, D-221)', async () => {
+    const { great } = await lessonWithPoints();
+    const first = await ok(s.teacherA.post(`${base()}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Show and tell' } }));
+    await give(great, [ada]); // ada reaches the first step
+    env.clock.advance(3 * 86_400_000);
+    await ok(s.teacherA.post(`/api/teacher/class-points/steps/${first.step.id}/archive`, { archived: true }));
+    await ok(s.teacherA.post(`${base()}/steps`, { threshold: 5, kind: 'privilege', label: { en: 'Pick the game' } }));
+    const now = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-02&to=2026-11-15`)))!;
+    // The replaced step is on the ladder of the period for the child who earned it (1 of 2), and not an extra for a child who did not (0 of 1).
+    expect(cellOf(now, 'students', ada, 'steps')).toEqual({ t: 'n', v: 1, d: 2 });
+    expect(cellOf(now, 'students', bora, 'steps')).toEqual({ t: 'n', v: 0, d: 1 });
+    // A period that ended before the replacement had only the first step.
+    const then = sectionOf(await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/report?sections=classPoints&from=2026-11-02&to=2026-11-10`)))!;
+    expect(cellOf(then, 'students', ada, 'steps')).toEqual({ t: 'n', v: 1, d: 1 });
+    expect(cellOf(then, 'students', bora, 'steps')).toEqual({ t: 'n', v: 0, d: 1 });
+    // A step nobody reached has nothing "done out of": a label, never 0 of 0.
+    const stepRow = table(then, 'steps').rows.find((r) => r.key === first.step.id)!;
+    expect(stepRow.cells[4]).toEqual({ t: 'n', v: 0, d: 1 });
+    const unreached = table(now, 'steps').rows.find((r) => r.key !== first.step.id)!;
+    expect(unreached.cells[4]).toEqual({ t: 'label', v: { k: 'report.classPoints.none' } });
+  });
+
+  it('a rule edited later still shows what children actually got: one row per recorded value (CPT-14)', async () => {
+    const { great } = await lessonWithPoints(); // Great idea, worth 2
+    await give(great, [ada, bora]);
+    await ok(s.teacherA.patch(`/api/teacher/class-points/rules/${great}`, { value: 6 }));
+    await give(great, [cem]);
+    const sec = sectionOf(await reportOf())!;
+    const rows = table(sec, 'rules').rows.filter((r) => (r.cells[0] as any).v.text.en === 'Great idea').map((r) => [(r.cells[1] as any).v, (r.cells[2] as any).v, (r.cells[3] as any).v]);
+    expect(rows).toEqual([[6, 1, 1], [2, 2, 2]]);
+    expect(cellOf(sec, 'students', cem, 'plus')).toEqual({ t: 'n', v: 6 });
+  });
+
   it('the administrator sees the plus counts and steps but no minus column, minus rule or note (D-225)', async () => {
     const { hand, minus } = await lessonWithPoints();
     await give(hand, [ada]);

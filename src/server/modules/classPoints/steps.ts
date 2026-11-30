@@ -38,7 +38,9 @@ import { peaksOf, totalsOf } from './ledger.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type StepRow = typeof classPointSteps.$inferSelect;
-type ReachedRow = typeof classPointReached.$inferSelect;
+type FullReachedRow = typeof classPointReached.$inferSelect;
+/** A reached row WITHOUT the teacher's take-away reason and who took it: every helper reads this projection, so "never read" is true of the student page, the reports, the card and the achievements facts. Only `rewardsByStudent` (the teacher's class overview, for rows she took away) reads the reason. */
+type ReachedRow = Omit<FullReachedRow, 'takeReason' | 'takenBy'>;
 
 const cleanLabel = (t: LocalizedTextValue | undefined): LocalizedTextValue => {
   const out: LocalizedTextValue = {};
@@ -58,11 +60,30 @@ export const stepsOf = (db: Db, contextId: string, includeArchived = false): Ste
     .orderBy(asc(classPointSteps.threshold), asc(classPointSteps.id))
     .all();
 
+const reachedColumns = {
+  id: classPointReached.id,
+  contextId: classPointReached.contextId,
+  studentId: classPointReached.studentId,
+  stepId: classPointReached.stepId,
+  batchId: classPointReached.batchId,
+  reachedAt: classPointReached.reachedAt,
+  kindSnapshot: classPointReached.kindSnapshot,
+  thresholdSnapshot: classPointReached.thresholdSnapshot,
+  labelSnapshotJson: classPointReached.labelSnapshotJson,
+  pictureIdsSnapshotJson: classPointReached.pictureIdsSnapshotJson,
+  seenAt: classPointReached.seenAt,
+  privilegeState: classPointReached.privilegeState,
+  plannedDate: classPointReached.plannedDate,
+  doneDate: classPointReached.doneDate,
+  doneAt: classPointReached.doneAt,
+  takenAt: classPointReached.takenAt,
+} as const;
+
 const reachedOf = (db: Db, contextId: string, studentIds?: readonly string[]): ReachedRow[] =>
   studentIds && !studentIds.length
     ? []
     : db
-        .select()
+        .select(reachedColumns)
         .from(classPointReached)
         .where(and(eq(classPointReached.contextId, contextId), studentIds ? inArray(classPointReached.studentId, [...studentIds]) : undefined))
         .all();
@@ -177,6 +198,8 @@ export function rewardsByStudent(db: Db, context: ContextRow, studentIds: readon
   const out = new Map<string, C.RewardRow[]>();
   const rows = reachedOf(db, context.id, studentIds);
   const pictures = rewardPictures(db, context.teacherId, new Set(rows.flatMap((r) => r.pictureIdsSnapshotJson ?? [])));
+  // The teacher's own overview is the one place the reason is read, and only for rows she took away.
+  const reasons = new Map(rows.filter((r) => r.takenAt !== null).length ? db.select({ id: classPointReached.id, reason: classPointReached.takeReason }).from(classPointReached).where(and(eq(classPointReached.contextId, context.id), isNotNull(classPointReached.takenAt))).all().map((r) => [r.id, r.reason] as const) : []);
   for (const r of rows.sort((a, b) => a.thresholdSnapshot - b.thresholdSnapshot)) {
     const list = out.get(r.studentId) ?? [];
     list.push({
@@ -187,7 +210,7 @@ export function rewardsByStudent(db: Db, context: ContextRow, studentIds: readon
       label: r.labelSnapshotJson,
       privilegeState: r.privilegeState,
       taken: r.takenAt !== null,
-      takeReason: r.takenAt !== null ? r.takeReason : null,
+      takeReason: r.takenAt !== null ? (reasons.get(r.id) ?? null) : null,
       pictures: (r.pictureIdsSnapshotJson ?? []).flatMap((id) => pictures.get(id) ?? []),
     });
     out.set(r.studentId, list);
@@ -364,7 +387,7 @@ function setStepPictures(ctx: RequestContext, context: ContextRow, stepId: strin
   if (added.length) {
     // Extend existing grants quietly, including taken ones (which stay inactive until given back).
     // Removing a link only changes future reaches; it never removes a picture from a snapshot.
-    const grants = ctx.db.select().from(classPointReached).where(and(
+    const grants = ctx.db.select({ id: classPointReached.id, pictureIdsSnapshotJson: classPointReached.pictureIdsSnapshotJson }).from(classPointReached).where(and(
       eq(classPointReached.contextId, context.id), eq(classPointReached.stepId, stepId),
       eq(classPointReached.kindSnapshot, 'character'),
     )).all();
@@ -509,7 +532,7 @@ export function privilegesOwed(ctx: RequestContext): { owed: number } {
 }
 
 function ownReached(ctx: RequestContext, reachedId: string): { row: ReachedRow; context: ContextRow } {
-  const row = ctx.db.select().from(classPointReached).where(eq(classPointReached.id, reachedId)).get();
+  const row = ctx.db.select(reachedColumns).from(classPointReached).where(eq(classPointReached.id, reachedId)).get();
   if (!row) throw notFound('Reward');
   const { context } = writableContext(ctx, row.contextId);
   return { row, context };
