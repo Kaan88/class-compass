@@ -2218,6 +2218,7 @@ export const en = {
   'sessions.thisDevice': 'This device',
   'sessions.unknownDevice': 'Unknown device',
   'sessions.unknownDeviceHint': 'Signed in before devices were recorded',
+  'sessions.deviceUnavailable': 'Device information unavailable',
   'sessions.device': '{browser} on {os}',
   'sessions.browser.chrome': 'Chrome',
   'sessions.browser.edge': 'Edge',

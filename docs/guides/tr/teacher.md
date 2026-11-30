@@ -45,10 +45,12 @@ E-posta adresinizle giriş yaparsınız (bağlantı, kod, Google); bu yüzden **
 
 ### Oturumunuzun açık olduğu yerler
 
-Oturumunuz bir cihazda, 90 gün hiç kullanılmadıkça açık kalır (en çok bir yıl); bu yüzden kaybolan bir dizüstü bilgisayar ya da telefon, ya da size ait olmayan bir bilgisayar dikkat ister. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümü, hesabınıza giriş yapılmış tüm tarayıcıları listeler: tarayıcı ve sistem (örneğin "Chrome (Windows)"), nasıl giriş yaptığınız, ne zaman girdiğiniz ve en son ne zaman kullanıldığı. Kullandığınız cihazın yanında **Bu cihaz** yazar. Liste var olmadan önce açılan oturumlar **Bilinmeyen cihaz** olarak görünür. Listede hiçbir adres yer almaz.
+Oturumunuz bir cihazda, 90 gün hiç kullanılmadıkça açık kalır (en çok bir yıl); bu yüzden kaybolan bir dizüstü bilgisayar ya da telefon, ya da size ait olmayan bir bilgisayar dikkat ister. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümü, hesabınıza giriş yapılmış tüm tarayıcıları listeler: tarayıcı ve sistem (örneğin "Chrome (Windows)"), nasıl giriş yaptığınız, ne zaman girdiğiniz ve en son ne zaman kullanıldığı. Kullandığınız cihazın yanında **Bu cihaz** yazar. Liste var olmadan önce açılan oturumlar **Bilinmeyen cihaz** olarak görünür; tarayıcı bilgisi vermeyen bir oturumda **Cihaz bilgisi yok** yazar. Listede hiçbir adres yer almaz.
 
 - Bir cihazın yanındaki **Oturumu kapat**, o tarayıcının oturumunu kapatır; yeniden giriş yapması gerekir. Hiçbir şey silinmez.
 - **Diğer tüm cihazlarda oturumu kapat** (önce sorar) bu cihaz dışındaki tüm tarayıcıların oturumunu kapatır. Cihaz kaybında ya da her gün kullanmadığınız bir bilgisayarda giriş yaptıktan sonra kullanın. Sizin adınıza açık bir sınıf ekranı varsa (satırında **Sınıf ekranı** yazar) onun oturumu da kapanır. Bu cihazdan çıkmak için her zamanki gibi menüdeki **Çıkış yap**'a basın.
+- Oturumu kapatmak, oturumu sunucuda bitirir; tarayıcı okulun sunucusuna bir sonraki ulaşışında yeniden giriş yapmak zorunda kalır. Çevrimdışı bir sınıf ekranı, yeniden bağlanana ya da kopyanın süresi (en çok 7 gün) dolana kadar PIN kilitli sınıf kopyasını yine de açabilir; bu yüzden kaybolan ya da çalınan bir ekranda PIN'inizi de değiştirin.
+- Oturumu kapatmak, kaybolan cihazda kayıtlı bir geçiş anahtarını kaldırmaz: **Profil ve PIN** → **Geçiş anahtarları** bölümünden (ya da yöneticinizden isteyerek) kaldırın.
 - Yapay zekâ araçları için kişisel anahtarlar ayrı bir listedir (aynı sayfada **Yapay zekâ araçları**) ve etkilenmez: anahtarı olan bir cihaz kaybolduysa anahtarı orada iptal edin.
 - E-posta adresinizi değiştirdiğinizde diğer cihazlarınızın oturumu zaten kendiliğinden kapanır.
 

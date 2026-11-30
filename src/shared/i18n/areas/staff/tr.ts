@@ -2215,6 +2215,7 @@ export const tr = {
   'sessions.thisDevice': 'Bu cihaz',
   'sessions.unknownDevice': 'Bilinmeyen cihaz',
   'sessions.unknownDeviceHint': 'Cihazlar kaydedilmeye başlanmadan önce giriş yapılmış',
+  'sessions.deviceUnavailable': 'Cihaz bilgisi yok',
   'sessions.device': '{browser} ({os})',
   'sessions.browser.chrome': 'Chrome',
   'sessions.browser.edge': 'Edge',

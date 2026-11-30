@@ -533,6 +533,7 @@ export const en = {
   'error.PASSKEY_EXISTS': 'This device already has a passkey for your account.',
   'error.PASSKEY_LIMIT': 'Your account has the most passkeys it can hold. Remove one first.',
   'error.CURRENT_SESSION': 'That is the session you are using. Use Sign out instead.',
+  'error.WRONG_SESSION': 'You are signed in differently now, so nothing was signed out. Look at the list again.',
   'error.ALREADY_EMAIL_LINK': 'This account already signs in with email links.',
   'error.ALREADY_PASSWORD': 'This account already signs in with a password.',
   'error.ACCOUNT_INACTIVE': 'This account is deactivated.',

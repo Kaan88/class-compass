@@ -334,7 +334,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId);
     return { ok: true as const };
   });
-  route(app, deps, C.endOtherOwnSessions, (ctx) => ({ ended: svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!) }));
+  route(app, deps, C.endOtherOwnSessions, (ctx, input) => ({ ended: svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!, input.currentSessionId) }));
 
   route(app, deps, C.listPasskeys, (ctx) => ({ passkeys: passkey.listPasskeys(ctx.db, requireUser(ctx).id) }));
   route(

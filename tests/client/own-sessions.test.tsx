@@ -5,7 +5,7 @@
  * device has one, and "Sign out everywhere else" asks first and says that AI tool tokens stay. Fictional
  * data only.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../src/shared/i18n/index.ts';
@@ -38,8 +38,10 @@ const MINE = {
 };
 const ONLY_HERE = { sessions: [MINE.sessions[0]] };
 
+let lastClient: QueryClient;
 function render1(data: unknown, locale: Locale = 'en') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, enabled: data !== undefined ? false : true } } });
+  lastClient = qc;
   if (data !== undefined) qc.setQueryData(OWN_SESSIONS, data);
   return render(
     <QueryClientProvider client={qc}>
@@ -91,7 +93,29 @@ describe('Profile: where you are signed in (S39, D-227)', () => {
     expect(calls).toEqual([]);
     const confirm = screen.getAllByRole('button', { name: en['sessions.signOutOthers'] }).at(-1)!;
     fireEvent.click(confirm);
-    await waitFor(() => expect(calls).toEqual([{ path: '/api/auth/sessions/end-others', input: {} }]));
+    await waitFor(() => expect(calls).toEqual([{ path: '/api/auth/sessions/end-others', input: { currentSessionId: 's-here' } }]));
+  });
+
+  it('closes the confirmation when the list becomes a different session, and sends the id it was opened for (S39 review)', async () => {
+    render1(MINE);
+    fireEvent.click(screen.getByRole('button', { name: en['sessions.signOutOthers'] }));
+    expect(await screen.findByText(en['sessions.signOutOthersClassroom'])).toBeTruthy();
+    // Another account signed in in another tab: the next load of the list is for a different session.
+    act(() => {
+      lastClient.setQueryData(OWN_SESSIONS, { sessions: [{ ...MINE.sessions[0]!, id: 's-other-account' }, { ...MINE.sessions[1]!, id: 's-theirs' }] });
+    });
+    await waitFor(() => expect(screen.queryByText(en['sessions.signOutOthersClassroom'])).toBeNull());
+    expect(calls).toEqual([]);
+  });
+
+  it('says "Device information unavailable" for a new session without a User-Agent, and the older-than-devices hint only for an old one (S39 review)', () => {
+    render1({ sessions: [MINE.sessions[0], { id: 's-bare', current: false, browser: 'other', os: null, method: 'password', classroomScreen: false, createdAt: NOW - DAY, lastSeenAt: NOW - DAY }, MINE.sessions[2]] });
+    const rows = screen.getAllByTestId('session-row');
+    expect(within(rows[1]!).getByText(new RegExp(en['sessions.deviceUnavailable'], 'u'))).toBeTruthy();
+    expect(within(rows[1]!).queryByText(new RegExp(en['sessions.unknownDeviceHint'], 'u'))).toBeNull();
+    expect(within(rows[1]!).getByText(new RegExp(en['sessions.unknownDevice'], 'u'))).toBeTruthy();
+    expect(within(rows[2]!).getByText(new RegExp(en['sessions.unknownDeviceHint'], 'u'))).toBeTruthy();
+    expect(within(rows[2]!).queryByText(new RegExp(en['sessions.deviceUnavailable'], 'u'))).toBeNull();
   });
 
   it('disables a row Sign out while its call runs, so a second press cannot meet a 404', async () => {

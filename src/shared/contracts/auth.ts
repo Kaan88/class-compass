@@ -327,8 +327,12 @@ export const listOwnSessions = endpoint({ method: 'GET', path: '/api/auth/sessio
 /** Sign one of the other sessions out (the current one signs out with `logout`). */
 export const endOwnSession = endpoint({ method: 'DELETE', path: '/api/auth/sessions/:sessionId', access: 'account', input: z.object({ sessionId: z.string().min(1).max(64) }), output: Ok });
 
-/** "Sign out everywhere else": every other session of this person ends; AI tool tokens stay. */
-export const endOtherOwnSessions = endpoint({ method: 'POST', path: '/api/auth/sessions/end-others', access: 'account', input: Empty, output: z.object({ ended: z.number() }) });
+/**
+ * "Sign out everywhere else": every other session of this person ends; AI tool tokens stay. `currentSessionId`
+ * is the session the person was shown as "this device": a request made with another session's cookie
+ * (another account signed in in another tab) is refused with `WRONG_SESSION`.
+ */
+export const endOtherOwnSessions = endpoint({ method: 'POST', path: '/api/auth/sessions/end-others', access: 'account', input: z.object({ currentSessionId: z.string().min(1).max(64) }), output: z.object({ ended: z.number() }) });
 
 // ---------------------------------------------------------------- passkeys (S33, D-210)
 /** WebAuthn options and answers are JSON objects defined by the standard; the server library checks them. */

@@ -4,7 +4,7 @@
  * this device marked, with "Sign out" for another device and "Sign out everywhere else". Own sessions
  * only; no address and no cookie value is shown. Behind the PIN gate like the rest of Profile.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
@@ -30,7 +30,10 @@ export function SessionsSection() {
   const [ending, setEnding] = useState<ReadonlySet<string>>(new Set());
   const when = (ms: number) => dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
   const refresh = () => qc.invalidateQueries({ queryKey: OWN_SESSIONS });
+  // Recorded without a User-Agent (the server stores "a browser, system unknown"), as opposed to older than S39 (both null).
+  const unrecorded = (s: OwnSession) => s.browser === 'other' && s.os === null;
   const device = (s: OwnSession): string => {
+    if (unrecorded(s)) return t('sessions.unknownDevice');
     if (s.browser && s.os) return t('sessions.device', { browser: t(`sessions.browser.${s.browser}`), os: t(`sessions.os.${s.os}`) });
     if (s.browser) return t(`sessions.browser.${s.browser}`);
     if (s.os) return t(`sessions.os.${s.os}`);
@@ -38,6 +41,15 @@ export function SessionsSection() {
   };
   const items = list.data?.sessions ?? [];
   const others = items.filter((s) => !s.current);
+  // The dialog speaks about one session ("this device"). When the list is for another one (another account
+  // signed in in another tab), the dialog closes and shows nothing it was not opened for.
+  const currentId = items.find((s) => s.current)?.id;
+  const shownFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!confirmOthers) shownFor.current = undefined;
+    else if (shownFor.current === undefined) shownFor.current = currentId;
+    else if (shownFor.current !== currentId) setConfirmOthers(false);
+  }, [confirmOthers, currentId]);
   const signOut = async (s: OwnSession) => {
     setEnding((p) => new Set(p).add(s.id));
     try {
@@ -76,7 +88,7 @@ export function SessionsSection() {
               </div>
               <div className="cc-muted">
                 {t('sessions.lastUsed', { when: when(s.lastSeenAt) })}
-                {!s.browser && !s.os ? ` · ${t('sessions.unknownDeviceHint')}` : ''}
+                {!s.browser && !s.os ? ` · ${t('sessions.unknownDeviceHint')}` : unrecorded(s) ? ` · ${t('sessions.deviceUnavailable')}` : ''}
               </div>
             </div>
             {s.current ? null : (
@@ -106,7 +118,8 @@ export function SessionsSection() {
             onPress={async () => {
               setBusy(true);
               try {
-                await call(Auth.endOtherOwnSessions, {});
+                // The session the dialog was opened for; the server refuses another one's cookie.
+                await call(Auth.endOtherOwnSessions, { currentSessionId: shownFor.current ?? currentId ?? '' });
                 showToast({ message: t('sessions.signedOutOthers'), kind: 'success' });
               } catch (err) {
                 showToast({ message: errorText(t, err), kind: 'error' });

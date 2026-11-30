@@ -30,6 +30,8 @@ const CHROME_ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537
 const reason = (r: { body: any }) => r.body?.error?.details?.reason;
 const audits = (action: string) => (env.db.$client.prepare('select count(*) n from audit_events where action = ?').get(action) as { n: number }).n;
 const list = async (c: Client) => (await ok(c.get('/api/auth/sessions'))).sessions as Array<Record<string, any>>;
+/** "Sign out everywhere else", as the page sends it: with the id of the session the list showed as this device. */
+const endOthers = async (c: Client) => c.post('/api/auth/sessions/end-others', { currentSessionId: (await list(c)).find((x) => x.current)!.id });
 async function signedIn(login: string, userAgent?: string) {
   const c = new Client(env);
   c.userAgent = userAgent;
@@ -128,7 +130,7 @@ describe('GET /api/auth/sessions (ACC-4)', () => {
     const locked = await c.get('/api/auth/sessions');
     expect(locked.status).toBe(423);
     expect(locked.body.error.code).toBe('PIN_REQUIRED');
-    expect((await c.post('/api/auth/sessions/end-others')).status).toBe(423);
+    expect((await c.post('/api/auth/sessions/end-others', { currentSessionId: 'x' })).status).toBe(423);
     await ok(c.post('/api/auth/pin/unlock', { pin: '2468' }));
     expect((await c.get('/api/auth/sessions')).status).toBe(200);
   });
@@ -175,7 +177,7 @@ describe('POST /api/auth/sessions/end-others (ACC-9)', () => {
     const s = await school();
     const phone = await signedIn('ayse.teacher', SAFARI_IPHONE);
     const laptop = await signedIn('ayse.teacher', CHROME_WIN);
-    const r = await ok(laptop.post('/api/auth/sessions/end-others'));
+    const r = await ok(endOthers(laptop));
     expect(r).toEqual({ ended: 2 });
     expect((await phone.get('/api/auth/me')).status).toBe(401);
     expect((await s.teacherA.get('/api/auth/me')).status).toBe(401);
@@ -188,8 +190,52 @@ describe('POST /api/auth/sessions/end-others (ACC-9)', () => {
     const a = env.db.$client.prepare("select after_json a from audit_events where action = 'auth.sessions_end_others'").get() as { a: string };
     expect(JSON.parse(a.a)).toEqual({ count: 2 });
     // Nothing left to end: no empty audit row.
-    expect(await ok(laptop.post('/api/auth/sessions/end-others'))).toEqual({ ended: 0 });
+    expect(await ok(endOthers(laptop))).toEqual({ ended: 0 });
     expect(audits('auth.sessions_end_others')).toBe(1);
+  });
+
+  it('is bound to the session the person was shown: a cookie of another session ends nothing (S39 review)', async () => {
+    const s = await school();
+    const phone = await signedIn('ayse.teacher', SAFARI_IPHONE);
+    const laptop = await signedIn('ayse.teacher', CHROME_WIN);
+    const shown = (await list(laptop)).find((x) => x.current)!.id as string;
+    // The same browser then signs in as somebody else (another tab): the old dialog still holds the first id.
+    const other = await signedIn('mehmet.teacher', FIREFOX_LINUX);
+    const old = await other.post('/api/auth/sessions/end-others', { currentSessionId: shown });
+    expect(old.status).toBe(409);
+    expect(reason(old)).toBe('WRONG_SESSION');
+    expect(await list(other)).toHaveLength(2);
+    expect((await s.teacherB.get('/api/auth/me')).status).toBe(200);
+    expect((await phone.get('/api/auth/me')).status).toBe(200);
+    expect(audits('auth.sessions_end_others')).toBe(0);
+    // No id, or the id of a session that is not this request's: refused; the right id works.
+    expect((await laptop.post('/api/auth/sessions/end-others', {})).status).toBe(400);
+    expect(reason(await laptop.post('/api/auth/sessions/end-others', { currentSessionId: 'nope' }))).toBe('WRONG_SESSION');
+    expect((await ok(laptop.post('/api/auth/sessions/end-others', { currentSessionId: shown }))).ended).toBe(2);
+  });
+
+  it('counts, ends and audits the same rows: an expired session that was never revoked is not "ended" (S39 review)', async () => {
+    const s = await school();
+    const old = await signedIn('ayse.teacher', SAFARI_IPHONE);
+    const laptop = await signedIn('ayse.teacher', CHROME_WIN);
+    const oldRow = env.db.select().from(sessions).where(and(eq(sessions.userId, s.ayse.id), eq(sessions.deviceBrowser, 'safari'))).get()!;
+    env.db.update(sessions).set({ expiresAt: env.clock.now() - 1 }).where(eq(sessions.id, oldRow.id)).run();
+    void old;
+    const r = await ok(endOthers(laptop));
+    expect(r.ended).toBe(1); // only the fixture's own browser is live
+    expect(env.db.select().from(sessions).where(eq(sessions.id, oldRow.id)).get()!.revokedAt).toBeNull();
+    const a = env.db.$client.prepare("select after_json a from audit_events where action = 'auth.sessions_end_others'").get() as { a: string };
+    expect(JSON.parse(a.a)).toEqual({ count: 1 });
+  });
+
+  it('a session made without a User-Agent is stored as "a browser, system unknown", not as older than S39 (S39 review)', async () => {
+    await school();
+    const c = new Client(env);
+    expect((await c.req('POST', '/api/auth/login', { login: 'ayse.teacher', password: PASSWORD }, { 'user-agent': '' })).status).toBe(200);
+    const mine = (await list(c)).find((x) => x.current)!;
+    expect(mine).toMatchObject({ browser: 'other', os: null });
+    // A real header never gives a null system, so the pair cannot be mistaken for an older session (null, null).
+    expect(describeDevice('curl/8.0').os).not.toBeNull();
   });
 
   it("leaves the person's AI tool tokens alone (a different list, D-227)", async () => {
@@ -198,7 +244,7 @@ describe('POST /api/auth/sessions/end-others (ACC-9)', () => {
       await setAi(s.admin, { mcpEnabled: true });
       const token = await makeToken(s.teacherA, { scopes: ['classes:read'] });
       const laptop = await signedIn('ayse.teacher', CHROME_WIN);
-      await ok(laptop.post('/api/auth/sessions/end-others'));
+      await ok(endOthers(laptop));
       expect(env.db.select().from(mcpTokens).where(eq(mcpTokens.id, token.id)).get()!.revokedAt).toBeNull();
       expect(audits('mcp_token.revoke_all')).toBe(0);
     } finally {

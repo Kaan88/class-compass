@@ -45,10 +45,12 @@ If **Profile and PIN** says that your account has no password yet, you signed in
 
 ### Where you are signed in
 
-You stay signed in on a device for 90 days without use (a year at most), so a lost laptop or phone, or a computer that is not yours, deserves a look. **Profile and PIN** → **Where you are signed in** lists every browser that is signed in to your account: the browser and system (for example "Chrome on Windows"), how you signed in, when, and when it was last used. The one you are using is marked **This device**. Sessions from before the list existed show **Unknown device**. The list never shows addresses.
+You stay signed in on a device for 90 days without use (a year at most), so a lost laptop or phone, or a computer that is not yours, deserves a look. **Profile and PIN** → **Where you are signed in** lists every browser that is signed in to your account: the browser and system (for example "Chrome on Windows"), how you signed in, when, and when it was last used. The one you are using is marked **This device**. Sessions from before the list existed show **Unknown device**, and a session that gave no browser details says **Device information unavailable**. The list never shows addresses.
 
 - **Sign out** next to a device signs that browser out; it has to sign in again. Nothing is deleted.
 - **Sign out everywhere else** (it asks first) signs out every browser except this one. Use it after a lost device, or after signing in on a computer you do not use every day. A classroom screen signed in as you (its row says **Classroom screen**) is signed out too. To sign out of this device press **Sign out** in the menu as usual.
+- Signing out ends the session on the server, so the browser has to sign in again the next time it reaches the school's server. A classroom screen that is offline can still open its PIN-locked copy of the classroom (kept for at most 7 days) until it reconnects or that copy expires, so for a lost or stolen screen also change your PIN.
+- Signing out does not remove a passkey saved on a lost device: remove it under **Profile and PIN** → **Passkeys** (or ask your administrator), as described there.
 - Personal tokens for AI tools are a separate list (**AI tools** on the same page) and are not affected: revoke them there if a device with a token was lost.
 - Changing your email address signs your other devices out by itself.
 

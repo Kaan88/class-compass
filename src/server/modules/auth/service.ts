@@ -160,7 +160,8 @@ export function createSession(
   const { db } = deps;
   const pepper = deps.config.SECRET_PEPPER;
   const token = randomToken();
-  const device = who.kind === 'user' ? describeDevice(deps.userAgent) : { browser: null, os: null };
+  // A person's session made without a User-Agent is stored as "a browser, system unknown" (a real header never gives a null system), so Profile can tell it from a session older than S39 (null, null).
+  const device = who.kind === 'user' ? (({ browser, os }) => (browser === null ? { browser: 'other' as const, os } : { browser, os }))(describeDevice(deps.userAgent)) : { browser: null, os: null };
   const row = {
     id: newId(),
     tokenHash: tokenHash(pepper, token),
@@ -233,14 +234,20 @@ export function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow,
 }
 
 /** "Sign out everywhere else": every other live session of the person ends; this one stays. AI tool tokens are not touched (D-227). */
-export function endOtherOwnSessions(deps: AppDeps, user: UserRow, current: SessionRow): number {
+export function endOtherOwnSessions(deps: AppDeps, user: UserRow, current: SessionRow, shownSessionId: string): number {
   const now = deps.now();
+  // The confirmation named this session as "this device": if the cookie now belongs to another session (a
+  // sign-in as somebody else in another tab), nothing is ended (S39 review, D-227).
+  if (shownSessionId !== current.id) throw new AppError('CONFLICT', 'You are signed in differently now; look at the list again', { reason: 'WRONG_SESSION' });
   return tx(deps.db, () => {
-    const others = deps.db.select({ id: sessions.id }).from(sessions).where(and(liveUserSessions(user.id, now), ne(sessions.id, current.id))).all();
-    if (others.length === 0) return 0;
-    revokeAllUserSessions(deps.db, user.id, now, current.id);
-    audit(deps.db, actorFor(user), { action: 'auth.sessions_end_others', entity: 'user', entityId: user.id, after: { count: others.length } }, now);
-    return others.length;
+    // The same predicate counts, ends and is audited: an expired row that was never revoked is not "ended" now.
+    const ended = deps.db
+      .update(sessions)
+      .set({ revokedAt: now })
+      .where(and(liveUserSessions(user.id, now), ne(sessions.id, current.id)))
+      .run().changes;
+    if (ended > 0) audit(deps.db, actorFor(user), { action: 'auth.sessions_end_others', entity: 'user', entityId: user.id, after: { count: ended } }, now);
+    return ended;
   });
 }
 
