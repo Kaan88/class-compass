@@ -1,6 +1,7 @@
 /**
- * Class Points on the student page (S38d, CPT-13, D-220, D-221, D-223). Fictional demo data only; every setting
- * this file changes (the module, the class language, a step it added) is put back. On a phone at 375×812:
+ * Class Points on the student page (S38d, CPT-13, D-220, D-221, D-223). Fictional demo data only. The module, the
+ * class language and a step it added are put back; the child's character choice, the one point it gives and the
+ * reward that point reaches stay (the e2e database is thrown away). On a phone at 375×812:
  * - the home screen has a "My points" tile; its screen shows the child's own total (the same number the
  *   teacher's overview shows), what is next, the ladder in words, the privileges, no minus anywhere;
  * - the child chooses a character at home: it is saved at once, kept after a reload, and shows on the board's
@@ -39,6 +40,7 @@ test('a child sees their own points, chooses a character at home and is celebrat
   const ctx = await context3A(page);
   const original = ((await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/modules`)).body.modules as ModuleSetting[]).find((m) => m.module === 'classPoints');
   expect((await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/classPoints`, { enabled: true, config: original?.config ?? null })).status).toBe(200);
+  await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`); // the teacher's side seeds the starting pictures
   // One child per project: both projects run against the same demo database.
   const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
   const child = roster[test.info().project.name === 'mobile' ? 7 : 6]!;

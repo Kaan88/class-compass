@@ -161,7 +161,7 @@ it('CPT-12 / ACC-10: only the owner, their running classroom and enrolled studen
   ]);
 });
 
-it('CPT-7 / CPT-12: an archived class no longer serves its chosen art to the classroom or student', async () => {
+it('CPT-7 / CPT-12: an archived class no longer serves its chosen art to the classroom; the student still sees their current choice, read-only (S38d)', async () => {
   const lessonId = await run();
   const { options: [picture] } = await ok(options(s.ctxA.id, lessonId));
   expect((await choose(s.ctxA.id, lessonId, picture.id)).ok).toBe(true);
@@ -171,7 +171,7 @@ it('CPT-7 / CPT-12: an archived class no longer serves its chosen art to the cla
   expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(200);
   await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`));
   expect((await raw(s.teacherA, boardUrl)).statusCode).toBe(404);
-  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(404);
+  expect((await raw(adaPhone, phoneUrl)).statusCode).toBe(200);
   expect((await raw(s.teacherA, preview(picture.id))).statusCode).toBe(200); // still in the owner's library
 });
 

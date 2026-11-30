@@ -33,7 +33,7 @@ import { isModuleEnabled, moduleEnabledLookup } from '../school/modules.ts';
 import { assertOwnsContext, effectiveTimezone, getClass, todayFor, type ContextRow } from '../school/policy.ts';
 import { rosterRowsOn } from '../students/service.ts';
 import { MODULE, userId, writableContext } from './access.ts';
-import { clearRevokedChoice, replaceStepPictures, rewardPictures, stepPictureIds } from './characters.ts';
+import { clearRevokedChoice, ensureCharacterStarters, replaceStepPictures, rewardPictures, stepPictureIds } from './characters.ts';
 import { peaksOf, totalsOf } from './ledger.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -159,7 +159,8 @@ export function studentRewards(db: Db, contextId: string, studentId: string, tot
     .map((r) => ({ threshold: r.thresholdSnapshot, label: r.labelSnapshotJson, state: r.privilegeState!, plannedDate: r.plannedDate, doneDate: r.doneDate, at: r.reachedAt }))
     .sort((a, b) => order[a.state] - order[b.state] || (a.state === 'planned' ? (a.plannedDate ?? '').localeCompare(b.plannedDate ?? '') : b.at - a.at))
     .map(({ at: _at, ...p }) => p);
-  const fresh: S.StudentFreshReward[] = mine.filter((r) => r.seenAt === null).map((r) => ({ reachedId: r.id, kind: r.kindSnapshot, threshold: r.thresholdSnapshot, label: r.labelSnapshotJson }));
+  // A reward no give reached (`batch_id` null: a step added below the total, an undone give) is quiet: the page marks it seen but never celebrates it (S38d).
+  const fresh: S.StudentFreshReward[] = mine.filter((r) => r.seenAt === null).map((r) => ({ reachedId: r.id, kind: r.kindSnapshot, threshold: r.thresholdSnapshot, label: r.labelSnapshotJson, quiet: r.batchId === null }));
   return { steps, privileges, fresh };
 }
 
@@ -326,6 +327,7 @@ function reachedCounts(db: Db, contextId: string): Map<string, number> {
 export function listSteps(ctx: RequestContext, contextId: string): { enabled: boolean; steps: C.PointStep[] } {
   const context = assertOwnsContext(ctx, contextId);
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) return { enabled: false, steps: [] };
+  ensureCharacterStarters(ctx, context.teacherId); // the steps editor offers the starting pictures too (S38d)
   const counts = reachedCounts(ctx.db, context.id);
   const all = stepsOf(ctx.db, context.id, true);
   const live = all.filter((s) => s.archivedAt === null);

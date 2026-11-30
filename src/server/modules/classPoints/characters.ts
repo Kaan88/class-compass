@@ -365,7 +365,7 @@ export function chooseCharacter(ctx: RequestContext, input: z.infer<typeof C.Cho
 export function studentCharacterState(ctx: RequestContext, context: ContextRow, cls: ClassRow, studentId: string) {
   const canChoose = isClassWritable(ctx.db, cls);
   if (!canChoose) return { canChoose, options: [] as C.CharacterOption[], current: currentChoice(ctx.db, context, studentId) };
-  ensureCharacterStarters(ctx, context.teacherId);
+  // Read-only: the starting pictures are seeded on the teacher's side (the library, the rules and steps pages, the give screen), never here.
   return { canChoose, ...optionsFor(ctx.db, context, studentId) };
 }
 
@@ -420,9 +420,11 @@ export function classroomImage(ctx: RequestContext, input: z.infer<typeof C.clas
 export function studentImage(ctx: RequestContext, input: z.infer<typeof C.studentCharacterImage.input>, req: FastifyRequest, reply: FastifyReply) {
   const { studentId } = requireStudent(ctx);
   const target = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId);
-  if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE) || !isClassWritable(ctx.db, target.cls)) throw missing();
+  if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE)) throw missing();
   const { context } = target;
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
+  // A class that can no longer be written still shows the child's CURRENT character, read-only: nothing else is served (S38d).
+  if (!isClassWritable(ctx.db, target.cls) && currentChoice(ctx.db, context, studentId)?.id !== picture.id) throw missing();
   if ((!picture.starting || picture.archivedAt !== null) && currentChoice(ctx.db, context, studentId)?.id !== picture.id &&
       (picture.archivedAt !== null || !earnedPictureIds(ctx.db, context.id, [studentId]).has(picture.id))) throw missing();
   return serve(ctx, req, reply, picture);

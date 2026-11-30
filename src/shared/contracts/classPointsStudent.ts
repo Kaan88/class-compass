@@ -33,8 +33,8 @@ export const StudentPrivilege = z.object({
 });
 export type StudentPrivilege = z.infer<typeof StudentPrivilege>;
 
-/** A reward reached since the child last saw this page (celebrated once, then marked seen). */
-export const StudentFreshReward = z.object({ reachedId: Id, kind: z.enum(['character', 'privilege']), threshold: z.number().int(), label: LocalizedText });
+/** A reward reached since the child last saw this page (a loud one is celebrated once; all are marked seen). */
+export const StudentFreshReward = z.object({ reachedId: Id, kind: z.enum(['character', 'privilege']), threshold: z.number().int(), label: LocalizedText, /** No give reached it: reported as seen, never celebrated. */ quiet: z.boolean() });
 export type StudentFreshReward = z.infer<typeof StudentFreshReward>;
 
 export const StudentClassPointsSection = z.object({

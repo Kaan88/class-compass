@@ -65,7 +65,9 @@ describe('the tile (CPT-13)', () => {
     ];
     expect(tilesOf(sections([])).map((x) => x.screen)).toEqual(['points', 'achievements']);
     expect(tilesOf(sections([]))[0]!.isNew).toBe(false);
-    expect(tilesOf(sections([{ reachedId: 'r1', kind: 'character', threshold: 10, label: {} }]))[0]!.isNew).toBe(true);
+    expect(tilesOf(sections([{ reachedId: 'r1', kind: 'character', threshold: 10, label: {}, quiet: false }]))[0]!.isNew).toBe(true);
+    // A quiet reward (no give reached it) gets no "New!" mark.
+    expect(tilesOf(sections([{ reachedId: 'r1', kind: 'character', threshold: 10, label: {}, quiet: true }]))[0]!.isNew).toBe(false);
     expect(en['student.tile.points']).toBe('My points');
     expect(tr['student.tile.points']).toBe('Puanlarım');
   });
@@ -126,8 +128,36 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
 
     fetch.mockImplementationOnce(async () => json({ error: { code: 'CONFLICT', message: 'x', details: { reason: 'CHARACTER_NOT_AVAILABLE' } } }, 409));
     fireEvent.click(screen.getAllByTestId('student-points-option')[0]!);
+    expect((await screen.findByTestId('student-points-status')).textContent).toBe(en['studentPoints.notAvailable']);
+    fetch.mockImplementationOnce(async () => json({ error: { code: 'INTERNAL', message: 'x' } }, 500));
+    fireEvent.click(screen.getAllByTestId('student-points-option')[0]!);
     expect((await screen.findByTestId('student-points-status')).textContent).toBe(en['studentPoints.choiceFailed']);
     expect(screen.getAllByTestId('student-points-option').map((o) => o.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+  });
+
+  it('the bar starts at the highest reward reached at or below the total: after minus points the total can sit under a reached step', () => {
+    const steps: StudentClassPointsSection['steps'] = [
+      { threshold: 5, kind: 'privilege', label: { en: 'A' }, state: 'reached' },
+      { threshold: 10, kind: 'privilege', label: { en: 'B' }, state: 'reached' },
+      { threshold: 25, kind: 'privilege', label: { en: 'C' }, state: 'next' },
+    ];
+    render(wrap(<ClassPointsSection data={data({ total: 6, steps })} titleId="t" />));
+    expect(screen.getByRole('progressbar').getAttribute('aria-label')).toBe('Progress to the next reward: 1 of 20 points');
+    cleanup();
+    render(wrap(<ClassPointsSection data={data({ total: 3, steps })} titleId="t" />));
+    expect(screen.getByRole('progressbar').getAttribute('aria-label')).toBe('Progress to the next reward: 3 of 25 points');
+  });
+
+  it('a character that is not available now says so, looks at the page again and keeps focus on the buttons', async () => {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
+      String(url).includes('/api/student/page') ? json({}, 500) : json({ error: { code: 'CONFLICT', message: 'x', details: { reason: 'CHARACTER_NOT_AVAILABLE' } } }, 409));
+    vi.stubGlobal('fetch', fetch);
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    const option = screen.getAllByTestId('student-points-option')[1]!;
+    option.focus();
+    fireEvent.click(option);
+    expect((await screen.findByTestId('student-points-status')).textContent).toBe(en['studentPoints.notAvailable']);
+    expect(option.hasAttribute('disabled')).toBe(false);
   });
 
   it('a closed class shows the character and the total but offers no choice', () => {
@@ -172,7 +202,7 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
   };
 
   it('a reward reached since the last visit is celebrated once, in words, and reported as seen; the page is fetched again', async () => {
-    const fresh = [{ reachedId: 'r-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell', tr: 'Göster ve anlat' } }];
+    const fresh = [{ reachedId: 'r-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell', tr: 'Göster ve anlat' }, quiet: false }];
     const fetch = serve([page(data({ fresh })), page(data({ fresh: [] }))]);
     vi.stubGlobal('fetch', fetch);
     await preloadWritingScreens();
@@ -186,8 +216,8 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
 
   it('several rewards make one celebration and one report; a character step says new characters are open', async () => {
     const fresh = [
-      { reachedId: 'r-1', kind: 'character' as const, threshold: 10, label: {} },
-      { reachedId: 'r-2', kind: 'privilege' as const, threshold: 25, label: { en: 'Sit next to a friend' } },
+      { reachedId: 'r-1', kind: 'character' as const, threshold: 10, label: {}, quiet: false },
+      { reachedId: 'r-2', kind: 'privilege' as const, threshold: 25, label: { en: 'Sit next to a friend' }, quiet: false },
     ];
     const fetch = serve([page(data({ fresh }))]);
     vi.stubGlobal('fetch', fetch);
@@ -196,8 +226,19 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
     await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['r-1', 'r-2']]));
   });
 
+  it('a quiet reward (no give reached it) is reported as seen but not celebrated', async () => {
+    const fresh = [{ reachedId: 'q-1', kind: 'privilege' as const, threshold: 5, label: { en: 'Show and tell' }, quiet: true }];
+    const fetch = serve([page(data({ fresh }))]);
+    vi.stubGlobal('fetch', fetch);
+    open();
+    await screen.findByTestId('student-tile-points');
+    await vi.waitFor(() => expect(seenBodies(fetch)).toEqual([['q-1']]));
+    expect(screen.queryByTestId('celebration')).toBeNull();
+    expect(screen.getByTestId('student-tile-points').textContent).not.toContain(en['student.tile.new']);
+  });
+
   it('a Turkish-only class celebrates in Turkish; nothing is celebrated or reported when no reward is fresh', async () => {
-    const tr1 = [{ reachedId: 'r-1', kind: 'character' as const, threshold: 10, label: {} }];
+    const tr1 = [{ reachedId: 'r-1', kind: 'character' as const, threshold: 10, label: {}, quiet: false }];
     vi.stubGlobal('fetch', serve([page(data({ fresh: tr1 }), { mainLanguage: 'tr', secondLanguageEnabled: false })]));
     open();
     expect((await screen.findByTestId('celebration')).textContent).toContain('10 puana ulaştın! Yeni karakterler açıldı!');

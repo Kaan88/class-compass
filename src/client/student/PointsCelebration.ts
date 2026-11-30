@@ -29,14 +29,17 @@ export function useCelebrateNewRewards(items: ReadonlyArray<{ data: StudentClass
   useEffect(() => {
     if (!fresh.length || !ready) return;
     for (const r of fresh) celebrated.add(r.reachedId);
-    const top = [...fresh].sort((a, b) => b.threshold - a.threshold)[0]!;
-    celebrate(
-      fresh.length > 1
-        ? t('studentPoints.celebrate.many', { count: fresh.length })
-        : top.kind === 'character'
-          ? t('studentPoints.celebrate.character', { count: top.threshold })
-          : t('studentPoints.celebrate.privilege', { count: top.threshold, reward: pickText(top.label, locale) }),
-    );
+    // A quiet reward (no give reached it) is marked seen below but never celebrated.
+    const loud = fresh.filter((r) => !r.quiet);
+    const top = [...loud].sort((a, b) => b.threshold - a.threshold)[0];
+    if (top)
+      celebrate(
+        loud.length > 1
+          ? t('studentPoints.celebrate.many', { count: loud.length })
+          : top.kind === 'character'
+            ? t('studentPoints.celebrate.character', { count: top.threshold })
+            : t('studentPoints.celebrate.privilege', { count: top.threshold, reward: pickText(top.label, locale) }),
+      );
     const ids = fresh.map((r) => r.reachedId);
     void (async () => {
       try {

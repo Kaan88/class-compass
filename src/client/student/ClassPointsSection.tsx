@@ -5,11 +5,11 @@
  * child, no rank, no reason a teacher gave. Choosing saves at once (the picture the child taps is theirs) and
  * says so in words. Celebrations are `PointsCelebration.ts`. A lazy chunk of the student page (budget D-151).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { studentCharacterImage, studentChooseCharacter, type StudentCharacter, type StudentClassPointsSection, type StudentLadderStep } from '../../shared/contracts/classPointsStudent.ts';
 import { formatDay, pickText } from '../../shared/i18n/index.ts';
-import { call, urlFor } from '../lib/api.ts';
+import { ApiError, call, urlFor } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 import { IconCheck, IconFlag, IconImage, IconLock, IconStar, IconTrophy } from '../ui/icons.tsx';
@@ -30,13 +30,17 @@ function Picture({ contextId, id, size }: { contextId: string; id: string; size:
 export function ClassPointsSection({ data, titleId }: { data: StudentClassPointsSection; titleId: string }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
-  const [notice, setNotice] = useState<{ kind: 'saved' | 'failed'; name: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'saved' | 'failed' | 'unavailable'; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<StudentCharacter | null>(null);
+  // A pick the page no longer offers (a refetch took the picture away) is forgotten.
+  useEffect(() => {
+    if (picked && !data.options.some((o) => o.id === picked.id)) setPicked(null);
+  }, [picked, data.options]);
   const mine = picked ?? data.character;
   const next = data.steps.find((s) => s.state === 'next') ?? null;
-  const lastReached = [...data.steps].filter((s) => s.state === 'reached').pop();
-  const from = lastReached?.threshold ?? 0;
+  // The bar runs from the highest reward reached that is not above the total and below the next one (after minus points the total may sit under a reached step).
+  const from = next ? Math.max(0, ...data.steps.filter((s) => s.state === 'reached' && s.threshold <= data.total && s.threshold < next.threshold).map((s) => s.threshold)) : 0;
   const rewardName = (s: StudentLadderStep) => (s.kind === 'character' ? t('studentPoints.newCharacters') : pickText(s.label, locale));
   const choose = async (c: StudentCharacter) => {
     if (busy || c.id === mine?.id) return;
@@ -47,8 +51,11 @@ export function ClassPointsSection({ data, titleId }: { data: StudentClassPoints
       setPicked(c);
       setNotice({ kind: 'saved', name: pickText(c.name, locale) });
       void qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
-    } catch {
-      setNotice({ kind: 'failed', name: '' });
+    } catch (e) {
+      const reason = e instanceof ApiError ? (e.details as { reason?: unknown } | undefined)?.reason : undefined;
+      setNotice({ kind: reason === 'CHARACTER_NOT_AVAILABLE' ? 'unavailable' : 'failed', name: '' });
+      // What the page offers may have changed (a reward taken away): look again.
+      void qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
     } finally {
       setBusy(false);
     }
@@ -95,7 +102,7 @@ export function ClassPointsSection({ data, titleId }: { data: StudentClassPoints
         <ul className="cc-points__choices" data-testid="student-points-options">
           {data.options.map((c) => (
             <li key={c.id}>
-              <Button variant={mine?.id === c.id ? 'primary' : 'secondary'} aria-pressed={mine?.id === c.id} isDisabled={busy} onPress={() => void choose(c)} data-testid="student-points-option">
+              <Button variant={mine?.id === c.id ? 'primary' : 'secondary'} aria-pressed={mine?.id === c.id} onPress={() => void choose(c)} data-testid="student-points-option">
                 <Picture contextId={data.contextId} id={c.id} size="sm" />
                 <span>{pickText(c.name, locale)}</span>
                 {mine?.id === c.id ? (
@@ -110,15 +117,15 @@ export function ClassPointsSection({ data, titleId }: { data: StudentClassPoints
         </ul>
       ) : null}
       <p role="status" className="cc-points__status" data-testid="student-points-status">
-        {notice?.kind === 'saved' ? t('studentPoints.saved', { name: notice.name }) : notice?.kind === 'failed' ? t('studentPoints.choiceFailed') : ''}
+        {notice?.kind === 'saved' ? t('studentPoints.saved', { name: notice.name }) : notice?.kind === 'unavailable' ? t('studentPoints.notAvailable') : notice?.kind === 'failed' ? t('studentPoints.choiceFailed') : ''}
       </p>
 
       {data.steps.length ? (
         <>
           <h2 className="cc-h2">{t('studentPoints.rewardsTitle')}</h2>
           <ol className="cc-points__ladder" data-testid="student-points-ladder">
-            {data.steps.map((s) => (
-              <li key={`${s.threshold}-${s.kind}`} className="cc-points__rung" data-state={s.state}>
+            {data.steps.map((s, i) => (
+              <li key={i} className="cc-points__rung" data-state={s.state}>
                 <strong className="cc-points__at">{t('studentPoints.atPoints', { count: s.threshold })}</strong>
                 <span className="cc-points__what">
                   {s.kind === 'character' ? <IconImage /> : <IconTrophy />}

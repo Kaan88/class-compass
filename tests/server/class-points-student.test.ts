@@ -48,6 +48,8 @@ const seen = (c: Client, reachedIds: string[]) => c.post('/api/student/class-poi
 const library = async () => (await ok(s.teacherA.get(LIB))).pictures as Array<{ id: string; name: { en?: string }; starting: boolean; archived: boolean }>;
 const editPicture = (id: string, patch: Record<string, unknown>) =>
   ok(s.teacherA.patch(`${LIB}/pictures/${id}`, { name: { en: 'Edited' }, characterId: null, stage: null, archived: false, starting: true, ...patch }));
+const image = (c: Client, pictureId: string) =>
+  env.app.inject({ method: 'GET', url: `/api/student/class-points/contexts/${s.ctxA.id}/characters/pictures/${pictureId}/image`, headers: { cookie: [...c.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
 const reachedRows = () => env.db.$client.prepare('select * from class_point_reached order by threshold_snapshot').all() as Array<Record<string, any>>;
 
 async function running() {
@@ -60,9 +62,14 @@ describe('the section on the student page (CPT-13)', () => {
   it('appears only while Class Points is on for the class+subject; a fresh child has 0 points, the starting pictures and no character', async () => {
     expect(await section()).toBeUndefined();
     await enable();
+    // The student's page read seeds nothing: the starting pictures come from the teacher's side (S38d), with no audit row of a student.
+    expect((await section()).options).toEqual([]);
+    expect(env.db.$client.prepare("select count(*) as n from audit_events where action = 'classPoints.character_starters'").get()).toEqual({ n: 0 });
+    await ok(s.teacherA.get(`${base()}/rules`));
     const data = await section();
     expect(data).toMatchObject({ contextId: s.ctxA.id, total: 0, canChoose: true, character: null, steps: [], privileges: [], fresh: [] });
     expect(data.options).toHaveLength(3); // the original starting set (D-223)
+    expect(env.db.$client.prepare("select actor_type from audit_events where action = 'classPoints.character_starters'").all()).toEqual([{ actor_type: 'user' }]);
     expect(await section(cemPhone)).toBeUndefined(); // the other class+subject has it off
     await enable(s.ctxA.id, false);
     expect(await section()).toBeUndefined();
@@ -80,7 +87,7 @@ describe('the section on the student page (CPT-13)', () => {
     expect(data.steps.map((x: any) => [x.threshold, x.kind, x.state])).toEqual([[2, 'privilege', 'reached'], [4, 'character', 'next'], [10, 'privilege', 'later']]);
     expect(data.privileges).toEqual([{ threshold: 2, label: { en: 'Reward at 2', tr: 'Ödül 2' }, state: 'owed', plannedDate: null, doneDate: null }]);
     expect(data.fresh).toHaveLength(1);
-    expect(data.fresh[0]).toMatchObject({ kind: 'privilege', threshold: 2 });
+    expect(data.fresh[0]).toMatchObject({ kind: 'privilege', threshold: 2, quiet: false });
     // Bora has nothing: his own page, his own total.
     expect(await section(boraPhone)).toMatchObject({ total: 0, privileges: [], fresh: [] });
   });
@@ -168,6 +175,7 @@ describe('the first-visit celebration marks rewards seen (CPT-13, D-221)', () =>
     await addStep(1, 'privilege');
     const data = await section();
     expect(data.fresh).toHaveLength(1);
+    expect(data.fresh[0].quiet).toBe(true); // reported as seen, never celebrated
     expect(reachedRows()[0]!.batch_id).toBeNull();
     await enable(s.ctxA.id, false);
     await ok(seen(adaPhone, [data.fresh[0].reachedId]));
@@ -237,24 +245,32 @@ describe('choosing a character at home (CPT-12, CPT-13, D-223)', () => {
     expect((await choose(adaPhone, s.ctxA.id, pic.id)).status).toBe(409);
   });
 
-  it('module off, an archived class and a deactivated student: nothing is chosen', async () => {
+  it('module off: nothing is chosen; an archived class: no new choice, but the child still sees their CURRENT character (the image too)', async () => {
     await enable();
+    await ok(s.teacherA.get(`${base()}/rules`)); // seeds the starting pictures on the teacher's side
     const { options } = await section();
     await enable(s.ctxA.id, false);
     expect((await choose(adaPhone, s.ctxA.id, options[0].id)).status).toBe(404);
     await enable();
+    expect((await choose(adaPhone, s.ctxA.id, options[0].id)).status).toBe(200);
+    expect((await image(adaPhone, options[0].id)).statusCode).toBe(200);
     await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`));
     // An archived class stays visible (read-only): the page says the choice is closed and nothing is written.
     const closed = await section();
-    expect(closed).toMatchObject({ canChoose: false, options: [] });
-    const refused = await choose(adaPhone, s.ctxA.id, options[0].id);
+    expect(closed).toMatchObject({ canChoose: false, options: [], character: options[0] });
+    const refused = await choose(adaPhone, s.ctxA.id, options[1].id);
     expect(refused.status).toBe(409);
     expect(refused.body.error.details.reason).toBe('CLASS_ARCHIVED');
-    expect(env.db.$client.prepare('select count(*) as n from class_point_choices').get()).toEqual({ n: 0 });
+    expect(env.db.$client.prepare('select count(*) as n from class_point_choices').get()).toEqual({ n: 1 });
+    // The image of the current choice is still served; any other picture, and Bora's view of it, is not.
+    expect((await image(adaPhone, options[0].id)).statusCode).toBe(200);
+    expect((await image(adaPhone, options[1].id)).statusCode).toBe(404);
+    expect((await image(boraPhone, options[0].id)).statusCode).toBe(404);
   });
 
   it('a deactivated student’s link stops: no page, no choice, no seen call (D-084)', async () => {
     await enable();
+    await ok(s.teacherA.get(`${base()}/rules`));
     const { options } = await section();
     await ok(s.admin.post(`/api/admin/students/${ada.id}/deactivate`));
     expect((await adaPhone.get('/api/student/page')).status).toBe(401);
@@ -264,6 +280,7 @@ describe('choosing a character at home (CPT-12, CPT-13, D-223)', () => {
 
   it('a teacher or a signed-out browser cannot use the student endpoints (access class student)', async () => {
     await enable();
+    await ok(s.teacherA.get(`${base()}/rules`));
     const { options } = await section();
     expect((await choose(s.teacherA, s.ctxA.id, options[0].id)).status).toBe(401);
     expect((await choose(new Client(env), s.ctxA.id, options[0].id)).status).toBe(401);

@@ -34,7 +34,7 @@ import { getActiveLesson, lessonForCommand, updateLesson } from '../lessons/serv
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, getYear, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRowsOn } from '../students/service.ts';
-import { boardCharacters, cardCharacter, characterStamp } from './characters.ts';
+import { boardCharacters, cardCharacter, characterStamp, ensureCharacterStarters } from './characters.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type P<T extends keyof typeof C.ClassPointsCommands> = z.infer<(typeof C.ClassPointsCommands)[T]>;
@@ -198,6 +198,8 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
   const context = assertOwnsContext(ctx, contextId);
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) return { enabled: false, pointRules: [], gives: [] };
   ensureStarterRules(ctx, context, getClass(ctx.db, context.classId));
+  // The starting pictures are seeded on the teacher's side, never in a student's page read (S38d).
+  ensureCharacterStarters(ctx, context.teacherId);
   const active = getActiveLesson(ctx.db, context.id);
   const now = ctx.now();
   const lessonRows = active && active.id === lessonId ? ctx.db.select().from(classPointEvents).where(eq(classPointEvents.lessonId, active.id)).orderBy(desc(classPointEvents.seq)).all() : [];
@@ -347,6 +349,7 @@ const getRule = (db: Db, id: string) => db.select().from(classPointRules).where(
 export function listRules(ctx: RequestContext, contextId: string) {
   const context = assertOwnsContext(ctx, contextId);
   ensureStarterRules(ctx, context, getClass(ctx.db, context.classId));
+  if (isModuleEnabled(ctx.db, context.id, MODULE)) ensureCharacterStarters(ctx, context.teacherId);
   const all = rulesOf(ctx.db, context.id, true);
   return { enabled: isModuleEnabled(ctx.db, context.id, MODULE), rules: [...all.filter((r) => r.archivedAt === null), ...all.filter((r) => r.archivedAt !== null)].map(ruleDto) };
 }
