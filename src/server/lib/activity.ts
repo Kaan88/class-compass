@@ -26,14 +26,16 @@ export interface StudentActivity {
    * classroom announcement of a lesson that runs now can name the child beside it (S42 second review, D-230).
    */
   late?: boolean;
+  /** The command (batch) that made the activity, when its awards must be traceable to it: the Undo of a Class Points give re-checks exactly the awards this give made (S38e, D-225). */
+  batchId?: string;
 }
 
 export type ActivityListener = (ctx: RequestContext, activity: StudentActivity) => void;
 
-/** What an activity that was taken back looked like: the same shape, and when the work first arrived (S38e, D-225: Undo of a give). */
+/** What an activity that was taken back looked like: the same shape, and the batch that is taken back (S38e, D-225: Undo of a give). */
 export interface StudentActivityRetraction extends StudentActivity {
-  /** Awards earned at or after this time (the arrival of what was taken back) are checked again. */
-  since: number;
+  /** Only the awards this batch made are checked again (never an award by time: an offline give keeps its tap time). */
+  batchId: string;
 }
 export type ActivityRetractListener = (ctx: RequestContext, retraction: StudentActivityRetraction) => void;
 

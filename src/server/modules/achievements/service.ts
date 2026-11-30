@@ -95,7 +95,7 @@ export function activeDefs(db: Db, context: ContextRow): DefRow[] {
 }
 
 // ---------------------------------------------------------------- awards
-function insertAward(ctx: RequestContext, d: DefRow, studentId: string, contextId: string, a: { source: AwardRow['source']; by: string | null; lessonId?: string | null; ref?: string | null; quiet?: boolean }): AwardRow {
+function insertAward(ctx: RequestContext, d: DefRow, studentId: string, contextId: string, a: { source: AwardRow['source']; by: string | null; lessonId?: string | null; ref?: string | null; batchId?: string | null; quiet?: boolean }): AwardRow {
   const row: AwardRow = {
     id: newId(),
     studentId,
@@ -106,6 +106,7 @@ function insertAward(ctx: RequestContext, d: DefRow, studentId: string, contextI
     awardedBy: a.by,
     source: a.source,
     sourceRef: a.ref ?? null,
+    sourceBatchId: a.batchId ?? null,
     nameSnapshot: d.name,
     iconSnapshot: d.icon,
     tierSnapshot: d.tier,
@@ -135,7 +136,7 @@ const liveAwardsOf = (db: Db, studentIds: readonly string[], contextId: string) 
  * Evaluate the automatic badges of some students in one class+subject (idempotent). Returns the new
  * awards. Does nothing while the module is off, automatic badges are off or the start was not chosen.
  */
-export function evaluate(ctx: RequestContext, context: ContextRow, studentIds: readonly string[], opts: { quiet?: boolean; source?: 'auto' | 'backfill'; ref?: string } = {}): AwardRow[] {
+export function evaluate(ctx: RequestContext, context: ContextRow, studentIds: readonly string[], opts: { quiet?: boolean; source?: 'auto' | 'backfill'; ref?: string; batchId?: string } = {}): AwardRow[] {
   if (!studentIds.length || !isModuleEnabled(ctx.db, context.id, 'achievements')) return [];
   const settings = settingsOf(ctx.db, context.id);
   if (!settings.autoEnabled || settings.startMode === null) return [];
@@ -149,7 +150,7 @@ export function evaluate(ctx: RequestContext, context: ContextRow, studentIds: r
     const f = facts.get(sid)!;
     for (const d of defs) {
       if (held.has(`${sid}:${d.id}`) || !ruleReached(ruleOf(d)!, f, since)) continue;
-      const row = insertAward(ctx, d, sid, context.id, { source: opts.source ?? 'auto', by: null, ref: opts.ref ?? null, quiet: opts.quiet ?? false });
+      const row = insertAward(ctx, d, sid, context.id, { source: opts.source ?? 'auto', by: null, ref: opts.ref ?? null, batchId: opts.batchId ?? null, quiet: opts.quiet ?? false });
       notifyAward(ctx, context, row);
       out.push(row);
       held.add(`${sid}:${d.id}`);
@@ -172,21 +173,24 @@ export function onActivity(ctx: RequestContext, a: StudentActivity): void {
       byContext.set(c.context.id, entry);
     }
   }
-  for (const { context, ids } of byContext.values()) evaluate(ctx, context, ids, { ref: `event:${a.source}`, ...(a.late ? { quiet: true } : {}) });
+  for (const { context, ids } of byContext.values()) evaluate(ctx, context, ids, { ref: `event:${a.source}`, ...(a.late ? { quiet: true } : {}), ...(a.batchId ? { batchId: a.batchId } : {}) });
 }
 
 /**
  * Retract listener (manifest, S38e, D-225): the Undo of a Class Points give took points (and the steps they reached)
- * back, so the automatic Class Points achievements those children earned since the give arrived are checked again
- * and the ones whose rule no longer holds are taken back (reason 'undo', audited, same transaction). Only awards whose rule
- * event is fed by Class Points (built-in or custom) and that were earned at or after the give's own time are looked at; a manual award or an older one is never touched. A
- * notification about a taken-back award stays in the list and reads as "gone" (the notifications module already does).
+ * back, so the automatic awards THAT GIVE made (they carry its batch id in `source_batch_id`) are checked again against their
+ * rule and the ones that no longer hold are taken back (reason 'undo', audited, same transaction). Attribution is by batch,
+ * never by time (a give queued offline keeps its tap time, so an unrelated award can be later than it), and it does not
+ * depend on the Achievements switch: an award the give made is corrected even if the module was switched off since, so it
+ * does not come back on re-enabling. Only rules fed by Class Points (built-in or custom) are looked at; a manual award, an
+ * award of another give or of another rule event is never touched. A notification about a taken-back award stays in the
+ * list and reads as "gone" (the notifications module already does).
  */
 export function onRetract(ctx: RequestContext, r: StudentActivityRetraction): void {
-  if (r.source !== 'classPoints' || !r.contextId || !isModuleEnabled(ctx.db, r.contextId, 'achievements')) return;
+  if (r.source !== 'classPoints' || !r.contextId) return;
   const context = ctx.db.select().from(teachingContexts).where(eq(teachingContexts.id, r.contextId)).get();
   if (!context) return;
-  const awards = liveAwardsOf(ctx.db, r.studentIds, context.id).filter((a) => a.source === 'auto' && a.awardedAt >= r.since);
+  const awards = liveAwardsOf(ctx.db, r.studentIds, context.id).filter((a) => a.source === 'auto' && a.sourceBatchId === r.batchId);
   if (!awards.length) return;
   const defs = new Map(ctx.db.select().from(achievementDefinitions).where(inArray(achievementDefinitions.id, [...new Set(awards.map((a) => a.achievementId))])).all().map((d) => [d.id, d]));
   const settings = settingsOf(ctx.db, context.id);

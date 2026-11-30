@@ -285,7 +285,7 @@ export function give(ctx: RequestContext, p: P<'classPoints.give'>, meta: Comman
   // The steps this give reaches are written in the same transaction; the board celebrates them (D-224).
   reachAfterGive(ctx, context, { batchId: meta.opId, studentIds, value: rule.value });
   // Plus points feed the lifetime achievements (S38e, D-225); a minus feeds nothing, so it never blocks one.
-  if (rule.value > 0) emitStudentActivity(ctx, { source: 'classPoints', studentIds, contextId: context.id });
+  if (rule.value > 0) emitStudentActivity(ctx, { source: 'classPoints', studentIds, contextId: context.id, batchId: meta.opId });
   updateLesson(ctx, lesson, {});
   return { batchId: meta.opId, studentIds, value: rule.value };
 }
@@ -318,9 +318,9 @@ export function undo(ctx: RequestContext, p: P<'classPoints.undo'>, meta: Comman
     now,
   );
   undoReachedRows(ctx, context, p.batchId, live.map((r) => r.studentId));
-  // The automatic Class Points achievements this give just earned are taken back if they no longer hold (D-221 row 21, D-225).
-  // `since` is the give's own `occurredAt` (never later than the server time of the handler, so never later than an award the give made); the command log's arrival time is written AFTER the handler and can be later than the award.
-  if (live[0]!.value > 0) retractStudentActivity(ctx, { source: 'classPoints', studentIds: live.map((r) => r.studentId), contextId: context.id, since: Math.min(...rows.map((r) => r.occurredAt)) });
+  // The automatic Class Points achievements this very give earned (they carry its batch id) are taken back if they no longer hold (D-221 row 21, D-225).
+  // Never by time: a give queued offline keeps its tap time and an unrelated award can sit after it.
+  if (live[0]!.value > 0) retractStudentActivity(ctx, { source: 'classPoints', studentIds: live.map((r) => r.studentId), contextId: context.id, batchId: p.batchId });
   updateLesson(ctx, lesson, {});
   return { batchId: p.batchId, alreadyUndone: false };
 }

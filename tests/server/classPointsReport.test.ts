@@ -362,6 +362,36 @@ describe('Undo takes back the achievements the give earned (CPT-2, CPT-14, D-225
     expect(left).toContain(other.id);
   });
 
+  it('Undo checks only the awards its own give made: a +1 tapped offline BEFORE a later give that earned a badge never takes that badge back (CPT-2, D-225)', async () => {
+    const { hand, great } = await lessonWithPoints();
+    await startAchievements();
+    const tapped = env.clock.t; // the +1 is tapped at 10:00 on a device that is offline
+    env.clock.advance(5 * 60_000);
+    await give(great, [ada]); // 10:05: this give earns the first-point badge
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    const line = (await ok(s.teacherA.get(`${base()}/history`))).lines.find((l: any) => l.studentId === ada && !l.voidedAt);
+    await ok(s.teacherA.post(`/api/teacher/class-points/events/${line.eventId}/void`, { reason: 'Given by mistake' })); // a void never takes a badge back
+    env.clock.advance(60_000);
+    const late = await cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId: hand, studentIds: [ada], givenAt: tapped }); // the queued +1 arrives at 10:06 with its 10:00 time
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    expect((await undo(late.result.batchId)).result.alreadyUndone).toBe(false);
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    expect(revokeAudits().n).toBe(0);
+  });
+
+  it('Undo completes the correction even when Achievements was switched off after the give, so the badge does not come back (CPT-2, D-225)', async () => {
+    const { hand } = await lessonWithPoints();
+    await startAchievements();
+    const g = await give(hand, [ada]);
+    expect(await awardsOf(ada)).toContain(defaultAchievementId('classPoints.first'));
+    const sw = (enabled: boolean) => ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/achievements`, { enabled }));
+    await sw(false);
+    await undo(g.result.batchId);
+    await sw(true);
+    expect(await awardsOf(ada)).toEqual([]);
+    expect(revokeAudits().n).toBe(1);
+  });
+
   it('a minus give that is undone never touches a badge', async () => {
     const { hand, minus } = await lessonWithPoints();
     await startAchievements();
