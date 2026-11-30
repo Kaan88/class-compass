@@ -98,8 +98,17 @@ export interface LiveGive {
  */
 export function liveGivesOf(db: Db, contextId: string, studentIds?: readonly string[]): LiveGive[] {
   if (studentIds && !studentIds.length) return [];
+  // An explicit column list: the void reason, who gave and who voided are never read here (reports and achievements get what and when only).
   return db
-    .select()
+    .select({
+      studentId: classPointEvents.studentId,
+      ruleId: classPointEvents.ruleId,
+      value: classPointEvents.value,
+      localDate: classPointEvents.localDate,
+      occurredAt: classPointEvents.occurredAt,
+      labelSnapshotJson: classPointEvents.labelSnapshotJson,
+      iconSnapshot: classPointEvents.iconSnapshot,
+    })
     .from(classPointEvents)
     .where(and(eq(classPointEvents.contextId, contextId), isNull(classPointEvents.voidedAt), studentIds ? inArray(classPointEvents.studentId, [...studentIds]) : undefined))
     .orderBy(asc(classPointEvents.seq))
