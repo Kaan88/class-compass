@@ -105,7 +105,9 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await expect(screen.getByTestId('points-result')).toContainText(`${first.fullName}: +1 Raised hand`);
     await screen.locator('label', { hasText: first.fullName }).getByTestId('points-student').check();
     await minusRule.click();
-    await expect(screen.getByTestId('points-result')).toContainText(`${first.fullName}: −1 Did not listen`);
+    // The receipt of a minus is neutral (no name, no rule); the named line is in the list below (rule 7 exception, D-220).
+    await expect(screen.getByTestId('points-result')).toContainText('Saved.');
+    await expect(screen.getByTestId('points-result')).not.toContainText(first.fullName);
     const lines = screen.getByTestId('points-given-line');
     await expect(lines).toHaveCount(2);
     await expect(lines.first()).toContainText(`${first.fullName}: −1 Did not listen`);
@@ -138,6 +140,19 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await view.getByRole('tab', { name: 'Achievements' }).click();
     await expect(view.getByTestId('achievements-panel')).toBeVisible();
     await expect(view.getByTestId('achievements-give')).toBeEnabled();
+    // The combined tab really gives a badge: choose a child and a badge, confirm, the celebration names the child, the note names the badge.
+    await view.getByTestId('achievements-give').click();
+    const award = d.getByTestId('achievements-dialog');
+    await award.locator('label', { hasText: second.fullName }).getByTestId('achievements-student').check();
+    const badge = award.getByTestId('achievements-badge').first();
+    const badgeName = (await badge.locator('strong').innerText()).trim();
+    await badge.click();
+    await award.getByTestId('achievements-confirm').click();
+    const moment = d.getByTestId('achievements-moment');
+    await expect(moment.getByTestId('achievements-moment-names')).toContainText(second.fullName);
+    await moment.getByTestId('achievements-moment-close').click();
+    await expect(view.getByTestId('achievements-note')).toContainText(badgeName);
+    await view.getByTestId('achievements-undo').first().click();
     const mix = await new AxeBuilder({ page: d }).include('[data-testid="dock-view-classPoints"]').analyze();
     expect(mix.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await view.getByTestId('dialog-close').click();

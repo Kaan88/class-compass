@@ -465,7 +465,7 @@ Basamaklar şöyle çalışır:
 **Bugün** altındaki **Sınıf puanları** sayfası her çocuğun puanını ad sırasıyla listeler.
 
 - **Sıfırla** bir çocuğu yeniden 0'dan başlatır; **Tüm sınıfı sıfırla** bunu her çocuk için yapar. Hiçbir şey kendiliğinden sıfırlanmaz ve dönem yoktur. Onay penceresi nelerin kaldığını söyler: geçmiş ve ulaşılan ödüller. Sıfırlamayı 10 dakika içinde geri alabilirsiniz.
-- **Geçmiş** verilen her puanı listeler; **Çocuk** ve **Tür** süzgeçleri vardır. **Geri al** bir satırın puanlarını bir nedenle geri alır. Neden çocuğa ve sınıfa gösterilmez, ancak okulun kayıtlarında (değişiklik geçmişi ve dışa aktarımlar) saklanır. Satır geçmişte kalır, geri alındı olarak işaretlenir. Sonradan puan geri almak, o puanların ulaştırdığı basamağı kaldırmaz; puan verme ekranındaki **Geri al** ise, 10 dakikası içinde kaldırır.
+- **Geçmiş** verilen her puanı listeler; **Çocuk** ve **Tür** süzgeçleri vardır. **Geri al** bir satırın puanlarını bir nedenle geri alır. Neden çocuğa ve sınıfa gösterilmez, ancak okulun kayıtlarında (değişiklik geçmişi ve yöneticinin tam dışa aktarması) saklanır; tek bir çocuğun dışa aktarmasında boş bırakılır. Satır geçmişte kalır, geri alındı olarak işaretlenir. Sonradan puan geri almak, o puanların ulaştırdığı basamağı kaldırmaz; puan verme ekranındaki **Geri al** ise, 10 dakikası içinde kaldırır.
 - **Ödüller**: bir çocuktan ödülü elle **Ödülü geri al** ile bir sebeple geri alabilir, sonra **Geri ver** ile geri verebilirsiniz. Çocuk ve sınıf sebebi hiç görmez; sebep değişiklik geçmişine ve çocuğun kendi dışa aktarımına yazılmaz, yöneticinin tam dışa aktarımında özel notlarınız gibi yer alır. Puanlar değişmez.
 
 ### Raporlar, başarılar ve yapay zekâ araçları

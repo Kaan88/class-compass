@@ -465,7 +465,7 @@ The **Privileges** page in **Today** lists every privilege a child reached, with
 The **Class points** page in **Today** lists each child's points in name order.
 
 - **Reset** starts one child again from 0; **Reset the whole class** does it for every child. Nothing resets by itself and there are no periods. The dialog says what stays: the history, and the rewards already reached. You can undo a reset for 10 minutes.
-- **History** lists every point given, with filters (**Child**, **Kind**). **Take back** removes a line's points, with a reason. The reason is hidden from the child and the class, but the school's records keep it (the history of changes and the data exports). The line stays in the history, marked as taken back. Taking back later points does not remove a step the points reached; Undo on the give screen does, within its 10 minutes.
+- **History** lists every point given, with filters (**Child**, **Kind**). **Take back** removes a line's points, with a reason. The reason is hidden from the child and the class, but the school's records keep it (the history of changes and the administrator's full export; one child's export leaves it blank). The line stays in the history, marked as taken back. Taking back later points does not remove a step the points reached; Undo on the give screen does, within its 10 minutes.
 - **Rewards**: you can take a reward away from a child by hand with **Take away** and a reason. The child and the class never see the reason, and it is not written in the history of changes or in the child's own export; the administrator's full export holds it, like your private notes. **Give back** later. The points do not change.
 
 ### Reports, achievements and AI tools

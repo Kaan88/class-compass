@@ -71,9 +71,10 @@ export const STUDENT_EXPORT_EXCLUDED = ['notifications'] as const;
 /**
  * Columns of a student's own rows that the teacher keeps to herself, like the private notes (D-114): blanked in the
  * per-student export, kept in the full administrator export. Class Points: the reason a teacher took a reward away
- * and who did it (S38b, D-221).
+ * and who did it (S38b, D-221), and the reason she gave when she took back a point in the teacher area (the void reason;
+ * Astra review 2026-11-30). The audit log and the full export keep both.
  */
-export const STUDENT_EXPORT_BLANKED: Readonly<Record<string, readonly string[]>> = { class_point_reached: ['take_reason', 'taken_by'] };
+export const STUDENT_EXPORT_BLANKED: Readonly<Record<string, readonly string[]>> = { class_point_reached: ['take_reason', 'taken_by'], class_point_events: ['void_reason'] };
 const STUDENT_COLUMNS = new Set(['student_id', 'owner_student_id', 'student_a', 'student_b', 'planned_student_id', 'actual_student_id', 'matched_student_id', 'created_student_id']);
 
 /** Where prepared exports wait for their download. */

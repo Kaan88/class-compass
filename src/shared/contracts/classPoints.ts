@@ -77,7 +77,7 @@ export const PointGive = z.object({
   value: z.number().int(),
   /** The children whose point still counts. */
   studentIds: z.array(z.string()),
-  /** Can Undo still take it back (10 minutes after the give)? */
+  /** Can Undo still take it back? 10 minutes from the give's ARRIVAL on the server to the Undo's arrival (never from the tap). */
   undoable: z.boolean(),
 });
 export type PointGive = z.infer<typeof PointGive>;
@@ -116,7 +116,7 @@ export const ClassPointsCommands = {
     /** The rule's value as the teacher saw it at the tap: a rule changed since (even to a minus) is refused with RULE_CHANGED. */
     ruleValue: z.number().int().optional(),
   }),
-  /** Takes a give of this lesson back (voids it, never deletes) within 10 minutes. Idempotent. */
+  /** Takes a give of this lesson back (voids it, never deletes) within 10 minutes, counted from the give's arrival to the Undo's arrival on the server (never from the tap). Idempotent. */
   'classPoints.undo': z.object({ ...LessonRef, batchId: z.string().uuid() }),
   'classPoints.chooseCharacter': ChooseCharacter,
 } as const;
