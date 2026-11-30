@@ -8,7 +8,7 @@
  * one; an id the adapter made up (`generatedId`) stays on our side.
  */
 import { AiCallError, aiRequest, assertKept, countBytes, failureOfStatus, finishWord, newStreamStats, readText, sseEvents, statusError, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, repairedCallId, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 const KEEP = new Set(['type', 'format', 'description', 'nullable', 'enum', 'properties', 'required', 'items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'anyOf', 'title']);
@@ -51,6 +51,9 @@ interface Content {
   parts: Array<Record<string, unknown>>;
 }
 
+/** A call id Gemini itself gave, as it goes back (a lone surrogate would break the request). */
+export const geminiCallId = (id: string) => repairedCallId(id, (s) => wellFormed(s) === s);
+
 export function geminiContents(messages: ChatMessage[]): Content[] {
   const out: Content[] = [];
   const push = (role: Content['role'], parts: Content['parts']) => {
@@ -62,15 +65,15 @@ export function geminiContents(messages: ChatMessage[]): Content[] {
   // Ids Gemini itself gave (made-up ones are never sent: Gemini would not know them).
   const providerIds = new Set(messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).filter((c) => !c.generatedId).map((c) => c.id) : [])));
   for (const m of messages) {
-    if (m.role === 'user') push('user', [{ text: wellFormed(m.content) }]);
+    if (m.role === 'user') push('user', m.content.trim() ? [{ text: wellFormed(m.content) }] : []);
     else if (m.role === 'assistant')
       push('model', [
         // A text part of white space only (a line break written before a tool call) is left out; half an emoji is replaced.
         ...(m.content.trim() ? [{ text: wellFormed(m.content) }] : []),
-        ...(m.toolCalls ?? []).map((c) => ({ functionCall: { ...(c.generatedId ? {} : { id: c.id }), name: c.name, args: wellFormedDeep(c.arguments) }, ...(c.signature ? { thoughtSignature: c.signature } : {}) })),
+        ...(m.toolCalls ?? []).map((c) => ({ functionCall: { ...(c.generatedId ? {} : { id: geminiCallId(c.id) }), name: c.name, args: wellFormedDeep(c.arguments) }, ...(c.signature ? { thoughtSignature: c.signature } : {}) })),
       ]);
     else
-      push('user', [{ functionResponse: { ...(providerIds.has(m.toolCallId) ? { id: m.toolCallId } : {}), name: m.name, response: m.isError ? { error: wellFormed(m.content) } : { content: wellFormed(m.content) } } }]);
+      push('user', [{ functionResponse: { ...(providerIds.has(m.toolCallId) ? { id: geminiCallId(m.toolCallId) } : {}), name: m.name, response: m.isError ? { error: wellFormed(m.content) } : { content: wellFormed(m.content) } } }]);
   }
   return out;
 }
@@ -78,7 +81,7 @@ export function geminiContents(messages: ChatMessage[]): Content[] {
 /** The error object of a Gemini body (a stream can wrap it in an array). */
 const errorOf = (d: any): any => (Array.isArray(d) ? d[0] : d)?.error;
 
-/** The codes of a Gemini error for the server log (`refusalHint`): the status word, the code, the field a violation names; never its sentence beyond what `refusalHint` allows. */
+/** The codes of a Gemini error for the server log (`refusalHint`): the status word, the code, the field a violation names; never its sentence. */
 function geminiHint(e: any): string | null {
   if (!e || typeof e !== 'object') return null;
   const violations: any[] = Array.isArray(e.details) ? e.details.flatMap((x: any) => (Array.isArray(x?.fieldViolations) ? x.fieldViolations : [])) : [];

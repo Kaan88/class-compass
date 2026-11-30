@@ -12,21 +12,19 @@
  * reasoning back as `reasoning_content` (OpenRouter: `reasoning`). A stream that ends with neither `[DONE]` nor a finish reason is
  * `STREAM_ENDED`; the finish reasons `insufficient_system_resource` and `aborted` are failures.
  */
-import crypto from 'node:crypto';
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, readText, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, refusedRequest, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, refusedRequest, repairedCallId, wellFormed, wellFormedDeep } from './repair.ts';
 import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMessage, type ReasoningField, type StopReason, type ToolDefinition } from './types.ts';
 
 /**
  * A call id as OpenAI accepts it (at most 40 characters). A longer one (another provider's, or one
  * made up before ids were shortened) becomes a hash of itself, the same for the call and its result.
  */
-export const openAiCallId = (id: string) => (id.length <= MAX_CALL_ID_LENGTH ? id : `cc_${crypto.createHash('sha256').update(id).digest('hex').slice(0, MAX_CALL_ID_LENGTH - 3)}`);
+export const openAiCallId = (id: string) => repairedCallId(id, (s) => s.length <= MAX_CALL_ID_LENGTH && wellFormed(s) === s);
 
 /**
  * The error of a refused request (HTTP 400, 413 or 422) for the server log, as codes (`refusalHint`, D-229): the
- * error type, the code (`context_length_exceeded`), a kind, the `param` the provider names, and for an unknown
- * kind only the provider's sentence with what it quotes removed. OpenAI, DeepSeek and most compatible servers answer
+ * error type, the code (`context_length_exceeded`), a kind and the `param` the provider names (as allow-listed field names only; never the provider's sentence). OpenAI, DeepSeek and most compatible servers answer
  * `{error: {message, type, param, code}}`; OpenRouter `{error: {code, message}}`.
  */
 export const openAiFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => (d?.error && typeof d.error === 'object' ? { type: d.error.type, code: d.error.code, field: d.error.param, message: d.error.message } : null));
@@ -44,7 +42,8 @@ export function openAiMessages(system: string, messages: ChatMessage[], opts: { 
   const wire = [
     ...(system ? [{ role: 'system', content: wellFormed(system) }] : []),
     ...messages.flatMap((m) => {
-      if (m.role === 'user') return [{ role: 'user', content: wellFormed(m.content) }];
+      // White space only is not sent as a user message either (some servers refuse it).
+      if (m.role === 'user') return m.content.trim() ? [{ role: 'user', content: wellFormed(m.content) }] : [];
       if (m.role === 'assistant') {
         // Neither text nor tool calls (white space only): not sent at all, as for Anthropic and Gemini (DeepSeek answers HTTP 400 to it).
         if (!m.content.trim() && !m.toolCalls?.length) return [];

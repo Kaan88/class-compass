@@ -5,7 +5,7 @@
  * the same role are merged, as the API requires alternating roles).
  */
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, refusedRequest, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, refusedRequest, repairedCallId, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -22,11 +22,13 @@ const LEADING_PATH = /^(?:messages|tools|system|model|max_tokens|tool_choice)(?:
 /**
  * The error of a refused request. A 400, 413 or 422 body (small, capped) is read for the server log
  * only, and only as codes: the error type, a kind from the fixed list and the field path the message
- * starts with (`messages.3.content.0.text`). The provider's sentence is never passed on to the person,
- * and is kept for the log only when the kind is not known, with everything it quotes removed
- * (`refusalHint`, shared with the other adapters).
+ * starts with (`messages.3.content.0.text`, allow-listed field names only). The provider's sentence is never
+ * passed on to the person and never logged (`refusalHint`, shared with the other adapters).
  */
 export const anthropicFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => ({ type: d?.error?.type, message: d?.error?.message, leadingPath: LEADING_PATH }));
+
+/** Anthropic's own format for a tool call id. */
+export const anthropicCallId = (id: string) => repairedCallId(id, (s) => /^[A-Za-z0-9_-]{1,64}$/u.test(s));
 
 export function anthropicMessages(messages: ChatMessage[]): Turn[] {
   const out: Turn[] = [];
@@ -37,14 +39,15 @@ export function anthropicMessages(messages: ChatMessage[]): Turn[] {
     else out.push({ role, content: blocks });
   };
   for (const m of messages) {
-    if (m.role === 'user') push('user', [{ type: 'text', text: wellFormed(m.content) }]);
+    // A text block of white space only is refused with HTTP 400, for a user's text as for an assistant's.
+    if (m.role === 'user') push('user', m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []);
     else if (m.role === 'assistant')
       push('assistant', [
         // A text block of white space only (a line break written before a tool call) is refused with HTTP 400.
         ...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []),
-        ...(m.toolCalls ?? []).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: wellFormedDeep(c.arguments) })),
+        ...(m.toolCalls ?? []).map((c) => ({ type: 'tool_use', id: anthropicCallId(c.id), name: c.name, input: wellFormedDeep(c.arguments) })),
       ]);
-    else push('user', [{ type: 'tool_result', tool_use_id: m.toolCallId, content: wellFormed(m.content), ...(m.isError ? { is_error: true } : {}) }]);
+    else push('user', [{ type: 'tool_result', tool_use_id: anthropicCallId(m.toolCallId), content: wellFormed(m.content), ...(m.isError ? { is_error: true } : {}) }]);
   }
   return out;
 }

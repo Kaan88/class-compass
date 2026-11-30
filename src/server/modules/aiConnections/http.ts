@@ -110,8 +110,8 @@ export class AiCallError extends Error {
   /**
    * What the provider said was wrong with the request (set by the adapter from a refused request's error
    * body or an error event, D-229): its error type, code, a kind from a fixed list and the field path it
-   * names; for an unknown kind also its sentence with everything it quotes removed, cut short. Never
-   * passed on to the person.
+   * names (second review: never the provider's sentence, whatever it quotes). Never passed on to the
+   * person.
    */
   providerHint: string | null = null;
   /**

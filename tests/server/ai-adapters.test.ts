@@ -16,7 +16,7 @@ import { AI_MAX_CHAT_RESPONSE_BYTES, AI_MAX_KEPT_CHARS, AI_MAX_RESPONSE_BYTES, A
 import { historyFor } from '../../src/server/modules/assistantChat/store.ts';
 import { reasoningFieldOf, sendsReasoningBack } from '../../src/server/modules/aiConnections/provider.ts';
 import { toolDefinitions } from '../../src/server/modules/aiConnections/tools.ts';
-import { mayHaveProcessed, usageOrEstimate } from '../../src/server/modules/assistantChat/agent.ts';
+import { mayHaveProcessed, providerFailureLog, usageOrEstimate } from '../../src/server/modules/assistantChat/agent.ts';
 import { allTools } from '../../src/server/modules/mcp/registry.ts';
 import { FAKE_KEYS, FakeProvider, openAiStream, startStallingServer } from '../ai-fake.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -123,7 +123,7 @@ describe('Anthropic: a refused request (production incident 2026-11-25, HTTP 400
       return true;
     };
     expect(((await run(anthropicAdapter, target(FAKE_KEYS.anthropic)).catch((e: unknown) => e)) as AiCallError).providerHint).toBe('invalid_request_error PROMPT_TOO_LONG');
-    // A kind the list does not know: the validator's sentence, without anything it quotes, short.
+    // A kind the list does not know: no sentence at all, only the kind and the field path.
     fake.override = (_r, res) => {
       fake.override = null;
       res.writeHead(400, { 'content-type': 'application/json' });
@@ -131,10 +131,7 @@ describe('Anthropic: a refused request (production incident 2026-11-25, HTTP 400
       return true;
     };
     const other = ((await run(anthropicAdapter, target(FAKE_KEYS.anthropic)).catch((e: unknown) => e)) as AiCallError).providerHint!;
-    expect(other.startsWith('invalid_request_error OTHER messages | messages: some new rule about <quoted> and <quoted> was broken')).toBe(true);
-    expect(other).not.toContain('Elif');
-    expect(other).not.toContain('secret');
-    expect(other.length).toBeLessThan(260);
+    expect(other).toBe('invalid_request_error OTHER messages');
   });
 
   it('never sends a text block of white space only, or half an emoji', () => {
@@ -892,9 +889,7 @@ describe('S41: OpenAI-style requests are repaired like Anthropic’s', () => {
     expect(long).toMatchObject({ failure: 'PROVIDER_ERROR', httpStatus: 400, providerHint: 'invalid_request_error context_length_exceeded PROMPT_TOO_LONG messages' });
     // A compatible server (DeepSeek's shape: the code repeats the type) refusing a field, quoting a person's name.
     const other = await refuse(400, { error: { message: "Invalid 'messages[3].content': got \"Elif Kaya\" in a reading log\n" + 'x'.repeat(500), type: 'invalid_request_error', param: 'messages[3].content', code: 'invalid_request_error' } });
-    expect(other.providerHint!.startsWith('invalid_request_error OTHER messages[3].content | Invalid <quoted>')).toBe(true);
-    expect(other.providerHint).not.toContain('Elif');
-    expect(other.providerHint!.length).toBeLessThan(300);
+    expect(other.providerHint).toBe('invalid_request_error OTHER messages[3].content');
     // OpenRouter's shape: a numeric code, no type.
     const router = await refuse(422, { error: { code: 422, message: 'tool_calls must be followed by tool messages' } });
     expect(router.providerHint).toBe('unknown 422 TOOL_PAIRING');
@@ -905,7 +900,7 @@ describe('S41: OpenAI-style requests are repaired like Anthropic’s', () => {
     expect(await refuse(401, { error: { message: 'Incorrect API key', type: 'invalid_request_error', code: 'invalid_api_key' } })).toMatchObject({ failure: 'KEY_REJECTED', providerHint: null });
     // Things that are not plain codes are dropped (a type that is a sentence, an object code, a param that holds text).
     const odd = await refuse(400, { error: { message: 'bad', type: 'Elif Kaya wrote this', code: { a: 1 }, param: 'a name with spaces' } });
-    expect(odd.providerHint).toBe('unknown OTHER | bad');
+    expect(odd.providerHint).toBe('unknown OTHER');
   });
 
   it('an error sent inside the stream or a plain JSON answer carries the same codes', async () => {
@@ -956,11 +951,11 @@ describe('S41: Gemini requests are repaired like Anthropic’s', () => {
     const field = await refuse(400, {
       error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Request contains an invalid argument.', details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'contents[2].parts[0]', description: 'Elif Kaya said so' }] }] },
     });
-    expect(field.providerHint).toBe('INVALID_ARGUMENT 400 OTHER contents[2].parts[0] | Request contains an invalid argument.');
+    expect(field.providerHint).toBe('INVALID_ARGUMENT 400 OTHER contents[2].parts[0]');
     expect(field.providerHint).not.toContain('Elif');
     // The validator's "at '<path>'" form: the path is kept, the quoted name inside the sentence is not.
     const named = await refuse(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: `Invalid JSON payload received. Unknown name "Elif Kaya" at 'tools[0].function_declarations[0]': Cannot find field.` } });
-    expect(named.providerHint!.startsWith('INVALID_ARGUMENT 400 OTHER tools[0].function_declarations[0] | Invalid JSON payload received. Unknown name <quoted> at <quoted>')).toBe(true);
+    expect(named.providerHint).toBe('INVALID_ARGUMENT 400 OTHER tools[0].function_declarations[0]');
     expect(named.providerHint).not.toContain('Elif');
     // A blank text part, in the array form Gemini's stream endpoint answers with.
     const blank = await refuse(400, [{ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Unable to submit request because it must have a text parameter.' } }]);
@@ -980,32 +975,61 @@ describe('S41: Gemini requests are repaired like Anthropic’s', () => {
   });
 });
 
-describe('S41 review: the quote scrub, field paths and in-stream errors', () => {
-  it('removes what a sentence quotes in every form a validator writes it (fictional names)', () => {
+describe('S41 review: the provider’s sentence is never logged; field paths are allow-listed', () => {
+  it('no name a sentence quotes (or echoes) reaches the hint, in any quoting style (fictional names)', () => {
     const cases = [
-      // An apostrophe in a word does not open a quote; the quote after it is removed.
       `The tool's input 'Elif Kaya' is not allowed`,
-      // Typographic quotes.
       `Bad value “Elif Kaya” for the field, also ‘Can Demir’ and «Ayse Yildiz»`,
-      // A pydantic repr: backslash-escaped quotes inside a quoted value.
       `Input should be a valid string [type=string_type, input_value='Can said "hi" to Elif\\'s mum', input_type=str]`,
-      // An unclosed quote: nothing after it is kept.
       `Bad value 'Elif Kaya never closed`,
+      // Second review (Astra): halfwidth and CJK corner quotes, a possessive that closes a quote early, an unquoted echo.
+      'Bad value ｢Elif Kaya｣ for the field',
+      'Bad value 「Elif Kaya」 for the field',
+      "'the twins' book belongs to Elif Kaya' is not allowed",
+      'Elif Kaya is not a valid enum value',
     ];
     for (const message of cases) {
       const hint = refusalHint({ type: 'invalid_request_error', message });
-      expect(hint).toContain('OTHER');
-      for (const name of ['Elif', 'Kaya', 'Can', 'Demir', 'Ayse', 'Yildiz', 'mum', 'hi"']) expect(hint, message).not.toContain(name);
+      expect(hint, message).toBe('invalid_request_error OTHER');
     }
-    expect(refusalHint({ type: 'invalid_request_error', message: `The tool's input 'Elif Kaya' is not allowed` })).toBe('invalid_request_error OTHER | The tool s input <quoted> is not allowed');
   });
 
-  it('keeps a field path only up to the segment that holds data, and reads OpenAI’s `messages.[3].content`', () => {
-    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: 'contents[1].parts[0].function_call.args.ElifKaya' })).toContain('contents[1].parts[0].function_call.args |');
-    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: 'contents[1].parts[0].function_call.args.ElifKaya' })).not.toContain('Elif');
-    expect(refusalHint({ type: 'e', message: 'x', field: 'messages[1].tool_calls[0].function.arguments.ElifKaya' })).not.toContain('Elif');
-    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'messages.[3].content.ElifKaya' })).toBe('invalid_request_error OTHER messages.[3].content | x');
-    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'messages.3.content' })).toContain('messages.3.content');
+  it('a field path holds only the request’s own field names and indexes; "at \'<text>\'" is not a path (second review)', () => {
+    // A known kind with a free word after "at": the word is not a field name, so no path.
+    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: "Please ensure that function call turn comes after a user turn at 'Elif'" })).toBe('INVALID_ARGUMENT TOOL_PAIRING');
+    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: "Invalid JSON payload at 'contents[1].parts[0].Elif'" })).toBe('INVALID_ARGUMENT OTHER contents[1].parts[0]');
+    expect(refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: 'contents[1].parts[0].function_call.args.ElifKaya' })).toBe('INVALID_ARGUMENT OTHER contents[1].parts[0].function_call.args');
+    expect(refusalHint({ type: 'e', message: 'x', field: 'messages[1].tool_calls[0].function.arguments.ElifKaya' })).toBe('unknown OTHER messages[1].tool_calls[0].function.arguments');
+    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'messages.[3].content.ElifKaya' })).toBe('invalid_request_error OTHER messages.[3].content');
+    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'messages.3.content' })).toBe('invalid_request_error OTHER messages.3.content');
+    expect(refusalHint({ type: 'invalid_request_error', message: 'x', field: 'ElifKaya.content' })).toBe('invalid_request_error OTHER');
+  });
+
+  it('a type or code that is not a documented one is not logged', () => {
+    expect(refusalHint({ type: 'Elif_Kaya', code: 'ElifKaya', message: 'x' })).toBe('unknown OTHER');
+    expect(refusalHint({ type: 'invalid_request_error', code: 'context_length_exceeded', message: 'x' })).toBe('invalid_request_error context_length_exceeded OTHER');
+  });
+
+  it('the final server log record of a refused request holds none of the Astra examples (record captured)', async () => {
+    const lines: unknown[] = [];
+    const messages = [
+      'messages.0.content: Bad value ｢Elif Kaya｣ for the field',
+      "'the twins' book belongs to Elif Kaya' is not allowed",
+      "Please ensure that function call turn comes after a user turn at 'Elif Kaya'",
+    ];
+    for (const message of messages) {
+      fake.override = (_r, res) => {
+        fake.override = null;
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { type: 'invalid_request_error', message } }));
+        return true;
+      };
+      const err = (await run(anthropicAdapter, target(FAKE_KEYS.anthropic)).catch((e: unknown) => e)) as AiCallError;
+      lines.push(providerFailureLog(err, { round: 1, connectionType: 'anthropic', model: 'm', elapsedMs: 5, retry: null }));
+    }
+    const text = JSON.stringify(lines);
+    for (const name of ['Elif', 'Kaya', 'twins', 'book']) expect(text).not.toContain(name);
+    expect(text).toContain('providerHint');
   });
 
   it('classifies a payload that is too large, and does not call every mention of a schema or thinking a tool or reasoning fault', () => {
@@ -1056,8 +1080,8 @@ describe('S41 re-review: Turkish apostrophes, other scripts’ quotes, cost boun
       expect(hint, message).toContain('OTHER');
       for (const name of ['Elif', 'Mehmet', 'Kaya', 'Ayşe', 'Ay e', 'Ayse', 'kitab']) expect(hint, message).not.toContain(name);
     }
-    expect(hintOf(`value 'Elif'in kitabı Ayşe' rejected`)).toBe('invalid_request_error OTHER | value <quoted> rejected');
-    expect(hintOf(`Bad 'Ayşe'nin' value`)).toBe('invalid_request_error OTHER | Bad <quoted> value');
+    expect(hintOf(`value 'Elif'in kitabı Ayşe' rejected`)).toBe('invalid_request_error OTHER');
+    expect(hintOf(`Bad 'Ayşe'nin' value`)).toBe('invalid_request_error OTHER');
   });
 
   it('quotes of other scripts stop the sentence, so what they hold is not logged', () => {
@@ -1065,7 +1089,7 @@ describe('S41 re-review: Turkish apostrophes, other scripts’ quotes, cost boun
       const hint = hintOf(`value ${open}Elif Kaya${close} z`);
       expect(hint, open).not.toContain('Elif');
       expect(hint, open).not.toContain('Kaya');
-      expect(hint, open).toContain('OTHER | value');
+      expect(hint, open).toBe('invalid_request_error OTHER');
     }
   });
 
@@ -1097,8 +1121,46 @@ describe('S41 re-review: Turkish apostrophes, other scripts’ quotes, cost boun
   it('a long numeric key after a data segment is not logged, and an odd path leaves no trailing dot', () => {
     const field = (f: string) => refusalHint({ type: 'INVALID_ARGUMENT', message: 'x', field: f });
     expect(field('contents[1].parts[0].function_call.args.05321234567')).not.toContain('0532');
-    expect(field('contents[1].parts[0].function_call.args.05321234567')).toContain('function_call.args |');
-    expect(field('contents[1].parts[0].function_call.args.[Elif]')).toContain('function_call.args |');
+    expect(field('contents[1].parts[0].function_call.args.05321234567')).toBe('INVALID_ARGUMENT OTHER contents[1].parts[0].function_call.args');
+    expect(field('contents[1].parts[0].function_call.args.[Elif]')).toBe('INVALID_ARGUMENT OTHER contents[1].parts[0].function_call.args');
     expect(field('messages.1.content.0.text')).toContain('messages.1.content.0.text');
+  });
+});
+
+describe('S41 second review: blank user text and provider call ids with half an emoji', () => {
+  const bad = `call_\uD83C`;
+  const history: ChatMessage[] = [
+    { role: 'user', content: '  \n' },
+    { role: 'user', content: 'Check my theme' },
+    { role: 'assistant', content: '', toolCalls: [{ id: bad, name: 'validate_theme', arguments: { file: 'a' } }] },
+    { role: 'tool', toolCallId: bad, name: 'validate_theme', content: 'ok' },
+  ];
+
+  it('Anthropic: a blank user text is not sent, and the call and its result carry the same repaired id', () => {
+    const turns = anthropicMessages(history);
+    expect(turns[0]).toEqual({ role: 'user', content: [{ type: 'text', text: 'Check my theme' }] });
+    const use = (turns[1]!.content[0] as { id: string }).id;
+    expect(use).toMatch(/^[A-Za-z0-9_-]{1,64}$/u);
+    expect((turns[2]!.content[0] as { tool_use_id: string }).tool_use_id).toBe(use);
+    expect(JSON.stringify(turns)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
+    // A valid id is sent as it is.
+    expect((anthropicMessages([{ role: 'assistant', content: '', toolCalls: [{ id: 'toolu_01', name: 'x', arguments: {} }] }])[0]!.content[0] as { id: string }).id).toBe('toolu_01');
+  });
+
+  it('OpenAI-style: a blank user text is not sent, and the ids match', () => {
+    const wire = openAiMessages('', history);
+    expect(wire[0]).toEqual({ role: 'user', content: 'Check my theme' });
+    const id = (wire[1] as any).tool_calls[0].id as string;
+    expect((wire[2] as any).tool_call_id).toBe(id);
+    expect(id).not.toContain('\uD83C');
+    expect(JSON.stringify(wire)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
+  });
+
+  it('Gemini: a blank user text is not sent, and the provider id of call and result match without a lone surrogate', () => {
+    const contents = geminiContents(history);
+    expect(contents[0]).toEqual({ role: 'user', parts: [{ text: 'Check my theme' }] });
+    const callId = (contents[1]!.parts[0] as any).functionCall.id as string;
+    expect((contents[2]!.parts[0] as any).functionResponse.id).toBe(callId);
+    expect(JSON.stringify(contents)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
   });
 });
