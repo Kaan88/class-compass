@@ -39,6 +39,7 @@ Fable look at them. Answer here, then record the outcome in the plan or a decisi
 | Raised | Question | Context |
 |---|---|---|
 | S38b builder, 2026-11-30 | Should a teacher get a notification when a child earns a privilege (a privilege step becomes owed)? Not built. | Today the privileges page and its menu tile badge show what is owed (D-222). A notification would go through `notify()` (CONVENTIONS → "Teacher notifications"); weigh noise in a class where many children pass a step at once (one per give, or a daily line?). |
+| S38e builder, 2026-11-30 | Should the administrator ever see minus counts in Class Points reports? Today no (plan section 10's recommendation, recorded in D-225 as awaiting the owner); AI tools never. | Teacher-only follows AGENTS rule 7's spirit; an administrator handling a family complaint might need them. |
 
 ## Checked: nothing older is missing a review
 
