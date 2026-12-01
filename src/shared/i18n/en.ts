@@ -751,7 +751,7 @@ export const en = {
   'error.RULE_NOT_AVAILABLE': 'This rule is no longer in use in this class.',
   'error.TOO_MANY_GIVES': 'Too many points in a short time. Wait a few minutes and try again.',
   'error.GIVE_NOT_IN_LESSON': 'These points belong to another lesson.',
-  'error.POINTS_UNDO_PASSED': 'Points can be taken back here for 10 minutes. Later, void them in the teacher area.',
+  'error.POINTS_UNDO_PASSED': 'Points can be taken back here for 10 minutes. Later, take them back in the teacher area.',
   'error.TOO_MANY_PLUS_RULES': 'This class already has 8 plus rules. Remove one first.',
   'error.TOO_MANY_MINUS_RULES': 'This class already has 8 minus rules. Remove one first.',
   'error.ACCOUNT_CHANGED': 'Your account changed in the meantime. Please try again.',

@@ -744,7 +744,7 @@ export const tr = {
   'error.RULE_NOT_AVAILABLE': 'Bu kural bu sınıfta artık kullanılmıyor.',
   'error.TOO_MANY_GIVES': 'Kısa sürede çok fazla puan verildi. Birkaç dakika bekleyip yeniden deneyin.',
   'error.GIVE_NOT_IN_LESSON': 'Bu puanlar başka bir derse ait.',
-  'error.POINTS_UNDO_PASSED': 'Puanlar burada 10 dakika içinde geri alınabilir. Sonrasında öğretmen alanından geçersiz sayın.',
+  'error.POINTS_UNDO_PASSED': 'Puanlar burada 10 dakika içinde geri alınabilir. Sonrasında öğretmen alanından geri alın.',
   'error.TOO_MANY_PLUS_RULES': 'Bu sınıfta zaten 8 artı puan kuralı var. Önce birini kaldırın.',
   'error.TOO_MANY_MINUS_RULES': 'Bu sınıfta zaten 8 eksi puan kuralı var. Önce birini kaldırın.',
   'error.ACCOUNT_CHANGED': 'Hesabınız bu arada değişti. Lütfen yeniden deneyin.',

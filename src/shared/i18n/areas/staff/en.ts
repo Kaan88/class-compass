@@ -3641,7 +3641,7 @@ export const en = {
   'classPoints.plusGroup': 'Plus points',
   'classPoints.minusGroup': 'Minus points',
   'classPoints.chooseFirst': 'Choose a child first, then tap a rule.',
-  'classPoints.noRules': 'This class has no rules yet. Add them in the teacher area (Class setup, Progress, Class point rules).',
+  'classPoints.noRules': 'This class has no rules yet. Add them in the teacher area (Class setup, Achievements and kind words, Class point rules).',
   'classPoints.valuePlus': 'plus {count} points',
   'classPoints.valuePlus_one': 'plus {count} point',
   'classPoints.valuePlus_other': 'plus {count} points',

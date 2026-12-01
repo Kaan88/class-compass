@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClassPointsLessonState, PointChange, PointRule } from '../../src/shared/contracts/classPoints.ts';
-import { en } from '../messages.ts';
+import { en, tr } from '../messages.ts';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
 
 const enqueue = vi.fn<(type: string, payload: unknown, meta: unknown) => string>(() => 'op-fictional-1');
@@ -191,4 +191,10 @@ describe('S45 items 2 and 4: the box the class reads', () => {
     expect(firstFitting(BOARD_FORMS, (f) => f === 'rule' || f === 'value')).toBe('rule');
     expect(firstFitting(BOARD_FORMS, () => false)).toBe('value');
   });
+});
+
+it.each([['en', en], ['tr', tr]] as const)('FR3: the "no rules yet" line sends the teacher to a Class setup tab that exists, by its own name (%s)', (_locale, messages) => {
+  expect(messages['classPoints.noRules']).toContain(messages['teacher.setup']);
+  expect(messages['classPoints.noRules']).toContain(messages['teacher.setupTab.progress']);
+  expect(messages['classPoints.noRules']).toContain(messages['classPoints.rules.title']);
 });
