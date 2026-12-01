@@ -14,7 +14,7 @@ import type { CommandMeta } from '../../lib/commands.ts';
 import { requireStudent, requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, forbidden, invalid, notFound } from '../../lib/errors.ts';
-import { assertMediaAllowed, deleteFileRow, getFileRow, ingestUpload, sendFile } from '../files/service.ts';
+import { assertMediaAllowed, deleteFileRow, getFileRow, ingestTemp, ingestUpload, sendFile, type IngestOptions } from '../files/service.ts';
 import { assertLessonRunning, getActiveLesson, lessonForCommand, settleLesson } from '../lessons/service.ts';
 import { studentScope } from '../links/scope.ts';
 import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../school/modules.ts';
@@ -192,27 +192,44 @@ export function deleteGroup(ctx: RequestContext, input: z.infer<typeof C.deleteC
   });
 }
 
-export async function uploadPicture(ctx: RequestContext, input: z.infer<typeof C.uploadCharacter.input>, req: FastifyRequest) {
+/** The school's switches and the teacher's tick: checked before a byte of an upload (one picture or a batch) is read. */
+export function assertUploadAllowed(ctx: RequestContext, confirmed: boolean | undefined): void {
+  assertLibraryAvailable(ctx.db);
+  assertMediaAllowed(ctx.db, 'character_picture', 'character');
+  if (confirmed !== true) throw invalid('Confirm the picture has no real child or private person and can be used in class', { reason: 'CONFIRM_REQUIRED' });
+}
+
+/** How one confirmed picture enters the library, whichever way its bytes arrived: same checks, same audit. */
+function pictureIngest(ctx: RequestContext, id: string, name: LocalizedTextValue, details: Record<string, unknown> = {}): IngestOptions {
   const ownerUserId = requireUser(ctx).id;
-  const checkPolicy = () => {
-    assertLibraryAvailable(ctx.db);
-    assertMediaAllowed(ctx.db, 'character_picture', 'character');
-  };
-  checkPolicy();
-  if (input.confirmed !== true) throw invalid('Confirm the picture has no real child or private person and can be used in class', { reason: 'CONFIRM_REQUIRED' });
-  const name = cleanName(input);
-  if (!name.en && !name.tr) throw invalid('Give the picture a name');
-  const id = newId();
-  await ingestUpload(ctx, req, {
+  return {
     kind: 'character_picture',
     ownerStudentId: null,
     onStored(db, row) {
-      checkPolicy(); // The school can turn the switch off while the bytes are arriving.
+      assertUploadAllowed(ctx, true); // The school can turn the switch off while the bytes are arriving.
       if (db.select({ id: users.id }).from(users).where(and(eq(users.id, ownerUserId), isNull(users.disabledAt))).get() === undefined) throw missing();
       db.insert(classPointPictures).values({ id, ownerUserId, fileId: row.id, nameJson: name, starting: false }).run();
-      auditPicture(ctx, 'upload', id, { fileId: row.id, confirmed: true });
+      auditPicture(ctx, 'upload', id, { fileId: row.id, confirmed: true, ...details });
     },
-  });
+  };
+}
+
+export async function uploadPicture(ctx: RequestContext, input: z.infer<typeof C.uploadCharacter.input>, req: FastifyRequest) {
+  assertUploadAllowed(ctx, input.confirmed);
+  const name = cleanName(input);
+  if (!name.en && !name.tr) throw invalid('Give the picture a name');
+  const id = newId();
+  await ingestUpload(ctx, req, pictureIngest(ctx, id, name));
+  return { id, name };
+}
+
+/**
+ * One picture of a batch (S45), from a temp file the caller received and measured (`characterBatch.ts`). The caller
+ * has run `assertUploadAllowed` once for the batch; everything after the bytes is the single upload's path.
+ */
+export async function storeBatchPicture(ctx: RequestContext, tmp: string, fileName: string | null, name: LocalizedTextValue): Promise<C.CharacterOption> {
+  const id = newId();
+  await ingestTemp(ctx, tmp, fileName, pictureIngest(ctx, id, name, { batch: true }));
   return { id, name };
 }
 

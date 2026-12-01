@@ -166,6 +166,15 @@ async function receiveToTemp(ctx: RequestContext, req: FastifyRequest, kind: Fil
  */
 export async function ingestUpload(ctx: RequestContext, req: FastifyRequest, opts: IngestOptions): Promise<FileRow> {
   const { tmp, filename } = await receiveToTemp(ctx, req, opts.kind);
+  return ingestTemp(ctx, tmp, filename, opts);
+}
+
+/**
+ * The pipeline after the bytes arrived (S45): `tmp` is a file from `newTempPath` that is at most the kind's size
+ * limit, `filename` a name cleaned by `cleanFileName`. The temp file is always consumed (moved or removed).
+ * For callers that receive several files in one request and count the bytes themselves (character picture batches).
+ */
+export async function ingestTemp(ctx: RequestContext, tmp: string, filename: string | null, opts: IngestOptions): Promise<FileRow> {
   const keys: string[] = [];
   try {
     // Videos (D-193): the container's own bytes decide (MP4/MOV ftyp with a picture track, WebM EBML).

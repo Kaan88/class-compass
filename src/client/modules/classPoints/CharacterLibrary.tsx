@@ -15,10 +15,34 @@ import { Alert } from '../../ui/Feedback.tsx';
 import { Select, Toggle, TextField } from '../../ui/Fields.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
-import { IconImage, IconUpload } from '../../ui/icons.tsx';
+import { IconCheck, IconImage, IconMinus, IconUpload } from '../../ui/icons.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { CHARACTER_LIBRARY_KEY as LIBRARY_KEY } from './classPointsClient.ts';
 
 const hasName = (name: LocalizedTextValue) => Boolean(name.en?.trim() || name.tr?.trim());
+
+/** What the server answered for each file of a batch (S45): which pictures were added, which were not and why, in words. */
+function BatchResults({ results }: { results: C.CharacterBatchResult[] }) {
+  const { t, locale } = useI18n();
+  const added = results.filter((r) => r.picture).length;
+  return (
+    <div className="cc-character-results cc-stack" role="status" data-testid="character-batch-results">
+      <h3 className="cc-h3">{t('classPoints.character.batch.title')}</h3>
+      <p>{t('classPoints.character.batch.summary', { added, failed: results.length - added })}</p>
+      <ul>
+        {results.map((r, i) => (
+          <li key={i} data-ok={r.picture ? 'true' : 'false'}>
+            {r.picture ? <IconCheck /> : <IconMinus />}
+            <span>
+              {r.file ? <><strong>{r.file}</strong>{' '}</> : null}
+              {r.picture ? t('classPoints.character.batch.added', { name: pickText(r.picture.name, locale) }) : t(`classPoints.character.batch.reason.${r.reason ?? 'FAILED'}`, { max: C.CHARACTER_BATCH.maxPictures })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function PictureUpload() {
   const { t } = useI18n();
@@ -26,34 +50,67 @@ function PictureUpload() {
   const run = useRun();
   const [name, setName] = useState<LocalizedTextValue>({});
   const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [results, setResults] = useState<C.CharacterBatchResult[] | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const tooMany = files.length > C.CHARACTER_BATCH.maxPictures;
+  const reset = () => {
+    setFile(null);
+    setFiles([]);
+    setName({});
+    setConfirmed(false); // The tick is given again for the next picture or batch.
+  };
   async function save() {
     if (!file || !confirmed || !hasName(name)) return;
     setBusy(true);
     const done = await run(() => upload(C.uploadCharacter, { ...name, confirmed }, file), { success: t('classPoints.character.uploaded'), invalidate: [LIBRARY_KEY] });
     setBusy(false);
+    if (done) reset();
+  }
+  async function saveMany() {
+    if (!files.length || tooMany || !confirmed) return;
+    setBusy(true);
+    setResults(null);
+    // One request and one tick for the whole batch; the answer lists every file. The names go into the languages the name fields show.
+    const done = await run(() => upload(C.uploadCharacterBatch, { confirmed, en: locales.includes('en'), tr: locales.includes('tr') }, files), { invalidate: [LIBRARY_KEY] });
+    setBusy(false);
     if (!done) return;
-    setFile(null);
-    setName({});
-    setConfirmed(false);
+    setResults(done.results);
+    reset();
   }
   return (
     <section className="cc-card cc-stack" aria-labelledby="cc-character-upload">
       <h2 id="cc-character-upload" className="cc-h2">{t('classPoints.character.upload')}</h2>
       <p>{t('classPoints.character.rules')}</p>
       <p className="cc-muted">{t('classPoints.character.fileHint')}</p>
-      <LangFields label={t('classPoints.character.name')} value={name} onChange={setName} locales={locales} maxLength={C.CHARACTER_NAME_MAX} />
       <label className="cc-character-check">
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
         <span>{t('classPoints.character.confirm')}</span>
       </label>
       {confirmed ? (
-        <div className="cc-row cc-wrap">
-          <FilePick id="cc-character-file" label={t('classPoints.character.pickFile')} icon={<IconImage />} accept={ACCEPT_HINT.character_picture} onFiles={(files) => setFile(files[0] ?? null)} {...(file ? { status: file.name } : {})} />
-          <Button variant="primary" onPress={() => void save()} isDisabled={!file || !hasName(name) || busy}><IconUpload />{t('classPoints.character.uploadOne')}</Button>
-        </div>
+        <>
+          <div className="cc-stack" role="group" aria-labelledby="cc-character-upload-one">
+            <h3 id="cc-character-upload-one" className="cc-h3">{t('classPoints.character.one')}</h3>
+            <LangFields label={t('classPoints.character.name')} value={name} onChange={setName} locales={locales} maxLength={C.CHARACTER_NAME_MAX} />
+            <div className="cc-row cc-wrap cc-character-upload-row">
+              <FilePick id="cc-character-file" label={t('classPoints.character.pickFile')} icon={<IconImage />} accept={ACCEPT_HINT.character_picture} onFiles={(picked) => setFile(picked[0] ?? null)} {...(file ? { status: file.name } : {})} />
+              <Button variant="primary" size="big" onPress={() => void save()} isDisabled={!file || !hasName(name) || busy}><IconUpload />{t('classPoints.character.uploadOne')}</Button>
+            </div>
+          </div>
+          <div className="cc-stack" role="group" aria-labelledby="cc-character-upload-many">
+            <h3 id="cc-character-upload-many" className="cc-h3">{t('classPoints.character.many')}</h3>
+            <p className="cc-muted">{t('classPoints.character.manyHint', { max: C.CHARACTER_BATCH.maxPictures })}</p>
+            <div className="cc-row cc-wrap cc-character-upload-row">
+              <FilePick id="cc-character-files" testId="character-batch-files" label={t('classPoints.character.pickMany')} icon={<IconImage />} accept={C.CHARACTER_BATCH_ACCEPT} multiple onFiles={setFiles}
+                {...(files.length ? { status: t(tooMany ? 'classPoints.character.tooMany' : 'classPoints.character.chosen', { count: files.length, max: C.CHARACTER_BATCH.maxPictures }) } : {})} />
+              <Button variant="primary" size="big" onPress={() => void saveMany()} isDisabled={!files.length || tooMany || busy}><IconUpload />{t('classPoints.character.uploadMany')}</Button>
+            </div>
+          </div>
+        </>
       ) : null}
+      {busy ? <p role="status">{t('classPoints.character.uploading')}</p> : null}
+      {results ? <BatchResults results={results} /> : null}
     </section>
   );
 }
@@ -177,8 +234,8 @@ export function CharacterLibrary() {
       {query.error ? <Alert>{errorText(t, query.error)}</Alert> : null}
       {data ? (
         <>
-          {data.uploadsEnabled ? <PictureUpload /> : <p className="cc-muted">{t('classPoints.character.uploadOff')}</p>}
-          <div className="cc-row cc-wrap">
+          {data.uploadsEnabled ? <PictureUpload /> : <OffHint who="adminModules" testId="character-uploads-off">{t('classPoints.character.uploadsOff')}</OffHint>}
+          <div className="cc-row cc-wrap cc-character-tools">
             <Button onPress={() => setGroupEdit('new')}>{t('classPoints.character.makeGroup')}</Button>
             <Select label={t('classPoints.character.filter')} value={context} items={[{ id: '', label: t('classPoints.character.allClasses') }, ...[...contextNames].map(([id, label]) => ({ id, label }))]} onChange={setContext} />
           </div>

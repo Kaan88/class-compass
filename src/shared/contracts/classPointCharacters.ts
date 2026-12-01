@@ -1,5 +1,6 @@
 /** D-223: character pictures are private assets, not student avatars or AI tool data. */
 import { z } from 'zod';
+import { pii } from '../pii.ts';
 import { LocalizedText, Ok, endpoint } from './define.ts';
 import { Id, QueryBool, RequiredLocalizedText } from './school.ts';
 
@@ -54,6 +55,45 @@ export const uploadCharacter = endpoint({
   method: 'POST', path: `${teacherPath}/pictures`, access: 'teacher',
   input: z.object({ en: nameField, tr: nameField, confirmed: QueryBool.optional() }),
   output: CharacterOption,
+});
+/**
+ * Several pictures in one request (S45): multipart with up to `maxPictures` `file` parts, each a still picture or a
+ * .zip of pictures. Every picture passes the single upload's checks; the limits bound what one request can cost.
+ */
+const MB = 1024 * 1024;
+export const CHARACTER_BATCH = {
+  /** Pictures tried per request, zip entries included. */
+  maxPictures: 50,
+  /** Bytes received per request (pictures and zips as sent). */
+  maxBytes: 100 * MB,
+  /** One zip as sent. */
+  zipMaxBytes: 50 * MB,
+  /** Entries of one zip, folders and skipped files included. */
+  zipMaxEntries: 200,
+  /** Bytes unpacked from zips per request, counted while unpacking. */
+  zipMaxInflatedBytes: 100 * MB,
+} as const;
+/** `accept` hint of the batch picker; the server decides by content. */
+export const CHARACTER_BATCH_ACCEPT = 'image/jpeg,image/png,image/webp,.zip,application/zip';
+/** Why one file of a batch was not added. The first eight are the single upload's reasons. */
+export const CHARACTER_BATCH_REASONS = [
+  'FILE_TYPE_NOT_ALLOWED', 'FILE_EMPTY', 'FILE_TOO_LARGE', 'IMAGE_ANIMATED', 'IMAGE_TOO_LARGE', 'IMAGE_HEIC', 'IMAGE_UNREADABLE', 'QUOTA_GLOBAL',
+  'MEDIA_DISABLED', 'NAME_REQUIRED', 'BATCH_FULL', 'BATCH_TOO_LARGE',
+  'ZIP_UNREADABLE', 'ZIP_ENCRYPTED', 'ZIP_TOO_LARGE', 'ZIP_TOO_MANY_ENTRIES', 'ZIP_EMPTY', 'FAILED',
+] as const;
+export type CharacterBatchReason = (typeof CHARACTER_BATCH_REASONS)[number];
+const BatchResult = z.object({
+  /** The file's own name without any path (a zip entry's base name). */
+  file: z.string().max(120).meta(pii('teacherText')),
+  reason: z.enum(CHARACTER_BATCH_REASONS).nullable(),
+  picture: CharacterOption.nullable(),
+});
+export type CharacterBatchResult = z.infer<typeof BatchResult>;
+export const uploadCharacterBatch = endpoint({
+  method: 'POST', path: `${teacherPath}/picture-batches`, access: 'teacher',
+  /** `en` / `tr`: the languages the names (taken from the file names) are stored in; both when neither is sent. */
+  input: z.object({ confirmed: QueryBool.optional(), en: QueryBool.optional(), tr: QueryBool.optional() }),
+  output: z.object({ results: z.array(BatchResult) }),
 });
 export const editCharacter = endpoint({
   method: 'PATCH', path: `${teacherPath}/pictures/:pictureId`, access: 'teacher',
