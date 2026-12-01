@@ -60,9 +60,10 @@ export const uploadCharacter = endpoint({
  * Several pictures in one request (S45): multipart with up to `maxPictures` `file` parts, each a still picture or a
  * .zip of pictures. Every picture passes the single upload's checks; the limits bound what one request can cost.
  * S46 (D-244): an optional text field `names` before the file parts: a JSON array of at most `maxPictures` names (each at
- * most `CHARACTER_NAME_MAX` after trimming), index-aligned with the picture parts in order (a .zip part has no entry). An
- * empty entry, or a picture without one, is named from its file name (`nameFromFileName`); a malformed field refuses the
- * request (`BAD_REQUEST`) before a file is read; a field after the first file part is ignored.
+ * most `CHARACTER_NAME_MAX` after trimming), index-aligned with the file parts in order (a .zip part takes an empty entry, and
+ * a part with a name that turns out to be a zip is refused as `FILE_TYPE_NOT_ALLOWED`, so every named part has exactly one
+ * result). An empty entry, or a picture without one, is named from its file name (`nameFromFileName`); a malformed field
+ * refuses the request (`BAD_REQUEST`) before a file is read; a field after the first file part is ignored.
  */
 const MB = 1024 * 1024;
 export const CHARACTER_BATCH = {

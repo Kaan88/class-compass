@@ -50,6 +50,12 @@ describe('nameFromFileName (S46, D-244)', () => {
     expect(nameFromFileName('ilkbahar_kuşu.png', 'en')).toBe('Ilkbahar kuşu');
   });
 
+  it('a name the browser or a zip could not read (control or replacement characters) is no name (S46 review)', () => {
+    expect(nameFromFileName('iek_kedi.png', 'tr')).toBe('');
+    expect(nameFromFileName('�i�ek_kedi.png', 'tr')).toBe('');
+    expect(nameFromFileName('Çiçek_kedi.png', 'tr')).toBe('Çiçek kedi');
+  });
+
   it('at most the name limit, cut between words', () => {
     const long = `${'Very long character name '.repeat(5)}end.png`;
     const name = nameFromFileName(long);

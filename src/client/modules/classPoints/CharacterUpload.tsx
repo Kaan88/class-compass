@@ -14,6 +14,10 @@
  * in requests of at most 50 pictures and 90 MB (`CHARACTER_BATCH`), one after another, each with the names of its
  * pictures (`names`). After adding, "N pictures added" takes the focus, the new pictures are marked "New" in the library
  * (`onAdded`), and pictures the server refused stay listed with their reason and "Try these again".
+ *
+ * Review fixes: pictures chosen or dropped while an upload runs (or while a .zip is still opening) stay in the list (only the
+ * pictures that were sent are cleared), and Add waits for a .zip that is still opening; "Adjust" says "Opening the picture…"
+ * while it decodes, can be cancelled (Cancel or Escape) and gives the focus back to its picture's Adjust button.
  */
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,11 +26,12 @@ import * as C from '../../../shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
 import { upload } from '../../lib/api.ts';
 import { errorText } from '../../lib/errors.ts';
+import { formatBytes } from '../../lib/images.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { useEditorLocales } from '../../ui/LangFields.tsx';
-import { IconAlert, IconCheck, IconImage, IconMove, IconNote, IconTrash, IconUndo, IconUpload } from '../../ui/icons.tsx';
+import { IconAlert, IconCheck, IconImage, IconMove, IconNote, IconTrash, IconUndo, IconUpload, IconX } from '../../ui/icons.tsx';
 import type { EditState, PictureSource } from '../../ui/pictureCrop.ts';
 import { CHARACTER_LIBRARY_KEY as LIBRARY_KEY } from './classPointsClient.ts';
 import { CircleAdjust, openPicture } from './CircleAdjust.tsx';
@@ -78,7 +83,8 @@ export function requestsOf<T>(items: readonly T[], size: (item: T) => number): T
 }
 
 /** What still keeps the pictures from being added, as the line under the button says it; null when nothing does. */
-export function missingLine(items: readonly UploadItem[], ticked: boolean): Text | null {
+export function missingLine(items: readonly UploadItem[], ticked: boolean, opening = false): Text | null {
+  if (opening && items.length) return { key: 'classPoints.upload.missing.opening' };
   const usable = items.filter((i) => !i.refused);
   if (!usable.length) return items.length ? { key: 'classPoints.upload.missing.none' } : null;
   const unnamed = usable.filter((i) => i.kind === 'picture' && !i.name.trim()).length;
@@ -96,7 +102,11 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   const [busy, setBusy] = useState(false);
   const [tooMany, setTooMany] = useState(false);
   const [emphasis, setEmphasis] = useState(0);
-  const [adjusting, setAdjusting] = useState<{ id: string; source: PictureSource | null } | null>(null);
+  const [opening, setOpening] = useState(0);
+  /** The picture being adjusted: its source, `undefined` while it opens, `null` when it cannot be opened here. */
+  const [adjusting, setAdjusting] = useState<{ id: string; source: PictureSource | null | undefined } | null>(null);
+  /** The picture whose Adjust button takes the focus back when its editor closes. */
+  const refocus = useRef<string | null>(null);
   const [outcome, setOutcome] = useState<{ added: number; failed: Array<{ item: UploadItem | null; file: string; reason: Text | string }> } | null>(null);
   const tick = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
@@ -126,11 +136,16 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   useEffect(() => {
     if (outcome) status.current?.focus();
   }, [outcome]);
+  useEffect(() => {
+    if (adjusting || !refocus.current) return;
+    document.getElementById(`${uid}-adjust-${refocus.current}`)?.focus();
+    refocus.current = null;
+  }, [adjusting, uid]);
 
   const pictureItem = (file: File, zipName?: string): UploadItem => {
     const tooBig = file.size > UPLOAD_LIMITS.character_picture;
     const picture = file.size > 0 && (PICTURE_TYPES.test(file.type) || (!file.type && PICTURE_NAMES.test(file.name)) || (file.type === 'application/octet-stream' && PICTURE_NAMES.test(file.name)));
-    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: (file.size / MB).toFixed(1) } } : picture ? null : { key: 'classPoints.upload.reason.notPicture' };
+    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: formatBytes(file.size, locale) } } : picture ? null : { key: 'classPoints.upload.reason.notPicture' };
     return { id: `u${(seq += 1)}`, file, kind: 'picture', url: picture && !tooBig ? makeUrl(file) : null, name: refused ? '' : nameFromFileName(file.name, nameLocale), ...(zipName ? { zipName } : {}), refused, adjusted: null, edit: null };
   };
   const refusedItem = (fileName: string, reason: Text): UploadItem => ({ id: `u${(seq += 1)}`, file: new File([], fileName), kind: 'picture', url: null, name: '', refused: reason, adjusted: null, edit: null });
@@ -139,17 +154,24 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     if (!files.length) return;
     setOutcome(null);
     const next: UploadItem[] = [];
-    for (const f of files) {
-      if (!isZip(f)) next.push(pictureItem(f));
-      else if (!canOpenZips()) next.push({ id: `u${(seq += 1)}`, file: f, kind: 'zip', url: null, name: '', refused: null, adjusted: null, edit: null });
-      else {
-        const inside = await zipEntries(f);
-        if (typeof inside === 'string') next.push(refusedItem(f.name, { key: `classPoints.character.batch.reason.${inside}` }));
+    // While a zip opens, Add waits (the line under it says so) instead of sending the list without its pictures.
+    const opens = canOpenZips() && files.some(isZip);
+    if (opens) setOpening((n) => n + 1);
+    try {
+      for (const f of files) {
+        if (!isZip(f)) next.push(pictureItem(f));
+        else if (!canOpenZips()) next.push({ id: `u${(seq += 1)}`, file: f, kind: 'zip', url: null, name: '', refused: null, adjusted: null, edit: null });
         else {
-          for (const p of inside.files) next.push(pictureItem(p, f.name));
-          for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: t(`classPoints.character.batch.reason.${r.reason}`) } }));
+          const inside = await zipEntries(f);
+          if (typeof inside === 'string') next.push(refusedItem(f.name, { key: `classPoints.character.batch.reason.${inside}` }));
+          else {
+            for (const p of inside.files) next.push(pictureItem(p, f.name));
+            for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: t(`classPoints.character.batch.reason.${r.reason}`) } }));
+          }
         }
       }
+    } finally {
+      if (opens) setOpening((n) => n - 1);
     }
     setItems((cur) => {
       const room = C.CHARACTER_PICTURES_PER_MINUTE - cur.filter((i) => !i.refused).length;
@@ -175,13 +197,18 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
       return cur.filter((i) => i.id !== id);
     });
   const startAdjust = async (it: UploadItem) => {
-    setAdjusting({ id: it.id, source: null });
+    setAdjusting({ id: it.id, source: undefined });
     const source = await openPicture(it.file);
     setAdjusting((cur) => (cur?.id === it.id ? { id: it.id, source } : cur));
   };
+  /** Closes the editor (or its message) of one picture and gives the focus back to that picture's Adjust button. */
+  const closeAdjust = (id: string) => {
+    refocus.current = id;
+    setAdjusting((cur) => (cur?.id === id ? null : cur));
+  };
 
   const usable = items.filter((i) => !i.refused);
-  const missing = missingLine(items, ticked);
+  const missing = missingLine(items, ticked, opening > 0);
   const unnamed = usable.filter((i) => i.kind === 'picture' && !i.name.trim()).length;
   const missingId = `${uid}-missing`;
 
@@ -207,14 +234,25 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     const added: string[] = [];
     const failed: Array<{ item: UploadItem | null; file: string; reason: Text | string }> = [];
     const blobOf = (i: UploadItem) => (i.adjusted ? new File([i.adjusted], i.file.name, { type: 'image/png' }) : i.file);
+    // Pictures chosen or dropped while this runs are not part of it: only these leave the list at the end.
+    const sent = items;
     for (const group of requestsOf(pictures, (i) => (i.adjusted ?? i.file).size)) {
       try {
         const r = await upload(C.uploadCharacterBatch, { confirmed: true, en, tr }, group.map(blobOf), undefined, undefined, { names: JSON.stringify(group.map((i) => i.name.trim())) });
-        group.forEach((item, k) => {
-          const res = r.results[k];
-          if (res?.picture) added.push(res.picture.id);
-          else failed.push({ item, file: item.file.name, reason: { key: `classPoints.character.batch.reason.${res?.reason ?? 'FAILED'}` } });
-        });
+        // One answer per picture sent (the server answers a named part once). Should that ever not hold, the answers are
+        // listed by their own file names rather than put on the wrong thumbnails.
+        if (r.results.length === group.length) {
+          group.forEach((item, k) => {
+            const res = r.results[k]!;
+            if (res.picture) added.push(res.picture.id);
+            else failed.push({ item, file: item.file.name, reason: { key: `classPoints.character.batch.reason.${res.reason ?? 'FAILED'}` } });
+          });
+        } else {
+          for (const res of r.results) {
+            if (res.picture) added.push(res.picture.id);
+            else failed.push({ item: null, file: res.file, reason: { key: `classPoints.character.batch.reason.${res.reason ?? 'FAILED'}` } });
+          }
+        }
       } catch (err) {
         for (const item of group) failed.push({ item, file: item.file.name, reason: errorText(t, err) });
       }
@@ -234,8 +272,9 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     await qc.invalidateQueries({ queryKey: LIBRARY_KEY });
     // The thumbnails clear (their previews go, except those of pictures to try again) and the tick is asked again next time.
     const keep = new Set(failed.flatMap((f) => (f.item ? [f.item.id] : [])));
-    for (const i of items) if (!keep.has(i.id)) dropUrl(i.url);
-    setItems([]);
+    for (const i of sent) if (!keep.has(i.id)) dropUrl(i.url);
+    const sentIds = new Set(sent.map((i) => i.id));
+    setItems((cur) => cur.filter((i) => !sentIds.has(i.id)));
     setTicked(false);
     setTooMany(false);
     setBusy(false);
@@ -267,6 +306,11 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         <p>{t('classPoints.upload.drop')}</p>
         <FilePick id={`${uid}-files`} testId="character-files" label={t('classPoints.upload.choose')} icon={<IconImage />} accept={C.CHARACTER_BATCH_ACCEPT} multiple onFiles={(files) => void addFiles(files)} />
       </div>
+      {opening ? (
+        <p className="cc-muted" role="status" data-testid="character-opening-zip">
+          {t('classPoints.upload.openingZip')}
+        </p>
+      ) : null}
       {tooMany ? (
         <p className="cc-row cc-upload-note" role="status">
           <IconAlert />
@@ -327,7 +371,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
                   )}
                   <div className="cc-row cc-wrap cc-upload-item__tools">
                     {!it.refused && it.kind === 'picture' && !open ? (
-                      <Button size="small" aria-describedby={fileId} onPress={() => void startAdjust(it)} isDisabled={busy} data-testid="character-adjust">
+                      <Button id={`${uid}-adjust-${it.id}`} size="small" aria-describedby={fileId} onPress={() => void startAdjust(it)} isDisabled={busy} data-testid="character-adjust">
                         <IconMove />
                         {t('classPoints.upload.adjust')}
                       </Button>
@@ -348,13 +392,24 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
                             dropUrl(it.adjusted ? it.url : null);
                             update(it.id, { adjusted: blob, edit, url: makeUrl(blob) ?? it.url });
                           }
-                          setAdjusting(null);
+                          closeAdjust(it.id);
                         }}
+                        onCancel={() => closeAdjust(it.id)}
                       />
-                    ) : (
-                      <p className="cc-muted" role="status">
-                        {t('classPoints.upload.cannotOpen')}
+                    ) : adjusting.source === undefined ? (
+                      <p className="cc-muted" role="status" data-testid="character-adjust-opening">
+                        {t('classPoints.upload.openingPicture')}
                       </p>
+                    ) : (
+                      <div className="cc-row cc-wrap">
+                        <p className="cc-muted" role="status" data-testid="character-adjust-failed">
+                          {t('classPoints.upload.cannotOpen')}
+                        </p>
+                        <Button size="small" aria-describedby={fileId} onPress={() => closeAdjust(it.id)} data-testid="character-adjust-close">
+                          <IconX />
+                          {t('classPoints.upload.closeMessage')}
+                        </Button>
+                      </div>
                     )
                   ) : null}
                 </li>

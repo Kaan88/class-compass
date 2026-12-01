@@ -6,11 +6,13 @@
  * The same limits as the server's (`CHARACTER_BATCH`): at most 200 entries, at most 100 MB unpacked and 8 MB a picture,
  * counted while inflating whatever sizes the zip declares. An encrypted or a ZIP64 archive is refused as a whole.
  * Folders, `__MACOSX/`, `.DS_Store`, `Thumbs.db`, `desktop.ini` and dot files are skipped without a word; only the base
- * name of an entry is kept. Nothing is written anywhere: the pictures are `File`s in memory, checked like chosen pictures.
+ * name of an entry is kept (read as UTF-8 or as CP857, `zipEntryName`). Nothing is written anywhere: the pictures are
+ * `File`s in memory, checked like chosen pictures.
  * A browser without `DecompressionStream` sends the zip as it is (`canOpenZips`), and the server names its pictures.
  */
 import { CHARACTER_BATCH } from '../../../shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
+import { zipEntryName } from '../../../shared/zipNames.ts';
 
 /** Why the whole zip cannot be opened here (the batch reasons, so the page reuses their words). */
 export type ZipRefusal = 'ZIP_ENCRYPTED' | 'ZIP_TOO_MANY_ENTRIES' | 'ZIP_EMPTY' | 'ZIP_UNREADABLE';
@@ -44,12 +46,6 @@ async function endRecord(zip: File) {
     return { entries: view.getUint16(i + 10, true), size: view.getUint32(i + 12, true), offset: view.getUint32(i + 16, true), zip64 };
   }
   return null;
-}
-
-function nameOf(raw: Uint8Array, utf8Flag: boolean): string {
-  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(raw);
-  if (utf8Flag || !utf8.includes('�')) return utf8;
-  return new TextDecoder('latin1').decode(raw);
 }
 
 /** Inflates (or copies) one entry, counting its bytes; stops at the picture limit and at what is left of the budget. */
@@ -119,7 +115,7 @@ export async function zipEntries(zip: File): Promise<ZipContents | ZipRefusal> {
       const commentLength = view.getUint16(p + 32, true);
       const local = view.getUint32(p + 42, true);
       if (flags & 1) return 'ZIP_ENCRYPTED';
-      const path = nameOf(dir.subarray(p + 46, p + 46 + nameLength), (flags & 0x800) !== 0);
+      const path = zipEntryName(dir.subarray(p + 46, p + 46 + nameLength), (flags & 0x800) !== 0);
       p += 46 + nameLength + extraLength + commentLength;
       const segments = path.split(/[\\/]/u);
       const base = segments.at(-1) ?? '';

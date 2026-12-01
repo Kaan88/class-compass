@@ -1,7 +1,8 @@
 /**
  * "Adjust (optional)" for one character picture on the upload page (S46, D-244, CPT-20): the picture in the circle
  * children will see, moved with the pointer or the arrow keys and zoomed with a labelled slider; "Done" makes one
- * 512 × 512 PNG of the chosen square (the server re-encodes it like any picture). Without it a picture is centred
+ * 512 × 512 PNG of the chosen square (the server re-encodes it like any picture); "Cancel" (or Escape) leaves the picture as it
+ * was (S46 review). Without it a picture is centred
  * (the server's centre crop, which the round preview already shows). No brightness, turns or mirror: the teacher's
  * picture is not a photo of a child. The maths is the student editor's (`../../ui/pictureCrop.ts`).
  */
@@ -9,7 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, ty
 import { AVATAR_PICTURE_EDGE } from '../../../shared/avatarPictures.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { IconCheck } from '../../ui/icons.tsx';
+import { IconCheck, IconX } from '../../ui/icons.tsx';
 import { START, ZOOM_MAX, ZOOM_MIN, clampState, drawInto, keyMove, type EditState, type PictureSource } from '../../ui/pictureCrop.ts';
 
 /** Opens a chosen picture the way the browser shows it (turned by its camera data); null when it cannot be read here. */
@@ -30,7 +31,7 @@ export function exportSquare(source: PictureSource, state: EditState): Promise<B
   return new Promise((resolve) => (typeof c.toBlob === 'function' ? c.toBlob((b) => resolve(b), 'image/png') : resolve(null)));
 }
 
-export function CircleAdjust({ source, fileName, initial = START, onDone }: { source: PictureSource; fileName: string; initial?: EditState; onDone: (blob: Blob | null, state: EditState) => void }) {
+export function CircleAdjust({ source, fileName, initial = START, onDone, onCancel }: { source: PictureSource; fileName: string; initial?: EditState; onDone: (blob: Blob | null, state: EditState) => void; onCancel: () => void }) {
   const { t } = useI18n();
   const id = useId();
   const [state, setState] = useState<EditState>(() => clampState(source.width, source.height, initial));
@@ -64,7 +65,15 @@ export function CircleAdjust({ source, fileName, initial = START, onDone }: { so
     update((s) => ({ ...s, x: s.x + m.dx, y: s.y + m.dy }));
   };
   return (
-    <div className="cc-stack cc-circle-adjust" data-testid="circle-adjust">
+    <div
+      className="cc-stack cc-circle-adjust"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        onCancel();
+      }}
+      data-testid="circle-adjust"
+    >
       <p id={`${id}-help`} className="cc-muted">
         {t('classPoints.upload.adjustHint')}
       </p>
@@ -100,15 +109,21 @@ export function CircleAdjust({ source, fileName, initial = START, onDone }: { so
           max={ZOOM_MAX * 100}
           step={5}
           value={Math.round(state.zoom * 100)}
-          aria-valuetext={`${Math.round(state.zoom * 100)} %`}
+          aria-valuetext={t('classPoints.upload.zoomValue', { n: Math.round(state.zoom * 100) })}
           onChange={(e) => update((s) => ({ ...s, zoom: Number(e.target.value) / 100 }))}
           data-testid="circle-adjust-zoom"
         />
       </div>
-      <Button variant="primary" onPress={() => void exportSquare(source, state).then((b) => onDone(b, state))} data-testid="circle-adjust-done">
-        <IconCheck />
-        {t('classPoints.upload.done')}
-      </Button>
+      <div className="cc-row cc-wrap">
+        <Button variant="primary" onPress={() => void exportSquare(source, state).then((b) => onDone(b, state))} data-testid="circle-adjust-done">
+          <IconCheck />
+          {t('classPoints.upload.done')}
+        </Button>
+        <Button onPress={onCancel} data-testid="circle-adjust-cancel">
+          <IconX />
+          {t('classPoints.upload.cancel')}
+        </Button>
+      </div>
     </div>
   );
 }

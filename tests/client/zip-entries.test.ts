@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { canOpenZips, isZip, zipEntries, type ZipContents } from '../../src/client/modules/classPoints/zipEntries.ts';
 import { CHARACTER_BATCH } from '../../src/shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../src/shared/contracts/files.ts';
+import { zipEntryName } from '../../src/shared/zipNames.ts';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]);
 async function zipFile(files: Array<[string, Uint8Array | string]>, opts: { compression?: 'STORE' | 'DEFLATE'; folders?: string[] } = {}) {
@@ -90,5 +91,23 @@ describe('zipEntries (S46, D-244)', () => {
     const zip = await zipFile([['../../ox.png', PNG], ['/abs.png', PNG], ['C:\\Users\\Fictional\\drive_letter.png', PNG], ['a/../../up and over.png', PNG]]);
     const out = (await zipEntries(zip)) as ZipContents;
     expect(out.files.map((f) => f.name)).toEqual(['ox.png', 'abs.png', 'drive_letter.png', 'up and over.png']);
+  });
+
+  it('names without the UTF-8 flag: CP857 from a Turkish Windows or 7-Zip keeps its letters, UTF-8 without the flag stays UTF-8 (S46 review)', async () => {
+    // Fictional names, written the way Windows' own zip writes them on a Turkish PC: CP857 bytes and no UTF-8 flag.
+    const CP857: Record<string, number[]> = {
+      'Çiçek_kedi.png': [0x80, 0x69, 0x87, 0x65, 0x6b, 0x5f, 0x6b, 0x65, 0x64, 0x69, 0x2e, 0x70, 0x6e, 0x67],
+      'Şirin_ığdır.png': [0x9e, 0x69, 0x72, 0x69, 0x6e, 0x5f, 0x8d, 0xa7, 0x64, 0x8d, 0x72, 0x2e, 0x70, 0x6e, 0x67],
+    };
+    const zip = new JSZip();
+    for (const name of Object.keys(CP857)) zip.file(name, PNG);
+    zip.file('mavi_kuş.png', PNG);
+    const buf = await zip.generateAsync({ type: 'uint8array', encodeFileName: ((n: string) => (CP857[n] ? new Uint8Array(CP857[n]) : new TextEncoder().encode(n))) as unknown as (n: string) => string }); // JSZip takes bytes too (its types say string)
+    const { v, central } = headers(buf);
+    for (const at of central) expect(v.getUint16(at + 8, true) & 0x800).toBe(0);
+    const out = (await zipEntries(new File([buf as BlobPart], 'set.zip', { type: 'application/zip' }))) as ZipContents;
+    expect(out.files.map((f) => f.name)).toEqual(['Çiçek_kedi.png', 'Şirin_ığdır.png', 'mavi_kuş.png']);
+    expect(zipEntryName(new Uint8Array([0x6b, 0x75, 0xd5]), false)).toBe('ku�');
+    expect(zipEntryName(new TextEncoder().encode('kuş'), true)).toBe('kuş');
   });
 });

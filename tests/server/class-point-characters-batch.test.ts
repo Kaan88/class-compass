@@ -109,7 +109,7 @@ it('S45 item 5 (CPT-12): several pictures in one request are each stored like a 
   expect(registeredEndpoints.find((e) => e.path === BATCH)!.mcp).toBeUndefined();
 });
 
-it('S46 (D-244, CPT-20): the page sends a name per picture part; an empty one falls back to the file name, a zip part has none', async () => {
+it('S46 (D-244, CPT-20): the page sends a name per file part; an empty one falls back to the file name, a zip part takes an empty one', async () => {
   await media(true);
   const png = await drawing();
   const zip = await zipOf([['puffy-cloud (1).png', png], ['IMG_2041.png', png]]);
@@ -117,13 +117,16 @@ it('S46 (D-244, CPT-20): the page sends a name per picture part; an empty one fa
     const m = form(parts, names === undefined ? [] : [['names', typeof names === 'string' ? names : JSON.stringify(names)]], after);
     return s.teacherA.req('POST', `${BATCH}?${query}`, m.body, m.headers);
   };
-  // Index-aligned with the picture parts only: the zip between them takes no entry; its pictures are named from their file names.
-  const results = (await ok(named(['  Moon Moth  ', '', 'Sun Cat'], [['IMG_0001.png', png], ['set.zip', zip], ['night_owl_v2_final.png', png], ['DSC0042.png', png]]))).results as Result[];
+  // Index-aligned with the file parts: the zip between them takes an empty entry; its pictures are named from their file names.
+  // A zip saved under a picture name that the page named (review): one answer, not a picture, and the parts after it keep their own
+  // names (the count is by file part, not by what a part turns out to be).
+  const results = (await ok(named(['  Moon Moth  ', '', '', 'Owl in disguise', 'Sun Cat'], [['IMG_0001.png', png], ['set.zip', zip], ['night_owl_v2_final.png', png], ['disguised.png', zip], ['DSC0042.png', png]]))).results as Result[];
   expect(brief(results)).toEqual([
     ['IMG_0001.png', 'Moon Moth'],
     ['puffy-cloud (1).png', 'Puffy cloud'],
     ['IMG_2041.png', 'NAME_REQUIRED'],
     ['night_owl_v2_final.png', 'Night owl'],
+    ['disguised.png', 'FILE_TYPE_NOT_ALLOWED'],
     ['DSC0042.png', 'Sun Cat'],
   ]);
   // Fewer names than pictures: the rest are named from their file names. A Turkish-only page gets Turkish casing.
@@ -257,6 +260,18 @@ it('S45 item 5: zip entries with traversal, absolute and nested names are safe: 
   await expect(fs.stat(path.join(path.dirname(dir), 'ox.png'))).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(fs.stat(path.join(path.dirname(path.dirname(dir)), 'ox.png'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await tempFiles()).toEqual([]);
+});
+
+it('S46 review: a zip from a Turkish Windows PC (CP857 names, no UTF-8 flag) keeps its letters in the picture names', async () => {
+  await media(true);
+  const png = await drawing();
+  const cp857: Record<string, number[]> = { 'Çiçek_kedi.png': [0x80, 0x69, 0x87, 0x65, 0x6b, 0x5f, 0x6b, 0x65, 0x64, 0x69, 0x2e, 0x70, 0x6e, 0x67] };
+  const zip = new JSZip();
+  zip.file('Çiçek_kedi.png', png);
+  zip.file('mavi_kuş.png', png);
+  const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', encodeFileName: ((n: string) => (cp857[n] ? Buffer.from(cp857[n]) : Buffer.from(n, 'utf8'))) as unknown as (n: string) => string }); // bytes too (JSZip's types say string)
+  const results = await batch([['set.zip', buf]], 'confirmed=true&tr=true');
+  expect(results.map((r) => [r.file, r.picture?.name.tr])).toEqual([['Çiçek_kedi.png', 'Çiçek kedi'], ['mavi_kuş.png', 'Mavi kuş']]);
 });
 
 /** Where the headers of a zip made by JSZip start: one local header and one central directory header per entry, in entry order. */

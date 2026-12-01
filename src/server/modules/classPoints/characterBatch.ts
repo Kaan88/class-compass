@@ -20,6 +20,7 @@ import * as C from '../../../shared/contracts/classPointCharacters.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
 import { nameFromFileName } from '../../../shared/characterNames.ts';
+import { zipEntryName } from '../../../shared/zipNames.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, invalid } from '../../lib/errors.ts';
 import { cleanFileName } from '../files/service.ts';
@@ -111,9 +112,7 @@ function listZip(zip: yauzl.ZipFile): Promise<ZipEntry[] | Reason> {
     zip.on('entry', (entry: yauzl.Entry) => {
       if (++seen > LIMITS.zipMaxEntries) return resolve('ZIP_TOO_MANY_ENTRIES');
       if (entry.isEncrypted()) return resolve('ZIP_ENCRYPTED');
-      const raw = entry.fileNameRaw;
-      const utf8 = raw.toString('utf8');
-      const path = utf8.includes('�') ? raw.toString('latin1') : utf8;
+      const path = zipEntryName(entry.fileNameRaw, (entry.generalPurposeBitFlag & 0x800) !== 0);
       const segments = path.split(/[\\/]/u);
       const base = segments.at(-1) ?? '';
       const fileName = cleanFileName(base);
@@ -146,9 +145,9 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
   const fail = (file: string, reason: Reason) => results.push({ file, reason, picture: null });
   // The names a file name gives follow the page's language: Turkish casing when only Turkish names are stored.
   const locale = input.tr && !input.en ? 'tr' : 'en';
-  /** The names sent for the picture parts (S46), and how many picture parts came so far. */
+  /** The names sent for the file parts (S46), and how many file parts came so far (counted before anything can fail). */
   let names: string[] = [];
-  let pictureParts = 0;
+  let fileParts = 0;
 
   /** Consumes `tmp`. Counts every try, so one request re-encodes at most `maxPictures` pictures. */
   async function addPicture(tmp: string, fileName: string, given = '') {
@@ -209,6 +208,10 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
   }
 
   async function addPart(part: { filename: string; file: Readable & { truncated?: boolean } }) {
+    // The name sent for this part, by its place among the file parts: counted first, so a part that fails or turns out to be a
+    // zip never moves the names of the parts after it (S46 review).
+    fileParts += 1;
+    const given = (names[fileParts - 1] ?? '').trim();
     const fileName = cleanFileName(part.filename) ?? '';
     const tmp = await newTempPath(ctx.config);
     try {
@@ -225,10 +228,11 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
         used.bytes += chunk.length;
         return used.bytes > LIMITS.maxBytes ? 'BATCH_TOO_LARGE' : size > (isZip ? LIMITS.zipMaxBytes : PICTURE_MAX) ? tooLarge() : null;
       }) ?? (part.file.truncated ? tooLarge() : null);
-      if (!isZip) pictureParts += 1;
       if (refused) fail(fileName, refused);
+      // A zip the page named as one picture (a zip saved as .png): one answer for the one picture the page sent, never its contents.
+      else if (isZip && given) fail(fileName, 'FILE_TYPE_NOT_ALLOWED');
       else if (isZip) await addZip(tmp, fileName);
-      else return await addPicture(tmp, fileName, names[pictureParts - 1] ?? '');
+      else return await addPicture(tmp, fileName, given);
     } catch (err) {
       req.log.error({ err }, 'character batch: a file could not be received');
       part.file.resume();

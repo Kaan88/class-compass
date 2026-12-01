@@ -8,7 +8,8 @@
  * copy, kopya, son, new, edit and edited are left out; usable only when at least two letters remain. Names whose
  * words all start with a capital keep their casing ("Pebble Bot"); others are lower case with a capital first letter
  * ("Night owl"), with Turkish casing for Turkish (İ/ı). At most `CHARACTER_NAME_MAX` characters, cut between words.
- * Returns '' when the file name gives no usable name.
+ * Returns '' when the file name gives no usable name, also when it holds a control or replacement character (a name the
+ * browser or a zip could not read, S46 review).
  */
 import { CHARACTER_NAME_MAX } from './contracts/classPointCharacters.ts';
 import { lowerTr, upperTr } from './text/turkish.ts';
@@ -23,6 +24,7 @@ const NOISE = /^(?:v\d+|final|copy|kopya|son|new|edit|edited)$/iu;
 export function nameFromFileName(fileName: string, locale: 'en' | 'tr' = 'en'): string {
   const base = fileName.split(/[/\\]/u).pop() ?? '';
   const stem = base.replace(/\.[\p{L}\d]{1,5}$/u, '');
+  if (/[\p{Cc}\uFFFD]/u.test(stem)) return '';
   const words0 = stem.split(/[\s_.-]+/u).filter(Boolean);
   const first = (words0[0] ?? '').toLowerCase();
   if (CAMERA_WORDS.has(first) || CAMERA_PREFIX.test(stem) || (first === 'screen' && (words0[1] ?? '').toLowerCase() === 'shot')) return '';

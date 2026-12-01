@@ -10,7 +10,7 @@ import { CircleAdjust, exportSquare } from '../../src/client/modules/classPoints
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { KEY_STEP, START, clampState, pictureMatrix } from '../../src/client/ui/pictureCrop.ts';
 import * as StudentEditor from '../../src/client/student/PictureEditor.tsx';
-import { en } from '../messages.ts';
+import { en, tr } from '../messages.ts';
 
 const transforms: number[][] = [];
 const sizes: Array<[number, number]> = [];
@@ -50,7 +50,7 @@ it('arrow keys move the picture inside the circle, clamped to its edges; Done gi
   const done = vi.fn();
   render(
     <I18nProvider locale="en">
-      <CircleAdjust source={source} fileName="kite_mouse.png" onDone={done} />
+      <CircleAdjust source={source} fileName="kite_mouse.png" onDone={done} onCancel={() => undefined} />
     </I18nProvider>,
   );
   const stage = screen.getByRole('group', { name: en['classPoints.upload.stage'].replace('{file}', 'kite_mouse.png') });
@@ -64,8 +64,9 @@ it('arrow keys move the picture inside the circle, clamped to its edges; Done gi
   expect(transforms.at(-1)![4]).toBe(256 + maxX);
   fireEvent.keyDown(stage, { key: 'ArrowDown' });
   expect(transforms.at(-1)![5]).toBe(256);
-  // The zoom is a labelled slider.
+  // The zoom is a labelled slider; its value is read in the page's language.
   fireEvent.change(screen.getByLabelText(en['classPoints.upload.zoom']), { target: { value: '200' } });
+  expect(screen.getByLabelText(en['classPoints.upload.zoom']).getAttribute('aria-valuetext')).toBe('200%');
   await act(async () => {
     fireEvent.click(screen.getByTestId('circle-adjust-done'));
   });
@@ -73,4 +74,21 @@ it('arrow keys move the picture inside the circle, clamped to its edges; Done gi
   const [blob, state] = done.mock.calls[0]!;
   expect((blob as Blob).type).toBe('image/png');
   expect(state).toMatchObject({ zoom: 2 });
+});
+
+it('the zoom value is read the Turkish way on a Turkish page (%150), Cancel and Escape call onCancel and never onDone (S46 review)', () => {
+  const done = vi.fn();
+  const cancel = vi.fn();
+  render(
+    <I18nProvider locale="tr">
+      <CircleAdjust source={source} fileName="uçurtma.png" onDone={done} onCancel={cancel} />
+    </I18nProvider>,
+  );
+  const zoom = screen.getByLabelText(tr['classPoints.upload.zoom']);
+  fireEvent.change(zoom, { target: { value: '150' } });
+  expect(zoom.getAttribute('aria-valuetext')).toBe('%150');
+  fireEvent.keyDown(zoom, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: tr['classPoints.upload.cancel'] }));
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(done).not.toHaveBeenCalled();
 });

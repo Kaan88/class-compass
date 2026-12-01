@@ -33,10 +33,23 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
       const list = Array.isArray(file) ? file : [file];
       const sent: Sent = { path: ep.path, input, files: list.map((f) => f.name), types: list.map((f) => f.type), names: fields?.names ? (JSON.parse(fields.names) as string[]) : null };
       uploads.push(sent);
-      const r = answer(sent) as { results: Array<{ picture: { id: string; name: { en: string } } | null }> };
+      const r = (await answer(sent)) as { results: Array<{ picture: { id: string; name: { en: string } } | null }> };
       for (const x of r.results) if (x.picture) library.push(x.picture);
       return r;
     }),
+  };
+});
+
+/** While set, a .zip stays "opening" until it resolves (the real reader runs after it). */
+let zipGate: Promise<void> | null = null;
+vi.mock('../../src/client/modules/classPoints/zipEntries.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/client/modules/classPoints/zipEntries.ts')>();
+  return {
+    ...actual,
+    zipEntries: async (f: File) => {
+      if (zipGate) await zipGate;
+      return actual.zipEntries(f);
+    },
   };
 });
 
@@ -66,6 +79,7 @@ beforeEach(() => {
   created.length = 0;
   revoked.length = 0;
   answer = allAdded;
+  zipGate = null;
   let n = 0;
   URL.createObjectURL = vi.fn(() => {
     const url = `blob:fictional-${(n += 1)}`;
@@ -110,7 +124,7 @@ it('CPT-20: thumbnails come at once, before the tick; names from usable file nam
   expect(screen.getAllByTestId('character-name-needed')).toHaveLength(1);
   expect(screen.getByTestId('character-name-needed').textContent).toBe(en['classPoints.upload.nameNeeded']);
   const reasons = screen.getAllByTestId('character-upload-reason').map((r) => r.textContent);
-  expect(reasons).toEqual([en['classPoints.upload.reason.tooBig'].replace('{size}', '12.4'), en['classPoints.upload.reason.notPicture']]);
+  expect(reasons).toEqual([en['classPoints.upload.reason.tooBig'].replace('{size}', '12.4 MB'), en['classPoints.upload.reason.notPicture']]);
   // A refused file has only Remove; the count leaves it out.
   const refused = items().filter((li) => li.hasAttribute('data-refused'));
   expect(refused).toHaveLength(2);
@@ -216,6 +230,131 @@ it('CPT-20: the page holds at most the per-minute budget of pictures and says so
   expect(screen.getByText(en['classPoints.upload.tooMany'].replace('{max}', String(CHARACTER_PICTURES_PER_MINUTE)))).toBeTruthy();
 });
 
+it('review: the size of a picture that is too big is written the Turkish way on a Turkish page (12,4 MB)', async () => {
+  renderPage('tr');
+  await choose([picture('buyuk_resim.png', 12.4 * 1024 * 1024 + 1)]);
+  expect(screen.getByTestId('character-upload-reason').textContent).toBe(tr['classPoints.upload.reason.tooBig'].replace('{size}', '12,4 MB'));
+});
+
+it('review: pictures chosen while an upload runs stay in the list, and only the pictures sent are cleared', async () => {
+  renderPage();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  answer = (sent) => gate.then(() => allAdded(sent));
+  await choose([picture('Pebble_Bot.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  expect(uploads).toHaveLength(1);
+  // Dropped while the first request runs.
+  await act(async () => {
+    fireEvent.drop(screen.getByTestId('character-drop'), { dataTransfer: { files: [picture('fox-friend.webp', 9, 'image/webp')] } });
+  });
+  await act(async () => {
+    release();
+    await gate;
+  });
+  expect((await screen.findByTestId('character-added')).textContent).toBe('1 picture added to My characters.');
+  expect(items()).toHaveLength(1);
+  expect(nameField('fox-friend.webp').value).toBe('Fox friend');
+  expect(uploads.map((u) => u.files)).toEqual([['Pebble_Bot.png']]);
+  // The preview of the picture still in the list stays; the sent one's is released.
+  expect(revoked).toEqual([created[0]]);
+});
+
+it('review: Add waits while a .zip is still opening, and says so under the button', async () => {
+  const zip = new JSZip();
+  zip.file('Moon_Moth.png', new Uint8Array([1, 2, 3]));
+  const data = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  renderPage();
+  await choose([picture('Pebble_Bot.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  let open!: () => void;
+  zipGate = new Promise<void>((r) => (open = r));
+  await choose([new File([data as BlobPart], 'set.zip', { type: 'application/zip' })]);
+  expect(screen.getByTestId('character-opening-zip').textContent).toBe(en['classPoints.upload.openingZip']);
+  const add = screen.getByTestId('character-add');
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByTestId('character-missing').textContent).toBe(en['classPoints.upload.missing.opening']);
+  fireEvent.click(add);
+  expect(uploads).toHaveLength(0);
+  await act(async () => open());
+  await waitFor(() => expect(items()).toHaveLength(2));
+  expect(screen.queryByTestId('character-opening-zip')).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  expect(uploads.map((u) => u.files)).toEqual([['Pebble_Bot.png', 'Moon_Moth.png']]);
+});
+
+it('review: answers that do not match the pictures one to one are listed by their own file names, never put on other thumbnails', async () => {
+  renderPage();
+  answer = () => ({ results: [{ file: 'inside_a.png', reason: null, picture: { id: 'pic-x', name: { en: 'Inside a' } } }, { file: 'inside_b.png', reason: 'IMAGE_ANIMATED', picture: null }, { file: 'other.png', reason: 'IMAGE_ANIMATED', picture: null }] });
+  await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  expect((await screen.findByTestId('character-added')).textContent).toBe('1 picture added to My characters.');
+  const outcome = screen.getByTestId('character-upload-outcome');
+  expect(outcome.textContent).toContain('inside_b.png');
+  expect(outcome.textContent).not.toContain('Kite_Mouse.png');
+});
+
+it('review: "Adjust" says the picture is opening (not that it failed), Cancel and Escape leave it as it was, and the focus goes back to its Adjust button', async () => {
+  const ctx = { clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), setTransform: vi.fn(), filter: 'none' };
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never);
+  HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback) {
+    cb(new Blob(['png'], { type: 'image/png' }));
+  };
+  let decode!: (v: unknown) => void;
+  let fail!: (e: unknown) => void;
+  const bitmap = vi.fn(() => new Promise((res, rej) => ((decode = res), (fail = rej))));
+  (globalThis as { createImageBitmap?: unknown }).createImageBitmap = bitmap;
+  try {
+    renderPage();
+    await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
+    const first = () => items()[0]!;
+    const adjustOf = () => within(first()).getByTestId('character-adjust');
+    fireEvent.click(adjustOf());
+    expect(within(first()).getByTestId('character-adjust-opening').textContent).toBe(en['classPoints.upload.openingPicture']);
+    expect(within(first()).queryByTestId('character-adjust-failed')).toBeNull();
+    await act(async () => decode({ width: 800, height: 400 }));
+    const editor = within(first()).getByTestId('circle-adjust');
+    const urlsBefore = created.length;
+    fireEvent.click(within(editor).getByTestId('circle-adjust-cancel'));
+    expect(within(first()).queryByTestId('circle-adjust')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(adjustOf()));
+    expect(created.length).toBe(urlsBefore); // no adjusted square was made
+    // Escape cancels too.
+    fireEvent.click(adjustOf());
+    await act(async () => decode({ width: 800, height: 400 }));
+    fireEvent.keyDown(within(first()).getByTestId('circle-adjust-stage'), { key: 'Escape' });
+    expect(within(first()).queryByTestId('circle-adjust')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(adjustOf()));
+    // Done keeps the square and gives the focus back as well.
+    fireEvent.click(adjustOf());
+    await act(async () => decode({ width: 800, height: 400 }));
+    await act(async () => {
+      fireEvent.click(within(first()).getByTestId('circle-adjust-done'));
+    });
+    expect(within(first()).queryByTestId('circle-adjust')).toBeNull();
+    expect(created.length).toBe(urlsBefore + 1);
+    await waitFor(() => expect(document.activeElement).toBe(adjustOf()));
+    // A picture that cannot be opened here: the message says so and can be closed.
+    fireEvent.click(adjustOf());
+    await act(async () => fail(new Error('fictional decode error')));
+    expect(within(first()).getByTestId('character-adjust-failed').textContent).toBe(en['classPoints.upload.cannotOpen']);
+    fireEvent.click(within(first()).getByTestId('character-adjust-close'));
+    expect(within(first()).queryByTestId('character-adjust-failed')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(adjustOf()));
+  } finally {
+    delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+    getContext.mockRestore();
+  }
+});
+
 it('requestsOf splits by count and by bytes; missingLine names what is missing', () => {
   const sizes = Array.from({ length: 51 }, () => 1);
   expect(requestsOf(sizes, (x) => x).map((g) => g.length)).toEqual([50, 1]);
@@ -227,6 +366,8 @@ it('requestsOf splits by count and by bytes; missingLine names what is missing',
   expect(missingLine([item('Owl')], false)).toEqual({ key: 'classPoints.upload.missing.tick' });
   expect(missingLine([item('Owl')], true)).toBeNull();
   expect(missingLine([item(''), item('Owl')], true)).toEqual({ key: 'classPoints.upload.missing.names', values: { count: 1 } });
+  expect(missingLine([item('Owl')], true, true)).toEqual({ key: 'classPoints.upload.missing.opening' });
+  expect(missingLine([], true, true)).toBeNull();
 });
 
 it.each([['en', en], ['tr', tr]] as const)('the upload words exist in both languages and say circle, not square (%s)', (_locale, messages) => {
