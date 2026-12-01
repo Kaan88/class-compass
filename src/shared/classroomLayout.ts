@@ -56,10 +56,11 @@ export interface BoxSpec {
   nextTo?: readonly { key: BoxKey; w: number }[];
   /**
    * S46 (D-245): this box may give way. When a box added beside its partners (`nextTo`) finds no room in the
-   * row this box shares with them, this box moves right after `after`, in that box's row, at its minimum width
-   * (taking width from that row, widest first), and only if that row has the room; never into a new row.
+   * row this box shares with them, this box moves right after `after`, in that box's row, at its `placeMinW`
+   * or, when that would make `after` narrower than `afterMinW`, at its `minW` (taking width from that row,
+   * widest first, never `after` below `afterMinW`), and only if that row has the room; never into a new row.
    */
-  movesTo?: { after: BoxKey };
+  movesTo?: { after: BoxKey; afterMinW?: number };
   /**
    * S38a (D-226): while this box is offered it stands in for that one (which is then not offered, see
    * the client's `dashboardSlotsFor`). A stored layout that docks the other box gets this one there.
@@ -83,10 +84,11 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
   focus: spec('focus', { minW: 3 }),
   /**
    * S46 (D-245): gives way to the timer row when today's goal and the Class Points box need the second row, where it
-   * is 3 wide in a tall row (the timer keeps 4: at 3 it stacks and the row grew past its share, measured at 40
-   * children). The board never makes it narrower than 4 by itself elsewhere (D-234: 6 in a one-twelfth row).
+   * is 3 wide in a tall row (the timer keeps 4, also in a row the teacher resized: at 3 it stacks and the row grew
+   * past its share, measured at 40 children). The board never makes it narrower than 4 by itself elsewhere (D-234:
+   * 6 in a one-twelfth row).
    */
-  counters: spec('counters', { minW: 3, placeMinW: 4, movesTo: { after: 'core.timer' } }),
+  counters: spec('counters', { minW: 3, placeMinW: 4, movesTo: { after: 'core.timer', afterMinW: 4 } }),
   attendance: spec('attendance', { row: false, defaultPlace: 'dock' }),
   assistant: spec('assistant', { defaultPlace: 'dock' }),
   secret: spec('secret', { defaultPlace: 'dock' }),
@@ -265,8 +267,8 @@ function giveHeight(l: ClassroomLayout, amount: number) {
  * Take `amount` columns from the other boxes of a row (most spare width first), never below their
  * minimum widths. Returns false (and changes nothing) when there is not enough spare width.
  */
-function takeWidth(row: LayoutRow, amount: number, exceptIndex: number): boolean {
-  const slack = row.boxes.map((b, i) => (i === exceptIndex ? 0 : Math.max(0, b.w - placeMin(b.key))));
+function takeWidth(row: LayoutRow, amount: number, exceptIndex: number, minOf: (k: BoxKey) => number = placeMin): boolean {
+  const slack = row.boxes.map((b, i) => (i === exceptIndex ? 0 : Math.max(0, b.w - minOf(b.key))));
   if (sum(slack) < amount) return false;
   for (let left = amount; left > 0; left -= 1) {
     let best = -1;
@@ -299,18 +301,19 @@ export function removeFromRows(l: ClassroomLayout, key: BoxKey): boolean {
 
 /**
  * Put a box into row `ri` at `index` with (about) width `w`, taking width from the row's other boxes.
+ * `minOf` is the narrowest the board makes each box here (default `placeMin`).
  * Returns false (and changes nothing) when the row is full, too low or has no room.
  */
-export function insertIntoRow(l: ClassroomLayout, ri: number, index: number, key: BoxKey, w: number): boolean {
+export function insertIntoRow(l: ClassroomLayout, ri: number, index: number, key: BoxKey, w: number, minOf: (k: BoxKey) => number = placeMin): boolean {
   const row = l.rows[ri];
   const s = BOX_CATALOGUE[key];
   if (!row || isDockRow(row) || !s.row || row.boxes.length >= MAX_BOXES_PER_ROW || row.h < s.minH) return false;
-  const room = LAYOUT_COLUMNS - sum(row.boxes.map((b) => Math.min(b.w, placeMin(b.key))));
-  if (room < placeMin(key)) return false;
-  const width = Math.max(placeMin(key), Math.min(w, room));
+  const room = LAYOUT_COLUMNS - sum(row.boxes.map((b) => Math.min(b.w, minOf(b.key))));
+  if (room < minOf(key)) return false;
+  const width = Math.max(minOf(key), Math.min(w, room));
   const at = Math.max(0, Math.min(index, row.boxes.length));
   row.boxes.splice(at, 0, { key, w: width });
-  if (!takeWidth(row, width, at)) {
+  if (!takeWidth(row, width, at, minOf)) {
     row.boxes.splice(at, 1);
     return false;
   }
@@ -401,8 +404,13 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyB
   return false;
 }
 
-/** S46 (D-245): move a box that may give way right after `after`, in that box's row, at its `placeMinW` (false: changed nothing usable). */
-function moveAfter(l: ClassroomLayout, key: BoxKey, after: BoxKey): boolean {
+/**
+ * S46 (D-245): move a box that may give way right after `after`, in that box's row (false: changed nothing usable). It goes in
+ * at its `placeMinW`, else at its `minW`, and never makes `after` narrower than `afterMinW` (a row the teacher resized too, where
+ * `ROW_SHAPES` does not apply; an `after` box she already made narrower keeps her width).
+ */
+function moveAfter(l: ClassroomLayout, key: BoxKey, move: { after: BoxKey; afterMinW?: number }): boolean {
+  const { after } = move;
   const rowOf = (k: BoxKey) => l.rows.findIndex((r) => r.boxes.some((b) => b.key === k));
   const from = rowOf(key);
   if (from < 0 || rowOf(after) < 0 || rowOf(after) === from) return false;
@@ -410,9 +418,14 @@ function moveAfter(l: ClassroomLayout, key: BoxKey, after: BoxKey): boolean {
   const to = rowOf(after);
   const row = l.rows[to]!;
   const before = row.boxes.map((b) => ({ key: b.key, w: b.w }));
-  if (!insertIntoRow(l, to, row.boxes.findIndex((b) => b.key === after) + 1, key, placeMin(key))) return false;
-  applyRowShape(row, before);
-  return true;
+  const index = row.boxes.findIndex((b) => b.key === after) + 1;
+  for (const own of [placeMin(key), BOX_CATALOGUE[key].minW]) {
+    const minOf = (k: BoxKey) => (k === key ? own : k === after ? Math.max(placeMin(k), move.afterMinW ?? 0) : placeMin(k));
+    if (!insertIntoRow(l, to, index, key, own, minOf)) continue;
+    applyRowShape(row, before);
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -429,7 +442,7 @@ export function addBesidePartners(l: ClassroomLayout, key: BoxKey): boolean {
   const movers = l.rows[ri]!.boxes.map((b) => b.key).filter((k) => BOX_CATALOGUE[k].movesTo && !first.partners.includes(k));
   if (!movers.length) return false;
   const c = cloneLayout(l);
-  for (const m of movers) if (!moveAfter(c, m, BOX_CATALOGUE[m].movesTo!.after)) return false;
+  for (const m of movers) if (!moveAfter(c, m, BOX_CATALOGUE[m].movesTo!)) return false;
   // Moving a box out of a row it shares with a partner never removes or adds a row, so the row indices still match `l`.
   if (!addRowBox(c, key, 1, true, l.rows)) return false;
   l.rows = c.rows;

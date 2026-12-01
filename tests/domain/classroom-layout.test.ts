@@ -424,7 +424,7 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(effectiveLayout(null, points).rows[1]!.boxes.map((b) => b.key)).toEqual(['focus', 'counters', 'classPointsBoard']);
     });
 
-    it('a stored layout gets the box without other changes: her widths with room, a full row (the counters move up), a timer row with no room (parked) (S46, D-245)', () => {
+    it('a stored layout gets the box without other changes: her widths with room, a full row (the counters move up), the focus in her timer row (her counters give width), a full row with a third box (parked) (S46, D-245)', () => {
       const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
       // Her second row has room (focus 4, goal 4, the counters docked): the box goes after the goal, nothing else changes.
       const roomy = cloneLayout(DEFAULT_LAYOUT);
@@ -444,15 +444,20 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(layoutIssues(b)).toEqual([]);
       expect(rowsOf(b).slice(0, 2)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:4 lessonGoal:5 classPointsBoard:3']);
       expect(b.rows.map((r) => r.h)).toEqual(full.rows.map((r) => r.h));
-      // Her timer row cannot give the counters their minimum (routine 5 | timer 4 | focus 3): the box is parked, nothing moves.
+      // Her focus is in the timer row (routine 5 | timer 4 | focus 3), her second row goal 4 | counters 8: that row has room (12 - 4 - 4 = 4),
+      // so the box goes right after the goal at 3 and her widest box, the counters, gives the width (8 to 5); nothing moves between rows.
       const tight = cloneLayout(DEFAULT_LAYOUT);
       tight.rows[0]!.boxes = [{ key: 'routine', w: 5 }, { key: 'core.timer', w: 4 }, { key: 'focus', w: 3 }];
       tight.rows[1]!.boxes = [{ key: 'lessonGoal', w: 4 }, { key: 'counters', w: 8 }];
       expect(layoutIssues(tight)).toEqual([]);
-      // Goal and counters fill the row's minimums with focus away: the box tries after the goal (room 12 - 7 = 5) and fits.
       const c = effectiveLayout(tight, withGoal);
       expect(layoutIssues(c)).toEqual([]);
       expect(c.rows[0]).toEqual(tight.rows[0]);
+      expect(c.rows[1]!.boxes).toEqual([{ key: 'lessonGoal', w: 4 }, { key: 'classPointsBoard', w: 3 }, { key: 'counters', w: 5 }]);
+      expect(c.rows.map((r) => r.h)).toEqual(tight.rows.map((r) => r.h));
+      expect(c.dock).not.toContain('classPointsBoard');
+      // Her second row full with a third box (goal 4 | counters 4 | groups 4) and no room in the timer row for the counters: the box is
+      // parked, nothing moves.
       const crowdedRow = cloneLayout(tight);
       crowdedRow.rows[1]!.boxes = [{ key: 'lessonGoal', w: 4 }, { key: 'counters', w: 4 }, { key: 'groups', w: 4 }];
       crowdedRow.dock = crowdedRow.dock.filter((k) => k !== 'groups');
@@ -499,7 +504,32 @@ describe('edit operations (pointer and keyboard)', () => {
         for (const [k, w] of entries) expect(w).toBeGreaterThanOrEqual(BOX_CATALOGUE[k].minW);
       }
       expect(BOX_CATALOGUE.classPointsBoard.nextTo?.map((n) => n.key)).toEqual(['lessonGoal', 'counters', 'focus']);
-      expect(BOX_CATALOGUE.counters.movesTo).toEqual({ after: 'core.timer' });
+      expect(BOX_CATALOGUE.counters.movesTo).toEqual({ after: 'core.timer', afterMinW: 4 });
+    });
+
+    it('a timer row the teacher resized: the counters come in at 3 and the timer keeps 4, never 3 (S46, D-245, review)', () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
+      for (const [routine, timer] of [[6, 6], [7, 5], [5, 7]] as const) {
+        for (const second of [DEFAULT_LAYOUT.rows[1]!.boxes, [{ key: 'focus' as const, w: 6 }, { key: 'counters' as const, w: 6 }]]) {
+          const mine = cloneLayout(DEFAULT_LAYOUT);
+          mine.rows[0]!.boxes = [{ key: 'routine', w: routine }, { key: 'core.timer', w: timer }];
+          mine.rows[1]!.boxes = second.map((b) => ({ ...b }));
+          expect(layoutIssues(mine)).toEqual([]);
+          const board = effectiveLayout(mine, withGoal);
+          expect(layoutIssues(board)).toEqual([]);
+          expect(board.rows.map((r) => r.h)).toEqual(mine.rows.map((r) => r.h));
+          expect(rowsOf(board)[0]).toBe('routine:5 core.timer:4 counters:3');
+          expect(findBox(board, 'classPointsBoard')?.row).toBe(1);
+          expect(findBox(board, 'lessonGoal')?.row).toBe(1);
+        }
+      }
+      // Her timer already at 3 (routine 9 | timer 3): the board keeps her width and does not take more from it.
+      const narrow = cloneLayout(DEFAULT_LAYOUT);
+      narrow.rows[0]!.boxes = [{ key: 'routine', w: 9 }, { key: 'core.timer', w: 3 }];
+      const board = effectiveLayout(narrow, withGoal);
+      expect(layoutIssues(board)).toEqual([]);
+      expect(board.rows[0]!.boxes.find((b) => b.key === 'core.timer')?.w).toBe(3);
+      expect(findBox(board, 'counters')?.row).toBe(0);
     });
 
     it("without the counters in a row the box goes beside the focus; a teacher's own widths are kept", () => {
