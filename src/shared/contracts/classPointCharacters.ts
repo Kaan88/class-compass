@@ -77,6 +77,8 @@ export const CHARACTER_BATCH = {
   zipMaxEntries: 200,
   /** Bytes unpacked from zips per request, counted while unpacking. */
   zipMaxInflatedBytes: 100 * MB,
+  /** Requests a minute the route takes (its flood guard); the upload page paces its requests to stay under it (S46 review). */
+  requestsPerMinute: 6,
 } as const;
 /**
  * Pictures an account may have re-encoded in one minute, single uploads and batches together (S45, D-236): the server's

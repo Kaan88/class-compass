@@ -12,7 +12,7 @@ export function registerCharacterRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.deleteCharacterGroup, svc.deleteGroup);
   rawRoute(app, deps, C.uploadCharacter, (ctx, p, { req }) => svc.uploadPicture(ctx, p, req), { rateLimit: { max: 60, timeWindow: '1 minute' } });
   // The request limits are only a guard against floods; the real budget counts pictures (150 a minute per account across both routes, `pictureBudget.ts`), because one batch re-encodes up to 50.
-  rawRoute(app, deps, C.uploadCharacterBatch, (ctx, p, { req }) => uploadPictureBatch(ctx, p, req), { rateLimit: { max: 6, timeWindow: '1 minute' } });
+  rawRoute(app, deps, C.uploadCharacterBatch, (ctx, p, { req }) => uploadPictureBatch(ctx, p, req), { rateLimit: { max: C.CHARACTER_BATCH.requestsPerMinute, timeWindow: '1 minute' } });
   route(app, deps, C.editCharacter, svc.editPicture);
   route(app, deps, C.removeOwnCharacter, svc.removeOwnPicture);
   route(app, deps, C.listAdminCharacters, svc.adminLibrary);

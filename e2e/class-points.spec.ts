@@ -513,6 +513,72 @@ test('S45 items 1-4: Class Points alone: the "Give points" button and the box ar
   }
 });
 
+for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with the counters off the "just got" line is the tag's twin in the bottom corner: never over a name, the tag or outside the card, and "+10" fits (${className}, 1280×720)`, async ({ page, browser }) => {
+  test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
+  test.setTimeout(120_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = ((await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === className && c.subjectName.en === 'English')!;
+  expect(ctx, `the English teacher teaches ${className}`).toBeTruthy();
+  const original = await modulesOf(page, ctx.id);
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+  const switched = ['counters', 'achievements', 'grouping', 'classPoints'];
+  for (const m of switched) await setModule(page, ctx.id, m, m === 'classPoints');
+  await startLesson(page, ctx.id);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+  const d = await context.newPage();
+  try {
+    await login(d, 'english');
+    await d.goto('/classroom');
+    await d.getByRole('button', { name: new RegExp(`${className} · English`, 'u') }).first().click();
+    await expect(d.getByTestId('lesson-dashboard')).toBeVisible();
+    await expect(d.locator('.cc-student-grid')).toHaveAttribute('data-corner', '');
+    await expect(d.locator('.cc-student-card').first()).toBeVisible();
+    await expect(d.locator('.cc-student-card__count')).toHaveCount(0);
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    const before = await boardBoxes(d);
+    const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
+    const lessonId = active.find((l) => l.contextId === ctx.id)!.lessonId;
+    const rules = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; value: number }>;
+    const plus = rules.find((r) => r.value > 0)!;
+    const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: plus.id, ruleValue: plus.value, studentIds: roster.map((s) => s.id) } }] });
+    expect(given.body.results[0].ok, JSON.stringify(given.body.results[0])).toBe(true);
+    await expect(d.locator('.cc-student-card > .cc-student-card__just-got')).toHaveCount(roster.length);
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    // The widest value a rule gives (RULE_VALUE_MAX 10) on every line; then every name line, the tag and the card against it.
+    const problems = await d.locator('.cc-student-card').evaluateAll((cards) =>
+      cards.flatMap((card) => {
+        const who = card.getAttribute('aria-label');
+        const band = card.querySelector<HTMLElement>(':scope > .cc-student-card__just-got');
+        if (!band) return [`${who}: no line`];
+        band.querySelector('.cc-student-card__just-got-value')!.textContent = '+10';
+        const out: string[] = [];
+        if (card.querySelector('.cc-student-card__meta')?.childElementCount) out.push(`${who}: the counter row is not empty`);
+        if (band.scrollWidth > band.clientWidth + 1) out.push(`${who}: "+10" does not fit the line`);
+        const b = band.getBoundingClientRect();
+        const c = card.getBoundingClientRect();
+        if (b.left < c.left - 0.5 || b.right > c.right + 0.5 || b.top < c.top - 0.5 || b.bottom > c.bottom + 0.5) out.push(`${who}: the line is outside the card`);
+        const hits = (r: DOMRect) => Math.min(r.right, b.right) - Math.max(r.left, b.left) > 0.5 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 0.5;
+        const tag = card.querySelector(':scope > .cc-student-card__tag');
+        if (tag && hits(tag.getBoundingClientRect())) out.push(`${who}: the line overlaps the tag`);
+        for (const name of card.querySelectorAll('.cc-student-card__name-text')) {
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          for (const r of range.getClientRects()) if (r.width > 0 && hits(r)) out.push(`${who}: the line covers the name`);
+        }
+        return out;
+      }),
+    );
+    expect(problems).toEqual([]);
+    expectSameBoxes(before, await boardBoxes(d), 'cards while the lines show');
+  } finally {
+    await context.close();
+    await endActiveLessons(page);
+    for (const m of original.filter((x) => switched.includes(x.module))) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});
+
 async function teacherPage(browser: Browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const p = await context.newPage();

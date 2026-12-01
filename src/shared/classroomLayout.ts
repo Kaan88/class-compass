@@ -415,7 +415,25 @@ function moveAfter(l: ClassroomLayout, key: BoxKey, move: { after: BoxKey; after
   const from = rowOf(key);
   if (from < 0 || rowOf(after) < 0 || rowOf(after) === from) return false;
   removeFromRows(l, key);
-  const to = rowOf(after);
+  return insertAfter(l, key, move);
+}
+
+/**
+ * S46 (D-245): put a box that is not in the rows right after its `movesTo.after` box (in that box's row) the way `moveAfter` does:
+ * at its `placeMinW`, else at its `minW`, never making `after` narrower than `afterMinW`. "Show as a box" uses it before a new row,
+ * so the counters docked from beside the timer come back there instead of taking a row of height from the student grid. Returns
+ * false (and changes nothing) when the box has no `movesTo`, is in the rows already, or that row has no room.
+ */
+export function addAfterMovesTo(l: ClassroomLayout, key: BoxKey): boolean {
+  const move = BOX_CATALOGUE[key].movesTo;
+  if (!move || l.rows.some((r) => r.boxes.some((b) => b.key === key))) return false;
+  return insertAfter(l, key, move);
+}
+
+function insertAfter(l: ClassroomLayout, key: BoxKey, move: { after: BoxKey; afterMinW?: number }): boolean {
+  const { after } = move;
+  const to = l.rows.findIndex((r) => r.boxes.some((b) => b.key === after));
+  if (to < 0) return false;
   const row = l.rows[to]!;
   const before = row.boxes.map((b) => ({ key: b.key, w: b.w }));
   const index = row.boxes.findIndex((b) => b.key === after) + 1;

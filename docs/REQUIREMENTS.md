@@ -106,7 +106,7 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 - CRD-1 Stylised initials avatar left of full name; stable attractive colours; optional uploaded photo.
 - CRD-2 Weekly reminder count + visual indicator; large reminder button; clear absent status (not colour-only).
 - CRD-3 Collapsible grid, designed for 18–20, supports larger classes.
-- CRD-4 The classroom card shows a counter's level as a meter of three squares (filled = level, "!" at the top), never colour alone, with the level word as its accessible name; teacher screens and reports keep the words (S46, D-241).
+- CRD-4 The classroom card shows a counter's level as a meter of three squares (filled = level, "!" at the top), never colour alone, with the level word as its accessible name; the word is shown on no screen (no teacher screen or report shows a card's level; the Counters page sets the thresholds) (S46, D-241).
 
 ## 11. Secret Students (SEC)
 - SEC-1 Teacher presses a button to select; count configurable; only present students.
@@ -228,4 +228,4 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 - CPT-18 The board celebrates a step reached by a give of the running lesson, on every device with the lesson open, once per tab, as one card for the whole give; a quiet reach, an old cue and a reload celebrate nothing; the giving device celebrates at the tap (S38b, D-224).
 - CPT-19 The teacher takes a reward away with a reason only she sees (no points change, no audit text, no classroom or student response) and can give it back (the reason is behind a tap, and blank in the per-student export); the classroom card shows the next step and the rewards reached in words (S38b, D-221).
 - CPT-20 One upload flow for one picture, many or a .zip: round previews, names from usable file names, "Name needed", optional adjust, reasons for refused files, a button that names its action and a line that says what is missing, "N pictures added" and "New" (S46, D-244).
-- CPT-21 With Today's goal and Class Points on, the second row holds focus, the goal and the Class Points box and the counters sit beside the timer, in either order of switching on; a stored layout gets the box without other changes. The 40-children floors are kept at three of the four measured displays; 1280×720 is open for the owner (S46, D-245).
+- CPT-21 With Today's goal and Class Points on, the second row holds focus, the goal and the Class Points box and the counters sit beside the timer, in either order of switching on; a stored layout keeps its rows and row heights and gets the box in its second row, the widest box there giving the width (in a full second row the counters move beside the timer and that row's boxes get narrower, the timer never under 4; with no room even then the box is parked, never a new row). The 40-children floors are kept at three of the four measured displays; 1280×720 is open for the owner (S46, D-245).

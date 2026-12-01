@@ -98,6 +98,11 @@ describe('StudentCard', () => {
     }
   });
 
+  it.each([['en', en, /squares/u, /\bword\b/u], ['tr', tr, /kare/u, /kelime|sözcük/u]] as const)('CRD-4: the Counters page hint describes the squares, not a word on the card (%s, S46 review)', (_locale, messages, says, never) => {
+    expect(messages['counters.levelsHint']).toMatch(says);
+    expect(messages['counters.levelsHint']).not.toMatch(never);
+  });
+
   it('CRD-4: the "!" of the top level is drawn for level 3 only', async () => {
     const css = (await import('node:fs')).readFileSync('src/client/styles/app.css', 'utf8');
     expect(css).toMatch(/\.cc-level-meter\[data-level='3'\]::after \{\s*content: '!';/u);

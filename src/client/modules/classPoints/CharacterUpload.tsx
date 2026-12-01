@@ -18,6 +18,11 @@
  * Review fixes: pictures chosen or dropped while an upload runs (or while a .zip is still opening) stay in the list (only the
  * pictures that were sent are cleared), and Add waits for a .zip that is still opening; "Adjust" says "Opening the picture…"
  * while it decodes, can be cancelled (Cancel or Escape) and gives the focus back to its picture's Adjust button.
+ *
+ * Second review: the requests are paced (`paceDelay`) so that no minute holds more than the route's requests
+ * (`CHARACTER_BATCH.requestsPerMinute`) or the account's picture budget (`CHARACTER_PICTURES_PER_MINUTE`); while it waits the
+ * page says when the next part goes. Pictures waiting for "Try these again" stay listed when more files are chosen or another
+ * upload ends (they are never dropped unseen). When nothing was added the line says so with a warning icon, not a success tick.
  */
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -82,6 +87,35 @@ export function requestsOf<T>(items: readonly T[], size: (item: T) => number): T
   return out;
 }
 
+const MINUTE_MS = 60_000;
+/** A little more than a minute: the server's window and this clock are not the same clock. */
+const PACE_WINDOW_MS = MINUTE_MS + 1_000;
+export interface SentRequest {
+  at: number;
+  pictures: number;
+}
+
+/**
+ * How long to wait before sending a request of `pictures` pictures so that no window of a minute (and a second) holds more
+ * than `CHARACTER_BATCH.requestsPerMinute` requests or `CHARACTER_PICTURES_PER_MINUTE` pictures, given the requests this page
+ * already sent (`log`, oldest first). 0 when it may go now.
+ */
+export function paceDelay(log: readonly SentRequest[], now: number, pictures: number): number {
+  const fits = (t: number) => {
+    const recent = log.filter((r) => r.at > t - PACE_WINDOW_MS);
+    return recent.length < C.CHARACTER_BATCH.requestsPerMinute && recent.reduce((n, r) => n + r.pictures, 0) + pictures <= C.CHARACTER_PICTURES_PER_MINUTE;
+  };
+  if (fits(now)) return 0;
+  // The window only gets roomier as requests leave it: the first moment a request leaves and the rest fits is the answer.
+  for (const r of log) {
+    const t = r.at + PACE_WINDOW_MS;
+    if (t > now && fits(t)) return t - now;
+  }
+  return PACE_WINDOW_MS;
+}
+
+type Failure = { item: UploadItem | null; file: string; reason: Text | string };
+
 /** What still keeps the pictures from being added, as the line under the button says it; null when nothing does. */
 export function missingLine(items: readonly UploadItem[], ticked: boolean, opening = false): Text | null {
   if (opening && items.length) return { key: 'classPoints.upload.missing.opening' };
@@ -107,7 +141,11 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   const [adjusting, setAdjusting] = useState<{ id: string; source: PictureSource | null | undefined } | null>(null);
   /** The picture whose Adjust button takes the focus back when its editor closes. */
   const refocus = useRef<string | null>(null);
-  const [outcome, setOutcome] = useState<{ added: number; failed: Array<{ item: UploadItem | null; file: string; reason: Text | string }> } | null>(null);
+  const [outcome, setOutcome] = useState<{ added: number; failed: Failure[] } | null>(null);
+  /** While the page waits before the next request: about how many seconds. */
+  const [waiting, setWaiting] = useState<number | null>(null);
+  /** The requests this page sent, for pacing (`paceDelay`). */
+  const sentLog = useRef<SentRequest[]>([]);
   const tick = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const urls = useRef(new Set<string>());
@@ -152,7 +190,8 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
 
   async function addFiles(files: File[]) {
     if (!files.length) return;
-    setOutcome(null);
+    // An earlier result goes, unless it still holds pictures waiting for "Try these again": those stay listed until tried again.
+    setOutcome((cur) => (cur?.failed.some((f) => f.item) ? cur : null));
     const next: UploadItem[] = [];
     // While a zip opens, Add waits (the line under it says so) instead of sending the list without its pictures.
     const opens = canOpenZips() && files.some(isZip);
@@ -232,11 +271,22 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     const pictures = usable.filter((i) => i.kind === 'picture');
     const zips = usable.filter((i) => i.kind === 'zip');
     const added: string[] = [];
-    const failed: Array<{ item: UploadItem | null; file: string; reason: Text | string }> = [];
+    const failed: Failure[] = [];
     const blobOf = (i: UploadItem) => (i.adjusted ? new File([i.adjusted], i.file.name, { type: 'image/png' }) : i.file);
     // Pictures chosen or dropped while this runs are not part of it: only these leave the list at the end.
     const sent = items;
+    /** Waits (saying so) until the request may go without passing the route's or the budget's minute, then logs it. */
+    const paced = async (count: number) => {
+      for (let wait = paceDelay(sentLog.current, Date.now(), count); wait > 0; wait = paceDelay(sentLog.current, Date.now(), count)) {
+        setWaiting(Math.ceil(wait / 1000));
+        await new Promise((res) => setTimeout(res, wait));
+      }
+      setWaiting(null);
+      const now = Date.now();
+      sentLog.current = [...sentLog.current.filter((r) => r.at > now - PACE_WINDOW_MS), { at: now, pictures: count }];
+    };
     for (const group of requestsOf(pictures, (i) => (i.adjusted ?? i.file).size)) {
+      await paced(group.length);
       try {
         const r = await upload(C.uploadCharacterBatch, { confirmed: true, en, tr }, group.map(blobOf), undefined, undefined, { names: JSON.stringify(group.map((i) => i.name.trim())) });
         // One answer per picture sent (the server answers a named part once). Should that ever not hold, the answers are
@@ -259,6 +309,8 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     }
     // A zip sent as it is (no zip reader here): one request of its own, so every answer is about its pictures.
     for (const z of zips) {
+      // The server tries at most `maxPictures` pictures of one request, zip entries included.
+      await paced(C.CHARACTER_BATCH.maxPictures);
       try {
         const r = await upload(C.uploadCharacterBatch, { confirmed: true, en, tr }, [z.file]);
         for (const res of r.results) {
@@ -278,7 +330,8 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     setTicked(false);
     setTooMany(false);
     setBusy(false);
-    setOutcome({ added: added.length, failed });
+    // Pictures of an earlier result still waiting for "Try these again" stay listed before this result's.
+    setOutcome((cur) => ({ added: added.length, failed: [...(cur?.failed.filter((f) => f.item) ?? []), ...failed] }));
     if (added.length) onAdded(added);
   }
 
@@ -435,11 +488,16 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         </>
       ) : null}
       {busy ? <p role="status">{t('classPoints.character.uploading')}</p> : null}
+      {waiting !== null ? (
+        <p className="cc-muted" role="status" data-testid="character-upload-waiting">
+          {t('classPoints.upload.waiting', { seconds: waiting })}
+        </p>
+      ) : null}
       {outcome ? (
         <div className="cc-stack cc-character-results" data-testid="character-upload-outcome">
-          <p ref={status} tabIndex={-1} className="cc-row cc-upload-added" role="status" data-testid="character-added">
-            <IconCheck />
-            {t('classPoints.upload.added', { count: outcome.added })}
+          <p ref={status} tabIndex={-1} className="cc-row cc-upload-added" data-none={outcome.added ? undefined : ''} role="status" data-testid="character-added">
+            {outcome.added ? <IconCheck /> : <IconAlert />}
+            {outcome.added ? t('classPoints.upload.added', { count: outcome.added }) : t('classPoints.upload.noneAdded')}
           </p>
           {outcome.failed.length ? (
             <>

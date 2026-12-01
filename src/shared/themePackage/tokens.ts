@@ -280,7 +280,7 @@ export const TOKEN_DOCS: Record<ColorToken, TokenDoc> = {
   'display-banner-text': { group: 'banner', use: 'Text of the display banner (4.5:1 on its background).' },
   'display-banner-border': { group: 'banner', use: 'Border of the display banner.' },
   'level-0': { group: 'levels', use: 'Student card level 0 (no reminders): neutral.' },
-  'level-1': { group: 'levels', use: 'Student card level 1: light amber. Never alone: the meter on a classroom card fills one of three squares per level (a "!" at level 3) and names the level for screen readers; teacher screens show the word.' },
+  'level-1': { group: 'levels', use: 'Student card level 1: light amber. Never alone: the meter on a classroom card fills one of three squares per level (a "!" at level 3) and names the level for screen readers; the word is shown on no screen.' },
   'level-2': { group: 'levels', use: 'Student card level 2: deeper amber.' },
   'level-3': { group: 'levels', use: 'Student card level 3: soft red.' },
   'level-edge-0': { group: 'levels', use: 'Edge of a level 0 card.' },

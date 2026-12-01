@@ -497,6 +497,24 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(rowsOf(back).slice(0, 2)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:3 lessonGoal:6 classPointsBoard:3']);
     });
 
+    it('"Show as a box" for the counters docked from beside the timer brings them back there, never a new row (S46, D-245, review)', () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
+      const board = effectiveLayout(null, withGoal);
+      const docked = toDock(board, 'counters');
+      expect(rowsOf(docked)[0]).toBe('routine:5 core.timer:7');
+      const back = fromDock(docked, 'counters');
+      expect(layoutIssues(back)).toEqual([]);
+      expect(back.rows.map((r) => r.h)).toEqual(board.rows.map((r) => r.h));
+      expect(rowsOf(back)).toEqual(rowsOf(board));
+      // Without the routine (timer 8 | counters 4): docked, the timer takes the row; shown again, the counters come back at 4.
+      const noRoutine = effectiveLayout(null, new Set<BoxKey>([...withGoal].filter((k) => k !== 'routine')));
+      expect(rowsOf(noRoutine)[0]).toBe('core.timer:8 counters:4');
+      const again = fromDock(toDock(noRoutine, 'counters'), 'counters');
+      expect(layoutIssues(again)).toEqual([]);
+      expect(again.rows.map((r) => r.h)).toEqual(noRoutine.rows.map((r) => r.h));
+      expect(rowsOf(again)).toEqual(rowsOf(noRoutine));
+    });
+
     it('ROW_SHAPES are valid rows (12 columns, minimum widths) and the catalogue names its candidates in order', () => {
       for (const shape of ROW_SHAPES) {
         const entries = Object.entries(shape) as [BoxKey, number][];

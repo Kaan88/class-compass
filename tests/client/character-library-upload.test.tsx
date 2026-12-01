@@ -9,6 +9,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CHARACTER_BATCH, CHARACTER_PICTURES_PER_MINUTE } from '../../src/shared/contracts/classPointCharacters.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
@@ -54,7 +55,7 @@ vi.mock('../../src/client/modules/classPoints/zipEntries.ts', async (importOrigi
 });
 
 const { CharacterLibrary } = await import('../../src/client/modules/classPoints/CharacterLibrary.tsx');
-const { missingLine, requestsOf } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
+const { missingLine, paceDelay, requestsOf } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
 
 const created: string[] = [];
 const revoked: string[] = [];
@@ -88,7 +89,10 @@ beforeEach(() => {
   });
   URL.revokeObjectURL = vi.fn((url: string) => void revoked.push(url));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 it.each([['en', en], ['tr', tr]] as const)('S45 item 7: with uploads switched off the page says so and who can turn it on, instead of leaving the controls out (%s)', async (locale, messages) => {
   uploadsEnabled = false;
@@ -374,5 +378,112 @@ it.each([['en', en], ['tr', tr]] as const)('the upload words exist in both langu
   expect(messages['classPoints.character.fileHint']).not.toMatch(/square|kare/iu);
   for (const k of ['classPoints.upload.add_one', 'classPoints.upload.add_other', 'classPoints.upload.confirm_one', 'classPoints.upload.confirm_other', 'classPoints.upload.added_one', 'classPoints.upload.added_other', 'classPoints.upload.nameNeeded', 'classPoints.upload.adjust', 'classPoints.character.newMark'] as const) {
     expect(messages[k], k).toBeTruthy();
+  }
+});
+
+it('review: paceDelay keeps every minute under the route\'s requests and the picture budget', () => {
+  const at = (ms: number, pictures = 1) => ({ at: ms, pictures });
+  expect(paceDelay([], 0, 50)).toBe(0);
+  const six = Array.from({ length: CHARACTER_BATCH.requestsPerMinute }, (_, i) => at(i * 1000));
+  // A seventh request waits until the first has left the window (a minute and a second).
+  expect(paceDelay(six.slice(0, 5), 5000, 1)).toBe(0);
+  expect(paceDelay(six, 6000, 1)).toBe(61_000 - 6000);
+  // The picture budget: 150 pictures in the last minute, so one more waits until enough have left.
+  const full = [at(0, 50), at(1000, 50), at(2000, 50)];
+  expect(paceDelay(full, 3000, 1)).toBe(61_000 - 3000);
+  expect(paceDelay(full, 3000, 0)).toBe(0);
+  expect(paceDelay([at(0, 50), at(1000, 50), at(2000, 40)], 3000, 10)).toBe(0);
+  expect(paceDelay([at(0, 50), at(1000, 50), at(2000, 40)], 3000, 11)).toBe(61_000 - 3000);
+  // Old requests do not count.
+  expect(paceDelay(six, 70_000, 50)).toBe(0);
+});
+
+it('review: a second upload within the minute waits (and says so) instead of running into the server\'s limit', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  renderPage();
+  answer = (sent) => ({ results: sent.files.map((f, i) => (f === 'owl 7.png' ? { file: f, reason: 'IMAGE_ANIMATED', picture: null } : { file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names![i]! } } })) });
+  await choose(Array.from({ length: CHARACTER_PICTURES_PER_MINUTE }, (_, i) => picture(`owl ${i}.png`)));
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  await screen.findByTestId('character-added');
+  expect(uploads).toHaveLength(3);
+  expect(screen.queryByTestId('character-upload-waiting')).toBeNull();
+  // The one refused picture again, at once: 150 pictures went in the last minute, so the page waits and says when it goes.
+  fireEvent.click(screen.getByTestId('character-retry'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  const waiting = await screen.findByTestId('character-upload-waiting');
+  expect(waiting.getAttribute('role')).toBe('status');
+  expect(waiting.textContent).toMatch(/the next part goes in about \d+ seconds/u);
+  expect(uploads).toHaveLength(3);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(61_000);
+  });
+  await waitFor(() => expect(uploads).toHaveLength(4));
+  expect(uploads[3]!.files).toEqual(['owl 7.png']);
+  expect(screen.queryByTestId('character-upload-waiting')).toBeNull();
+});
+
+it('review: pictures waiting for "Try these again" stay listed when more files are chosen, and their previews are kept', async () => {
+  renderPage();
+  answer = (sent) => ({ results: sent.files.map((f, i) => (f === 'Kite_Mouse.png' ? { file: f, reason: 'IMAGE_ANIMATED', picture: null } : { file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names![i]! } } })) });
+  await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  await screen.findByTestId('character-retry');
+  const kiteUrl = created[1]!;
+  expect(revoked).not.toContain(kiteUrl);
+  await choose([picture('fox-friend.webp', 9, 'image/webp')]);
+  // The result with its reason and "Try these again" is still there; the new picture is in the list.
+  expect(screen.getByTestId('character-upload-outcome').textContent).toContain('Kite_Mouse.png');
+  expect(screen.getByTestId('character-retry')).toBeTruthy();
+  expect(items()).toHaveLength(1);
+  // Another upload that ends keeps it listed too (before its own result).
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  await waitFor(() => expect(uploads).toHaveLength(2));
+  await waitFor(() => expect(screen.getByTestId('character-added').textContent).toBe('1 picture added to My characters.'));
+  expect(screen.getByTestId('character-upload-outcome').textContent).toContain('Kite_Mouse.png');
+  expect(revoked).not.toContain(kiteUrl);
+  fireEvent.click(screen.getByTestId('character-retry'));
+  expect(items()).toHaveLength(1);
+  expect(nameField('Kite_Mouse.png').value).toBe('Kite Mouse');
+  expect((items()[0]!.querySelector('img') as HTMLImageElement).getAttribute('src')).toBe(kiteUrl);
+});
+
+it.each([['en', en], ['tr', tr]] as const)('review: when nothing was added the line says so with a warning icon, never the success tick (%s)', async (locale, messages) => {
+  renderPage(locale);
+  answer = (sent) => ({ results: sent.files.map((f) => ({ file: f, reason: 'RATE_LIMITED', picture: null })) });
+  await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  const line = await screen.findByTestId('character-added');
+  expect(line.textContent).toBe(messages['classPoints.upload.noneAdded']);
+  expect(line.hasAttribute('data-none')).toBe(true);
+  await waitFor(() => expect(document.activeElement).toBe(line));
+  const css = readFileSync('src/client/styles/app.css', 'utf8');
+  expect(css).toMatch(/\.cc-upload-added\[data-none\] > svg \{\s*color: var\(--cc-warning\);/u);
+});
+
+it('D-243 (owner item 3): character and avatar pictures are circles everywhere; no rule makes them square again', () => {
+  const css = readFileSync('src/client/styles/app.css', 'utf8');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
+  // Library, chooser, steps and upload thumbnails (.cc-character-art), the give screen and student page (.cc-points-art), board cards
+  // and the hall board (.cc-avatar, .cc-avatar-art).
+  for (const cls of ['cc-character-art', 'cc-points-art', 'cc-avatar', 'cc-avatar-art']) {
+    const own = new RegExp(`\\.${cls}(?![\\w-])`, 'u');
+    const radii = rules.filter((r) => own.test(r.selector)).flatMap((r) => [...r.body.matchAll(/border-radius:\s*([^;]+);/gu)].map((m) => m[1]!.trim()));
+    expect(radii.length, cls).toBeGreaterThan(0);
+    for (const v of radii) expect(['50%', '999px'], `${cls}: ${v}`).toContain(v);
   }
 });

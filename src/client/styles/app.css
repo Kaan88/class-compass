@@ -2447,17 +2447,26 @@ html:has(.cc-classroom) {
     opacity: 0;
   }
 }
-/* A card without a counter row (counters off): a small pill in the card's bottom-right corner instead. */
+/* A card without a counter row (counters off): the tag's twin in the card's bottom-right corner instead, as wide as the
+   tag and over the same reserved column (and the card's padding), so it never reaches the name's column (S46 review: a
+   wider pill covered the end of a long name's last line for 30 s). It shows the signed value only, at the tag's size (the
+   sign carries plus or minus, with the dashed border for a minus; the icon and the words are in its accessible name). */
 .cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got {
   grid-area: auto;
   inset: auto;
-  inset-block-end: 0.2rem;
-  inset-inline-end: 0.2rem;
-  padding: 0.05em 0.45em;
-  border-radius: 999px;
-  font-size: 0.85rem;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  justify-content: center;
+  inline-size: var(--cc-card-tag-w, 2.4rem);
+  min-block-size: var(--cc-card-tag-h, 1.1rem);
+  padding: 0 0.15em;
+  border-radius: var(--cc-radius-sm);
+  border-end-end-radius: calc(var(--cc-radius) - var(--cc-border-width));
+  font-size: calc(var(--cc-card-name, 1rem) * 0.84);
+  line-height: 1;
 }
-.cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got .cc-student-card__just-got-words {
+.cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got :is(svg, .cc-student-card__just-got-words) {
   display: none;
 }
 .cc-classroom-bar {
@@ -8635,6 +8644,10 @@ html[data-cursor='off'] * {
 }
 .cc-upload-added > svg {
   color: var(--cc-success);
+}
+/* Nothing was added: a warning icon and its own words, never the success tick. */
+.cc-upload-added[data-none] > svg {
+  color: var(--cc-warning);
 }
 .cc-character-new {
   align-self: flex-start;
