@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { markClassroomDevice } from '../../src/client/lib/classroomDevice.ts';
-import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_REARM_MS, AUTOFILL_TOKENS, AUTOFILL_TOKENS_EMAIL, explicitSignIn } from '../../src/client/lib/passkeyAutofill.ts';
+import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_REARM_MS, AUTOFILL_START_BACKOFF_MAX_MS, AUTOFILL_TOKENS, AUTOFILL_TOKENS_EMAIL, explicitSignIn, startBackoffMs } from '../../src/client/lib/passkeyAutofill.ts';
 import { ME_KEY } from '../../src/client/lib/session.ts';
 import { en } from '../messages.ts';
 
@@ -121,6 +121,7 @@ const username = () => screen.getByLabelText(en['auth.login']) as HTMLInputEleme
 const notice = () => document.querySelector('.cc-alert');
 const setVisibility = (state: 'visible' | 'hidden') => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
 /** Backoff waits run at once; the restart timers are caught so a test can fire them. */
+const startBackoffs = new Set(Array.from({ length: 10 }, (_, i) => startBackoffMs(i + 1)));
 function catchTimers() {
   const rearm: Array<() => void> = [];
   const real = globalThis.setTimeout;
@@ -129,7 +130,7 @@ function catchTimers() {
       rearm.push(fn);
       return 0 as never;
     }
-    return real(fn, ms === AUTOFILL_BACKOFF_MS ? 0 : ms, ...rest);
+    return real(fn, ms === AUTOFILL_BACKOFF_MS || startBackoffs.has(ms ?? -1) ? 0 : ms, ...rest);
   }) as never);
   return rearm;
 }
@@ -491,7 +492,7 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     expect(explicitSignIn.running()).toBe(false);
   });
 
-  it('asks again, a few times, when a start fails (a network blip, the limit), and then gives up until the page is reloaded', async () => {
+  it('asks again, with growing waits and no hard stop, when a start fails (a network outage, the limit)', async () => {
     catchTimers();
     browser(true);
     api.startFails = 2;
@@ -501,14 +502,33 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     expect(notice()).toBeNull();
     cleanup();
     api.calls = [];
-    api.startFails = 100;
+    // A long outage: far more than the five quick refusals that stop autofill, and it still comes back when the network does.
+    api.startFails = AUTOFILL_MAX_QUICK * 3;
     browser(true);
     page();
-    await waitFor(() => expect(starts()).toBe(AUTOFILL_MAX_QUICK));
-    await quiet();
-    expect(starts()).toBe(AUTOFILL_MAX_QUICK);
-    expect(get).not.toHaveBeenCalled();
+    await waitFor(() => expect(starts()).toBe(AUTOFILL_MAX_QUICK * 3 + 1));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
     expect(notice()).toBeNull();
+  });
+
+  it('the wait after a failed start grows to a cap', () => {
+    expect([1, 2, 3, 4].map(startBackoffMs)).toEqual([AUTOFILL_BACKOFF_MS, 2 * AUTOFILL_BACKOFF_MS, 4 * AUTOFILL_BACKOFF_MS, 8 * AUTOFILL_BACKOFF_MS]);
+    expect(startBackoffMs(50)).toBe(AUTOFILL_START_BACKOFF_MAX_MS);
+  });
+
+  it('a wait after a failed start ends at once when the network comes back (online) or the tab is shown, however long it was', async () => {
+    browser(true);
+    // The backoff timer never fires on its own here: only the event may end the wait.
+    const real = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => (ms === startBackoffMs(1) ? (0 as never) : real(fn, ms, ...rest))) as never);
+    api.startFails = 1;
+    page();
+    await waitFor(() => expect(starts()).toBe(1));
+    await quiet();
+    expect(starts()).toBe(1);
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(starts()).toBe(2));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   });
 
   it('a request that ran for a while before it was cancelled starts the count of quick failures again', async () => {

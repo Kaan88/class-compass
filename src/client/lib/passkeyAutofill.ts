@@ -15,6 +15,10 @@ export const AUTOFILL_BACKOFF_MS = 1000;
 export const AUTOFILL_QUICK_MS = 3000;
 /** ...and after this many in a row autofill stops until the page is reloaded (a browser that refuses at once must not loop). */
 export const AUTOFILL_MAX_QUICK = 5;
+/** A start that failed (offline, a server limit) waits twice as long each time, up to this; coming back online or showing the tab ends the wait. */
+export const AUTOFILL_START_BACKOFF_MAX_MS = 60_000;
+/** How long to wait after the n-th start failure in a row (n from 1). Never ends autofill: only a ceremony the browser refuses at once does. */
+export const startBackoffMs = (failures: number) => Math.min(AUTOFILL_BACKOFF_MS * 2 ** Math.max(0, failures - 1), AUTOFILL_START_BACKOFF_MAX_MS);
 /** The timer stops restarting a request on a page nobody has come back to for this long (a forgotten tab). */
 export const AUTOFILL_IDLE_MS = 60 * 60_000;
 

@@ -18,7 +18,7 @@ import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
 import { call } from '../lib/api.ts';
 import { CLASSROOM_DEVICE_KEY, isClassroomDevice } from '../lib/classroomDevice.ts';
-import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_QUICK_MS, AUTOFILL_REARM_MS, explicitSignIn, trackAutofillStart } from '../lib/passkeyAutofill.ts';
+import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_QUICK_MS, AUTOFILL_REARM_MS, explicitSignIn, startBackoffMs, trackAutofillStart } from '../lib/passkeyAutofill.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import type { Me } from '../lib/session.ts';
@@ -112,9 +112,10 @@ async function autofillAvailable(): Promise<boolean> {
  *   a request four minutes old or older, or one that was started before the tab was hidden (another tab
  *   may have replaced the challenge meanwhile). The timer does not restart it on a page nobody has touched
  *   for an hour.
- * - A prompt the person cancels, a browser error or a start the server refuses (a network blip, the
- *   limit) starts it again after a second; five such failures in a row (a request that ran for three
- *   seconds or more starts the count again) stop it until the page is reloaded.
+ * - A prompt the person cancels or a browser error starts it again after a second; five such quick
+ *   refusals in a row (a request that ran for three seconds or more starts the count again) stop it
+ *   until the page is reloaded. A start that fails (offline, the server's limit) never stops it: it waits
+ *   1, 2, 4 ... up to 60 seconds, and coming back online or showing the tab ends the wait at once.
  */
 export function PasskeyAutofill() {
   const { t } = useI18n();
@@ -133,6 +134,8 @@ export function PasskeyAutofill() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let napTimer: ReturnType<typeof setTimeout> | undefined;
     let release: (() => void) | undefined; // ends a nap or the wait for the tab to be shown
+    let startFails = 0; // starts that failed in a row (network, the server's limit): backoff, never a hard stop
+    let backingOff = false; // the nap in progress is a start-failure backoff
     let lib: typeof import('@simplewebauthn/browser') | undefined;
     const aborted = (err: unknown) => err instanceof Error && err.name === 'AbortError';
     const shown = () => document.visibilityState === 'visible';
@@ -151,12 +154,20 @@ export function PasskeyAutofill() {
       activeAt = Date.now();
       if (Date.now() - startedAt >= AUTOFILL_REARM_MS) restartNow();
     };
+    // The network is back or the tab is shown: a start-failure backoff ends now.
+    const wake = () => {
+      if (backingOff) release?.();
+    };
+    const onOnline = () => {
+      if (!stopped) wake();
+    };
     const onVisibility = () => {
       if (stopped) return;
       if (!shown()) {
         hiddenSinceStart = true;
         return;
       }
+      wake();
       activeAt = Date.now();
       if (hiddenSinceStart || Date.now() - startedAt >= AUTOFILL_REARM_MS) restartNow();
     };
@@ -176,6 +187,7 @@ export function PasskeyAutofill() {
       release?.();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('online', onOnline);
       window.removeEventListener('focus', onWake);
       window.removeEventListener('pageshow', onWake);
       for (const type of ['pointerdown', 'keydown', 'focusin']) document.removeEventListener(type, onActivity);
@@ -219,8 +231,16 @@ export function PasskeyAutofill() {
         let started;
         try {
           started = await trackAutofillStart(call(Auth.startPasskeySignIn, {}));
+          startFails = 0;
         } catch {
-          if (stopped || !(await again())) return;
+          if (stopped) return;
+          startFails += 1;
+          backingOff = true;
+          try {
+            await nap(startBackoffMs(startFails));
+          } finally {
+            backingOff = false;
+          }
           continue;
         }
         // The button started meanwhile: its challenge is the one the server keeps, and its dialog is not ours to end.
@@ -264,6 +284,7 @@ export function PasskeyAutofill() {
     }
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('storage', onStorage);
+    window.addEventListener('online', onOnline);
     window.addEventListener('focus', onWake);
     window.addEventListener('pageshow', onWake);
     // Somebody is at the page: the timer may keep restarting the request (not after an hour of nothing).
