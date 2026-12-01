@@ -14,9 +14,9 @@ import { studentScope } from '../links/scope.ts';
 import { isModuleEnabled } from '../school/modules.ts';
 import { choicesClosed, studentCharacterState } from './characters.ts';
 import { totalsOf } from './ledger.ts';
+import { MODULE } from './access.ts';
 import { markRewardsSeen, studentRewards } from './steps.ts';
 
-const MODULE = 'classPoints';
 
 export function studentPointsSection(ctx: RequestContext, input: StudentPageInput): StudentClassPointsSection | null {
   const { studentId, context, cls } = input;

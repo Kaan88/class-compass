@@ -21,6 +21,8 @@ import type { RequestContext } from '../../lib/context.ts';
 import { AppError, invalid } from '../../lib/errors.ts';
 import { cleanFileName } from '../files/service.ts';
 import { newTempPath, removeQuietly } from '../files/storage.ts';
+import { requireUser } from '../../lib/context.ts';
+import { spendPicture } from './pictureBudget.ts';
 import { assertUploadAllowed, storeBatchPicture } from './characters.ts';
 
 type Reason = C.CharacterBatchReason;
@@ -134,6 +136,7 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
     try {
       if (used.pictures >= LIMITS.maxPictures) return fail(fileName, 'BATCH_FULL');
       used.pictures += 1;
+      if (!spendPicture(requireUser(ctx).id, ctx.now())) return fail(fileName, 'RATE_LIMITED');
       const name = nameFromFileName(fileName);
       if (!name) return fail(fileName, 'NAME_REQUIRED');
       const picture = await storeBatchPicture(ctx, tmp, fileName, localized(name));

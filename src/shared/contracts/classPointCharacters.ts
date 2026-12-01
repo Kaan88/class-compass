@@ -78,7 +78,7 @@ export const CHARACTER_BATCH_ACCEPT = 'image/jpeg,image/png,image/webp,.zip,appl
 /** Why one file of a batch was not added. The first eight are the single upload's reasons. */
 export const CHARACTER_BATCH_REASONS = [
   'FILE_TYPE_NOT_ALLOWED', 'FILE_EMPTY', 'FILE_TOO_LARGE', 'IMAGE_ANIMATED', 'IMAGE_TOO_LARGE', 'IMAGE_HEIC', 'IMAGE_UNREADABLE', 'QUOTA_GLOBAL',
-  'MEDIA_DISABLED', 'NAME_REQUIRED', 'BATCH_FULL', 'BATCH_TOO_LARGE',
+  'MEDIA_DISABLED', 'NAME_REQUIRED', 'BATCH_FULL', 'BATCH_TOO_LARGE', 'RATE_LIMITED',
   'ZIP_UNREADABLE', 'ZIP_ENCRYPTED', 'ZIP_TOO_LARGE', 'ZIP_TOO_MANY_ENTRIES', 'ZIP_EMPTY', 'FAILED',
 ] as const;
 export type CharacterBatchReason = (typeof CHARACTER_BATCH_REASONS)[number];

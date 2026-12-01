@@ -21,10 +21,11 @@ import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../scho
 import { assertOwnsContext, getClass, isClassWritable, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
 import { DEMO_REWARD_CHARACTER, STARTER_CHARACTERS, starterRaster } from './starterArt.ts';
+import { MODULE } from './access.ts';
+import { assertPictureBudget } from './pictureBudget.ts';
 import { earnedPictureIds } from './steps.ts';
 
 type Picture = typeof classPointPictures.$inferSelect;
-const MODULE = 'classPoints';
 const ENTITY = 'class_point_picture';
 const live = isNull(classPointPictures.removedAt);
 const missing = () => notFound('Picture');
@@ -216,6 +217,7 @@ function pictureIngest(ctx: RequestContext, id: string, name: LocalizedTextValue
 
 export async function uploadPicture(ctx: RequestContext, input: z.infer<typeof C.uploadCharacter.input>, req: FastifyRequest) {
   assertUploadAllowed(ctx, input.confirmed);
+  assertPictureBudget(requireUser(ctx).id, ctx.now());
   const name = cleanName(input);
   if (!name.en && !name.tr) throw invalid('Give the picture a name');
   const id = newId();

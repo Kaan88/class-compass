@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { CHARACTER_BATCH, CHARACTER_NAME_MAX } from '../../src/shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../src/shared/contracts/files.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
+import { resetPictureBudget } from '../../src/server/modules/classPoints/pictureBudget.ts';
 import { nameFromFileName } from '../../src/server/modules/classPoints/characterBatch.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
@@ -278,6 +279,7 @@ it('S45 item 5: the batch limits hold: 50 pictures a request, the unpacking budg
   const perBudget = Math.floor(CHARACTER_BATCH.zipMaxInflatedBytes / full.length);
   const wide = await zipOf(Array.from({ length: perBudget + 2 }, (_, i): [string, Buffer] => [`layer ${String(i).padStart(2, '0')}.png`, full]));
   expect(wide.length).toBeLessThan(1_000_000);
+  resetPictureBudget(); // the 50 tries above used most of this minute's budget; this test is about the byte limits
   const unpacked = await batch([['wide.zip', wide], ['beside.png', png]]);
   expect(unpacked.slice(0, perBudget).every((r) => r.reason === 'FILE_TYPE_NOT_ALLOWED')).toBe(true);
   expect(brief(unpacked.slice(perBudget))).toEqual([
@@ -321,4 +323,23 @@ it('S45 item 7 (CPT-12): the library tells the page whether uploads are switched
   expect((await ok(s.teacherA.get(LIB))).uploadsEnabled).toBe(true);
   await media(false);
   expect((await ok(s.teacherA.get(LIB))).uploadsEnabled).toBe(false);
+});
+
+it('review: the picture budget counts pictures, not requests: 60 a minute per account across batches and single uploads (D-236)', async () => {
+  await media(true);
+  const png = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#459db2' } }).png().toBuffer();
+  const many = (n: number, tag: string): Part[] => Array.from({ length: n }, (_, i) => [`${tag} ${i}.png`, png] as Part);
+  const first = await batch(many(CHARACTER_BATCH.maxPictures, 'one'));
+  expect(first.every((r) => r.reason === null)).toBe(true);
+  // 10 are left of the 60: the second batch adds 10 and answers the rest with RATE_LIMITED, never more re-encodes.
+  const second = await batch(many(15, 'two'));
+  expect(second.filter((r) => r.reason === null)).toHaveLength(10);
+  expect(second.filter((r) => r.reason === 'RATE_LIMITED')).toHaveLength(5);
+  // A single upload shares the budget.
+  const m = form([['one more.png', png]]);
+  const single = await s.teacherA.req('POST', `${LIB}/pictures?en=Kite%20Mouse&confirmed=true`, m.body, m.headers);
+  expect(single.status).toBe(429);
+  // A minute later the budget is back.
+  env.clock.t += 61_000;
+  expect((await batch(many(2, 'three'))).every((r) => r.reason === null)).toBe(true);
 });

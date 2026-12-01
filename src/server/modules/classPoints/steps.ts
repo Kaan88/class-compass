@@ -43,7 +43,8 @@ type FullReachedRow = typeof classPointReached.$inferSelect;
 /** A reached row WITHOUT the teacher's take-away reason and who took it: every helper reads this projection, so "never read" is true of the student page, the reports, the card and the achievements facts. Only `rewardsByStudent` (the teacher's class overview, for rows she took away) reads the reason. */
 type ReachedRow = Omit<FullReachedRow, 'takeReason' | 'takenBy'>;
 
-const cleanLabel = (t: LocalizedTextValue | undefined): LocalizedTextValue => {
+/** A rule or privilege label with blank languages dropped and names normalised (shared by the rules and the ladder). */
+export const cleanLabel = (t: LocalizedTextValue | undefined): LocalizedTextValue => {
   const out: LocalizedTextValue = {};
   if (t?.en?.trim()) out.en = normaliseName(t.en);
   if (t?.tr?.trim()) out.tr = normaliseName(t.tr);

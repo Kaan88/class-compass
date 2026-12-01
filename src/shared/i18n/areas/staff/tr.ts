@@ -3872,6 +3872,7 @@ export const tr = {
   'classPoints.character.batch.reason.NAME_REQUIRED': 'Eklenmedi: dosyanın kullanılabilecek bir adı yok. Dosyayı yeniden adlandırıp tekrar deneyin.',
   'classPoints.character.batch.reason.BATCH_FULL': 'Denenmedi: resim sayısı bir yüklemeye sığandan fazlaydı. Bunu sonraki grupta yükleyin.',
   'classPoints.character.batch.reason.BATCH_TOO_LARGE': 'Denenmedi: dosyaların toplam boyutu çok büyüktü. Bunu sonraki grupta yükleyin.',
+  'classPoints.character.batch.reason.RATE_LIMITED': 'Eklenmedi: bir dakikada çok fazla resim yüklendi. Bir dakika bekleyip yeniden yükleyin.',
   'classPoints.character.batch.reason.ZIP_UNREADABLE': 'Eklenmedi: .zip dosyasının bu bölümü okunamadı.',
   'classPoints.character.batch.reason.ZIP_ENCRYPTED': 'Açılmadı: .zip dosyası şifreyle korunuyor.',
   'classPoints.character.batch.reason.ZIP_TOO_LARGE': 'Açılmadı: .zip dosyası 50 MB’tan büyük.',

@@ -3876,6 +3876,7 @@ export const en = {
   'classPoints.character.batch.reason.NAME_REQUIRED': 'Not added: the file has no name to use. Rename it and try again.',
   'classPoints.character.batch.reason.BATCH_FULL': 'Not tried: that was more pictures than fit in one upload. Upload it in the next group.',
   'classPoints.character.batch.reason.BATCH_TOO_LARGE': 'Not tried: the files were too large together. Upload it in the next group.',
+  'classPoints.character.batch.reason.RATE_LIMITED': 'Not added: too many pictures in one minute. Wait a minute and upload it again.',
   'classPoints.character.batch.reason.ZIP_UNREADABLE': 'Not added: this part of the .zip file could not be read.',
   'classPoints.character.batch.reason.ZIP_ENCRYPTED': 'Not opened: the .zip file is protected with a password.',
   'classPoints.character.batch.reason.ZIP_TOO_LARGE': 'Not opened: the .zip file is larger than 50 MB.',

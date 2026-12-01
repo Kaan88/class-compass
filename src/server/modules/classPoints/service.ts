@@ -16,7 +16,7 @@ import { CLASS_POINTS_UNDO_MS, GIVE_LIMIT, GIVE_LIMIT_WINDOW_MS, HISTORY_PAGE_SI
 import type * as C from '../../../shared/contracts/classPoints.ts';
 import type { ClassroomCardItem } from '../../../shared/contracts/classroomCard.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
-import { initials, normaliseName, sortByName } from '../../../shared/text/turkish.ts';
+import { initials, sortByName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets, classPointRules, commandLog, lessons, students, teachingContexts } from '../../db/schema.ts';
 import { emitStudentActivity, retractStudentActivity } from '../../lib/activity.ts';
@@ -28,7 +28,7 @@ import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance } from '../attendance/service.ts';
 import { MODULE, userId, writableContext } from './access.ts';
 import { allocateSeq, lastSeq, lessonLiveGives, totalsOf } from './ledger.ts';
-import { cardRewards, hasReached, lessonStepState, reachAfterGive, reachQuietly, rewardsByStudent, stepsStamp, undoReachedRows } from './steps.ts';
+import { cardRewards, cleanLabel, hasReached, lessonStepState, reachAfterGive, reachQuietly, rewardsByStudent, stepsStamp, undoReachedRows } from './steps.ts';
 import type { ClassroomCardInput } from '../manifest.ts';
 import { activeSettled, lessonForCommand, updateLesson } from '../lessons/service.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
@@ -44,13 +44,6 @@ type LessonRow = typeof lessons.$inferSelect;
 
 
 const ruleDto = (r: RuleRow): C.PointRule => ({ id: r.id, label: r.labelJson, icon: r.icon as BadgeIcon, value: r.value, archived: r.archivedAt !== null });
-
-const cleanLabel = (t: LocalizedTextValue): LocalizedTextValue => {
-  const out: LocalizedTextValue = {};
-  if (t.en?.trim()) out.en = normaliseName(t.en);
-  if (t.tr?.trim()) out.tr = normaliseName(t.tr);
-  return out;
-};
 
 const rulesOf = (db: Db, contextId: string, includeArchived = false) =>
   db
@@ -232,7 +225,7 @@ export function classroomView(ctx: RequestContext, contextId: string, lessonId: 
 /** The classroom student card (D-154, D-220, D-223): the child's total and their selected picture. */
 export function classPointsCard(ctx: RequestContext, input: ClassroomCardInput): Extract<ClassroomCardItem, { key: 'classPoints' }>['data'] {
   const character = cardCharacter(ctx.db, input.context, input.studentId);
-  const total = totalsOf(ctx.db, input.context.id).get(input.studentId) ?? 0;
+  const total = totalsOf(ctx.db, input.context.id, [input.studentId]).get(input.studentId) ?? 0;
   return { total, ...(character ? { character } : {}), ...cardRewards(ctx.db, input.context.id, input.studentId, total) };
 }
 

@@ -10,16 +10,17 @@ import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import type { Db } from '../../db/client.ts';
 import { classPointEvents, classPointResets, classPointSeq } from '../../db/schema.ts';
 
-function ledgerOf(db: Db, contextId: string): { events: PointEvent[]; resets: PointReset[] } {
+/** The ledger of a class+subject; with `studentIds` only those children' rows are read (totals are per child, so nothing else is needed). */
+function ledgerOf(db: Db, contextId: string, studentIds?: readonly string[]): { events: PointEvent[]; resets: PointReset[] } {
   const events = db
     .select({ studentId: classPointEvents.studentId, seq: classPointEvents.seq, value: classPointEvents.value, voidedAt: classPointEvents.voidedAt })
     .from(classPointEvents)
-    .where(eq(classPointEvents.contextId, contextId))
+    .where(studentIds ? and(eq(classPointEvents.contextId, contextId), inArray(classPointEvents.studentId, [...studentIds])) : eq(classPointEvents.contextId, contextId))
     .all();
   const resets = db
     .select({ studentId: classPointResets.studentId, afterSeq: classPointResets.afterSeq, undoneAt: classPointResets.undoneAt })
     .from(classPointResets)
-    .where(eq(classPointResets.contextId, contextId))
+    .where(studentIds ? and(eq(classPointResets.contextId, contextId), inArray(classPointResets.studentId, [...studentIds])) : eq(classPointResets.contextId, contextId))
     .all();
   return {
     events: events.map((e) => ({ studentId: e.studentId, seq: e.seq, value: e.value, voided: e.voidedAt !== null })),
@@ -32,13 +33,13 @@ function ledgerOf(db: Db, contextId: string): { events: PointEvent[]; resets: Po
  * the class on the day) the map holds exactly those, so a child who left the class is never sent to a screen.
  */
 export function totalsOf(db: Db, contextId: string, studentIds?: readonly string[]): Map<string, number> {
-  const { events, resets } = ledgerOf(db, contextId);
+  const { events, resets } = ledgerOf(db, contextId, studentIds);
   return classTotals(events, resets, studentIds);
 }
 
 /** Every child's highest running total over the whole history (the Undo rule of reached steps, decision 10). */
 export function peaksOf(db: Db, contextId: string, studentIds?: readonly string[]): Map<string, number> {
-  const { events, resets } = ledgerOf(db, contextId);
+  const { events, resets } = ledgerOf(db, contextId, studentIds);
   return classPeaks(events, resets, studentIds);
 }
 

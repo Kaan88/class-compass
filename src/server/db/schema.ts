@@ -2536,7 +2536,7 @@ export const classPointReached = sqliteTable(
     kindSnapshot: text('kind_snapshot', { enum: CLASS_POINT_STEP_KINDS }).notNull(),
     thresholdSnapshot: integer('threshold_snapshot').notNull(),
     labelSnapshotJson: text('label_snapshot_json', { mode: 'json' }).$type<LocalizedText>().notNull(),
-    /** Null until a character step has pictures; later ladder edits do not rewrite this grant. */
+    /** Null until a character step has pictures. Pictures added to the step later extend an existing grant; a picture removed from the step never shrinks it. */
     pictureIdsSnapshotJson: text('picture_ids_snapshot_json', { mode: 'json' }).$type<string[]>(),
     /** The student page's first-visit celebration (S38d); null until the child has seen it. */
     seenAt: integer('seen_at'),

@@ -10,6 +10,7 @@ import { LESSON_AUTO_END_AFTER_MS, LESSON_IDLE_BEFORE_AUTO_END_MS } from '../../
 import { STARTER_RULES } from '../../src/shared/classPoints.ts';
 import { sha256, stableStringify } from '../../src/server/lib/crypto.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
+import { peaksOf, totalsOf } from '../../src/server/modules/classPoints/ledger.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { cmd, endLesson, lessonState, startLesson } from '../lesson-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
@@ -358,6 +359,24 @@ describe('history and voids (CPT-17)', () => {
 });
 
 describe('resets (CPT-16)', () => {
+  it('review: a total read for one child (the classroom card) equals the same child in the whole class, with a reset and a floor at 0', async () => {
+    const { lessonId, great, plus, minus } = await lessonWithPoints();
+    await give(lessonId, great, [ada, bora, cem]);
+    await reset(ada);
+    await give(lessonId, plus, [ada, bora]);
+    await give(lessonId, minus, [cem]);
+    await give(lessonId, minus, [cem]);
+    await give(lessonId, minus, [cem]);
+    await give(lessonId, minus, [cem]);
+    const whole = totalsOf(env.db, s.ctxA.id);
+    for (const id of [ada, bora, cem]) {
+      expect(totalsOf(env.db, s.ctxA.id, [id]).get(id)).toBe(whole.get(id));
+      expect(peaksOf(env.db, s.ctxA.id, [id]).get(id)).toBe(peaksOf(env.db, s.ctxA.id).get(id));
+    }
+    expect([whole.get(ada), whole.get(bora), whole.get(cem)]).toEqual([1, 3, 0]);
+    expect([...totalsOf(env.db, s.ctxA.id, [ada]).keys()]).toEqual([ada]);
+  });
+
   it('one child or the whole class starts again from 0; the history stays; Undo within 10 minutes', async () => {
     const { lessonId, great, plus } = await lessonWithPoints();
     await give(lessonId, great, [ada, bora]);
