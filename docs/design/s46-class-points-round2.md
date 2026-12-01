@@ -5,7 +5,7 @@ answered against the mockup page `docs/design/class-points-mockups/round2-cards-
 for the card). The owner's decisions below are final; this brief says how to build them. S46 is done
 before the student page redesign (S47). **Nothing is deployed** by this stage.
 
-Numbers reserved here: stage **S46** (one stage, built in order a → d below in one worktree), decisions
+Numbers reserved here: stage **S46** (one stage, built in the order a → e of section 2 in one worktree), decisions
 **D-241 … D-245** (the last used is D-240), requirement **CRD-4**, **CPT-20**, **CPT-21** (new) and
 CPT-10, CPT-12 (reworded). **No migration** (if one turns out to be needed, the next free number is
 0049; take it only after the final rebase). This brief continues `2026-11-30-class-points-plan.md`
@@ -37,7 +37,7 @@ All names in this file, the tests and the screenshots are fictional.
 
 ## 2. Order of work and commits
 
-One worktree, four parts, each committed when `npm run check` is green (`S46: …` messages):
+One worktree, five parts, each committed when `npm run check` is green (`S46: …` messages):
 
 - **a. Layout (item 6)**: shared layout model, domain edit, tests. Smallest blast radius; settles the board before the cards are measured.
 - **b. Card (items 1 and 2)**: meter, corner tag, "just got" band, fit, e2e board checks, visual baseline.
@@ -342,7 +342,7 @@ row) or "Reset layout" in 3-B brings it back; tell the owner.
 - `docs/DECISIONS.md`: D-241 … D-245; a pointer from D-234 and D-236 to the new numbers.
 - `docs/REQUIREMENTS.md`: section 9.
 - `docs/guides/en/teacher.md` L429-437 (the card shows the total "48 points" → the star tag; the line over the counter row; the meter) and L478-492 (upload), and the same places in `docs/guides/tr/teacher.md` (about L436-437 and L480-490). Guide screenshots: `npm run docs:screenshots` for the board and the give screen (`e2e/docs-screenshots.spec.ts` L436 and L463 change with the goal and the box together); look at every changed picture.
-- `docs/design/class-points-mockups/README.md`: a line for `round2-cards-upload.html`.
+- `docs/design/class-points-mockups/README.md`: the line for `round2-cards-upload.html` (added with this brief).
 - `docs/ROADMAP.md`: tick S46 boxes honestly; the real-device checks stay open.
 
 ## 11. Done means
