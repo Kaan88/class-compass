@@ -19,6 +19,7 @@ import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { HOME, navHref, navSearch, readNav, type NavApi, type StudentNav } from '../../src/client/student/nav.ts';
 import { chipText, SentenceStarters } from '../../src/client/student/SentenceStarters.tsx';
 import { preloadWritingScreens, tilesOf } from '../../src/client/student/sections.tsx';
+import { FULL_VIEW } from '../../src/shared/studentPage.ts';
 import { MyGoals } from '../../src/client/student/screens/MyGoals.tsx';
 import { NewGoal } from '../../src/client/student/screens/NewGoal.tsx';
 import { openLink, StudentApp, type OpenResult } from '../../src/client/student/StudentApp.tsx';
@@ -106,6 +107,7 @@ const goal = (id: string, subjectId: string, over: Partial<Goal> = {}): Goal => 
   updatedAt: Date.UTC(2026, 10, 9),
   entries: [],
   assessments: [],
+  pinned: false,
   ...over,
 });
 const section = (subjectId: string, over: Partial<StudentGoalsSection> = {}): StudentGoalsSection => ({
@@ -122,6 +124,7 @@ const section = (subjectId: string, over: Partial<StudentGoalsSection> = {}): St
     { id: 's2', kind: 'goal', categoryId: null, text: { en: 'I will practise ___ every day.' } },
     { id: 's3', kind: 'practice', categoryId: null, text: { en: 'Read ___ at bedtime.' } },
   ],
+  homeGoalId: null,
   ...over,
 });
 const media = { photos: false, audio: false, documents: true, video: false };
@@ -341,7 +344,7 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
     display: { animations: true, sounds: true, soundVolume: 80 },
     language,
     media: { photos: false, audio: false, documents: false, video: false },
-    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'achievements', data: { earned, locked: [], level: null } }] }],
+    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'achievements', data: { earned, locked: [], level: null } }], page: FULL_VIEW }],
     avatar: {
       spec: null,
       generated: generatedAvatar('student-1'),

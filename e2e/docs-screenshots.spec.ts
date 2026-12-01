@@ -787,7 +787,7 @@ for (const lang of ['en', 'tr'] as const) {
         await pictureEditor.getByTestId('picture-zoom').fill('130');
         await page.waitForTimeout(300);
         await shot(page, lang, 'student-picture-editor', { from: '[data-testid="picture-editor"]' });
-        const sent = page.waitForResponse((r) => r.url().endsWith('/api/student/avatar-picture') && r.request().method() === 'POST');
+        const sent = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/student/avatar-picture' && r.request().method() === 'POST');
         await pictureEditor.getByTestId('picture-send').click();
         expect((await sent).status()).toBe(200);
         await expect(page.getByTestId('picture-waiting')).toBeVisible();

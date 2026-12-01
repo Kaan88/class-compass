@@ -23,6 +23,7 @@ const data: StudentGoalsSection = {
   canWrite: true,
   textLimits: { minGoalWords: 3, minGoalLetters: 12 },
   starters: [],
+  homeGoalId: null,
 };
 
 const wrapper = ({ children }: { children: ReactNode }) => <I18nProvider locale="en">{children}</I18nProvider>;

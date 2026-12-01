@@ -158,7 +158,7 @@ export function AchievementsSection({ data, subjectId, titleId }: { data: Studen
       {data.level ? (
         <p className="cc-card cc-row cc-level" data-testid="student-level">
           <strong>{pickText(data.level.name, locale)}</strong>
-          <span className="cc-muted">{data.level.nextAt !== null ? t('achievements.levelNext', { points: data.level.points, next: data.level.nextAt }) : t('achievements.levelTop', { points: data.level.points })}</span>
+          <span className="cc-muted">{data.level.nextAt !== null ? t('achievements.levelNext', { stars: data.level.stars, next: data.level.nextAt }) : t('achievements.levelTop', { stars: data.level.stars })}</span>
         </p>
       ) : null}
       {data.earned.length === 0 ? <p className="cc-muted">{t('achievements.noneYet')}</p> : null}

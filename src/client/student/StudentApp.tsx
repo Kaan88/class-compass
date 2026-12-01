@@ -31,7 +31,8 @@ import { CelebrationLayer } from '../themes/Celebration.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { navHref, useStudentNav, type NavApi, type Screen } from './nav.ts';
-import { preloadWritingScreens, tilesOf, type Tile } from './sections.tsx';
+import { homeOrder, preloadWritingScreens, tilesOf, type Tile } from './sections.tsx';
+import { FULL_VIEW } from '../../shared/studentPage.ts';
 import { displayLocale, type ClassLanguage } from '../../shared/classLanguage.ts';
 
 const LOCALE_KEY = 'cc.studentLocale';
@@ -123,9 +124,10 @@ function TileLink({ screen, subject, label, icon, isNew, go }: { screen: Screen;
   );
 }
 
-function Home({ page, subject, tiles, onSubject, go }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go'] }) {
+function Home({ page, subject, tiles, avatarAt, onSubject, go }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; tiles: Tile[]; avatarAt: number | null; onSubject: (id: string) => void; go: NavApi['go'] }) {
   const { t, locale } = useI18n();
   const subjectId = subject?.subjectId ?? null;
+  const avatarTile = <TileLink key="avatar" screen="avatar" subject={subjectId} label={t('student.tile.avatar')} icon={<IconAvatar />} go={go} />;
   return (
     <>
       <header className="cc-row cc-student__head">
@@ -156,10 +158,11 @@ function Home({ page, subject, tiles, onSubject, go }: { page: StudentPage; subj
       {page.subjects.length === 0 ? <p className="cc-card">{t('student.nothingYet')}</p> : null}
       <nav aria-label={t('student.home.tiles')}>
         <ul className="cc-student-tiles">
-          {tiles.map((tile) => (
-            <TileLink key={tile.screen} screen={tile.screen} subject={subjectId} label={t(tile.label)} icon={<tile.Icon />} isNew={tile.isNew} go={go} />
-          ))}
-          <TileLink screen="avatar" subject={subjectId} label={t('student.tile.avatar')} icon={<IconAvatar />} go={go} />
+          {tiles.map((tile, i) => [
+            i === avatarAt ? avatarTile : null,
+            <TileLink key={tile.screen} screen={tile.screen} subject={subjectId} label={t(tile.label)} icon={<tile.Icon />} isNew={tile.isNew} go={go} />,
+          ])}
+          {avatarAt !== null && avatarAt >= tiles.length ? avatarTile : null}
         </ul>
       </nav>
       <footer className="cc-row cc-muted">
@@ -231,7 +234,12 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
   const page = q.data;
   const remembered = readSubject();
   const subject = page.subjects.find((s) => s.subjectId === nav.nav.subject) ?? page.subjects.find((s) => s.subjectId === remembered) ?? page.subjects[0] ?? null;
-  const tiles = subject ? tilesOf(subject.sections) : [];
+  // The subject's page view (S47, D-260): the teacher's tiles and order; a tile off is a feature off (D-262).
+  const view = subject ? subject.page : FULL_VIEW;
+  const tiles = subject ? tilesOf(subject.sections, view) : [];
+  const order = homeOrder(view);
+  // My avatar is no section: it goes before the first tile that comes after it in the teacher's order.
+  const avatarAt = order.includes('avatar') ? tiles.filter((x) => order.indexOf(x.screen) < order.indexOf('avatar')).length : null;
   const subjectName = subject && page.subjects.length > 1 ? pickText(subject.name, locale) : null;
   const tile = tiles.find((x) => x.screen === screen);
   let content: ReactNode;
@@ -242,17 +250,17 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
         <HelpPanel guide="student" onClose={nav.back} titleId={SCREEN_TITLE_ID} />
       </Suspense>
     );
-  else if (screen === 'avatar')
+  else if (screen === 'avatar' && avatarAt !== null)
     content = (
       <ScreenFrame title={t('student.tile.avatar')} subjectName={null} back={nav.back}>
-        <AvatarPanel info={page.avatar} name={page.student.fullName} titleId={SCREEN_TITLE_ID} onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })} />
+        <AvatarPanel info={page.avatar} name={page.student.fullName} titleId={SCREEN_TITLE_ID} subjectId={subject?.subjectId} onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })} />
       </ScreenFrame>
     );
-  else if (screen === 'avatarPicture' && page.avatar.picture.state !== 'off')
+  else if (screen === 'avatarPicture' && avatarAt !== null && page.avatar.picture.state !== 'off')
     content = (
       <ScreenFrame title={t('avatar.picture.title')} subjectName={null} back={nav.back}>
         <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
-          <AvatarPictureScreen info={page.avatar.picture} name={page.student.fullName} />
+          <AvatarPictureScreen info={page.avatar.picture} name={page.student.fullName} subjectId={subject?.subjectId} />
         </Suspense>
       </ScreenFrame>
     );
@@ -271,6 +279,7 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
         page={page}
         subject={subject}
         tiles={tiles}
+        avatarAt={avatarAt}
         go={nav.go}
         onSubject={(id) => {
           saveSubject(id);
@@ -282,7 +291,7 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
     <main
       className="cc-page cc-student cc-stack"
       data-testid="student-page"
-      data-screen={tile || screen === 'help' || screen === 'avatar' || (screen === 'avatarPicture' && page.avatar.picture.state !== 'off') ? screen : 'home'}
+      data-screen={tile || screen === 'help' || (avatarAt !== null && (screen === 'avatar' || (screen === 'avatarPicture' && page.avatar.picture.state !== 'off'))) ? screen : 'home'}
     >
       {content}
     </main>

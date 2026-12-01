@@ -12,6 +12,7 @@ import type { StudentClassPointsSection } from '../../src/shared/contracts/class
 import type { Locale } from '../../src/shared/i18n/index.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { preloadWritingScreens, tilesOf } from '../../src/client/student/sections.tsx';
+import { FULL_VIEW } from '../../src/shared/studentPage.ts';
 import { ClassPointsSection } from '../../src/client/student/ClassPointsSection.tsx';
 import { resetSeenQueueForTests } from '../../src/client/student/AchievementsSection.tsx';
 import { resetPointsCelebrationForTests } from '../../src/client/student/PointsCelebration.ts';
@@ -224,7 +225,7 @@ describe('the first-visit celebration (CPT-13, D-221)', () => {
     display: { animations: true, sounds: true, soundVolume: 80 },
     language,
     media: { photos: false, audio: false, documents: false, video: false },
-    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'classPoints', data: section }, ...extra] }],
+    subjects: [{ subjectId: 'subject-1', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'classPoints', data: section }, ...extra], page: FULL_VIEW }],
     avatar: { spec: null, generated: generatedAvatar('student-1'), locked: false, fallback: 'initials', earned: [], picture: { state: 'off', approvedUrl: null, pending: null, refused: null } },
     textLimits: { minGoalWords: 1, minGoalLetters: 1 },
   });

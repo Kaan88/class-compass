@@ -5628,6 +5628,65 @@ li > .cc-admin-list {
   min-width: 7rem;
 }
 
+/* ------------------------------------------------------------------ S47: the teacher's Student page panel (D-260) */
+.cc-sp-layouts {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+}
+.cc-sp-layout {
+  height: auto;
+  justify-content: flex-start;
+  min-height: var(--cc-touch);
+  min-width: 0;
+  text-align: start;
+  white-space: normal;
+}
+.cc-sp-layout > .cc-stack {
+  min-width: 0;
+}
+.cc-sp-layout strong,
+.cc-sp-layout span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cc-sp-tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cc-sp-tile {
+  align-items: center;
+  border-bottom: var(--cc-border-width) solid var(--cc-border);
+  flex-wrap: wrap;
+  min-height: var(--cc-touch);
+  padding-block: 0.25rem;
+}
+.cc-sp-tile__name {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.cc-sp-ways {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.cc-sp-ways > legend {
+  font-weight: 600;
+  padding: 0;
+}
+.cc-sp-school {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+.cc-sp-school > div {
+  justify-content: space-between;
+}
+.cc-sp-school dd {
+  margin: 0;
+}
+
 /* ------------------------------------------------------------------ reports (S11: RPT-1..6, D-091) */
 .cc-h3 {
   font-size: 1.05rem;

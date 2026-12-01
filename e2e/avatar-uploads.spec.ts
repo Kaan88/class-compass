@@ -67,7 +67,7 @@ async function sendPicture(p: Page, colour: string, checkAxe: boolean) {
     expect(await serious(p, '[data-testid="picture-editor"]')).toEqual([]);
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
-  const sent = p.waitForResponse((r) => r.url().endsWith('/api/student/avatar-picture') && r.request().method() === 'POST');
+  const sent = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/student/avatar-picture' && r.request().method() === 'POST');
   await editor.getByTestId('picture-send').click();
   expect((await sent).status()).toBe(200);
   await expect(p.getByTestId('picture-waiting')).toBeVisible();

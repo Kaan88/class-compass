@@ -11,7 +11,8 @@ import { errorText, reasonOf } from '../../lib/errors.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { SENSITIVE } from '../../lib/queryClient.ts';
 import { showToast } from '../../lib/toast.ts';
-import { Button } from '../../ui/Button.tsx';
+import { Button, buttonClass } from '../../ui/Button.tsx';
+import { Link } from '@tanstack/react-router';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { IconImage } from '../../ui/icons.tsx';
 import { Modal, DialogActions } from '../../ui/Dialog.tsx';
@@ -104,6 +105,14 @@ export function ClassSettingsPage() {
             })}
           </section>
           <ClassDisplaySection ctx={ctx} hasClip={contexts.data?.timeUpClip ?? false} />
+          {/* S47 (D-260): the student page's layout, tiles and options have their own setup page. */}
+          <section className="cc-card cc-stack" data-testid="class-student-page-link">
+            <h2 className="cc-h2">{t('teacher.studentPage')}</h2>
+            <p className="cc-muted">{t('studentPage.classSettingsLink')}</p>
+            <Link to="/teacher/$page" params={{ page: 'student-page' }} className={buttonClass('secondary', 'md')}>
+              {t('studentPage.open')}
+            </Link>
+          </section>
         </>
       ) : null}
     </main>

@@ -57,7 +57,7 @@ const ENTRY_KIND: Record<GoalEntry['kind'], MessageKey> = {
 };
 export const entryKindLabel = (kind: GoalEntry['kind']) => ENTRY_KIND[kind];
 
-/** One entry line: who, what kind, when, the words and (self-assessment) the confidence. */
+/** One entry line: who, what kind, when, the words (or the face's word for a face-only entry) and (self-assessment) the confidence. */
 export function EntryLine({ entry, actions }: { entry: GoalEntry; actions?: ReactNode }) {
   const { t, locale } = useI18n();
   return (
@@ -69,7 +69,8 @@ export function EntryLine({ entry, actions }: { entry: GoalEntry; actions?: Reac
         <span className="cc-muted">{whenText(entry.createdAt, locale)}</span>
         {entry.confidence !== null ? <ConfidenceChip value={entry.confidence} /> : null}
       </div>
-      <p className="cc-entry__body">{entry.body}</p>
+      {/* A face-only entry (Simple layout, S47, D-263) stores no words: the face's word stands in for them. */}
+      {entry.body ? <p className="cc-entry__body">{entry.body}</p> : entry.confidence !== null ? <p className="cc-entry__body" data-face-only="">{t(`student.how.face.${entry.confidence}` as MessageKey)}</p> : null}
       {actions}
     </li>
   );

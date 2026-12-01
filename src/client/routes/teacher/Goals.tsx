@@ -30,14 +30,14 @@ import { useRun } from '../../lib/useRun.ts';
 import { EvidenceAdder } from '../../modules/goals/EvidenceAdder.tsx';
 import type { TeacherPageSearch } from '../../modules/types.ts';
 import { TeacherStarters } from '../../modules/goals/StartersLibrary.tsx';
-import { ConfidenceChip, EntryLine, EvidenceView, FeedbackLine, GoalSummary, whenText } from '../../modules/goals/shared.tsx';
+import { ConfidenceChip, EntryLine, EvidenceView, FeedbackLine, GoalSummary, goalText, whenText } from '../../modules/goals/shared.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { EmptyState } from '../../ui/Feedback.tsx';
 import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextArea, TextField, Toggle } from '../../ui/Fields.tsx';
 import type { ClassLocale } from '../../../shared/classLanguage.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
-import { IconArchive, IconBack, IconLock, IconPencil, IconPlus, IconTrash, IconUndo } from '../../ui/icons.tsx';
+import { IconArchive, IconBack, IconLock, IconPencil, IconPin, IconPlus, IconTrash, IconUndo } from '../../ui/icons.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
 import { Avatar } from '../../ui/Students.tsx';
 import { StudentStatsButton } from '../../ui/StudentName.tsx';
@@ -126,7 +126,40 @@ function HideToggle({ kind, id, hidden }: { kind: 'goal' | 'entry' | 'evidence';
   );
 }
 
-function GoalCard({ goal, outcomes, onAddEvidence }: { goal: Goal; outcomes: readonly OutcomeDef[]; onAddEvidence: () => void }) {
+/**
+ * Pin to home (S47, D-265): the child sees this goal first on their page. Only an open goal the child can
+ * see can be pinned; the pinned one says so in words with an icon (never colour alone).
+ */
+function PinGoal({ goal, contextId, studentId }: { goal: Goal; contextId: string; studentId: string }) {
+  const { t, locale } = useI18n();
+  const run = useRun();
+  const text = goalText(goal, locale);
+  const pin = (goalId: string | null) => void run(() => call(G.teacherPinGoal, { contextId, studentId, goalId }), { invalidate: [ALL] });
+  if (goal.pinned && goal.status === 'active' && goal.hidden !== true)
+    return (
+      <div className="cc-row" data-testid="goal-pin">
+        <span className="cc-chip" data-testid="goal-pinned">
+          <IconPin />
+          {t('goals.pinned')}
+        </span>
+        <Button size="small" variant="ghost" onPress={() => pin(null)} aria-label={t('goals.unpinNamed', { goal: text })}>
+          {t('goals.unpin')}
+        </Button>
+      </div>
+    );
+  if (goal.status !== 'active' || goal.hidden === true) return null;
+  return (
+    <div className="cc-row" data-testid="goal-pin">
+      <Button size="small" onPress={() => pin(goal.id)} aria-label={t('goals.pinNamed', { goal: text })} data-testid="goal-pin-button">
+        <IconPin />
+        {t('goals.pin')}
+      </Button>
+      <span className="cc-muted">{t('goals.pinHint')}</span>
+    </div>
+  );
+}
+
+function GoalCard({ goal, outcomes, onAddEvidence, contextId, studentId }: { goal: Goal; outcomes: readonly OutcomeDef[]; onAddEvidence: () => void; contextId: string; studentId: string }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const [progress, setProgress] = useState('');
@@ -136,6 +169,7 @@ function GoalCard({ goal, outcomes, onAddEvidence }: { goal: Goal; outcomes: rea
     <li className="cc-card cc-stack cc-goal" data-testid="teacher-goal">
       <GoalSummary goal={goal} outcomes={outcomes} />
       {goal.authorType === 'student' ? <HideToggle kind="goal" id={goal.id} hidden={goal.hidden === true} /> : null}
+      <PinGoal goal={goal} contextId={contextId} studentId={studentId} />
       <div>
         <Button onPress={onAddEvidence} aria-label={t('goals.addEvidenceFor', { goal: goal.text })} data-testid="goal-add-evidence">
           <IconPlus />
@@ -286,6 +320,8 @@ function StudentGoals({ contextId, studentId, onBack }: { contextId: string; stu
             <GoalCard
               key={g.id}
               goal={g}
+              contextId={contextId}
+              studentId={studentId}
               outcomes={d.library.outcomes}
               onAddEvidence={() => {
                 setEvidenceGoal(g.id);

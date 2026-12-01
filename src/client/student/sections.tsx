@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react';
 import type { StudentPage, StudentPageSection } from '../../shared/contracts/goals.ts';
 import type { MessageKey } from '../../shared/i18n/index.ts';
+import { FULL_VIEW, type StudentPageView } from '../../shared/studentPage.ts';
 import { IconClipboardCheck, IconFace, IconPlus, IconStar, IconTarget, IconTrophy, IconUpload } from '../ui/icons.tsx';
 import { AchievementsSection } from './AchievementsSection.tsx';
 import { HomeworkSection } from './HomeworkSection.tsx';
@@ -95,8 +96,14 @@ export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = 
   homework: [{ screen: 'homework', label: 'student.tile.homework', Icon: IconClipboardCheck, render: (p) => <HomeworkSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} /> }],
 };
 
-/** The order of the tiles on the home screen (the avatar tile comes last and belongs to no section). */
-export const TILE_ORDER: readonly Screen[] = ['goals', 'newGoal', 'howIsItGoing', 'showMyWork', 'points', 'achievements', 'homework'];
+/**
+ * The order of the home screen for a subject's page view (S47, D-260): My goals first, then the tiles
+ * the teacher switched on in their order (the avatar tile belongs to no section; Simple's New goal, an
+ * option inside My goals, sits right after My goals until the Simple screens arrive).
+ */
+export function homeOrder(view: StudentPageView): Screen[] {
+  return ['goals', ...(view.layout === 'simple' && view.newGoal ? (['newGoal'] as const) : []), ...view.tiles];
+}
 
 export interface Tile {
   screen: Screen;
@@ -106,14 +113,19 @@ export interface Tile {
   render: (p: Omit<ScreenProps<unknown>, 'data'>) => ReactNode;
 }
 
-/** The tiles (and their screens) of one subject: only for sections it has, in the home order. */
-export function tilesOf(sections: readonly StudentPageSection[]): Tile[] {
+/**
+ * The tiles (and their screens) of one subject: only for sections it has and tiles its page view has on
+ * (a tile off is a feature off, D-262), in the home order. Without a view: today's Full page.
+ */
+export function tilesOf(sections: readonly StudentPageSection[], view: StudentPageView = FULL_VIEW): Tile[] {
+  const order = homeOrder(view);
   const out: Tile[] = [];
   for (const section of sections) {
     const list = STUDENT_SECTIONS[section.key] as Array<SectionScreen<SectionKey>> | undefined;
     for (const s of list ?? []) {
       const data = section.data as DataOf<SectionKey>;
       if (s.show && !(s.show as (d: unknown) => boolean)(data)) continue;
+      if (!order.includes(s.screen)) continue;
       out.push({
         screen: s.screen,
         label: s.label,
@@ -123,5 +135,5 @@ export function tilesOf(sections: readonly StudentPageSection[]): Tile[] {
       });
     }
   }
-  return out.sort((a, b) => TILE_ORDER.indexOf(a.screen) - TILE_ORDER.indexOf(b.screen));
+  return out.sort((a, b) => order.indexOf(a.screen) - order.indexOf(b.screen));
 }

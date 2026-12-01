@@ -135,7 +135,8 @@ function OwnPictureEntry({ info, onPicture }: { info: StudentAvatarInfo['picture
   );
 }
 
-export function AvatarPanel({ info, name, titleId, onPicture }: { info: StudentAvatarInfo; name: string; titleId?: string; onPicture?: () => void }) {
+/** `subjectId` (S47, D-262): the subject page the panel was opened from; the server checks its My avatar tile. */
+export function AvatarPanel({ info, name, titleId, onPicture, subjectId }: { info: StudentAvatarInfo; name: string; titleId?: string; onPicture?: () => void; subjectId?: string }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -156,7 +157,7 @@ export function AvatarPanel({ info, name, titleId, onPicture }: { info: StudentA
     if (next.type === 'creature') setMakeFamily(next.family);
   };
   const save = useMutation({
-    mutationFn: (spec: AvatarSpecValue) => call(studentSetAvatar, { spec }),
+    mutationFn: (spec: AvatarSpecValue) => call(studentSetAvatar, { spec, subjectId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
       // While their own picture is in use the saved avatar is not shown yet: say so (review fix).

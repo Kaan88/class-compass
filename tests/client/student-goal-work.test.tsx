@@ -48,6 +48,7 @@ const goal = (id: string, text: string, over: Partial<Goal> = {}): Goal => ({
   updatedAt: Date.UTC(2026, 10, 9),
   entries: [],
   assessments: [],
+  pinned: false,
   ...over,
 });
 const evidence = (id: string, goalId: string | null, body: string): Evidence => ({
@@ -74,6 +75,7 @@ const section = (over: Partial<StudentGoalsSection> = {}): StudentGoalsSection =
   canWrite: true,
   textLimits: { minGoalWords: 3, minGoalLetters: 12 },
   starters: [],
+  homeGoalId: null,
   ...over,
 });
 const media = { photos: true, audio: false, documents: true, video: false };

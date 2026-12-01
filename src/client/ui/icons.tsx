@@ -414,6 +414,19 @@ export const IconGroups = () => (
     <path d="M2.5 13a3.5 3.5 0 0 1 7 0M14.5 13a3.5 3.5 0 0 1 7 0M8.5 21a3.5 3.5 0 0 1 7 0" />
   </Icon>
 );
+/* S47: the teacher's Student page panel (a phone with tiles) and a goal pinned to the child's home. */
+export const IconStudentPage = () => (
+  <Icon>
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <path d="M9 7h2.5v2.5H9zM12.5 7H15v2.5h-2.5zM9 11.5h2.5V14H9zM12.5 11.5H15V14h-2.5zM11 18.5h2" />
+  </Icon>
+);
+export const IconPin = () => (
+  <Icon>
+    <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z" />
+    <path d="M12 14v7" />
+  </Icon>
+);
 export const IconAvatar = () => (
   <Icon>
     <circle cx="12" cy="12" r="9" />

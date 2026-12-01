@@ -77,7 +77,7 @@ function Rules() {
   );
 }
 
-export default function AvatarPictureScreen({ info, name }: { info: StudentPictureInfo; name: string }) {
+export default function AvatarPictureScreen({ info, name, subjectId }: { info: StudentPictureInfo; name: string; subjectId?: string }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const [source, setSource] = useState<PictureSource | null>(null);
@@ -112,7 +112,7 @@ export default function AvatarPictureScreen({ info, name }: { info: StudentPictu
   const send = async (blob: Blob) => {
     setBusy(true);
     try {
-      await upload(studentUploadPicture, {}, blob, 'picture.png');
+      await upload(studentUploadPicture, { subjectId }, blob, 'picture.png');
       setSource(null);
       setPicking(false);
       showToast({ message: t('avatar.picture.sent'), kind: 'success' });
