@@ -23,6 +23,10 @@
  * (`CHARACTER_BATCH.requestsPerMinute`) or the account's picture budget (`CHARACTER_PICTURES_PER_MINUTE`); while it waits the
  * page says when the next part goes. Pictures waiting for "Try these again" stay listed when more files are chosen or another
  * upload ends (they are never dropped unseen). When nothing was added the line says so with a warning icon, not a success tick.
+ *
+ * Third review: a request counts for pacing from when its answer came, not from when it went (the server spends the budget
+ * while it processes the request). "Remove" gives the focus to the next picture's Remove button (or the one before, or the
+ * file picker when the list is empty) instead of dropping it to the top of the page.
  */
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -98,7 +102,7 @@ export interface SentRequest {
 /**
  * How long to wait before sending a request of `pictures` pictures so that no window of a minute (and a second) holds more
  * than `CHARACTER_BATCH.requestsPerMinute` requests or `CHARACTER_PICTURES_PER_MINUTE` pictures, given the requests this page
- * already sent (`log`, oldest first). 0 when it may go now.
+ * already sent (`log`, oldest first, each at the time its answer came). 0 when it may go now.
  */
 export function paceDelay(log: readonly SentRequest[], now: number, pictures: number): number {
   const fits = (t: number) => {
@@ -141,10 +145,12 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   const [adjusting, setAdjusting] = useState<{ id: string; source: PictureSource | null | undefined } | null>(null);
   /** The picture whose Adjust button takes the focus back when its editor closes. */
   const refocus = useRef<string | null>(null);
+  /** The element (by id) that takes the focus once the list has changed (after Remove). */
+  const focusAfter = useRef<string | null>(null);
   const [outcome, setOutcome] = useState<{ added: number; failed: Failure[] } | null>(null);
   /** While the page waits before the next request: about how many seconds. */
   const [waiting, setWaiting] = useState<number | null>(null);
-  /** The requests this page sent, for pacing (`paceDelay`). */
+  /** The requests this page sent, each logged when its answer came, for pacing (`paceDelay`). */
   const sentLog = useRef<SentRequest[]>([]);
   const tick = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
@@ -174,6 +180,11 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   useEffect(() => {
     if (outcome) status.current?.focus();
   }, [outcome]);
+  useEffect(() => {
+    if (!focusAfter.current) return;
+    document.getElementById(focusAfter.current)?.focus();
+    focusAfter.current = null;
+  }, [items]);
   useEffect(() => {
     if (adjusting || !refocus.current) return;
     document.getElementById(`${uid}-adjust-${refocus.current}`)?.focus();
@@ -228,13 +239,18 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   }
 
   const update = (id: string, patch: Partial<UploadItem>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-  const remove = (id: string) =>
+  /** Remove gives the focus to the next picture's Remove button, or the one before, or the file picker when none is left. */
+  const remove = (id: string) => {
+    const at = items.findIndex((i) => i.id === id);
+    const next = items[at + 1] ?? items[at - 1];
+    focusAfter.current = next ? `${uid}-remove-${next.id}` : `${uid}-files`;
     setItems((cur) => {
       const it = cur.find((i) => i.id === id);
       if (it) dropUrl(it.url);
       if (adjusting?.id === id) setAdjusting(null);
       return cur.filter((i) => i.id !== id);
     });
+  };
   const startAdjust = async (it: UploadItem) => {
     setAdjusting({ id: it.id, source: undefined });
     const source = await openPicture(it.file);
@@ -275,13 +291,20 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     const blobOf = (i: UploadItem) => (i.adjusted ? new File([i.adjusted], i.file.name, { type: 'image/png' }) : i.file);
     // Pictures chosen or dropped while this runs are not part of it: only these leave the list at the end.
     const sent = items;
-    /** Waits (saying so) until the request may go without passing the route's or the budget's minute, then logs it. */
+    /**
+     * Waits (saying so) until the request may go without passing the route's or the budget's minute. The request is logged
+     * when its answer comes (`settled`): the server spends the budget while it reads and re-encodes each picture, which can
+     * be many seconds after the request went, and the answer comes after every one of those charges. That is later than
+     * the server counts the request itself (on arrival), so the route's limit is kept too.
+     */
     const paced = async (count: number) => {
       for (let wait = paceDelay(sentLog.current, Date.now(), count); wait > 0; wait = paceDelay(sentLog.current, Date.now(), count)) {
         setWaiting(Math.ceil(wait / 1000));
         await new Promise((res) => setTimeout(res, wait));
       }
       setWaiting(null);
+    };
+    const settled = (count: number) => {
       const now = Date.now();
       sentLog.current = [...sentLog.current.filter((r) => r.at > now - PACE_WINDOW_MS), { at: now, pictures: count }];
     };
@@ -305,6 +328,8 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         }
       } catch (err) {
         for (const item of group) failed.push({ item, file: item.file.name, reason: errorText(t, err) });
+      } finally {
+        settled(group.length);
       }
     }
     // A zip sent as it is (no zip reader here): one request of its own, so every answer is about its pictures.
@@ -319,6 +344,8 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         }
       } catch (err) {
         failed.push({ item: z, file: z.file.name, reason: errorText(t, err) });
+      } finally {
+        settled(C.CHARACTER_BATCH.maxPictures);
       }
     }
     await qc.invalidateQueries({ queryKey: LIBRARY_KEY });
@@ -429,7 +456,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
                         {t('classPoints.upload.adjust')}
                       </Button>
                     ) : null}
-                    <Button size="small" aria-describedby={fileId} onPress={() => remove(it.id)} isDisabled={busy} data-testid="character-remove">
+                    <Button id={`${uid}-remove-${it.id}`} size="small" aria-describedby={fileId} onPress={() => remove(it.id)} isDisabled={busy} data-testid="character-remove">
                       <IconTrash />
                       {t('classPoints.upload.remove')}
                     </Button>

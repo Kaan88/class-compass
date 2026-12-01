@@ -17,7 +17,7 @@ import { cardShapeOf, useCardsBelow } from '../../src/client/modules/lessons/boa
 import { FIT_START, FIT_STEPS, chooseFitStep, type FitMeasure } from '../../src/client/modules/lessons/board/cardFit.ts';
 import { lessonKey } from '../../src/client/modules/lessons/lessonClient.ts';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
-import { LINE_LEAVE_MS, StudentCard, StudentGrid, fitJustGotWords, type StudentCardLine } from '../../src/client/ui/Students.tsx';
+import { LINE_LEAVE_MS, StudentCard, StudentGrid, fitJustGotWords, placeJustGot, type StudentCardLine } from '../../src/client/ui/Students.tsx';
 import { act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { IconTrophy } from '../../src/client/ui/icons.tsx';
@@ -206,6 +206,53 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     const css = readFileSync('src/client/styles/app.css', 'utf8');
     expect(css).toContain(".cc-student-card__just-got[data-words] .cc-student-card__just-got-words {");
     expect(css).not.toMatch(/\.cc-student-card__just-got-words[^{]*\{[^}]*overflow-wrap: anywhere/u);
+  });
+
+  it('third review (D-242): the band covers the count, its period and the meter only; a chip before, marks after and the double-tap notice stay visible', () => {
+    const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const el = (cls: string, r: DOMRect | null) => {
+      const e = document.createElement('span');
+      e.className = cls;
+      e.getBoundingClientRect = () => r ?? rect(0, 0, 0, 0);
+      return e;
+    };
+    /** A card whose counter row (its `meta` grid area 200 × 60) holds `items`; the band needs `need` px for its sign and value. */
+    const cardWith = (items: HTMLElement[], need = 40) => {
+      const card = document.createElement('article');
+      const meta = document.createElement('div');
+      meta.className = 'cc-student-card__meta';
+      meta.append(...items);
+      const band = el('cc-student-card__just-got', rect(0, 0, 200, 60));
+      const px = (v: string) => Number.parseFloat(v || '0');
+      Object.defineProperty(band, 'clientWidth', { configurable: true, get: () => 200 - px(band.style.left) - px(band.style.right) });
+      Object.defineProperty(band, 'scrollWidth', { configurable: true, get: () => Math.max(need, 200 - px(band.style.left) - px(band.style.right)) });
+      card.append(meta, band);
+      return band;
+    };
+    const offsets = (b: HTMLElement) => [b.style.top, b.style.right, b.style.bottom, b.style.left];
+    // Late, the count, the meter and a mark on one line, the notice on its own line under them.
+    const band = cardWith([
+      el('cc-att-chip', rect(0, 10, 40, 20)),
+      el('cc-student-card__count', rect(45, 5, 20, 30)),
+      el('cc-muted cc-student-card__week', null),
+      el('cc-level-meter', rect(70, 12, 30, 16)),
+      el('cc-student-card__mark', rect(105, 12, 25, 16)),
+      el('cc-student-card__notice', rect(0, 40, 150, 15)),
+    ]);
+    placeJustGot(band);
+    expect(offsets(band)).toEqual(['0px', '95px', '20px', '40px']);
+    // Only the count and the meter: the whole area, as before.
+    const plain = cardWith([el('cc-student-card__count', rect(0, 5, 20, 30)), el('cc-level-meter', rect(25, 12, 30, 16))]);
+    placeJustGot(plain);
+    expect(offsets(plain)).toEqual(['0px', '0px', '0px', '0px']);
+    // A tight card: its marks right after the count leave too little room for "+10", so the band covers them too.
+    const tight = cardWith([el('cc-student-card__count', rect(0, 5, 20, 30)), el('cc-student-card__mark', rect(24, 12, 25, 16)), el('cc-level-meter', rect(0, 38, 30, 16))]);
+    placeJustGot(tight);
+    expect(offsets(tight)).toEqual(['0px', '0px', '0px', '0px']);
+    // No count (counters off): the style sheet's place (the corner twin), no offsets.
+    const none = cardWith([]);
+    placeJustGot(none);
+    expect(offsets(none)).toEqual(['', '', '', '']);
   });
 
   it('the style sheet: taps pass through the line, it covers the counter row only (left of the + button), and only a plus animates', () => {

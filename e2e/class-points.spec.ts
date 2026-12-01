@@ -219,8 +219,18 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
       expect(b!.x + b!.width <= a!.x + 0.5 || b!.y + b!.height <= a!.y + 0.5 || a!.y + a!.height <= b!.y + 0.5, 'the band is beside the + button').toBe(true);
       const count = card.getByTestId('student-count');
       const was = Number(await count.textContent());
-      await add.click();
+      // A double tap: the first is recorded, the second refused, and its notice ("Already counted – tap again…") is seen,
+      // never under the band, which covers the count and the meter only (third review, D-242).
+      await add.dblclick();
       await expect(count).toHaveText(String(was + 1));
+      const notice = card.locator('.cc-student-card__notice');
+      await expect(notice).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [n, b2] = [await notice.boundingBox(), await band.boundingBox()];
+          return Boolean(n && b2 && Math.min(n.x + n.width, b2.x + b2.width) - Math.max(n.x, b2.x) > 0.5 && Math.min(n.y + n.height, b2.y + b2.height) - Math.max(n.y, b2.y) > 0.5);
+        }, { timeout: 2_000 })
+        .toBe(false);
     }
     // Nothing on the board shows a child's earlier minus points (rule 7, D-220): after 30 seconds no change line remains.
     await expect(d.locator('.cc-student-card__just-got')).toHaveCount(0, { timeout: 45_000 });

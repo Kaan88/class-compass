@@ -428,6 +428,87 @@ it('review: a second upload within the minute waits (and says so) instead of run
   expect(screen.queryByTestId('character-upload-waiting')).toBeNull();
 });
 
+it('third review: a request counts for pacing from when its answer came (the server spends the budget while it works), not from when it went', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  renderPage();
+  // The first request is slow (its pictures are spent on the server up to 30 seconds after it went); the others are quick.
+  answer = async (sent) => {
+    if (uploads.length === 1) await new Promise((res) => setTimeout(res, 30_000));
+    return { results: sent.files.map((f, i) => (f === 'owl 7.png' ? { file: f, reason: 'IMAGE_ANIMATED', picture: null } : { file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names![i]! } } })) };
+  };
+  await choose(Array.from({ length: CHARACTER_PICTURES_PER_MINUTE }, (_, i) => picture(`owl ${i}.png`)));
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  expect(uploads).toHaveLength(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  await screen.findByTestId('character-added');
+  expect(uploads).toHaveLength(3);
+  fireEvent.click(screen.getByTestId('character-retry'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  await screen.findByTestId('character-upload-waiting');
+  // A minute after the first request WENT (and 40 s after its answer) the server may still hold its 50 pictures: still waiting.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(40_000);
+  });
+  expect(uploads).toHaveLength(3);
+  expect(screen.getByTestId('character-upload-waiting')).toBeTruthy();
+  // A minute (and a second) after its answer it goes.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(22_000);
+  });
+  await waitFor(() => expect(uploads).toHaveLength(4));
+  expect(uploads[3]!.files).toEqual(['owl 7.png']);
+});
+
+it(`third review: Remove gives the focus to the next picture's Remove button, else the one before, else the file picker; "Try these again" to the result line`, async () => {
+  renderPage();
+  await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png'), picture('fox-friend.webp', 9, 'image/webp')]);
+  const removeOf = (i: number) => within(items()[i]!).getByTestId('character-remove');
+  removeOf(0).focus();
+  fireEvent.click(removeOf(0));
+  await waitFor(() => expect(document.activeElement).toBe(removeOf(0)));
+  expect(nameField('Kite_Mouse.png')).toBeTruthy();
+  // The last one: the one before it.
+  removeOf(1).focus();
+  fireEvent.click(removeOf(1));
+  await waitFor(() => expect(document.activeElement).toBe(removeOf(0)));
+  expect(nameField('Kite_Mouse.png')).toBeTruthy();
+  // None left: the file picker (never the top of the page).
+  fireEvent.click(removeOf(0));
+  expect(items()).toHaveLength(0);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('character-files')));
+  // "Try these again" unmounts itself: the result line (still there) takes the focus.
+  answer = (sent) => ({ results: sent.files.map((f, i) => (f === 'Kite_Mouse.png' ? { file: f, reason: 'IMAGE_ANIMATED', picture: null } : { file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names![i]! } } })) });
+  await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  const retry = await screen.findByTestId('character-retry');
+  retry.focus();
+  fireEvent.click(retry);
+  expect(screen.queryByTestId('character-retry')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('character-added')));
+});
+
+it('S45 item 6 (D-236): the stage button shares a bottom-aligned row with the labelled select', async () => {
+  renderPage();
+  const tools = (await screen.findByRole('button', { name: en['classPoints.character.makeGroup'] })).parentElement!;
+  expect(tools.className).toContain('cc-character-tools');
+  expect(within(tools).getByLabelText(en['classPoints.character.filter'])).toBeTruthy();
+  const css = readFileSync('src/client/styles/app.css', 'utf8');
+  expect(css).toMatch(/\.cc-character-tools \{\s*align-items: flex-end;/u);
+  // The rows of the old upload forms are gone with them (S46, D-244).
+  expect(css).not.toContain('.cc-character-upload-row');
+});
+
 it('review: pictures waiting for "Try these again" stay listed when more files are chosen, and their previews are kept', async () => {
   renderPage();
   answer = (sent) => ({ results: sent.files.map((f, i) => (f === 'Kite_Mouse.png' ? { file: f, reason: 'IMAGE_ANIMATED', picture: null } : { file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names![i]! } } })) });

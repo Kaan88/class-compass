@@ -97,7 +97,7 @@ const LEVEL_KEYS = ['card.level.0', 'card.level.1', 'card.level.2', 'card.level.
  * S46 (D-241, CRD-4): the level on a classroom card without words: three small squares, the first `level` of them
  * filled, and "!" after them at the top level (drawn by the style sheet). The number of filled squares carries the
  * level, the level colour is only a supplement, and a screen reader hears the level word ("Level: Several").
- * Teacher screens and reports keep their words.
+ * The word is shown on no screen; the Counters page sets the thresholds.
  */
 export function LevelMeter({ level }: { level: CountLevel }) {
   const { t } = useI18n();
@@ -163,6 +163,55 @@ export function fitJustGotWords(band: HTMLElement): void {
   if (!inside || !whole || (w.width === 0 && b.width > 0)) band.removeAttribute('data-words');
 }
 
+/** What the band covers in the counter row: the count, its period and the level meter (owner item 2). */
+const BAND_COVERS = ['cc-student-card__count', 'cc-student-card__week', 'cc-level-meter'];
+
+/**
+ * S46 third review (D-242): narrows the band from the whole counter row to the count, its period and the level meter, so
+ * nothing else in the row is hidden for 30 seconds: an attendance chip before the count (Late), a module's marks after it, and
+ * the counters' double-tap notice on its own line ("Already counted – tap again to add another") stay visible. It stops at the
+ * nearest such item on each side and above or below the count's line; where that leaves too little room for the sign and the
+ * value (a tight card, its marks right after the count), it covers what follows the count too, then what leads. A card without
+ * a count (the corner twin, D-242) keeps the style sheet's place. Only the band's own offsets change: nothing moves.
+ */
+export function placeJustGot(band: HTMLElement): void {
+  const s = band.style;
+  for (const side of ['top', 'right', 'bottom', 'left'] as const) s.removeProperty(side);
+  const meta = band.parentElement?.querySelector<HTMLElement>(':scope > .cc-student-card__meta');
+  const count = meta?.querySelector<HTMLElement>(':scope > .cc-student-card__count');
+  if (!meta || !count) return;
+  const b = band.getBoundingClientRect();
+  const c = count.getBoundingClientRect();
+  if (!b.width || !c.width) return;
+  let { top, right, bottom, left } = b;
+  for (const el of meta.children) {
+    if (BAND_COVERS.some((k) => el.classList.contains(k))) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    if (r.bottom <= c.top + 0.5) top = Math.max(top, r.bottom);
+    else if (r.top >= c.bottom - 0.5) bottom = Math.min(bottom, r.top);
+    else if (r.right <= c.left + 0.5) left = Math.max(left, r.right);
+    else if (r.left >= c.right - 0.5) right = Math.min(right, r.left);
+  }
+  const apply = (l: number, r: number) => {
+    s.top = `${top - b.top}px`;
+    s.bottom = `${b.bottom - bottom}px`;
+    s.left = `${l - b.left}px`;
+    s.right = `${b.right - r}px`;
+  };
+  const tooNarrow = () => band.scrollWidth > band.clientWidth + 1;
+  apply(left, right);
+  if (tooNarrow()) apply(left, b.right);
+  if (tooNarrow()) apply(b.left, b.right);
+}
+
+/** Places the band (`placeJustGot`, measured without its words), then shows the words where they fit (`fitJustGotWords`). */
+function fitJustGot(band: HTMLElement): void {
+  band.removeAttribute('data-words');
+  placeJustGot(band);
+  fitJustGotWords(band);
+}
+
 function JustGotLine({ line }: { line: StudentCardLine }) {
   const fades = line.fade && line.sign === 'plus';
   const [leaving, setLeaving] = useState(() => fades && line.endsAt - Date.now() <= LINE_LEAVE_MS);
@@ -172,7 +221,18 @@ function JustGotLine({ line }: { line: StudentCardLine }) {
     return () => clearTimeout(timer);
   }, [fades, line.endsAt]);
   const ref = useRef<HTMLSpanElement>(null);
-  useLayoutFit(ref, fitJustGotWords, [line.words, line.value]);
+  useLayoutFit(ref, fitJustGot, [line.words, line.value]);
+  // The counter row's items change under a live band (a double-tap notice comes and goes, a chip or a mark arrives, the count
+  // grows a digit): placed again. A change of the card's width reaches the band itself (`useLayoutFit`). No ResizeObserver
+  // on the row: it would resize its sibling, the band, inside the observer's callback (a "ResizeObserver loop" error).
+  useEffect(() => {
+    const band = ref.current;
+    const meta = band?.parentElement?.querySelector(':scope > .cc-student-card__meta');
+    if (!band || !meta || typeof MutationObserver === 'undefined') return;
+    const mo = new MutationObserver(() => fitJustGot(band));
+    mo.observe(meta, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, []);
   const Icon = line.sign === 'minus' ? IconMinus : IconPlus;
   return (
     <span ref={ref} className="cc-student-card__just-got" data-sign={line.sign} data-fade={fades ? '' : undefined} data-leaving={fades && leaving ? '' : undefined} role="img" aria-label={line.label}>

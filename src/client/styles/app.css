@@ -2377,8 +2377,9 @@ html:has(.cc-classroom) {
   height: 0.95em;
   flex: none;
 }
-/* The band over the counter row: its containing block is the `meta` grid area, so it covers the count and the
-   meter, left of the + button in every layout, and taps pass through it. A plus is a success band, a minus a
+/* The band over the counter row: its containing block is the `meta` grid area, left of the + button in every layout,
+   and taps pass through it. `placeJustGot` narrows it to the count, its period and the meter (inline offsets), so an
+   attendance chip, marks and the double-tap notice in the row stay visible (third review). A plus is a success band, a minus a
    dashed danger band (an icon and the sign too, never colour alone). No `role="status"` per card: the Class
    Points box announces. */
 .cc-student-card__just-got {
@@ -8414,16 +8415,8 @@ html[data-cursor='off'] * {
 .cc-character-check > input {
   flex: none;
 }
-/* S45: the controls of "My characters" line up. A picker and its upload button are the same big button, aligned at
-   the top (the picker's "what is chosen" line hangs under it); a button beside a labelled select sits on the
-   select's control, not on its label. */
-.cc-character-upload-row {
-  align-items: flex-start;
-}
-.cc-character-upload-row > * {
-  min-width: 0;
-  max-width: 100%;
-}
+/* S45 (D-236): in "My characters" the stage button beside the labelled select sits on the select's control, not on
+   its label. */
 .cc-character-tools {
   align-items: flex-end;
 }
