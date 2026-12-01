@@ -388,7 +388,7 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(layoutIssues(crowded)).toEqual([]);
       expect(crowded.rows.map((r) => r.h)).toEqual(DEFAULT_LAYOUT.rows.map((r) => r.h));
       expect(crowded.dock).not.toContain('classPointsBoard');
-      expect(rowsOf(crowded)).toEqual(['routine:5 core.timer:3 counters:4', 'focus:3 lessonGoal:6 classPointsBoard:3', 'core.students:12', 'core.dock:12']);
+      expect(rowsOf(crowded)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:3 lessonGoal:6 classPointsBoard:3', 'core.students:12', 'core.dock:12']);
     });
 
     it('a stored layout that has the give button in its dock and no box was arranged by the teacher: the box is not added to the board unasked', () => {
@@ -401,7 +401,7 @@ describe('edit operations (pointer and keyboard)', () => {
 
     it("Today's goal and the box share the second row, the same board in either order: no new row, the student grid keeps its height (S46, D-245, CPT-21)", () => {
       const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
-      const target = ['routine:5 core.timer:3 counters:4', 'focus:3 lessonGoal:6 classPointsBoard:3', 'core.students:12', 'core.dock:12'];
+      const target = ['routine:5 core.timer:4 counters:3', 'focus:3 lessonGoal:6 classPointsBoard:3', 'core.students:12', 'core.dock:12'];
       // Box stored beside the counters (3 / 6 / 3), the goal switched on later: the counters move beside the timer, the goal goes after the focus.
       const stored = effectiveLayout(null, points);
       const later = effectiveLayout(stored, withGoal);
@@ -442,7 +442,7 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(layoutIssues(full)).toEqual([]);
       const b = effectiveLayout(full, withGoal);
       expect(layoutIssues(b)).toEqual([]);
-      expect(rowsOf(b).slice(0, 2)).toEqual(['routine:5 core.timer:3 counters:4', 'focus:4 lessonGoal:5 classPointsBoard:3']);
+      expect(rowsOf(b).slice(0, 2)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:4 lessonGoal:5 classPointsBoard:3']);
       expect(b.rows.map((r) => r.h)).toEqual(full.rows.map((r) => r.h));
       // Her timer row cannot give the counters their minimum (routine 5 | timer 4 | focus 3): the box is parked, nothing moves.
       const tight = cloneLayout(DEFAULT_LAYOUT);
@@ -489,7 +489,7 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(layoutIssues(back)).toEqual([]);
       expect(back.rows.length).toBe(shown.rows.length);
       expect(back.rows.map((r) => r.h)).toEqual(shown.rows.map((r) => r.h));
-      expect(rowsOf(back).slice(0, 2)).toEqual(['routine:5 core.timer:3 counters:4', 'focus:3 lessonGoal:6 classPointsBoard:3']);
+      expect(rowsOf(back).slice(0, 2)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:3 lessonGoal:6 classPointsBoard:3']);
     });
 
     it('ROW_SHAPES are valid rows (12 columns, minimum widths) and the catalogue names its candidates in order', () => {

@@ -413,6 +413,48 @@ test('fit with Lesson goals on (S25d review, D-188): no goal and a 140-character
   }
 });
 
+test('S46 (D-245, CPT-21): with Today’s goal and Class Points on, the second row is focus | goal | Class Points box and the counters sit beside the timer; the board holds at the class displays', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = await modulesOf(page, ctx.id);
+  const points = original.find((m) => m.module === 'classPoints');
+  const officeCtx = await browser.newContext();
+  const office = await officeCtx.newPage();
+  await login(office, 'english');
+  try {
+    await setModules(office, ctx.id, MODULES, original); // Lesson goals too
+    expect((await api(office, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/classPoints`, { enabled: true, config: points?.config ?? null })).status).toBe(200);
+    await startLesson(page, ctx.id);
+    for (const vp of [...DISPLAYS_125, { name: '1920x1080', width: 1920, height: 1080, scale: 1 }]) {
+      const { ctx: c, p } = await onDevice(browser, page, vp);
+      try {
+        await openClassroom(p);
+        const rowOf = (key: string) => p.locator(`.cc-lesson-row:has(> .cc-lesson-box[data-box="${key}"])`).getAttribute('data-row');
+        await expect(p.locator('.cc-lesson-box[data-box="classPointsBoard"]')).toBeVisible();
+        expect(await rowOf('classPointsBoard'), vp.name).toBe('1');
+        expect(await rowOf('lessonGoal'), vp.name).toBe('1');
+        expect(await rowOf('counters'), vp.name).toBe(await rowOf('core.timer'));
+        const widths = await p.locator('.cc-lesson-row[data-row="1"] > .cc-lesson-box').evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset.box}:${(e as HTMLElement).dataset.w}`));
+        expect(widths, vp.name).toEqual(['focus:3', 'lessonGoal:6', 'classPointsBoard:3']);
+        const facts = await layoutFacts(p);
+        await p.screenshot({ path: `test-results/layout/goal-class-points-${vp.name}.png` });
+        expect(facts, vp.name).toEqual({ hScroll: false, overlaps: [], empty: [], overflowing: [], offScreen: [] });
+        expect(await cardsOnScreen(p), `${vp.name}: a whole row of cards`).toBeGreaterThan(0);
+      } finally {
+        await c.close();
+      }
+    }
+  } finally {
+    await endActiveLessons(page);
+    await setModules(office, ctx.id, DEFAULT_ON, original);
+    await api(office, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/classPoints`, { enabled: points?.enabled ?? false, config: points?.config ?? null });
+    await officeCtx.close();
+  }
+});
+
 test('short displays (S14i review): names never split inside a word at any size, a cut student row shows how many are below, editor controls in view', async ({ page, browser }) => {
   test.setTimeout(240_000);
   await login(page, 'english');

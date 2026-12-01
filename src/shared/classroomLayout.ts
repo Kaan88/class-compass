@@ -44,6 +44,11 @@ export interface BoxSpec {
   minW: number;
   minH: number;
   /**
+   * S46 (D-245): the narrowest the board makes this box by itself (adding or moving boxes beside it, `ROW_SHAPES`
+   * aside), when that is more than `minW`; the teacher may still resize it down to `minW`.
+   */
+  placeMinW?: number;
+  /**
    * For a row box that is not in DEFAULT_LAYOUT (an opt-in module's box): the boxes it goes right after when
    * it becomes available, in order of preference (the first one that is in a row and has room), and its width
    * there. Without it, such a box gets a new row above the student grid (which costs the grid height).
@@ -76,8 +81,12 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
   'core.dock': spec('core.dock', { core: true, dock: false, required: true, fixed: true, minW: 12 }),
   routine: spec('routine', { minW: 5 }),
   focus: spec('focus', { minW: 3 }),
-  /** S46 (D-245): gives way to the timer row when today's goal and the Class Points box need the second row. */
-  counters: spec('counters', { minW: 4, movesTo: { after: 'core.timer' } }),
+  /**
+   * S46 (D-245): gives way to the timer row when today's goal and the Class Points box need the second row, where it
+   * is 3 wide in a tall row (the timer keeps 4: at 3 it stacks and the row grew past its share, measured at 40
+   * children). The board never makes it narrower than 4 by itself elsewhere (D-234: 6 in a one-twelfth row).
+   */
+  counters: spec('counters', { minW: 3, placeMinW: 4, movesTo: { after: 'core.timer' } }),
   attendance: spec('attendance', { row: false, defaultPlace: 'dock' }),
   assistant: spec('assistant', { defaultPlace: 'dock' }),
   secret: spec('secret', { defaultPlace: 'dock' }),
@@ -119,8 +128,11 @@ export const ROW_SHAPES: readonly Readonly<Partial<Record<BoxKey, number>>>[] = 
   { focus: 3, counters: 6, classPointsBoard: 3 },
   // Today's goal and the Class Points box together; the counters beside the timer (D-245).
   { focus: 3, lessonGoal: 6, classPointsBoard: 3 },
-  { routine: 5, 'core.timer': 3, counters: 4 },
+  { routine: 5, 'core.timer': 4, counters: 3 },
 ];
+
+/** The narrowest the board makes a box by itself (`placeMinW`, else `minW`). */
+const placeMin = (k: BoxKey) => BOX_CATALOGUE[k].placeMinW ?? BOX_CATALOGUE[k].minW;
 
 export const LayoutBox = z.object({ key: z.enum(BOX_KEYS), w: z.number().int().min(1).max(LAYOUT_COLUMNS) }).strict();
 export const LayoutRow = z.object({ h: z.number().int().min(1).max(LAYOUT_ROWS), boxes: z.array(LayoutBox).min(1).max(MAX_BOXES_PER_ROW) }).strict();
@@ -254,7 +266,7 @@ function giveHeight(l: ClassroomLayout, amount: number) {
  * minimum widths. Returns false (and changes nothing) when there is not enough spare width.
  */
 function takeWidth(row: LayoutRow, amount: number, exceptIndex: number): boolean {
-  const slack = row.boxes.map((b, i) => (i === exceptIndex ? 0 : b.w - BOX_CATALOGUE[b.key].minW));
+  const slack = row.boxes.map((b, i) => (i === exceptIndex ? 0 : Math.max(0, b.w - placeMin(b.key))));
   if (sum(slack) < amount) return false;
   for (let left = amount; left > 0; left -= 1) {
     let best = -1;
@@ -293,9 +305,9 @@ export function insertIntoRow(l: ClassroomLayout, ri: number, index: number, key
   const row = l.rows[ri];
   const s = BOX_CATALOGUE[key];
   if (!row || isDockRow(row) || !s.row || row.boxes.length >= MAX_BOXES_PER_ROW || row.h < s.minH) return false;
-  const room = LAYOUT_COLUMNS - sum(row.boxes.map((b) => BOX_CATALOGUE[b.key].minW));
-  if (room < s.minW) return false;
-  const width = Math.max(s.minW, Math.min(w, room));
+  const room = LAYOUT_COLUMNS - sum(row.boxes.map((b) => Math.min(b.w, placeMin(b.key))));
+  if (room < placeMin(key)) return false;
+  const width = Math.max(placeMin(key), Math.min(w, room));
   const at = Math.max(0, Math.min(index, row.boxes.length));
   row.boxes.splice(at, 0, { key, w: width });
   if (!takeWidth(row, width, at)) {
@@ -385,11 +397,11 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyB
   const si = studentsRowIndex(l);
   if (onlyBesidePartners) return false;
   if (insertNewRow(l, si >= 0 ? si : 0, key, d?.h ?? preferredH)) return true;
-  for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, BOX_CATALOGUE[key].minW)) return true;
+  for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, placeMin(key))) return true;
   return false;
 }
 
-/** S46 (D-245): move a box that may give way right after `after`, in that box's row, at its minimum width (false: changed nothing usable). */
+/** S46 (D-245): move a box that may give way right after `after`, in that box's row, at its `placeMinW` (false: changed nothing usable). */
 function moveAfter(l: ClassroomLayout, key: BoxKey, after: BoxKey): boolean {
   const rowOf = (k: BoxKey) => l.rows.findIndex((r) => r.boxes.some((b) => b.key === k));
   const from = rowOf(key);
@@ -398,7 +410,7 @@ function moveAfter(l: ClassroomLayout, key: BoxKey, after: BoxKey): boolean {
   const to = rowOf(after);
   const row = l.rows[to]!;
   const before = row.boxes.map((b) => ({ key: b.key, w: b.w }));
-  if (!insertIntoRow(l, to, row.boxes.findIndex((b) => b.key === after) + 1, key, BOX_CATALOGUE[key].minW)) return false;
+  if (!insertIntoRow(l, to, row.boxes.findIndex((b) => b.key === after) + 1, key, placeMin(key))) return false;
   applyRowShape(row, before);
   return true;
 }
@@ -436,7 +448,7 @@ function takePlaceInRow(l: ClassroomLayout, old: BoxKey, key: BoxKey): boolean {
   const row = l.rows[ri]!;
   const bi = row.boxes.findIndex((b) => b.key === old);
   const was = row.boxes[bi]!;
-  const min = BOX_CATALOGUE[key].minW;
+  const min = placeMin(key);
   if (row.h < BOX_CATALOGUE[key].minH) return false;
   row.boxes[bi] = { key, w: was.w };
   if (was.w < min) {
