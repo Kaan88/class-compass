@@ -29,6 +29,8 @@ const REAUTH_FREE_FAILURES = 5;
 const reauthKey = (userId: string) => `reauth:user:${userId}`;
 /** Ends a lock on re-authentication: the person proved themselves another way (a password reset, a sign-in with the password). */
 export const clearReauthFailures = (db: Db, userId: string) => clearFailures(db, reauthKey(userId));
+/** The account's own sign-in lock (wrong passwords at the sign-in form); the lock of an address is not an account's and is left alone. */
+export const clearLoginFailures = (db: Db, userId: string) => clearFailures(db, `login:user:${userId}`);
 const PIN_FREE_FAILURES = 5;
 const PIN_REVOKE_FAILURES = 10;
 const PIN_LOCKOUT_MS = 5 * 60 * 1000;

@@ -29,7 +29,7 @@ import { awaitCommand, useLessonGroups, useLessonRoster } from '../lessons/lesso
 import { giveTabsFor } from '../registry.ts';
 import type { ClassroomContext, DashboardSlotProps } from '../types.ts';
 import { CharacterChooser } from './CharacterChooser.tsx';
-import { giveToStudents, restoreAfterRefusedUndo, undoConfirmed, undoGive, useClassPointsView, usePointsState } from './classPointsClient.ts';
+import { giveToStudents, restoreAfterRefusedUndo, undoConfirmed, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
 
 /** The button's name: "Points and achievements" while both modules are on, "Give points" when it is alone (S45: "Class Points" is the box). */
 export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.give');
@@ -47,7 +47,7 @@ export function RuleIcon({ icon, size = '1.4em' }: { icon: string; size?: string
 /** Up to three names are said; more are counted. */
 const NAMED_MAX = 3;
 
-function PointsTab({ context, lesson }: DashboardSlotProps) {
+function PointsTab({ context, lesson, presentation }: DashboardSlotProps) {
   const { t, locale } = useI18n();
   const lessonId = lesson.id;
   const q = useClassPointsView(context.id, lessonId);
@@ -61,6 +61,10 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
   const [choosingFor, setChoosingFor] = useState<string | null>(null);
   // Totals and chosen characters come from the polled lesson state, the same numbers the board cards show.
   const state = usePointsState(context.id);
+  // Placed as a box the screen stays on the classroom display for the whole lesson (D-239): a minus is named in its list only while
+  // its 30 seconds run (the same lines the cards and the Class Points box show, D-220), so the box never becomes a standing history.
+  const onBoard = presentation === 'box';
+  const { shown } = useChanges(onBoard ? state : null);
   const characterButtonId = (studentId: string) => `cc-points-character-${context.id}-${studentId}`;
   const here = roster.filter((s) => !isAway(s.effective));
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
@@ -110,6 +114,11 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
       });
   };
   const resultGive = result ? data.gives.find((g) => g.batchId === result.batchId) : undefined;
+  // On the board: a plus as it is; a minus in full while its line is live, then only "Saved." with Undo, and nothing once Undo is over.
+  const listed = data.gives.flatMap((g) => {
+    if (!onBoard || g.value > 0 || shown.some((c) => c.batchId === g.batchId)) return [{ g, quiet: false }];
+    return g.undoable ? [{ g, quiet: true }] : [];
+  });
 
   // Changing a child's character takes the screen's place (no second dialog); the ticks and the result wait behind it.
   const choosing = choosingFor ? roster.find((s) => s.id === choosingFor) : undefined;
@@ -246,11 +255,20 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
         <h3 className="cc-h3" id={`cc-points-given-${context.id}`}>
           {t('classPoints.thisLesson')}
         </h3>
-        {data.gives.length === 0 ? (
+        {listed.length === 0 ? (
           <p className="cc-muted">{t('classPoints.thisLessonNone')}</p>
         ) : (
           <ul className="cc-stack">
-            {data.gives.map((g) => (
+            {listed.map(({ g, quiet }) => quiet ? (
+              // Nothing on this line says who, which rule or which sign (D-239); Undo is what it is still there for.
+              <li key={g.batchId} className="cc-row" data-testid="points-given-quiet">
+                <span>{t('classPoints.savedNeutral')}</span>
+                <Button size="small" className="cc-push-right" onPress={() => undo(g.batchId)} data-testid="points-undo">
+                  <IconUndo />
+                  {t('classPoints.undo')}
+                </Button>
+              </li>
+            ) : (
               <li key={g.batchId} className="cc-row" data-sign={g.value > 0 ? 'plus' : 'minus'} data-testid="points-given-line">
                 <RuleIcon icon={g.icon} />
                 <span>{t('classPoints.givenLine', { who: who(g.studentIds), value: signedValue(g.value), rule: pickText(g.label, locale) })}</span>
