@@ -648,6 +648,18 @@ What the owner decided after the round 2 mockups (`docs/design/class-points-mock
 - [x] Docs: CONVENTIONS, EXTENDING, DECISIONS, REQUIREMENTS, guides EN/TR, guide screenshots of the board (`classroom`, `classroom-goal`) and the visual baseline (after looking at the diffs)
 - [ ] Review of S46 (Opus high)
 
+## S47 Student page redesign: Simple and Full layouts (owner 2026-12-01 and 2026-12-02)
+
+Brief: `docs/design/s47-student-page.md`; design: `docs/design/mockups/student-page-final.html`. Decisions D-260 onward. One migration (student page settings, the class's start layout, the pinned goal), regenerated after the final rebase. Not deployed.
+
+- [ ] S47a (D-260 to D-265): settings per class and subject (`student_page_settings`; layout, tiles and order per layout, faces, add a goal, own words, ways, Listen), existing classes Full and new grade 1-2 classes Simple (`classes.student_page_start_layout`, demo 2-D Simple), a tile off is a feature off on the server (`effectivePage`, new reasons), face-only entries in Simple (1/3/5), Say why, the teacher panel (Class setup → Student page), Pin to home
+- [ ] S47b (D-266 to D-270): one frame for both layouts and Full with every existing feature: top bar, home goal card and "All my goals", goal list and one-goal screen with "Change or delete", Which goal skipped for one goal, buttons that say what is missing, five distinct faces, preview before Save, ways in four groups, the points bar with both numbers, "At {n} points", locked achievements dashed with a lock, the level in stars, back where the child started with a Saved line, 14 px floor
+- [ ] S47c (D-271 to D-273): Simple layout: at most six tiles counting My goals, New goal inside My goals in two steps, 3 or 5 faces with Write why and Say why, the teacher's ways with a preview, the well-done card, the achievements grid, the avatar screen with ready-made, Surprise me and own picture
+- [ ] S47d (D-274 to D-276): Listen (device speech synthesis), Leave asks first and the left page, loading page, offline line, a failed save keeps the words with Try again; guides EN/TR (student, teacher, quick starts, admin), screenshots, visual baseline (Windows), usability crawl, CONVENTIONS and ARCHITECTURE; student page budget kept (target under 375 kB / 13 kB)
+  - [ ] Listen tried on a low-end Android phone and an iPhone with Turkish and English voices: a person's check
+  - [ ] Simple tried with a few first and second graders, and the Turkish words read in place (Sare)
+  - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high
