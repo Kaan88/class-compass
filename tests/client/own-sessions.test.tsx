@@ -85,6 +85,15 @@ describe('Profile: where you are signed in (S39, D-227)', () => {
     await waitFor(() => expect(calls).toEqual([{ path: '/api/auth/sessions/:sessionId', input: { sessionId: 's-phone' } }]));
   });
 
+  // FR2: the pressed button belongs to a row that goes away; the focus must not fall to the top of the page.
+  it('after a device is signed out the focus is on the section heading, not lost with the row', async () => {
+    render1(MINE);
+    const press = screen.getByRole('button', { name: /^Sign out Safari on an iPhone or iPad, signed in .*2026/u });
+    press.focus();
+    fireEvent.click(press);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: en['sessions.title'] })));
+  });
+
   it('asks before "Sign out everywhere else" and says that AI tool tokens stay', async () => {
     render1(MINE);
     fireEvent.click(screen.getByRole('button', { name: en['sessions.signOutOthers'] }));

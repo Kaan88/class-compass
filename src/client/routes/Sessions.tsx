@@ -50,11 +50,14 @@ export function SessionsSection() {
     else if (shownFor.current === undefined) shownFor.current = currentId;
     else if (shownFor.current !== currentId) setConfirmOthers(false);
   }, [confirmOthers, currentId]);
+  const heading = useRef<HTMLHeadingElement>(null);
   const signOut = async (s: OwnSession) => {
     setEnding((p) => new Set(p).add(s.id));
     try {
       await call(Auth.endOwnSession, { sessionId: s.id });
       showToast({ message: t('sessions.signedOut'), kind: 'success' });
+      // The pressed button's row goes away with the refresh: the focus stays in this section (FR2).
+      heading.current?.focus();
     } catch (err) {
       showToast({ message: errorText(t, err), kind: 'error' });
     }
@@ -67,7 +70,7 @@ export function SessionsSection() {
   };
   return (
     <section className="cc-card cc-stack" aria-labelledby="sessions-title" data-testid="sessions">
-      <h2 id="sessions-title" className="cc-h2">
+      <h2 id="sessions-title" className="cc-h2" tabIndex={-1} ref={heading}>
         {t('sessions.title')}
       </h2>
       <p className="cc-muted">{t('sessions.explain')}</p>

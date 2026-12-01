@@ -330,6 +330,7 @@ export function PasskeysSection({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Passkey | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
   // A password account asks for the password, unless the sign-in a moment ago (a passkey, the sign-in
   // server) already counts as the proof.
   const byPassword = me.signInMethod === 'password' && !me.reauthFresh;
@@ -345,8 +346,10 @@ export function PasskeysSection({ me }: { me: Me }) {
         {t('passkey.title')}
       </h2>
       <p className="cc-muted">{t('passkey.explain')}</p>
+      {/* A list that could not be loaded is not an account without passkeys (FR2). */}
+      {list.error ? <Alert>{errorText(t, list.error)}</Alert> : null}
       {items.length === 0 ? (
-        <p>{list.isLoading ? t('common.loading') : t('passkey.none')}</p>
+        list.data || list.isLoading ? <p>{list.isLoading ? t('common.loading') : t('passkey.none')}</p> : null
       ) : (
         <ul className="cc-stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {items.map((p) => (
@@ -422,8 +425,11 @@ export function PasskeysSection({ me }: { me: Me }) {
           <Button onPress={() => setRemoving(null)}>{t('common.cancel')}</Button>
           <Button
             variant="danger"
+            isDisabled={removeBusy}
             onPress={async () => {
-              const p = removing!;
+              const p = removing;
+              if (!p || removeBusy) return;
+              setRemoveBusy(true);
               try {
                 await call(Auth.removePasskey, { passkeyId: p.id });
                 await refresh();
@@ -431,6 +437,7 @@ export function PasskeysSection({ me }: { me: Me }) {
               } catch (err) {
                 showToast({ message: errorText(t, err), kind: 'error' });
               }
+              setRemoveBusy(false);
               setRemoving(null);
             }}
           >
