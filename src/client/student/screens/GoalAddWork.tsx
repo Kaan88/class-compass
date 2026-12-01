@@ -13,14 +13,15 @@ import { goalText } from '../../modules/goals/shared.tsx';
 import { startersOf, useSaveCheck } from '../common.tsx';
 import { useStudentRun } from '../run.ts';
 import { SentenceStarters } from '../SentenceStarters.tsx';
+import '../simple/simple.css';
 import type { ScreenProps } from '../sections.tsx';
 
-export interface GoalAddWorkProps extends Pick<ScreenProps<StudentGoalsSection>, 'data' | 'subjectId' | 'media' | 'nav' | 'go'> {
+export interface GoalAddWorkProps extends Pick<ScreenProps<StudentGoalsSection>, 'data' | 'subjectId' | 'media' | 'nav' | 'go' | 'view'> {
   goal: Goal;
   onDone: () => void;
 }
 
-export function GoalAddWork({ data, goal, subjectId, media, nav, go, onDone }: GoalAddWorkProps) {
+export function GoalAddWork({ data, goal, subjectId, media, nav, go, onDone, view }: GoalAddWorkProps) {
   const { locale } = useI18n();
   const run = useStudentRun();
   const check = useSaveCheck(data);
@@ -34,6 +35,8 @@ export function GoalAddWork({ data, goal, subjectId, media, nav, go, onDone }: G
         idPrefix={`goal-work-${goal.id}`}
         goals={[]}
         fixedGoal={{ id: goal.id, label: goalText(goal, locale) }}
+        // Simple (S47c, D-271): the teacher's ways as big tiles, no caption.
+        {...(view?.layout === 'simple' ? { simple: true, ways: view.ways ?? [] } : {})}
         media={media}
         upload={(kind, file, name, onProgress) => upload(G.studentUploadFile, { kind }, file, name, onProgress)}
         add={(input) => call(G.studentAddEvidence, { subjectId, ...input })}

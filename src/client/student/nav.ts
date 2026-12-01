@@ -9,6 +9,9 @@
  * S47 (D-266, D-270): `goal` is the one-goal screen (`goal` names it; `step` 2 and on are its "Add my
  * work" steps). A finished save leaves a "Saved" line for the screen it returns to (`saved`), kept
  * out of the address so a reload never repeats it.
+ * S47c (D-271): Simple says "Great job, {name}!" after a save on a well-done card (`card`) instead of
+ * the line; its OK closes the card on the screen the save returned to. Like the line, the card is never
+ * in the address.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -69,6 +72,15 @@ export interface NavApi {
    * until the child goes somewhere else. Not in the address: a reload or a bookmark never shows it.
    */
   saved: string | null;
+  /**
+   * The well-done card (Simple, S47c, D-271): what a finished save says, shown in place of the screen it
+   * returned to until the child presses OK (`closeCard`) or goes somewhere else. Not in the address.
+   */
+  card: string | null;
+  /** Show the well-done card over the current screen (Simple's "I did it!"). */
+  showCard: (line: string) => void;
+  /** OK on the well-done card: the screen under it shows again. */
+  closeCard: () => void;
   /** Go to a place (a new history entry, or the same entry with `replace`). */
   go: (next: Partial<StudentNav> & { screen: Screen }, opts?: { replace?: boolean }) => void;
   /** One step back in the page's own history, or home when the page was opened here; `saved` is said there. */
@@ -76,17 +88,22 @@ export interface NavApi {
   /**
    * A short-steps screen is done (saved): leave its step entries behind and show `target` in place of
    * its first step, so Back then goes to where the steps started, not into a finished form. `saved`
-   * is the line the target screen shows (D-270).
+   * is the line the target screen shows (D-270); with `card` it is said on the well-done card instead
+   * (Simple, D-271). A finish to home leaves the steps' first entry behind too, when the steps were
+   * opened from the page (a home tile), so Back from home does not land on home again.
    */
-  finish: (target: Partial<StudentNav> & { screen: Screen }, saved?: string) => void;
+  finish: (target: Partial<StudentNav> & { screen: Screen }, saved?: string, opts?: { card?: boolean }) => void;
 }
 
 export function useStudentNav(): NavApi {
   const [nav, setNav] = useState<StudentNav>(() => readNav(window.location.search));
   const [saved, setSaved] = useState<string | null>(null);
+  const [card, setCard] = useState<string | null>(null);
   const pending = useRef<StudentNav | null>(null);
   /** The "Saved" line for the screen a history move (Back, finish) is about to show. */
   const pendingSaved = useRef<string | null>(null);
+  /** The well-done card a finish is about to show (Simple, D-271). */
+  const pendingCard = useRef<string | null>(null);
   useEffect(() => {
     // Mark the entry the page opened on, so Back knows where our own history starts.
     if (depthOf(window.history.state) === 0) window.history.replaceState({ ccStudent: 0 }, '', navHref(readNav(window.location.search)));
@@ -97,6 +114,8 @@ export function useStudentNav(): NavApi {
       // The phone's own Back carries no line: the line belongs to the screen it was said on.
       setSaved(pendingSaved.current);
       pendingSaved.current = null;
+      setCard(pendingCard.current);
+      pendingCard.current = null;
       setNav(readNav(window.location.search));
     };
     window.addEventListener('popstate', onPop);
@@ -108,10 +127,14 @@ export function useStudentNav(): NavApi {
     if (opts.replace) window.history.replaceState({ ccStudent: depth }, '', navHref(target));
     else window.history.pushState({ ccStudent: depth + 1 }, '', navHref(target));
     // A step change inside one screen (a redirect with `replace`) keeps the line; a new place drops it.
-    if (!opts.replace) setSaved(null);
+    if (!opts.replace) {
+      setSaved(null);
+      setCard(null);
+    }
     setNav(readNav(window.location.search));
   }, []);
   const back = useCallback<NavApi['back']>((line) => {
+    setCard(null);
     if (depthOf(window.history.state) > 0) {
       pendingSaved.current = line ?? null;
       window.history.back();
@@ -123,19 +146,28 @@ export function useStudentNav(): NavApi {
       setNav(target);
     }
   }, []);
-  const finish = useCallback<NavApi['finish']>((next, line) => {
+  const finish = useCallback<NavApi['finish']>((next, line, opts = {}) => {
     const target: StudentNav = { subject: null, goal: null, step: 1, ...next };
-    // Our own entries behind this one that belong to the finished steps (never past the page's first entry).
-    const steps = Math.min(readNav(window.location.search).step - 1, depthOf(window.history.state));
+    const asCard = opts.card === true;
+    // Our own entries behind this one that belong to the finished steps (never past the page's first
+    // entry); back home, the entry the steps were opened from too (it was home).
+    const steps = Math.min(readNav(window.location.search).step - (target.screen === 'home' ? 0 : 1), depthOf(window.history.state));
     if (steps <= 0) {
       window.history.replaceState({ ccStudent: depthOf(window.history.state) }, '', navHref(target));
-      setSaved(line ?? null);
+      setSaved(asCard ? null : (line ?? null));
+      setCard(asCard ? (line ?? null) : null);
       setNav(target);
       return;
     }
     pending.current = target;
-    pendingSaved.current = line ?? null;
+    pendingSaved.current = asCard ? null : (line ?? null);
+    pendingCard.current = asCard ? (line ?? null) : null;
     window.history.go(-steps);
   }, []);
-  return { nav, saved, go, back, finish };
+  const showCard = useCallback<NavApi['showCard']>((line) => {
+    setSaved(null);
+    setCard(line);
+  }, []);
+  const closeCard = useCallback(() => setCard(null), []);
+  return { nav, saved, card, showCard, closeCard, go, back, finish };
 }

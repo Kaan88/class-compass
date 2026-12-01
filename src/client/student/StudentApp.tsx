@@ -11,6 +11,10 @@
  *   what is unseen). The screens a child can open (My goals, one goal and the tiles that are on) are
  *   kept apart from the tiles on home (`screensOf` / `tilesOf`). After a save a "Saved" line says so on
  *   the screen the child returns to (D-270).
+ * - S47c (D-271 to D-273): a Simple subject gets the Simple screens (two-step New goal, three or five
+ *   faces with Write why / Say why, the ways as big tiles, the achievements grid, the avatar without
+ *   parts); after a save the well-done card "Great job, {name}!" shows in place of the screen the save
+ *   returned to, and OK shows that screen. The avatar screen follows the layout of its subject.
  * - Language: English by default; the EN/TR switch is remembered on this device only (localStorage).
  * - Theme: the student's class theme.
  * - A refused or revoked link (401) shows a friendly "this link no longer works" page (STU-3). A busy
@@ -36,7 +40,7 @@ import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { useStudentNav, type NavApi, type Screen } from './nav.ts';
 import { NavLink } from './NavLink.tsx';
-import { homeOrder, preloadWritingScreens, screensOf, tilesOf, type Tile } from './sections.tsx';
+import { DoneCard, homeOrder, preloadSimpleScreens, preloadWritingScreens, screensOf, tilesOf, type Tile } from './sections.tsx';
 import { GoalCard, NoGoals } from './screens/MyGoals.tsx';
 import { FULL_VIEW, type StudentPageView } from '../../shared/studentPage.ts';
 import { displayLocale, type ClassLanguage } from '../../shared/classLanguage.ts';
@@ -286,9 +290,14 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
   }, [q.data, onLanguage]);
   // S26c (D-191): once the page has rendered, fetch the lazy writing screens; one opened after that renders at once.
   const loaded = Boolean(q.data);
+  // S47c: the Simple screens only when a subject of this page is Simple.
+  const anySimple = Boolean(q.data?.subjects.some((s) => s.page.layout === 'simple'));
   useEffect(() => {
     if (loaded) void preloadWritingScreens();
   }, [loaded]);
+  useEffect(() => {
+    if (anySimple) void preloadSimpleScreens();
+  }, [anySimple]);
   // New achievements (D-122) and new Class Points rewards (S38d) are celebrated on whichever screen the page opens, in ONE celebration.
   const sectionsOf = q.data?.subjects ?? [];
   useCelebrateNew(
@@ -298,6 +307,8 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
   );
   // Every screen change (not the first one) starts at the top with the focus on the screen's h1.
   const { screen, step } = nav.nav;
+  // The well-done card (S47c) is a screen of its own for the focus: its title, then the screen's under it.
+  const card = nav.card !== null;
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -306,7 +317,7 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
     }
     window.scrollTo?.(0, 0);
     document.getElementById(SCREEN_TITLE_ID)?.focus({ preventScroll: true });
-  }, [screen, step]);
+  }, [screen, step, card]);
   const help = () => nav.go({ screen: 'help', subject: nav.nav.subject });
   const bar = (place: 'home' | 'screen' | 'help' | 'none') => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} />;
 
@@ -348,7 +359,8 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
   else if (screen === 'avatar' && avatarOn)
     content = (
       <ScreenFrame title={t('student.tile.avatar')} subjectName={null} saved={nav.saved}>
-        <AvatarPanel info={page.avatar} name={page.student.fullName} titleId={SCREEN_TITLE_ID} subjectId={subject?.subjectId} onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })} />
+        {/* The avatar screen follows the layout of the subject it was opened from (S47c, D-272). */}
+        <AvatarPanel info={page.avatar} name={page.student.fullName} titleId={SCREEN_TITLE_ID} subjectId={subject?.subjectId} mode={view.layout} onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })} />
       </ScreenFrame>
     );
   else if (screen === 'avatarPicture' && avatarOn && page.avatar.picture.state !== 'off')
@@ -364,7 +376,7 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
       <ScreenFrame title={t(target.label)} subjectName={subjectName} saved={nav.saved}>
         {/* S26c (D-191): the writing screens are lazy chunks; this fallback shows only before their preload has arrived. */}
         <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
-          {target.render({ subjectId: subject.subjectId, media: page.media, nav: nav.nav, go: nav.go, finish: nav.finish, back: nav.back, titleId: SCREEN_TITLE_ID, view })}
+          {target.render({ subjectId: subject.subjectId, media: page.media, nav: nav.nav, go: nav.go, finish: nav.finish, back: nav.back, showCard: nav.showCard, titleId: SCREEN_TITLE_ID, view })}
         </Suspense>
       </ScreenFrame>
     );
@@ -385,6 +397,18 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
       />
     );
   }
+  // After a save in Simple: the well-done card in place of the screen; Back or OK show the screen (D-271).
+  if (nav.card !== null)
+    return (
+      <>
+        <TopBar place="screen" onBack={nav.closeCard} onHelp={help} lang={lang} />
+        <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen="done" data-layout={view.layout}>
+          <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+            <DoneCard page={page} message={nav.card} titleId={SCREEN_TITLE_ID} onOk={nav.closeCard} />
+          </Suspense>
+        </main>
+      </>
+    );
   return (
     <>
       {bar(shown === 'home' ? 'home' : shown === 'help' ? 'help' : 'screen')}

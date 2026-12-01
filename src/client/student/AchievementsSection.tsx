@@ -22,7 +22,7 @@ import { whenText } from '../modules/goals/shared.tsx';
 import { Button } from '../ui/Button.tsx';
 import { IconLock } from '../ui/icons.tsx';
 
-const TIER_KEY: Record<AchievementTier, 'achievements.tier.bronze' | 'achievements.tier.silver' | 'achievements.tier.gold' | 'achievements.tier.none'> = {
+export const TIER_KEY: Record<AchievementTier, 'achievements.tier.bronze' | 'achievements.tier.silver' | 'achievements.tier.gold' | 'achievements.tier.none'> = {
   bronze: 'achievements.tier.bronze',
   silver: 'achievements.tier.silver',
   gold: 'achievements.tier.gold',

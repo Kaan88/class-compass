@@ -1,0 +1,356 @@
+// @vitest-environment jsdom
+/**
+ * The Simple layout of the student page (S47c, D-271 to D-273). Fictional data only.
+ * - home: at most five tiles after My goals, in the teacher's order; Simple's New goal is no tile;
+ *   an odd last tile runs the full width;
+ * - New goal in two steps: "This is my goal" says "Tap a goal first." before a choice; own words only
+ *   when the teacher allows them; the save ends on the well-done card;
+ * - How is it going?: three faces are 1, 3 and 5, five are 1 to 5; Done without a face says so and sends
+ *   nothing; a face alone is saved (no words); Say why only while the school allows voice, and a
+ *   recording whose save fails is kept with Try again, which sends only the recording;
+ * - Show my work: only the teacher's ways the school allows, as big tiles with short words; none left
+ *   says so; the goals come before "For all my learning";
+ * - the well-done card after "I did it!": "Great job, {name}!", the focus on it, OK back to the goal;
+ * - My achievements as a grid with tap-to-see and two next achievements;
+ * - My avatar without "Make my own", with Surprise me.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, useState, type ReactNode } from 'react';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_GOAL_OUTCOMES, type Goal, type StudentGoalsSection, type StudentPageSection } from '../../src/shared/contracts/goals.ts';
+import { defaultStudentPageSettings, effectivePage, type StudentPageSettings, type StudentPageView } from '../../src/shared/studentPage.ts';
+import { I18nProvider } from '../../src/client/lib/i18n.tsx';
+import { HOME, type NavApi, type StudentNav } from '../../src/client/student/nav.ts';
+import { preloadSimpleScreens, preloadWritingScreens, screensOf, tilesOf } from '../../src/client/student/sections.tsx';
+import { SimpleNewGoal } from '../../src/client/student/simple/NewGoal.tsx';
+import { SimpleHowIsItGoing } from '../../src/client/student/simple/HowIsItGoing.tsx';
+import { SimpleAchievements, SIMPLE_LOCKED_FIRST } from '../../src/client/student/simple/Achievements.tsx';
+import { EvidenceAdder } from '../../src/client/modules/goals/EvidenceAdder.tsx';
+import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
+import { StudentApp } from '../../src/client/student/StudentApp.tsx';
+import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
+import { READY_MADE } from '../../src/shared/avatars.ts';
+import { en, tr } from '../messages.ts';
+
+// The recorder needs a microphone: a stand-in gives "Say why" a recording at a tap.
+vi.mock('../../src/client/modules/goals/VoiceRecorder.tsx', () => ({
+  VoiceRecorder: ({ onChange }: { onChange: (b: Blob | null) => void }) => createElement('button', { type: 'button', onClick: () => onChange(new Blob(['fictional sound'], { type: 'audio/webm' })) }, 'Fake record'),
+  clockText: () => '0:00',
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  window.history.replaceState(null, '', '/s');
+});
+
+const wrap = (node: ReactNode, locale: 'en' | 'tr' = 'en') => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <I18nProvider locale={locale}>{node}</I18nProvider>
+  </QueryClientProvider>
+);
+
+const goal = (id: string, over: Partial<Goal> = {}): Goal => ({
+  id,
+  subjectId: 'sub-en',
+  category: { id: 'c1', name: { en: 'Reading', tr: 'Okuma' }, nameAtCreation: { en: 'Reading', tr: 'Okuma' } },
+  authorType: 'student',
+  presetId: null,
+  presetText: null,
+  text: 'I will read every week.',
+  practiceChoices: [],
+  reviewOn: null,
+  status: 'active',
+  createdAt: Date.UTC(2026, 10, 9),
+  updatedAt: Date.UTC(2026, 10, 9),
+  entries: [],
+  assessments: [],
+  pinned: false,
+  ...over,
+});
+const section = (over: Partial<StudentGoalsSection> = {}): StudentGoalsSection => ({
+  goals: [goal('g1')],
+  evidence: [],
+  feedback: [],
+  categories: [
+    { id: 'c1', name: { en: 'Reading', tr: 'Okuma' }, icon: 'book', subjectId: null, custom: false, archived: false, schoolArchived: false },
+    { id: 'c2', name: { en: 'Writing', tr: 'Yazma' }, icon: 'pen', subjectId: null, custom: false, archived: false, schoolArchived: false },
+  ],
+  presets: [{ id: 'p1', categoryId: 'c1', text: { en: 'I read one book every week.', tr: 'Her hafta bir kitap okurum.' }, custom: false, archived: false, schoolArchived: false }],
+  outcomes: DEFAULT_GOAL_OUTCOMES,
+  canWrite: true,
+  textLimits: { minGoalWords: 3, minGoalLetters: 12 },
+  starters: [],
+  homeGoalId: 'g1',
+  ...over,
+});
+const media = { photos: false, audio: false, documents: true, video: false };
+const all = { modules: { goals: true, classPoints: true, achievements: true, homework: true }, media: { photos: true, audio: true, video: true } };
+const simpleView = (over: Partial<StudentPageSettings> = {}): StudentPageView => effectivePage({ ...defaultStudentPageSettings('simple'), ...over }, all);
+
+/** A screen with the page's navigation kept in memory; `finish` records where it went and how. */
+function Harness({ show, start, done }: { show: (p: { nav: StudentNav; go: NavApi['go']; finish: NavApi['finish'] }) => ReactNode; start: StudentNav; done?: (target: unknown, line?: string, opts?: unknown) => void }) {
+  const [nav, setNav] = useState(start);
+  const go: NavApi['go'] = (next) => setNav({ subject: null, goal: null, step: 1, ...next });
+  const finish: NavApi['finish'] = (target, line, opts) => done?.(target, line, opts);
+  return <div data-screen={nav.screen}>{show({ nav, go, finish })}</div>;
+}
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+describe('Simple home (D-271, D-273)', () => {
+  it('shows at most five tiles after My goals, in the teacher’s order; New goal is a button inside My goals, never a tile', () => {
+    const order = ['avatar', 'achievements', 'homework', 'points', 'showMyWork', 'howIsItGoing', 'newGoal'] as const;
+    const settings = defaultStudentPageSettings('simple');
+    const view = effectivePage({ ...settings, simple: { order: [...order], on: { newGoal: true, howIsItGoing: true, showMyWork: true, points: true, achievements: true, homework: true, avatar: true } } }, all);
+    // Six tiles on (a module switched on later): the page serves the first five.
+    expect(view.tiles).toEqual(['avatar', 'achievements', 'homework', 'points', 'showMyWork']);
+    const sections: StudentPageSection[] = [
+      { key: 'goals', data: section() },
+      { key: 'homework', data: { assignments: [] } },
+      { key: 'achievements', data: { earned: [], locked: [], level: null } },
+    ];
+    // My points has no section here (no Class Points data), so it is not drawn.
+    expect(tilesOf(sections, view).map((x) => x.screen)).toEqual(['avatar', 'achievements', 'homework', 'showMyWork']);
+    expect(tilesOf(sections, view).map((x) => x.screen)).not.toContain('newGoal');
+    expect(screensOf(sections, view).map((x) => x.screen)).toContain('newGoal');
+    // An odd last tile runs the full width (no empty grid track).
+    expect(readFileSync('src/client/styles/app.css', 'utf8')).toMatch(/\.cc-student-tiles > li:last-child:nth-child\(odd\) \{\s*grid-column: 1 \/ -1;/u);
+  });
+});
+
+describe('Simple New goal (D-271)', () => {
+  it('two steps; "This is my goal" says "Tap a goal first." before a choice; a ready goal ends on the well-done card', async () => {
+    const calls: Array<[string, RequestInit | undefined]> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push([url, init]);
+        return json(goal('g2'));
+      }),
+    );
+    const done = vi.fn();
+    render(wrap(<Harness start={{ ...HOME, screen: 'newGoal' }} done={done} show={(p) => <SimpleNewGoal data={section()} subjectId="sub-en" media={media} titleId="t" view={simpleView()} {...p} />} />));
+    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reading' }));
+    expect(screen.getByText('Step 2 of 2')).toBeTruthy();
+    const save = screen.getByRole('button', { name: en['student.simple.thisIsMyGoal'] });
+    expect(save.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(save);
+    expect(screen.getByText(en['student.missing.goal'])).toBeTruthy();
+    expect(calls).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'I read one book every week.' }));
+    await act(async () => fireEvent.click(save));
+    expect(JSON.parse(String(calls[0]![1]!.body))).toEqual({ subjectId: 'sub-en', presetId: 'p1' });
+    expect(done).toHaveBeenCalledWith({ screen: 'goals', subject: 'sub-en' }, en['student.toast.goalAdded'], { card: true });
+  });
+
+  it('own words only when the teacher allows them; without them a topic with no ready goal is not offered', () => {
+    render(wrap(<Harness start={{ ...HOME, screen: 'newGoal' }} show={(p) => <SimpleNewGoal data={section()} subjectId="sub-en" media={media} titleId="t" view={simpleView({ ownGoal: false })} {...p} />} />));
+    expect(screen.queryByRole('button', { name: 'Writing' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reading' }));
+    expect(screen.queryByRole('button', { name: en['student.newGoal.own'] })).toBeNull();
+    cleanup();
+    render(wrap(<Harness start={{ ...HOME, screen: 'newGoal' }} show={(p) => <SimpleNewGoal data={section()} subjectId="sub-en" media={media} titleId="t" view={simpleView()} {...p} />} />, 'tr'));
+    expect(screen.getByRole('button', { name: 'Yazma' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Okuma' }));
+    expect(screen.getByRole('button', { name: tr['student.newGoal.own'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hedefim bu' })).toBeTruthy();
+  });
+});
+
+describe('Simple How is it going? (D-263, D-264, D-271)', () => {
+  const mount = (view: StudentPageView, m = media, done?: (...a: unknown[]) => void) =>
+    render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} done={done} show={(p) => <SimpleHowIsItGoing data={section()} subjectId="sub-en" media={m} titleId="t" view={view} {...p} />} />));
+
+  it('three faces are 1, 3 and 5; five faces are 1 to 5; each with its word', () => {
+    mount(simpleView({ faces: 3 }));
+    const three = within(screen.getByRole('group', { name: en['student.how.what'] })).getAllByRole('button');
+    expect(three.map((b) => b.getAttribute('data-testid'))).toEqual(['how-face-1', 'how-face-3', 'how-face-5']);
+    expect(three.map((b) => b.textContent)).toEqual([en['student.how.face.1'], en['student.how.face.3'], en['student.how.face.5']]);
+    cleanup();
+    mount(simpleView({ faces: 5 }));
+    expect(within(screen.getByRole('group', { name: en['student.how.what'] })).getAllByRole('button')).toHaveLength(5);
+  });
+
+  it('Done without a face says "Tap a face first." and sends nothing; a face alone is saved without words', async () => {
+    const fetchMock = vi.fn(async () => json(goal('g1')));
+    vi.stubGlobal('fetch', fetchMock);
+    const done = vi.fn();
+    mount(simpleView(), media, done);
+    // One goal: no "Which goal?" and no step counter.
+    expect(screen.queryByText(en['student.whichGoal'])).toBeNull();
+    fireEvent.click(screen.getByTestId('simple-how-done'));
+    expect(screen.getByText(en['student.missing.face'])).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('how-face-5'));
+    expect(screen.getByTestId('how-face-5').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => fireEvent.click(screen.getByTestId('simple-how-done')));
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ kind: 'self_assessment', body: '', confidence: 5 });
+    expect(done).toHaveBeenCalledWith({ screen: 'goal', subject: 'sub-en', goal: 'g1' }, en['student.work.saved'], { card: true });
+  });
+
+  it('Say why only while the school allows voice; a failed recording is kept, and Try again sends only the recording', async () => {
+    mount(simpleView());
+    fireEvent.click(screen.getByTestId('how-face-3'));
+    expect(screen.getByRole('button', { name: en['student.simple.writeWhy'] })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en['student.simple.sayWhy'] })).toBeNull();
+    cleanup();
+
+    const urls: string[] = [];
+    let uploadFails = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        if (String(url).includes('/api/student/files')) return uploadFails ? json({ error: { code: 'INTERNAL', message: 'x' } }, 503) : json({ id: 'f1', kind: 'audio', name: 'recording.webm', mime: 'audio/webm', size: 10 });
+        if (String(url).includes('/evidence')) return json({ ok: true });
+        return json(goal('g1'));
+      }),
+    );
+    const done = vi.fn();
+    mount(simpleView(), { ...media, audio: true }, done);
+    fireEvent.click(screen.getByTestId('how-face-3'));
+    fireEvent.click(screen.getByRole('button', { name: en['student.simple.sayWhy'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fake record' }));
+    await act(async () => fireEvent.click(screen.getByTestId('simple-how-done')));
+    await waitFor(() => expect(screen.getByText(en['student.saveFailed'])).toBeTruthy());
+    expect(urls.filter((u) => u.includes('/entries'))).toHaveLength(1);
+    expect(done).not.toHaveBeenCalled();
+    const again = screen.getByTestId('simple-how-done');
+    expect(again.textContent).toContain(en['student.retry.button']);
+    uploadFails = false;
+    await act(async () => fireEvent.click(again));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    // The face was not saved twice.
+    expect(urls.filter((u) => u.includes('/entries'))).toHaveLength(1);
+    expect(urls.filter((u) => u.includes('/evidence'))).toHaveLength(1);
+  });
+});
+
+describe('Simple Show my work (D-271)', () => {
+  const props = { media: { photos: false, audio: true, documents: true, video: false }, idPrefix: 'w', upload: vi.fn(), add: vi.fn(), run: vi.fn(), layout: 'steps' as const, simple: true };
+
+  it('only the teacher’s ways the school allows, as big tiles with short words; none left says so', () => {
+    render(wrap(<EvidenceAdder {...props} goals={[]} ways={['camera', 'voice', 'text']} />));
+    const tiles = screen.getAllByRole('button');
+    expect(tiles.map((b) => b.textContent)).toEqual([en['evidence.simple.voice'], en['evidence.simple.text']]);
+    cleanup();
+    render(wrap(<EvidenceAdder {...props} goals={[]} ways={['camera']} />));
+    expect(screen.getByTestId('evidence-no-ways').textContent).toBe(en['student.work.noWays']);
+    expect(screen.queryByText('Step 1 of 2')).toBeNull();
+  });
+
+  it('two or more goals: the goals first, then "For all my learning"; "Write it" has its box and no caption', () => {
+    const goals = [
+      { id: 'g1', label: 'I will read every week.' },
+      { id: 'g2', label: 'I will write a story.' },
+    ];
+    render(wrap(<EvidenceAdder {...props} goals={goals} ways={['text', 'voice']} />));
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.simple.text'] }));
+    const list = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(list).toEqual([...goals.map((g) => g.label), en['student.work.all']]);
+    fireEvent.click(screen.getByRole('button', { name: goals[1]!.label }));
+    expect(screen.getByLabelText(en['student.work.words'])).toBeTruthy();
+    expect(screen.queryByLabelText(en['student.work.caption'])).toBeNull();
+  });
+});
+
+describe('the well-done card (D-271)', () => {
+  const simplePage = (goals: Goal[]) => ({
+    student: { fullName: 'Deniz Örnek', initials: 'DÖ', avatarHue: 120 },
+    className: '2-Demo',
+    theme: 'default',
+    display: { animations: true, sounds: true, soundVolume: 80 },
+    language: { mainLanguage: 'en', secondLanguageEnabled: false },
+    media: { photos: false, audio: false, documents: false, video: false },
+    subjects: [{ subjectId: 'sub-en', name: { en: 'English', tr: 'İngilizce' }, sections: [{ key: 'goals', data: section({ goals }) }], page: simpleView() }],
+    avatar: { spec: null, generated: generatedAvatar('student-1'), locked: false, fallback: 'initials', earned: [], picture: { state: 'off', approvedUrl: null, pending: null, refused: null } },
+    textLimits: { minGoalWords: 1, minGoalLetters: 1 },
+  });
+
+  it('after "I did it!": "Great job, {name}!" with the focus on it; OK shows the goal again', async () => {
+    await preloadWritingScreens();
+    await preloadSimpleScreens();
+    let achieved = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/api/student/goals/g1') && init?.method === 'PATCH') {
+          achieved = true;
+          return json(goal('g1', { status: 'achieved' }));
+        }
+        return json(simplePage([goal('g1', achieved ? { status: 'achieved' } : {})]));
+      }),
+    );
+    window.history.replaceState(null, '', '/s?screen=goal&subject=sub-en&goal=g1');
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StudentApp token={null} />
+      </QueryClientProvider>,
+    );
+    const did = await screen.findByRole('button', { name: en['student.markAchieved'] });
+    await act(async () => fireEvent.click(did));
+    const card = await screen.findByTestId('student-done');
+    const title = within(card).getByRole('heading', { level: 1 });
+    expect(title.textContent).toBe('Great job, Deniz Örnek!');
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(card.textContent).toContain(en['student.toast.achieved']);
+    expect(card.textContent).toContain(en['student.done.teacherSees']);
+    expect(screen.getByTestId('student-page').getAttribute('data-screen')).toBe('done');
+    fireEvent.click(screen.getByTestId('student-done-ok'));
+    await waitFor(() => expect(screen.getByTestId('student-page').getAttribute('data-screen')).toBe('goal'));
+    expect(screen.queryByTestId('student-done')).toBeNull();
+  });
+});
+
+describe('Simple My achievements (D-273)', () => {
+  const badge = (id: string, isNew = false) => ({ id, awardId: `a-${id}`, key: id, name: { en: `Badge ${id}` }, description: { en: `For ${id}` }, icon: 'star', tier: 'bronze' as const, category: 'teacher' as const, awardedAt: Date.UTC(2026, 10, 20), by: 'Ms Example', isNew });
+  const locked = (id: string, current: number) => ({ id, key: id, name: { en: `Next ${id}` }, description: { en: `Do ${id}` }, icon: 'star', tier: 'silver' as const, category: 'goals' as const, progress: { current, target: 5 } });
+
+  it('a grid with tap-to-see; two next achievements, closest first, the rest behind Show all', () => {
+    const data = { earned: [badge('b1', true), badge('b2')], locked: [locked('l1', 1), locked('l2', 4), locked('l3', 2)], level: { level: 1, name: { en: 'Explorer' }, stars: 3, nextAt: 10 } };
+    render(wrap(<SimpleAchievements data={data as never} titleId="t" />));
+    expect(screen.getByText(en['achievements.tapBadge'])).toBeTruthy();
+    // No level line in Simple.
+    expect(screen.queryByText('Explorer')).toBeNull();
+    const first = screen.getAllByTestId('student-badge')[0]!;
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('For b1')).toBeNull();
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(within(first).getByText('For b1')).toBeTruthy();
+    expect(within(first).getByText(en['achievements.givenBy'].replace('{name}', 'Ms Example'))).toBeTruthy();
+    const next = screen.getAllByTestId('student-badge-locked');
+    expect(next).toHaveLength(SIMPLE_LOCKED_FIRST);
+    expect(next.map((b) => within(b).getByText(/^Next /u).textContent)).toEqual(['Next l2', 'Next l3']);
+    fireEvent.click(screen.getByTestId('student-badges-all'));
+    expect(screen.getAllByTestId('student-badge-locked')).toHaveLength(3);
+  });
+});
+
+describe('Simple My avatar (D-272)', () => {
+  const info = { spec: READY_MADE[0]!, generated: READY_MADE[0]!, locked: false, fallback: 'generated' as const, earned: [], picture: { state: 'open' as const, approvedUrl: null, pending: null, refused: null } };
+  it('ready-made avatars and Surprise me, no "Make my own"; the own picture stays (with approval)', async () => {
+    render(wrap(<AvatarPanel info={info} name="Ada" mode="simple" onPicture={() => {}} />));
+    expect(screen.getByTestId('avatar-picture-open')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByTestId('avatar-change')));
+    expect(screen.queryByTestId('avatar-tab-make')).toBeNull();
+    expect(screen.queryByTestId('avatar-tab-ready')).toBeNull();
+    expect(screen.queryByTestId('avatar-randomise')).toBeNull();
+    expect(screen.getByTestId('avatar-ready-list')).toBeTruthy();
+    const pressed = () => screen.getAllByTestId('avatar-ready').findIndex((b) => b.getAttribute('aria-pressed') === 'true');
+    const before = pressed();
+    fireEvent.click(screen.getByTestId('avatar-surprise'));
+    expect(pressed()).not.toBe(before);
+    expect(pressed()).toBeGreaterThanOrEqual(0);
+    cleanup();
+    // Full keeps "Make my own".
+    render(wrap(<AvatarPanel info={info} name="Ada" />));
+    await act(async () => fireEvent.click(screen.getByTestId('avatar-change')));
+    expect(screen.getByTestId('avatar-tab-make')).toBeTruthy();
+  });
+});

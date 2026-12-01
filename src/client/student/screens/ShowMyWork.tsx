@@ -5,6 +5,9 @@
  * flags allow them; there is still one upload pipeline.
  * S47 (Full, D-270): the ways come in four groups; after Save the child is back at the first step with a
  * "Saved" line, and the work is in the list below.
+ * S47c (Simple, D-271): only the teacher's ways the school allows, as big tiles; with one goal the work
+ * is for it (no goal step), with two or more the goal is asked; after Save the well-done card says it
+ * and OK shows home, where the child started.
  */
 import { useI18n } from '../../lib/i18n.tsx';
 import * as G from '../../../shared/contracts/goals.ts';
@@ -17,12 +20,17 @@ import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { startersOf, useSaveCheck, useStudentRun } from '../common.tsx';
 import { SentenceStarters } from '../SentenceStarters.tsx';
 import type { ScreenProps } from '../sections.tsx';
+import { FULL_VIEW } from '../../../shared/studentPage.ts';
+import '../simple/simple.css';
 
-export function ShowMyWork({ data, subjectId, media, nav, go, finish }: ScreenProps<StudentGoalsSection>) {
+export function ShowMyWork({ data, subjectId, media, nav, go, finish, view = FULL_VIEW }: ScreenProps<StudentGoalsSection>) {
   const { t, locale } = useI18n();
   const run = useStudentRun();
   const check = useSaveCheck(data);
   const live = data.goals.filter((g) => g.status !== 'archived');
+  const simple = view.layout === 'simple';
+  // Simple: with one goal the work is for that goal (no goal step).
+  const only = simple && live.length === 1 ? live[0]! : null;
   return (
     <div className="cc-stack">
       {data.canWrite ? (
@@ -30,9 +38,15 @@ export function ShowMyWork({ data, subjectId, media, nav, go, finish }: ScreenPr
           layout="steps"
           step={nav.step}
           onStep={(n, replace) => go({ screen: 'showMyWork', subject: subjectId, step: n }, { replace })}
-          onDone={() => finish({ screen: 'showMyWork', subject: subjectId }, t('student.work.saved'))}
+          onDone={(goalId) =>
+            simple
+              ? finish({ screen: 'home', subject: subjectId }, t(goalId ? 'student.goals.workAdded' : 'student.work.saved'), { card: true })
+              : finish({ screen: 'showMyWork', subject: subjectId }, t('student.work.saved'))
+          }
           idPrefix={`evidence-${subjectId}`}
-          goals={live.map((g) => ({ id: g.id, label: goalText(g, locale) }))}
+          goals={only ? [] : live.map((g) => ({ id: g.id, label: goalText(g, locale) }))}
+          {...(only ? { fixedGoal: { id: only.id, label: goalText(only, locale) } } : {})}
+          {...(simple ? { simple: true, ways: view.ways ?? [] } : {})}
           media={media}
           upload={(kind, file, name, onProgress) => upload(G.studentUploadFile, { kind }, file, name, onProgress)}
           add={(input) => call(G.studentAddEvidence, { subjectId, ...input })}

@@ -31,6 +31,11 @@
  * pressed too early it says what is missing ("Write a few words first.", "Take a picture first.",
  * "Record something first.", "Choose a file first."). The work is seen before Save (the text, the link,
  * the chosen files with their pictures, the camera's and the recorders' previews).
+ * S47c (D-271): the Simple layout (`simple`) offers only the teacher's ways (`ways`) that the school
+ * allows, as big tiles with short words ("Take a picture", "Say it", "Write it", "Film it"); the goal step
+ * lists the goals first and "For all my learning" last; there is no caption box (only "Write it" has
+ * words) and the camera app is offered only where the page cannot record video. With no way left it says
+ * "Your teacher has not chosen a way yet." The preview before Save is the same as in Full.
  */
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ACCEPT_HINT, MAX_VIDEO_MS, UPLOAD_LIMITS, VIDEO_DURATION_GRACE_MS } from '../../../shared/contracts/files.ts';
@@ -176,6 +181,8 @@ export function EvidenceAdder({
   goalId: goalIdProp,
   onGoalChange,
   fixedGoal,
+  ways,
+  simple = false,
 }: {
   goals: Array<{ id: string; label: string }>;
   media: EvidenceMedia;
@@ -191,17 +198,22 @@ export function EvidenceAdder({
   /** `steps` only: the current step from the page address, and how to change it. */
   step?: number;
   onStep?: (n: number, replace?: boolean) => void;
-  /** `steps` only: after a save, instead of going back to step 1 (the page leaves the step entries behind). */
-  onDone?: () => void;
+  /** `steps` only: after a save, instead of going back to step 1 (the page leaves the step entries behind); the goal it was for ('' = none). */
+  onDone?: (goalId: string) => void;
   starters?: EvidenceStarters;
   /** `form` only: the chosen goal ('' = none) when the page controls it, and how to change it. */
   goalId?: string;
   onGoalChange?: (goalId: string) => void;
   /** `steps` only: the evidence is for this goal (no goal step); `goals` is then not asked. */
   fixedGoal?: { id: string; label: string };
+  /** Only these ways, in this order (Simple: the teacher's choice), of those the media flags allow. */
+  ways?: readonly EvidenceMode[];
+  /** `steps` only: the Simple layout (S47c, D-271): big way tiles, goals first, no caption. */
+  simple?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const modes = evidenceModes(media);
+  const allowed = evidenceModes(media);
+  const modes = ways ? ways.filter((w) => allowed.includes(w)) : allowed;
   const [mode, setMode] = useState<EvidenceMode>('text');
   const [localGoalId, setLocalGoalId] = useState('');
   const goalId = fixedGoal?.id ?? goalIdProp ?? localGoalId;
@@ -225,7 +237,7 @@ export function EvidenceAdder({
     },
     [],
   );
-  const current = modes.includes(mode) ? mode : 'text';
+  const current = modes.includes(mode) ? mode : (modes[0] ?? 'text');
   // The in-page recorder wherever the browser can record; phones and tablets also offer the camera app.
   const recorderOk = canRecordVideo();
   const touch = prefersSystemCamera();
@@ -408,9 +420,10 @@ export function EvidenceAdder({
       if (ok) {
         reset();
         if (steps) {
+          const savedFor = goalId;
           setPicked({ mode: false, goal: false });
           setGoalId('');
-          if (onDone) onDone();
+          if (onDone) onDone(savedFor);
           else toStep(1, true);
         }
       }
@@ -459,10 +472,44 @@ export function EvidenceAdder({
       </Button>
     );
   };
+  /** Simple's short words for its four ways ("Say it"); any other way keeps its Full words. */
+  const simpleLabel = (m: EvidenceMode) => (m === 'camera' || m === 'voice' || m === 'text' || m === 'video' ? t(`evidence.simple.${m}`) : t(`evidence.mode.${m}`));
+  /** Simple: one big tile per way, with its short word (an odd last tile runs the full width). */
+  const simpleTile = (m: EvidenceMode) => {
+    const Icon = MODE_ICON[m];
+    return (
+      <Button
+        key={m}
+        className="cc-menu-tile cc-student-tile cc-simple-way"
+        aria-pressed={current === m && picked.mode}
+        onPress={() => {
+          setMode(m);
+          setNotice(null);
+          setHints({});
+          setMissing(null);
+          setPicked((p) => ({ ...p, mode: true }));
+          toStep(2);
+        }}
+      >
+        <span className="cc-student-tile__icon" data-way={m}>
+          <Icon />
+        </span>
+        <span className="cc-student-tile__label">{simpleLabel(m)}</span>
+      </Button>
+    );
+  };
   const modeButtons = (legend: string) => (
     <fieldset className="cc-field">
       <legend className={steps ? 'cc-h2 cc-evidence-steps__question' : 'cc-field__label'}>{legend}</legend>
-      {steps ? (
+      {steps && simple ? (
+        modes.length ? (
+          <div className="cc-evidence-modes cc-simple-ways">{modes.map(simpleTile)}</div>
+        ) : (
+          <p className="cc-student-empty__words cc-simple__calm" data-testid="evidence-no-ways">
+            {t('student.work.noWays')}
+          </p>
+        )
+      ) : steps ? (
         // The student's steps: the ways in four groups (S47); a group the school has wholly off is not shown.
         MODE_GROUPS.map((g) => {
           const here = g.modes.filter((m) => modes.includes(m));
@@ -488,7 +535,7 @@ export function EvidenceAdder({
   if (steps && step === 1)
     return (
       <div className="cc-card cc-stack cc-evidence-steps" data-testid="evidence-form" data-step="how">
-        {stepCount(1)}
+        {modes.length ? stepCount(1) : null}
         {forFixedGoal}
         {modeButtons(t('student.work.how'))}
       </div>
@@ -500,7 +547,7 @@ export function EvidenceAdder({
         <fieldset className="cc-field">
           <legend className="cc-h2 cc-evidence-steps__question">{t('student.work.which')}</legend>
           <div className="cc-student-choices cc-student-choices--list">
-            {[{ id: '', label: t('student.work.all') }, ...goals].map((g) => (
+            {(simple ? [...goals, { id: '', label: t('student.work.all') }] : [{ id: '', label: t('student.work.all') }, ...goals]).map((g) => (
               <Button
                 key={g.id || 'all'}
                 className="cc-student-choice cc-student-choice--wide"
@@ -526,7 +573,7 @@ export function EvidenceAdder({
       {steps ? (
         <>
           {stepCount(workStep)}
-          <h2 className="cc-h2 cc-evidence-steps__question">{t(`evidence.mode.${current}`)}</h2>
+          <h2 className="cc-h2 cc-evidence-steps__question">{simple ? simpleLabel(current) : t(`evidence.mode.${current}`)}</h2>
           {forFixedGoal}
           {goalStep ? <p className="cc-muted">{goalId ? t('student.forGoal', { goal: goals.find((g) => g.id === goalId)?.label ?? '' }) : t('student.work.all')}</p> : null}
         </>
@@ -570,7 +617,7 @@ export function EvidenceAdder({
               <VideoRecorder onVideo={(blob, name) => push([{ blob, name, kind: 'video' }])} />
             </Suspense>
           ) : null}
-          {!recorderOk || touch ? (
+          {!recorderOk || (touch && !simple) ? (
             <>
               <FilePick
                 id={`${idPrefix}-video`}
@@ -608,7 +655,8 @@ export function EvidenceAdder({
           ))}
         </ul>
       ) : null}
-      {starters
+      {/* Simple: words only for "Write it" (no caption box). */}
+      {starters && (!simple || current === 'text')
         ? starters({
             kind: wordsKind,
             goalId,
@@ -620,19 +668,21 @@ export function EvidenceAdder({
             target: words,
           })
         : null}
-      <TextArea
-        // The steps are for 7–10-year-olds: simpler words than the teacher's form (D-151).
-        label={current === 'text' ? t(steps ? 'student.work.words' : 'student.evidenceWords') : t(steps ? 'student.work.caption' : 'student.evidenceCaption')}
-        rows={3}
-        value={body}
-        onChange={(v) => {
-          setBody(v);
-          setHints((h) => ({ ...h, body: undefined }));
-        }}
-        maxLength={2000}
-        errorMessage={hints.body}
-        inputRef={words}
-      />
+      {!simple || current === 'text' ? (
+        <TextArea
+          // The steps are for 7–10-year-olds: simpler words than the teacher's form (D-151).
+          label={current === 'text' ? t(steps ? 'student.work.words' : 'student.evidenceWords') : t(steps ? 'student.work.caption' : 'student.evidenceCaption')}
+          rows={3}
+          value={body}
+          onChange={(v) => {
+            setBody(v);
+            setHints((h) => ({ ...h, body: undefined }));
+          }}
+          maxLength={2000}
+          errorMessage={hints.body}
+          inputRef={words}
+        />
+      ) : null}
       {busy && progress ? (
         <div className="cc-stack cc-evidence-progress" role="status" data-testid="evidence-progress">
           <p className="cc-evidence-progress__text">{progress.video ? t('evidence.sendingVideo', { percent: progress.percent }) : t('evidence.sendingFile', { name: progress.name, percent: progress.percent })}</p>
@@ -641,7 +691,7 @@ export function EvidenceAdder({
       ) : null}
       {missing ? <Alert kind="warning">{missing}</Alert> : null}
       <div>
-        <Button variant="primary" size={steps ? 'big' : 'md'} aria-busy={busy || undefined} onPress={() => void save()}>
+        <Button variant="primary" size={steps ? 'big' : 'md'} className={simple ? 'cc-student-wide' : ''} aria-busy={busy || undefined} onPress={() => void save()}>
           <IconPlus />
           {busy ? t('evidence.sending') : fileMode && pending.length > 1 ? t('evidence.addMany', { count: pending.length }) : steps ? t('student.work.save') : t('student.addEvidence')}
         </Button>

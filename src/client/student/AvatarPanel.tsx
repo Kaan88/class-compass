@@ -11,6 +11,11 @@
  * part and the option) of colour swatches, pictures of the avatar with that option, or close-ups of the
  * face for eyes, mouth, brows, glasses and cheeks. Every choice is at least `--cc-touch` big and the
  * chosen one is marked by a tick and a frame, not by colour alone.
+ *
+ * S47c (D-272): `mode="simple"` (the Simple layout) offers the ready-made avatars family by family and
+ * "Surprise me" (another ready-made of the family), Undo and Save, and "Use my own picture" with the
+ * teacher's approval as in Full; making one from parts stays in Full. That is a choice of the page
+ * only: the server takes any valid avatar either way. The default is Full.
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -136,7 +141,23 @@ function OwnPictureEntry({ info, onPicture }: { info: StudentAvatarInfo['picture
 }
 
 /** `subjectId` (S47, D-262): the subject page the panel was opened from; the server checks its My avatar tile. */
-export function AvatarPanel({ info, name, titleId, onPicture, subjectId }: { info: StudentAvatarInfo; name: string; titleId?: string; onPicture?: () => void; subjectId?: string }) {
+export function AvatarPanel({
+  info,
+  name,
+  titleId,
+  onPicture,
+  subjectId,
+  mode = 'full',
+}: {
+  info: StudentAvatarInfo;
+  name: string;
+  titleId?: string;
+  onPicture?: () => void;
+  subjectId?: string;
+  /** The subject's layout (S47c, D-272): Simple has no "Make my own". */
+  mode?: 'simple' | 'full';
+}) {
+  const simple = mode === 'simple';
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -210,14 +231,16 @@ export function AvatarPanel({ info, name, titleId, onPicture, subjectId }: { inf
               <IconImage /> {t('avatar.picture.savedForLater')}
             </p>
           ) : null}
-          <div className="cc-row" role="group" aria-label={t('avatar.how')}>
-            <Button variant={tab === 'ready' ? 'primary' : 'secondary'} aria-pressed={tab === 'ready'} onPress={() => setTab('ready')} data-testid="avatar-tab-ready">
-              {t('avatar.readyMade')}
-            </Button>
-            <Button variant={tab === 'make' ? 'primary' : 'secondary'} aria-pressed={tab === 'make'} onPress={() => setTab('make')} data-testid="avatar-tab-make">
-              {t('avatar.makeOwn')}
-            </Button>
-          </div>
+          {simple ? null : (
+            <div className="cc-row" role="group" aria-label={t('avatar.how')}>
+              <Button variant={tab === 'ready' ? 'primary' : 'secondary'} aria-pressed={tab === 'ready'} onPress={() => setTab('ready')} data-testid="avatar-tab-ready">
+                {t('avatar.readyMade')}
+              </Button>
+              <Button variant={tab === 'make' ? 'primary' : 'secondary'} aria-pressed={tab === 'make'} onPress={() => setTab('make')} data-testid="avatar-tab-make">
+                {t('avatar.makeOwn')}
+              </Button>
+            </div>
+          )}
           <div className="cc-avatar-preview">
             <AvatarArt spec={draft} size={160} title={describeAvatar(draft, locale)} />
             <div className="cc-stack cc-avatar-preview__card" aria-hidden="true">
@@ -227,7 +250,7 @@ export function AvatarPanel({ info, name, titleId, onPicture, subjectId }: { inf
               <span className="cc-muted">{name}</span>
             </div>
           </div>
-          {tab === 'ready' ? (
+          {tab === 'ready' || simple ? (
             <>
               <FamilyTabs families={families} value={readyFamily} onChange={setReadyFamily} idPrefix="avatar-ready" />
               <ul className="cc-avatar-grid" aria-label={`${t('avatar.readyMade')}: ${OPTION_NAMES[`family.${readyFamily}`]?.[locale] ?? readyFamily}`} data-testid="avatar-ready-list">
@@ -263,9 +286,23 @@ export function AvatarPanel({ info, name, titleId, onPicture, subjectId }: { inf
             </div>
           )}
           <div className="cc-row">
-            <Button onPress={() => change(draft.type === 'person' ? randomPerson(Math.random) : randomCreature(Math.random))} data-testid="avatar-randomise">
-              {t('avatar.randomise')}
-            </Button>
+            {simple ? (
+              // Simple: another ready-made avatar of the family on show.
+              <Button
+                size="big"
+                onPress={() => {
+                  const others = readyAvatars.filter((a) => JSON.stringify(a) !== JSON.stringify(draft));
+                  if (others.length) change(others[Math.floor(Math.random() * others.length)]!);
+                }}
+                data-testid="avatar-surprise"
+              >
+                {t('avatar.surprise')}
+              </Button>
+            ) : (
+              <Button onPress={() => change(draft.type === 'person' ? randomPerson(Math.random) : randomCreature(Math.random))} data-testid="avatar-randomise">
+                {t('avatar.randomise')}
+              </Button>
+            )}
             <Button
               isDisabled={!history.length}
               onPress={() => {

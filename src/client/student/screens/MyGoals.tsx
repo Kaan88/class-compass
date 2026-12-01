@@ -16,6 +16,8 @@
  *   address (`goal` + `step` 2 how, 3 the work; Back works). After Save the child is back on the goal:
  *   the focus returns to "Add my work" and a calm note says the work is there.
  * A tile switched off (D-262) takes its action off this screen too (How is it going?, Show my work).
+ * S47c (Simple, D-271): "Add my work" offers the teacher's ways as big tiles, and after it and after "I
+ * did it!" the well-done card says so; OK shows the goal again. A Simple entry is deleted, not reworded.
  */
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import * as G from '../../../shared/contracts/goals.ts';
@@ -220,11 +222,12 @@ function StudentEntry({ entry, actions }: { entry: GoalEntry; actions?: ReactNod
 
 type Written = { at: number; entry: GoalEntry; feedback?: undefined } | { at: number; feedback: Feedback; entry?: undefined };
 
-export function GoalScreen({ data, subjectId, media, nav, go, finish, back, view = FULL_VIEW }: ScreenProps<StudentGoalsSection>) {
+export function GoalScreen({ data, subjectId, media, nav, go, finish, back, showCard, view = FULL_VIEW }: ScreenProps<StudentGoalsSection>) {
   const { t, locale } = useI18n();
   const run = useStudentRun();
   const goal = data.goals.find((g) => g.id === nav.goal);
   const workOn = view.tiles.includes('showMyWork');
+  const simple = view.layout === 'simple' && showCard !== undefined;
   const howOn = view.tiles.includes('howIsItGoing');
   /** The goal the child is adding work to (from the page address), while it can still take work. */
   const addingTo = data.canWrite && workOn && goal && goal.status !== 'archived' && nav.step >= ADD_WORK_FIRST_STEP ? goal : undefined;
@@ -286,7 +289,10 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, view
           media={media}
           nav={nav}
           go={go}
+          view={view}
           onDone={() => {
+            // Simple: the well-done card says it; Full: the calm note on the goal (S27b).
+            if (simple) return finish({ screen: 'goal', subject: subjectId, goal: addingTo.id }, t('student.goals.workAdded'), { card: true });
             setJustAdded(addingTo.id);
             finish({ screen: 'goal', subject: subjectId, goal: addingTo.id });
           }}
@@ -421,7 +427,14 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, view
                 </Button>
               ) : null}
               {mine && goal.status === 'active' ? (
-                <Button size="big" onPress={() => void run(() => call(G.studentUpdateGoal, { goalId: goal.id, status: 'achieved' }), t('student.toast.achieved'))}>
+                <Button
+                  size="big"
+                  onPress={() =>
+                    void (simple
+                      ? run(() => call(G.studentUpdateGoal, { goalId: goal.id, status: 'achieved' })).then((ok) => (ok ? showCard?.(t('student.toast.achieved')) : undefined))
+                      : run(() => call(G.studentUpdateGoal, { goalId: goal.id, status: 'achieved' }), t('student.toast.achieved')))
+                  }
+                >
                   <IconCheck />
                   {t('student.markAchieved')}
                 </Button>

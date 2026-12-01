@@ -32,6 +32,11 @@ describe('student page imports (S26c, D-191)', () => {
       'src/client/student/screens/HowIsItGoing.tsx',
       'src/client/student/screens/ShowMyWork.tsx',
       'src/client/student/screens/GoalAddWork.tsx', // My goals' "Add my work" (S27b, D-194)
+      // The Simple layout's screens and the well-done card (S47c, D-271): only for a Simple page.
+      'src/client/student/simple/NewGoal.tsx',
+      'src/client/student/simple/HowIsItGoing.tsx',
+      'src/client/student/simple/Achievements.tsx',
+      'src/client/student/simple/DoneCard.tsx',
       'src/client/modules/goals/EvidenceAdder.tsx',
       'src/client/student/SentenceStarters.tsx',
       'src/client/student/common.tsx',

@@ -5132,6 +5132,12 @@ html:has(.cc-classroom) {
 .cc-student__who .cc-h1 {
   scroll-margin-top: 1rem;
 }
+/* A long word ("achievements", "başarılarım") at large text on a phone breaks instead of scrolling sideways (S47c). */
+.cc-student__title,
+.cc-student .cc-h2 {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
 .cc-student__title:focus-visible,
 .cc-student__who .cc-h1:focus-visible {
   outline: 3px solid var(--cc-focus);
@@ -5396,6 +5402,10 @@ html:has(.cc-classroom) {
 .cc-student-tiles > li:last-child:nth-child(odd) {
   grid-column: 1 / -1;
 }
+/* One tile only (a short Simple home, S47c): one column, no empty track beside it. */
+.cc-student-tiles:has(> li:only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .cc-student-tile {
   position: relative;
 }
@@ -5457,6 +5467,24 @@ html:has(.cc-classroom) {
 }
 .cc-student-tile__todo {
   font-size: 0.9rem;
+}
+/* Simple layout home (S47c, D-273): bigger tiles, pictures and goal words for younger children; at
+   most five tiles after My goals, the odd last one full width (above). The Simple screens' own rules
+   are in student/simple/simple.css, loaded with them. */
+.cc-student[data-layout='simple'] .cc-student-tiles .cc-student-tile {
+  min-height: 9rem;
+  font-size: 1.25rem;
+}
+.cc-student[data-layout='simple'] .cc-student-tile__icon:not(.cc-student-tile__icon--points) {
+  width: 3.75rem;
+  height: 3.75rem;
+}
+.cc-student[data-layout='simple'] .cc-student-tile .cc-student-tile__icon:not(.cc-student-tile__icon--points) svg {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.cc-student[data-layout='simple'] .cc-student-goalcard__words {
+  font-size: 1.3rem;
 }
 /* The one-goal screen. */
 .cc-goal__tags {

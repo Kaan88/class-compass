@@ -36,9 +36,30 @@ const NewGoal = newGoal.Screen;
 const HowIsItGoing = howIsItGoing.Screen;
 const ShowMyWork = showMyWork.Screen;
 
+/**
+ * The Simple layout's own screens (S47c, D-271): New goal in two steps, How is it going? with three or
+ * five faces, the achievements grid and the well-done card. Lazy chunks with their own stylesheet
+ * (`simple/simple.css`), preloaded only when the page has a Simple subject. Show my work and "Add my
+ * work" are the writing screens above in their Simple form.
+ */
+const simpleNewGoal = preloadable(() => import('./simple/NewGoal.tsx').then((m) => m.SimpleNewGoal));
+const simpleHow = preloadable(() => import('./simple/HowIsItGoing.tsx').then((m) => m.SimpleHowIsItGoing));
+const simpleAchievements = preloadable(() => import('./simple/Achievements.tsx').then((m) => m.SimpleAchievements));
+const doneCard = preloadable(() => import('./simple/DoneCard.tsx').then((m) => m.DoneCard));
+const SimpleNewGoal = simpleNewGoal.Screen;
+const SimpleHowIsItGoing = simpleHow.Screen;
+const SimpleAchievements = simpleAchievements.Screen;
+/** The well-done card after a save in Simple (D-271). */
+export const DoneCard = doneCard.Screen;
+
 /** Fetches the lazy writing screens in the background (errors are ignored here; opening a screen loads it). */
 export function preloadWritingScreens(): Promise<void> {
   return Promise.all([newGoal.preload, howIsItGoing.preload, showMyWork.preload, classPoints.preload, preloadAddWork].map((load) => load().catch(() => undefined))).then(() => undefined);
+}
+
+/** Fetches the Simple screens and the well-done card (a page with a Simple subject, after its first render). */
+export function preloadSimpleScreens(): Promise<void> {
+  return Promise.all([simpleNewGoal.preload, simpleHow.preload, simpleAchievements.preload, doneCard.preload].map((load) => load().catch(() => undefined))).then(() => undefined);
 }
 
 export type SectionKey = StudentPageSection['key'];
@@ -54,6 +75,8 @@ export interface ScreenProps<D> {
   finish: NavApi['finish'];
   /** One step back (Back), with the "Saved" line to say there (S47, D-270). */
   back?: NavApi['back'];
+  /** The well-done card over this screen (Simple's "I did it!", S47c, D-271). */
+  showCard?: NavApi['showCard'];
   /** The id of the screen's h1 (for a section that names itself with it). */
   titleId: string;
   /** The subject's page view (S47, D-260): which tiles are on, faces, ways. Without it: today's Full page. */
@@ -84,6 +107,8 @@ export interface SectionScreen<K extends SectionKey> {
 }
 
 const FaceIcon = () => <StudentFace value={4} />;
+/** The subject's page is Simple (S47c): its own screens for New goal, How is it going? and the achievements. */
+const isSimple = (p: { view?: StudentPageView | undefined }) => p.view?.layout === 'simple';
 const always = () => true;
 
 export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = {
@@ -91,8 +116,8 @@ export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = 
     { screen: 'goals', label: 'student.tile.goals', Icon: IconTarget, on: always, tile: false, render: (p) => <MyGoals {...p} /> },
     { screen: 'goal', label: 'student.goal.title', Icon: IconTarget, on: always, tile: false, render: (p) => <GoalScreen {...p} /> },
     // Full: a tile; Simple: the button inside My goals (S47c). Either way the screen opens only while the child may add a goal.
-    { screen: 'newGoal', label: 'student.tile.newGoal', Icon: IconPlus, on: (v) => v.newGoal, show: (d) => d.canWrite, render: (p) => <NewGoal {...p} /> },
-    { screen: 'howIsItGoing', label: 'student.tile.howIsItGoing', Icon: FaceIcon, show: (d) => d.canWrite, render: (p) => <HowIsItGoing {...p} /> },
+    { screen: 'newGoal', label: 'student.tile.newGoal', Icon: IconPlus, on: (v) => v.newGoal, show: (d) => d.canWrite, render: (p) => (isSimple(p) ? <SimpleNewGoal {...p} /> : <NewGoal {...p} />) },
+    { screen: 'howIsItGoing', label: 'student.tile.howIsItGoing', Icon: FaceIcon, show: (d) => d.canWrite, render: (p) => (isSimple(p) ? <SimpleHowIsItGoing {...p} /> : <HowIsItGoing {...p} />) },
     { screen: 'showMyWork', label: 'student.tile.showMyWork', Icon: IconUpload, render: (p) => <ShowMyWork {...p} /> },
   ],
   achievements: [
@@ -101,7 +126,7 @@ export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = 
       label: 'student.tile.achievements',
       Icon: IconTrophy,
       isNew: (d) => d.earned.some((b) => b.isNew),
-      render: (p) => <AchievementsSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} />,
+      render: (p) => (isSimple(p) ? <SimpleAchievements data={p.data} titleId={p.titleId} /> : <AchievementsSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} />),
     },
   ],
   classPoints: [

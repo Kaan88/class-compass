@@ -1,0 +1,223 @@
+/*
+ * The Simple layout's screens (S47c, D-271 to D-273): bigger choices and words for younger children.
+ * Loaded with the Simple chunks (and Show my work), never with the page's first render (budget D-151);
+ * Simple's home is in app.css. Semantic tokens only; nothing a child reads is under 14 px; every main
+ * action is at least 56 px (`--cc-touch`).
+ */
+.cc-simple .cc-student-choice {
+  min-height: 6rem;
+  font-size: 1.2rem;
+}
+.cc-simple .cc-student-choices--list .cc-student-choice {
+  min-height: 4.5rem;
+}
+.cc-simple__topic,
+.cc-simple__goalline {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.cc-simple__goalline svg {
+  flex: none;
+  color: var(--cc-accent-strong);
+}
+/* Three faces get the room five share: bigger faces, one row (one under the other at large text). */
+.cc-simple .cc-student-faces[data-count='3'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+  margin-inline: 0;
+  gap: 0.5rem;
+}
+.cc-simple .cc-student-faces[data-count='3'] .cc-student-choice {
+  min-height: 7rem;
+  font-size: 1.1rem;
+}
+.cc-simple .cc-student-faces[data-count='3'] .cc-face {
+  width: 3.75rem;
+  height: 3.75rem;
+}
+.cc-simple__extras {
+  gap: 0.5rem;
+}
+.cc-simple__extras > .cc-muted {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.cc-simple__extra-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+}
+.cc-simple__extra-row .cc-btn {
+  min-height: var(--cc-touch);
+  white-space: normal;
+}
+.cc-simple__calm {
+  margin: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cc-simple {
+  overflow-wrap: anywhere;
+}
+/* Show my work: the teacher's ways as big tiles, two by two; an odd last tile runs the full width. */
+.cc-evidence-modes.cc-simple-ways {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.cc-simple-ways > .cc-simple-way:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+/* One way only: one column (no empty track beside it). */
+.cc-evidence-modes.cc-simple-ways:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cc-simple-way.cc-menu-tile {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5rem;
+  min-height: 8rem;
+  padding: 0.75rem 0.4rem;
+  font-size: 1.2rem;
+}
+.cc-simple-way[aria-pressed='true'] {
+  border: var(--cc-border-width-strong) solid var(--cc-accent);
+}
+.cc-simple-way .cc-student-tile__icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-accent);
+}
+.cc-simple-way .cc-student-tile__icon svg {
+  width: 2.1rem;
+  height: 2.1rem;
+  color: var(--cc-on-strong);
+}
+.cc-simple-way .cc-student-tile__icon[data-way='camera'] {
+  background: var(--cc-counter-rust);
+}
+.cc-simple-way .cc-student-tile__icon[data-way='voice'] {
+  background: var(--cc-counter-plum);
+}
+.cc-simple-way .cc-student-tile__icon[data-way='text'] {
+  background: var(--cc-counter-leaf);
+}
+.cc-simple-way .cc-student-tile__icon[data-way='video'] {
+  background: var(--cc-counter-teal);
+}
+.cc-simple-way .cc-student-tile__label {
+  hyphens: auto;
+}
+/* My achievements: a grid of big pictures; a tap opens what the achievement is for. */
+.cc-simple-badges {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.cc-simple-badges > li {
+  display: flex;
+  min-width: 0;
+}
+.cc-simple-badges > li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.cc-simple-badges:has(> li:only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cc-simple-badge {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.3rem;
+  min-width: 0;
+  min-height: var(--cc-touch);
+  padding: 0.9rem 0.6rem;
+  border: var(--cc-border-width) solid var(--cc-border);
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 1rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cc-simple-badge strong {
+  font-size: 1.1rem;
+}
+.cc-simple-badge[aria-expanded='true'] {
+  border: var(--cc-border-width-strong) solid var(--cc-accent);
+}
+.cc-simple-badge:focus-visible {
+  outline: var(--cc-border-width-strong) solid var(--cc-focus);
+  outline-offset: 2px;
+}
+.cc-simple-badge__new {
+  position: absolute;
+  top: 0.4rem;
+  inset-inline-end: 0.4rem;
+  font-size: 0.9rem;
+}
+.cc-simple-badge__more {
+  gap: 0.25rem;
+  align-items: center;
+}
+/* The well-done card: the child's avatar with a big tick, the words, and OK. */
+.cc-simple-done {
+  align-items: center;
+  text-align: center;
+  gap: 0.75rem;
+  padding-block: 1.5rem;
+}
+.cc-simple-done__pics {
+  position: relative;
+}
+.cc-simple-done__tick {
+  position: absolute;
+  inset-inline-end: -0.75rem;
+  bottom: -0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--cc-success);
+  color: var(--cc-on-strong);
+  box-shadow: 0 0 0 3px var(--cc-bg);
+}
+.cc-simple-done__tick svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.cc-simple-done__title {
+  margin: 0.5rem 0 0;
+  font-size: 1.85rem;
+  overflow-wrap: anywhere;
+}
+.cc-simple-done__what {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.cc-simple-done .cc-muted {
+  margin: 0;
+  font-size: 1.05rem;
+}
+/* The next achievements at large text on a phone: the picture above the words, the bar above "2 of 5". */
+.cc-simple .cc-badge--locked {
+  flex-wrap: wrap;
+}
+.cc-simple .cc-badge__progress {
+  flex-wrap: wrap;
+}

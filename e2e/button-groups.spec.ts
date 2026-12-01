@@ -247,6 +247,58 @@ test('choice buttons fit at 375/768/1280 px, in English and Turkish, at 100 % an
   }
 });
 
+// S47c (D-271 to D-273): the Simple layout's groups on demo 2-D (which starts Simple): the home tiles,
+// the New goal topics, the three faces and the teacher's ways as tiles. 2-D's settings and language are
+// put back.
+test('the Simple student page’s choice groups fit at 375/768/1280 px, in English and Turkish, at 100 % and 200 % text', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; className: string; subjectName: { en: string } }>;
+  const c2d = mine.find((c) => c.className === '2-D' && c.subjectName.en === 'English')!;
+  const panelPath = `/api/teacher/contexts/${c2d.id}/student-page`;
+  const original = (await api(page, 'GET', panelPath)).body.settings;
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${c2d.id}/roster`)).body.students as Array<{ id: string }>;
+  const link = await studentLinkUrl(page, c2d.classId, roster[2]!.id);
+  try {
+    // Two ways the school allows (writing needs no media switch) would be one; one way is one column.
+    expect((await api(page, 'PUT', panelPath, { settings: { ...original, ways: { ...original.ways, text: true } } })).status).toBe(200);
+    for (const lang of LANGS) {
+      const T = (key: MessageKey) => translate(lang, key);
+      expect((await api(page, 'PUT', `/api/teacher/classes/${c2d.classId}/language`, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
+      const phone = await newPage(browser);
+      const sp = phone.page;
+      await sp.goto(link);
+      await expect(sp.getByTestId('student-page')).toHaveAttribute('data-layout', 'simple');
+      await checkAll(sp, '.cc-student-tiles', `${lang} Simple home tiles`);
+      // A first goal (the English pass), through the two Simple steps and the well-done card.
+      if (await sp.getByTestId('student-no-goals').count()) {
+        await sp.getByTestId('student-no-goals').getByRole('button').click();
+        await sp.getByRole('button', { name: 'Reading' }).click();
+        await sp.getByRole('button', { name: 'I will read a short book every week.' }).click();
+        await sp.getByRole('button', { name: T('student.simple.thisIsMyGoal') }).click();
+        await sp.getByTestId('student-done-ok').click();
+        await sp.getByRole('button', { name: T('student.tile.newGoal') }).click();
+      } else {
+        await sp.getByTestId('student-all-goals').click();
+        await sp.getByRole('button', { name: T('student.tile.newGoal') }).click();
+      }
+      await checkAll(sp, '.cc-student-choices', `${lang} Simple new goal topics`);
+      await sp.goto(link.replace(/#.*$/u, ''));
+      await sp.getByRole('link', { name: T('student.tile.howIsItGoing') }).click();
+      await expect(sp.locator('.cc-student-faces')).toBeVisible();
+      await checkAll(sp, '.cc-student-faces', `${lang} Simple faces`);
+      await sp.getByTestId('student-back').click();
+      await sp.getByRole('link', { name: T('student.tile.showMyWork') }).click();
+      await checkAll(sp, '.cc-evidence-modes', `${lang} Simple ways`);
+      await phone.ctx.close();
+    }
+  } finally {
+    await api(page, 'PUT', panelPath, { settings: original });
+    await api(page, 'PUT', `/api/teacher/classes/${c2d.classId}/language`, { mainLanguage: 'en', secondLanguageEnabled: false });
+  }
+});
+
 /**
  * S14e3 (carried over from S14a): no page of the teacher menu scrolls sideways on a phone (375 px)
  * at 200 % text, in English and Turkish. The pages are read from the menu itself (the Today tiles,
