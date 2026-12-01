@@ -16,13 +16,14 @@ Merhaba! Öğretmenin sana **QR kodlu bir kart** verdi. Bu kart Sınıf Pusulas�
 
 Ortak kullanılan bir bilgisayarda ya da tablette işin bitince ana ekranın altındaki **Bu cihazda sayfadan çık** düğmesine bas.
 
-**Yardım** sayfanın üstündedir. Sınıfın iki dil kullanıyorsa oradan **English** ile **Türkçe** arasında da geçebilirsin.
+**Yardım** sayfanın üstündedir. Sınıfın iki dil kullanıyorsa oradan **EN** (English) ile **TR** (Türkçe) arasında da geçebilirsin. Diğer bütün ekranlarda sayfanın üstünde hep aynı yerde **Geri**, yuvarlak **Yardım** düğmesi ve dil seçimi vardır.
 
 ## Ana ekran
 
-Sayfan avatarınla, **Merhaba** ve adınla, bir de sınıfınla başlar. **Ne yapmak istiyorsun?** yazısının altında büyük kutucuklar vardır:
+Sayfan avatarınla, **Merhaba** ve adınla, bir de sınıfınla başlar. Altında **Hedefim** vardır: şu anda üzerinde çalıştığın hedef (öğretmeninin senin için sabitlediği hedef ya da en yeni hedefin) ve geçen sefer seçtiğin yüz. Açmak için ona dokun. **Bütün hedeflerim** tüm hedeflerinin listesini açar. Henüz hedefin yoksa sayfa bunu söyler ve tek bir sonraki adım gösterir: **İlk hedefimi seç** ya da **Öğretmenin sana bir hedef verecek.**
 
-- **Hedeflerim**
+**Ne yapmak istiyorsun?** yazısının altında büyük kutucuklar vardır:
+
 - **Yeni hedef**
 - **Nasıl gidiyor?**
 - **Çalışmamı göster**
@@ -31,9 +32,9 @@ Sayfan avatarınla, **Merhaba** ve adınla, bir de sınıfınla başlar. **Ne ya
 - **Ödevlerim**
 - **Avatarım**
 
-Açmak için bir kutucuğa dokun. Yalnızca sınıfının kullandığı kutucukları görürsün. Birden fazla dersin varsa önce adının altındaki ders düğmelerinden birine dokun (örneğin **İngilizce**); sayfan bunu bu telefonda ya da tablette hatırlar.
+Açmak için bir kutucuğa dokun. Yalnızca öğretmeninin bu sınıf ve ders için seçtiği kutucukları, öğretmeninin sırasıyla görürsün. **Puanlarım** puanlarını bir yıldızla gösterir, **Ödevlerim** kaç ödevin kaldığını söyler, **Yeni!** henüz görmediğin bir şeyi gösterir. Birden fazla dersin varsa önce adının altındaki ders düğmelerinden birine dokun (örneğin **İngilizce**); sayfan bunu bu telefonda ya da tablette hatırlar.
 
-Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** nerede olduğunu söyler. **İleri** devam eder, **Geri** bir adım geri gider (telefonunun geri tuşu da olur). Kaydedince başladığın yere dönersin.
+Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** ve çizgiler nerede olduğunu söyler. **İleri** devam eder, **Geri** bir adım geri gider (telefonunun geri tuşu da olur). Kaydedince başladığın yere dönersin ve kaydedildiğini söyleyen yeşil bir satır görürsün. Bir düğme hiçbir zaman öylece gri kalmaz: bir şey eksikse sana söyler, örneğin **Önce birkaç sözcük yaz.**
 
 ## Yeni hedef
 
@@ -60,16 +61,16 @@ Yalnızca cümle başı yetmez: **Cümleni bitir: ___ olan yere kendi sözcükle
 
 ![Nasıl gidiyor? Beş yüz](../img/tr/student-how.png)
 
-1. Hedefini seç.
+1. Hedefini seç (yalnızca birden fazla hedefin varsa; tek hedefin varsa sayfa doğrudan yüzlere geçer).
 2. 1'den 5'e kadar nasıl gittiğini söylemek için bir yüze dokun: **Henüz değil**, **Biraz**, **Fena değil**, **İyi** ya da **Harika!** Bu bir not değildir; yalnızca senin ve öğretmeninin nasıl hissettiğini görmesine yardım eder. İstersen **Nedenini anlat** kutusuna birkaç söz yaz.
 3. Ya da başka bir şey yaz: **Öğrendiğim bir şey** ya da **Kendime not** (hatırlamak istediğin bir şey).
-4. **Kaydet**'e bas.
+4. **Kaydet**'e bas. O hedefe dönersin ve az önce yazdığını **Eklendi!** satırıyla görürsün.
 
 ## Çalışmamı göster
 
 ![Çalışmamı göster: nasıl göstermek istersin?](../img/tr/student-work.png)
 
-1. **Nasıl göstermek istersin?**
+1. **Nasıl göstermek istersin?** Yollar gruplar hâlinde gelir: **Yazıyla**, **Resimle**, **Sesle** ve **Videoyla**.
    - **Yaz**: birkaç cümle.
    - **Bağlantı ekle**: https:// ile başlayan bir web adresi.
    - **Belge ekle**: örneğin bir PDF ya da Word dosyası.
@@ -89,12 +90,14 @@ Yalnızca cümle başı yetmez: **Cümleni bitir: ___ olan yere kendi sözcükle
 
 ![Hedeflerim](../img/tr/student-goals.png)
 
-**Hedeflerim** hedeflerini ve **Bu hedef için yazılanlar**'ı gösterir: senin sözlerin, çalışmaların ve öğretmeninin yazdıkları (**Öğretmenimden**).
+**Hedeflerim** önce üzerinde çalıştığın hedefleri gösterir; her birinin resmi, kimin koyduğu ve geçen sefer seçtiğin yüz yanındadır. Sonra **Başardığım hedefler**, sonra **Öğretmenimden** (öğretmeninin sana yazdıkları) gelir. Açmak için bir hedefe dokun.
+
+Bir hedefin kendi ekranı hedefi, nasıl çalıştığını, gözden geçirme gününü ve **Bu hedef için yazılanlar**'ı gösterir: yüzlerin, sözlerin ve öğretmeninin yazdıkları, en yenisi önce. Altında **Bu hedef için çalışmalarım** vardır.
 
 - **Nasıl gittiğini anlat** o hedef için **Nasıl gidiyor?** ekranını açar.
 - **Çalışmamı ekle** o hedefe çalışma ekler: **Çalışmamı göster**'deki seçeneklerin aynısı, yalnızca **Hangi hedef için?** sorusu yok. **Çalışmamı kaydet**'e basınca hedefine geri dönersin. **Çalışman bu hedefe eklendi.** yazısını ve çalışmanı **Bu hedef için çalışmalarım** altında görürsün. Kendi çalışmalarını orada da silebilirsin.
 - Hedefini başardığında **Başardım!**'a bas. Aferin!
-- **Sözlerimi değiştir** ile yazdıklarını değiştirebilirsin: hedefini ya da onun hakkında yazdıklarını. Sözlerini değiştir ve **Sözlerimi kaydet**'e bas (ya da **Vazgeç**). Yalnızca kendi yazdıklarını değiştirebilirsin.
+- Yazdığın bir şeyin altındaki **Sözlerimi değiştir** ile onu değiştirebilirsin. Hedefin kendisi için en alttaki **Değiştir ya da sil**'i aç: orada **Sözlerimi değiştir** ve **Hedefi sil** vardır. Sözlerini değiştir ve **Sözlerimi kaydet**'e bas (ya da **Vazgeç**). Yalnızca kendi yazdıklarını değiştirebilirsin.
 - **Hedefi sil** de önce sorar.
 
 ![Bir hedefin altında Çalışmamı ekle](../img/tr/student-goal-add.png)

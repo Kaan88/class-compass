@@ -16,13 +16,14 @@ Hello! Your teacher gave you a **card with a QR code**. It opens **your own page
 
 On a shared computer or tablet, press **Leave this page on this device** at the bottom of the home screen when you are done.
 
-**Help** is at the top of your page. If your class uses two languages, you can switch between **English** and **Türkçe** there too.
+**Help** is at the top of your page. If your class uses two languages, you can switch between **EN** (English) and **TR** (Türkçe) there too. On every other screen the top of the page has **Back**, the round **Help** button and the language switch, always in the same place.
 
 ## The home screen
 
-Your page starts with your avatar, **Hello** and your name, and your class. Under **What do you want to do?** there are big tiles:
+Your page starts with your avatar, **Hello** and your name, and your class. Under it is **My goal**: the goal you are working on now (the one your teacher pinned for you, or your newest goal), with the face you chose last time. Tap it to open that goal. **All my goals** opens the list of all your goals. If you have no goal yet, the page says so and shows one next step: **Choose my first goal**, or **Your teacher will give you a goal.**
 
-- **My goals**
+Under **What do you want to do?** there are big tiles:
+
 - **New goal**
 - **How is it going?**
 - **Show my work**
@@ -31,9 +32,9 @@ Your page starts with your avatar, **Hello** and your name, and your class. Unde
 - **My homework**
 - **My avatar**
 
-Tap a tile to open it. You only see the tiles your class uses. If you have more than one subject, first tap the subject's button under your name (for example **English**); your page remembers it on this phone or tablet.
+Tap a tile to open it. You only see the tiles your teacher chose for this class and subject, in your teacher's order. **My points** shows your points with a star, **My homework** says how many are still to do, and **New!** marks something you have not seen yet. If you have more than one subject, first tap the subject's button under your name (for example **English**); your page remembers it on this phone or tablet.
 
-Most tiles open a few short steps. **Step 1 of 3** at the top tells you where you are. **Next** goes on, **Back** goes back one step (the back button of your phone works too), and when you save you come back to where you started.
+Most tiles open a few short steps. **Step 1 of 3** and the bars at the top tell you where you are. **Next** goes on, **Back** goes back one step (the back button of your phone works too), and when you save you come back to where you started, with a green line that says it is saved. A button never just stays grey: if something is missing, it tells you, for example **Write a few words first.**
 
 ## New goal
 
@@ -60,16 +61,16 @@ A starter alone is not enough: if you see **Finish your sentence: write your own
 
 ![How is it going? Five faces](../img/en/student-how.png)
 
-1. Choose the goal.
+1. Choose the goal (only when you have more than one goal; with one goal the page goes straight to the faces).
 2. Tap a face to say how it is going, from 1 to 5: **Not yet**, **A little**, **OK**, **Good** or **Great!** This is not a mark. It just helps you and your teacher see how you feel. **Tell us why** in a few words if you want.
 3. Or write something else: **Something I learned**, or a **Note to myself** (something you want to remember).
-4. Press **Save**.
+4. Press **Save**. You land on that goal and see what you just said, with **Added!**
 
 ## Show my work
 
 ![Show my work: how do you want to show it?](../img/en/student-work.png)
 
-1. **How do you want to show it?**
+1. **How do you want to show it?** The ways come in groups: **With words**, **With pictures**, **With sound** and **With video**.
    - **Write**: a few sentences.
    - **Add a link**: a web address that starts with https://.
    - **Add a document**: for example a PDF or a Word file.
@@ -89,12 +90,14 @@ You see **Saved!** and the list of **My work**. You can delete your own work the
 
 ![My goals](../img/en/student-goals.png)
 
-**My goals** shows your goals and **What was written about this goal**: your words, your work and what your teacher wrote (**From my teacher**).
+**My goals** shows the goals you are working on first, each with its picture, who set it and the face you chose last time; then **Goals I did**; then **From my teacher** (what your teacher wrote to you). Tap a goal to open it.
+
+A goal's own screen shows the goal, how you practise, its review day, and **What was written about this goal**: your faces and words and what your teacher wrote, newest first. Under it is **My work for this goal**.
 
 - **Tell how it is going** opens **How is it going?** for that goal.
 - **Add my work** adds work to that goal: the same choices as **Show my work**, without the question **Which goal is it for?** Press **Save my work** and you are back at your goal. You see **Your work is saved with this goal.** and your work under **My work for this goal**. You can delete your own work there too.
 - When you have done it, press **I did it!** Well done!
-- **Change my words** lets you change what you wrote: your goal or what you wrote about it. Change the words and press **Save my words** (or **Cancel**). Only your own words can be changed.
+- **Change my words** under something you wrote lets you change it. For the goal itself, open **Change or delete** at the bottom: there you find **Change my words** and **Delete goal**. Change the words and press **Save my words** (or **Cancel**). Only your own words can be changed.
 - **Delete goal** asks first, like above.
 
 ![Add my work under a goal](../img/en/student-goal-add.png)
