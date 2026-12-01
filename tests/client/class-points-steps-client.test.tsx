@@ -27,7 +27,7 @@ vi.mock('../../src/client/ui/Students.tsx', () => ({ Avatar: () => null }));
 vi.mock('../../src/client/modules/lessons/lessonClient.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/modules/lessons/lessonClient.ts')>()),
   useLessonState: () => ({ data: { data: { lesson: { id: LESSON }, ...(lessonState === undefined ? {} : { classPoints: lessonState }) } } }),
-  useLessonRoster: () => ({ data: { students: [{ id: 's1', fullName: 'Ada Kurgu' }, { id: 's2', fullName: 'Bora Kurgu' }] } }),
+  useLessonRoster: () => ({ data: rosterLoaded ? { students: [{ id: 's1', fullName: 'Ada Kurgu' }, { id: 's2', fullName: 'Bora Kurgu' }] } : undefined }),
 }));
 vi.mock('../../src/client/modules/classPoints/CharacterChooser.tsx', () => ({
   CharacterChooser: ({ studentId, lessonId, onClose, onChosen }: { studentId: string; lessonId: string; onClose: () => void; onChosen: () => void }) => (
@@ -41,6 +41,8 @@ vi.mock('../../src/client/modules/classPoints/CharacterChooser.tsx', () => ({
 
 /** What the mocked polled lesson state carries as `classPoints` (undefined: nothing, as before the poll answered). */
 let lessonState: unknown;
+/** False: the roster has not arrived yet (a board that has only just opened). */
+let rosterLoaded = true;
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
@@ -75,6 +77,7 @@ beforeEach(() => {
   forgetChanges();
   forgetCelebrations();
   lessonState = undefined;
+  rosterLoaded = true;
   window.sessionStorage.clear();
 });
 afterEach(() => {
@@ -447,6 +450,25 @@ describe('second review (Astra, 2026-11-30): the celebration queue (CPT-4, CPT-1
     expect(celebration.celebrate).toHaveBeenCalledTimes(1); // but no second fanfare
     expect(claimFanfare(CTX, 'one')).toBe(false);
     expect(claimFanfare(CTX, 'other')).toBe(true);
+  });
+
+  it('FR3: a board whose roster has not arrived yet waits: no card and no fanfare without the child’s name, then one of each with it', () => {
+    // The cue comes with the polled state, as on a second board (a card not on screen stays only while the server lists its give).
+    lessonState = { totals: {}, recent: [], lastPlus: null, steps: [], reachedIds: {}, reached: [cue({ key: 'early:s1:step-1', batchId: 'early' })] };
+    vi.mocked(celebration.celebrate).mockClear();
+    rosterLoaded = false;
+    const board = renderBoard();
+    expect(screen.queryByTestId('step-celebration-card')).toBeNull();
+    expect(celebration.celebrate).not.toHaveBeenCalled();
+    rosterLoaded = true;
+    board.rerender(
+      <I18nProvider locale="en">
+        <StepCelebrationWatcher context={{ id: CTX } as BoardWatcherProps['context']} layoutSource="default" />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('step-celebration-text').textContent).toBe('Ada Kurgu reached 3 points!');
+    expect(celebration.celebrate).toHaveBeenCalledTimes(1);
+    expect(celebration.celebrate).toHaveBeenCalledWith('Ada Kurgu reached 3 points!');
   });
 
   it('a lesson state from an older version of the app (no steps, no cues) does not break the board', () => {

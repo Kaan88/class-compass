@@ -91,6 +91,29 @@ it('S45 item 5: several files go up as one request with one tick; every file get
   expect(screen.queryByTestId('character-batch-files')).toBeNull();
 });
 
+it('FR3: when an upload is over the focus is not lost with the controls that go: a batch puts it on the answer, one picture on the tick', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('checkbox', { name: en['classPoints.character.confirm'] }));
+  fireEvent.change(screen.getByTestId('character-batch-files'), { target: { files: [picture('kite_mouse.png')] } });
+  const send = screen.getByRole('button', { name: en['classPoints.character.uploadMany'] });
+  send.focus();
+  fireEvent.click(send);
+  const results = await screen.findByTestId('character-batch-results');
+  await waitFor(() => expect(document.activeElement).toBe(within(results).getByRole('heading', { name: en['classPoints.character.batch.title'] })));
+
+  const tick = screen.getByRole('checkbox', { name: en['classPoints.character.confirm'] });
+  await waitFor(() => expect((tick as HTMLInputElement).checked).toBe(false));
+  fireEvent.click(tick);
+  fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'Kite mouse' } });
+  fireEvent.change(document.getElementById('cc-character-file')!, { target: { files: [picture('kite_mouse.png')] } });
+  const one = screen.getByRole('button', { name: en['classPoints.character.uploadOne'] });
+  await waitFor(() => expect(one.hasAttribute('disabled')).toBe(false));
+  one.focus();
+  fireEvent.click(one);
+  await waitFor(() => expect(screen.queryByRole('button', { name: en['classPoints.character.uploadOne'] })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(tick));
+});
+
 it('S45 item 5: more files than one batch holds are not sent; the page says how many fit', async () => {
   renderPage();
   fireEvent.click(await screen.findByRole('checkbox', { name: en['classPoints.character.confirm'] }));

@@ -45,10 +45,13 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   const lessonQuery = useLessonState(context.id);
   const state = lessonQuery.data?.data.classPoints ?? null;
   const lessonId = lessonQuery.data?.data.lesson?.id ?? null;
-  const roster = useLessonRoster(context.id, lessonId).data?.students ?? [];
+  const rosterData = useLessonRoster(context.id, lessonId).data;
+  const roster = rosterData?.students ?? [];
   const { items: queued, done } = useCelebration(context.id, lessonId);
-  // Nothing is shown for a class+subject whose Class Points are off (no state) or whose lesson is not running.
-  const items = state ? queued : [];
+  // Nothing is shown for a class+subject whose Class Points are off (no state) or whose lesson is not running. The card and
+  // the fanfare's words name the children, so they wait for the roster (a board that has only just opened; FR3): a
+  // celebration never says "reached 10 points" without saying who.
+  const items = state && rosterData ? queued : [];
   const [choice, setChoice] = useState<{ batchId: string; contextId: string; studentId: string } | null>(null);
   const [touched, setTouched] = useState<string | null>(null); // the give whose card someone started to use: it no longer closes by itself
   const [completed, setCompleted] = useState<{ batchId: string; contextId: string; students: string[] } | null>(null);

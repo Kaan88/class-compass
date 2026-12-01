@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { pictureRef } from '../../../shared/classPoints.ts';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
@@ -25,9 +25,14 @@ const hasName = (name: LocalizedTextValue) => Boolean(name.en?.trim() || name.tr
 function BatchResults({ results }: { results: C.CharacterBatchResult[] }) {
   const { t, locale } = useI18n();
   const added = results.filter((r) => r.picture).length;
+  // The upload button that had the focus is gone with the tick (FR3): the focus goes to the answer, never back to the page's top.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [results]);
   return (
     <div className="cc-character-results cc-stack" role="status" data-testid="character-batch-results">
-      <h3 className="cc-h3">{t('classPoints.character.batch.title')}</h3>
+      <h3 className="cc-h3" tabIndex={-1} ref={heading}>{t('classPoints.character.batch.title')}</h3>
       <p>{t('classPoints.character.batch.summary', { added, failed: results.length - added })}</p>
       <ul>
         {results.map((r, i) => (
@@ -54,7 +59,13 @@ function PictureUpload() {
   const [results, setResults] = useState<C.CharacterBatchResult[] | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const tooMany = files.length > C.CHARACTER_BATCH.maxPictures;
+  // After one picture went up the tick is asked again and its upload button is gone: the focus waits on the tick (FR3).
+  const tick = useRef<HTMLInputElement>(null);
+  const [uploadedOne, setUploadedOne] = useState(0);
+  useEffect(() => {
+    if (uploadedOne) tick.current?.focus();
+  }, [uploadedOne]);
+  const tooMany =files.length > C.CHARACTER_BATCH.maxPictures;
   const reset = () => {
     setFile(null);
     setFiles([]);
@@ -66,7 +77,9 @@ function PictureUpload() {
     setBusy(true);
     const done = await run(() => upload(C.uploadCharacter, { ...name, confirmed }, file), { success: t('classPoints.character.uploaded'), invalidate: [LIBRARY_KEY] });
     setBusy(false);
-    if (done) reset();
+    if (!done) return;
+    reset();
+    setUploadedOne((n) => n + 1);
   }
   async function saveMany() {
     if (!files.length || tooMany || !confirmed) return;
@@ -85,7 +98,7 @@ function PictureUpload() {
       <p>{t('classPoints.character.rules')}</p>
       <p className="cc-muted">{t('classPoints.character.fileHint')}</p>
       <label className="cc-character-check">
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
+        <input ref={tick} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} />
         <span>{t('classPoints.character.confirm')}</span>
       </label>
       {confirmed ? (
