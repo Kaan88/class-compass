@@ -15,6 +15,7 @@ import {
   cloneLayout,
   effectiveLayout,
   layoutIssues,
+  migrateLayout,
   placedKeys,
   storableLayout,
   type BoxKey,
@@ -74,7 +75,8 @@ function apply(l: ClassroomLayout, op: Op): ClassroomLayout {
   }
 }
 
-const availableArb = fc.subarray([...MODULE_BOXES]).map((xs) => availableBoxes(xs));
+// The two Class Points boxes come from one module, so they are available together (the pre-S45 migration reads that, D-234).
+const availableArb = fc.subarray([...MODULE_BOXES]).map((xs) => availableBoxes(xs.includes('classPoints') === xs.includes('classPointsBoard') ? xs : xs.filter((k) => k !== 'classPoints' && k !== 'classPointsBoard')));
 
 describe('layout model (D-148)', () => {
   it('the default layout is valid: routine w8 + timer w4, focus w4 + counters w8, students w12, dock', () => {
@@ -353,6 +355,74 @@ describe('edit operations (pointer and keyboard)', () => {
       const noAch: ClassroomLayout = { ...cloneLayout(DEFAULT_LAYOUT), dock: DEFAULT_LAYOUT.dock.filter((k) => k !== 'achievements') };
       const shownNo = effectiveLayout(noAch, both);
       expect(storableLayout(shownNo, noAch, shownNo, both, new Set<BoxKey>())).toBe(shownNo);
+    });
+  });
+
+  describe('S45 item 2 (D-234): the Class Points box and the give button are two things', () => {
+    const base = DEFAULT_MODULE_BOXES.filter((k) => k !== 'achievements');
+    const points = new Set<BoxKey>([...base, 'classPoints', 'classPointsBoard']);
+
+    it('no key was removed or renamed; the box is a new key, parked until the teacher shows it', () => {
+      expect(BOX_KEYS).toContain('classPoints');
+      expect(BOX_KEYS).toContain('achievements');
+      expect(BOX_CATALOGUE.classPointsBoard).toMatchObject({ row: true, dock: true, defaultPlace: 'dock', parked: true, minW: 4, minH: 1 });
+      // The default board: the give button where Achievements was, the box parked (so no row of the board changes).
+      const board = effectiveLayout(null, points);
+      expect(layoutIssues(board)).toEqual([]);
+      expect(board.rows).toEqual(DEFAULT_LAYOUT.rows);
+      expect(board.dock.indexOf('classPoints')).toBe(DEFAULT_LAYOUT.dock.indexOf('achievements'));
+      expect(board.dock).toContain('classPointsBoard');
+    });
+
+    it('a layout stored before S45 with the strip in a row keeps the box in its place and gets the give button in the dock', () => {
+      const old = cloneLayout(DEFAULT_LAYOUT);
+      old.rows[1]!.boxes = [{ key: 'focus', w: 4 }, { key: 'counters', w: 4 }, { key: 'classPoints', w: 4 }];
+      old.dock = old.dock.filter((k) => k !== 'achievements');
+      expect(layoutIssues(old)).toEqual([]); // still a valid stored layout: nothing falls back to the default board
+      expect(migrateLayout(old)).not.toBe(old);
+      const board = effectiveLayout(old, points);
+      expect(layoutIssues(board)).toEqual([]);
+      expect(board.rows[1]!.boxes).toEqual([{ key: 'focus', w: 4 }, { key: 'counters', w: 4 }, { key: 'classPointsBoard', w: 4 }]);
+      expect(board.dock.filter((k) => k === 'classPoints')).toHaveLength(1);
+      expect(findBox(board, 'classPoints')).toBeNull();
+      // Saving an unrelated edit stores today's shape, and reading that again changes nothing more.
+      const edited = toDock(board, 'counters');
+      const stored = storableLayout(edited, old, board, points, new Set<BoxKey>(['counters']));
+      expect(placedKeys(stored)).toContain('classPointsBoard');
+      expect(migrateLayout(stored)).toBe(stored);
+      expect(effectiveLayout(stored, points)).toEqual(stored);
+    });
+
+    it('an old layout that had the strip in a row and Class Points now off drops both; one saved since S45 is left alone', () => {
+      const old = cloneLayout(DEFAULT_LAYOUT);
+      old.rows[1]!.boxes = [{ key: 'focus', w: 4 }, { key: 'counters', w: 4 }, { key: 'classPoints', w: 4 }];
+      const off = effectiveLayout(old, new Set<BoxKey>(DEFAULT_MODULE_BOXES));
+      expect(placedKeys(off)).not.toContain('classPoints');
+      expect(placedKeys(off)).not.toContain('classPointsBoard');
+      expect(off.rows[1]!.boxes.map((b) => b.w).reduce((a, b) => a + b, 0)).toBe(12);
+      // Since S45 a teacher may show the give screen itself as a box: with the box key present that is her choice, not an old strip.
+      const mine = fromDock(fromDock(effectiveLayout(null, points), 'classPointsBoard'), 'classPoints');
+      expect(findBox(mine, 'classPoints')).not.toBeNull();
+      expect(migrateLayout(mine)).toBe(mine);
+      // Not a layout at all: returned as it is (the caller's validation refuses it).
+      const junk = { version: 1, rows: [], dock: [] };
+      expect(migrateLayout(junk)).toBe(junk);
+    });
+
+    it('the parked box can be shown as a box and taken off again, and is never moved among the dock buttons', () => {
+      const board = effectiveLayout(null, points);
+      const shown = fromDock(board, 'classPointsBoard');
+      expect(layoutIssues(shown)).toEqual([]);
+      expect(findBox(shown, 'classPointsBoard')).not.toBeNull();
+      const back = toDock(shown, 'classPointsBoard');
+      expect(back.dock).toContain('classPointsBoard');
+      expect(findBox(back, 'classPointsBoard')).toBeNull();
+      expect(moveInDock(board, 'classPointsBoard', -1)).toBe(board);
+      // A button next to the parked box steps over it (or stays, at the end): the parked box is no button.
+      const withParkedInside: ClassroomLayout = { ...cloneLayout(board), dock: ['attendance', 'classPointsBoard', 'groups'] };
+      expect(moveInDock(withParkedInside, 'groups', -1).dock).toEqual(['groups', 'classPointsBoard', 'attendance']);
+      const parkedLast: ClassroomLayout = { ...cloneLayout(board), dock: ['attendance', 'groups', 'classPointsBoard'] };
+      expect(moveInDock(parkedLast, 'groups', 1)).toBe(parkedLast);
     });
   });
 

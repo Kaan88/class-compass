@@ -144,7 +144,7 @@ export function boxLabelKey(context: ClassroomContext, key: BoxKey): MessageKey 
   if (key === 'core.students') return 'lesson.studentCards';
   if (key === 'core.dock') return 'board.dock';
   const slot = slotForBox(context, key);
-  return (slot?.dock ? (slot.dock.labelFor?.(context) ?? slot.dock.label) : undefined) ?? (key === 'attendance' ? 'attendance.open' : 'board.box');
+  return (slot?.dock ? (slot.dock.labelFor?.(context) ?? slot.dock.label) : slot?.boxLabel) ?? (key === 'attendance' ? 'attendance.open' : 'board.box');
 }
 
 export function BoxContent({ boxKey, layout, context, lesson, onEnd }: { boxKey: BoxKey; layout: ClassroomLayout; context: ClassroomContext; lesson: LessonState; onEnd: () => void }): ReactNode {

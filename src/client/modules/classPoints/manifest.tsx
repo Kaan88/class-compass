@@ -15,6 +15,7 @@ import { defineClientModule, type DashboardSlot } from '../types.ts';
 import { classPointsCardAddon } from './cardAddon.tsx';
 import { classPointsInvalidation, RulesWarmWatcher } from './classPointsClient.ts';
 import { ClassPointsSlot, dockLabelFor } from './GiveScreen.tsx';
+import { PointsBoard } from './PointsBoard.tsx';
 import { CharacterLibrary } from './CharacterLibrary.tsx';
 import { StepCelebrationWatcher } from './StepCelebration.tsx';
 
@@ -22,8 +23,20 @@ export const classPointsDashboardSlot: DashboardSlot = {
   key: 'classPoints',
   module: 'classPoints',
   order: 125,
-  dock: { Icon: IconStar, label: 'classPoints.name', labelFor: dockLabelFor },
+  dock: { Icon: IconStar, label: 'classPoints.give', labelFor: dockLabelFor },
   Component: ClassPointsSlot,
+};
+
+/**
+ * S45 (D-234): the box the class reads (the last points given), separate from the give button. It is never
+ * a dock button: until the teacher shows it as a box it is parked (`BOX_CATALOGUE.classPointsBoard`).
+ */
+export const classPointsBoardSlot: DashboardSlot = {
+  key: 'classPointsBoard',
+  module: 'classPoints',
+  order: 126,
+  boxLabel: 'classPoints.boxName',
+  Component: PointsBoard,
 };
 
 /** The number of privileges waiting, polled every minute (a background poll, PIN-7); nothing while none are owed. */
@@ -36,7 +49,7 @@ export const classPointsClientManifest = defineClientModule({
   key: 'classPoints',
   policyKey: 'classPoints',
   i18nNamespace: 'classPoints',
-  dashboardSlots: [classPointsDashboardSlot],
+  dashboardSlots: [classPointsDashboardSlot, classPointsBoardSlot],
   studentCardAddons: [classPointsCardAddon],
   invalidations: [classPointsInvalidation],
   // Celebrates a reward step on every board that has this lesson open, also one reached from another device (D-224).

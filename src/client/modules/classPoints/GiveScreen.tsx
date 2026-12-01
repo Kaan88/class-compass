@@ -13,13 +13,14 @@
 import { useState } from 'react';
 import { isAway } from '../../../domain/attendance.ts';
 import { signedValue } from '../../../shared/classPoints.ts';
+import { classroomCharacterImage } from '../../../shared/contracts/classPointCharacters.ts';
 import type { PointRule } from '../../../shared/contracts/classPoints.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
 import { GLYPHS } from '../../achievements/icons.tsx';
+import { urlFor } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
-import { Button, BigButton } from '../../ui/Button.tsx';
-import { Modal } from '../../ui/Dialog.tsx';
-import { IconCheck, IconMinus, IconPlus, IconStar, IconUndo } from '../../ui/icons.tsx';
+import { Button, IconButton } from '../../ui/Button.tsx';
+import { IconCharacter, IconCheck, IconMinus, IconPlus, IconStar, IconUndo } from '../../ui/icons.tsx';
 import { PanelHead } from '../../ui/Layout.tsx';
 import { GroupPicto } from '../../ui/pictos.tsx';
 import { Avatar } from '../../ui/Students.tsx';
@@ -27,10 +28,11 @@ import { Tabs } from '../../ui/Tabs.tsx';
 import { awaitCommand, useLessonGroups, useLessonRoster } from '../lessons/lessonClient.ts';
 import { giveTabsFor } from '../registry.ts';
 import type { ClassroomContext, DashboardSlotProps } from '../types.ts';
-import { giveToStudents, restoreAfterRefusedUndo, undoConfirmed, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
+import { CharacterChooser } from './CharacterChooser.tsx';
+import { giveToStudents, restoreAfterRefusedUndo, undoConfirmed, undoGive, useClassPointsView, usePointsState } from './classPointsClient.ts';
 
-/** The button's name: "Points and achievements" while both modules are on, "Class Points" when it is alone. */
-export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.name');
+/** The button's name: "Points and achievements" while both modules are on, "Give points" when it is alone (S45: "Class Points" is the box). */
+export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.give');
 
 /** A rule's picture: the badge glyph alone (no tier frame), drawn in the text colour. */
 export function RuleIcon({ icon, size = '1.4em' }: { icon: string; size?: string }) {
@@ -56,6 +58,10 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
   // (a void of one child) is never named again here, and a minus is never named in the banner at all.
   const [result, setResult] = useState<{ batchId: string } | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
+  const [choosingFor, setChoosingFor] = useState<string | null>(null);
+  // Totals and chosen characters come from the polled lesson state, the same numbers the board cards show.
+  const state = usePointsState(context.id);
+  const characterButtonId = (studentId: string) => `cc-points-character-${context.id}-${studentId}`;
   const here = roster.filter((s) => !isAway(s.effective));
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
   const who = (ids: readonly string[]) => (ids.length <= NAMED_MAX ? ids.map(nameOf).join(', ') : t('classPoints.children', { count: ids.length }));
@@ -105,6 +111,24 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
   };
   const resultGive = result ? data.gives.find((g) => g.batchId === result.batchId) : undefined;
 
+  // Changing a child's character takes the screen's place (no second dialog); the ticks and the result wait behind it.
+  const choosing = choosingFor ? roster.find((s) => s.id === choosingFor) : undefined;
+  if (choosing) {
+    const done = () => {
+      setChoosingFor(null);
+      // The focus goes back to the button that opened the chooser, once it is drawn again.
+      setTimeout(() => document.getElementById(characterButtonId(choosing.id))?.focus(), 0);
+    };
+    return (
+      <div className="cc-stack cc-points cc-points__choosing" data-testid="points-choosing">
+        <p className="cc-h3" data-testid="points-choosing-name">
+          {choosing.fullName}
+        </p>
+        <CharacterChooser key={choosing.id} contextId={context.id} lessonId={lessonId} studentId={choosing.id} onClose={done} />
+      </div>
+    );
+  }
+
   const ruleButton = (r: PointRule) => (
     <Button key={r.id} className="cc-points-rule" isDisabled={picked.length === 0} onPress={() => void give(r)} data-testid="points-rule" data-sign={r.value > 0 ? 'plus' : 'minus'}>
       <RuleIcon icon={r.icon} />
@@ -142,13 +166,41 @@ function PointsTab({ context, lesson }: DashboardSlotProps) {
           </div>
         ) : null}
         <div className="cc-points__students">
-          {roster.map((s) => (
-            <label key={s.id} className="cc-tick cc-tick--choice" data-away={isAway(s.effective) ? '' : undefined}>
-              <input type="checkbox" checked={picked.includes(s.id)} disabled={isAway(s.effective)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.id] : p.filter((x) => x !== s.id)))} data-testid="points-student" />
-              <Avatar name={s.fullName} id={s.id} hue={s.avatarHue} initials={s.initials} size="sm" />
-              <span>{s.fullName}</span>
-            </label>
-          ))}
+          {roster.map((s) => {
+            // S45 (D-235): the child's character (else the avatar), the total from 0 up (never a minus count, D-220)
+            // and a button to change the character right here, by the same rule as the tapped card.
+            const total = state?.totals[s.id] ?? 0;
+            const pictureId = state?.characterPictures?.[s.id];
+            return (
+              <div key={s.id} className="cc-points__child" data-testid="points-child">
+                <label className="cc-tick cc-tick--choice" data-away={isAway(s.effective) ? '' : undefined}>
+                  <input type="checkbox" checked={picked.includes(s.id)} disabled={isAway(s.effective)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.id] : p.filter((x) => x !== s.id)))} data-testid="points-student" />
+                  <Avatar name={s.fullName} id={s.id} hue={s.avatarHue} initials={s.initials} size="sm" replacementPictureUrl={pictureId ? urlFor(classroomCharacterImage, { contextId: context.id, pictureId }) : undefined} />
+                  <span className="cc-points__child-text">
+                    <span className="cc-points__child-name">{s.fullName}</span>
+                    {state ? (
+                      <span className="cc-points__child-total" data-testid="points-child-total">
+                        <IconStar />
+                        <span aria-hidden="true">{total}</span>
+                        <span className="cc-visually-hidden">{t('classPoints.cardTotalLabel', { count: total })}</span>
+                      </span>
+                    ) : null}
+                  </span>
+                </label>
+                {state ? (
+                  <IconButton
+                    id={characterButtonId(s.id)}
+                    className="cc-points__child-character"
+                    icon={<IconCharacter />}
+                    label={t('classPoints.character.changeFor', { name: s.fullName })}
+                    hideLabel
+                    onPress={() => setChoosingFor(s.id)}
+                    data-testid="points-child-character"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       </fieldset>
 
@@ -233,40 +285,19 @@ function GiveScreen(props: DashboardSlotProps) {
   );
 }
 
-/** What the box shows: the last change (a minus only for 30 seconds), and the button that opens the give screen. */
-function Strip(props: DashboardSlotProps) {
-  const { context, lesson } = props;
-  const { t, locale } = useI18n();
-  const state = usePointsState(context.id);
-  const { shown, lastPlus } = useChanges(state);
-  const roster = useLessonRoster(context.id, lesson.id).data?.students ?? [];
-  const [open, setOpen] = useState(false);
-  if (!state) return null;
-  const last = shown[0] ?? lastPlus;
-  const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
-  const who = last ? (last.studentIds.length <= NAMED_MAX ? last.studentIds.map(nameOf).join(', ') : t('classPoints.children', { count: last.studentIds.length })) : '';
+/**
+ * The give screen's slot (S45, D-234): behind the dock button it is the screen itself; placed as a box of
+ * the board it is the same screen under its own heading, like every other panel. The box the class reads
+ * (the last points given) is a separate slot, `PointsBoard`.
+ */
+export function ClassPointsSlot(props: DashboardSlotProps) {
+  const { t } = useI18n();
+  if (props.presentation !== 'box') return <GiveScreen {...props} />;
+  const titleId = `cc-points-panel-${props.context.id}`;
   return (
-    <section className="cc-card cc-points-strip" aria-labelledby="cc-points-strip-title" data-testid="points-strip">
-      <PanelHead id="cc-points-strip-title" title={t('classPoints.name')} icon={<IconStar />}>
-        <BigButton variant="primary" onPress={() => setOpen(true)} data-testid="points-strip-give">
-          <IconPlus />
-          {t('classPoints.give')}
-        </BigButton>
-      </PanelHead>
-      <p className="cc-points-strip__last" role="status" aria-live="polite" data-testid="points-strip-last">
-        {last ? t('classPoints.givenLine', { who, value: signedValue(last.value), rule: pickText(last.label, locale) }) : t('classPoints.stripNone')}
-      </p>
-      <Modal isOpen={open} onOpenChange={setOpen} title={t(dockLabelFor(context))} size="full" closeButton testId="dock-view-classPoints-box">
-        <div className="cc-dock-view">
-          <div className="cc-dock-view__slot">
-            <GiveScreen {...props} presentation="dock" />
-          </div>
-        </div>
-      </Modal>
+    <section className="cc-card cc-stack cc-points-panel" aria-labelledby={titleId} data-testid="points-panel">
+      <PanelHead id={titleId} title={t(dockLabelFor(props.context))} icon={<IconStar />} />
+      <GiveScreen {...props} />
     </section>
   );
-}
-
-export function ClassPointsSlot(props: DashboardSlotProps) {
-  return props.presentation === 'box' ? <Strip {...props} /> : <GiveScreen {...props} />;
 }

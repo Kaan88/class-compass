@@ -1453,7 +1453,7 @@
         },
         "trimOn": {
           "description": "Board boxes that get the trim (box keys of the classroom board; default routine and core.timer).",
-          "maxItems": 14,
+          "maxItems": 15,
           "type": "array",
           "items": {
             "type": "string",
@@ -1471,7 +1471,8 @@
               "homework",
               "achievements",
               "lessonGoal",
-              "classPoints"
+              "classPoints",
+              "classPointsBoard"
             ]
           }
         },

@@ -395,11 +395,12 @@ export function LayoutEditor({
                 const before = draftRef.current;
                 const next = toDock(before, key);
                 // The pressed button goes away with its frame: the focus moves to the next box's handle.
-                if (commit(next, t('board.editor.docked', { name: name(key) }), [key])) handOver(before, next, key, true);
+                if (commit(next, t(BOX_CATALOGUE[key].parked ? 'board.editor.parked' : 'board.editor.docked', { name: name(key) }), [key])) handOver(before, next, key, true);
               }}
               data-testid={`layout-to-dock-${key}`}
             >
-              {t('board.editor.toDock')}
+              {/* A parked box (S45, D-234) is never a button: leaving the rows takes it off the board. */}
+              {t(BOX_CATALOGUE[key].parked ? 'board.editor.park' : 'board.editor.toDock')}
             </Button>
           ) : null}
         </div>
@@ -440,15 +441,22 @@ export function LayoutEditor({
       <span className="cc-layout-dock__title">{t('board.dock')}</span>
       {draft.dock.length ? (
         <ul className="cc-layout-dock__items">
-          {draft.dock.map((k, i) => (
+          {draft.dock.map((k) => (
             <li key={k} className="cc-layout-dock__item" data-dock-item={k}>
               <span>{name(k)}</span>
-              <Button size="small" aria-label={t('board.editor.dockLeft', { name: name(k) })} isDisabled={i === 0} onPress={() => commit(moveInDock(draftRef.current, k, -1), undefined, [k])}>
-                <IconPrev />
-              </Button>
-              <Button size="small" aria-label={t('board.editor.dockRight', { name: name(k) })} isDisabled={i === draft.dock.length - 1} onPress={() => commit(moveInDock(draftRef.current, k, 1), undefined, [k])}>
-                <IconNext />
-              </Button>
+              {BOX_CATALOGUE[k].parked ? (
+                // Not a button of the dock (S45, D-234): it has no place among them, it only waits here to be shown.
+                <span className="cc-muted">{t('board.editor.notShown')}</span>
+              ) : (
+                <>
+                  <Button size="small" aria-label={t('board.editor.dockLeft', { name: name(k) })} isDisabled={moveInDock(draft, k, -1) === draft} onPress={() => commit(moveInDock(draftRef.current, k, -1), undefined, [k])}>
+                    <IconPrev />
+                  </Button>
+                  <Button size="small" aria-label={t('board.editor.dockRight', { name: name(k) })} isDisabled={moveInDock(draft, k, 1) === draft} onPress={() => commit(moveInDock(draftRef.current, k, 1), undefined, [k])}>
+                    <IconNext />
+                  </Button>
+                </>
+              )}
               {BOX_CATALOGUE[k].row ? (
                 <Button
                   size="small"

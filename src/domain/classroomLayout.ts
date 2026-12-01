@@ -135,8 +135,11 @@ export function fromDock(l: ClassroomLayout, key: BoxKey): ClassroomLayout {
 /** Move a dock button one place left (-1) or right (+1). */
 export function moveInDock(l: ClassroomLayout, key: BoxKey, delta: -1 | 1): ClassroomLayout {
   const i = l.dock.indexOf(key);
-  const j = i + delta;
-  if (i < 0 || j < 0 || j >= l.dock.length) return l;
+  if (i < 0 || BOX_CATALOGUE[key].parked) return l;
+  // A parked box (S45, D-234) is no button: the next button on that side is the neighbour.
+  let j = i + delta;
+  while (j >= 0 && j < l.dock.length && BOX_CATALOGUE[l.dock[j]!].parked) j += delta;
+  if (j < 0 || j >= l.dock.length) return l;
   const next = cloneLayout(l);
   next.dock[i] = next.dock[j]!;
   next.dock[j] = key;

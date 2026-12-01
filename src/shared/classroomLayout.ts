@@ -24,7 +24,7 @@ export const MAX_BOXES_PER_ROW = 4;
 /** A stored layout is at most this many bytes of JSON. */
 export const MAX_LAYOUT_BYTES = 8192;
 
-export const BOX_KEYS = ['core.timer', 'core.students', 'core.dock', 'routine', 'focus', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework', 'achievements', 'lessonGoal', 'classPoints'] as const;
+export const BOX_KEYS = ['core.timer', 'core.students', 'core.dock', 'routine', 'focus', 'counters', 'attendance', 'assistant', 'secret', 'groups', 'homework', 'achievements', 'lessonGoal', 'classPoints', 'classPointsBoard'] as const;
 export type BoxKey = (typeof BOX_KEYS)[number];
 
 export interface BoxSpec {
@@ -54,6 +54,12 @@ export interface BoxSpec {
    * the client's `dashboardSlotsFor`). A stored layout that docks the other box gets this one there.
    */
   takesPlaceOf?: BoxKey;
+  /**
+   * S45 (D-234): a box that is not on the board until the teacher puts it there. While it is in the layout's
+   * `dock` list it is parked: the dock draws nothing for it, and the layout editor lists it there with
+   * "Show as a box". (Every available box is always placed somewhere, so no layout ever misses a key.)
+   */
+  parked?: boolean;
 }
 
 const spec = (key: BoxKey, s: Partial<Omit<BoxSpec, 'key'>>): BoxSpec => ({ key, core: false, row: true, dock: true, defaultPlace: 'row', required: false, fixed: false, minW: 3, minH: 1, ...s });
@@ -77,10 +83,16 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
    */
   lessonGoal: spec('lessonGoal', { minW: 3, nextTo: { key: 'focus', w: 4 } }),
   /**
-   * S38a (D-219, D-226): Class Points. In the dock it is the one "Points and achievements" button; as a
-   * box it is a small strip with a Give button.
+   * S38a (D-219, D-226): the Class Points give screen. In the dock it is the one "Points and achievements"
+   * button; as a box it is that screen on the board, like every other panel. (Until S45 its box was a
+   * strip with a Give button: see `migrateLayout`.)
    */
   classPoints: spec('classPoints', { defaultPlace: 'dock', minW: 4, takesPlaceOf: 'achievements' }),
+  /**
+   * S45 (D-234): the Class Points box the class reads (the last points given), separate from the give
+   * button. Not on the board until the teacher adds it (`parked`), so the default board keeps its rows.
+   */
+  classPointsBoard: spec('classPointsBoard', { defaultPlace: 'dock', minW: 4, parked: true }),
 };
 
 export const isBoxKey = (k: string): k is BoxKey => (BOX_KEYS as readonly string[]).includes(k);
@@ -152,6 +164,27 @@ export function layoutIssues(value: unknown): string[] {
 }
 
 export const isValidLayout = (value: unknown): value is ClassroomLayout => layoutIssues(value).length === 0;
+
+/**
+ * A layout stored before S45 (D-234) read as today's. Until then the key `classPoints` in a row was the
+ * strip (the last change and a Give button); now the strip is the box `classPointsBoard` and `classPoints`
+ * is the give screen. A layout that holds `classPoints` in a row and names `classPointsBoard` nowhere is
+ * such an old one (a layout saved since S45 with Class Points on always places both): its box becomes
+ * `classPointsBoard` in the same place with the same width and the give button goes to the end of the dock,
+ * so the teacher keeps the box she placed and still has the button. Anything else is returned as it is
+ * (the same object). Stored rows are not rewritten: every reader and the save path call this.
+ */
+export function migrateLayout(value: unknown): unknown {
+  const parsed = ClassroomLayout.safeParse(value);
+  if (!parsed.success) return value;
+  const l = parsed.data;
+  if (placedKeys(l).includes('classPointsBoard') || !l.rows.some((r) => r.boxes.some((b) => b.key === 'classPoints'))) return value;
+  return {
+    version: 1,
+    rows: l.rows.map((r) => ({ h: r.h, boxes: r.boxes.map((b) => (b.key === 'classPoints' ? { key: 'classPointsBoard', w: b.w } : { ...b })) })),
+    dock: l.dock.includes('classPoints') ? [...l.dock] : [...l.dock, 'classPoints'],
+  } satisfies ClassroomLayout;
+}
 
 // ---------------------------------------------------------------- healing helpers (shared with the edit operations)
 /** Index of the student grid's row (the row that gives and takes height first). */
@@ -340,7 +373,8 @@ export const availableBoxes = (moduleBoxes: Iterable<string>): Set<BoxKey> => {
  * are not available here (their width and height go to their neighbours) and with newly available
  * boxes added in their default place. The result is always valid.
  */
-export function effectiveLayout(stored: unknown, available: ReadonlySet<BoxKey>): ClassroomLayout {
+export function effectiveLayout(storedRaw: unknown, available: ReadonlySet<BoxKey>): ClassroomLayout {
+  const stored = migrateLayout(storedRaw);
   const l = cloneLayout(isValidLayout(stored) ? stored : DEFAULT_LAYOUT);
   const isAvailable = (k: BoxKey) => BOX_CATALOGUE[k].core || available.has(k);
   // A box that stands in for another (D-226) takes its place, in the dock (the button does not move) or in
@@ -375,7 +409,8 @@ export function effectiveLayout(stored: unknown, available: ReadonlySet<BoxKey>)
  * the width she sees. A stand-in she touched is kept as she placed it, and so is it whenever the swap back would not
  * make a valid layout (Astra review 2026-11-30, third pass 2026-11-30).
  */
-export function storableLayout(edited: ClassroomLayout, stored: unknown, shown: ClassroomLayout, available: ReadonlySet<BoxKey>, touched: ReadonlySet<BoxKey>): ClassroomLayout {
+export function storableLayout(edited: ClassroomLayout, storedRaw: unknown, shown: ClassroomLayout, available: ReadonlySet<BoxKey>, touched: ReadonlySet<BoxKey>): ClassroomLayout {
+  const stored = migrateLayout(storedRaw);
   // What `effectiveLayout` started from: the stored layout, or the default board while nothing valid is stored.
   const base = isValidLayout(stored) ? stored : DEFAULT_LAYOUT;
   const isAvailable = (k: BoxKey) => BOX_CATALOGUE[k].core || available.has(k);

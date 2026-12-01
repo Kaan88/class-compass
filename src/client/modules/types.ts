@@ -74,6 +74,8 @@ export interface DashboardSlot {
    * the slot renders its own control in the dock (the attendance button and its dialog).
    */
   dock?: DockSpec;
+  /** S45 (D-234): the name of a box that is never a dock button (a `parked` box of the catalogue), for the layout editor. */
+  boxLabel?: MessageKey;
   /**
    * S38a (D-226): the key of another slot this one is merged into. While that slot's module is on for
    * the class+subject this slot is not offered (no box, no dock button): the other slot shows it as a

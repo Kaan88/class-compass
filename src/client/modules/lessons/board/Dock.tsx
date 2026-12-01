@@ -11,7 +11,7 @@
  * next button at End lesson's edge, D-168, which read as End lesson lying on top of it).
  */
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { BoxKey } from '../../../../shared/classroomLayout.ts';
+import { BOX_CATALOGUE, type BoxKey } from '../../../../shared/classroomLayout.ts';
 import type { LessonState } from '../../../../shared/contracts/lessons.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
 import { Button } from '../../../ui/Button.tsx';
@@ -141,7 +141,7 @@ export function Dock({ items, context, lesson, onEnd }: { items: readonly BoxKey
   const [hidden, setHidden] = useState(0);
   const navRef = useRef<HTMLElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  const itemsKey = items.join(' ');
+  const itemsKey = items.filter((k) => !BOX_CATALOGUE[k].parked).join(' ');
 
   useLayoutEffect(() => {
     const nav = navRef.current;
@@ -187,7 +187,8 @@ export function Dock({ items, context, lesson, onEnd }: { items: readonly BoxKey
       {/* The panels' buttons: part of the dock's own row on wider screens (display: contents); on a
           phone one line that folds the buttons that do not fit behind "More" (S23b, D-183). */}
       <div className="cc-dock__items" ref={rowRef}>
-        {items.map((k) => (
+        {/* A parked box (S45, D-234) is in the layout's dock list but is not a button: nothing is drawn for it. */}
+        {items.filter((k) => !BOX_CATALOGUE[k].parked).map((k) => (
           <div key={k} className="cc-dock__item">
             <DockItem boxKey={k} context={context} lesson={lesson} />
           </div>

@@ -87,6 +87,24 @@ describe('classroom layout endpoints (D-148)', () => {
     expect(await ok(get(s.teacherA, s.ctxA.id))).toEqual({ layout: timerFirst, source: 'all' });
   });
 
+  it('S45 item 2 (D-234): a layout stored before the Class Points box and button were separated is served as today\'s, and an old page\'s save is stored as today\'s', async () => {
+    // What a teacher stored before S45: the Class Points strip as a box in a row (key `classPoints`).
+    const old = cloneLayout(DEFAULT_LAYOUT);
+    old.rows[1]!.boxes = [{ key: 'focus', w: 4 }, { key: 'counters', w: 4 }, { key: 'classPoints', w: 4 }];
+    await ok(save(s.teacherA, s.ctxA.id, 'class', counterDocked));
+    env.db.update(classroomLayouts).set({ layoutJson: old }).run();
+    const served = (await ok(get(s.teacherA, s.ctxA.id))) as { layout: typeof old; source: string };
+    expect(served.source).toBe('class');
+    // The box she placed stays where it was, as the box; the give button is in the dock.
+    expect(served.layout.rows[1]!.boxes).toEqual([{ key: 'focus', w: 4 }, { key: 'counters', w: 4 }, { key: 'classPointsBoard', w: 4 }]);
+    expect(served.layout.dock).toEqual([...DEFAULT_LAYOUT.dock, 'classPoints']);
+    // A page loaded before the update saves the old shape: accepted, stored in today's shape.
+    const saved = (await ok(save(s.teacherA, s.ctxA.id, 'class', old))) as { layout: typeof old };
+    expect(saved.layout.rows[1]!.boxes.map((b) => b.key)).toEqual(['focus', 'counters', 'classPointsBoard']);
+    const row = env.db.select().from(classroomLayouts).all().find((r) => r.scope === s.ctxA.id)!;
+    expect(JSON.stringify(row.layoutJson)).toContain('classPointsBoard');
+  });
+
   it('the classroom display reads it while locked (ETag, 304); saving and resetting answer 423 until the PIN is typed (PIN-1, PIN-8)', async () => {
     expect((await s.teacherA.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '2468' })).status).toBe(200);
     expect((await s.teacherA.post('/api/classroom/enter')).status).toBe(200);

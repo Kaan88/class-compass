@@ -509,6 +509,26 @@ a {
   /* Long unbroken text (an email address, a code) wraps inside the box instead of overflowing it. */
   overflow-wrap: anywhere;
 }
+/* S45 (D-233): a calm note for a feature somebody else switched off (a lock and words, never a danger colour). */
+.cc-off-hint {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--cc-radius-sm);
+  border: var(--cc-border-width) dashed var(--cc-border-strong);
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  overflow-wrap: anywhere;
+}
+.cc-off-hint svg {
+  flex: none;
+  margin-top: 0.15em;
+}
+.cc-off-hint > span {
+  min-width: 0;
+}
 .cc-alert > div {
   min-width: 0;
 }
@@ -7839,7 +7859,8 @@ html[data-cursor='off'] * {
 }
 .cc-points__students {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  /* Wide enough for the tick, the picture, a name on one or two lines and the character button (S45, D-235). */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   gap: 0.4rem;
 }
 .cc-points__students .cc-tick[data-away] {
@@ -7903,18 +7924,190 @@ html[data-cursor='off'] * {
   padding: 0;
   list-style: none;
 }
-.cc-points-strip {
+/* S45 (D-234): the Class Points box the class reads. One calm line that fills its row: the title, then the
+   last points given (the signed value in a pill, the rule's picture and words, who got them). It never
+   scrolls and never cuts a word (D-200): `PointsBoard` measures and sets `data-form` (names, count, rule,
+   value), and the type grows with the box (its width and its height) for the back of the room. A minus has
+   a minus icon and a dashed pill, never colour alone, and nothing here moves (D-220). */
+.cc-lesson-box:has(> .cc-lesson-box__body > .cc-points-board) > .cc-lesson-box__body {
+  overflow: hidden;
+}
+.cc-lesson-box__body > .cc-card.cc-points-board {
+  padding: 0.2rem 0.8rem;
+}
+.cc-points-board {
+  container-type: size;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 0.1rem 0.9rem;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  line-height: 1.2;
+}
+.cc-points-board__title {
+  display: flex;
+  align-items: center;
   gap: 0.4rem;
+  margin: 0;
+  font-size: clamp(0.95rem, min(3.4cqi, 30cqb), 1.5rem);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.cc-points-board__title svg {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+}
+.cc-points-board__last,
+.cc-points-board__none {
+  flex: 1 1 12em;
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(1rem, min(4.2cqi, 34cqb), 2.4rem);
+}
+.cc-points-board__last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1em 0.45em;
+  font-weight: 700;
+}
+.cc-points-board__none {
+  color: var(--cc-text-muted);
+}
+.cc-points-board__value {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1em;
+  padding: 0 0.45em;
+  border: var(--cc-border-width-strong) solid var(--cc-accent-strong);
+  border-radius: 999px;
+  background: var(--cc-accent-soft);
+  color: var(--cc-text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cc-points-board__value svg {
+  width: 0.8em;
+  height: 0.8em;
+}
+.cc-points-board__last[data-sign='minus'] .cc-points-board__value {
+  border-style: dashed;
+  border-color: var(--cc-border-strong);
+  background: var(--cc-surface-2);
+}
+.cc-points-board__last .cc-rule-icon {
+  width: 1.15em;
+  height: 1.15em;
+}
+.cc-points-board__rule,
+.cc-points-board__who {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.cc-points-board__who {
+  font-weight: 600;
+}
+.cc-points-board__who[data-who='count'],
+.cc-points-board[data-form='count'] .cc-points-board__who[data-who='names'],
+.cc-points-board:is([data-form='rule'], [data-form='value']) .cc-points-board__who,
+.cc-points-board[data-form='value'] .cc-points-board__rule,
+.cc-points-board:is([data-form='rule'], [data-form='value']) .cc-points-board__name {
+  display: none;
+}
+.cc-points-board[data-form='count'] .cc-points-board__who[data-who='count'] {
+  display: inline;
+}
+.cc-points-board[data-measuring],
+.cc-points-board[data-measuring] * {
+  transition: none !important;
+}
+/* Below 64rem the board is one column that scrolls with the page: the box is as tall as its line. */
+@media (max-width: 64rem) {
+  .cc-lesson-box:has(> .cc-lesson-box__body > .cc-points-board) > .cc-lesson-box__body {
+    contain: none;
+    overflow: visible;
+  }
+  .cc-points-board {
+    container-type: inline-size;
+    padding-block: 0.5rem;
+  }
+  .cc-points-board__title {
+    font-size: 1.05rem;
+  }
+  .cc-points-board__last,
+  .cc-points-board__none {
+    font-size: 1.1rem;
+  }
+}
+/* The give screen as a box of the board (S45): the same screen under its own heading. */
+.cc-points-panel {
   min-width: 0;
 }
-.cc-points-strip__last {
-  margin: 0;
+/* S45 (D-235): each child in "Choose children": the tick with the picture, the name and the total, and the
+   button that changes the child's character. */
+.cc-points__child {
+  display: flex;
+  align-items: stretch;
+  gap: 0.3rem;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.cc-points__child > .cc-tick {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cc-points__child > .cc-tick {
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+}
+/* The name with the total under it: the name keeps the width, so it wraps at a word and never letter by letter. */
+.cc-points__child-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding-block: 0.2rem;
+}
+.cc-points__child-name {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+.cc-points__child-total {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0 0.5em;
+  border: var(--cc-border-width) solid var(--cc-border-strong);
+  border-radius: 999px;
+  background: var(--cc-surface);
+  font-size: 0.95rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.cc-points__child-total svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.cc-points__child-character {
+  flex: none;
+  width: var(--cc-touch);
+  padding: 0;
+  min-width: var(--cc-touch);
+  min-height: var(--cc-touch);
+}
+.cc-points__choosing {
+  min-width: 0;
 }
 .cc-points-rule-row[data-archived] strong {
   text-decoration: line-through;
@@ -8034,6 +8227,47 @@ html[data-cursor='off'] * {
 }
 .cc-character-check > input {
   flex: none;
+}
+/* S45: the controls of "My characters" line up. A picker and its upload button are the same big button, aligned at
+   the top (the picker's "what is chosen" line hangs under it); a button beside a labelled select sits on the
+   select's control, not on its label. */
+.cc-character-upload-row {
+  align-items: flex-start;
+}
+.cc-character-upload-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.cc-character-tools {
+  align-items: flex-end;
+}
+.cc-character-tools > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.cc-character-results > ul {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-character-results li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cc-character-results li > svg {
+  flex: none;
+  margin-top: 0.15em;
+}
+.cc-character-results li[data-ok='true'] > svg {
+  color: var(--cc-success);
+}
+.cc-character-results li > span {
+  min-width: 0;
 }
 .cc-step-picture-picker {
   min-inline-size: 0;

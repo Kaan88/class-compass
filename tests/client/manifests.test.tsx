@@ -148,7 +148,9 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
       // A slot that can be a dock button needs its button (icon + label), except a slot that is its own
       // dock control (attendance: no dock spec, never a box).
       const spec = BOX_CATALOGUE[s.key as BoxKey];
-      if (spec.dock && spec.row) expect(s.dock, s.key).toBeTruthy();
+      // A parked box (S45, D-234) is never a button: it needs a name for the layout editor instead.
+      if (spec.dock && spec.row && !spec.parked) expect(s.dock, s.key).toBeTruthy();
+      if (spec.parked) expect(s.dock === undefined && s.boxLabel !== undefined && inBoth(s.boxLabel), s.key).toBe(true);
       if (s.dock) expect(inBoth(s.dock.label), s.dock.label).toBe(true);
     }
     // Every module box of the catalogue is some module's slot (no dead keys).
@@ -167,7 +169,7 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
     expect(giveTabsFor(both, 'classPoints').map((t) => t.key)).toEqual(['achievements']);
     const host = dashboardSlotsFor(both).find((s) => s.key === 'classPoints')!;
     expect(host.dock!.labelFor!(both)).toBe('classPoints.dockBoth');
-    expect(host.dock!.labelFor!(ctx({ classPoints: true }))).toBe('classPoints.name');
+    expect(host.dock!.labelFor!(ctx({ classPoints: true }))).toBe('classPoints.give'); // S45: "Class Points" is the box, the button says what it does
     // Achievements alone: its own slot and button, no merge (the give screen is hosted only by Class Points).
     const only = ctx({ achievements: true });
     expect(dashboardSlotsFor(only).map((s) => s.key)).toContain('achievements');
@@ -178,7 +180,7 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
     expect(giveTabsFor(points, 'classPoints')).toEqual([]);
     // The merged box key stays a known key, so a stored layout with it stays valid.
     expect(BOX_KEYS).toContain('achievements');
-    expect(inBoth('classPoints.dockBoth') && inBoth('classPoints.name')).toBe(true);
+    expect(inBoth('classPoints.dockBoth') && inBoth('classPoints.name') && inBoth('classPoints.give')).toBe(true);
   });
 
   it('the lesson screens and the router name no module (no hard-coded attendance, routine or counter pieces)', () => {

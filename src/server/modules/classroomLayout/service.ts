@@ -6,7 +6,7 @@
  */
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { z } from 'zod';
-import { isValidLayout, layoutIssues } from '../../../shared/classroomLayout.ts';
+import { isValidLayout, layoutIssues, migrateLayout } from '../../../shared/classroomLayout.ts';
 import type * as C from '../../../shared/contracts/classroomLayout.ts';
 import { tx } from '../../db/client.ts';
 import { classroomLayouts } from '../../db/schema.ts';
@@ -29,8 +29,11 @@ function rowsFor(ctx: RequestContext, contextId: string): { cls: Row | null; all
 }
 
 function respond(rows: { cls: Row | null; all: Row | null }): C.ClassroomLayoutResponse {
-  if (rows.cls && isValidLayout(rows.cls.layoutJson)) return { layout: rows.cls.layoutJson, source: 'class' };
-  if (rows.all && isValidLayout(rows.all.layoutJson)) return { layout: rows.all.layoutJson, source: 'all' };
+  // A layout stored before S45 is served as today's (D-234: the Class Points strip is its own box now); the row is not rewritten.
+  const cls = rows.cls ? migrateLayout(rows.cls.layoutJson) : null;
+  const all = rows.all ? migrateLayout(rows.all.layoutJson) : null;
+  if (isValidLayout(cls)) return { layout: cls, source: 'class' };
+  if (isValidLayout(all)) return { layout: all, source: 'all' };
   return { layout: null, source: 'default' };
 }
 
@@ -63,13 +66,15 @@ function upsert(ctx: RequestContext, scope: string, layout: unknown) {
  */
 export function saveLayout(ctx: RequestContext, input: In<typeof C.saveClassroomLayout>): C.ClassroomLayoutResponse {
   const context = assertOwnsContext(ctx, input.contextId);
-  const issues = layoutIssues(input.layout);
+  // A page loaded before S45 may still send the old shape (D-234); it is stored as today's.
+  const layout = migrateLayout(input.layout);
+  const issues = layoutIssues(layout);
   if (issues.length) throw invalid('This layout is not valid', { reason: 'INVALID_LAYOUT', issues });
   const user = requireUser(ctx);
   tx(ctx.db, () => {
-    if (input.applyTo === 'class') upsert(ctx, context.id, input.layout);
+    if (input.applyTo === 'class') upsert(ctx, context.id, layout);
     else {
-      upsert(ctx, ALL_SCOPE, input.layout);
+      upsert(ctx, ALL_SCOPE, layout);
       ctx.db
         .delete(classroomLayouts)
         .where(and(eq(classroomLayouts.userId, user.id), ne(classroomLayouts.scope, ALL_SCOPE)))
