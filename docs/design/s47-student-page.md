@@ -9,7 +9,7 @@ The design is the clickable mockup `docs/design/mockups/student-page-final.html`
 the phone, the teacher panel beside it, the notes under each screen, and the four lists at the bottom:
 "What was wrong in the prototype, and what changed", "Full keeps everything today's page does", "What
 Full gains", "Decisions made here"). Build what it shows, in the real app's components and `--cc-*`
-tokens, in English and Turkish. Where the mockup and this brief disagree, this brief wins (two places
+tokens, in English and Turkish. Where the mockup and this brief disagree, this brief wins (three places
 are listed under "Where the mockup is out of date").
 
 ## 1. Goals
