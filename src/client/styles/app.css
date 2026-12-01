@@ -2309,8 +2309,9 @@ html:has(.cc-classroom) {
    its shape, so their arrival and their end move nothing. While a module keeps the corner (`data-corner`, whatever
    the totals), the name never reaches under it and the + button sits in the counter row only. */
 .cc-student-grid[data-corner] {
-  /* One line of a name high, so a name runs under the tag from its second line on. */
-  --cc-card-tag-w: 2.4rem;
+  /* One line of a name high, so a name runs under the tag from its second line on. As wide as a star and two
+     digits at the tag's size (more digits get a smaller size, `data-digits`), never under 2.4rem. */
+  --cc-card-tag-w: max(2.4rem, calc(var(--cc-card-name, 1rem) * 2.25));
   --cc-card-tag-h: calc(var(--cc-card-name, 1rem) * 1.12);
 }
 .cc-student-grid[data-corner] .cc-student-card {
@@ -2353,15 +2354,23 @@ html:has(.cc-classroom) {
   border-end-start-radius: var(--cc-radius-sm);
   background: var(--cc-accent-soft);
   color: var(--cc-text);
-  font-size: 0.7rem;
+  /* The class reads the total from the back of the room: near the name's size (the mockup's 16 px beside a 19 px
+     name), smaller only as the number gets longer, so it stays inside the reserved corner. */
+  font-size: calc(var(--cc-card-name, 1rem) * 0.84);
   font-weight: 850;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
   pointer-events: none;
 }
-.cc-student-card__tag[data-long] {
-  font-size: 0.58rem;
+.cc-student-card__tag[data-digits='3'] {
+  font-size: calc(var(--cc-card-name, 1rem) * 0.7);
+}
+.cc-student-card__tag[data-digits='4'] {
+  font-size: calc(var(--cc-card-name, 1rem) * 0.58);
+}
+.cc-student-card__tag[data-digits='5'] {
+  font-size: calc(var(--cc-card-name, 1rem) * 0.48);
 }
 .cc-student-card__tag svg {
   width: 0.95em;
@@ -2392,7 +2401,6 @@ html:has(.cc-classroom) {
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   pointer-events: none;
-  container-type: inline-size;
 }
 .cc-student-card__just-got[data-sign='minus'] {
   border-style: dashed;
@@ -2409,18 +2417,19 @@ html:has(.cc-classroom) {
   flex: none;
   white-space: nowrap;
 }
-/* The rule's words only where the band has room for them (never an ellipsis; the accessible name has them). */
+/* The rule's words only where they fit whole in the band, on as many lines of whole words as its height holds
+   (`fitJustGotWords` measures and sets `data-words`; never an ellipsis or a break inside a word; the accessible
+   name has them). */
 .cc-student-card__just-got-words {
   display: none;
   min-width: 0;
   font-weight: 700;
   font-size: 0.88em;
-  overflow-wrap: anywhere;
+  line-height: 1.05;
+  overflow-wrap: normal;
 }
-@container (min-width: 11rem) {
-  .cc-student-card__just-got-words {
-    display: block;
-  }
+.cc-student-card__just-got[data-words] .cc-student-card__just-got-words {
+  display: block;
 }
 /* A plus fades in and out (opacity only; not with reduced motion or the class's animations off, where the
    line simply appears and goes). A minus never animates (D-220). */

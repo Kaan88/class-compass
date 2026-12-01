@@ -126,7 +126,9 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
    family) and reach 4.5:1 on `surface` and on their `-soft` backgrounds. Status is never colour
    alone: icons and words always come with it.
 4. **Counter levels.** `level-0`…`level-3` stay neutral → amber → deeper amber → soft red (CNT-6),
-   each with `text` at 4.5:1; the number, pattern and word always come with the colour.
+   each with `text` at 4.5:1; the colour is never alone: on the classroom card the meter fills one of
+   three squares per level (a "!" at level 3) and names the level for screen readers (D-241), and teacher
+   screens and reports show the level's word.
 5. **UI parts at 3:1.** `border-strong`, `focus`, `icon-accent`, `segment-on` and the counter colours
    on `surface`.
 6. **Art.** `deco-*`, `mascot-*`, `art-*` and `pattern` are decorative (no contrast rule) but stay
@@ -187,7 +189,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | Token | Used for | Contrast | explorer | animals | classroom |
 |---|---|---|---|---|---|
 | `level-0` | Student card level 0 (no reminders): neutral. | under text ≥ 4.5 | `#efe4cc` | `#e3f0dc` | `#eef1f8` |
-| `level-1` | Student card level 1: light amber. Always shown with number, pattern and word. | under text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` |
+| `level-1` | Student card level 1: light amber. Never alone: the meter on a classroom card fills one of three squares per level (a "!" at level 3) and names the level for screen readers; teacher screens show the word. | under text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` |
 | `level-2` | Student card level 2: deeper amber. | under text ≥ 4.5 | `#ffd27a` | `#ffd27a` | `#ffd27a` |
 | `level-3` | Student card level 3: soft red. | under text ≥ 4.5 | `#fde3e1` | `#fde3e1` | `#fde3e1` |
 | `level-edge-0` | Edge of a level 0 card. | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` |

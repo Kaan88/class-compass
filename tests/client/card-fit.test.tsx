@@ -17,7 +17,7 @@ import { cardShapeOf, useCardsBelow } from '../../src/client/modules/lessons/boa
 import { FIT_START, FIT_STEPS, chooseFitStep, type FitMeasure } from '../../src/client/modules/lessons/board/cardFit.ts';
 import { lessonKey } from '../../src/client/modules/lessons/lessonClient.ts';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
-import { LINE_LEAVE_MS, StudentCard, StudentGrid, type StudentCardLine } from '../../src/client/ui/Students.tsx';
+import { LINE_LEAVE_MS, StudentCard, StudentGrid, fitJustGotWords, type StudentCardLine } from '../../src/client/ui/Students.tsx';
 import { act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { IconTrophy } from '../../src/client/ui/icons.tsx';
@@ -174,6 +174,38 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     act(() => vi.advanceTimersByTime(30_000));
     expect(band().hasAttribute('data-fade')).toBe(false);
     expect(band().hasAttribute('data-leaving')).toBe(false);
+  });
+
+  it("the rule's words show only when they fit whole in the band, on the lines its height holds; else the icon and value only (review, CPT-10)", () => {
+    const band = document.createElement('span');
+    const words = document.createElement('span');
+    words.className = 'cc-student-card__just-got-words';
+    band.append(words);
+    const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const size = (el: HTMLElement, scroll: number, client: number) => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: client });
+    };
+    band.getBoundingClientRect = () => rect(0, 0, 160, 66);
+    // Two lines of "Great idea" in a 160 × 66 band (the 1920 × 1080 board): shown.
+    words.getBoundingClientRect = () => rect(50, 15, 100, 36);
+    size(words, 100, 100);
+    fitJustGotWords(band);
+    expect(band.hasAttribute('data-words')).toBe(true);
+    // Taller than the band (a snug card's 23 px band): hidden, never cut.
+    band.getBoundingClientRect = () => rect(0, 0, 74, 23);
+    words.getBoundingClientRect = () => rect(45, -10, 28, 43);
+    fitJustGotWords(band);
+    expect(band.hasAttribute('data-words')).toBe(false);
+    // A word wider than its column (it would need a break inside the word): hidden.
+    band.getBoundingClientRect = () => rect(0, 0, 160, 66);
+    words.getBoundingClientRect = () => rect(50, 25, 100, 16);
+    size(words, 130, 100);
+    fitJustGotWords(band);
+    expect(band.hasAttribute('data-words')).toBe(false);
+    const css = readFileSync('src/client/styles/app.css', 'utf8');
+    expect(css).toContain(".cc-student-card__just-got[data-words] .cc-student-card__just-got-words {");
+    expect(css).not.toMatch(/\.cc-student-card__just-got-words[^{]*\{[^}]*overflow-wrap: anywhere/u);
   });
 
   it('the style sheet: taps pass through the line, it covers the counter row only (left of the + button), and only a plus animates', () => {

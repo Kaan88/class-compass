@@ -199,6 +199,17 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await expect(band).toHaveAttribute('aria-label', '+2 Great idea');
     await expect(band).toHaveAttribute('data-sign', 'plus');
     expect(await band.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    if (test.info().project.name !== 'mobile') {
+      // At 1920 × 1080 the band has room for the rule's words: shown whole inside it, on lines of whole words (review, CPT-10).
+      const bandWords = band.locator('.cc-student-card__just-got-words');
+      await expect(bandWords).toBeVisible();
+      await expect(bandWords).toHaveText('Great idea');
+      const [bb, wb] = [(await band.boundingBox())!, (await bandWords.boundingBox())!];
+      expect(wb.y >= bb.y - 0.5 && wb.y + wb.height <= bb.y + bb.height + 0.5 && wb.x + wb.width <= bb.x + bb.width + 0.5, 'the words inside the band').toBe(true);
+      // The total in the corner is near the name's size (the mockup's 16 px beside a 19 px name), not a footnote (review).
+      const px = (l: typeof tag) => l.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      expect(await px(tag)).toBeGreaterThanOrEqual(0.8 * (await px(card.getByTestId('student-card-name'))));
+    }
     await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
     expectSameBoxes(before, await boardBoxes(d), 'cards and + buttons while the lines show');
     // The band never covers the + button, and a tap on the + while the band shows records a reminder.

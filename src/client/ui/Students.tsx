@@ -3,7 +3,7 @@
  * CounterBar, MetricCell. Designed for 18–20 cards on one 1920×1080 classroom screen; a compact
  * density kicks in automatically for larger classes (34+).
  */
-import { useEffect, useState, type ComponentType, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties } from 'react';
 import { Button as RACButton } from 'react-aria-components';
 import { isAway, type EffectiveAttendance } from '../../domain/attendance.ts';
 import { generatedAvatar, type AvatarSpecValue } from '../../shared/avatars.ts';
@@ -14,6 +14,7 @@ import { useI18n } from '../lib/i18n.tsx';
 import { Button } from './Button.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { IconCheck, IconClock, IconMinus, IconNote, IconPlus, IconStar, IconUserOff } from './icons.tsx';
+import { useLayoutFit } from './useLayoutFit.ts';
 
 export function Avatar({
   name,
@@ -144,6 +145,24 @@ export interface StudentCardLine {
 /** How long before its end a fading line starts to fade out (the fade itself is a little shorter). */
 export const LINE_LEAVE_MS = 450;
 
+/**
+ * S46 review (D-242, CPT-10): shows the rule's words in the band only when they fit whole inside it, on as many lines of whole
+ * words as the band's height holds (never cut inside a word, never an ellipsis, D-200); otherwise the band shows the icon and
+ * the value, and the words stay in its accessible name. The band's size comes from the card (it is drawn over the counter row),
+ * so showing the words never changes it.
+ */
+export function fitJustGotWords(band: HTMLElement): void {
+  const words = band.querySelector<HTMLElement>('.cc-student-card__just-got-words');
+  if (!words) return;
+  band.setAttribute('data-words', '');
+  const b = band.getBoundingClientRect();
+  const w = words.getBoundingClientRect();
+  const inside = w.top >= b.top - 0.5 && w.bottom <= b.bottom + 0.5 && w.left >= b.left - 0.5 && w.right <= b.right + 0.5;
+  // A word wider than its column overflows the words (no break inside a word).
+  const whole = words.scrollWidth <= words.clientWidth + 1;
+  if (!inside || !whole || (w.width === 0 && b.width > 0)) band.removeAttribute('data-words');
+}
+
 function JustGotLine({ line }: { line: StudentCardLine }) {
   const fades = line.fade && line.sign === 'plus';
   const [leaving, setLeaving] = useState(() => fades && line.endsAt - Date.now() <= LINE_LEAVE_MS);
@@ -152,9 +171,11 @@ function JustGotLine({ line }: { line: StudentCardLine }) {
     const timer = setTimeout(() => setLeaving(true), Math.max(0, line.endsAt - LINE_LEAVE_MS - Date.now()));
     return () => clearTimeout(timer);
   }, [fades, line.endsAt]);
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutFit(ref, fitJustGotWords, [line.words, line.value]);
   const Icon = line.sign === 'minus' ? IconMinus : IconPlus;
   return (
-    <span className="cc-student-card__just-got" data-sign={line.sign} data-fade={fades ? '' : undefined} data-leaving={fades && leaving ? '' : undefined} role="img" aria-label={line.label}>
+    <span ref={ref} className="cc-student-card__just-got" data-sign={line.sign} data-fade={fades ? '' : undefined} data-leaving={fades && leaving ? '' : undefined} role="img" aria-label={line.label}>
       <Icon />
       <span className="cc-student-card__just-got-value">{line.value}</span>
       {line.words ? <span className="cc-student-card__just-got-words">{line.words}</span> : null}
@@ -298,7 +319,7 @@ export function StudentCard({
         ) : null}
       </div>
       {cornerTag ? (
-        <span className="cc-student-card__tag" role="img" aria-label={cornerTag.label} data-long={cornerTag.value >= 1000 ? '' : undefined}>
+        <span className="cc-student-card__tag" role="img" aria-label={cornerTag.label} data-digits={cornerTag.value >= 100 ? Math.min(5, String(cornerTag.value).length) : undefined}>
           <IconStar />
           {cornerTag.value}
         </span>
