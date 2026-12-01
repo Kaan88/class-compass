@@ -17,7 +17,6 @@ import { totalsOf } from './ledger.ts';
 import { MODULE } from './access.ts';
 import { markRewardsSeen, studentRewards } from './steps.ts';
 
-
 export function studentPointsSection(ctx: RequestContext, input: StudentPageInput): StudentClassPointsSection | null {
   const { studentId, context, cls } = input;
   if (!isModuleEnabled(ctx.db, context.id, MODULE)) return null;

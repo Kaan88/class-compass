@@ -223,6 +223,19 @@ test('CPT-12: a character step opens its picture from the giving display; taking
         break;
       }
     }
+    if (!child) {
+      // An earlier spec may have given the top children a character already: bring a child without one up to the highest total with plain gives, so this test needs nothing from other specs.
+      const rules = (await api(page, "GET", `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; value: number; label: { en?: string } }>;
+      const raisedHand = rules.find((r) => r.label.en === "Raised hand")!;
+      for (const student of [...totals].sort((a, b) => b.total - a.total)) {
+        if ((await api(page, "GET", choices(student.id))).body.current !== null) continue;
+        for (let t = student.total; t < highest; t++) {
+          await api(page, "POST", "/api/commands", { commands: [{ opId: randomUUID(), type: "classPoints.give", contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: raisedHand.id, ruleValue: raisedHand.value, studentIds: [student.id] } }] });
+        }
+        child = { ...student, total: highest };
+        break;
+      }
+    }
     expect(child).toBeDefined();
     const { id: studentId, fullName, total } = child!;
     const picture = ((await api(page, 'GET', lib)).body.pictures as Array<{ id: string; name: { en: string }; starting: boolean; archived: boolean }>)

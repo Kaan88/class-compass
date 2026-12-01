@@ -212,7 +212,7 @@ export function PasskeyAutofill() {
       if (isClassroomDevice() || !(await autofillAvailable()) || stopped) return;
       lib = await import('@simplewebauthn/browser');
       let quick = 0;
-      // A start that failed (a network blip, the server's limit) or a request that ended: ask again after a second, a few times.
+      // A request the browser refused or the person cancelled: ask again after a second, a few times (a failed start has its own backoff below).
       const again = async () => {
         quick += 1;
         if (quick >= AUTOFILL_MAX_QUICK) return false;
@@ -233,7 +233,8 @@ export function PasskeyAutofill() {
           started = await trackAutofillStart(call(Auth.startPasskeySignIn, {}));
           startFails = 0;
         } catch {
-          if (stopped) return;
+          // A page nobody has touched for an hour stops asking, like the timer that re-arms a request (a forgotten tab).
+          if (stopped || Date.now() - activeAt > AUTOFILL_IDLE_MS) return;
           startFails += 1;
           backingOff = true;
           try {

@@ -17,11 +17,10 @@ import type { z } from 'zod';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
-import type { RequestContext } from '../../lib/context.ts';
+import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, invalid } from '../../lib/errors.ts';
 import { cleanFileName } from '../files/service.ts';
 import { newTempPath, removeQuietly } from '../files/storage.ts';
-import { requireUser } from '../../lib/context.ts';
 import { spendPicture } from './pictureBudget.ts';
 import { assertUploadAllowed, storeBatchPicture } from './characters.ts';
 

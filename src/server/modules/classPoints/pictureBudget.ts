@@ -5,7 +5,7 @@
  */
 import { AppError } from '../../lib/errors.ts';
 
-export const PICTURES_PER_MINUTE = 60;
+export const PICTURES_PER_MINUTE = 150;
 const WINDOW_MS = 60_000;
 const spent = new Map<string, number[]>();
 
@@ -23,7 +23,7 @@ export function spendPicture(userId: string, now: number): boolean {
 
 /** The single upload: refused with RATE_LIMITED when the budget is used up. */
 export function assertPictureBudget(userId: string, now: number): void {
-  if (!spendPicture(userId, now)) throw new AppError('RATE_LIMITED', 'Too many pictures in the last minute, try again shortly');
+  if (!spendPicture(userId, now)) throw new AppError('RATE_LIMITED', 'Too many pictures in the last minute, try again shortly', { reason: 'PICTURE_BUDGET' });
 }
 
 /** For tests: forget every account's spending. */

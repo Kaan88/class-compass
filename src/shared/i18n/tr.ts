@@ -680,6 +680,7 @@ export const tr = {
   'module.media.avatarPictures': 'Öğrencilerin kendi avatar resimleri',
   'module.media.characterPictures': 'Öğretmenlerin karakter resmi yüklemesi',
   'error.CHARACTER_STAGE_REQUIRED': 'Bir grup ve aşama numarası seçin ya da ikisini de boş bırakın.',
+  'error.PICTURE_BUDGET': 'Bir dakikada çok fazla resim yüklendi. Bir dakika bekleyip yeniden yükleyin.',
   'error.CHARACTER_STAGE_TAKEN': 'Bu grubun bu aşamasında zaten bir resim var.',
   'error.CHARACTER_NOT_AVAILABLE': 'Bu karakter şu anda seçilemiyor.',
   'avatar.picture.entry': 'Kendi resmimi kullan',

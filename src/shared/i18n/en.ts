@@ -687,6 +687,7 @@ export const en = {
   'module.media.avatarPictures': "Students' own avatar pictures",
   'module.media.characterPictures': 'Teacher character picture uploads',
   'error.CHARACTER_STAGE_REQUIRED': 'Choose a group and a stage number, or leave both blank.',
+  'error.PICTURE_BUDGET': 'Too many pictures in one minute. Wait a minute and upload it again.',
   'error.CHARACTER_STAGE_TAKEN': 'That group already has a picture at this stage.',
   'error.CHARACTER_NOT_AVAILABLE': 'This character cannot be chosen right now.',
   'avatar.picture.entry': 'Use my own picture',

@@ -531,6 +531,20 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   });
 
+  it('a page nobody has touched for an hour stops retrying a failed start (a forgotten tab does not ask the server for ever)', async () => {
+    catchTimers();
+    browser(true);
+    const realNow = Date.now.bind(Date);
+    let later = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later);
+    api.startFails = 100;
+    page();
+    later = AUTOFILL_IDLE_MS + 1000; // an hour passes before the first start answers
+    await waitFor(() => expect(starts()).toBe(1));
+    await quiet();
+    expect(starts()).toBe(1);
+  });
+
   it('a request that ran for a while before it was cancelled starts the count of quick failures again', async () => {
     catchTimers();
     browser(true);
