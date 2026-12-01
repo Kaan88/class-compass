@@ -139,6 +139,12 @@ Fable look at them. Answer here, then record the outcome in the plan or a decisi
 | S38e builder, 2026-11-30 | Should the administrator ever see minus counts in Class Points reports? Today no (plan section 10's recommendation, recorded in D-225 as awaiting the owner); AI tools never. | Teacher-only follows AGENTS rule 7's spirit; an administrator handling a family complaint might need them. Note (S38e review): only reports hide them; the audit log (`classPoints.give` values) and both exports (`class_point_events`) still carry minus points, for accountability and subject access requests. |
 | S38e review, 2026-11-30 | Notification volume: the first whole-class plus give with Achievements on sends one `achievementEarned` notification per child (on by default, also to the giving teacher). Batch into one line per give, skip the giver, or leave? | `notify()` per award from the achievements evaluation; see CONVENTIONS → "Teacher notifications". |
 
+**Owner answers, 2026-12-01** (not built yet; build with the Class Points feedback round):
+
+- Privilege owed: **yes**, notify the teacher (through `notify()`, a new category, EN/TR).
+- Minus counts for the administrator: **yes**, the administrator sees them in Class Points reports (D-225 to be updated; still counts only, no named history on classroom screens; AI tools still never).
+- Badge notification volume: **no opinion**; Fable or the builder proposes a default (for example one line per give instead of one per child) and the owner confirms.
+
 ## Checked: nothing older is missing a review
 
 On 2026-11-30 the commits since 2026-11-15 were checked. S35, S36 and S37 and the sign-in guide
