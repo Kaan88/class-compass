@@ -437,6 +437,41 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
     expect(seenBodies(fetch)).toEqual([[first.awardId], [later.awardId]]);
   });
 
+  // FR2 (STU-3, STU-4): a slow or dropped connection at home must not cost the child the screen they are on.
+  it('a refetch that fails keeps the page the child is on; only a refused link (401) replaces it', async () => {
+    let answer: () => Response | Promise<Response> = () => json(page(english, []));
+    const fetch = vi.fn(async (url: string) => (String(url).includes('/api/student/page') ? answer() : json({ ok: true })));
+    vi.stubGlobal('fetch', fetch);
+    const qc = renderPage();
+    await screen.findByTestId('student-page');
+    answer = () => Promise.reject(new TypeError('Failed to fetch'));
+    await act(() => qc.invalidateQueries());
+    await vi.waitFor(() => expect(fetch.mock.calls.length).toBe(2));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.getByTestId('student-page')).toBeTruthy();
+    expect(screen.queryByText(en['common.error'])).toBeNull();
+    answer = () => json({ error: { code: 'INTERNAL', message: 'x' } }, 500);
+    await act(() => qc.invalidateQueries());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.getByTestId('student-page')).toBeTruthy();
+    answer = () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401);
+    await act(() => qc.invalidateQueries());
+    await screen.findByTestId('student-link-gone');
+    expect(screen.queryByTestId('student-page')).toBeNull();
+  });
+
+  it('a first load that fails offers "Try again", which fetches the page again (no dead end)', async () => {
+    let answer: () => Response | Promise<Response> = () => Promise.reject(new TypeError('Failed to fetch'));
+    const fetch = vi.fn(async (url: string) => (String(url).includes('/api/student/page') ? answer() : json({ ok: true })));
+    vi.stubGlobal('fetch', fetch);
+    renderPage();
+    const retry = await screen.findByTestId('student-link-retry');
+    expect(retry.querySelector('[role="alert"]')).toBeTruthy();
+    answer = () => json(page(english, []));
+    fireEvent.click(screen.getByRole('button', { name: en['student.retry.button'] }));
+    await screen.findByTestId('student-page');
+  });
+
   it('a failed "seen" report is tried again (no unhandled rejection, no second celebration); a refused one is given up', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // A busy server, then no connection, then success.

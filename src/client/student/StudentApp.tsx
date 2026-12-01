@@ -224,8 +224,10 @@ function Page({ onLanguage, nav }: { onLanguage: (l: ClassLanguage) => void; nav
     document.getElementById(SCREEN_TITLE_ID)?.focus({ preventScroll: true });
   }, [screen, step]);
 
-  if (q.error) return q.error instanceof ApiError && q.error.status === 401 ? <LinkGone /> : <p className="cc-page">{t('common.error')}</p>;
-  if (!q.data) return <p className="cc-page cc-muted">{t('common.loading')}</p>;
+  // Only a refused link (401) takes the page away. A refetch that fails for another reason (the connection dropped, a busy server)
+  // keeps the screen the child is on, with what they typed; a first load that fails offers "Try again" (FR2).
+  if (q.error instanceof ApiError && q.error.status === 401) return <LinkGone />;
+  if (!q.data) return q.error && !q.isFetching ? <TryAgain onRetry={() => void q.refetch()} /> : <p className="cc-page cc-muted">{t('common.loading')}</p>;
   const page = q.data;
   const remembered = readSubject();
   const subject = page.subjects.find((s) => s.subjectId === nav.nav.subject) ?? page.subjects.find((s) => s.subjectId === remembered) ?? page.subjects[0] ?? null;
