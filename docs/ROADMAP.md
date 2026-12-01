@@ -623,7 +623,8 @@ What the owner found on the test site, and the three answers to the Class Points
 - [x] Item 8 (D-237, D-225 changed): a privilege owed notifies the teacher (`privilegeOwed`); the administrator sees minus counts in Class Points reports (AI tools never); one notification per give naming the children
   - [ ] The owner confirms "one notification per give" (he had no opinion)
   - [ ] The daily email names the children of a give row: not built (it adds them to the category's count)
-- [ ] Guide screenshots of the give screen, the box and "My characters" were not retaken (the texts are updated)
+- [x] The guide picture of the give screen (`class-points-give.png`, EN and TR) retaken with the totals and the character buttons; the guides have no picture of the box or of "My characters", and the other pictures were left as they were
+  - [ ] Pictures that would show a switched-off hint (D-233) were not retaken
 
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.

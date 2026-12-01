@@ -14,6 +14,11 @@
  * `contextId` names the class+subject, whose teacher (the one who can end its lessons) gets it. The sink writes only
  * for the student's current teachers of that subject, with the category's module on and the category
  * switched on in the teacher's settings, and never for `actorUserId` (the teacher who caused it).
+ * A notice about one give to several children (S45, D-237: `GIVE_ENTITIES`, the categories
+ * `achievementEarned` for two or more children and `privilegeOwed`) has no student either: `studentId`
+ * is null, `contextId` names the class+subject, `entityId` is the give's batch id and `count` the number
+ * of children. The row never holds a child; the list resolves the names when it is read, and the sink
+ * writes it only while the category's module is on in that class+subject.
  * A notice for administrators (S40, D-228: `ADMIN_CATEGORIES`) has no student or class+subject.
  * A category about a person names the account in `entityId` (never an address); the category
  * rules decide whether to exclude `actorUserId`.
@@ -23,7 +28,7 @@ import type { AppDeps } from './context.ts';
 
 export interface NotifyEvent {
   category: NotificationCategory;
-  /** Null only for the lesson categories (`isLessonCategory`, which name their class+subject in `contextId`) and the administrator categories (`isAdminCategory`). */
+  /** Null only for the lesson categories (`isLessonCategory`, which name their class+subject in `contextId`), a notice about one give (`isGiveEntity`, also with `contextId`) and the administrator categories (`isAdminCategory`). */
   studentId: string | null;
   /** The subject the event belongs to; null = the student as a whole (every current teacher). */
   subjectId: string | null;
