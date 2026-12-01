@@ -13,7 +13,7 @@
  * `STREAM_ENDED`; the finish reasons `insufficient_system_resource` and `aborted` are failures.
  */
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, readText, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, refusedRequest, repairedCallId, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, refusedRequest, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
 import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMessage, type ReasoningField, type StopReason, type ToolDefinition } from './types.ts';
 
 /**
@@ -52,7 +52,7 @@ export function openAiMessages(system: string, messages: ChatMessage[], opts: { 
           // White space only (a line break written before a tool call) is sent as no text: some servers refuse it. Half an emoji is replaced.
           content: m.content.trim() ? wellFormed(m.content) : null,
           ...(opts.reasoning && m.toolCalls?.length && m.reasoning ? { [opts.reasoning]: wellFormed(m.reasoning) } : {}),
-          ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: openAiCallId(c.id), type: 'function', function: { name: c.name, arguments: JSON.stringify(wellFormedDeep(c.arguments)) } })) } : {}),
+          ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: openAiCallId(c.id), type: 'function', function: { name: repairedToolName(c.name), arguments: JSON.stringify(wellFormedDeep(c.arguments)) } })) } : {}),
         }];
       }
       return [{ role: 'tool', tool_call_id: openAiCallId(m.toolCallId), content: wellFormed(m.content) }];

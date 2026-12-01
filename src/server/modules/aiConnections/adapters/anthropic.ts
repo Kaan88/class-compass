@@ -5,7 +5,7 @@
  * the same role are merged, as the API requires alternating roles).
  */
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, refusedRequest, repairedCallId, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, refusedRequest, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -45,7 +45,7 @@ export function anthropicMessages(messages: ChatMessage[]): Turn[] {
       push('assistant', [
         // A text block of white space only (a line break written before a tool call) is refused with HTTP 400.
         ...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []),
-        ...(m.toolCalls ?? []).map((c) => ({ type: 'tool_use', id: anthropicCallId(c.id), name: c.name, input: wellFormedDeep(c.arguments) })),
+        ...(m.toolCalls ?? []).map((c) => ({ type: 'tool_use', id: anthropicCallId(c.id), name: repairedToolName(c.name), input: wellFormedDeep(c.arguments) })),
       ]);
     else push('user', [{ type: 'tool_result', tool_use_id: anthropicCallId(m.toolCallId), content: wellFormed(m.content), ...(m.isError ? { is_error: true } : {}) }]);
   }

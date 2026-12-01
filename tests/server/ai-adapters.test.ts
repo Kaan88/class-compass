@@ -1164,3 +1164,36 @@ describe('S41 second review: blank user text and provider call ids with half an 
     expect(JSON.stringify(contents)).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/iu);
   });
 });
+
+describe('FR2: a tool name the model made up is sent back in a form every provider accepts', () => {
+  // A model can call a tool that does not exist (`multi_tool_use.parallel`, a name with a space, no name at all, half an emoji).
+  // The agent answers such a call with an error result, and both go back in every later request of the chat: a name outside the
+  // providers' pattern would then be refused with HTTP 400 for good (the same class as the 2026-11-25 incident).
+  const VALID = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u;
+  const odd = ['multi_tool_use.parallel', 'list students', '', '\uD83D', `x${'y'.repeat(80)}`, '9lives', 'öğrenci_listesi'];
+  const history = (name: string): ChatMessage[] => [
+    { role: 'user', content: 'Hello' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'call_1', name, arguments: {} }] },
+    { role: 'tool', toolCallId: 'call_1', name, content: 'Not done.', isError: true },
+  ];
+
+  it('Anthropic, OpenAI-style and Gemini: the call (and Gemini’s result) carry a name of the accepted pattern', () => {
+    for (const name of odd) {
+      const a = anthropicMessages(history(name));
+      expect((a[1]!.content[0] as { name: string }).name).toMatch(VALID);
+      const o = openAiMessages('', history(name));
+      expect((o[1]!.tool_calls as Array<{ function: { name: string } }>)[0]!.function.name).toMatch(VALID);
+      const g = geminiContents(history(name));
+      const call = (g[1]!.parts[0] as { functionCall: { name: string } }).functionCall.name;
+      expect(call).toMatch(VALID);
+      expect((g[2]!.parts[0] as { functionResponse: { name: string } }).functionResponse.name).toBe(call);
+    }
+  });
+
+  it('a real tool name is sent unchanged', () => {
+    const a = anthropicMessages(history('connection_check'));
+    expect((a[1]!.content[0] as { name: string }).name).toBe('connection_check');
+    const g = geminiContents(history('students-list_2'));
+    expect((g[1]!.parts[0] as { functionCall: { name: string } }).functionCall.name).toBe('students-list_2');
+  });
+});

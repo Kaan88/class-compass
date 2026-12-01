@@ -22,6 +22,20 @@ export const wellFormedDeep = (v: unknown): unknown =>
 export const repairedCallId = (id: string, valid: (id: string) => boolean): string =>
   valid(id) ? id : `cc_${crypto.createHash('sha256').update(id, 'utf16le').digest('hex').slice(0, 24)}`;
 
+/**
+ * A tool's name as it goes back in a request (FR2). A name of ours always passes. A name the model made up
+ * (`multi_tool_use.parallel`, one with a space, none at all) is stored with its refused call and goes back
+ * in every later request of the chat, where each provider checks it against its own pattern and refuses the
+ * whole request: so it is rewritten to the pattern all three accept (a letter or underscore first, then
+ * letters, digits, `_` and `-`, 64 at most). The same for a call and for its result.
+ */
+const TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u;
+export const repairedToolName = (name: string): string => {
+  if (TOOL_NAME.test(name)) return name;
+  const plain = name.replace(/[^A-Za-z0-9_-]/gu, '_');
+  return (/^[A-Za-z_]/u.test(plain) ? plain : `_${plain}`).slice(0, 64);
+};
+
 /** The kinds of refused request told apart in the server log. */
 const REFUSAL_KINDS: Array<[RegExp, string]> = [
   [/prompt is too long|exceed.*context|context.{0,20}(?:length|window)|maximum context|too many tokens|token limit|payload size|request (?:size|body).{0,30}(?:exceed|too large)/iu, 'PROMPT_TOO_LONG'],

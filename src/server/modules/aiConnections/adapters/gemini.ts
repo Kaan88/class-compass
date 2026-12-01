@@ -8,7 +8,7 @@
  * one; an id the adapter made up (`generatedId`) stays on our side.
  */
 import { AiCallError, aiRequest, assertKept, countBytes, failureOfStatus, finishWord, newStreamStats, readText, sseEvents, statusError, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, repairedCallId, wellFormed, wellFormedDeep } from './repair.ts';
+import { refusalHint, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
 import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
 
 const KEEP = new Set(['type', 'format', 'description', 'nullable', 'enum', 'properties', 'required', 'items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'anyOf', 'title']);
@@ -70,10 +70,10 @@ export function geminiContents(messages: ChatMessage[]): Content[] {
       push('model', [
         // A text part of white space only (a line break written before a tool call) is left out; half an emoji is replaced.
         ...(m.content.trim() ? [{ text: wellFormed(m.content) }] : []),
-        ...(m.toolCalls ?? []).map((c) => ({ functionCall: { ...(c.generatedId ? {} : { id: geminiCallId(c.id) }), name: c.name, args: wellFormedDeep(c.arguments) }, ...(c.signature ? { thoughtSignature: c.signature } : {}) })),
+        ...(m.toolCalls ?? []).map((c) => ({ functionCall: { ...(c.generatedId ? {} : { id: geminiCallId(c.id) }), name: repairedToolName(c.name), args: wellFormedDeep(c.arguments) }, ...(c.signature ? { thoughtSignature: c.signature } : {}) })),
       ]);
     else
-      push('user', [{ functionResponse: { ...(providerIds.has(m.toolCallId) ? { id: geminiCallId(m.toolCallId) } : {}), name: m.name, response: m.isError ? { error: wellFormed(m.content) } : { content: wellFormed(m.content) } } }]);
+      push('user', [{ functionResponse: { ...(providerIds.has(m.toolCallId) ? { id: geminiCallId(m.toolCallId) } : {}), name: repairedToolName(m.name), response: m.isError ? { error: wellFormed(m.content) } : { content: wellFormed(m.content) } } }]);
   }
   return out;
 }
