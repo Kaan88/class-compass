@@ -215,8 +215,8 @@ export const StudentAchievementsSection = z.object({
   /** `awardId`: the award row shown (the newest of this badge); the page reports exactly these rows as seen. */
   earned: z.array(StudentBadge.extend({ awardId: Id, awardedAt: z.number(), by: z.string().nullable(), isNew: z.boolean() })),
   locked: z.array(StudentBadge.extend({ progress: z.object({ current: z.number().int(), target: z.number().int() }).nullable() })),
-  /** null when the class turned levels off. Personal only, never ranked (D-121). */
-  level: z.object({ level: z.number().int(), name: LocalizedText, points: z.number().int(), nextAt: z.number().int().nullable() }).nullable(),
+  /** null when the class turned levels off. Personal only, never ranked (D-121); counted in stars (S47, D-269). */
+  level: z.object({ level: z.number().int(), name: LocalizedText, stars: z.number().int(), nextAt: z.number().int().nullable() }).nullable(),
 });
 export type StudentAchievementsSection = z.infer<typeof StudentAchievementsSection>;
 

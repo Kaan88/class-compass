@@ -22,7 +22,7 @@ function registerAvatarRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.getAvatarSettings, (ctx, input) => svc.getSettings(ctx, input.classId));
   route(app, deps, C.setAvatarSettings, (ctx, input) => svc.setSettings(ctx, input));
   // S24 (D-184): students' own pictures.
-  rawRoute(app, deps, C.studentUploadPicture, (ctx, _input, { req }) => pic.uploadPicture(ctx, req), { rateLimit: PICTURE_RATE });
+  rawRoute(app, deps, C.studentUploadPicture, (ctx, input, { req }) => pic.uploadPicture(ctx, req, input.subjectId), { rateLimit: PICTURE_RATE });
   route(app, deps, C.studentRemovePicture, (ctx, input) => pic.removeOwnPicture(ctx, input.which));
   rawRoute(app, deps, C.studentPictureImage, (ctx, input, { reply }) => pic.serveStudentPicture(ctx, reply, input.pictureId));
   rawRoute(app, deps, C.classroomPictureImage, (ctx, input, { reply }) => pic.serveClassroomPicture(ctx, reply, input.studentId));

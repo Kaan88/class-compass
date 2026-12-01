@@ -51,6 +51,7 @@ import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { notify } from '../../lib/notify.ts';
 import { newId } from '../../lib/crypto.ts';
 import { studentScope } from '../links/scope.ts';
+import { assertAvatarTileOn } from '../links/studentPageSettings.ts';
 import { getMediaPolicy } from '../school/modules.ts';
 import { assertClassWritable, getClass, isClassWritable, type ClassRow } from '../school/policy.ts';
 import { taughtClassIds } from '../school/service.ts';
@@ -143,7 +144,7 @@ function assertUploadRate(studentId: string, now: number): void {
   recentUploads.set(studentId, list);
 }
 
-function assertMaySend(ctx: RequestContext, studentId: string) {
+function assertMaySend(ctx: RequestContext, studentId: string, subjectId: string | undefined) {
   if (!picturesOn(ctx.db)) throw new AppError('FEATURE_DISABLED', 'Own pictures are turned off', { reason: 'MEDIA_DISABLED', module: 'media.avatarPictures' });
   const scope = studentScope(ctx, studentId);
   if (!scope.classes.length) throw notFound('Class');
@@ -151,6 +152,7 @@ function assertMaySend(ctx: RequestContext, studentId: string) {
   if (!scope.classes.some((c) => isClassWritable(ctx.db, c))) assertClassWritable(ctx.db, scope.classes[0]!);
   if (scope.classes.some((c) => c.avatarsLocked)) throw new AppError('FORBIDDEN', 'Your teacher has paused avatar changes', { reason: 'AVATAR_LOCKED' });
   if (!scope.classes.some((c) => c.avatarUploads)) throw new AppError('FORBIDDEN', 'Your class does not take pictures now', { reason: 'PICTURES_CLASS_OFF' });
+  assertAvatarTileOn(ctx, scope, subjectId);
   return scope;
 }
 
@@ -184,9 +186,9 @@ export async function encodePicture(tmp: string): Promise<Buffer> {
   return encodeSquarePicture(await fsp.readFile(tmp));
 }
 
-export async function uploadPicture(ctx: RequestContext, req: FastifyRequest): Promise<StudentPictureInfo> {
+export async function uploadPicture(ctx: RequestContext, req: FastifyRequest, subjectId?: string): Promise<StudentPictureInfo> {
   const { studentId } = requireStudent(ctx);
-  assertMaySend(ctx, studentId);
+  assertMaySend(ctx, studentId, subjectId);
   assertUploadRate(studentId, ctx.now());
   const tmp = await receive(ctx, req);
   const key = crypto.randomUUID();
@@ -197,7 +199,7 @@ export async function uploadPicture(ctx: RequestContext, req: FastifyRequest): P
     stored = true;
     const old = tx(ctx.db, () => {
       // Checked again inside the write: a switch turned off meanwhile wins.
-      const scope = assertMaySend(ctx, studentId);
+      const scope = assertMaySend(ctx, studentId, subjectId);
       const now = ctx.now();
       const previous = rowsOf(ctx.db, studentId).filter((r) => r.status !== 'approved');
       if (previous.length)

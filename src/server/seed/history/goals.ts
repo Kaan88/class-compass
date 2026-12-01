@@ -104,6 +104,9 @@ function teacherGoal(h: HistoryRun, plan: ContextPlan, studentId: string, lib: L
 
 function studentWeek(h: HistoryRun, plan: ContextPlan, week: HistoryWeek, lib: Library) {
   const subjectId = plan.context.subjectId;
+  // A class that starts with the Simple student page (S47, D-261, demo 2-D) writes what Simple offers by
+  // default: three faces (1, 3, 5), often a face without words, and no written or link work.
+  const simple = plan.cls.studentPageStartLayout === 'simple';
   for (const s of plan.students) {
     const ctx = h.student(s.id);
     if (week.index === 1 && h.chance(0.4)) {
@@ -121,7 +124,9 @@ function studentWeek(h: HistoryRun, plan: ContextPlan, week: HistoryWeek, lib: L
         studentTime(h, week);
         const r = h.rand();
         g.confidence = g.confidence === null ? h.int(1, 3) : Math.max(1, Math.min(5, g.confidence + (r < 0.5 ? 1 : r < 0.6 ? -1 : 0)));
-        h.call(studentAddEntry, student.addEntry, ctx, { goalId: g.id, kind: 'self_assessment', body: h.pick(REFLECTIONS), confidence: g.confidence });
+        if (simple) g.confidence = g.confidence <= 2 ? 1 : g.confidence === 3 ? 3 : 5;
+        const body = simple && h.chance(0.6) ? '' : h.pick(REFLECTIONS);
+        h.call(studentAddEntry, student.addEntry, ctx, { goalId: g.id, kind: 'self_assessment', body, confidence: g.confidence });
         h.count(KEY, 'self-assessments');
       }
       if (h.chance(0.25)) {
@@ -141,6 +146,7 @@ function studentWeek(h: HistoryRun, plan: ContextPlan, week: HistoryWeek, lib: L
         h.count(KEY, 'achieved by the student');
       }
     }
+    if (simple) continue;
     if (h.chance(0.12)) {
       studentTime(h, week);
       const goal = mine.length && h.chance(0.7) ? h.pick(mine) : null;

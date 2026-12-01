@@ -17,6 +17,7 @@ import { AppError, forbidden, invalid, notFound } from '../../lib/errors.ts';
 import { assertMediaAllowed, deleteFileRow, getFileRow, ingestTemp, ingestUpload, sendFile, type IngestOptions } from '../files/service.ts';
 import { assertLessonRunning, getActiveLesson, lessonForCommand, settleLesson } from '../lessons/service.ts';
 import { studentScope } from '../links/scope.ts';
+import { assertTileOn } from '../links/studentPageSettings.ts';
 import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../school/modules.ts';
 import { assertOwnsContext, getClass, isClassWritable, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
@@ -399,8 +400,11 @@ export function studentCharacterState(ctx: RequestContext, context: ContextRow, 
 /** The child chooses at home (S38d): the same picture rule as on the board, in the child's own class+subject only. */
 export function studentChoose(ctx: RequestContext, input: z.infer<typeof S.studentChooseCharacter.input>) {
   const { studentId } = requireStudent(ctx);
-  const target = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId);
+  const scope = studentScope(ctx, studentId);
+  const target = scope.contexts.find((r) => r.context.id === input.contextId);
   if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE)) throw notFound('Class Points');
+  // The My points tile of the subject is off: choosing is off too (S47, D-262).
+  assertTileOn(ctx, scope, target.subject.id, 'points');
   if (!isClassWritable(ctx.db, target.cls)) throw new AppError('CONFLICT', 'This class is archived and read-only', { reason: 'CLASS_ARCHIVED' });
   if (choicesClosed(ctx.db, target.context, target.cls)) throw new AppError('CONFLICT', 'Choosing is closed for this class now', { reason: 'CHARACTER_READ_ONLY' });
   return tx(ctx.db, () => applyChoice(ctx, target.context, studentId, input.pictureId));

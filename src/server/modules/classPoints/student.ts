@@ -11,6 +11,7 @@ import { tx } from '../../db/client.ts';
 import { requireStudent, type RequestContext } from '../../lib/context.ts';
 import type { StudentPageInput } from '../manifest.ts';
 import { studentScope } from '../links/scope.ts';
+import { studentPageViews } from '../links/studentPageSettings.ts';
 import { isModuleEnabled } from '../school/modules.ts';
 import { choicesClosed, studentCharacterState } from './characters.ts';
 import { totalsOf } from './ledger.ts';
@@ -37,8 +38,11 @@ export function mergeStudentPoints(first: StudentClassPointsSection, other: Stud
 export function markSeen(ctx: RequestContext, reachedIds: readonly string[]) {
   const { studentId } = requireStudent(ctx);
   if (!reachedIds.length) return { ok: true as const };
-  const contextIds = studentScope(ctx, studentId).contexts
-    .filter((c) => isModuleEnabled(ctx.db, c.context.id, MODULE) && !choicesClosed(ctx.db, c.context, c.cls))
+  const scope = studentScope(ctx, studentId);
+  // A subject whose My points tile is off shows no reward, so nothing of it is marked seen (S47, D-262).
+  const views = studentPageViews(ctx, scope);
+  const contextIds = scope.contexts
+    .filter((c) => views.get(c.subject.id)?.view.tiles.includes('points') && isModuleEnabled(ctx.db, c.context.id, MODULE) && !choicesClosed(ctx.db, c.context, c.cls))
     .map((c) => c.context.id);
   tx(ctx.db, () => markRewardsSeen(ctx.db, studentId, contextIds, reachedIds, ctx.now()));
   return { ok: true as const };

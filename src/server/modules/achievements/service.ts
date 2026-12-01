@@ -32,6 +32,7 @@ import { newId } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { lessonForCommand } from '../lessons/service.ts';
 import { studentScope } from '../links/scope.ts';
+import { studentPageViews } from '../links/studentPageSettings.ts';
 import type { StudentPageInput } from '../manifest.ts';
 import { assertModuleEnabled, isModuleEnabled, mergeModuleConfig, moduleConfig } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, getSchoolSettings, type ContextRow } from '../school/policy.ts';
@@ -571,8 +572,8 @@ export function studentSection(ctx: RequestContext, input: StudentPageInput): St
         .map((d) => ({ ...badgeOf(d), category: d.category, progress: facts ? ruleProgress(ruleOf(d)!, facts, since) : null }))
     : [];
   if (!earned.length && !locked.length) return null;
-  const points = earned.reduce((n, e) => n + TIER_POINTS[e.tier], 0);
-  return { earned, locked, level: settings.levelsEnabled ? levelFor(points) : null };
+  const stars = earned.reduce((n, e) => n + TIER_POINTS[e.tier], 0);
+  return { earned, locked, level: settings.levelsEnabled ? levelFor(stars) : null };
 }
 
 /**
@@ -596,9 +597,12 @@ export function markSeen(ctx: RequestContext, awardIds: readonly string[]) {
       .where(and(eq(studentAchievements.studentId, studentId), inArray(studentAchievements.id, [...new Set(awardIds)])))
       .all();
     const unseen = (...cond: SQL[]) => and(eq(studentAchievements.studentId, studentId), isNull(studentAchievements.seenAt), ...cond);
+    // A subject whose My achievements tile is off shows no badge, so nothing of it is marked seen (S47, D-262).
+    const views = studentPageViews(ctx, studentScope(ctx, studentId));
     for (const row of named) {
-      db.update(studentAchievements).set({ seenAt: now }).where(unseen(eq(studentAchievements.id, row.id))).run();
       const subjectId = row.contextId ? db.select({ subjectId: teachingContexts.subjectId }).from(teachingContexts).where(eq(teachingContexts.id, row.contextId)).get()?.subjectId : undefined;
+      if (subjectId && !views.get(subjectId)?.view.tiles.includes('achievements')) continue;
+      db.update(studentAchievements).set({ seenAt: now }).where(unseen(eq(studentAchievements.id, row.id))).run();
       if (!subjectId) continue;
       const sameSubject = db.select({ id: teachingContexts.id }).from(teachingContexts).where(eq(teachingContexts.subjectId, subjectId));
       db.update(studentAchievements)

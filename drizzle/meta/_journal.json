@@ -344,6 +344,13 @@
       "when": 1796036861511,
       "tag": "0048_s38c_pending_file_removals",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1796163665378,
+      "tag": "0049_s47_student_page",
+      "breakpoints": true
     }
   ]
 }

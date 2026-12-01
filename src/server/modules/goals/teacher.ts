@@ -17,7 +17,7 @@ import { tx } from '../../db/client.ts';
 import { defaultItemArchives, evidence, files, goalCategoryNames, goalEntries, goalPresets, goals, skillCategories, students, subjects, teacherAssessments, teacherFeedback, teachingContexts, textStarters } from '../../db/schema.ts';
 import { emitStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
-import { requireUser, type RequestContext } from '../../lib/context.ts';
+import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { assertModuleEnabled, getMediaPolicy, isModuleEnabled, mergeModuleConfig } from '../school/modules.ts';
@@ -217,6 +217,8 @@ export function createGoal(ctx: RequestContext, input: In<typeof C.teacherCreate
       hiddenAt: null,
       hiddenBy: null,
       achievedAt: null,
+      pinnedAt: null,
+      pinnedBy: null,
     };
     ctx.db.insert(goals).values(row).run();
     audit(ctx.db, ctx.actor, { action: 'goal.create', entity: 'goal', entityId: row.id, after: { studentId: row.studentId, subjectId, categoryId: row.categoryId, presetId: row.presetId, reviewOn: row.reviewOn } }, now);
@@ -255,6 +257,38 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.teacherUpdate
     audit(ctx.db, ctx.actor, { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status, reviewOn: goal.reviewOn, categoryId: goal.categoryId }, after: { status: patch.status, reviewOn: patch.reviewOn, categoryId: patch.categoryId, textChanged: input.text !== undefined } }, ctx.now());
     emitStudentActivity(ctx, { source: 'goals', studentIds: [goal.studentId], subjectId: goal.subjectId });
     return goalDto(ctx.db, ctx.db.select().from(goals).where(eq(goals.id, goal.id)).get()!);
+  });
+}
+
+/**
+ * Pin one goal of a student to their page's home, or unpin (S47, D-265). The goal must be the student's,
+ * in this class+subject's subject, open and not hidden; pinning clears any other pin of the student in
+ * that subject in the same transaction, so there is at most one.
+ */
+export function pinGoal(ctx: RequestContext, input: In<typeof C.teacherPinGoal>): { goalId: string | null } {
+  return tx(ctx.db, () => {
+    const s = scopeOf(ctx, input.contextId);
+    assertWritable(ctx, s);
+    assertStudentInClass(ctx, s, input.studentId);
+    const subjectId = s.context.subjectId;
+    const pinned = goalsOf(ctx.db, input.studentId, subjectId).filter((g) => g.pinnedAt !== null);
+    if (input.goalId !== null) {
+      const g = ctx.db.select().from(goals).where(eq(goals.id, input.goalId)).get();
+      if (!g || g.deletedAt !== null || g.studentId !== input.studentId || g.subjectId !== subjectId) throw notFound('Goal');
+      if (g.status !== 'active' || g.hiddenAt !== null) throw new AppError('CONFLICT', 'Only an open goal the child can see can be pinned', { reason: 'GOAL_NOT_PINNABLE' });
+    }
+    const now = ctx.now();
+    for (const g of pinned) {
+      if (g.id === input.goalId) continue;
+      ctx.db.update(goals).set({ pinnedAt: null, pinnedBy: null }).where(eq(goals.id, g.id)).run();
+      audit(ctx.db, ctx.actor, { action: 'goal.unpin', entity: 'goal', entityId: g.id, after: { studentId: input.studentId, subjectId } }, now);
+    }
+    if (input.goalId !== null && !pinned.some((g) => g.id === input.goalId)) {
+      ctx.db.update(goals).set({ pinnedAt: now, pinnedBy: actorUserId(ctx.actor) }).where(eq(goals.id, input.goalId)).run();
+      audit(ctx.db, ctx.actor, { action: 'goal.pin', entity: 'goal', entityId: input.goalId, after: { studentId: input.studentId, subjectId } }, now);
+    }
+    emitStudentActivity(ctx, { source: 'goals', studentIds: [input.studentId], subjectId });
+    return { goalId: input.goalId };
   });
 }
 

@@ -26,13 +26,15 @@ import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { assertMediaAllowed, deleteFileRow, ingestUpload, type FileRow } from '../files/service.ts';
 import { studentScope, type ScopeContext, type StudentScope } from '../links/scope.ts';
 import type { StudentPageInput } from '../manifest.ts';
-import { isModuleEnabled } from '../school/modules.ts';
+import { getMediaPolicy, isModuleEnabled } from '../school/modules.ts';
 import { getYear } from '../school/policy.ts';
 import { assertNoRiskyWords, assertStudentText, limitsOf, recordBlockedAttempts, urlWords } from '../textChecks/service.ts';
 import { evidenceDtos, evidenceOf, feedbackDtos, feedbackOf, goalDto, goalDtos, goalsOf, type EvidenceRow, type GoalRow } from './dto.ts';
 import { categoryName, categoryNamesOf, categoryUsable, getCategory, getPreset, hiddenDefaultsOf, inScope, outcomesOf, presetUsable, studentChoices } from './library.ts';
 import { studentStarters } from './starters.ts';
 import { classLocales, studentPageLanguage } from '../../../shared/classLanguage.ts';
+import { FACE_VALUES, type SimpleWay, type StudentPageView } from '../../../shared/studentPage.ts';
+import { studentPageViewFor, tileOff, tileOn } from '../links/studentPageSettings.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 
@@ -52,13 +54,10 @@ export function goalsSection(ctx: RequestContext, input: StudentPageInput): Stud
   // Sentence starters (S14d, D-152) in the languages of the student page (D-117), as the page shows them.
   const locales = classLocales(studentPageLanguage(scope.classes[0] ?? input.cls));
   const starters = studentStarters(ctx.db, subjectId, teacherIds, hiddenDefaultsOf(ctx.db, [context.teacherId]), new Set(choices.categories.map((c) => c.id)), locales);
+  // Items a teacher hid (S13c moderation) are left out of the student page.
+  const live = goalsOf(ctx.db, studentId, subjectId).filter((g) => g.hiddenAt === null);
   return {
-    // Items a teacher hid (S13c moderation) are left out of the student page.
-    goals: goalDtos(
-      ctx.db,
-      goalsOf(ctx.db, studentId, subjectId).filter((g) => g.hiddenAt === null),
-      { forStudent: true },
-    ),
+    goals: goalDtos(ctx.db, live, { forStudent: true }),
     evidence: evidenceDtos(
       ctx.db,
       evidenceOf(ctx.db, studentId, subjectId).filter((e) => e.hiddenAt === null),
@@ -70,7 +69,19 @@ export function goalsSection(ctx: RequestContext, input: StudentPageInput): Stud
     canWrite: sc ? canWriteIn(ctx, sc) : false,
     textLimits: limitsOf(ctx.db),
     starters,
+    homeGoalId: homeGoalOf(live),
   };
+}
+
+/**
+ * The goal on the child's home (S47, D-265): the goal a teacher pinned while it is open, otherwise the
+ * newest open goal, otherwise none. `rows` are the child's live, unhidden goals of one subject.
+ */
+export function homeGoalOf(rows: readonly GoalRow[]): string | null {
+  const open = rows.filter((g) => g.status === 'active' && g.deletedAt === null && g.hiddenAt === null);
+  const pinned = open.filter((g) => g.pinnedAt !== null).sort((a, b) => b.pinnedAt! - a.pinnedAt!)[0];
+  if (pinned) return pinned.id;
+  return [...open].sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))[0]?.id ?? null;
 }
 
 // ---------------------------------------------------------------- scope checks
@@ -81,6 +92,48 @@ function writableSubject(ctx: RequestContext, scope: StudentScope, subjectId: st
   const sc = options.find((c) => canWriteIn(ctx, c));
   if (!sc) throw new AppError('FEATURE_DISABLED', 'Goals cannot be changed in this subject now', { reason: 'GOALS_READ_ONLY' });
   return sc;
+}
+
+/** What the child's page offers in this subject (S47, D-262); the subject is in scope once `writableSubject` passed. */
+function pageView(ctx: RequestContext, scope: StudentScope, subjectId: string): StudentPageView {
+  const page = studentPageViewFor(ctx, scope, subjectId);
+  if (!page) throw notFound('Subject');
+  return page.view;
+}
+
+/**
+ * The words and face of a student entry against the page's layout (S47, D-263): Full needs words, as
+ * always; in Simple a face is enough for "How is it going?"; the face must be one the page offers.
+ */
+function assertEntryFits(view: StudentPageView, kind: string, body: string | undefined, confidence: number | undefined) {
+  if (body !== undefined && body.trim() === '' && !(view.layout === 'simple' && kind === 'self_assessment')) throw invalid('Write a few words first', { reason: 'WORDS_REQUIRED' });
+  if (confidence !== undefined && !(FACE_VALUES[view.faces] as readonly number[]).includes(confidence)) throw invalid('Choose one of the faces', { reason: 'FACE_NOT_OFFERED' });
+}
+
+/** The way to show work an evidence row is (Simple's ways, D-264); link and document are never a Simple way. */
+function wayOf(kind: EvidenceRow['kind'], fileKind: string | null): SimpleWay | null {
+  if (kind === 'text') return 'text';
+  if (kind === 'audio') return 'voice';
+  if (kind === 'file' && fileKind === 'image') return 'camera';
+  if (kind === 'file' && fileKind === 'video') return 'video';
+  return null;
+}
+
+/**
+ * Show my work on the page (D-262, D-264): the tile on, and in Simple a way the teacher offers. Say why
+ * (Simple: a voice recording for one goal after a face) is allowed by How is it going? alone, when the
+ * school allows voice, so it works with the Show my work tile off.
+ */
+function assertEvidenceFits(view: StudentPageView, kind: EvidenceRow['kind'], fileKind: string | null, goalId: string | undefined, schoolAudio: boolean) {
+  const sayWhy = view.layout === 'simple' && kind === 'audio' && Boolean(goalId) && tileOn(view, 'howIsItGoing') && schoolAudio;
+  if (!tileOn(view, 'showMyWork')) {
+    if (sayWhy) return;
+    throw tileOff('showMyWork');
+  }
+  if (view.layout !== 'simple') return;
+  const way = wayOf(kind, fileKind);
+  if (sayWhy || (way !== null && view.ways!.includes(way))) return;
+  throw new AppError('FEATURE_DISABLED', 'This way to show work is switched off on your page', { reason: 'WAY_OFF', way });
 }
 
 /** The student's own live goal (404 for anyone else's), with a subject they may write in. */
@@ -119,6 +172,10 @@ export function createGoal(ctx: RequestContext, input: In<typeof C.studentCreate
     const { studentId } = requireStudent(ctx);
     const scope = studentScope(ctx, studentId);
     const sc = writableSubject(ctx, scope, input.subjectId);
+    // "Children can add a goal" and "Also in their own words" (S47, D-262).
+    const view = pageView(ctx, scope, input.subjectId);
+    if (!view.newGoal) throw new AppError('FEATURE_DISABLED', 'Adding a goal is switched off on your page', { reason: 'NEW_GOAL_OFF' });
+    if (!view.ownGoal && (input.text?.trim() || !input.presetId)) throw new AppError('FEATURE_DISABLED', 'Choose one of the ready goals', { reason: 'OWN_GOAL_OFF' });
     const teacherIds = teacherIdsFor(scope, input.subjectId);
     const hidden = hiddenDefaultsOf(ctx.db, [sc.context.teacherId]);
     const preset = input.presetId ? getPreset(ctx.db, input.presetId) : undefined;
@@ -152,6 +209,8 @@ export function createGoal(ctx: RequestContext, input: In<typeof C.studentCreate
       hiddenAt: null,
       hiddenBy: null,
       achievedAt: null,
+      pinnedAt: null,
+      pinnedBy: null,
     };
     ctx.db.insert(goals).values(row).run();
     audit(ctx.db, ctx.actor, { action: 'goal.create', entity: 'goal', entityId: row.id, after: { subjectId: row.subjectId, categoryId: row.categoryId, presetId: row.presetId } }, now);
@@ -201,8 +260,12 @@ export function deleteGoal(ctx: RequestContext, goalId: string): void {
 export function addEntry(ctx: RequestContext, input: In<typeof C.studentAddEntry>): Goal {
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
     const { goal, scope } = ownGoal(ctx, input.goalId);
-    assertStudentText(ctx, textTarget(scope, goal.subjectId), input.body, ENTRY_TEXT_KIND[input.kind]);
+    const view = pageView(ctx, scope, goal.subjectId);
+    if (!tileOn(view, 'howIsItGoing')) throw tileOff('howIsItGoing');
     if (input.kind === 'self_assessment' && input.confidence === undefined) throw invalid('Choose how sure you feel', { reason: 'CONFIDENCE_REQUIRED' });
+    assertEntryFits(view, input.kind, input.body, input.confidence);
+    // A face-only entry (Simple) stores '' and has no words to check (D-263).
+    assertStudentText(ctx, textTarget(scope, goal.subjectId), input.body || null, ENTRY_TEXT_KIND[input.kind]);
     const now = ctx.now();
     const id = newId();
     ctx.db
@@ -232,7 +295,10 @@ function ownEntry(ctx: RequestContext, entryId: string) {
 export function updateEntry(ctx: RequestContext, input: In<typeof C.studentUpdateEntry>): Goal {
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
     const { entry, goal, scope } = ownEntry(ctx, input.entryId);
-    if (input.body !== undefined) assertStudentText(ctx, textTarget(scope, goal.subjectId), input.body, ENTRY_TEXT_KIND[entry.kind]);
+    const view = pageView(ctx, scope, goal.subjectId);
+    if (!tileOn(view, 'howIsItGoing')) throw tileOff('howIsItGoing');
+    assertEntryFits(view, entry.kind, input.body, input.confidence);
+    if (input.body) assertStudentText(ctx, textTarget(scope, goal.subjectId), input.body, ENTRY_TEXT_KIND[entry.kind]);
     const patch: Partial<typeof goalEntries.$inferInsert> = { updatedAt: ctx.now() };
     if (input.body !== undefined) patch.body = input.body;
     if (input.confidence !== undefined) {
@@ -261,6 +327,7 @@ export function addEvidence(ctx: RequestContext, input: In<typeof C.studentAddEv
     const { studentId } = requireStudent(ctx);
     const scope = studentScope(ctx, studentId);
     writableSubject(ctx, scope, input.subjectId);
+    const view = pageView(ctx, scope, input.subjectId);
     if (input.goalId) {
       const g = ctx.db.select().from(goals).where(eq(goals.id, input.goalId)).get();
       if (!g || g.deletedAt !== null || g.studentId !== studentId || g.subjectId !== input.subjectId) throw notFound('Goal');
@@ -269,6 +336,7 @@ export function addEvidence(ctx: RequestContext, input: In<typeof C.studentAddEv
     assertStudentText(ctx, textTarget(scope, input.subjectId), body, input.kind === 'text' ? 'evidenceText' : 'linkTitle');
     let url: string | null = null;
     let fileId: string | null = null;
+    let fileKind: string | null = null;
     if (input.kind === 'text') {
       if (!body) throw invalid('Write something first', { reason: 'EVIDENCE_TEXT_REQUIRED' });
     } else if (input.kind === 'link') {
@@ -286,7 +354,9 @@ export function addEvidence(ctx: RequestContext, input: In<typeof C.studentAddEv
       // The media flags are checked again: an admin may have switched photos or audio off since the upload (D-014).
       assertMediaAllowed(ctx.db, f.kind, 'evidence');
       fileId = f.id;
+      fileKind = f.kind;
     }
+    assertEvidenceFits(view, input.kind, fileKind, input.goalId, getMediaPolicy(ctx.db).evidenceAudio);
     const now = ctx.now();
     const row: EvidenceRow = { id: newId(), studentId, subjectId: input.subjectId, goalId: input.goalId ?? null, kind: input.kind, body, url, fileId, authorType: 'student', authorId: studentId, createdAt: now, updatedAt: now, deletedAt: null, hiddenAt: null, hiddenBy: null };
     ctx.db.insert(evidence).values(row).run();

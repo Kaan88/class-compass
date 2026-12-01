@@ -21,6 +21,7 @@ export function registerGoalRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.teacherStudentGoals, (ctx, input) => teacher.studentDetail(ctx, input.contextId, input.studentId));
   route(app, deps, C.teacherCreateGoal, (ctx, input) => teacher.createGoal(ctx, input));
   route(app, deps, C.teacherUpdateGoal, (ctx, input) => teacher.updateGoal(ctx, input));
+  route(app, deps, C.teacherPinGoal, (ctx, input) => teacher.pinGoal(ctx, input));
   route(app, deps, C.teacherAddProgress, (ctx, input) => teacher.addProgress(ctx, input));
   route(app, deps, C.teacherAssessGoal, (ctx, input) => teacher.assess(ctx, input));
   route(app, deps, C.teacherAddFeedback, (ctx, input) => teacher.addFeedback(ctx, input));

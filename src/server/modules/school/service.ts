@@ -33,6 +33,7 @@ import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { closureOutsideRange } from './closures.ts';
 import { contextModuleStates, getAvailability, mediaRecord, validateModuleConfig, type ContextModuleState } from './modules.ts';
 import { DEFAULT_THEME } from '../../../shared/themes.ts';
+import { startLayoutForGrade } from '../../../shared/studentPage.ts';
 import { assertThemeUsable, effectiveTheme, isThemeUsable } from '../themes/service.ts';
 import {
   assertClassWritable,
@@ -350,6 +351,8 @@ export function createClass(ctx: RequestContext, input: In<typeof C.createClass>
       avatarsLocked: false,
       avatarFallback: 'generated',
       avatarUploads: false,
+      // S47 (D-261): grades 1 and 2 start with the Simple student page; set once, never by a later grade change.
+      studentPageStartLayout: startLayoutForGrade(input.grade),
       soundVolume: input.soundVolume ?? DEFAULT_SOUND_VOLUME,
       quoteEnabled: input.quoteEnabled ?? true,
       timeUpSound: input.timeUpSound ?? 'voice',

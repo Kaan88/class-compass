@@ -118,7 +118,8 @@ export const studentSetAvatar = endpoint({
   method: 'PUT',
   path: '/api/student/avatar',
   access: 'student',
-  input: z.object({ spec: AvatarSpec }),
+  /** `subjectId` (S47, D-262): the subject page the child changes it from; its My avatar tile must be on. */
+  input: z.object({ spec: AvatarSpec, subjectId: Id.optional() }),
   output: StudentAvatarInfo,
 });
 
@@ -158,7 +159,8 @@ export const studentUploadPicture = endpoint({
   method: 'POST',
   path: '/api/student/avatar-picture',
   access: 'student',
-  input: z.object({}),
+  /** `subjectId` (query, S47, D-262): the subject page the child sends it from; its My avatar tile must be on. */
+  input: z.object({ subjectId: Id.optional() }),
   output: StudentPictureInfo,
 });
 /** `pending`: take the waiting picture back (deleted); `refused`: clear the refusal note; `approved`: stop using the picture (deleted). */

@@ -98,7 +98,7 @@ describe('rule engine, backfill and start fresh (items 2, 3)', () => {
     const sec = section(await ok(adaPhone.get('/api/student/page')));
     expect(sec.earned.find((e: any) => e.id === GOAL_SETTER).isNew).toBe(true);
     expect(sec.locked.find((l: any) => l.id === PLANNER).progress).toEqual({ current: 3, target: 5 });
-    expect(sec.level).toMatchObject({ level: 1, points: 1 });
+    expect(sec.level).toMatchObject({ level: 1, stars: 1 });
     // Seen once: the celebration plays only once (the page names the award rows it celebrated).
     await ok(adaPhone.post('/api/student/achievements/seen', { awardIds: [sec.earned.find((e: any) => e.id === GOAL_SETTER).awardId] }));
     expect(section(await ok(adaPhone.get('/api/student/page'))).earned[0].isNew).toBe(false);

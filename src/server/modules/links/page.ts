@@ -3,7 +3,8 @@
  * subject of the classes they are in today. Sections come from module manifests (`studentPage`) of
  * the modules enabled for that class+subject; the student id always comes from the link session.
  * When a subject is taught in more than one of the student's classes, the oldest context answers and
- * the first section of each key wins (D-085).
+ * the first section of each key wins (D-085). A section whose tile the class+subject switched off is
+ * never built, from any context of the subject (S47, D-262): the subject's page view is decided once.
  */
 import type { StudentPage, StudentPageSection } from '../../../shared/contracts/goals.ts';
 import { DEFAULT_CLASS_LANGUAGE, studentPageLanguage } from '../../../shared/classLanguage.ts';
@@ -17,6 +18,8 @@ import { getMediaPolicy } from '../school/modules.ts';
 import { videoMaxBytesFor } from '../files/service.ts';
 import { limitsOf } from '../textChecks/service.ts';
 import { studentScope } from './scope.ts';
+import { studentPageViews } from './studentPageSettings.ts';
+import { SECTION_TILE } from '../../../shared/studentPage.ts';
 import { effectiveTheme } from '../themes/service.ts';
 
 export function studentPage(ctx: RequestContext): StudentPage {
@@ -24,13 +27,17 @@ export function studentPage(ctx: RequestContext): StudentPage {
   const scope = studentScope(ctx, studentId);
   const media = getMediaPolicy(ctx.db);
   const subjects: StudentPage['subjects'] = [];
+  const views = studentPageViews(ctx, scope);
   for (const sc of scope.contexts) {
+    const view = views.get(sc.subject.id)!.view;
     let entry = subjects.find((s) => s.subjectId === sc.subject.id);
     if (!entry) {
-      entry = { subjectId: sc.subject.id, name: sc.subject.name, sections: [] };
+      entry = { subjectId: sc.subject.id, name: sc.subject.name, sections: [], page: view };
       subjects.push(entry);
     }
     for (const c of studentPageContributions(ctx.db, sc.context.id)) {
+      const tile = SECTION_TILE[c.key];
+      if (tile && !view.tiles.includes(tile)) continue;
       const taken = entry.sections.find((s) => s.key === c.key);
       if (taken && !c.merge) continue;
       const data = c.build(ctx, { studentId, context: sc.context, cls: sc.cls });

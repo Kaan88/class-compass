@@ -17,6 +17,7 @@ import { insertUser, normaliseLogin } from '../modules/auth/service.ts';
 import { ensureSchoolDefaults } from '../modules/school/defaults.ts';
 import { getSchoolSettings, type ClassRow } from '../modules/school/policy.ts';
 import { createStudentInClass } from '../modules/students/service.ts';
+import { startLayoutForGrade } from '../../shared/studentPage.ts';
 
 const SYSTEM: Actor = { type: 'system', id: null };
 
@@ -201,6 +202,8 @@ export async function seedDemo(deps: AppDeps, opts: SeedOptions = {}): Promise<D
         avatarsLocked: false,
         avatarFallback: 'generated',
         avatarUploads: false,
+        // S47 (D-261): the demo's grade-2 class 2-D starts Simple on purpose, as a new class would.
+        studentPageStartLayout: startLayoutForGrade(spec.grade),
         soundVolume: DEFAULT_SOUND_VOLUME,
         quoteEnabled: true,
         timeUpSound: 'voice',

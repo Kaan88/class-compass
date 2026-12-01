@@ -258,7 +258,11 @@ export const defaultAchievementId = (key: string) => {
 };
 
 // ---------------------------------------------------------------- private levels (D-121)
-/** Points needed for each level (Explorer 1 at 0 points … Explorer 10). Personal only, never ranked. */
+/**
+ * Stars needed for each level (Explorer 1 at 0 stars … Explorer 10). Personal only, never ranked. An
+ * achievement's tier gives its stars (`TIER_POINTS`); the child reads "stars", because "points" are
+ * Class Points (S47, D-269).
+ */
 export const LEVEL_THRESHOLDS = [0, 3, 7, 12, 18, 25, 33, 42, 52, 63] as const;
 export const LEVEL_NAMES: readonly LocalizedTextValue[] = [
   { en: 'Explorer 1: Curious seed', tr: 'Kaşif 1: Meraklı tohum' },
@@ -273,10 +277,10 @@ export const LEVEL_NAMES: readonly LocalizedTextValue[] = [
   { en: 'Explorer 10: Galaxy guide', tr: 'Kaşif 10: Galaksi rehberi' },
 ];
 
-export function levelFor(points: number): { level: number; name: LocalizedTextValue; points: number; nextAt: number | null } {
+export function levelFor(stars: number): { level: number; name: LocalizedTextValue; stars: number; nextAt: number | null } {
   let i = 0;
-  while (i + 1 < LEVEL_THRESHOLDS.length && points >= LEVEL_THRESHOLDS[i + 1]!) i++;
-  return { level: i + 1, name: LEVEL_NAMES[i]!, points, nextAt: LEVEL_THRESHOLDS[i + 1] ?? null };
+  while (i + 1 < LEVEL_THRESHOLDS.length && stars >= LEVEL_THRESHOLDS[i + 1]!) i++;
+  return { level: i + 1, name: LEVEL_NAMES[i]!, stars, nextAt: LEVEL_THRESHOLDS[i + 1] ?? null };
 }
 
 /** A manual award can be undone from the classroom for this long; later it is a PIN-gated revoke. */

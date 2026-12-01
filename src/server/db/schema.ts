@@ -18,6 +18,7 @@ import { NOTIFICATION_CATEGORIES, NOTIFICATION_ENTITIES } from '../../shared/not
 import { SIGN_IN_EVENT_KINDS, type SignInCounts } from '../../shared/signInAlerts.ts';
 import { REFUSAL_REASONS } from '../../shared/avatarPictures.ts';
 import { LESSON_GOAL_OUTCOMES } from '../../shared/lessonGoals.ts';
+import { STUDENT_LAYOUTS, type StudentPageSettings, type TileSet } from '../../shared/studentPage.ts';
 
 export type LocalizedText = { en?: string; tr?: string };
 
@@ -154,6 +155,12 @@ export const classes = sqliteTable(
     avatarFallback: text('avatar_fallback', { enum: ['generated', 'initials'] }).notNull().default('generated'),
     /** S24 (D-184): students of the class may send their own avatar picture (a teacher checks each one). Off by default. */
     avatarUploads: integer('avatar_uploads', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * S47 (D-261): the student-page layout a class+subject of this class starts with until a teacher
+     * saves its settings. Set once when the class is made (Simple for grades 1 and 2); a later grade
+     * change never flips it. Every class made before S47 is Full.
+     */
+    studentPageStartLayout: text('student_page_start_layout', { enum: STUDENT_LAYOUTS }).notNull().default('full'),
     archivedAt: integer('archived_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
@@ -178,6 +185,30 @@ export const teachingContexts = sqliteTable(
     index('teaching_contexts_class_idx').on(t.classId),
     index('teaching_contexts_teacher_idx').on(t.teacherId),
   ],
+);
+
+/**
+ * The student page of one class+subject (S47, D-260): the layout, each layout's tiles and order, the
+ * Simple options and Listen. Keyed by class and subject, not by teaching context, so co-teachers share
+ * one row. No row = the defaults (`defaultStudentPageSettings` with the class's start layout), computed
+ * on read; a student page read never writes. No student column.
+ */
+export const studentPageSettings = sqliteTable(
+  'student_page_settings',
+  {
+    classId: text('class_id').notNull().references(() => classes.id),
+    subjectId: text('subject_id').notNull().references(() => subjects.id),
+    layout: text('layout', { enum: STUDENT_LAYOUTS }).notNull(),
+    simpleJson: text('simple_json', { mode: 'json' }).$type<TileSet>().notNull(),
+    fullJson: text('full_json', { mode: 'json' }).$type<TileSet>().notNull(),
+    faces: integer('faces').notNull(),
+    ownGoal: integer('own_goal', { mode: 'boolean' }).notNull(),
+    waysJson: text('ways_json', { mode: 'json' }).$type<StudentPageSettings['ways']>().notNull(),
+    listen: integer('listen', { mode: 'boolean' }).notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [primaryKey({ columns: [t.classId, t.subjectId] })],
 );
 
 /** Admin-controlled global availability per module (ACC-12, CFG-1, D-014). */
@@ -1251,6 +1282,9 @@ export const goals = sqliteTable(
     hiddenBy: text('hidden_by'),
     /** When the goal became achieved (S13c review): the achievement rules date "goal reached" by this, not by `updatedAt`. */
     achievedAt: integer('achieved_at'),
+    /** S47 (D-265): a teacher pinned this goal to the child's home; at most one per student and subject. */
+    pinnedAt: integer('pinned_at'),
+    pinnedBy: text('pinned_by'),
   },
   (t) => [index('goals_student_subject_idx').on(t.studentId, t.subjectId)],
 );

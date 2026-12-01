@@ -50,6 +50,7 @@ export function goalDtos(db: Db, rows: readonly GoalRow[], opts: { forStudent?: 
       .map((e) => ({ id: e.id, kind: e.kind, authorType: e.authorType, body: e.body, confidence: e.confidence, createdAt: e.createdAt, updatedAt: e.updatedAt, ...(e.hiddenAt !== null ? { hidden: true } : {}) })),
     assessments: assessments.filter((a) => a.goalId === g.id).map((a) => ({ id: a.id, outcome: a.outcome as GoalOutcome, createdAt: a.createdAt })),
     ...(g.hiddenAt !== null ? { hidden: true } : {}),
+    pinned: g.pinnedAt !== null,
   }));
 }
 

@@ -17,6 +17,7 @@ import { notify } from '../../lib/notify.ts';
 import { requireStudent, requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { studentScope } from '../links/scope.ts';
+import { assertAvatarTileOn } from '../links/studentPageSettings.ts';
 import { assertClassWritable, assertTeachesClass, getClass, isClassWritable } from '../school/policy.ts';
 import { taughtClassIds } from '../school/service.ts';
 import { liveClassIdsOf, rosterRows } from '../students/service.ts';
@@ -55,6 +56,7 @@ export function setOwnAvatar(ctx: RequestContext, input: In<typeof C.studentSetA
     const scope = studentScope(ctx, studentId);
     if (!scope.classes.length) throw notFound('Class');
     if (scope.classes.some((c) => c.avatarsLocked)) throw new AppError('FORBIDDEN', 'Your teacher has paused avatar changes', { reason: 'AVATAR_LOCKED' });
+    assertAvatarTileOn(ctx, scope, input.subjectId);
     const earned = new Set(earnedDefaultKeys(ctx.db, studentId));
     const missing = lockedPartsOf(input.spec).filter((k) => !earned.has(AVATAR_UNLOCKS[k]!));
     if (missing.length) throw new AppError('FORBIDDEN', 'Earn the badge first to use this part', { reason: 'AVATAR_PART_LOCKED', parts: missing });

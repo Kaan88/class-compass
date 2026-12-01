@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { studentPage } from '../../../shared/contracts/goals.ts';
 import * as C from '../../../shared/contracts/links.ts';
+import * as P from '../../../shared/contracts/studentPageSettings.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { currentStudentLinkId, route, STUDENT_SESSION_ABSOLUTE_MS, studentCookieName } from '../../lib/http.ts';
 import { onStudentCreated } from '../students/service.ts';
 import { studentPage as buildStudentPage } from './page.ts';
 import * as svc from './service.ts';
+import * as pageSettings from './studentPageSettings.ts';
 
 /**
  * Outer bound on exchange requests per minute per address (STU-4): several classes behind one school
@@ -51,4 +53,7 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
   // Administrators: the student's link on the admin student page, and the same emergency actions.
   route(app, deps, C.adminStudentLink, (ctx, input) => svc.adminLink(ctx, input.studentId));
   route(app, deps, C.adminEmergencyLink, (ctx, input) => svc.emergencyLink(ctx, input));
+  // The Student page panel of a class+subject (S47, D-260): layout, tiles, options.
+  route(app, deps, P.getStudentPageSettings, (ctx, input) => pageSettings.getForTeacher(ctx, input.contextId));
+  route(app, deps, P.setStudentPageSettings, (ctx, input) => pageSettings.setForTeacher(ctx, input));
 }
