@@ -36,6 +36,18 @@ Açmak için bir kutucuğa dokun. Yalnızca öğretmeninin bu sınıf ve ders i�
 
 Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** ve çizgiler nerede olduğunu söyler. **İleri** devam eder, **Geri** bir adım geri gider (telefonunun geri tuşu da olur). Kaydedince başladığın yere dönersin ve kaydedildiğini söyleyen yeşil bir satır görürsün. Bir düğme hiçbir zaman öylece gri kalmaz: bir şey eksikse sana söyler, örneğin **Önce birkaç sözcük yaz.**
 
+## Sayfan basit sayfaysa
+
+Öğretmenin sınıfına daha büyük kutucuklu, daha az yazılı ve daha kısa adımlı **basit bir sayfa** verebilir. Basit sayfa şöyle çalışır:
+
+- Ana ekranda hedefinin altında en fazla beş büyük kutucuk vardır. **Yeni hedef**, **Hedeflerim** içindeki bir düğmedir (öğretmenin hedef eklemene izin veriyorsa).
+- **Yeni hedef** iki adımdır: neyde daha iyi olmak istediğini seç, sonra bir hedefe dokun ve **Hedefim bu** düğmesine bas. Öğretmenin izin veriyorsa hedefini **Kendi sözlerimle** de yazabilirsin.
+- **Nasıl gidiyor?**: bir yüze dokun (üç ya da beş yüz olur, öğretmenin seçer). Bu kadarı yeter. İstersen **Nedenini yaz** düğmesine dokunup birkaç sözcük yaz ya da **Nedenini söyle** düğmesine dokunup sesini kaydet (yalnızca okulun ses kaydına izin veriyorsa). Sonra **Tamam** düğmesine dokun.
+- **Çalışmamı göster**: öğretmeninin seçtiği yollardan birine dokun, örneğin **Fotoğraf çek**, **Söyle**, **Yaz** ya da **Videoya çek**. **Çalışmamı kaydet** düğmesine basmadan önce çalışmanı görür ya da dinlersin. Henüz seçilecek bir yol yoksa sayfada **Öğretmenin henüz bir yol seçmedi.** yazar.
+- Kaydettikten sonra bir kartta adınla birlikte **Harikasın** yazar. Geri dönmek için **Tamam** düğmesine dokun.
+- **Başarılarım** başarılarını büyük resimlerle gösterir. Ne için verildiğini görmek için birine dokun. Altında kazanabileceğin sıradaki iki başarı vardır.
+- **Avatarım** ekranında hazır avatarlar, **Sürpriz yap** ve sınıfın izin veriyorsa **Kendi resmimi kullan** vardır. Avatarı parça parça yapmak tam sayfadadır.
+
 ## Yeni hedef
 
 ![Kendi sözlerinle hedef yazmak ve cümle başlangıçları](../img/tr/student-new-goal.png)

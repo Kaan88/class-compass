@@ -36,6 +36,18 @@ Tap a tile to open it. You only see the tiles your teacher chose for this class 
 
 Most tiles open a few short steps. **Step 1 of 3** and the bars at the top tell you where you are. **Next** goes on, **Back** goes back one step (the back button of your phone works too), and when you save you come back to where you started, with a green line that says it is saved. A button never just stays grey: if something is missing, it tells you, for example **Write a few words first.**
 
+## If your page is the simple page
+
+Your teacher can give your class a **simple page**, with bigger tiles, fewer words and shorter steps. It works like this:
+
+- Home has at most five big tiles under your goal. **New goal** is a button inside **My goals** (if your teacher lets you add goals).
+- **New goal** has two steps: choose what you want to get better at, then tap a goal and **This is my goal**. If your teacher allows it, you can also write the goal in **My own words**.
+- **How is it going?**: tap a face (three or five faces, your teacher chooses). That is enough. If you want, tap **Write why** and write a few words, or **Say why** and record your voice (only when your school allows voice recordings). Then tap **Done**.
+- **Show my work**: tap one of the ways your teacher chose, for example **Take a picture**, **Say it**, **Write it** or **Film it**. You see or hear your work before **Save my work**. If there is no way to choose yet, the page says **Your teacher has not chosen a way yet.**
+- After you save, a card says **Great job** with your name. Tap **OK** to go back.
+- **My achievements** shows your achievements as big pictures. Tap one to see what it is for. Under them are the next two achievements you can earn.
+- **My avatar** has the ready-made avatars and **Surprise me**, and **Use my own picture** if your class allows it. Making an avatar part by part is on the full page.
+
 ## New goal
 
 ![Writing a goal in your own words, with sentence starters](../img/en/student-new-goal.png)
