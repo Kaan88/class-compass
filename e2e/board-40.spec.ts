@@ -546,6 +546,12 @@ for (const classSize of CLASS_SIZES) {
             try {
               await showClass(p, cls);
               await expect(p.locator('.cc-student-card [data-mark="classPoints"]')).toHaveCount(cls.size);
+              // S45 (D-234, owner 2026-12-01): on a default board with Class Points on, the Class Points box is on the board
+              // beside the counters, and the counters do not wrap (no content taller than its box).
+              await expect(p.locator('.cc-lesson-box[data-box="classPointsBoard"]')).toBeVisible();
+              const counters = p.locator('.cc-lesson-box[data-box="counters"] > .cc-lesson-box__body');
+              await expect(counters).toBeVisible();
+              expect(await counters.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `${size.name}: the counters fit their box`).toBe(true);
               const images = p.locator('.cc-student-card [data-avatar="replacement"] img');
               await expect.poll(() => images.evaluateAll((els) => els.filter((e) => (e as HTMLImageElement).naturalWidth === 512).length)).toBe(cls.size);
               const label = `${size.name} ${classSize} characters and marks`;

@@ -29,7 +29,8 @@ export const classPointsDashboardSlot: DashboardSlot = {
 
 /**
  * S45 (D-234): the box the class reads (the last points given), separate from the give button. It is never
- * a dock button: until the teacher shows it as a box it is parked (`BOX_CATALOGUE.classPointsBoard`).
+ * a dock button: it is on the board from the start beside the counters, and parked (in the layout's dock list, not
+ * drawn) when the teacher takes it off or the row has no room (`BOX_CATALOGUE.classPointsBoard`).
  */
 export const classPointsBoardSlot: DashboardSlot = {
   key: 'classPointsBoard',

@@ -146,8 +146,13 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await view.getByTestId('achievements-give').click();
     const award = d.getByTestId('achievements-dialog');
     await award.locator('label', { hasText: second.fullName }).getByTestId('achievements-student').check();
-    const badge = award.getByTestId('achievements-badge').first();
-    const badgeName = (await badge.locator('strong').innerText()).trim();
+    // The server is shared with the other specs: pick a badge this child does not hold yet (a held one gives no moment).
+    const held = new Set(((await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/students/${second.id}/achievements`)).body.awards as Array<{ name: { en?: string }; revokedAt: number | null }>).filter((x) => !x.revokedAt).map((x) => x.name.en));
+    const badgeNames = (await award.getByTestId('achievements-badge').locator('strong').allInnerTexts()).map((x) => x.trim());
+    const freeAt = badgeNames.findIndex((n) => !held.has(n));
+    expect(freeAt, 'a badge the child does not hold').toBeGreaterThanOrEqual(0);
+    const badge = award.getByTestId('achievements-badge').nth(freeAt);
+    const badgeName = badgeNames[freeAt]!;
     await badge.click();
     await award.getByTestId('achievements-confirm').click();
     const moment = d.getByTestId('achievements-moment');

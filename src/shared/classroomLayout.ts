@@ -49,7 +49,9 @@ export interface BoxSpec {
    * student grid (which costs the grid height).
    */
   nextTo?: { key: BoxKey; w: number };
-  /** With `nextTo`: the widths of the whole row once this box is added to it (only when the row holds exactly those boxes). */
+  /** With `nextTo`: where the box goes when the `nextTo` box is not in a row (off or docked), e.g. beside the focus. */
+  nextToFallback?: { key: BoxKey; w: number };
+  /** With `nextTo`: the widths of the whole row once this box is added to it, only while the row holds exactly those boxes at their default widths (a teacher's own widths are kept: the widest box gives room). */
   rowWidths?: Partial<Record<BoxKey, number>>;
   /**
    * S38a (D-226): while this box is offered it stands in for that one (which is then not offered, see
@@ -95,7 +97,7 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
    * button. On the board from the start (the owner, 2026-12-01): in the second row after the counters (focus 3, counters 6,
    * box 3: the width the counters need without wrapping; 4/5/3 and the timer row broke the 40-children fit), so no row changes height. Taken off by the teacher it is parked (`parked`).
    */
-  classPointsBoard: spec('classPointsBoard', { minW: 3, parked: true, nextTo: { key: 'counters', w: 3 }, rowWidths: { focus: 3, counters: 6, classPointsBoard: 3 } }),
+  classPointsBoard: spec('classPointsBoard', { minW: 3, parked: true, nextTo: { key: 'counters', w: 3 }, nextToFallback: { key: 'focus', w: 3 }, rowWidths: { focus: 3, counters: 6, classPointsBoard: 3 } }),
 };
 
 export const isBoxKey = (k: string): k is BoxKey => (BOX_KEYS as readonly string[]).includes(k);
@@ -182,7 +184,8 @@ export function migrateLayout(value: unknown): unknown {
   if (!parsed.success) return value;
   const l = parsed.data;
   if (placedKeys(l).includes('classPointsBoard')) return value;
-  // The strip was docked by the teacher (no box anywhere): she took it off the board, so the box stays off it (parked).
+  // The give button is in the stored dock and the box nowhere: the teacher arranged her board herself (she docked the old strip, or placed
+  // the give button), so the box is not added to it unasked; it waits parked in the dock list.
   if (l.dock.includes('classPoints')) return { ...l, dock: [...l.dock, 'classPointsBoard'] } satisfies ClassroomLayout;
   if (!l.rows.some((r) => r.boxes.some((b) => b.key === 'classPoints'))) return value;
   return {
@@ -306,10 +309,9 @@ export function insertNewRow(l: ClassroomLayout, at: number, key: BoxKey, h: num
  * Where the default layout puts a row box: its row's other boxes (partners), index and size. A box that
  * is not in the default layout but names a `nextTo` box goes right after that box, in that box's row.
  */
-function defaultPlacement(key: BoxKey) {
+function defaultPlacement(key: BoxKey, near: { key: BoxKey; w: number } | undefined = BOX_CATALOGUE[key].nextTo) {
   const ri = DEFAULT_LAYOUT.rows.findIndex((r) => r.boxes.some((b) => b.key === key));
   if (ri < 0) {
-    const near = BOX_CATALOGUE[key].nextTo;
     if (!near) return null;
     const nri = DEFAULT_LAYOUT.rows.findIndex((r) => r.boxes.some((b) => b.key === near.key));
     return { ri: nri, index: 1, w: near.w, h: nri >= 0 ? DEFAULT_LAYOUT.rows[nri]!.h : 1, partners: [near.key], after: near.key };
@@ -320,26 +322,30 @@ function defaultPlacement(key: BoxKey) {
 }
 
 /**
- * Add a box to the rows: beside its partners from the default layout (or its `nextTo` box) when they
- * are there, else in a new row above the student grid, else in any row with room. Returns false when it fits nowhere.
+ * Add a box to the rows: beside its partners from the default layout (or its `nextTo` box, else its `nextToFallback`)
+ * when they are there, else (unless `onlyBesidePartners`) in a new row above the student grid, else in any row with room.
+ * Returns false when it fits nowhere.
  */
 export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyBesidePartners = false): boolean {
-  const d = defaultPlacement(key);
-  if (d) {
-    const ri = l.rows.findIndex((r) => r.boxes.some((b) => d.partners.includes(b.key)));
-    if (ri >= 0) {
-      const row = l.rows[ri]!;
-      // Same side of its partners as in the default layout (or right after its `nextTo` box).
-      const firstPartner = row.boxes.findIndex((b) => d.partners.includes(b.key));
-      const index = d.after ? row.boxes.findIndex((b) => b.key === d.after) + 1 : d.index === 0 ? firstPartner : row.boxes.length;
-      if (insertIntoRow(l, ri, index, key, d.w)) {
-        // `rowWidths`: the widths this box wants its row to have, when the row holds exactly those boxes and they all stay valid.
-        const want = BOX_CATALOGUE[key].rowWidths;
-        const fits = want && row.boxes.length === Object.keys(want).length && row.boxes.every((b) => want[b.key] !== undefined && want[b.key]! >= BOX_CATALOGUE[b.key].minW);
-        if (fits) for (const b of row.boxes) b.w = want[b.key]!;
-        return true;
-      }
-    }
+  const spec = BOX_CATALOGUE[key];
+  const inDefault = DEFAULT_LAYOUT.rows.some((r) => r.boxes.some((b) => b.key === key));
+  const candidates = (inDefault ? [defaultPlacement(key)] : [spec.nextTo, spec.nextToFallback].map((n) => defaultPlacement(key, n))).filter((c): c is NonNullable<typeof c> => c !== null);
+  const d = candidates[0];
+  for (const c of candidates) {
+    const ri = l.rows.findIndex((r) => r.boxes.some((b) => c.partners.includes(b.key)));
+    if (ri < 0) continue;
+    const row = l.rows[ri]!;
+    // Same side of its partners as in the default layout (or right after its `nextTo` box).
+    const firstPartner = row.boxes.findIndex((b) => c.partners.includes(b.key));
+    const index = c.after ? row.boxes.findIndex((b) => b.key === c.after) + 1 : c.index === 0 ? firstPartner : row.boxes.length;
+    const before = row.boxes.map((b) => ({ key: b.key, w: b.w }));
+    if (!insertIntoRow(l, ri, index, key, c.w)) continue;
+    // `rowWidths`: the widths this box wants its row to have, only when the row held exactly those boxes at their default widths.
+    const want = spec.rowWidths;
+    const defaultW = (k: BoxKey) => DEFAULT_LAYOUT.rows.flatMap((r) => r.boxes).find((b) => b.key === k)?.w;
+    const fits = want && row.boxes.length === Object.keys(want).length && before.every((b) => defaultW(b.key) === b.w) && row.boxes.every((b) => want[b.key] !== undefined && want[b.key]! >= BOX_CATALOGUE[b.key].minW);
+    if (fits) for (const b of row.boxes) b.w = want[b.key]!;
+    return true;
   }
   const si = studentsRowIndex(l);
   if (onlyBesidePartners) return false;
@@ -405,6 +411,22 @@ export function effectiveLayout(storedRaw: unknown, available: ReadonlySet<BoxKe
   for (const k of BOX_KEYS) {
     if (!isAvailable(k) || placed.has(k)) continue;
     const s = BOX_CATALOGUE[k];
+    if (s.defaultPlace === 'row' && !s.parked) {
+      // Beside its partners; when a parked-kind box (the Class Points box) is what fills the row, that box is parked so this one
+      // fits without a new row (Today's goal wins, D-188: the student grid keeps its height).
+      if (addRowBox(l, k, 1, true)) continue;
+      const c = cloneLayout(l);
+      const evicted = c.rows.flatMap((r) => r.boxes.map((b) => b.key)).filter((x) => BOX_CATALOGUE[x].parked);
+      for (const x of evicted) {
+        removeFromRows(c, x);
+        c.dock.push(x);
+      }
+      if (evicted.length && addRowBox(c, k, 1, true)) {
+        l.rows = c.rows;
+        l.dock = c.dock;
+        continue;
+      }
+    }
     // A parked box never takes a row of height from the student grid (40 children must fit): no room beside its partners, it is parked.
     if (s.defaultPlace === 'row' && addRowBox(l, k, 1, s.parked)) continue;
     if (s.dock) l.dock.push(k);
@@ -453,6 +475,10 @@ export function storableLayout(edited: ClassroomLayout, storedRaw: unknown, show
     }
     if (isValidLayout(next)) out = next;
   }
+  // A parked box the teacher took off the board is remembered while its module is off here: the edited layout was built from
+  // what is available, so it has dropped the parked key; the stored one still holds it (also for "all my classes").
+  const kept = base.dock.filter((k) => BOX_CATALOGUE[k].parked && !isAvailable(k) && !placedKeys(out).includes(k));
+  if (kept.length) out = { ...cloneLayout(out), dock: [...out.dock, ...kept] };
   return out;
 }
 

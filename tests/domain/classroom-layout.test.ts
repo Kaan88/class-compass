@@ -386,12 +386,59 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(crowded.dock).toContain('classPointsBoard');
     });
 
-    it('a layout stored before S45 with the give strip docked keeps the box off the board', () => {
+    it('a stored layout that has the give button in its dock and no box was arranged by the teacher: the box is not added to the board unasked', () => {
       const old = cloneLayout(DEFAULT_LAYOUT);
       old.dock = old.dock.map((k) => (k === 'achievements' ? 'classPoints' : k)) as BoxKey[];
       const board = effectiveLayout(old, points);
       expect(findBox(board, 'classPointsBoard')).toBeNull();
       expect(board.dock).toContain('classPointsBoard');
+    });
+
+    it("Today's goal wins over the box in either order: no new row, the student grid keeps its height (D-188)", () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
+      // Box stored beside the counters (3 / 6 / 3), the goal switched on later: the box is parked, the goal sits beside the focus.
+      const stored = effectiveLayout(null, points);
+      const later = effectiveLayout(stored, withGoal);
+      expect(layoutIssues(later)).toEqual([]);
+      expect(later.rows.map((r) => r.h)).toEqual(DEFAULT_LAYOUT.rows.map((r) => r.h));
+      expect(findBox(later, 'lessonGoal')).not.toBeNull();
+      expect(findBox(later, 'classPointsBoard')).toBeNull();
+      expect(later.dock).toContain('classPointsBoard');
+      // Nothing stored, both at once: the same board.
+      expect(effectiveLayout(null, withGoal)).toEqual(later);
+      // The goal switched off again leaves the box parked (it was taken off the board), not re-added.
+      expect(findBox(effectiveLayout(later, points), 'classPointsBoard')).toBeNull();
+    });
+
+    it("without the counters in a row the box goes beside the focus; a teacher's own widths are kept", () => {
+      const noCounters = toDock(effectiveLayout(null, new Set<BoxKey>(base)), 'counters');
+      const board = effectiveLayout(noCounters, points);
+      expect(layoutIssues(board)).toEqual([]);
+      const row = board.rows.find((r) => r.boxes.some((b) => b.key === 'focus'))!;
+      expect(row.boxes.map((b) => b.key)).toEqual(['focus', 'classPointsBoard']);
+      expect(board.rows.map((r) => r.h)).toEqual(DEFAULT_LAYOUT.rows.map((r) => r.h));
+      // Her own widths (focus 6, counters 6): not forced to 3 / 6 / 3; the box fits by shrinking the widest, minimums kept.
+      const mine = cloneLayout(DEFAULT_LAYOUT);
+      mine.rows[1]!.boxes = [{ key: 'focus', w: 6 }, { key: 'counters', w: 6 }];
+      const shown = effectiveLayout(mine, points);
+      expect(layoutIssues(shown)).toEqual([]);
+      const ws = Object.fromEntries(shown.rows[1]!.boxes.map((b) => [b.key, b.w]));
+      expect(ws.classPointsBoard).toBe(3);
+      expect(ws.focus! >= 3 && ws.counters! >= 4).toBe(true);
+      expect(ws).not.toEqual({ focus: 3, counters: 6, classPointsBoard: 3 });
+    });
+
+    it('a box she took off the board is remembered while Class Points is off in a class (save for the class and for all classes)', () => {
+      const removed = toDock(effectiveLayout(null, points), 'classPointsBoard');
+      const off = new Set<BoxKey>(base);
+      const shownOff = effectiveLayout(removed, off);
+      expect(shownOff.dock).not.toContain('classPointsBoard');
+      const edited = toDock(shownOff, 'counters');
+      const stored = storableLayout(edited, removed, shownOff, off, new Set<BoxKey>(['counters']));
+      expect(stored.dock).toContain('classPointsBoard');
+      expect(layoutIssues(stored)).toEqual([]);
+      // Switched on again later: still off the board.
+      expect(findBox(effectiveLayout(stored, points), 'classPointsBoard')).toBeNull();
     });
 
     it('a layout stored before S45 with the strip in a row keeps the box in its place and gets the give button in the dock', () => {
