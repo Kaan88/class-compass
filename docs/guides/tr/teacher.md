@@ -426,14 +426,15 @@ Aklınızda olsun:
 
 - Bir çocuğun toplamı hiçbir zaman 0'ın altına inmez: 0 puandayken verilen eksi puan kaydedilir ama toplam 0 kalır.
 - **Geri al**, verdiğiniz puanı ve tam olarak bu puanın kazandırdığı ödül basamaklarını ve Sınıf Puanları başarılarını, puanın sunucuya ulaştığı andan başlayarak 10 dakika içinde geri alır (çevrimdışı geçen süre, puan sunucuya ulaşana kadar sayılmaz). Yapıldı olarak işaretlediğiniz bir ayrıcalık ve çocuğun önceki puanlarının hâlâ desteklediği bir basamak kalır. Puan çevrimdışından döndüğünde 10 dakika geçmişse puan durur; öğretmen alanından geri alırsınız (aşağıda).
-- Çocuğun tahtadaki kartında toplam yazıyla görünür ("48 puan").
-- **Sınıf Puanları kutusu** düğmeden ayrıdır: yalnızca dersteki son değişikliği, sınıfın okuyabileceği büyük harflerle gösterir; içinde düğme yoktur. Başlangıçtan beri panodadır: bugünün odağı ve sayaçların bulunduğu satırdadır (sayaçlar yoksa bugünün odağının yanındadır; Günün hedefi açıkken yeri hedef alır ve kutu ekran dışında başlar). **Yerleşimi düzenle** ekranında kutuyu taşıyabilir ya da boyutlandırabilirsiniz; **Ekrandan kaldır** kutuyu kaldırır ve siz ders araçlarının altından **Kutu olarak göster**'i seçene ya da kutuyu bir satıra sürükleyene (bir satır yüksekliği yeter) kadar geri gelmez. İsterseniz puan verme ekranının kendisini de kutu olarak yerleştirebilirsiniz (**Puan ver** düğmesi). Bu değişiklikten önce düzenlediğiniz bir panoda kutu koyduğunuz yerde kalır, **Puan ver** düğmesi de ders araçlarına eklenir.
+- Çocuğun tahtadaki kartında toplam, sağ üst köşede küçük bir yıldız etiketiyle görünür ("★ 48"; toplam 0 iken hiçbir şey görünmez). Puan verildikten sonra kartın sayaç satırının üzerinde 30 saniye boyunca değişikliği gösteren bir şerit belirir ("+2 Harika fikir"; kartta yer varsa kuralın sözcükleriyle). Şerit **+** düğmesini hiçbir zaman örtmez, şerit görünürken düğme çalışmaya devam eder; şerit gelirken ya da giderken tahtada hiçbir şey yer değiştirmez. Artı puan yavaşça belirir ve kaybolur (hareket azaltıldığında ya da sınıfın animasyonları kapalıyken bu olmaz).
+- Sınıf kartlarındaki hatırlatma düzeyi üç küçük karedir: hiçbiri dolu değilse İyi, biri doluysa Birkaç, ikisi doluysa Epey, üçü ve "!" Çok sayıda demektir. Ekran okuyucular düzeyi sözcükle söyler; Sayaçlar sayfası ve raporlar sözcükleri göstermeye devam eder.
+- **Sınıf Puanları kutusu** düğmeden ayrıdır: yalnızca dersteki son değişikliği, sınıfın okuyabileceği büyük harflerle gösterir; içinde düğme yoktur. Başlangıçtan beri panodadır: bugünün odağı ve sayaçların bulunduğu satırdadır (sayaçlar yoksa bugünün odağının yanındadır). **Günün hedefi** de açıksa ikinci satırda bugünün odağı, günün hedefi ve Sınıf Puanları kutusu yer alır; sayaçlar da yukarı, sürenin yanına geçer. Bunları hangi sırayla açtığınız fark etmez. Kendi düzenlediğiniz bir panoda kutu ikinci satıra eklenir; sayaçlar yalnızca o satır doluysa sürenin yanına geçer, başka hiçbir şey değişmez. **Yerleşimi düzenle** ekranında kutuyu taşıyabilir ya da boyutlandırabilirsiniz; **Ekrandan kaldır** kutuyu kaldırır ve siz ders araçlarının altından **Kutu olarak göster**'i seçene ya da kutuyu bir satıra sürükleyene (bir satır yüksekliği yeter) kadar geri gelmez. İsterseniz puan verme ekranının kendisini de kutu olarak yerleştirebilirsiniz (**Puan ver** düğmesi). Bu değişiklikten önce düzenlediğiniz bir panoda kutu koyduğunuz yerde kalır, **Puan ver** düğmesi de ders araçlarına eklenir.
 
 ### Eksi puan: sınıf ne görür?
 
 Eksi puana izin verilir ve sınıf onu görebilir, ama yalnızca verildiği derste ve kısa bir süre için; ses de animasyon da yoktur:
 
-- çocuğun kartında **30 saniye** ("−1 Dinlemedi": simge ve sözcüklerle, yalnızca renkle değil);
+- çocuğun kartında **30 saniye**, sayaç satırının üzerindeki şeritte ("−1 Dinlemedi": simge ve yer varsa sözcüklerle, yalnızca renkle değil; yavaşça belirip kaybolmaz);
 - **Sınıf Puanları** kutusunda son değişiklik olarak, yine 30 saniye;
 - puan verme ekranındaki **Bu derste verilenler** listesinde, ders bitene kadar (**Geri al** bu listededir).
 
@@ -478,13 +479,22 @@ Basamaklar şöyle çalışır:
 ## Sınıf Puanları karakterleri
 
 **Sınıf kurulumu → İlerleme → Karakterlerim** bölümündeki kütüphane tüm sınıflarınız için ortaktır.
-Başlangıçta üç özgün karakter vardır. Okul yüklemeye izin veriyorsa en fazla 8 MB boyutunda
-hareketsiz bir JPG, PNG veya WebP ekleyin. Resimde gerçek bir çocuk ya da kamuya mal olmamış bir kişi
-olmadığını ve resmi sınıfta kullanma hakkınız olduğunu onaylayın. **Birden fazla resim** bölümünde
-birkaç resmi birlikte ya da resimlerin bulunduğu tek bir .zip dosyasını seçebilirsiniz (bir seferde
-en fazla 50 resim ve 90 MB; .zip dosyası en fazla 50 MB): onayı hepsi için bir kez verirsiniz,
-her resim adını dosya adından alır (adı sonradan değiştirebilirsiniz) ve hangi resimlerin eklendiği,
-hangilerinin neden eklenemediği bir listede gösterilir. Yükleme okul genelinde kapalıysa sayfa bunu
+Başlangıçta üç özgün karakter vardır. Karakterler her yerde **daire** içinde gösterilir. Okul yüklemeye
+izin veriyorsa **Karakter resimleri ekle** bölümünü kullanın: bir resim, birkaç resim ya da resimlerden
+oluşan bir .zip dosyası seçin (her biri en fazla 8 MB olan hareketsiz JPG, PNG veya WebP) ya da onları
+sayfaya bırakın. Her resim hemen, çocukların göreceği gibi yuvarlak bir önizlemeyle, dosya adı ve bir ad
+alanıyla görünür. Dosya adı anlamlıysa ad oradan doldurulur ("gece_baykusu_v2_son.png" "Gece baykusu"
+olur); "IMG_2041.jpg" gibi bir kamera ya da ekran görüntüsü adı kullanılmaz ve siz bir ad yazana kadar
+resim **Ad gerekli** diye işaretlenir. **Ayarla (isteğe bağlı)** ile bir resmi daire içinde taşıyıp
+yakınlaştırabilirsiniz; kullanmazsanız resmin ortası alınır. **Kaldır** resmi listeden çıkarır. Çok
+büyük ya da resim olmayan bir dosya nedeniyle birlikte gösterilir ve eklenmez. Resimlerde gerçek bir
+çocuk ya da kamuya mal olmamış bir kişi olmadığını ve onları sınıfınızda kullanma hakkınız olduğunu
+onaylayan kutuyu işaretleyin, sonra **5 resim ekle** düğmesine basın (düğme kaç resim ekleyeceğini
+söyler). Eksik bir şey varsa düğmenin altındaki satır neyin eksik olduğunu söyler (bir ad, onay kutusu)
+ve düğmeye basınca oraya gidersiniz. Sonra bir satır kaç resmin eklendiğini söyler; eklenen resimler siz
+sayfadayken kütüphanenizde **Yeni** diye işaretlenir. Sunucunun ekleyemediği bir resim nedeniyle ve
+**Bunları yeniden dene** düğmesiyle listelenir. Sayfaya bir seferde en fazla 150 resim sığar; resimler en
+fazla 50 resim ve 90 MB'lık gruplar halinde gönderilir. Yükleme okul genelinde kapalıysa sayfa bunu
 söyler; bir yönetici **Modüller ve medya** bölümünden açabilir. İlk dersten itibaren seçilebilmesi
 için **Resmi düzenle** bölümünde **Başlangıç seti** seçeneğini açın. Bir karakterin farklı aşamalarda
 resimleri olsun istiyorsanız **Aşamalı karakter oluştur** düğmesine basın ve her resme bir aşama numarası verin.
@@ -499,7 +509,8 @@ cihazın getirdiği kutlama, biri seçmeye başlamadıkça kendiliğinden kapan�
 basamağı ancak resmi varsa yeniden kullanılabilir; önce **Resimleri düzenle** düğmesini kullanın.
 
 Sonradan seçim yapmak için tahtada çocuğun adına dokunup **Karakter seç** düğmesine basın. Çocuk
-başlangıç setinden veya açtığı resimlerden birini seçip **Bu olsun!** düğmesine basar. Karakter
+başlangıç setinden veya açtığı resimlerden birini seçip (kartın tamamı düğmedir; seçilenin dairesinde bir
+onay işareti, **Seçili** sözcüğü ve renkli bir kenarlık vardır) **Bu olsun!** düğmesine basar. Karakter
 avatarın yerini yalnızca o sınıfta ve derste alır. Sınıf özetinde **Ödülü geri al** düğmesine
 bastığınızda, seçili resmi kullanmasının başka bir yolu kalmadıysa çocuğun kendi avatarı
 yeniden görünür. Arşivlenen resim yeniden seçilemez ama kullanan çocuklarda kalır. Resim

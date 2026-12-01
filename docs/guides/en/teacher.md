@@ -426,14 +426,15 @@ Rules to remember:
 
 - A child's total never goes below 0: a minus point at 0 is recorded, the total stays 0.
 - **Undo** takes a give back, and the reward steps and Class Points achievements that very give earned, for 10 minutes from the moment the give reached the server (time spent offline before it arrived does not count). A privilege you already ticked as done, and a step the child's earlier points still support, stay. If the 10 minutes passed before the give came back from offline, the give stays and you take it back in the teacher area (below).
-- The board card of a child shows the total in words ("48 points").
-- The **Class Points box** is separate from the button: it only shows the last change of the lesson in large letters, for the class to read, and has no button in it. It is on the board from the start, in the row with today's focus and the counters (without the counters it sits beside today's focus; with Today's goal on, the goal has the room and the box starts off the screen). In **Customise layout** (see [Customise layout](#customise-layout)) you can move or resize it; **Take off the screen** removes it, and it stays off until you choose **Show as a box** under the lesson tools or drag it into a row (one row high is enough). You can also place the give screen itself as a box (the **Give points** button), if you prefer it open on the board. A board you arranged before this change keeps its box where you put it and gets the **Give points** button in the lesson tools.
+- The board card of a child shows the total as a small star tag in its top-right corner ("★ 48"; nothing while it is 0). After a give, a band over the card's counter row shows the change for 30 seconds ("+2 Great idea", with the words where the card has room). It never covers the **+** button, which still works while the band shows, and nothing on the board moves when it comes or goes. A plus fades in and out (not with reduced motion or the class's animations off).
+- The reminder level on the classroom cards is three small squares: no square filled is OK, one is a few, two are several, three and "!" are many. Screen readers say the level in words; the Counters page and the reports keep the words.
+- The **Class Points box** is separate from the button: it only shows the last change of the lesson in large letters, for the class to read, and has no button in it. It is on the board from the start, in the row with today's focus and the counters (without the counters it sits beside today's focus). With **Today's goal** on as well, the second row is today's focus, today's goal and the Class Points box, and the counters move up beside the timer; this happens in whichever order you switched them on. A board you arranged yourself gets the box in its second row, and only when that row is full do the counters move beside the timer; nothing else changes. In **Customise layout** (see [Customise layout](#customise-layout)) you can move or resize it; **Take off the screen** removes it, and it stays off until you choose **Show as a box** under the lesson tools or drag it into a row (one row high is enough). You can also place the give screen itself as a box (the **Give points** button), if you prefer it open on the board. A board you arranged before this change keeps its box where you put it and gets the **Give points** button in the lesson tools.
 
 ### Minus points: what the class sees
 
 Minus points are allowed, and the class can see them, but only in the lesson where they were given and only for a short time, without any sound or animation:
 
-- on the child's card for **30 seconds** ("−1 Did not listen", with the icon and the words, not just a colour);
+- on the child's card for **30 seconds**, in the band over the counter row ("−1 Did not listen", with the icon and the words where they fit, not just a colour; it appears and goes without fading);
 - as the last change in the **Class Points** box, also for 30 seconds;
 - in **Given this lesson** on the give screen, until the lesson ends (that list holds **Undo**).
 
@@ -478,12 +479,21 @@ The **Class points** page in **Today** lists each child's points in name order.
 ## Class Points characters
 
 In **Class setup → Progress → My characters**, your classes share one library. There are three
-original characters to start with. If the school allows uploads, add a still JPG, PNG or WebP
-(up to 8 MB), and confirm that it shows no real child or private person and you may use it in
-your class. Under **Several pictures at once** you can choose several pictures together, or one
-.zip file of pictures (up to 50 pictures and 90 MB at a time; a .zip up to 50 MB): you tick the
-confirmation once for all of them, each picture is named from its file name (you can change the
-name afterwards), and a list says which pictures were added and which were not, and why. If
+original characters to start with. Characters are always shown as **circles**. If the school allows
+uploads, use **Add character pictures**: choose one picture, several, or a .zip file of pictures
+(still JPG, PNG or WebP up to 8 MB each), or drop them on the page. Each picture shows at once as a
+round preview, exactly as children will see it, with its file name and a name field. The name is
+filled in from the file name when it makes sense ("night_owl_v2_final.png" becomes "Night owl");
+a camera or screenshot name such as "IMG_2041.jpg" is not used, and the picture is marked **Name
+needed** until you type one. **Adjust (optional)** lets you move and zoom one picture inside the
+circle; without it the middle of the picture is used. **Remove** takes a picture off the list. A file
+that is too big or is not a picture is shown with the reason and is not added. Tick the confirmation
+that the pictures show no real child or private person and that you may use them in your class, then
+press **Add 5 pictures** (the button says how many). If something is still missing, the line under
+the button says what (a name, the tick), and pressing the button takes you to it. Afterwards a line
+says how many pictures were added, and they are marked **New** in your library while you stay on
+the page; a picture the server could not add is listed with the reason and **Try these again**. Up to
+150 pictures fit on the page at a time; they are sent in groups of up to 50 pictures and 90 MB. If
 uploads are switched off for the school, the page says so; an administrator can turn them on
 under **Modules and media**. Under **Edit picture**, turn on **Starting set** to offer it from the first lesson.
 To organise a character into different pictures, use **Make a character in stages**, then edit
@@ -498,7 +508,8 @@ that another device brought closes by itself unless someone starts choosing. A r
 step can only be used again when it still has a picture; use **Edit pictures** on it first.
 
 To choose later on the board, tap the child's name and open **Choose a character**. They can
-pick from the starting set and any pictures they've unlocked, then press **This one!** Their
+pick from the starting set and any pictures they've unlocked (the whole card is the button; the chosen
+one has a tick on its circle, the word **Chosen** and a coloured border), then press **This one!** Their
 choice replaces the avatar in that class and subject only. If you **Take away** a reward in the
 class overview, the child goes back to their own avatar only if that reward was their last way
 to use the picture. Archiving a picture stops new choices but keeps existing ones; deleting the
