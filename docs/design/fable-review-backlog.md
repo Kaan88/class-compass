@@ -19,6 +19,7 @@ does not back.
 
 | Item | Commits | Built by | Reviewed by | Notes |
 |---|---|---|---|---|
+| S45 Class Points feedback round 1 (D-233…D-237, D-225 changed; no migration) | the `S45:` commits of 2026-12-01 | Fable medium (two Fable subagents for items 5-7) | **unreviewed** | Privacy-relevant: minus counts now in the administrator's report (`showsMinus`: never an `mcp` actor); notification rows about a give resolve children's names at read time (scope, revoked awards, module off); the box keeps the D-220 30-second rule. Security-relevant: the zip upload (yauzl 3.4.0, counted while inflating, entry names never used as paths, limits in `CHARACTER_BATCH`). Layout: `migrateLayout` reads a pre-S45 `classPoints` row box as `classPointsBoard`; the heuristic relies on both keys coming from one module. Owner confirmations listed in the ROADMAP section. |
 | S38b domain logic: clamped total, step rule, Undo plan | `5b1e737`, `b64a426`, `8eafeaf` | Sonnet worker | Opus (two rounds, 2026-11-30) | Pure functions in `src/domain/classPoints.ts` with property tests; the plan's Undo text in section 3 was updated to the peak rule. |
 | S39 own sessions in Profile (D-227, migration 0039) | `4916be2`…`6e256ae` | Sonnet worker | Opus (one round, 2026-11-30; no significant findings, low fixes made) | Session list, per-session and "everywhere else" sign-out, device family from the User-Agent, classroom screen tag. |
 | S41 adapter repairs (D-229) | `b1cab09`, `20754c8`, `ccaa886` | Sonnet worker | Opus (two rounds, 2026-11-30) | Privacy-relevant: the quote scrub of logged provider sentences (Turkish apostrophes, other scripts' quotes, 2,000-character bound) (superseded: provider prose is no longer logged, see the Astra section). Worth a careful Fable look. |
@@ -139,7 +140,7 @@ Fable look at them. Answer here, then record the outcome in the plan or a decisi
 | S38e builder, 2026-11-30 | Should the administrator ever see minus counts in Class Points reports? Today no (plan section 10's recommendation, recorded in D-225 as awaiting the owner); AI tools never. | Teacher-only follows AGENTS rule 7's spirit; an administrator handling a family complaint might need them. Note (S38e review): only reports hide them; the audit log (`classPoints.give` values) and both exports (`class_point_events`) still carry minus points, for accountability and subject access requests. |
 | S38e review, 2026-11-30 | Notification volume: the first whole-class plus give with Achievements on sends one `achievementEarned` notification per child (on by default, also to the giving teacher). Batch into one line per give, skip the giver, or leave? | `notify()` per award from the achievements evaluation; see CONVENTIONS → "Teacher notifications". |
 
-**Owner answers, 2026-12-01** (not built yet; build with the Class Points feedback round):
+**Owner answers, 2026-12-01** (built in S45 on 2026-12-01, D-237 and the change note on D-225; "one line per give" waits for the owner's confirmation):
 
 - Privilege owed: **yes**, notify the teacher (through `notify()`, a new category, EN/TR).
 - Minus counts for the administrator: **yes**, the administrator sees them in Class Points reports (D-225 to be updated; still counts only, no named history on classroom screens; AI tools still never).

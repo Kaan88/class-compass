@@ -319,7 +319,7 @@ On the **Goals** page, choose the class and subject. The **Students** tab lists 
 - **New goal**: pick a **Category** and a **Ready-made goal**, or **Write my own (below)** and type it in **Goal text**; add **Ways to practise** (up to 6, separated by commas) and a **Review date**.
 - On each goal: **Progress update**, **Record outcome** (your four outcome labels) and the student's own reflections and self-assessments ("How sure do you feel?", 1 to 5). The student's self-assessment and your assessment are always kept apart.
 - **Evidence**: you can add evidence too (it is marked "Teacher" on the student's page and the student cannot change it): **Write**, **Add a link**, **Add a document**, and, only if your administrator allowed them, **Add a picture**, **Take a picture**, **Record my voice**, **Add a voice file**, **Record a video** and **Add a video** (up to 3 minutes: MP4, MOV or WebM, and the size the form names, 90 MB unless the server is set otherwise or the student's space is nearly full; **Record a video** uses the camera in the page with a timer that stops at 3:00, and on a phone or tablet **Use the camera app instead** opens the camera app, which makes big files and may store a location; a bar shows how far an upload is). Videos play on the page for you, the student and administrators only. **Delete evidence** removes your own evidence and its file.
-- **Add evidence** on a goal opens the evidence form for that goal (for example a worksheet the student did in class, as a document). The list under **Evidence** shows which goal each item is for. Photos of students still follow the school's consent rules: add a picture only when your administrator allowed photo evidence.
+- **Add evidence** on a goal opens the evidence form for that goal (for example a worksheet the student did in class, as a document). The list under **Evidence** shows which goal each item is for. Photos of students still follow the school's consent rules: add a picture only when your administrator allowed photo evidence. When the school has switched some kinds of evidence off (pictures, voice recordings, documents or videos), a note above the form names them and says that an administrator can turn them on.
 - **Feedback for the student**: choose a goal or **All goals in this subject**, write and **Save feedback**. The student reads it on their page.
 - **Show topic** filters goals and evidence by category.
 - **Hide from student page** hides a student's goal, entry or evidence from their page (for example after a mistake). The words are kept as the student wrote them, and the change is recorded.
@@ -384,7 +384,7 @@ Achievements reward effort: none depends on attendance, speed or comparing stude
 - **Pause avatar changes for this class** (students keep their avatar but cannot change it);
 - choose what to show **Before a student chooses**: **a friendly generated avatar** or **the initials**;
 - **Reset avatar** for one student (you confirm by typing; the student sees the generated avatar until they choose again);
-- turn on **Students may send their own picture** (off by default; only while the administrator has turned own pictures on for the school). Pausing avatar changes also stops new pictures.
+- turn on **Students may send their own picture** (off by default; while own pictures are switched off for the school, a note in its place says so and that an administrator can turn them on). Pausing avatar changes also stops new pictures.
 
 ![Avatar pictures: a picture to check](../img/en/avatar-pictures.png)
 
@@ -416,9 +416,9 @@ Open **Class setup** → **Progress** → **Class point rules**. The first time,
 
 ![Giving points](../img/en/class-points-give.png)
 
-In a class with both Class Points and Achievements on, the dock has one button, **Points and achievements**; with only Class Points on it is called **Class Points**. It opens the give screen with a **Points** tab and an **Achievements** tab (see [Achievements: giving an achievement in class](#achievements-giving-an-achievement-in-class)). You do not need your PIN to give points, so it works on a phone too.
+In a class with both Class Points and Achievements on, the dock has one button, **Points and achievements**; with only Class Points on it is called **Give points**. It opens the give screen with a **Points** tab and an **Achievements** tab (see [Achievements: giving an achievement in class](#achievements-giving-an-achievement-in-class)). You do not need your PIN to give points, so it works on a phone too.
 
-1. Under **Choose children**, tick one child, several, a **group of this lesson** or **Everyone here**. A child marked absent is left out when you give to a group.
+1. Under **Choose children**, tick one child, several, a **group of this lesson** or **Everyone here**. A child marked absent is left out when you give to a group. Each child's line shows the child's **total** next to the name, and a small character button at its end: tap it to **change that child's character** right there (the same characters as on the child's card: the starting set and the ones the child has earned), then you are back on the list.
 2. Tap a rule in **Plus points** or **Minus points**. The points are given at once and a line says who got what, with **Undo**.
 3. **Given this lesson** lists everything given in this lesson, with **Undo** for each give.
 
@@ -427,6 +427,7 @@ Rules to remember:
 - A child's total never goes below 0: a minus point at 0 is recorded, the total stays 0.
 - **Undo** takes a give back, and the reward steps and Class Points achievements that very give earned, for 10 minutes from the moment the give reached the server (time spent offline before it arrived does not count). A privilege you already ticked as done, and a step the child's earlier points still support, stay. If the 10 minutes passed before the give came back from offline, the give stays and you take it back in the teacher area (below).
 - The board card of a child shows the total in words ("48 points").
+- The **Class Points box** is separate from the button: it only shows the last change of the lesson in large letters, for the class to read, and has no button in it. It is not on the board until you place it: in **Customise layout** (see [Customise layout](#customise-layout)), **Class Points box** is listed under the lesson tools as "not on the screen"; choose **Show as a box** or drag it into a row (one row high is enough). **Take off the screen** removes it again. You can also place the give screen itself as a box (the **Give points** button), if you prefer it open on the board. A board you arranged before this change keeps its box where you put it and gets the **Give points** button in the lesson tools.
 
 ### Minus points: what the class sees
 
@@ -470,7 +471,7 @@ The **Class points** page in **Today** lists each child's points in name order.
 
 ### Reports, achievements and AI tools
 
-- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted in your reports only**: they are not in the administrator's reports and AI tools never get them (see [AI tools](ai-tools.md)). The history of changes and the data exports (the full export and one child's export) still hold every point given, minus points too, so the school can answer for what happened and a family can ask to see their child's data. The step and privilege columns count up to the end of the period, out of the steps the ladder had then plus any the child earned; where a child has no step or privilege it says "none", and with a ladder but no step reached yet the steps column says 0 out of the number of steps.
+- **Reports** has a **Class Points** section: for each child the plus points given in the period, the reward steps reached and the privileges done, then the rules and the steps. There is no total score and no ranking; where nothing was given it says "not recorded", never 0. **Minus points are counted in your reports and in the administrator's reports** (counts only, as in yours); AI tools never get them (see [AI tools](ai-tools.md)). The history of changes and the data exports (the full export and one child's export) still hold every point given, minus points too, so the school can answer for what happened and a family can ask to see their child's data. The step and privilege columns count up to the end of the period, out of the steps the ladder had then plus any the child earned; where a child has no step or privilege it says "none", and with a ladder but no step reached yet the steps column says 0 out of the number of steps.
 - **Achievements** has a **Class Points** group of automatic achievements: your first class point, 50, 100 and 200 plus points earned, a reward step reached, a privilege enjoyed. They count plus points only, so a minus point never stops one, and a reset does not take one away.
 - **My points** on the child's own page shows their total, the next reward, the steps reached, their privileges and their character, and lets them choose a character at home. It never lists minus points or other children, and it celebrates a new reward once, when the page is opened (a reward that arrives while the page is already open waits for the next visit).
 
@@ -479,7 +480,12 @@ The **Class points** page in **Today** lists each child's points in name order.
 In **Class setup → Progress → My characters**, your classes share one library. There are three
 original characters to start with. If the school allows uploads, add a still JPG, PNG or WebP
 (up to 8 MB), and confirm that it shows no real child or private person and you may use it in
-your class. Under **Edit picture**, turn on **Starting set** to offer it from the first lesson.
+your class. Under **Several pictures at once** you can choose several pictures together, or one
+.zip file of pictures (up to 50 pictures and 100 MB at a time; a .zip up to 50 MB): you tick the
+confirmation once for all of them, each picture is named from its file name (you can change the
+name afterwards), and a list says which pictures were added and which were not, and why. If
+uploads are switched off for the school, the page says so; an administrator can turn them on
+under **Modules and media**. Under **Edit picture**, turn on **Starting set** to offer it from the first lesson.
 To organise a character into different pictures, use **Make a character in stages**, then edit
 the pictures to assign each a stage number. Renaming a group keeps its stages. Deleting a group
 moves its pictures to **No group**; it does not delete pictures or change children's choices.
@@ -577,7 +583,7 @@ More about what leaves the school: [AI tools](ai-tools.md#the-assistant-chat).
 
 ## Students and importing a student list
 
-On the **Students** page you can add a student to your class, add a photo (only when the administrator allowed student photos; you confirm that consent was given) and **Remove from this class**. On a phone each student is a card with the button at the bottom. Deactivating and deleting students is done by the administrator.
+On the **Students** page you can add a student to your class, add a photo (only when the administrator allowed student photos, otherwise a note above the list says that photos are switched off; you confirm that consent was given) and **Remove from this class**. On a phone each student is a card with the button at the bottom. Deactivating and deleting students is done by the administrator.
 
 ![Import a student list](../img/en/import.png)
 

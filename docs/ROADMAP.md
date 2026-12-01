@@ -604,6 +604,27 @@ Decision D-200; no migration.
 - [ ] A routine of more than about 14 stages takes two lines of number chips at 1536×703 (a chip is never narrower than a touch target); fewer stages stay on one line. Owner to judge on the classroom display, together with the two-line Turkish names
 - [ ] Seen on the classroom display (owner): Turkish stage names and three topics at 1536×703
 
+## S45 Class Points feedback round 1 (owner 2026-11-30 and 2026-12-01)
+
+What the owner found on the test site, and the three answers to the Class Points questions. Built by Fable (medium), not reviewed yet (row in `docs/design/fable-review-backlog.md`). No migration. Not deployed.
+
+- [x] Item 1 (D-235): change a child's character from the give screen ("Choose children"), by the same rule, command and audit as the board card
+- [x] Item 2 (D-234): the Class Points box (`classPointsBoard`, new key, parked until placed) and the give button (`classPoints`, "Give points") are two things; a layout stored before S45 keeps its box and gets the button (`migrateLayout`)
+- [x] Item 3 (D-235): each child's total in the give screen
+- [x] Item 4 (D-234): the box redesigned: one row high, the last change in large letters, fitted by measuring, no scroll bar, no button in it; the D-220 minus exception unchanged; checked at five classroom sizes and in every built-in theme (`e2e/class-points.spec.ts`); `e2e/board-40.spec.ts` still passes
+  - [ ] Read from the back of a real classroom on a real display: a person's check
+- [x] Item 5 (D-236): several character pictures at once (many files or a .zip, one tick, an answer per file; yauzl 3.4.0)
+  - [ ] The owner confirms the limits (100 MB a request against the proxy's cap), the rate limit and the new dependency
+  - [ ] A real zip from a teacher's computer and phone: a person's check
+- [x] Item 6 (D-236): "My characters" alignment (pickers and upload buttons one size in one row; the stage button with the labelled select)
+  - [ ] Looked at on the test site at a phone width and at 200 % zoom: a person's check (unit tests check class names only)
+- [x] Item 7 (D-233): hints for features somebody else switched off, across the teacher and administrator screens; rule in CONVENTIONS; not on children's screens
+  - [ ] The owner confirms the always-visible notes with the default switches and the calmer module notes
+- [x] Item 8 (D-237, D-225 changed): a privilege owed notifies the teacher (`privilegeOwed`); the administrator sees minus counts in Class Points reports (AI tools never); one notification per give naming the children
+  - [ ] The owner confirms "one notification per give" (he had no opinion)
+  - [ ] The daily email names the children of a give row: not built (it adds them to the category's count)
+- [ ] Guide screenshots of the give screen, the box and "My characters" were not retaken (the texts are updated)
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high

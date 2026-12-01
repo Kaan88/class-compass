@@ -2,11 +2,13 @@
  * Class Points end to end (S38a, D-219, D-220, D-226; CPT-1 … CPT-10). Fictional demo data only; every
  * setting this file changes (the module, the layout) is put back.
  * - One dock button "Points and achievements" opens ONE give screen (tabs Points | Achievements); with
- *   only Class Points on the button is "Class Points" and there are no tabs.
+ *   only Class Points on the button is "Give points" and there are no tabs.
  * - Choose a child, tap a plus rule and a minus rule: result line, "Given this lesson" (minus with the
  *   name), Undo; the card's points mark and its 30-second change line (icon, sign and words).
  * - "Everyone here" gives a group; the Achievements tab still gives a badge.
- * - The S strip box shows the last change and opens the same screen.
+ * - S45 (D-234, D-235): the Class Points box is separate from the give button (a layout stored before S45 keeps
+ *   its box and gets the button), fits one row of the board without a scroll bar at the classroom sizes, and the
+ *   give screen shows each child's total and changes a child's character.
  * - Teacher area: the rules editor and the class overview (reset, take back).
  * - A phone gives a point too (@mobile).
  */
@@ -298,9 +300,9 @@ test('CPT-12: a character step opens its picture from the giving display; taking
   }
 });
 
-test('Class Points alone: the button keeps its own name and the screen has no tabs; the S strip box shows the last change and opens the same screen', async ({ page, browser }) => {
+test('S45 items 1-4: Class Points alone: the "Give points" button and the box are two things (a layout stored before S45 migrates); the box fits its row; the give screen shows totals and changes a character', async ({ page, browser }) => {
   test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await login(page, 'english');
   await ensurePin(page);
   await endActiveLessons(page);
@@ -310,7 +312,8 @@ test('Class Points alone: the button keeps its own name and the screen has no ta
   const child = roster[5]!;
   await setModule(page, ctx.id, 'achievements', false);
   await setModule(page, ctx.id, 'classPoints', true);
-  // The strip box next to the counters (row 2: focus 4, counters 4, the points strip 4); the rest as the default board.
+  // What a teacher stored BEFORE S45: the strip as a box next to the counters under the key `classPoints`
+  // (row 2: focus 4, counters 4, the strip 4) and no give button of its own in the dock.
   const boxed = {
     version: 1,
     rows: [
@@ -323,6 +326,9 @@ test('Class Points alone: the button keeps its own name and the screen has no ta
   };
   const saved = await api(page, 'PUT', '/api/teacher/classroom-layout', { contextId: ctx.id, applyTo: 'class', layout: boxed });
   expect(saved.status).toBe(200);
+  // Served as today's: the box she placed is the Class Points box, the give button is in the dock.
+  expect(saved.body.layout.rows[1].boxes.map((b: { key: string }) => b.key)).toEqual(['focus', 'counters', 'classPointsBoard']);
+  expect(saved.body.layout.dock).toContain('classPoints');
   await startLesson(page, ctx.id);
   const { context: displayCtx, p: d } = await displayPage(browser);
   try {
@@ -330,20 +336,103 @@ test('Class Points alone: the button keeps its own name and the screen has no ta
     const strip = d.getByTestId('points-strip');
     await expect(strip).toBeVisible();
     await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet');
+    // Two things: the box has no button; the dock has the give button under its own name.
+    await expect(strip.getByRole('button')).toHaveCount(0);
+    await expect(d.locator('.cc-lesson-box[data-box="classPointsBoard"]')).toBeVisible();
+    await expect(d.getByTestId('dock-classPoints')).toContainText('Give points');
     const stripAxe = await new AxeBuilder({ page: d }).include('[data-testid="points-strip"]').analyze();
     expect(stripAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
-    await strip.getByTestId('points-strip-give').click();
-    const view = d.getByTestId('dock-view-classPoints-box');
+    const view = await openGiveScreen(d);
     await expect(view.getByRole('tab')).toHaveCount(0);
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
-    const boxAxe = await new AxeBuilder({ page: d }).include('[data-testid="dock-view-classPoints-box"]').analyze();
+    const boxAxe = await new AxeBuilder({ page: d }).include('[data-testid="dock-view-classPoints"]').analyze();
     expect(boxAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+
+    // Item 3: every child has a total, from 0 up. Item 1: every child has a button that changes the character.
+    const row = view.getByTestId('points-child').filter({ hasText: child.fullName });
+    await expect(view.getByTestId('points-child-total')).toHaveCount(roster.length);
+    // The server is shared with the other specs: the number is the child's total there now.
+    const totals = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points`)).body.students as Array<{ id: string; total: number }>;
+    const totalOf = (id: string) => totals.find((x) => x.id === id)!.total;
+    await expect(row.getByTestId('points-child-total')).toContainText(`Class points: ${totalOf(child.id)}`);
+    // The name is never broken letter by letter: its line is at least as wide as its longest word needs.
+    const nameFits = await view.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.cc-points__child-name')].every((n) => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().height < 80));
+    expect(nameFits).toBe(true);
+    const change = row.getByRole('button', { name: `Change character: ${child.fullName}` });
+    const size = await change.boundingBox();
+    expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44); // a touch target
+    await change.click();
+    await expect(view.getByTestId('points-choosing-name')).toHaveText(child.fullName);
+    const options = view.locator('.cc-character-choices button');
+    await expect(options.first()).toBeVisible();
+    const picked = (await options.first().innerText()).trim();
+    await options.first().click();
+    await view.getByRole('button', { name: 'This one!' }).click();
+    // Back on the list, with the chosen character as the child's picture there and on the board card.
+    await expect(row.locator('img')).toBeVisible();
+    expect(picked.length).toBeGreaterThan(0);
+
+    // A plus to three children with a long rule name, then the box: the line fits its one row, no scroll bar, no cut word.
+    for (const s3 of roster.slice(0, 3)) await view.getByTestId('points-child').filter({ hasText: s3.fullName }).getByTestId('points-student').check();
+    await view.getByTestId('points-plus').getByTestId('points-rule').first().click();
+    await expect(view.getByTestId('points-child').filter({ hasText: roster[0]!.fullName }).getByTestId('points-child-total')).not.toContainText(`Class points: ${totalOf(roster[0]!.id)}`);
     await view.locator('label', { hasText: child.fullName }).getByTestId('points-student').check();
     await view.getByTestId('points-minus').getByTestId('points-rule').filter({ hasText: 'Did not listen' }).click();
     await view.getByTestId('dialog-close').click();
-    // The strip keeps the last change for 30 seconds (a minus), with the name and the words.
+    // The box keeps the last change for 30 seconds (a minus), with the name and the words.
     await expect(strip.getByTestId('points-strip-last')).toContainText(`${child.fullName}: −1 Did not listen`);
-    await expect(strip.getByTestId('points-strip-last')).toContainText('No points given in this lesson yet', { timeout: 45_000 });
+    await expect(strip.getByTestId('points-board-line')).toHaveAttribute('data-sign', 'minus');
+    const fits = () =>
+      d.evaluate(() => {
+        const box = document.querySelector<HTMLElement>('[data-testid="points-strip"]')!;
+        const body = box.parentElement!;
+        const line = box.querySelector<HTMLElement>('[data-testid="points-board-line"], .cc-points-board__none')!;
+        const inside = (el: Element) => {
+          const a = el.getBoundingClientRect();
+          const b = box.getBoundingClientRect();
+          return a.width === 0 || (a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5 && a.left >= b.left - 0.5 && a.right <= b.right + 0.5);
+        };
+        return {
+          form: box.dataset.form,
+          boxScrolls: box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1,
+          bodyScrolls: body.scrollHeight > body.clientHeight + 1,
+          lineInside: inside(line) && Array.from(line.children).every((el) => inside(el)),
+          fontPx: parseFloat(getComputedStyle(line).fontSize),
+        };
+      });
+    // The classroom sizes of the board fit spec (D-177), and every built-in theme at the smallest of them.
+    for (const viewport of [{ width: 1920, height: 1080 }, { width: 1536, height: 864 }, { width: 1536, height: 703 }, { width: 1440, height: 787 }, { width: 1280, height: 720 }]) {
+      await d.setViewportSize(viewport);
+      await expect.poll(async () => (await fits()).boxScrolls, { message: `${viewport.width}x${viewport.height}` }).toBe(false);
+      const f = await fits();
+      expect(f, `${viewport.width}x${viewport.height}`).toMatchObject({ boxScrolls: false, bodyScrolls: false, lineInside: true });
+      expect(f.fontPx, `${viewport.width}x${viewport.height}`).toBeGreaterThanOrEqual(16);
+    }
+    const themes = await d.evaluate(() => {
+      const found = new Set<string>();
+      for (const sheet of Array.from(document.styleSheets)) {
+        let rules: CSSRule[] = [];
+        try {
+          rules = Array.from(sheet.cssRules);
+        } catch {
+          rules = [];
+        }
+        for (const r of rules) for (const m of r.cssText.matchAll(/\[data-theme="([a-z0-9-]+)"\]/gu)) found.add(m[1]!);
+      }
+      return [...found];
+    });
+    expect(themes.length).toBeGreaterThan(1);
+    const before = await d.evaluate(() => document.documentElement.dataset.theme ?? '');
+    for (const theme of themes) {
+      await d.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await expect.poll(async () => (await fits()).boxScrolls, { message: theme }).toBe(false);
+      expect(await fits(), theme).toMatchObject({ boxScrolls: false, bodyScrolls: false, lineInside: true });
+    }
+    await d.evaluate((t) => { document.documentElement.dataset.theme = t; }, before);
+    await d.setViewportSize({ width: 1920, height: 1080 });
+    // After its 30 seconds the minus is gone and the box shows the lesson's last plus again (D-220).
+    await expect(strip.getByTestId('points-strip-last')).toContainText('+', { timeout: 45_000 });
+    await expect(strip.getByTestId('points-strip-last')).not.toContainText('Did not listen');
+    await expect(strip.getByTestId('points-board-line')).toHaveAttribute('data-sign', 'plus');
   } finally {
     await displayCtx.close();
     await endActiveLessons(page);
@@ -458,6 +547,7 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
   const name = `Sunny Kite ${test.info().project.name === 'mobile' ? 'Phone' : 'Board'}`;
   let pictureId: string | undefined;
   let groupId: string | undefined;
+  const batchIds: string[] = [];
   const axe = async (p: Page, selector: string) => {
     const result = await new AxeBuilder({ page: p }).include(selector).analyze();
     expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
@@ -474,10 +564,11 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     await teacher.p.goto('/teacher/class-points-characters');
     const library = teacher.p.getByTestId('character-library');
     await expect(library.getByRole('heading', { name: 'Pebble Bot' })).toBeVisible();
+    const tick = library.getByRole('checkbox', { name: /no real child or private person; I may use this picture/ });
+    await tick.check();
     await library.getByLabel('Picture name (English)').fill(name);
-    await library.getByRole('checkbox', { name: /no real child or private person; I may use this picture/ }).check();
     const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#8ab6ba' } }).png().toBuffer();
-    await library.locator('input[type=file]').setInputFiles({ name: 'fictional-kite.png', mimeType: 'image/png', buffer: png });
+    await library.locator('#cc-character-file').setInputFiles({ name: 'fictional-kite.png', mimeType: 'image/png', buffer: png });
     const [saved] = await Promise.all([
       teacher.p.waitForResponse((r) => r.url().includes(`${lib}/pictures?`) && r.request().method() === 'POST' && r.ok()),
       library.getByRole('button', { name: 'Upload picture' }).click(),
@@ -485,6 +576,27 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     pictureId = (await saved.json()).id as string;
     const row = library.getByRole('listitem').filter({ has: teacher.p.getByRole('heading', { name, exact: true }) });
     await expect(row).toBeVisible();
+    // S45 item 5: several pictures at once with one tick for the batch; every file gets its result in words.
+    await expect(tick).not.toBeChecked();
+    await tick.check();
+    await library.locator('#cc-character-files').setInputFiles([
+      { name: `${name}_one.png`, mimeType: 'image/png', buffer: png },
+      { name: `${name}-two.png`, mimeType: 'image/png', buffer: png },
+      { name: 'fictional notes.txt', mimeType: 'text/plain', buffer: Buffer.from('fictional notes') },
+    ]);
+    await expect(library.getByText('Files chosen: 3')).toBeVisible();
+    const [batch] = await Promise.all([
+      teacher.p.waitForResponse((r) => r.url().includes(`${lib}/picture-batches?`) && r.request().method() === 'POST' && r.ok()),
+      library.getByRole('button', { name: 'Upload these pictures' }).click(),
+    ]);
+    for (const r of (await batch.json()).results as Array<{ picture: { id: string } | null }>) if (r.picture) batchIds.push(r.picture.id);
+    expect(batchIds).toHaveLength(2);
+    const batchResults = library.getByTestId('character-batch-results');
+    await expect(batchResults).toHaveAttribute('role', 'status');
+    await expect(batchResults).toContainText('Pictures added: 2. Not added: 1.');
+    await expect(batchResults.getByRole('listitem').filter({ hasText: 'fictional notes.txt' })).toContainText('this is not a JPG, PNG or WebP picture');
+    await expect(library.getByRole('heading', { name: `${name} one`, exact: true })).toBeVisible();
+    await expect(library.getByRole('heading', { name: `${name} two`, exact: true })).toBeVisible();
     const initialGroup = `Garden ${name}`;
     const renamedGroup = `Woodland ${name}`;
     await library.getByRole('button', { name: 'Make a character in stages' }).click();
@@ -564,6 +676,7 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
   } finally {
     if (groupId) await api(teacher.p, 'DELETE', `${lib}/groups/${groupId}`, { confirm: 'REMOVE' });
     if (pictureId) await api(admin, 'DELETE', `${adminLib}/pictures/${pictureId}`, { confirm: 'REMOVE' });
+    for (const id of batchIds) await api(admin, 'DELETE', `${adminLib}/pictures/${id}`, { confirm: 'REMOVE' });
     await api(admin, 'PUT', mediaPath, { availability: before });
     await endActiveLessons(page);
     await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/classPoints`, { enabled: original.enabled, config: original.config });

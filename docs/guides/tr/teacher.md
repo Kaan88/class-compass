@@ -319,7 +319,7 @@ Başarıyı verdikten hemen sonra ekranın altındaki mesaj birkaç saniye **Ger
 - **Yeni hedef**: bir **Kategori** ve bir **Hazır hedef** seçin ya da **Kendim yazacağım (aşağıya)**'yı seçip hedefi **Hedef metni**'ne yazın; **Çalışma yolları** (en fazla 6, virgülle ayrılmış) ve bir **Gözden geçirme tarihi** ekleyin.
 - Her hedefte: **İlerleme notu**, **Sonucu kaydet** (dört sonuç adınız) ve öğrencinin kendi düşünceleri ve öz değerlendirmeleri ("Ne kadar eminsin?", 1–5). Öğrencinin öz değerlendirmesi ile sizin değerlendirmeniz her zaman ayrı tutulur.
 - **Kanıtlar**: siz de kanıt ekleyebilirsiniz (öğrencinin sayfasında "Öğretmen" diye işaretlenir ve öğrenci değiştiremez): **Yaz**, **Bağlantı ekle**, **Belge ekle** ve yalnızca yöneticiniz izin verdiyse **Resim ekle**, **Fotoğraf çek**, **Sesimi kaydet**, **Ses dosyası ekle**, **Video çek** ve **Video ekle** (en fazla 3 dakika: MP4, MOV ya da WebM ve formun söylediği boyut; sunucuda başka bir ayar yoksa ya da öğrencinin alanı dolmak üzere değilse 90 MB; **Video çek** sayfadaki kamerayı 3:00'te duran bir sayaçla kullanır, telefonda ya da tablette **Bunun yerine kamera uygulamasını kullan** kamera uygulamasını açar; o uygulama büyük dosyalar yapar ve konum kaydedebilir; bir çubuk yüklemenin ne kadarının gittiğini gösterir). Videolar sayfada yalnızca sizin, öğrencinin ve yöneticilerin izlemesi içindir. **Kanıtı sil** kendi eklediğiniz kanıtı ve dosyasını siler.
-- Bir hedefin üzerindeki **Kanıt ekle**, kanıt formunu o hedef için açar (örneğin öğrencinin sınıfta yaptığı bir çalışma kâğıdını belge olarak ekleyebilirsiniz). **Kanıtlar** listesi her kanıtın hangi hedef için olduğunu gösterir. Öğrenci fotoğraflarında okulun izin kuralları aynen geçerlidir: resmi yalnızca yöneticiniz fotoğraf kanıtına izin verdiyse ekleyin.
+- Bir hedefin üzerindeki **Kanıt ekle**, kanıt formunu o hedef için açar (örneğin öğrencinin sınıfta yaptığı bir çalışma kâğıdını belge olarak ekleyebilirsiniz). **Kanıtlar** listesi her kanıtın hangi hedef için olduğunu gösterir. Öğrenci fotoğraflarında okulun izin kuralları aynen geçerlidir: resmi yalnızca yöneticiniz fotoğraf kanıtına izin verdiyse ekleyin. Okul bazı kanıt türlerini (resim, ses kaydı, belge ya da video) kapattıysa formun üstündeki bir not hangilerinin kapalı olduğunu ve bir yöneticinin açabileceğini söyler.
 - **Öğrenciye geri bildirim**: bir hedef ya da **Bu dersteki tüm hedefler**'i seçin, yazın ve **Geri bildirimi kaydet**'e basın. Öğrenci bunu kendi sayfasında okur.
 - **Konu göster** hedefleri ve kanıtları kategoriye göre süzer.
 - **Öğrenci sayfasında gizle** bir öğrencinin hedefini, kaydını ya da kanıtını onun sayfasından gizler (örneğin bir yanlışlıktan sonra). Öğrencinin yazdıkları olduğu gibi saklanır ve değişiklik kayda geçer.
@@ -384,7 +384,7 @@ Başarılar çabayı ödüllendirir: hiçbiri devama, hıza ya da öğrencileri 
 - **Bu sınıfta avatar değişikliklerini durdur** (öğrenciler avatarlarını korur ama değiştiremez);
 - **Öğrenci seçene kadar göster**: **otomatik oluşturulan sevimli bir avatar** ya da **baş harfler**;
 - bir öğrenci için **Avatarı sıfırla** (yazarak onaylarsınız; öğrenci yeniden seçene kadar otomatik avatarı görür);
-- **Öğrenciler kendi resimlerini gönderebilir** seçeneğini açabilirsiniz (varsayılan olarak kapalı; yalnızca yönetici kendi resimlerini okul genelinde açtıysa). Avatar değişikliklerine ara verirseniz yeni resim de gönderilemez.
+- **Öğrenciler kendi resimlerini gönderebilir** seçeneğini açabilirsiniz (varsayılan olarak kapalı; kendi resimleri okul genelinde kapalıyken bu seçeneğin yerinde, kapalı olduğunu ve bir yöneticinin açabileceğini söyleyen bir not görünür). Avatar değişikliklerine ara verirseniz yeni resim de gönderilemez.
 
 ![Avatar resimleri: bakılacak bir resim](../img/tr/avatar-pictures.png)
 
@@ -416,9 +416,9 @@ Onaylanan resimler diğer yüklemeler gibi okulun yedeklerinde tutulur; eski yed
 
 ![Puan vermek](../img/tr/class-points-give.png)
 
-Hem Sınıf Puanları hem Başarılar açık olan bir sınıfta panoda tek bir düğme vardır: **Puan ve başarı**; yalnızca Sınıf Puanları açıksa düğmenin adı **Sınıf Puanları**'dır. Düğme, **Puan** ve **Başarılar** sekmeli puan verme ekranını açar ([Başarılar: derste başarı vermek](#başarılar-derste-başarı-vermek) bölümüne bakın). Puan vermek için PIN gerekmez; bu yüzden telefonda da çalışır.
+Hem Sınıf Puanları hem Başarılar açık olan bir sınıfta panoda tek bir düğme vardır: **Puan ve başarı**; yalnızca Sınıf Puanları açıksa düğmenin adı **Puan ver**'dir. Düğme, **Puan** ve **Başarılar** sekmeli puan verme ekranını açar ([Başarılar: derste başarı vermek](#başarılar-derste-başarı-vermek) bölümüne bakın). Puan vermek için PIN gerekmez; bu yüzden telefonda da çalışır.
 
-1. **Çocukları seçin** altında bir çocuğu, birkaçını, **bu dersin bir grubunu** ya da **Sınıftaki herkes**'i işaretleyin. Yok olarak işaretlenmiş bir çocuk, grup seçtiğinizde dışarıda kalır.
+1. **Çocukları seçin** altında bir çocuğu, birkaçını, **bu dersin bir grubunu** ya da **Sınıftaki herkes**'i işaretleyin. Yok olarak işaretlenmiş bir çocuk, grup seçtiğinizde dışarıda kalır. Her çocuğun satırında adının yanında **toplam puanı**, satırın sonunda da küçük bir karakter düğmesi vardır: düğmeye dokunup **o çocuğun karakterini** hemen orada değiştirebilirsiniz (çocuğun kartındaki karakterlerin aynısı: başlangıç seti ve çocuğun kazandıkları); seçince listeye dönersiniz.
 2. **Artı puan** ya da **Eksi puan** altındaki bir kurala dokunun. Puanlar hemen verilir; kimin ne aldığını söyleyen bir satır ve **Geri al** düğmesi görünür.
 3. **Bu derste verilenler** bu derste verilen her şeyi listeler; her verişin yanında **Geri al** vardır.
 
@@ -427,6 +427,7 @@ Aklınızda olsun:
 - Bir çocuğun toplamı hiçbir zaman 0'ın altına inmez: 0 puandayken verilen eksi puan kaydedilir ama toplam 0 kalır.
 - **Geri al**, verdiğiniz puanı ve tam olarak bu puanın kazandırdığı ödül basamaklarını ve Sınıf Puanları başarılarını, puanın sunucuya ulaştığı andan başlayarak 10 dakika içinde geri alır (çevrimdışı geçen süre, puan sunucuya ulaşana kadar sayılmaz). Yapıldı olarak işaretlediğiniz bir ayrıcalık ve çocuğun önceki puanlarının hâlâ desteklediği bir basamak kalır. Puan çevrimdışından döndüğünde 10 dakika geçmişse puan durur; öğretmen alanından geri alırsınız (aşağıda).
 - Çocuğun tahtadaki kartında toplam yazıyla görünür ("48 puan").
+- **Sınıf Puanları kutusu** düğmeden ayrıdır: yalnızca dersteki son değişikliği, sınıfın okuyabileceği büyük harflerle gösterir; içinde düğme yoktur. Siz yerleştirmeden panoda görünmez: **Yerleşimi düzenle** ekranında **Sınıf Puanları kutusu**, ders araçlarının altında "ekranda değil" olarak listelenir; **Kutu olarak göster**'i seçin ya da kutuyu bir satıra sürükleyin (bir satır yüksekliği yeter). **Ekrandan kaldır** kutuyu yeniden kaldırır. İsterseniz puan verme ekranının kendisini de kutu olarak yerleştirebilirsiniz (**Puan ver** düğmesi). Bu değişiklikten önce düzenlediğiniz bir panoda kutu koyduğunuz yerde kalır, **Puan ver** düğmesi de ders araçlarına eklenir.
 
 ### Eksi puan: sınıf ne görür?
 
@@ -470,7 +471,7 @@ Basamaklar şöyle çalışır:
 
 ### Raporlar, başarılar ve yapay zekâ araçları
 
-- **Raporlar**'da bir **Sınıf Puanları** bölümü vardır: her çocuk için dönemde verilen artı puanlar, ulaşılan ödül basamakları ve yaşanan ayrıcalıklar; ardından kurallar ve basamaklar. Toplam bir başarı puanı ya da sıralama yoktur; hiçbir şey verilmediyse 0 değil "kaydedilmedi" yazar. **Eksi puanlar yalnızca sizin raporlarınızda sayılır**: yöneticinin raporlarında yoktur ve yapay zekâ araçlarına hiçbir zaman verilmez ([Yapay zekâ araçları](ai-tools.md) kılavuzuna bakın). Değişiklik geçmişi ve veri dışa aktarmaları (tam dışa aktarma ve tek bir çocuğun dışa aktarması) verilen her puanı, eksi puanları da içerir; böylece okul olanların hesabını verebilir ve bir aile çocuğunun verisini görmek isteyebilir. Basamak ve ayrıcalık sütunları dönem sonuna kadar sayar; paydada o gün merdivende olan basamaklar ve çocuğun kazandığı basamaklar bulunur. Bir çocuğun basamağı ya da ayrıcalığı yoksa "yok" yazar; merdiven var ama çocuk henüz basamağa ulaşmadıysa basamak sütununda basamak sayısı üzerinden 0 yazar.
+- **Raporlar**'da bir **Sınıf Puanları** bölümü vardır: her çocuk için dönemde verilen artı puanlar, ulaşılan ödül basamakları ve yaşanan ayrıcalıklar; ardından kurallar ve basamaklar. Toplam bir başarı puanı ya da sıralama yoktur; hiçbir şey verilmediyse 0 değil "kaydedilmedi" yazar. **Eksi puanlar sizin raporlarınızda ve yöneticinin raporlarında sayılır** (sizdeki gibi yalnızca sayı olarak); yapay zekâ araçlarına hiçbir zaman verilmez ([Yapay zekâ araçları](ai-tools.md) kılavuzuna bakın). Değişiklik geçmişi ve veri dışa aktarmaları (tam dışa aktarma ve tek bir çocuğun dışa aktarması) verilen her puanı, eksi puanları da içerir; böylece okul olanların hesabını verebilir ve bir aile çocuğunun verisini görmek isteyebilir. Basamak ve ayrıcalık sütunları dönem sonuna kadar sayar; paydada o gün merdivende olan basamaklar ve çocuğun kazandığı basamaklar bulunur. Bir çocuğun basamağı ya da ayrıcalığı yoksa "yok" yazar; merdiven var ama çocuk henüz basamağa ulaşmadıysa basamak sütununda basamak sayısı üzerinden 0 yazar.
 - **Başarılar**'da otomatik başarılardan oluşan bir **Sınıf Puanları** grubu vardır: ilk sınıf puanı, 50, 100 ve 200 artı puan, ulaşılan bir ödül basamağı, yaşanan bir ayrıcalık. Yalnızca artı puanları sayarlar; bu yüzden bir eksi puan hiçbirini engellemez ve sıfırlama hiçbirini geri almaz.
 - Çocuğun kendi sayfasındaki **Puanlarım** toplamını, sıradaki ödülü, ulaştığı basamakları, ayrıcalıklarını ve karakterini gösterir; çocuk karakterini evden de seçebilir. Eksi puanları ya da başka çocukları hiçbir zaman listelemez ve yeni bir ödülü, sayfa açıldığında bir kez kutlar (sayfa zaten açıkken gelen bir ödül bir sonraki ziyareti bekler).
 
@@ -479,7 +480,12 @@ Basamaklar şöyle çalışır:
 **Sınıf kurulumu → İlerleme → Karakterlerim** bölümündeki kütüphane tüm sınıflarınız için ortaktır.
 Başlangıçta üç özgün karakter vardır. Okul yüklemeye izin veriyorsa en fazla 8 MB boyutunda
 hareketsiz bir JPG, PNG veya WebP ekleyin. Resimde gerçek bir çocuk ya da kamuya mal olmamış bir kişi
-olmadığını ve resmi sınıfta kullanma hakkınız olduğunu onaylayın. İlk dersten itibaren seçilebilmesi
+olmadığını ve resmi sınıfta kullanma hakkınız olduğunu onaylayın. **Birden fazla resim** bölümünde
+birkaç resmi birlikte ya da resimlerin bulunduğu tek bir .zip dosyasını seçebilirsiniz (bir seferde
+en fazla 50 resim ve 100 MB; .zip dosyası en fazla 50 MB): onayı hepsi için bir kez verirsiniz,
+her resim adını dosya adından alır (adı sonradan değiştirebilirsiniz) ve hangi resimlerin eklendiği,
+hangilerinin neden eklenemediği bir listede gösterilir. Yükleme okul genelinde kapalıysa sayfa bunu
+söyler; bir yönetici **Modüller ve medya** bölümünden açabilir. İlk dersten itibaren seçilebilmesi
 için **Resmi düzenle** bölümünde **Başlangıç seti** seçeneğini açın. Bir karakterin farklı aşamalarda
 resimleri olsun istiyorsanız **Aşamalı karakter oluştur** düğmesine basın ve her resme bir aşama numarası verin.
 Grubun adını değiştirirseniz aşamalar kalır. Grubu silerseniz resimler gruptan çıkarılır;
@@ -578,7 +584,7 @@ Okuldan neyin çıktığı hakkında daha fazlası: [Yapay zekâ araçları](ai-
 
 ## Öğrenciler ve öğrenci listesi aktarma
 
-**Öğrenciler** sayfasında sınıfınıza öğrenci ekleyebilir, fotoğraf ekleyebilir (yalnızca yönetici öğrenci fotoğraflarına izin verdiyse; izin alındığını siz onaylarsınız) ve **Bu sınıftan çıkar** diyebilirsiniz. Telefonda her öğrenci, düğmesi altta olan bir karttır. Öğrencileri pasifleştirmek ve silmek yöneticinin işidir.
+**Öğrenciler** sayfasında sınıfınıza öğrenci ekleyebilir, fotoğraf ekleyebilir (yalnızca yönetici öğrenci fotoğraflarına izin verdiyse, aksi halde listenin üstündeki bir not fotoğrafların kapalı olduğunu söyler; izin alındığını siz onaylarsınız) ve **Bu sınıftan çıkar** diyebilirsiniz. Telefonda her öğrenci, düğmesi altta olan bir karttır. Öğrencileri pasifleştirmek ve silmek yöneticinin işidir.
 
 ![Öğrenci listesi aktar](../img/tr/import.png)
 
