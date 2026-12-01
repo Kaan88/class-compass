@@ -427,7 +427,7 @@ Rules to remember:
 - A child's total never goes below 0: a minus point at 0 is recorded, the total stays 0.
 - **Undo** takes a give back, and the reward steps and Class Points achievements that very give earned, for 10 minutes from the moment the give reached the server (time spent offline before it arrived does not count). A privilege you already ticked as done, and a step the child's earlier points still support, stay. If the 10 minutes passed before the give came back from offline, the give stays and you take it back in the teacher area (below).
 - The board card of a child shows the total in words ("48 points").
-- The **Class Points box** is separate from the button: it only shows the last change of the lesson in large letters, for the class to read, and has no button in it. It is not on the board until you place it: in **Customise layout** (see [Customise layout](#customise-layout)), **Class Points box** is listed under the lesson tools as "not on the screen"; choose **Show as a box** or drag it into a row (one row high is enough). **Take off the screen** removes it again. You can also place the give screen itself as a box (the **Give points** button), if you prefer it open on the board. A board you arranged before this change keeps its box where you put it and gets the **Give points** button in the lesson tools.
+- The **Class Points box** is separate from the button: it only shows the last change of the lesson in large letters, for the class to read, and has no button in it. It is on the board from the start, in the row with today's focus and the counters (when that row has no room, for example with Today's goal, it starts off the screen). In **Customise layout** (see [Customise layout](#customise-layout)) you can move or resize it; **Take off the screen** removes it, and it stays off until you choose **Show as a box** under the lesson tools or drag it into a row (one row high is enough). You can also place the give screen itself as a box (the **Give points** button), if you prefer it open on the board. A board you arranged before this change keeps its box where you put it and gets the **Give points** button in the lesson tools.
 
 ### Minus points: what the class sees
 
@@ -481,7 +481,7 @@ In **Class setup → Progress → My characters**, your classes share one librar
 original characters to start with. If the school allows uploads, add a still JPG, PNG or WebP
 (up to 8 MB), and confirm that it shows no real child or private person and you may use it in
 your class. Under **Several pictures at once** you can choose several pictures together, or one
-.zip file of pictures (up to 50 pictures and 100 MB at a time; a .zip up to 50 MB): you tick the
+.zip file of pictures (up to 50 pictures and 90 MB at a time; a .zip up to 50 MB): you tick the
 confirmation once for all of them, each picture is named from its file name (you can change the
 name afterwards), and a list says which pictures were added and which were not, and why. If
 uploads are switched off for the school, the page says so; an administrator can turn them on

@@ -60,6 +60,11 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+it('S45 item 5 (D-236): a request stays under the 100 MB proxy cap of Cloudflare (90 MB, owner 2026-12-01)', () => {
+  expect(CHARACTER_BATCH.maxBytes).toBe(90 * 1024 * 1024);
+  expect(CHARACTER_BATCH.maxBytes).toBeLessThan(100 * 1024 * 1024);
+});
+
 it('S45 item 5 (CPT-12): several pictures in one request are each stored like a single upload and named from their file names', async () => {
   await media(true);
   const png = await drawing();
@@ -282,7 +287,7 @@ it('S45 item 5: the batch limits hold: 50 pictures a request, the unpacking budg
   // A zip larger than a zip may be, then plain files until the request's byte limit: each is answered, the request is read to its end.
   const fatZip = Buffer.alloc(CHARACTER_BATCH.zipMaxBytes + 1);
   fatZip.writeUInt32LE(0x04034b50, 0);
-  const fillers = Math.floor((CHARACTER_BATCH.maxBytes - fatZip.length) / full.length);
+  const fillers = Math.floor((CHARACTER_BATCH.maxBytes - CHARACTER_BATCH.zipMaxBytes) / full.length); // a zip counts only up to its limit; the fillers fill the request exactly
   const sized = await batch([
     ['fat.zip', fatZip],
     ...Array.from({ length: fillers }, (_, i): Part => [`filler ${i}.png`, full]),

@@ -362,15 +362,35 @@ describe('edit operations (pointer and keyboard)', () => {
     const base = DEFAULT_MODULE_BOXES.filter((k) => k !== 'achievements');
     const points = new Set<BoxKey>([...base, 'classPoints', 'classPointsBoard']);
 
-    it('no key was removed or renamed; the box is a new key, parked until the teacher shows it', () => {
+    it('no key was removed or renamed; the box is on the board from the start (owner, 2026-12-01), beside the counters', () => {
       expect(BOX_KEYS).toContain('classPoints');
       expect(BOX_KEYS).toContain('achievements');
-      expect(BOX_CATALOGUE.classPointsBoard).toMatchObject({ row: true, dock: true, defaultPlace: 'dock', parked: true, minW: 4, minH: 1 });
-      // The default board: the give button where Achievements was, the box parked (so no row of the board changes).
+      expect(BOX_CATALOGUE.classPointsBoard).toMatchObject({ row: true, dock: true, defaultPlace: 'row', parked: true, minW: 3, minH: 1 });
+      // The default board: the give button where Achievements was, the box in the second row; no row changes height.
       const board = effectiveLayout(null, points);
       expect(layoutIssues(board)).toEqual([]);
-      expect(board.rows).toEqual(DEFAULT_LAYOUT.rows);
+      expect(board.rows.map((r) => r.h)).toEqual(DEFAULT_LAYOUT.rows.map((r) => r.h));
+      expect(board.rows[1]!.boxes).toEqual([{ key: 'focus', w: 3 }, { key: 'counters', w: 6 }, { key: 'classPointsBoard', w: 3 }]);
       expect(board.dock.indexOf('classPoints')).toBe(DEFAULT_LAYOUT.dock.indexOf('achievements'));
+      expect(board.dock).not.toContain('classPointsBoard');
+    });
+
+    it('a teacher who took the box off the board does not get it back; no room beside the counters parks it, never a new row', () => {
+      const board = effectiveLayout(null, points);
+      const removed = toDock(board, 'classPointsBoard');
+      expect(removed.dock).toContain('classPointsBoard');
+      expect(effectiveLayout(removed, points)).toEqual(removed);
+      const crowded = effectiveLayout(null, new Set<BoxKey>([...points, 'lessonGoal']));
+      expect(layoutIssues(crowded)).toEqual([]);
+      expect(crowded.rows.map((r) => r.h)).toEqual(DEFAULT_LAYOUT.rows.map((r) => r.h));
+      expect(crowded.dock).toContain('classPointsBoard');
+    });
+
+    it('a layout stored before S45 with the give strip docked keeps the box off the board', () => {
+      const old = cloneLayout(DEFAULT_LAYOUT);
+      old.dock = old.dock.map((k) => (k === 'achievements' ? 'classPoints' : k)) as BoxKey[];
+      const board = effectiveLayout(old, points);
+      expect(findBox(board, 'classPointsBoard')).toBeNull();
       expect(board.dock).toContain('classPointsBoard');
     });
 
@@ -401,7 +421,7 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(placedKeys(off)).not.toContain('classPointsBoard');
       expect(off.rows[1]!.boxes.map((b) => b.w).reduce((a, b) => a + b, 0)).toBe(12);
       // Since S45 a teacher may show the give screen itself as a box: with the box key present that is her choice, not an old strip.
-      const mine = fromDock(fromDock(effectiveLayout(null, points), 'classPointsBoard'), 'classPoints');
+      const mine = fromDock(toDock(effectiveLayout(null, points), 'classPointsBoard'), 'classPoints');
       expect(findBox(mine, 'classPoints')).not.toBeNull();
       expect(migrateLayout(mine)).toBe(mine);
       // Not a layout at all: returned as it is (the caller's validation refuses it).
@@ -410,7 +430,7 @@ describe('edit operations (pointer and keyboard)', () => {
     });
 
     it('the parked box can be shown as a box and taken off again, and is never moved among the dock buttons', () => {
-      const board = effectiveLayout(null, points);
+      const board = toDock(effectiveLayout(null, points), 'classPointsBoard');
       const shown = fromDock(board, 'classPointsBoard');
       expect(layoutIssues(shown)).toEqual([]);
       expect(findBox(shown, 'classPointsBoard')).not.toBeNull();

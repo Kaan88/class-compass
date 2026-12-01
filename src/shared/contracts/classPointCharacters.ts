@@ -64,8 +64,8 @@ const MB = 1024 * 1024;
 export const CHARACTER_BATCH = {
   /** Pictures tried per request, zip entries included. */
   maxPictures: 50,
-  /** Bytes received per request (pictures and zips as sent). */
-  maxBytes: 100 * MB,
+  /** Bytes received per request (pictures and zips as sent); under Cloudflare's 100 MB proxy cap (owner, 2026-12-01). */
+  maxBytes: 90 * MB,
   /** One zip as sent. */
   zipMaxBytes: 50 * MB,
   /** Entries of one zip, folders and skipped files included. */

@@ -49,15 +49,17 @@ export interface BoxSpec {
    * student grid (which costs the grid height).
    */
   nextTo?: { key: BoxKey; w: number };
+  /** With `nextTo`: the widths of the whole row once this box is added to it (only when the row holds exactly those boxes). */
+  rowWidths?: Partial<Record<BoxKey, number>>;
   /**
    * S38a (D-226): while this box is offered it stands in for that one (which is then not offered, see
    * the client's `dashboardSlotsFor`). A stored layout that docks the other box gets this one there.
    */
   takesPlaceOf?: BoxKey;
   /**
-   * S45 (D-234): a box that is not on the board until the teacher puts it there. While it is in the layout's
-   * `dock` list it is parked: the dock draws nothing for it, and the layout editor lists it there with
-   * "Show as a box". (Every available box is always placed somewhere, so no layout ever misses a key.)
+   * S45 (D-234): a box that is never a dock button. When the teacher takes it off the board it is parked: it
+   * stays in the layout's `dock` list without being drawn, and the layout editor lists it there with
+   * "Show as a box". (Every available box is always placed somewhere, so a box she removed is never added again.)
    */
   parked?: boolean;
 }
@@ -90,9 +92,10 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
   classPoints: spec('classPoints', { defaultPlace: 'dock', minW: 4, takesPlaceOf: 'achievements' }),
   /**
    * S45 (D-234): the Class Points box the class reads (the last points given), separate from the give
-   * button. Not on the board until the teacher adds it (`parked`), so the default board keeps its rows.
+   * button. On the board from the start (the owner, 2026-12-01): in the second row after the counters (focus 3, counters 6,
+   * box 3: the width the counters need without wrapping; 4/5/3 and the timer row broke the 40-children fit), so no row changes height. Taken off by the teacher it is parked (`parked`).
    */
-  classPointsBoard: spec('classPointsBoard', { defaultPlace: 'dock', minW: 4, parked: true }),
+  classPointsBoard: spec('classPointsBoard', { minW: 3, parked: true, nextTo: { key: 'counters', w: 3 }, rowWidths: { focus: 3, counters: 6, classPointsBoard: 3 } }),
 };
 
 export const isBoxKey = (k: string): k is BoxKey => (BOX_KEYS as readonly string[]).includes(k);
@@ -178,7 +181,10 @@ export function migrateLayout(value: unknown): unknown {
   const parsed = ClassroomLayout.safeParse(value);
   if (!parsed.success) return value;
   const l = parsed.data;
-  if (placedKeys(l).includes('classPointsBoard') || !l.rows.some((r) => r.boxes.some((b) => b.key === 'classPoints'))) return value;
+  if (placedKeys(l).includes('classPointsBoard')) return value;
+  // The strip was docked by the teacher (no box anywhere): she took it off the board, so the box stays off it (parked).
+  if (l.dock.includes('classPoints')) return { ...l, dock: [...l.dock, 'classPointsBoard'] } satisfies ClassroomLayout;
+  if (!l.rows.some((r) => r.boxes.some((b) => b.key === 'classPoints'))) return value;
   return {
     version: 1,
     rows: l.rows.map((r) => ({ h: r.h, boxes: r.boxes.map((b) => (b.key === 'classPoints' ? { key: 'classPointsBoard', w: b.w } : { ...b })) })),
@@ -317,7 +323,7 @@ function defaultPlacement(key: BoxKey) {
  * Add a box to the rows: beside its partners from the default layout (or its `nextTo` box) when they
  * are there, else in a new row above the student grid, else in any row with room. Returns false when it fits nowhere.
  */
-export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1): boolean {
+export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyBesidePartners = false): boolean {
   const d = defaultPlacement(key);
   if (d) {
     const ri = l.rows.findIndex((r) => r.boxes.some((b) => d.partners.includes(b.key)));
@@ -326,10 +332,17 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1): bool
       // Same side of its partners as in the default layout (or right after its `nextTo` box).
       const firstPartner = row.boxes.findIndex((b) => d.partners.includes(b.key));
       const index = d.after ? row.boxes.findIndex((b) => b.key === d.after) + 1 : d.index === 0 ? firstPartner : row.boxes.length;
-      if (insertIntoRow(l, ri, index, key, d.w)) return true;
+      if (insertIntoRow(l, ri, index, key, d.w)) {
+        // `rowWidths`: the widths this box wants its row to have, when the row holds exactly those boxes and they all stay valid.
+        const want = BOX_CATALOGUE[key].rowWidths;
+        const fits = want && row.boxes.length === Object.keys(want).length && row.boxes.every((b) => want[b.key] !== undefined && want[b.key]! >= BOX_CATALOGUE[b.key].minW);
+        if (fits) for (const b of row.boxes) b.w = want[b.key]!;
+        return true;
+      }
     }
   }
   const si = studentsRowIndex(l);
+  if (onlyBesidePartners) return false;
   if (insertNewRow(l, si >= 0 ? si : 0, key, d?.h ?? preferredH)) return true;
   for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, BOX_CATALOGUE[key].minW)) return true;
   return false;
@@ -392,7 +405,8 @@ export function effectiveLayout(storedRaw: unknown, available: ReadonlySet<BoxKe
   for (const k of BOX_KEYS) {
     if (!isAvailable(k) || placed.has(k)) continue;
     const s = BOX_CATALOGUE[k];
-    if (s.defaultPlace === 'row' && addRowBox(l, k)) continue;
+    // A parked box never takes a row of height from the student grid (40 children must fit): no room beside its partners, it is parked.
+    if (s.defaultPlace === 'row' && addRowBox(l, k, 1, s.parked)) continue;
     if (s.dock) l.dock.push(k);
   }
   return l;

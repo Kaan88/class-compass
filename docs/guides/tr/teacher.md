@@ -427,7 +427,7 @@ Aklınızda olsun:
 - Bir çocuğun toplamı hiçbir zaman 0'ın altına inmez: 0 puandayken verilen eksi puan kaydedilir ama toplam 0 kalır.
 - **Geri al**, verdiğiniz puanı ve tam olarak bu puanın kazandırdığı ödül basamaklarını ve Sınıf Puanları başarılarını, puanın sunucuya ulaştığı andan başlayarak 10 dakika içinde geri alır (çevrimdışı geçen süre, puan sunucuya ulaşana kadar sayılmaz). Yapıldı olarak işaretlediğiniz bir ayrıcalık ve çocuğun önceki puanlarının hâlâ desteklediği bir basamak kalır. Puan çevrimdışından döndüğünde 10 dakika geçmişse puan durur; öğretmen alanından geri alırsınız (aşağıda).
 - Çocuğun tahtadaki kartında toplam yazıyla görünür ("48 puan").
-- **Sınıf Puanları kutusu** düğmeden ayrıdır: yalnızca dersteki son değişikliği, sınıfın okuyabileceği büyük harflerle gösterir; içinde düğme yoktur. Siz yerleştirmeden panoda görünmez: **Yerleşimi düzenle** ekranında **Sınıf Puanları kutusu**, ders araçlarının altında "ekranda değil" olarak listelenir; **Kutu olarak göster**'i seçin ya da kutuyu bir satıra sürükleyin (bir satır yüksekliği yeter). **Ekrandan kaldır** kutuyu yeniden kaldırır. İsterseniz puan verme ekranının kendisini de kutu olarak yerleştirebilirsiniz (**Puan ver** düğmesi). Bu değişiklikten önce düzenlediğiniz bir panoda kutu koyduğunuz yerde kalır, **Puan ver** düğmesi de ders araçlarına eklenir.
+- **Sınıf Puanları kutusu** düğmeden ayrıdır: yalnızca dersteki son değişikliği, sınıfın okuyabileceği büyük harflerle gösterir; içinde düğme yoktur. Başlangıçtan beri panodadır: bugünün odağı ve sayaçların bulunduğu satırdadır (o satırda yer yoksa, örneğin Günün hedefi açıkken, ekran dışında başlar). **Yerleşimi düzenle** ekranında kutuyu taşıyabilir ya da boyutlandırabilirsiniz; **Ekrandan kaldır** kutuyu kaldırır ve siz ders araçlarının altından **Kutu olarak göster**'i seçene ya da kutuyu bir satıra sürükleyene (bir satır yüksekliği yeter) kadar geri gelmez. İsterseniz puan verme ekranının kendisini de kutu olarak yerleştirebilirsiniz (**Puan ver** düğmesi). Bu değişiklikten önce düzenlediğiniz bir panoda kutu koyduğunuz yerde kalır, **Puan ver** düğmesi de ders araçlarına eklenir.
 
 ### Eksi puan: sınıf ne görür?
 
@@ -482,7 +482,7 @@ Başlangıçta üç özgün karakter vardır. Okul yüklemeye izin veriyorsa en 
 hareketsiz bir JPG, PNG veya WebP ekleyin. Resimde gerçek bir çocuk ya da kamuya mal olmamış bir kişi
 olmadığını ve resmi sınıfta kullanma hakkınız olduğunu onaylayın. **Birden fazla resim** bölümünde
 birkaç resmi birlikte ya da resimlerin bulunduğu tek bir .zip dosyasını seçebilirsiniz (bir seferde
-en fazla 50 resim ve 100 MB; .zip dosyası en fazla 50 MB): onayı hepsi için bir kez verirsiniz,
+en fazla 50 resim ve 90 MB; .zip dosyası en fazla 50 MB): onayı hepsi için bir kez verirsiniz,
 her resim adını dosya adından alır (adı sonradan değiştirebilirsiniz) ve hangi resimlerin eklendiği,
 hangilerinin neden eklenemediği bir listede gösterilir. Yükleme okul genelinde kapalıysa sayfa bunu
 söyler; bir yönetici **Modüller ve medya** bölümünden açabilir. İlk dersten itibaren seçilebilmesi
