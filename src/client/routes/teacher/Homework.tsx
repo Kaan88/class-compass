@@ -21,7 +21,8 @@ import { useRun } from '../../lib/useRun.ts';
 import { CheckGrid, StatusSummary, statusLabel, type CheckActions } from '../../modules/homework/CheckGrid.tsx';
 import { dayText } from '../../modules/homework/HomeworkPanel.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconArchive, IconCheck, IconNext, IconPlus, IconPrev, IconUndo, IconX } from '../../ui/icons.tsx';
 import { Avatar } from '../../ui/Students.tsx';
@@ -323,7 +324,11 @@ export function HomeworkPage() {
       {ctx ? (
         <>
           <Select label={t('teacher.chooseClass')} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} value={ctx.id} onChange={setPicked} />
-          {ctx.modules.homework === false ? <Alert kind="warning">{t('homework.moduleOff')}</Alert> : null}
+          {ctx.modules.homework === false ? (
+            <OffHint who="you" testId="module-off-hint">
+              {t('homework.moduleOff')}
+            </OffHint>
+          ) : null}
           <Tabs
             key={ctx.id}
             label={t('teacher.homework')}

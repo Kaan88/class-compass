@@ -16,6 +16,7 @@ import { Button, BigButton, IconButton } from '../ui/Button.tsx';
 import { ConfirmDestructive, DialogActions, Modal } from '../ui/Dialog.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
 import { Alert, EmptyState, NeedsAttentionTray, SaveStateBadge } from '../ui/Feedback.tsx';
+import { OffHint } from '../ui/OffHint.tsx';
 import { Select, TextArea, TextField, Toggle } from '../ui/Fields.tsx';
 import { IconBook, IconLock, IconPlus, IconSettings, IconUndo } from '../ui/icons.tsx';
 import { ClassBanner, ClassSwitcher, DataTable, DisplayBanner, PanelHead } from '../ui/Layout.tsx';
@@ -144,6 +145,8 @@ function Everything() {
           {t('student.delete')}
         </InlineConfirmButton>
         <Alert kind="warning">{t('catalog.sampleWarning')}</Alert>
+        {/* S45 (D-233): a feature somebody else switched off (not an error). */}
+        <OffHint who="adminModules">{t('catalog.sampleOff')}</OffHint>
         <NeedsAttentionTray items={[{ id: 'x', title: t('catalog.sampleAction'), detail: t('error.CLASS_ARCHIVED') }]} onRetry={() => undefined} onDismiss={() => undefined} />
         <Modal isOpen={modal} onOpenChange={setModal} title={t('catalog.openDialog')}>
           <p>{t('catalog.hint')}</p>

@@ -165,7 +165,10 @@ describe('Profile → My assistant connections', () => {
     expect(await screen.findByText('Chosen by your school for the assistant: School server (local-small).')).toBeTruthy();
     // The chat is not built yet: the card says so instead of implying an assistant is in use.
     expect(screen.getByTestId('ai-conn-not-yet').textContent).toContain('on their Assistant page');
-    expect(screen.getByText('Your school has not allowed teachers’ own connections.')).toBeTruthy();
+    // S45 item 7 (D-233): the reason is a calm note that also says who can allow it.
+    const off = screen.getByTestId('ai-own-off-hint');
+    expect(off.textContent).toContain('Your school has not allowed teachers’ own connections.');
+    expect(off.textContent).toContain('An administrator can turn it on under AI tools.');
     expect(screen.queryByTestId('ai-conn-add')).toBeNull();
   });
 

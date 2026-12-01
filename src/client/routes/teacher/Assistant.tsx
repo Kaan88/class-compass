@@ -23,6 +23,7 @@ import { Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconCalendar, IconNext, IconPlus, IconPrev, IconSwap, IconSync, IconX } from '../../ui/icons.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
@@ -323,7 +324,11 @@ export function AssistantPage() {
           <div className="cc-noprint">
             <Select label={t('teacher.chooseClass')} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} value={ctx.id} onChange={setPicked} />
           </div>
-          {ctx.modules.assistant === false ? <Alert kind="warning">{t('assistant.moduleOff')}</Alert> : null}
+          {ctx.modules.assistant === false ? (
+            <OffHint who="you" testId="module-off-hint">
+              {t('assistant.moduleOff')}
+            </OffHint>
+          ) : null}
           <Tabs
             key={ctx.id}
             label={t('teacher.assistant')}

@@ -16,6 +16,7 @@ import { FilePick } from '../../ui/FilePick.tsx';
 import { IconImage } from '../../ui/icons.tsx';
 import { Modal, DialogActions } from '../../ui/Dialog.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextField, Toggle } from '../../ui/Fields.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
 import { Avatar } from '../../ui/Students.tsx';
@@ -125,6 +126,7 @@ export function TeacherStudentsPage() {
   const [photoFor, setPhotoFor] = useState<{ id: string; fullName: string; photoUrl: string | null } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; fullName: string } | null>(null);
   // Photo controls only while the admin has turned student photos on (D-014); the server enforces it too.
+  // While they are off, one note above the list says so (S45, D-233), not a dead button in every row.
   const photosOn = contexts.data?.media['media.studentPhotos'] === true;
   if (contexts.isSuccess && classes.length === 0) return <EmptyState title={t('classroom.noClasses.title')} body={t('classroom.noClasses.body')} />;
   return (
@@ -136,6 +138,11 @@ export function TeacherStudentsPage() {
           {t('students.add')}
         </Button>
       </div>
+      {contexts.data && !photosOn ? (
+        <OffHint who="adminModules" testId="photos-off-hint">
+          {t('students.photo.off')}
+        </OffHint>
+      ) : null}
       {roster.data ? (
         <DataTable
           caption={t('students.rosterCaption', { className: roster.data.className, count: roster.data.students.length })}

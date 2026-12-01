@@ -21,6 +21,7 @@ import { useRun } from '../lib/useRun.ts';
 import { Button } from '../ui/Button.tsx';
 import { DialogActions, Modal } from '../ui/Dialog.tsx';
 import { Alert } from '../ui/Feedback.tsx';
+import { OffHint } from '../ui/OffHint.tsx';
 import { Select, TextField } from '../ui/Fields.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
 import { IconPlus } from '../ui/icons.tsx';
@@ -129,7 +130,12 @@ function CreateTokenDialog({ isOpen, onClose, me, data, onCreated }: { isOpen: b
               { id: 'named', label: t('aiTools.mode.named') },
             ]}
           />
-        ) : null}
+        ) : (
+          // S45 (D-233): the "Names" choice is the administrator's switch; say so where the choice would be.
+          <OffHint who="adminAi" testId="ai-names-off-hint">
+            {t('aiTools.namesOff')}
+          </OffHint>
+        )}
         {byEmail ? (
           me.reauthFresh ? null : <Alert kind="warning">{t('error.REAUTH_REQUIRED')}</Alert>
         ) : (

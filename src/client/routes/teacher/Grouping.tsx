@@ -24,6 +24,7 @@ import { SENSITIVE } from '../../lib/queryClient.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconArchive, IconChevronDown, IconChevronUp, IconList, IconPencil, IconPlus, IconSync, IconUndo, IconX } from '../../ui/icons.tsx';
 import { MAX_LEVEL_LIST, UNPLACED } from '../../../shared/contracts/grouping.ts';
@@ -746,7 +747,11 @@ export function GroupingPage() {
       {ctx ? (
         <>
           <Select label={t('teacher.chooseClass')} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} value={ctx.id} onChange={setPicked} />
-          {ctx.modules.grouping === false ? <Alert kind="warning">{t('grouping.moduleOff')}</Alert> : null}
+          {ctx.modules.grouping === false ? (
+            <OffHint who="you" testId="module-off-hint">
+              {t('grouping.moduleOff')}
+            </OffHint>
+          ) : null}
           <Tabs
             key={ctx.id}
             label={t('teacher.grouping')}

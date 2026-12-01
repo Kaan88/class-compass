@@ -32,7 +32,8 @@ import type { TeacherPageSearch } from '../../modules/types.ts';
 import { TeacherStarters } from '../../modules/goals/StartersLibrary.tsx';
 import { ConfidenceChip, EntryLine, EvidenceView, FeedbackLine, GoalSummary, whenText } from '../../modules/goals/shared.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextArea, TextField, Toggle } from '../../ui/Fields.tsx';
 import type { ClassLocale } from '../../../shared/classLanguage.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
@@ -219,6 +220,24 @@ function PrivateNotes({ contextId, data }: { contextId: string; data: TeacherStu
   );
 }
 
+const EVIDENCE_FLAGS = ['photos', 'audio', 'documents', 'video'] as const;
+
+/**
+ * S45 (D-233): the ways to add evidence the school's media switches leave out are named in one note
+ * above the evidence form (the form itself is shared with the student page and stays silent there).
+ */
+export function EvidenceOffHint({ media }: { media: Record<(typeof EVIDENCE_FLAGS)[number], boolean> }) {
+  const { t, locale } = useI18n();
+  const off = EVIDENCE_FLAGS.filter((f) => !media[f]);
+  if (!off.length) return null;
+  const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(off.map((f) => t(`goals.evidenceOff.${f}`)));
+  return (
+    <OffHint who="adminModules" testId="evidence-off-hint">
+      {t('goals.evidenceOff.sentence', { list })}
+    </OffHint>
+  );
+}
+
 function StudentGoals({ contextId, studentId, onBack }: { contextId: string; studentId: string; onBack: () => void }) {
   const { t, locale } = useI18n();
   const [topic, setTopic] = useState('');
@@ -316,6 +335,7 @@ function StudentGoals({ contextId, studentId, onBack }: { contextId: string; stu
           {t('goals.evidence')}
         </h3>
         <p className="cc-muted">{t('goals.teacherEvidenceHint')}</p>
+        <EvidenceOffHint media={d.media} />
         <EvidenceAdder
           idPrefix={`teacher-evidence-${studentId}`}
           goals={d.goals.map((g) => ({ id: g.id, label: g.text }))}
@@ -675,7 +695,11 @@ export function GoalsPage({ search = {} }: { search?: TeacherPageSearch }) {
       {ctx ? (
         <>
           <Select label={t('teacher.chooseClass')} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} value={ctx.id} onChange={setPicked} />
-          {ctx.modules.goals === false ? <Alert kind="warning">{t('goals.moduleOff')}</Alert> : null}
+          {ctx.modules.goals === false ? (
+            <OffHint who="you" testId="module-off-hint">
+              {t('goals.moduleOff')}
+            </OffHint>
+          ) : null}
           <Tabs
             key={ctx.id}
             label={t('teacher.goals')}

@@ -19,6 +19,7 @@ import { useRun } from '../lib/useRun.ts';
 import { Button } from '../ui/Button.tsx';
 import { DialogActions, Modal } from '../ui/Dialog.tsx';
 import { Alert } from '../ui/Feedback.tsx';
+import { OffHint } from '../ui/OffHint.tsx';
 import { Select, TextArea, TextField, Toggle } from '../ui/Fields.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
 import { IconPlus } from '../ui/icons.tsx';
@@ -436,7 +437,9 @@ export function OwnAiConnectionsSection() {
               <AddButton scope="personal" chatgptAvailable={data.chatgptAvailable} />
             </>
           ) : (
-            <p style={{ margin: 0 }}>{t('aiConn.own.off')}</p>
+            <OffHint who="adminAi" testId="ai-own-off-hint">
+              {t('aiConn.own.off')}
+            </OffHint>
           )}
           {data.allowed || data.connections.length ? <ConnectionsList scope="personal" rows={data.connections} chatgptAvailable={data.chatgptAvailable} /> : null}
         </>

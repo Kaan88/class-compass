@@ -15,7 +15,8 @@ import { SENSITIVE } from '../../lib/queryClient.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { dayLabel } from '../../modules/assistant/AssistantPanel.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, TextField } from '../../ui/Fields.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
 import { Avatar } from '../../ui/Students.tsx';
@@ -139,7 +140,11 @@ export function SecretPage() {
       {ctx ? (
         <>
           <Select label={t('teacher.chooseClass')} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} value={ctx.id} onChange={setPicked} />
-          {ctx.modules.secretStudents === false ? <Alert kind="warning">{t('secret.moduleOff')}</Alert> : null}
+          {ctx.modules.secretStudents === false ? (
+            <OffHint who="you" testId="module-off-hint">
+              {t('secret.moduleOff')}
+            </OffHint>
+          ) : null}
           <SecretSettingsPanel key={`s${ctx.id}`} contextId={ctx.id} />
           <History key={`h${ctx.id}`} contextId={ctx.id} />
         </>

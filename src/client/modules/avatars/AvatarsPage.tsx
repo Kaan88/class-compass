@@ -16,6 +16,7 @@ import { AVATARS_KEY } from '../../avatars/AvatarDirectory.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { ConfirmDestructive } from '../../ui/Dialog.tsx';
 import { EmptyState } from '../../ui/Feedback.tsx';
+import { OffHint } from '../../ui/OffHint.tsx';
 import { Select, Toggle } from '../../ui/Fields.tsx';
 import { Avatar } from '../../ui/Students.tsx';
 import { StudentName } from '../../ui/StudentName.tsx';
@@ -42,7 +43,9 @@ function ClassAvatars({ classId, linkedStudent }: { classId: string; linkedStude
         {s.data.picturesAvailable ? (
           <Toggle label={t('avatar.uploads')} description={t('avatar.uploadsHint')} isSelected={s.data.uploads} onChange={(v) => set({ uploads: v })} />
         ) : (
-          <p className="cc-muted">{t('avatar.uploadsOff')}</p>
+          <OffHint who="adminModules" testId="avatar-uploads-off-hint">
+            {t('avatar.uploadsOff')}
+          </OffHint>
         )}
         <Select
           label={t('avatar.fallback')}
