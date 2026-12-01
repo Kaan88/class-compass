@@ -629,6 +629,22 @@ What the owner found on the test site, and the three answers to the Class Points
 - [x] The guide picture of the give screen (`class-points-give.png`, EN and TR) retaken with the totals and the character buttons; the guides have no picture of the box or of "My characters", and the other pictures were left as they were
   - [ ] Pictures that would show a switched-off hint (D-233) were not retaken
 
+## S46 Class Points round 2 (owner 2026-12-01)
+
+What the owner decided after the round 2 mockups (`docs/design/class-points-mockups/round2-cards-upload.html`, Option C). Brief: `docs/design/s46-class-points-round2.md`. Decisions D-241 to D-245; requirements CRD-4, CPT-20, CPT-21 (new), CPT-10 and CPT-12 (reworded). No migration planned. Done before the student page redesign (S47). Not deployed.
+
+- [ ] Item 6 (D-245): Today's goal and the Class Points box together in the second row (focus | goal | box), the counters beside the timer, the same in either order; a stored layout gets the box with nothing else moved; "Show as a box" without a new row
+  - [ ] 40 children with the goal and Class Points on: `e2e/board-40.spec.ts` floors kept at all four sizes; routine stage names and the Learning goal stage still fit (`e2e/lesson-goals.spec.ts`)
+- [ ] Item 1 (D-241): the reminder level on every classroom card is a wordless meter (three squares, "!" at the top, the level word for screen readers); teacher screens and reports keep the words
+- [ ] Item 2 (D-242): the Class Points total as a corner tag (nothing at 0) and the "just got" line over the counter row for 30 seconds; nothing on the card or the board moves; the + never covered; plus fades (not with reduced motion), minus without animation or sound
+  - [ ] Read from the back of a real classroom on a real display, and the fade on the smartboard: a person's check
+- [ ] Item 3 (D-243): character and avatar pictures are circles everywhere; the starter art fits a circle; the upload text says circle
+- [ ] Item 4 (D-243): the character chooser marks only the chosen character (tick on the circle, "Chosen", accent border); the whole card is the button
+- [ ] Item 5 (D-244): one upload flow for one picture, many or a .zip: round thumbnails at once, names from usable file names, "Name needed", "Adjust (optional)", "Remove", refused files with the reason, the big tick, "Add N pictures" with a line saying what is missing, "N pictures added" and "New"
+  - [ ] A real zip and a batch of real pictures from a teacher's computer and phone: a person's check
+- [ ] Docs: CONVENTIONS, EXTENDING, DECISIONS, REQUIREMENTS, guides EN/TR, guide screenshots and the visual baseline (after looking at the diffs)
+- [ ] Review of S46 (Opus high)
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high

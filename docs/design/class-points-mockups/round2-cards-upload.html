@@ -1,0 +1,344 @@
+<title>Board Card Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one column of sections; mock classroom cards and the upload flow drawn in the chosen Class Compass theme. */
+:root{--pg-bg:#eef0f4;--pg-ink:#1b1f2b;--pg-muted:#575e70;--pg-line:#cfd4df;--pg-chip:#fff;--pg-accent:#2f5bd3;--note:system-ui,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pg-bg:#13161d;--pg-ink:#e8ebf2;--pg-muted:#a4abbb;--pg-line:#2c3240;--pg-chip:#1d212b;--pg-accent:#8fb0ff;color-scheme:dark}}
+:root[data-theme="dark"]{--pg-bg:#13161d;--pg-ink:#e8ebf2;--pg-muted:#a4abbb;--pg-line:#2c3240;--pg-chip:#1d212b;--pg-accent:#8fb0ff;color-scheme:dark}
+/* theme tokens from docs/examples/*.theme.json */
+.tz,.th-snow{--cc-bg:#cce8f9;--cc-surface:#fffcf7;--cc-surface-2:#e1f5eb;--cc-muted:#45574a;--cc-border:#98b5ce;--cc-border-strong:#315978;--cc-accent:#a51e48;--cc-accent-strong:#801237;--cc-accent-soft:#ffe5ee;--cc-focus:#a8480f;--cc-display:'Arial Rounded MT Bold','Varela Round','Nunito',system-ui,sans-serif;--cc-r:1.4rem;--cc-r-sm:.8rem}
+.th-explorer{--cc-bg:#f4efe3;--cc-surface:#fffaf0;--cc-surface-2:#efe4cc;--cc-muted:#4f4a3d;--cc-border:#cdbf9f;--cc-border-strong:#5b5140;--cc-accent:#1f6f5c;--cc-accent-strong:#175646;--cc-accent-soft:#d7ece5;--cc-focus:#a8480f;--cc-display:'Trebuchet MS','Segoe UI',system-ui,sans-serif;--cc-r:.85rem;--cc-r-sm:.5rem}
+.th-classroom{--cc-bg:#f7f8fc;--cc-surface:#fff;--cc-surface-2:#eef1f8;--cc-muted:#4a5170;--cc-border:#c9cfe0;--cc-border-strong:#4a5170;--cc-accent:#2f5bd3;--cc-accent-strong:#2448ad;--cc-accent-soft:#dfe7fb;--cc-focus:#b25e00;--cc-display:'Segoe UI',system-ui,Roboto,sans-serif;--cc-r:1rem;--cc-r-sm:.6rem}
+.th-animals{--cc-bg:#f2f7ef;--cc-surface:#fff;--cc-surface-2:#e3f0dc;--cc-muted:#45574a;--cc-border:#c4d8b8;--cc-border-strong:#47604a;--cc-accent:#7a35a6;--cc-accent-strong:#642b88;--cc-accent-soft:#efe2f7;--cc-focus:#b0470c;--cc-display:'Comic Sans MS','Chalkboard SE','Comic Neue',system-ui,sans-serif;--cc-r:1.35rem;--cc-r-sm:.85rem}
+.tz{--cc-text:#14182b;--cc-star:#e9a21a;--cc-l0:#eef1f8;--cc-l1:#fff1d1;--cc-l2:#ffd27a;--cc-l3:#fde3e1;--cc-le0:#8a93a6;--cc-le1:#8a5100;--cc-le2:#6e3f00;--cc-le3:#b3261e;--cc-success:#17733f;--cc-success-soft:#dcf3e5;--cc-danger:#b3261e;--cc-danger-soft:#fde3e1;--cc-warning:#8a5100;--cc-warning-soft:#fff1d1;color-scheme:light;color:var(--cc-text);font-family:system-ui,'Segoe UI',Roboto,sans-serif}
+
+*{box-sizing:border-box}
+body{background:var(--pg-bg);color:var(--pg-ink);font-family:var(--note);font-size:15px;line-height:1.55;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px;margin:0}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+h1{font-size:clamp(26px,4.4vw,34px);font-weight:750;margin:0 0 8px;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:21px;font-weight:750;margin:0 0 4px;text-wrap:balance}
+p{margin:6px 0;max-width:72ch}
+.muted{color:var(--pg-muted)}
+.tag{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--pg-accent);font-weight:700}
+.ctrl{display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--pg-bg);padding-block:10px}
+.sw{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sw>span{font-weight:700;margin-right:2px}
+.pb{font:600 13.5px var(--note);border:1.5px solid var(--pg-line);background:var(--pg-chip);color:var(--pg-ink);border-radius:999px;padding:7px 12px;cursor:pointer;min-height:38px}
+.pb[aria-pressed="true"]{border-color:var(--pg-accent);box-shadow:inset 0 0 0 1.5px var(--pg-accent)}
+.pb.go{background:var(--pg-accent);border-color:var(--pg-accent);color:#fff}
+:root[data-theme="dark"] .pb.go{color:#13161d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pb.go{color:#13161d}}
+button:focus-visible,input:focus-visible{outline:3px solid var(--pg-accent);outline-offset:2px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:24px;align-items:start}
+@media (max-width:860px){.split{grid-template-columns:minmax(0,1fr)}}
+ul.pts{margin:6px 0;padding-left:18px;max-width:64ch}
+ul.pts li{margin:3px 0}
+.demo{display:flex;flex-direction:column;gap:12px;min-width:0}
+
+/* ---- board cards (option C) ---- */
+.board{background:var(--cc-bg);border-radius:18px;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px 12px}
+.card{background:var(--cc-surface);border:3px solid var(--cc-border);border-radius:var(--cc-r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;position:relative;min-width:0}
+.nm{font-family:var(--cc-display);font-weight:800;font-size:19px;line-height:1.15;text-decoration:underline dotted var(--cc-muted);text-underline-offset:4px;min-width:0;overflow-wrap:anywhere}
+.av{width:52px;height:52px;border-radius:50%;flex:none;border:3px solid var(--cc-border-strong);overflow:hidden;background:var(--cc-surface-2)}
+.av svg{width:100%;height:100%;display:block}
+.plus{width:58px;height:58px;border-radius:50%;flex:none;border:none;background:var(--cc-accent);color:#fff;display:grid;place-items:center;cursor:pointer}
+.plus svg{width:30px;height:30px}
+.plus:focus-visible{outline:3px solid var(--cc-focus);outline-offset:2px}
+.cnt{font-family:var(--cc-display);font-weight:800;font-size:30px;line-height:1;min-width:1ch}
+.row{display:flex;align-items:center;gap:10px;min-width:0}
+.grow{flex:1;min-width:0}
+.meter{display:inline-flex;align-items:center;gap:3px;padding:4px 6px;border-radius:999px;border:2px solid var(--cc-le0);background:var(--cc-l0);color:var(--cc-le0)}
+.meter i{width:12px;height:12px;border-radius:3px;border:2px solid currentColor;display:block}
+.meter i.f{background:currentColor}
+.meter[data-l="1"]{color:var(--cc-le1);background:var(--cc-l1);border-color:var(--cc-le1)}
+.meter[data-l="2"]{color:var(--cc-le2);background:var(--cc-l2);border-color:var(--cc-le2)}
+.meter[data-l="3"]{color:var(--cc-le3);background:var(--cc-l3);border-color:var(--cc-le3)}
+.meter b{font-size:13px;line-height:1;margin-left:1px}
+.tagc{position:absolute;top:-3px;right:-3px;display:flex;align-items:center;gap:4px;background:var(--cc-star);color:#14182b;border-radius:0 var(--cc-r) 0 var(--cc-r-sm);padding:5px 10px 5px 9px;font:800 16px system-ui;font-variant-numeric:tabular-nums}
+.tagc svg{width:15px;height:15px}
+/* the "just got" line: drawn OVER the card, never inside its flow, so nothing moves */
+.gain{position:absolute;z-index:3;display:flex;align-items:center;gap:6px;font:800 14.5px/1.2 system-ui;border-radius:999px;padding:4px 12px 4px 8px;pointer-events:none;white-space:nowrap;overflow:hidden;box-shadow:0 2px 8px #14182b33}
+.gain span{overflow:hidden;text-overflow:ellipsis}
+.gain svg{width:16px;height:16px;flex:none}
+.gain.p{background:var(--cc-success-soft);color:var(--cc-success);border:2px solid var(--cc-success)}
+.gain.m{background:var(--cc-danger-soft);color:var(--cc-danger);border:2px solid var(--cc-danger)}
+.pl-edge .gain{left:10px;bottom:-14px;max-width:calc(100% - 92px);height:28px}
+.pl-row .gain{left:8px;bottom:10px;right:78px;height:58px;border-radius:var(--cc-r-sm);font-size:15.5px;white-space:normal}
+.gain.p{transition:opacity .45s ease}
+.gain.hide{opacity:0}
+.gain.m{transition:none}
+@media (prefers-reduced-motion:reduce){.gain.p{transition:none}}
+.reduced .gain.p{transition:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;color:var(--pg-muted)}
+
+/* ---- upload flow ---- */
+.panel{background:var(--cc-bg);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.box{background:var(--cc-surface);border:2px solid var(--cc-border);border-radius:var(--cc-r);padding:16px;display:flex;flex-direction:column;gap:12px}
+.box h3{font-family:var(--cc-display);font-size:20px;margin:0}
+.box p{margin:0}
+.small{font-size:14px;color:var(--cc-muted)}
+.drop{border:3px dashed var(--cc-border-strong);border-radius:var(--cc-r);background:var(--cc-surface-2);padding:20px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.drop>svg{width:40px;height:40px;color:var(--cc-accent-strong)}
+.drop b{font-size:17px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:10px 18px;border:2px solid var(--cc-border-strong);border-radius:var(--cc-r-sm);background:var(--cc-surface);color:var(--cc-text);font:700 16.5px system-ui;cursor:pointer;text-align:center}
+.btn svg{width:22px;height:22px;flex:none}
+.btn.pri{background:var(--cc-accent);border-color:var(--cc-accent-strong);color:#fff}
+.btn[aria-disabled="true"]{background:var(--cc-surface-2);border-color:var(--cc-border);color:var(--cc-muted);cursor:default}
+.btn.sm{min-height:44px;font-size:14.5px;padding:6px 10px}
+.btn.sm svg{width:18px;height:18px}
+.btn.link{border-color:transparent;background:none;color:var(--cc-accent-strong);text-decoration:underline;text-underline-offset:3px}
+.btn:focus-visible{outline:3px solid var(--cc-focus);outline-offset:2px}
+.ready{display:flex;align-items:center;gap:8px;font-weight:800;font-size:16px;flex-wrap:wrap}
+.ready svg{width:22px;height:22px;color:var(--cc-success)}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.th{background:var(--cc-surface);border:2px solid var(--cc-border);border-radius:var(--cc-r-sm);padding:12px;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+.th.need{border-color:var(--cc-warning);border-width:3px}
+.th.bad{border-style:dashed;background:var(--cc-surface-2)}
+.circ{width:96px;height:96px;border-radius:50%;overflow:hidden;border:3px solid var(--cc-border-strong);background:var(--cc-surface-2);touch-action:none;flex:none;display:block}
+.circ svg{width:100%;height:100%;display:block}
+.circ.edit{cursor:grab;border-color:var(--cc-accent);box-shadow:0 0 0 3px var(--cc-accent-soft)}
+.fname{font-size:12.5px;color:var(--cc-muted);overflow-wrap:anywhere;text-align:center}
+.th label{font-size:13.5px;font-weight:700;align-self:stretch}
+.th input[type=text]{width:100%;min-height:44px;font:600 16px system-ui;padding:6px 10px;border:2px solid var(--cc-border-strong);border-radius:var(--cc-r-sm);background:var(--cc-surface);color:var(--cc-text)}
+.th.need input[type=text]{border-color:var(--cc-warning)}
+.msg{display:flex;gap:6px;align-items:flex-start;font-size:13.5px;font-weight:700;align-self:stretch}
+.msg svg{width:17px;height:17px;flex:none;margin-top:1px}
+.msg.warn{color:var(--cc-warning)}
+.msg[hidden]{display:none}
+.msg.bad{color:var(--cc-danger)}
+.thacts{display:flex;gap:2px;flex-wrap:wrap;justify-content:center}
+.zoom{display:flex;align-items:center;gap:8px;align-self:stretch;font-size:13px;font-weight:700}
+.zoom input{flex:1;accent-color:var(--cc-accent);min-height:32px;min-width:0}
+/* the app's big tick box (.cc-tick in app.css): a 2rem box inside a bordered label */
+.cctick{display:flex;gap:12px;align-items:center;padding:12px 14px;border:2px solid var(--cc-border-strong);border-radius:var(--cc-r);background:var(--cc-surface);font-size:1.05rem;font-weight:700;cursor:pointer}
+.cctick input{width:2rem;height:2rem;flex:none;accent-color:var(--cc-accent);margin:0}
+.cctick:has(input:checked){border-color:var(--cc-accent-strong);border-width:3px;background:var(--cc-accent-soft)}
+.cctick:focus-within{outline:3px solid var(--cc-focus);outline-offset:2px}
+.sendrow{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.why{font-size:14px;font-weight:700;color:var(--cc-muted);display:flex;gap:6px;align-items:center}
+.why svg{width:17px;height:17px;flex:none}
+.why.shout{color:var(--cc-warning)}
+.flash{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:var(--cc-r-sm);border:2px solid var(--cc-success);background:var(--cc-success-soft);font-weight:800}
+.flash svg{width:22px;height:22px;color:var(--cc-success);flex:none}
+.rules{border-collapse:collapse;font-size:14px;width:100%;margin-top:8px}
+.rules td,.rules th{border-top:1px solid var(--pg-line);padding:6px 8px;text-align:left;vertical-align:top}
+.rules code{font-size:13px;overflow-wrap:anywhere}
+
+/* ---- my characters ---- */
+.libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;background:var(--cc-bg);border-radius:18px;padding:14px}
+.chr{background:var(--cc-surface);border:2px solid var(--cc-border);border-radius:var(--cc-r);padding:14px 10px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font:800 16px system-ui;cursor:pointer;color:var(--cc-text);position:relative}
+.chr .circ{width:104px;height:104px}
+.chr.on{border-color:var(--cc-accent);box-shadow:0 0 0 2px var(--cc-accent)}
+.chr.on .circ{border-color:var(--cc-accent)}
+.tick{position:absolute;left:calc(50% + 26px);top:92px;width:30px;height:30px;border-radius:50%;background:var(--cc-accent);color:#fff;display:grid;place-items:center;border:3px solid var(--cc-surface)}
+.tick svg{width:16px;height:16px}
+.chosen{font-size:13px;color:var(--cc-accent-strong);min-height:18px}
+.newm{position:absolute;top:8px;left:8px;font:800 12px system-ui;background:var(--cc-warning);color:#fff;border-radius:999px;padding:2px 8px}
+.chr:focus-visible{outline:3px solid var(--cc-focus);outline-offset:2px}
+
+.sketch{background:var(--cc-bg);border-radius:18px;padding:12px;display:grid;grid-template-columns:repeat(12,1fr);gap:6px;font:700 12.5px system-ui}
+.sketch div{background:var(--cc-surface);border:2px solid var(--cc-border);border-radius:10px;padding:8px;min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;min-width:0;overflow-wrap:anywhere}
+.sketch .stu{min-height:110px}
+.sketch .hl{border-color:var(--cc-accent);box-shadow:0 0 0 2px var(--cc-accent)}
+footer{color:var(--pg-muted);font-size:14px;max-width:74ch}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="cloud" viewBox="0 0 64 64"><rect width="64" height="64" fill="#cfe3f7"/><path d="M18 40a8 8 0 0 1 2-15.7A11 11 0 0 1 41 22a9 9 0 0 1 5 18z" fill="#fff" stroke="#5a7da8" stroke-width="2"/><circle cx="28" cy="32" r="2" fill="#14182b"/><circle cx="37" cy="32" r="2" fill="#14182b"/><path d="M30 36q2.5 2 5 0" fill="none" stroke="#14182b" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="bot" viewBox="0 0 64 64"><rect width="64" height="64" fill="#f6e7c1"/><line x1="32" y1="9" x2="32" y2="17" stroke="#2b3a3a" stroke-width="2.5"/><circle cx="32" cy="8" r="3" fill="#e8955a" stroke="#2b3a3a" stroke-width="2"/><rect x="16" y="17" width="32" height="26" rx="10" fill="#7fbfb0" stroke="#2b3a3a" stroke-width="2.5"/><rect x="10" y="25" width="6" height="10" rx="3" fill="#e8955a"/><rect x="48" y="25" width="6" height="10" rx="3" fill="#e8955a"/><circle cx="26" cy="28" r="2.6" fill="#2b3a3a"/><circle cx="38" cy="28" r="2.6" fill="#2b3a3a"/><path d="M26 34q6 5 12 0" fill="none" stroke="#2b3a3a" stroke-width="2.4" stroke-linecap="round"/><path d="M22 43v8M42 43v8" stroke="#2b3a3a" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="fox" viewBox="0 0 64 64"><rect width="64" height="64" fill="#fde3cf"/><path d="M10 12l14 12h16l14-12-4 26c-2 12-10 18-18 18s-16-6-18-18z" fill="#e8833a"/><path d="M20 40c4 6 8 9 12 9s8-3 12-9c-4 2-8 3-12 3s-8-1-12-3z" fill="#fffaf0"/><circle cx="25" cy="33" r="3" fill="#14182b"/><circle cx="39" cy="33" r="3" fill="#14182b"/><circle cx="32" cy="44" r="2.6" fill="#14182b"/></symbol>
+  <symbol id="owl" viewBox="0 0 64 64"><rect width="64" height="64" fill="#dfe7fb"/><ellipse cx="32" cy="36" rx="20" ry="22" fill="#3b7dd8"/><circle cx="24" cy="30" r="8" fill="#fff"/><circle cx="40" cy="30" r="8" fill="#fff"/><circle cx="24" cy="30" r="3.4" fill="#14182b"/><circle cx="40" cy="30" r="3.4" fill="#14182b"/><path d="M29 38l3 5 3-5z" fill="#f2c94c"/></symbol>
+  <symbol id="photo" viewBox="0 0 64 64"><rect width="64" height="64" fill="#9cc4e4"/><rect y="44" width="64" height="20" fill="#7bab6a"/><circle cx="32" cy="24" r="9" fill="#8d5b3e"/><path d="M16 64c1-12 7-20 16-20s15 8 16 20z" fill="#2c3e7a"/><circle cx="52" cy="12" r="5" fill="#fff1a8"/></symbol>
+  <symbol id="wide" viewBox="0 0 120 64"><rect width="120" height="64" fill="#ffe5ee"/><path d="M0 50 Q30 30 60 46 T120 40 V64 H0z" fill="#a51e48" opacity=".35"/><rect x="40" y="16" width="40" height="30" rx="8" fill="#7a35a6"/><circle cx="52" cy="29" r="3.5" fill="#fff"/><circle cx="68" cy="29" r="3.5" fill="#fff"/><path d="M54 38q6 4 12 0" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M14 20l6 6M106 20l-6 6" stroke="#7a35a6" stroke-width="4" stroke-linecap="round"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+  <header>
+    <h1>Class Points: card and character mockups</h1>
+    <p class="muted">Round 2, with your choices so far: Option C (points tag in the corner), round character pictures cropped to fill, move and zoom optional. Mockups only, nothing is built. Names are made up.</p>
+    <div class="ctrl">
+      <div class="sw" id="thSw" role="group" aria-label="Theme"><span>Theme:</span>
+        <button type="button" class="pb" data-v="snow">Snow Day</button><button type="button" class="pb" data-v="explorer">Explorer</button><button type="button" class="pb" data-v="classroom">Colourful classroom</button><button type="button" class="pb" data-v="animals">Animal friends</button></div>
+    </div>
+  </header>
+
+  <section class="split">
+    <div>
+      <span class="tag">Part 1 · the card</span>
+      <h2>The "just got" line over the card</h2>
+      <ul class="pts">
+        <li>The line is drawn <b>on top of</b> the card, so the card and the board never change size. Try a whole-class give: no card moves.</li>
+        <li><b>Plus:</b> green, fades in, stays 30 seconds, fades out (no fade when the device asks for less motion).</li>
+        <li><b>Minus:</b> red, appears and disappears with no fade and no sound (rule 7, D-220).</li>
+        <li>A new give replaces the line; the corner tag shows the new total at once.</li>
+        <li>The + button is never covered, and taps go through the line.</li>
+        <li>The reminder level is the wordless meter: filled squares tell the level, "!" at the top.</li>
+      </ul>
+      <p class="muted">Where the line goes:</p>
+      <ul class="pts">
+        <li><b>Over the counter row</b> (your choice): a band over the reminder number while it shows, easy to read from the back. The count is back when it fades.</li>
+        <li><b>On the bottom edge</b>: a small pill on the card's lower border, kept here to compare.</li>
+      </ul>
+    </div>
+    <div class="demo">
+      <div class="sw" id="plSw" role="group" aria-label="Where the line goes"><span>Line:</span><button type="button" class="pb" data-v="row">Over the counter row</button><button type="button" class="pb" data-v="edge">On the bottom edge</button></div>
+      <div class="sw" id="giveSw" role="group" aria-label="Try a give"><span>Try:</span>
+        <button type="button" class="pb go" data-give="0" data-n="2">Nehir +2</button>
+        <button type="button" class="pb go" data-give="0" data-n="-1">Nehir −1</button>
+        <button type="button" class="pb go" data-give="all" data-n="1">Whole class +1</button></div>
+      <div class="sw" id="spSw" role="group" aria-label="How long"><span>Show for:</span><button type="button" class="pb" data-v="5">5 s (demo)</button><button type="button" class="pb" data-v="30">30 s (real)</button>
+        <button type="button" class="pb" id="rm" aria-pressed="false">Less motion</button></div>
+      <div class="board tz" id="board"></div>
+      <div class="legend"><span>Reminder meter: <b>□□□</b> OK · <b>■□□</b> A few · <b>■■□</b> Several · <b>■■■!</b> Many</span></div>
+    </div>
+  </section>
+
+  <section class="split">
+    <div>
+      <span class="tag">Part 2 · upload</span>
+      <h2>Upload character pictures: one flow for one or many</h2>
+      <ul class="pts">
+        <li>This is a teacher screen, so it keeps the teacher area's own look and does not follow the theme switch above.</li>
+        <li>One box for one picture, many pictures or a .zip. Drop them or choose them.</li>
+        <li>Each picture shows <b>at once</b> as a round thumbnail, exactly as children will see it.</li>
+        <li>Stored as a 512 × 512 WebP of the chosen circle; the original file is never kept.</li>
+        <li>The name comes from the file name when it is usable; otherwise it is empty and marked "Name needed".</li>
+        <li><b>Move and zoom is optional.</b> Every picture is centred by default; "Adjust" is there for the one picture that needs it.</li>
+        <li>The tick box is the app's big tick box, as on the picture review screen.</li>
+        <li>The button says what it will do ("Add 5 pictures") and, when something is missing, the line under it says what.</li>
+        <li>After adding, a line says how many were added, and they appear in My characters marked "New".</li>
+      </ul>
+      <table class="rules" aria-label="Name rules">
+        <tr><th>File name</th><th>Name</th></tr>
+        <tr><td><code>Pebble_Bot.png</code></td><td>Pebble Bot</td></tr>
+        <tr><td><code>night_owl_v2_final.png</code></td><td>Night owl</td></tr>
+        <tr><td><code>puffy-cloud (1).png</code></td><td>Puffy cloud</td></tr>
+        <tr><td><code>IMG_2041.jpg</code></td><td><i>empty (camera name)</i></td></tr>
+        <tr><td><code>Screenshot 2026-11-30 at 14.02.png</code></td><td><i>empty</i></td></tr>
+      </table>
+      <p class="muted" style="font-size:13.5px">Usable means: after removing the extension, "_" and "-", numbers and words like v2, final, copy, at least two letters are left, and it doesn't start like a camera or screenshot name (IMG, DSC, PXL, Screenshot, WhatsApp Image…).</p>
+    </div>
+    <div class="panel tz" id="up"></div>
+  </section>
+
+  <section class="split">
+    <div><span class="tag">Part 3 · My characters</span><h2>Circles, a tick only on the chosen one</h2>
+      <ul class="pts"><li>Not chosen: the circle and the name. The whole card is the button.</li><li>Chosen: accent border, a tick on the circle and the word "Chosen".</li><li>Pictures added in Part 2 appear here with "New".</li></ul></div>
+    <div class="libgrid tz" id="lib"></div>
+  </section>
+
+  <section class="split">
+    <div><span class="tag">Part 4 · 3-B</span><h2>Today's goal and the points box together</h2>
+      <p>Today the points box steps back to the dock when Today's goal is on, which is why 3-B doesn't have it. Proposal: both share the second row; the counters move up beside the timer, so the student cards keep all their rows. Widths to be checked with 40 children on the board.</p></div>
+    <div class="sketch tz" id="sketch">
+      <div style="grid-column:span 3">Timer</div><div style="grid-column:span 9">Counters</div>
+      <div style="grid-column:span 3">Focus</div><div class="hl" style="grid-column:span 6">Today's goal</div><div class="hl" style="grid-column:span 3">Class Points</div>
+      <div class="stu" style="grid-column:span 12">Student cards (same number of rows as before)</div>
+      <div style="grid-column:span 12;min-height:34px">Dock: Give points · other buttons</div>
+    </div>
+  </section>
+
+  <footer><b>Still open.</b> Is 30 seconds right for the plus line too, or shorter? Options A and B are in the page's earlier version.</footer>
+</div>
+
+<script>
+(function(){
+var U=function(id){return '<svg><use href="#'+id+'"/></svg>';};
+var KIDS=[{n:'Nehir Yıldız',av:'cloud',c:4,l:2,p:12},{n:'Arda Kaya',av:'fox',c:1,l:0,p:7},{n:'Mira Demir',av:'owl',c:2,l:1,p:21},{n:'Deniz Aksoy',av:'bot',c:5,l:3,p:0}];
+var LV=['OK','A few','Several','Many'];
+var S={th:'snow',pl:'row',sp:5,rm:false,gains:{},chosen:'bot',files:[],tick:false,editing:null,added:[],flash:'',shout:false};
+try{var sv=JSON.parse(localStorage.getItem('cc-cards3')||'null');if(sv){if(sv.th)S.th=sv.th;if(sv.pl)S.pl=sv.pl;}}catch(e){}
+var timers={};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function meter(l){var s='';for(var i=0;i<3;i++)s+='<i class="'+(i<Math.min(l,3)?'f':'')+'"></i>';return '<span class="meter" data-l="'+l+'" role="img" aria-label="'+LV[l]+' reminders">'+s+(l===3?'<b>!</b>':'')+'</span>';}
+function card(k,i){var g=S.gains[i];
+  return '<div class="card">'+(k.p>0?'<span class="tagc" aria-label="'+k.p+' points">'+U('star')+k.p+'</span>':'')+
+  '<div class="row" style="padding-right:'+(k.p>0?'54px':'0')+'"><span class="av">'+U(k.av)+'</span><span class="nm grow">'+k.n+'</span></div>'+
+  '<div class="row"><span class="cnt" aria-label="'+k.c+' reminders">'+k.c+'</span>'+meter(k.l)+'<span class="grow"></span><button type="button" class="plus" aria-label="Add a reminder for '+k.n+'">'+U('plus')+'</button></div>'+
+  (g?'<span class="gain '+(g.n>0?'p':'m')+(g.hide?' hide':'')+'" role="status">'+U(g.n>0?'plus':'minus')+'<span>'+(g.n>0?'+':'−')+Math.abs(g.n)+' '+esc(g.why)+'</span></span>':'')+'</div>';}
+function renderBoard(){var b=document.getElementById('board');b.className='board tz th-'+S.th+' pl-'+S.pl+(S.rm?' reduced':'');b.innerHTML=KIDS.map(card).join('');}
+function give(i,n,why){var k=KIDS[i];k.p=Math.max(0,k.p+n);var t=timers[i]||{};clearTimeout(t.a);clearTimeout(t.b);
+  var fade=n>0&&!S.rm;S.gains[i]={n:n,why:why,hide:fade};renderBoard();timers[i]=t={};
+  if(fade)t.a=setTimeout(function(){if(S.gains[i]){S.gains[i].hide=false;renderBoard();}},40);
+  t.b=setTimeout(function(){if(!S.gains[i])return;if(fade){S.gains[i].hide=true;renderBoard();t.a=setTimeout(function(){delete S.gains[i];renderBoard();},500);}else{delete S.gains[i];renderBoard();}},S.sp*1000);}
+
+/* ---- upload ---- */
+var SAMPLES=[['Pebble_Bot.png','bot',1.2],['IMG_2041.jpg','photo',2.4],['fox-friend.webp','fox',.8],['Screenshot 2026-11-30 at 14.02.png','wide',1.6],['night_owl_v2_final.png','owl',.9],['puffy-cloud (1).png','cloud',.6],['big_drawing.png','wide',12.4]];
+function cleanName(f){var b=f.replace(/\.[a-z0-9]{2,5}$/i,'');
+  if(/^(img|dsc|pxl|dcim|mvimg|vid|screenshot|screen shot|whatsapp|photo|image|untitled|download|scan)\b|^(img|dsc|pxl|vid)[_-]/i.test(b))return '';
+  var w=b.replace(/\(\d+\)/g,' ').split(/[\s_.\-]+/).filter(function(x){return x&&!/^\d+$/.test(x)&&!/^(v\d+|final|copy|kopya|son|new|edit|edited)$/i.test(x);});
+  if(w.join('').replace(/[^\p{L}]/gu,'').length<2)return '';
+  var capsEach=w.length>1&&w.every(function(x){return /^\p{Lu}/u.test(x);});
+  var s=capsEach?w.join(' '):w.join(' ').toLowerCase();
+  return (s.charAt(0).toUpperCase()+s.slice(1)).slice(0,40);}
+function vb(f){var W=f.art==='wide'?120:64,H=64,size=64/f.z,cx=W/2+f.ox,cy=H/2+f.oy;var x=Math.min(Math.max(cx-size/2,0),W-size),y=Math.min(Math.max(cy-size/2,0),H-size);return x.toFixed(1)+' '+y.toFixed(1)+' '+size.toFixed(1)+' '+size.toFixed(1);}
+function circle(f,edit){return '<span class="circ'+(edit?' edit':'')+'"'+(edit?' data-drag="'+f.id+'"':'')+'><svg viewBox="'+vb(f)+'" preserveAspectRatio="xMidYMid slice"><use href="#'+f.art+'" width="'+(f.art==='wide'?120:64)+'" height="64"/></svg></span>';}
+function counts(){var ok=S.files.filter(function(f){return !f.err;});return {ok:ok,need:ok.filter(function(f){return !f.name.trim();}).length};}
+function plural(n,one,many){return n+' '+(n===1?one:many);}
+function renderUp(){
+  var c=counts(),ok=c.ok,need=c.need;
+  var h='<div class="box"><h3>Upload character pictures</h3><p>Drawings, cartoon characters and pictures of famous adults are fine if you may use them in class. Do not use pictures with names, addresses or school details.</p><p class="small">Still JPG, PNG or WebP up to 8 MB each, or a .zip of them. Pictures are shown as a circle.</p>'+
+    '<div class="drop">'+U('i-up')+'<b>Drop pictures or a .zip here</b><button type="button" class="btn" data-up="choose">Choose pictures</button><span class="small">You can choose many at once.</span></div>';
+  if(S.flash)h+='<div class="flash" role="status">'+U('check')+esc(S.flash)+'</div>';
+  if(S.files.length){
+    h+='<div class="ready" role="status">'+U('check')+plural(ok.length,'picture','pictures')+' ready'+(need?'<span class="small" style="font-weight:700">· '+(need===1?'1 needs a name':need+' need a name')+'</span>':'')+'</div><div class="thumbs">'+
+    S.files.map(function(f){var ed=S.editing===f.id;
+      if(f.err)return '<div class="th bad">'+circle(f,false)+'<span class="fname">'+esc(f.file)+'</span><span class="msg bad">'+U('warn')+'Too big ('+f.mb+' MB). Up to 8 MB. It will not be added.</span><div class="thacts"><button type="button" class="btn sm link" data-rm="'+f.id+'">'+U('x')+'Remove</button></div></div>';
+      var miss=!f.name.trim();
+      return '<div class="th'+(miss?' need':'')+'" data-th="'+f.id+'">'+circle(f,ed)+(ed?'<div class="zoom"><span>Zoom</span><input type="range" min="1" max="2.5" step=".05" value="'+f.z+'" data-zoom="'+f.id+'" aria-label="Zoom"></div><span class="small" style="text-align:center">Drag the picture to move it.</span>':'')+
+      '<span class="fname">'+esc(f.file)+'</span><label for="n'+f.id+'">Name</label><input type="text" id="n'+f.id+'" data-name="'+f.id+'" value="'+esc(f.name)+'" maxlength="40" autocomplete="off">'+
+      '<span class="msg warn" data-miss="'+f.id+'"'+(miss?'':' hidden')+'>'+U('warn')+'Name needed</span>'+
+      '<div class="thacts"><button type="button" class="btn sm link" data-adj="'+f.id+'">'+U('move')+(ed?'Done':'Adjust (optional)')+'</button><button type="button" class="btn sm link" data-rm="'+f.id+'">'+U('x')+'Remove</button></div></div>';}).join('')+'</div>';
+    h+='<label class="cctick"><input type="checkbox" id="tick"'+(S.tick?' checked':'')+'><span>These pictures show no real child or private person, and I may use them in my class.</span></label>';
+    h+='<div class="sendrow" id="sendrow"></div>';}
+  h+='</div>';
+  var p=document.getElementById('up');p.className='panel tz th-classroom';p.innerHTML=h;renderSend();}
+function renderSend(){var r=document.getElementById('sendrow');if(!r)return;var c=counts();
+  var why=!c.ok.length?'Remove the picture that is too big, or choose others.':c.need?(c.need===1?'One picture needs a name.':c.need+' pictures need a name.')+(S.tick?'':' Then tick the box above.'):!S.tick?'Tick the box above to add the pictures.':'';
+  r.innerHTML='<button type="button" class="btn pri" data-up="send" aria-disabled="'+(why?'true':'false')+'"'+(why?' aria-describedby="whyline"':'')+'>'+U('i-up')+'Add '+plural(c.ok.length,'picture','pictures')+'</button>'+(why?'<span class="why'+(S.shout?' shout':'')+'" id="whyline">'+U('info')+why+'</span>':'');
+  var rd=document.querySelector('#up .ready');if(rd)rd.innerHTML=U('check')+plural(c.ok.length,'picture','pictures')+' ready'+(c.need?'<span class="small" style="font-weight:700">· '+(c.need===1?'1 needs a name':c.need+' need a name')+'</span>':'');}
+var LIB=[['bot','Pebble Bot'],['fox','Fındık Fox'],['owl','Night Owl'],['cloud','Puffy Cloud']];
+function renderLib(){var list=LIB.map(function(c){return {art:c[0],name:c[1],id:c[0],z:1,ox:0,oy:0,isNew:false};}).concat(S.added);
+  var l=document.getElementById('lib');l.className='libgrid tz th-'+S.th;
+  l.innerHTML=list.map(function(c){var on=S.chosen===c.id;return '<button type="button" class="chr'+(on?' on':'')+'" data-c="'+c.id+'" aria-pressed="'+on+'">'+(c.isNew?'<span class="newm">New</span>':'')+circle(c,false)+(on?'<span class="tick">'+U('check')+'</span>':'')+esc(c.name)+'<span class="chosen">'+(on?'Chosen':'')+'</span></button>';}).join('');}
+function renderSw(){[['thSw','th'],['plSw','pl'],['spSw','sp']].forEach(function(a){document.querySelectorAll('#'+a[0]+' button[data-v]').forEach(function(b){b.setAttribute('aria-pressed',String(String(S[a[1]])===b.dataset.v));});});
+  document.getElementById('rm').setAttribute('aria-pressed',String(S.rm));document.getElementById('sketch').className='sketch tz th-'+S.th;
+  try{localStorage.setItem('cc-cards3',JSON.stringify({th:S.th,pl:S.pl}));}catch(e){}}
+function all(){renderSw();renderBoard();renderUp();renderLib();}
+
+document.getElementById('thSw').addEventListener('click',function(e){var b=e.target.closest('button');if(b){S.th=b.dataset.v;all();}});
+document.getElementById('plSw').addEventListener('click',function(e){var b=e.target.closest('button');if(b){S.pl=b.dataset.v;renderSw();renderBoard();}});
+document.getElementById('spSw').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;if(b.id==='rm')S.rm=!S.rm;else S.sp=+b.dataset.v;renderSw();renderBoard();});
+document.getElementById('giveSw').addEventListener('click',function(e){var b=e.target.closest('[data-give]');if(!b)return;var n=+b.dataset.n;
+  if(b.dataset.give==='all')KIDS.forEach(function(_,i){give(i,n,'Lined up quietly');});else give(+b.dataset.give,n,n>0?'Kind words':'Talking out of turn');});
+var up=document.getElementById('up');
+up.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+  if(b.dataset.up==='choose'){S.flash='';S.shout=false;var base=Date.now()%100000;S.files=S.files.concat(SAMPLES.map(function(s,i){return {id:'f'+base+'_'+i,file:s[0],art:s[1],mb:s[2],err:s[2]>8,name:cleanName(s[0]),z:1,ox:0,oy:0};}));renderUp();}
+  else if(b.dataset.rm){S.files=S.files.filter(function(f){return f.id!==b.dataset.rm;});if(S.editing===b.dataset.rm)S.editing=null;renderUp();}
+  else if(b.dataset.adj){S.editing=S.editing===b.dataset.adj?null:b.dataset.adj;renderUp();var a=up.querySelector('[data-adj="'+b.dataset.adj+'"]');if(a)a.focus();}
+  else if(b.dataset.up==='send'){if(b.getAttribute('aria-disabled')==='true'){S.shout=true;renderSend();return;}
+    var ok=counts().ok;S.added=S.added.concat(ok.map(function(f){return {art:f.art,name:f.name.trim(),id:f.id,z:f.z,ox:f.ox,oy:f.oy,isNew:true};}));
+    S.flash=plural(ok.length,'picture','pictures')+' added to My characters.';S.files=[];S.tick=false;S.editing=null;S.shout=false;renderUp();renderLib();}});
+up.addEventListener('input',function(e){var t=e.target;
+  if(t.dataset.name){var f=S.files.find(function(x){return x.id===t.dataset.name;});f.name=t.value;var miss=!f.name.trim();
+    var th=up.querySelector('[data-th="'+f.id+'"]');th.classList.toggle('need',miss);up.querySelector('[data-miss="'+f.id+'"]').hidden=!miss;renderSend();}
+  else if(t.dataset.zoom){var f2=S.files.find(function(x){return x.id===t.dataset.zoom;});f2.z=+t.value;t.closest('.th').querySelector('.circ svg').setAttribute('viewBox',vb(f2));}});
+up.addEventListener('change',function(e){if(e.target.id==='tick'){S.tick=e.target.checked;S.shout=false;renderSend();}});
+var drag=null;
+up.addEventListener('pointerdown',function(e){var c=e.target.closest('.circ.edit');if(!c)return;var f=S.files.find(function(x){return x.id===c.dataset.drag;});drag={f:f,x:e.clientX,y:e.clientY,ox:f.ox,oy:f.oy,el:c};try{c.setPointerCapture(e.pointerId);}catch(_){}});
+up.addEventListener('pointermove',function(e){if(!drag)return;var f=drag.f,size=64/f.z,k=size/96,W=f.art==='wide'?120:64;
+  f.ox=Math.max(-(W-size)/2,Math.min((W-size)/2,drag.ox-(e.clientX-drag.x)*k));f.oy=Math.max(-(64-size)/2,Math.min((64-size)/2,drag.oy-(e.clientY-drag.y)*k));drag.el.querySelector('svg').setAttribute('viewBox',vb(f));});
+['pointerup','pointercancel'].forEach(function(ev){up.addEventListener(ev,function(){drag=null;});});
+document.getElementById('lib').addEventListener('click',function(e){var b=e.target.closest('[data-c]');if(b){S.chosen=b.dataset.c;renderLib();}});
+all();
+})();
+</script>
