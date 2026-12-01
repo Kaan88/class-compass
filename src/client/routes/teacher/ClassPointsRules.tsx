@@ -23,7 +23,7 @@ import { Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select } from '../../ui/Fields.tsx';
-import { IconArchive, IconPencil, IconPlus } from '../../ui/icons.tsx';
+import { IconArchive, IconDown, IconPencil, IconPlus, IconUp } from '../../ui/icons.tsx';
 import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
 
 const ALL = [SENSITIVE, 'teacher', 'classPoints'] as const;
@@ -86,10 +86,10 @@ function RuleRow({ rule, canUp, canDown, onEdit, onMove, onArchive }: { rule: P.
         {rule.archived ? null : (
           <>
             <Button size="small" isDisabled={!canUp} onPress={() => onMove(-1)} aria-label={t('classPoints.rules.moveUp', { name })} data-testid="points-rule-up">
-              ↑
+              <IconUp />
             </Button>
             <Button size="small" isDisabled={!canDown} onPress={() => onMove(1)} aria-label={t('classPoints.rules.moveDown', { name })} data-testid="points-rule-down">
-              ↓
+              <IconDown />
             </Button>
             <Button size="small" onPress={onEdit} aria-label={t('classPoints.rules.editNamed', { name })} data-testid="points-rule-edit">
               <IconPencil />

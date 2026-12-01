@@ -407,6 +407,16 @@ async function chooseCharacters(teacher: Page, cls: TestClass) {
   for (const result of r.body.results) expect(result.ok, JSON.stringify(result)).toBe(true);
 }
 
+/** One point for every child: the card mark of a total is drawn from 1 up (nothing at 0, D-177), so the marks check needs a total on every card. */
+async function givePoints(teacher: Page, cls: TestClass) {
+  const contextId = cls.contextId!;
+  const lessonId = cls.lessonId!;
+  const rules = (await api(teacher, 'GET', `/api/teacher/contexts/${contextId}/class-points/rules`)).body.rules as Array<{ id: string; value: number; label: { en?: string } }>;
+  const raised = rules.find((r) => r.value > 0)!;
+  const r = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId, lessonId, payload: { contextId, lessonId, ruleId: raised.id, ruleValue: raised.value, studentIds: cls.students.map((x) => x.id) } }] });
+  expect(r.body.results[0].ok, JSON.stringify(r.body.results[0])).toBe(true);
+}
+
 /** The marks given by `giveMarks` on the board, with every board check. */
 async function checkMarks(p: Page, cls: TestClass, label: string) {
   const card = (i: number) => p.locator('.cc-student-card').filter({ has: p.getByRole('button', { name: cls.students[i]!.fullName, exact: true }) });
@@ -541,6 +551,7 @@ for (const classSize of CLASS_SIZES) {
         try {
           expect((await api(teacher, 'PUT', policy, { enabled: true })).status).toBe(200);
           await chooseCharacters(teacher, cls);
+          await givePoints(teacher, cls);
           for (const size of SIZES) {
             const { ctx, p } = await openDisplay(browser, size);
             try {

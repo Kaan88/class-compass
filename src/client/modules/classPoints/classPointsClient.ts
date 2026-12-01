@@ -231,3 +231,14 @@ export async function undoGive(p: { contextId: string; lessonId: string; batchId
   void queryClient.cancelQueries({ queryKey: lessonKey(contextId) });
   return opId;
 }
+
+/** Up to this many names are said; more are counted. */
+export const NAMED_MAX = 3;
+
+/**
+ * "Up to three names, else a count" for the give screen and the points box. Empty names (a child who left the class) are
+ * left out, so the line never shows a stray comma; `countText` says the count for more than three children.
+ */
+export function namesOrCount(ids: readonly string[], nameOf: (id: string) => string, countText: (count: number) => string): string {
+  return ids.length <= NAMED_MAX ? ids.map(nameOf).filter(Boolean).join(', ') : countText(ids.length);
+}

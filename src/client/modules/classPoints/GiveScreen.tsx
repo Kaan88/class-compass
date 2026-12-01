@@ -29,7 +29,7 @@ import { awaitCommand, useLessonGroups, useLessonRoster } from '../lessons/lesso
 import { giveTabsFor } from '../registry.ts';
 import type { ClassroomContext, DashboardSlotProps } from '../types.ts';
 import { CharacterChooser } from './CharacterChooser.tsx';
-import { giveToStudents, restoreAfterRefusedUndo, undoConfirmed, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
+import { giveToStudents, namesOrCount, restoreAfterRefusedUndo, undoConfirmed, undoGive, useChanges, useClassPointsView, usePointsState } from './classPointsClient.ts';
 
 /** The button's name: "Points and achievements" while both modules are on, "Give points" when it is alone (S45: "Class Points" is the box). */
 export const dockLabelFor = (context: ClassroomContext): MessageKey => (giveTabsFor(context, 'classPoints').length ? 'classPoints.dockBoth' : 'classPoints.give');
@@ -43,9 +43,6 @@ export function RuleIcon({ icon, size = '1.4em' }: { icon: string; size?: string
     </svg>
   );
 }
-
-/** Up to three names are said; more are counted. */
-const NAMED_MAX = 3;
 
 function PointsTab({ context, lesson, presentation }: DashboardSlotProps) {
   const { t, locale } = useI18n();
@@ -68,7 +65,7 @@ function PointsTab({ context, lesson, presentation }: DashboardSlotProps) {
   const characterButtonId = (studentId: string) => `cc-points-character-${context.id}-${studentId}`;
   const here = roster.filter((s) => !isAway(s.effective));
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
-  const who = (ids: readonly string[]) => (ids.length <= NAMED_MAX ? ids.map(nameOf).join(', ') : t('classPoints.children', { count: ids.length }));
+  const who = (ids: readonly string[]) => namesOrCount(ids, nameOf, (count) => t('classPoints.children', { count }));
   const allPicked = here.length > 0 && here.every((s) => picked.includes(s.id));
   // A group's children who are here: an absent child is never ticked, counted or given a point through a group.
   const presentIn = (ids: readonly string[]) => ids.filter((id) => here.some((s) => s.id === id));

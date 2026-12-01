@@ -8,7 +8,7 @@
  *   that fits.
  */
 import 'fake-indexeddb/auto';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClassPointsLessonState, PointChange, PointRule } from '../../src/shared/contracts/classPoints.ts';
@@ -30,7 +30,8 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { lessonKey, rosterKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
-const { classPointsKey, forgetChanges, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
+const { classPointsCardAddon } = await import('../../src/client/modules/classPoints/cardAddon.tsx');
+const { classPointsKey, forgetChanges, namesOrCount, visibleChanges } = await import('../../src/client/modules/classPoints/classPointsClient.ts');
 const { ClassPointsSlot } = await import('../../src/client/modules/classPoints/GiveScreen.tsx');
 const { BOARD_FORMS, firstFitting, PointsBoard } = await import('../../src/client/modules/classPoints/PointsBoard.tsx');
 const { classPointsBoardSlot, classPointsDashboardSlot } = await import('../../src/client/modules/classPoints/manifest.tsx');
@@ -197,4 +198,28 @@ it.each([['en', en], ['tr', tr]] as const)('FR3: the "no rules yet" line sends t
   expect(messages['classPoints.noRules']).toContain(messages['teacher.setup']);
   expect(messages['classPoints.noRules']).toContain(messages['teacher.setupTab.progress']);
   expect(messages['classPoints.noRules']).toContain(messages['classPoints.rules.title']);
+});
+
+describe('review: the card mark is positive only, and the shared names line leaves out a child who left', () => {
+  it('namesOrCount says up to three names without a stray comma for a child who left, else a count', () => {
+    const names: Record<string, string> = { a: 'Ada Example', b: '', c: 'Cem Example', d: 'Dara Example' };
+    const nameOf = (id: string) => names[id] ?? '';
+    expect(namesOrCount(['a', 'b', 'c'], nameOf, (n) => `${n} children`)).toBe('Ada Example, Cem Example');
+    expect(namesOrCount(['a', 'b', 'c', 'd'], nameOf, (n) => `${n} children`)).toBe('4 children');
+  });
+
+  it('the Class Points card mark is nothing at a total of 0, a number above 0, and the change line still shows (card marks rule, D-177, D-220)', () => {
+    const marksFor = (state: ClassPointsLessonState, studentId: string) => {
+      seed(state);
+      visibleChanges(state.recent, Date.now(), Date.now());
+      const { result, unmount } = renderHook(() => classPointsCardAddon.useAddon(context, lesson, true), { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> });
+      const keys = result.current!.cardProps(studentId, '').marks!.map((m) => m.key);
+      unmount();
+      return keys;
+    };
+    const minus: PointChange = { batchId: 'batch-minus', label: { en: 'Did not listen' }, icon: 'bell', value: -1, studentIds: ['s1'], ageMs: 0 };
+    expect(marksFor(stateOf({ totals: { s2: 3 } }), 's1')).toEqual([]);
+    expect(marksFor(stateOf({ totals: { s2: 3 } }), 's2')).toEqual(['classPoints']);
+    expect(marksFor(stateOf({ recent: [minus] }), 's1')).toEqual(['classPointsChange']);
+  });
 });

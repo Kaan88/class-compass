@@ -20,11 +20,8 @@ import { IconMinus, IconPlus, IconStar } from '../../ui/icons.tsx';
 import { useLayoutFit } from '../../ui/useLayoutFit.ts';
 import { useLessonRoster } from '../lessons/lessonClient.ts';
 import type { DashboardSlotProps } from '../types.ts';
-import { useChanges, usePointsState } from './classPointsClient.ts';
+import { namesOrCount, useChanges, usePointsState } from './classPointsClient.ts';
 import { RuleIcon } from './GiveScreen.tsx';
-
-/** Up to three names are said; more are counted. */
-const NAMED_MAX = 3;
 
 /** The forms the box can take, fullest first. */
 export const BOARD_FORMS = ['names', 'count', 'rule', 'value'] as const;
@@ -46,7 +43,7 @@ export function PointsBoard({ context, lesson, presentation }: DashboardSlotProp
   const last = shown[0] ?? lastPlus;
   const nameOf = (id: string) => roster.find((s) => s.id === id)?.fullName ?? '';
   const count = last ? t('classPoints.children', { count: last.studentIds.length }) : '';
-  const names = last ? (last.studentIds.length <= NAMED_MAX ? last.studentIds.map(nameOf).filter(Boolean).join(', ') : count) : '';
+  const names = last ? namesOrCount(last.studentIds, nameOf, () => count) : '';
   const rule = last ? pickText(last.label, locale) : '';
   const fitKey = `${state ? presentation : ''}|${last?.batchId ?? ''}|${names}|${rule}|${count}`;
   useLayoutFit(

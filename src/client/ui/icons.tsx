@@ -174,6 +174,11 @@ export const IconUp = () => (
     <path d="M12 19V5M6 11l6-6 6 6" />
   </Icon>
 );
+export const IconDown = () => (
+  <Icon>
+    <path d="M12 5v14M6 13l6 6 6-6" />
+  </Icon>
+);
 export const IconStop = () => (
   <Icon>
     <path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" />

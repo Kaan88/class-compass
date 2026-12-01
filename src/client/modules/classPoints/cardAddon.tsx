@@ -27,10 +27,14 @@ export const classPointsCardAddon: StudentCardAddon = {
       cardProps: (studentId: string): StudentCardExtras => {
         const total = state.totals[studentId] ?? 0;
         const change = shown.find((c) => c.studentIds.includes(studentId));
-        const marks: StudentCardMark[] = [{
-          key: 'classPoints', Icon: IconStar, value: String(total), words: t('classPoints.cardTotalUnit', { count: total }),
-          label: t('classPoints.cardTotalLabel', { count: total }),
-        }];
+        const marks: StudentCardMark[] = [];
+        // Positive only, nothing instead of a zero (CONVENTIONS card marks, D-177).
+        if (total > 0) {
+          marks.push({
+            key: 'classPoints', Icon: IconStar, value: String(total), words: t('classPoints.cardTotalUnit', { count: total }),
+            label: t('classPoints.cardTotalLabel', { count: total }),
+          });
+        }
         if (change) {
           const rule = pickText(change.label, locale);
           // The sign is the icon's shape (a bar or a cross), the number follows it; the rule's words too where there is room.
