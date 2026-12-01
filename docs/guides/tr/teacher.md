@@ -88,7 +88,7 @@ PIN'inizi mi unuttunuz? **Profil ve PIN**'de şifrenizle yeni bir PIN belirleyin
 - **Sınıf ekranını aç** (ya da **Sınıf ekranına dön**) sizi ders ekranına götürür.
 - **Bugün**: her gün kullandığınız sayfalar: **Yoklama**, **Ödevler**, **Hedefler**, **Raporlar**, **Bildirimler** (zil simgesi; yanında yeni bildirimlerin sayısı yazar, bkz. [Bildirimler](#bildirimler)) ve **Asistan** (bkz. [Asistan](#asistan)).
 - **Sınıf kurulumu**: bir kez ayarlayıp arada bir değiştirdiğiniz her şey için tek bir kutucuk. Üç sekmeli bir sayfa açar:
-  - **Sınıflar ve öğrenciler**: **Sınıf ayarları**, **Öğrenciler**, **Öğrenci listesi aktar**, **Öğrenci bağlantıları**, **Avatarlar**.
+  - **Sınıflar ve öğrenciler**: **Sınıf ayarları**, **Öğrenciler**, **Öğrenci listesi aktar**, **Öğrenci bağlantıları**, **Öğrenci sayfası** (bkz. [Öğrenci sayfası: görünüm ve kutucuklar](#öğrenci-sayfası-görünüm-ve-kutucuklar)), **Avatarlar**.
   - **Ders araçları**: **Ders konuları**, **Rutinler**, **Sayaçlar**, **Günün Yardımcısı**, **Gizli Öğrenciler**, **Gruplar**.
   - **Başarılar ve nazik sözcükler**: **Başarılar**, **Nazik sözcük denetimi**.
 
@@ -323,6 +323,8 @@ Başarıyı verdikten hemen sonra ekranın altındaki mesaj birkaç saniye **Ger
 - **Öğrenciye geri bildirim**: bir hedef ya da **Bu dersteki tüm hedefler**'i seçin, yazın ve **Geri bildirimi kaydet**'e basın. Öğrenci bunu kendi sayfasında okur.
 - **Konu göster** hedefleri ve kanıtları kategoriye göre süzer.
 - **Öğrenci sayfasında gizle** bir öğrencinin hedefini, kaydını ya da kanıtını onun sayfasından gizler (örneğin bir yanlışlıktan sonra). Öğrencinin yazdıkları olduğu gibi saklanır ve değişiklik kayda geçer.
+- Açık bir hedefteki **Ana sayfaya sabitle**, hedefi öğrencinin sayfasında ilk sıraya koyar; hedefte o zaman **Ana sayfaya sabitlendi** yazar, **Sabitlemeyi kaldır** bunu geri alır. Sabitleme yoksa en yeni açık hedef ilk sıradadır. Her öğrenci ve ders için bir hedef sabitlenebilir.
+- Basit öğrenci sayfasından gelen bir öz değerlendirme yazısız, yalnızca bir yüz olabilir: yazı yerine yüzün kelimesi (örneğin "Harika!") görünür.
 
 **Kategoriler ve hazır hedefler** sekmesinde okulun varsayılan kategorileri ve hedefleri ile sizinkiler bulunur. **Arşivle** bir varsayılanı yalnızca sizin sınıflarınızda gizler (diğer öğretmenler etkilenmez); **Geri getir** geri getirir. "Okul tarafından arşivlendi" yazanları yönetici arşivlemiştir. **Yeniden adlandır** her kategoriye yeni bir ad verir; o dersteki sınıflarınızın her dili için bir kutu vardır. Varsayılan bir kategorinin yeni adı yalnızca sizindir: sınıflarınız, öğrenci sayfaları, ders konuları ve raporlar bu adı gösterir, hedefler aynı kategoride kalır, diğer öğretmenler okulun verdiği adı görmeye devam eder (**Sizin verdiğiniz ad** etiketiyle; **Okulun adını kullan** eski ada döner). **Sonuç adları**, bir hedefi değerlendirirken kullandığınız dört adı belirler.
 
@@ -342,6 +344,17 @@ Bir öğrenci kaba bir sözcük ya da anlamsız bir şey yazdığında Sınıf P
 ## Özel notlar
 
 Bir öğrencinin hedef sayfasındaki **Özel notlar** yalnızca sizin içindir. Öğrenciye, sınıf ekranında ya da diğer öğretmenlere hiçbir zaman gösterilmez. Şunu bilin: yalnızca yöneticilerin alabildiği **tüm okul verisi dışa aktarımı** bu notları da içerir. Tek bir öğrencinin verisinin dışa aktarımı içermez.
+
+## Öğrenci sayfası: görünüm ve kutucuklar
+
+**Sınıf kurulumu → Sınıflar ve öğrenciler → Öğrenci sayfası**'nda sınıfı ve dersi seçin. Buradaki her şey o sınıfın çocukları için o derste geçerlidir, değiştirdiğiniz anda kaydedilir ve bu sınıfın bu dersteki bütün öğretmenleri için aynıdır. **Sınıf ayarları**'nda da bu sayfaya bir bağlantı vardır.
+
+- **Görünüm**: **Basit** (büyük resimler, az kelime, kısa adımlar; küçük çocuklar için) ya da **Tam** (sayfanın yapabildiği her şey). Bu sayfadan önce oluşturulan sınıflar Tam görünümdedir; 1. ya da 2. sınıf düzeyindeki yeni bir sınıf Basit görünümle başlar. Her görünüm kendi kutucuklarını ve sırasını saklar; görünümü değiştirip geri dönebilirsiniz.
+- **Ana sayfadaki kutucuklar**: **Hedeflerim** her zaman açık ve her zaman ilk sıradadır (çocuk hedefini ana sayfanın üstünde görür). Diğer kutucukları açıp kapatın, yukarı ve aşağı düğmeleriyle taşıyın. **Kapalı, gerçekten kapalıdır**: çocuklar sayfanın o bölümünü bu derste kullanamaz (sunucu da reddeder); yalnızca kutucuk gizlenmiş olmaz. Sınıfta ve öğretmen sayfalarınızda modül çalışmaya devam eder. Modülü **Sınıf ayarları**'nda kapalı olan bir kutucuğun anahtarı yerine bir not görünür. **Basit görünüm en fazla altı kutucuk gösterir** (Hedeflerim dahil); bir tane daha açmak için önce birini kapatın.
+- **Seçenekler** (Basit): **“Nasıl gidiyor?” ekranındaki yüzler** (3 ya da 5; üç yüz 1, 3 ve 5 olarak kaydedilir, böylece raporlar tek bir ölçek kullanır; Basit görünümde bir yüz yeterlidir, yazmak isteğe bağlıdır), **Çocuklar hedef ekleyebilir** (“Hedeflerim” içinde bir “Yeni hedef” düğmesi) ve altında **Kendi sözleriyle de yazabilir**, **Çalışmayı gösterme yolları** (Fotoğraf çek, Söyle, Yaz, Video çek; okulun kapattığı bir yolda “Tüm okul için kapalı” yazar). Okul ses kaydına izin verdiğinde Basit görünümdeki bir çocuk bir yüz seçtikten sonra nedenini sesli de söyleyebilir; bu, o hedefin çalışması olarak kaydedilir. Tam görünümde her zaman beş yüz, “Kendi sözlerimle” (yazmak yine zorunludur) ve okulun izin verdiği bütün çalışma gösterme yolları vardır.
+- **Dinle düğmesi**: ekranı cihazın kendi sesiyle sesli okur. Sesin ne kadar iyi olduğu, özellikle Türkçede, telefona ya da tablete bağlıdır.
+- **Avatar**: **Çocuklar kendi resmini gönderebilir** ve **Avatar değişikliklerini durdur**, sınıfın her ders için geçerli anahtarlarıdır (**Avatarlar** sayfasındakilerle aynı).
+- **Okulun belirledikleri**: resimler, ses kayıtları, video ve belgeler (yönetici karar verir) ile **Bu sınıfta hareket** (Sınıf ayarlarında) bilgi için gösterilir.
 
 ## Öğrenci bağlantıları ve kart yazdırma
 
@@ -370,7 +383,7 @@ Eski bağlantı ve basılmış bütün kartlar hemen çalışmaz olur. Listede a
 **Öğrenciler ve ayarlar**
 
 - İlk seferde Sınıf Pusulası **Başarılar nasıl başlasın?** diye sorar: **Geçmiş başarıları sessizce ver** (bugünden önce yapılan çalışmalar için başarılar, kutlama olmadan) ya da **Bugünden itibaren başla**. Seçim yapmadan önce de istediğiniz zaman elle başarı verebilirsiniz.
-- **Otomatik başarılar**, **Öğrenci sayfalarında kişisel seviyeler** (her öğrenci yalnızca kendi seviyesini görür; hiçbir sıralama yoktur) ve **Ders sonunda "Aferin!" göster**.
+- **Otomatik başarılar**, **Öğrenci sayfalarında kişisel seviyeler** (her öğrenci yalnızca yıldızla sayılan kendi seviyesini görür; hiçbir sıralama yoktur) ve **Ders sonunda "Aferin!" göster**.
 - Bir öğrenciye başarı verin ya da yanlışlıkla verilmiş bir başarıyı bir nedenle **Kaldır**ın (geçmişte saklanır). Otomatik başarılar öğrencinin yaptıklarına göre gelir ve elle kaldırılamaz.
 
 **Tüm başarılar**: bütün başarılar türlerine göre gruplanmış (hedefler, kanıtlar, ödev…; açmak için bir gruba dokunun), her birinin seviyesi (Bronz, Gümüş, Altın) adının yanında. **Kendi başarınızı oluşturun**: bir ad, ne için verildiği, bir resim, bir seviye ve **Nasıl verilir** (**Öğretmen verir** ya da "5 kez kanıt ekler" gibi bir kuralla **Otomatik**). **Sınıflarımda gizle** hazır bir başarıyı sizin sınıflarınızda gizler; **Yeniden göster** geri getirir.

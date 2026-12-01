@@ -1,6 +1,6 @@
 # S47 Student page redesign: Simple and Full layouts (brief)
 
-Status: brief, 2026-12-02. Nothing is built. The owner's decisions below are final; a builder works
+Status: brief, 2026-12-02. S47a is built (settings, server checks, teacher panel, pin, stars; D-260 to D-265 and D-269 recorded; migration `drizzle/0049_s47_student_page.sql`, which is **deleted and generated again after the final rebase on `origin/main`**, AGENTS.md Stage workflow step 4). S47b to S47d are not built. The owner's decisions below are final; a builder works
 from this file, part by part, in the order of "Build parts". Decision numbers D-260 onward belong to
 S47 (the parallel stage S46, Class Points round 2, holds D-241 to D-259). All names in this file and in
 the mockup are fictional.

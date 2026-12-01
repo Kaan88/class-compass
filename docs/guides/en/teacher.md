@@ -88,7 +88,7 @@ The teacher menu is the start page of the teacher area. It has three parts:
 - **Open the classroom screen** (or **Back to the classroom**) takes you to the lesson screen.
 - **Today**: the pages you use every day: **Attendance**, **Homework**, **Goals**, **Reports**, **Notifications** (the bell, with the number of new notifications; see [Notifications](#notifications)) and **Assistant** (see [Assistant](#assistant)).
 - **Class setup**: one tile for everything you set up once and change now and then. It opens a page with three tabs:
-  - **Classes and students**: **Class settings**, **Students**, **Import a student list**, **Student links**, **Avatars**.
+  - **Classes and students**: **Class settings**, **Students**, **Import a student list**, **Student links**, **Student page** (see [The student page: layout and tiles](#the-student-page-layout-and-tiles)), **Avatars**.
   - **Lesson tools**: **Lesson topics**, **Routines**, **Counters**, **Daily Assistant**, **Secret Students**, **Grouping**.
   - **Achievements and kind words**: **Achievements**, **Kind words check**.
 
@@ -323,6 +323,8 @@ On the **Goals** page, choose the class and subject. The **Students** tab lists 
 - **Feedback for the student**: choose a goal or **All goals in this subject**, write and **Save feedback**. The student reads it on their page.
 - **Show topic** filters goals and evidence by category.
 - **Hide from student page** hides a student's goal, entry or evidence from their page (for example after a mistake). The words are kept as the student wrote them, and the change is recorded.
+- **Pin to home** on an open goal puts it first on the student's page; the goal then says **Pinned to home**, and **Unpin** takes it back. Without a pin, the newest open goal is first. One goal per student and subject can be pinned.
+- A self-assessment from a Simple student page can be a face without words: it shows the face's word (for example "Great!") in place of the words.
 
 The **Categories and preset goals** tab holds the school's default categories and goals and your own. **Archive** hides a default for your classes only (other teachers are not affected); **Restore** brings it back. Items marked "Archived by the school" were archived by the administrator. **Rename** gives any category a new name, one box per language of your classes in that subject. For a default category the new name is yours only: your classes, their student pages, lesson topics and reports show it, goals stay in the category, and other teachers keep the school name (marked **Your name**; **Use the school name** goes back). **Outcome labels** sets the four labels you use when you assess a goal.
 
@@ -342,6 +344,17 @@ When a student types an unkind word or nonsense, Class Compass asks them kindly 
 ## Private notes
 
 On a student's goals page, **Private notes** are for you only. They are never shown to the student, on the classroom screen or to other teachers. Be aware: the school's **full data export**, which only administrators can make, includes them. The export of one student's data does not.
+
+## The student page: layout and tiles
+
+On **Class setup → Classes and students → Student page**, choose the class and subject. Everything here is for the children of that class in that subject, is saved as soon as you change it, and is the same for every teacher of the class and subject. **Class settings** has a link to this page too.
+
+- **Layout**: **Simple** (big pictures, few words, short steps, for younger children) or **Full** (everything the page can do). Classes made before this page existed are Full; a new class of grade 1 or 2 starts Simple. Each layout keeps its own tiles and order, so you can switch and come back.
+- **Tiles on home**: **My goals** is always on and always first (the child sees their goal on top of home). Switch the other tiles on or off and move them with the up and down buttons. **Off means off**: the children cannot use that part of the page in this subject (the server refuses it too), not only that the tile is hidden. In class and in your teacher pages the module keeps working. A tile whose module is off in **Class settings** shows a note instead of its switch. **Simple shows six tiles at most**, counting My goals; to switch another one on, switch one off first.
+- **Options** (Simple): **Faces in How is it going?** (3 or 5; three faces are saved as 1, 3 and 5, so reports keep one scale; in Simple a face is enough, words are optional), **Children can add a goal** (a New goal button inside My goals) with **Also in their own words**, and **Ways to show work** (Take a picture, Say it, Write it, Film it; a way the school has off says "Off for the whole school"). When the school allows voice recordings, a child in Simple can also say why after choosing a face; it is saved as work for that goal. Full always has five faces, My own words (words stay required) and every way to show work the school allows.
+- **Listen button**: reads the screen aloud with the device's own voice. How good the voice sounds, especially in Turkish, depends on the phone or tablet.
+- **Avatar**: **Children can send a picture** and **Pause avatar changes** are the class's switches for every subject (the same as on the **Avatars** page).
+- **Set by the school**: pictures, voice recordings, video and documents (an administrator decides) and **Movement in this class** (in Class settings), shown for reference.
 
 ## Student links and printing cards
 
@@ -370,7 +383,7 @@ On the **Achievements** page, choose the class and subject.
 **Students and settings**
 
 - The first time, Class Compass asks **How should achievements start?**: **Award past achievements quietly** (achievements for work done before today, without celebrations) or **Start fresh from today**. You can give achievements by hand at any time before you choose.
-- **Automatic achievements**, **Private levels on student pages** (each student sees only their own level; nothing is ranked) and **Show "Well done!" at the end of the lesson**.
+- **Automatic achievements**, **Private levels on student pages** (each student sees only their own level, counted in stars; nothing is ranked) and **Show "Well done!" at the end of the lesson**.
 - Give an achievement to a student, or **Remove** an achievement given by mistake with a reason (kept in the history). Automatic achievements follow what the student did and cannot be removed by hand.
 
 **All achievements**: every achievement, grouped by kind (goals, evidence, homework…; tap a group to open it), each with its level (Bronze, Silver, Gold) next to the name. **Make your own achievement**: a name, what it is for, a picture, a level and **How it is given** (**Given by the teacher**, or **Automatic** with a rule such as "adds evidence, 5 times"). **Hide for my classes** hides a built-in achievement for your classes; **Show again** brings it back.

@@ -126,7 +126,7 @@ Achievements celebrate your effort: setting goals, showing your work, writing ab
 
 - **My achievements** shows your newest achievements with their level (Bronze, Silver or Gold), what they are for, when you earned them and who gave them. **Show all my achievements** shows every one.
 - **Next achievements** shows achievements you can still earn, with their level and how far you are (for example **3 of 5**).
-- Your teacher may also show your own **level**. Only you see your level on your page, and nobody is ranked. Your teachers can see your achievements, and your teacher may choose to celebrate an achievement on the classroom screen with your name and avatar.
+- Your teacher may also show your own **level**, counted in **stars**: every achievement gives you stars. Only you see your level on your page, and nobody is ranked. Your teachers can see your achievements, and your teacher may choose to celebrate an achievement on the classroom screen with your name and avatar.
 
 When you get a new achievement, your page celebrates it once, and its tile says **New!**.
 

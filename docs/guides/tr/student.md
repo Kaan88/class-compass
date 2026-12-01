@@ -126,7 +126,7 @@ Başarılar emeğini kutlar: hedef koymak, çalışmanı göstermek, öğrendikl
 
 - **Başarılarım** en yeni başarılarını seviyeleriyle (Bronz, Gümüş ya da Altın), ne için olduklarıyla, ne zaman kazandığınla ve kimin verdiğiyle gösterir. **Tüm başarılarımı göster** hepsini gösterir.
 - **Sıradaki başarılar** daha kazanabileceğin başarıları, seviyelerini ve ne kadar yaklaştığını gösterir (örneğin **3 / 5**).
-- Öğretmenin kendi **seviyeni** de gösterebilir. Seviyeni sayfanda yalnızca sen görürsün ve kimse sıralanmaz. Öğretmenlerin başarılarını görebilir; öğretmenin bir başarıyı sınıf ekranında adın ve avatarınla kutlamayı da seçebilir.
+- Öğretmenin kendi **seviyeni** de gösterebilir; seviyen **yıldızla** sayılır: her başarı sana yıldız kazandırır. Seviyeni sayfanda yalnızca sen görürsün ve kimse sıralanmaz. Öğretmenlerin başarılarını görebilir; öğretmenin bir başarıyı sınıf ekranında adın ve avatarınla kutlamayı da seçebilir.
 
 Yeni bir başarı kazandığında sayfan onu bir kez kutlar ve kutucuğunda **Yeni!** yazar.
 
