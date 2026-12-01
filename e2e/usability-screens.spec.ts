@@ -1175,10 +1175,14 @@ async function studentRun(browser: Browser, dev: Device, lang: Locale, url: stri
     await step(`student how is it going ${where}`, async () => {
       await home();
       await tile('How is it going?').click();
-      const first = page.locator('.cc-student-choices--list .cc-student-choice').first();
-      if (!(await first.count())) return miss(`student how is it going: no goal ${where}`);
-      await first.click();
       await page.waitForTimeout(300);
+      // "Which goal?" only with two or more goals (S47): with one, the faces come at once.
+      const first = page.locator('.cc-student-choices--list .cc-student-choice').first();
+      if (!(await page.getByTestId('how-face-4').count())) {
+        if (!(await first.count())) return miss(`student how is it going: no goal ${where}`);
+        await first.click();
+        await page.waitForTimeout(300);
+      }
       await S('how-is-it-going', 'step-2-faces');
       await page.getByTestId('how-face-4').click();
       await page.getByTestId('sentence-starters').getByRole('button').first().click();
@@ -1214,9 +1218,15 @@ async function studentRun(browser: Browser, dev: Device, lang: Locale, url: stri
 
     await step(`student my goals ${where}`, async () => {
       await home();
-      await tile('My goals').click();
+      // S47 (D-266): My goals is reached from home ("All my goals"), and a card opens one goal.
+      const all = page.getByTestId('student-all-goals');
+      if (!(await all.count())) return miss(`student my goals: no goal ${where}`);
+      await all.click();
       await page.waitForTimeout(400);
       await S('goals', 'my-goals');
+      await page.getByTestId('student-goal-card').first().click();
+      await page.waitForTimeout(400);
+      await S('goals', 'one-goal');
     });
 
     await step(`student achievements ${where}`, async () => {

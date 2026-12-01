@@ -29,9 +29,14 @@ const STATUS_LOOK: Record<string, { tone: Tone; Icon: () => React.JSX.Element }>
 };
 
 /** Today in the device's own calendar, as 'YYYY-MM-DD'. */
-function localToday(now = new Date()): string {
+export function localToday(now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** Homework still to do (S47, the home tile's "{n} to do"): not yet due, and not marked done or excused by the teacher. */
+export function homeworkToDo(assignments: StudentHomeworkSection['assignments'], today: string): number {
+  return assignments.filter((a) => a.dueOn >= today && !(a.status && (a.status.kind === 'completed' || a.status.kind === 'excused'))).length;
 }
 
 /** How many items to show before "Show older": every item not yet due, and at least HOMEWORK_FIRST. */

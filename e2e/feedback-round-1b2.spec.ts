@@ -363,7 +363,9 @@ test('evidence: only text, link and document while the media flags are off; pict
 
     await setMedia(browser, true);
     await p.reload();
-    await expect(modes).toHaveText(['Write', 'Add a link', 'Add a picture', 'Take a picture', 'Add a document', 'Record my voice', 'Add a voice file']);
+    // S47: in four groups (with words, with pictures, with sound, with video).
+    await expect(modes).toHaveText(['Write', 'Add a link', 'Add a document', 'Add a picture', 'Take a picture', 'Record my voice', 'Add a voice file']);
+    await expect(form.getByRole('group', { name: 'With pictures' }).getByRole('button')).toHaveText(['Add a picture', 'Take a picture']);
     const list = p.getByTestId('student-evidence');
 
     // Two pictures from files at once: each becomes its own evidence item with the caption.

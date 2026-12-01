@@ -69,7 +69,10 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await subjects.getByRole('button', { name: 'English', exact: true }).click();
     await expect(subjects.getByRole('button', { name: 'English', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const tiles = p.getByRole('navigation', { name: 'What do you want to do?' });
-    for (const name of ['My goals', 'New goal', 'How is it going?', 'Show my work', /^My achievements/u, 'My homework', 'My avatar']) await expect(tiles.getByRole('link', { name })).toBeVisible();
+    for (const name of ['New goal', 'How is it going?', 'Show my work', /^My achievements/u, /^My homework/u, 'My avatar']) await expect(tiles.getByRole('link', { name })).toBeVisible();
+    // S47 (D-266): no My goals tile; a child with no goal sees one calm next step instead of the goal card.
+    await expect(tiles.getByRole('link', { name: 'My goals' })).toHaveCount(0);
+    await expect(p.getByTestId('student-no-goals').getByRole('button', { name: 'Choose my first goal' })).toBeVisible();
     expect(await noSideScroll(p), 'horizontal scroll on home').toBeLessThanOrEqual(0);
     expect(await seriousViolations(p)).toEqual([]);
 
@@ -93,21 +96,38 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await p.getByRole('button', { name: 'Add this idea' }).click();
     expect(await seriousViolations(p)).toEqual([]);
     await p.getByRole('button', { name: 'Save my goal' }).click();
+    // Back on My goals with a "Saved" line (S47, D-270); the card opens the one-goal screen.
     await expect(title(p)).toHaveText('My goals');
-    const goal = p.getByTestId('student-goal').filter({ hasText: 'I will read a short book every week.' });
-    await expect(goal).toContainText('Practice: Read comics at bedtime.');
+    await expect(p.getByTestId('student-saved')).toHaveText('Goal added!');
+    const card = p.getByTestId('student-goal-card').filter({ hasText: 'I will read a short book every week.' });
+    await expect(card).toBeVisible();
     await expect(p.getByTestId('student-feedback')).toContainText(feedback);
     expect(await seriousViolations(p)).toEqual([]);
-    // A reload keeps the screen (it is in the query string).
+    // A reload keeps the screen (it is in the query string); the line was for that moment only.
     await p.reload();
     await expect(title(p)).toHaveText('My goals');
-    await expect(goal).toBeVisible();
+    await expect(card).toBeVisible();
+    await expect(p.getByTestId('student-saved')).toHaveCount(0);
+    await card.click();
+    await expect(title(p)).toHaveText('My goal');
+    await expect(title(p)).toBeFocused();
+    expect(query(p)).toMatchObject({ screen: 'goal' });
+    const goal = p.getByTestId('student-goal');
+    await expect(goal).toContainText('I will read a short book every week.');
+    await expect(goal).toContainText('Read comics at bedtime.');
+    expect(await seriousViolations(p)).toEqual([]);
+    expect(await noSideScroll(p), 'horizontal scroll on the goal').toBeLessThanOrEqual(0);
 
-    // ---- How is it going?: goal → face → a starter finished with own words.
+    // ---- Home: the goal card and "All my goals (1)" instead of a My goals tile.
+    await p.getByTestId('student-back').click();
     await p.getByTestId('student-back').click();
     await expect(p.getByRole('heading', { name: `Hello, ${student.fullName}!`, level: 1 })).toBeVisible();
+    await expect(p.getByTestId('student-home-goal')).toContainText('I will read a short book every week.');
+    await expect(p.getByRole('link', { name: 'All my goals (1)' })).toBeVisible();
+
+    // ---- How is it going?: with one goal there is no "Which goal?" step; face → a starter finished with own words.
     await tiles.getByRole('link', { name: 'How is it going?' }).click();
-    await p.getByRole('button', { name: 'I will read a short book every week.' }).click();
+    await expect(p.getByText('Step 1 of 2')).toBeVisible();
     expect(query(p)).toMatchObject({ screen: 'howIsItGoing', step: '2' });
     expect(query(p).goal).toBeTruthy();
     expect(await seriousViolations(p)).toEqual([]);
@@ -117,12 +137,19 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await p.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(p.getByText('Finish your sentence', { exact: false })).toBeVisible();
     await expect(p.getByLabel('My words')).toBeFocused();
+    // Save never goes dead: an empty box says what is missing (D-267).
+    await p.getByLabel('My words').fill('');
+    await p.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(p.getByText('Write a few words first.')).toBeVisible();
     await p.getByLabel('My words').fill('It is going well because I read every night.');
     expect(await seriousViolations(p)).toEqual([]);
     await p.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(title(p)).toHaveText('My goals');
+    // The child lands on that goal, with the new line and a "Saved" line (D-270).
+    await expect(title(p)).toHaveText('My goal');
+    await expect(p.getByTestId('student-saved')).toHaveText('Added!');
     await expect(goal).toContainText('It is going well because I read every night.');
-    await expect(goal).toContainText('Confidence 4 of 5');
+    await expect(goal).toContainText('Good');
+    await expect(goal).not.toContainText('Confidence');
 
     // ---- Every entry kind stays reachable: "Something I learned" (a reflection) and "Note to myself" (a note).
     const kinds = [
@@ -132,7 +159,6 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     for (const k of kinds) {
       await p.getByTestId('student-back').click();
       await tiles.getByRole('link', { name: 'How is it going?' }).click();
-      await p.getByRole('button', { name: 'I will read a short book every week.' }).click();
       await p.getByRole('button', { name: k.choice }).click();
       expect(query(p)).toMatchObject({ screen: 'howIsItGoing', step: '3' });
       await p.getByRole('button', { name: k.chip }).click();
@@ -140,7 +166,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
       await expect(p.getByLabel('My words')).toHaveValue(k.saved);
       expect(await seriousViolations(p)).toEqual([]);
       await p.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(title(p)).toHaveText('My goals');
+      await expect(title(p)).toHaveText('My goal');
       await expect(goal).toContainText(k.saved);
     }
     const saved = (await api(page, 'GET', `/api/teacher/contexts/${contextId}/students/${student.id}/goals`)).body.goals as Array<{ presetText: { en?: string } | null; entries: Array<{ kind: string; body: string }> }>;
@@ -160,6 +186,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(form.getByLabel('Write about your work')).toHaveValue('This is my book list about a little fox.');
     expect(await seriousViolations(p)).toEqual([]);
     await form.getByRole('button', { name: 'Save my work' }).click();
+    await expect(p.getByTestId('student-saved')).toHaveText('Saved!');
     await expect(p.getByTestId('student-evidence').getByRole('listitem').filter({ hasText: 'This is my book list about a little fox.' })).toBeVisible();
 
     // ---- The phone's Back button goes back through the page's own history.
@@ -173,7 +200,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     // ---- My achievements, My homework and Help: axe, and the focus on each screen's h1.
     for (const [tile, heading] of [
       [/^My achievements/u, 'My achievements'],
-      ['My homework', 'My homework'],
+      [/^My homework/u, 'My homework'],
     ] as const) {
       await tiles.getByRole('link', { name: tile }).click();
       await expect(title(p)).toHaveText(heading);
@@ -198,10 +225,10 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await subjects.getByRole('button', { name: 'Mathematics' }).click();
     await p.reload();
     await expect(p.getByRole('group', { name: 'My subject' }).getByRole('button', { name: 'Mathematics' })).toHaveAttribute('aria-pressed', 'true');
-    await tiles.getByRole('link', { name: 'My goals' }).click();
+    await tiles.getByRole('link', { name: 'Show my work' }).click();
     await expect(p.locator('.cc-student__nav .cc-chip')).toHaveText('Mathematics');
-    await expect(p.getByTestId('student-goal').filter({ hasText: 'I will read a short book every week.' })).toHaveCount(0);
     await p.getByTestId('student-back').click();
+    await expect(p.getByTestId('student-home-goal')).toHaveCount(0);
     await subjects.getByRole('button', { name: 'English', exact: true }).click();
     // Every id on the page is unique.
     const duplicateIds = await p.evaluate(() => {

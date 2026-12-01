@@ -58,11 +58,15 @@ test('a student changes the words of their own goal and reflection on a phone; t
 
     const subjects = p.getByRole('group', { name: 'My subject' });
     if (await subjects.count()) await subjects.getByRole('button', { name: 'English', exact: true }).click();
-    await p.getByRole('navigation', { name: 'What do you want to do?' }).getByRole('link', { name: 'My goals' }).click();
-    const card = p.getByTestId('student-goal').filter({ hasText: oldGoal });
-    await expect(card).toBeVisible();
+    // S47 (D-266): My goals from home ("All my goals"), then the goal's own screen.
+    await p.getByTestId('student-all-goals').click();
+    await p.getByTestId('student-goal-card').filter({ hasText: oldGoal }).click();
+    // One goal per screen: its words are replaced by the editor while it is open.
+    const card = p.getByTestId('student-goal');
+    await expect(card).toContainText(oldGoal);
 
-    // ---- The goal: "Change my words" opens the editor in place with the words and the starters.
+    // ---- The goal: "Change my words" sits in the "Change or delete" fold and opens the editor in place.
+    await card.getByRole('button', { name: 'Change or delete' }).click();
     const changeGoal = card.locator(`[data-edit-for="${goalId}"]`);
     await expect(changeGoal).toHaveText('Change my words');
     expect((await changeGoal.boundingBox())!.height).toBeGreaterThanOrEqual(44);

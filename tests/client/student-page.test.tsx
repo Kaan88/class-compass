@@ -18,9 +18,13 @@ import { en, tr } from '../messages.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { HOME, navHref, navSearch, readNav, type NavApi, type StudentNav } from '../../src/client/student/nav.ts';
 import { chipText, SentenceStarters } from '../../src/client/student/SentenceStarters.tsx';
-import { preloadWritingScreens, tilesOf } from '../../src/client/student/sections.tsx';
+import { preloadWritingScreens, screensOf, tilesOf } from '../../src/client/student/sections.tsx';
 import { FULL_VIEW } from '../../src/shared/studentPage.ts';
-import { MyGoals } from '../../src/client/student/screens/MyGoals.tsx';
+import { GoalScreen, MyGoals } from '../../src/client/student/screens/MyGoals.tsx';
+import { HowIsItGoing } from '../../src/client/student/screens/HowIsItGoing.tsx';
+import { EvidenceAdder } from '../../src/client/modules/goals/EvidenceAdder.tsx';
+import { StudentFace } from '../../src/client/student/StudentFace.tsx';
+import { readFileSync } from 'node:fs';
 import { NewGoal } from '../../src/client/student/screens/NewGoal.tsx';
 import { openLink, StudentApp, type OpenResult } from '../../src/client/student/StudentApp.tsx';
 import { queueSeen, resetSeenQueueForTests, SEEN_RETRY_MS } from '../../src/client/student/AchievementsSection.tsx';
@@ -136,16 +140,26 @@ function Harness({ render: show, start }: { render: (p: { nav: StudentNav; go: N
   return <div data-screen={nav.screen}>{show({ nav, go })}</div>;
 }
 
-describe('home tiles (D-151)', () => {
-  it('shows a tile only for a section that exists, in the home order; writing tiles only when the student may write', () => {
+describe('home tiles (D-151) and the screens a child can open (S47, D-266)', () => {
+  it('shows a tile only for a section that exists, in the home order; writing tiles only when the student may write; My goals is no tile', () => {
     const sections = (canWrite: boolean): StudentPageSection[] => [
       { key: 'homework', data: { assignments: [] } },
       { key: 'goals', data: section('s1', { canWrite }) },
     ];
-    expect(tilesOf(sections(true)).map((x) => x.screen)).toEqual(['goals', 'newGoal', 'howIsItGoing', 'showMyWork', 'homework']);
-    expect(tilesOf(sections(false)).map((x) => x.screen)).toEqual(['goals', 'showMyWork', 'homework']);
-    expect(tilesOf([{ key: 'homework', data: { assignments: [] } }]).map((x) => x.screen)).toEqual(['homework']);
-    expect(tilesOf([])).toEqual([]);
+    expect(tilesOf(sections(true)).map((x) => x.screen)).toEqual(['newGoal', 'howIsItGoing', 'showMyWork', 'homework', 'avatar']);
+    expect(tilesOf(sections(false)).map((x) => x.screen)).toEqual(['showMyWork', 'homework', 'avatar']);
+    expect(tilesOf([{ key: 'homework', data: { assignments: [] } }]).map((x) => x.screen)).toEqual(['homework', 'avatar']);
+    expect(tilesOf([], { ...FULL_VIEW, tiles: FULL_VIEW.tiles.filter((x) => x !== 'avatar') })).toEqual([]);
+    // My goals and the one-goal screen can always be opened while the subject has goals; they are reached from the goal card.
+    expect(screensOf(sections(false)).map((x) => x.screen)).toEqual(['homework', 'goals', 'goal', 'showMyWork']);
+    expect(screensOf(sections(true)).filter((x) => !x.tile).map((x) => x.screen)).toEqual(['goals', 'goal']);
+  });
+
+  it('marks the homework tile with what is still to do (not done or excused, not yet due)', () => {
+    const due = (dueOn: string, kind: string | null) => ({ id: dueOn + kind, title: 'Read a page', details: null, assignedOn: '2026-01-01', dueOn, status: kind ? { key: kind, label: { en: kind }, kind } : null });
+    const tile = tilesOf([{ key: 'homework', data: { assignments: [due('2999-01-01', null), due('2999-01-02', 'completed'), due('2999-01-03', 'excused'), due('2000-01-01', null)] } }]).find((x) => x.screen === 'homework')!;
+    expect(tile.mark).toEqual({ kind: 'todo', count: 1 });
+    expect(tilesOf([{ key: 'homework', data: { assignments: [] } }])[0]!.mark).toBeNull();
   });
 });
 
@@ -177,7 +191,7 @@ describe('my goals (UX-3, D-151)', () => {
     ['en', en['goals.reviewOn'].replace('{date}', '20 Nov 2026')],
     ['tr', tr['goals.reviewOn'].replace('{date}', '20 Kas 2026')],
   ] as const)('shows the review date as a calendar date in %s', (locale, text) => {
-    render(wrap(<MyGoals data={section('sub-en')} subjectId="sub-en" media={media} nav={HOME} go={() => undefined} finish={() => undefined} titleId="t" />, locale));
+    render(wrap(<GoalScreen data={section('sub-en')} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-sub-en' }} go={() => undefined} finish={() => undefined} titleId="t" />, locale));
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByText(/2026-11-20/u)).toBeNull();
   });
@@ -187,7 +201,14 @@ describe('my goals (UX-3, D-151)', () => {
     vi.stubGlobal('fetch', fetchMock);
     const confirmSpy = vi.fn(() => true);
     vi.stubGlobal('confirm', confirmSpy);
-    render(wrap(<MyGoals data={section('sub-en', { canWrite: true })} subjectId="sub-en" media={media} nav={HOME} go={() => undefined} finish={() => undefined} titleId="t" />));
+    const back = vi.fn();
+    render(wrap(<GoalScreen data={section('sub-en', { canWrite: true })} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-sub-en' }} go={() => undefined} finish={() => undefined} back={back} titleId="t" />));
+    // "Change or delete" is folded away, so a small finger does not delete a goal (S47, D-266).
+    expect(screen.queryByRole('button', { name: en['student.deleteGoal'] })).toBeNull();
+    const fold = screen.getByRole('button', { name: en['student.goals.changeDelete'] });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: en['student.deleteGoal'] }));
     const box = screen.getByTestId('inline-confirm');
     expect(box.textContent).toContain(en['student.confirm.delete']);
@@ -203,6 +224,122 @@ describe('my goals (UX-3, D-151)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain('/api/student/goals/g-sub-en');
     expect(confirmSpy).not.toHaveBeenCalled();
+    // Back where the child came from, with a "Saved" line that says it is gone (D-270).
+    expect(back).toHaveBeenCalledWith(en['student.toast.deleted']);
+  });
+
+  it('lists open goals as cards that open the goal, then the goals done; feedback about one goal sits with that goal', () => {
+    const data = section('sub-en', {
+      canWrite: true,
+      goals: [goal('g-open', 'sub-en', { text: 'I will read comics.' }), goal('g-done', 'sub-en', { text: 'I will write a poem.', status: 'achieved' })],
+      feedback: [
+        { id: 'f1', goalId: null, body: 'Well read today.', teacherName: 'Ms Example', createdAt: 1, updatedAt: 1 },
+        { id: 'f2', goalId: 'g-open', body: 'Try a new comic.', teacherName: 'Ms Example', createdAt: 2, updatedAt: 2 },
+      ],
+    });
+    const go = vi.fn();
+    render(wrap(<MyGoals data={data} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goals' }} go={go} finish={() => undefined} titleId="t" />));
+    const cards = screen.getAllByTestId('student-goal-card');
+    expect(cards.map((c) => c.textContent)).toEqual([expect.stringContaining('I will read comics.'), expect.stringContaining('I will write a poem.')]);
+    expect(screen.getByRole('heading', { name: en['student.goals.done'] })).toBeTruthy();
+    expect(screen.getByTestId('student-feedback').textContent).toContain('Well read today.');
+    expect(screen.getByTestId('student-feedback').textContent).not.toContain('Try a new comic.');
+    expect(cards[0]!.getAttribute('href')).toContain('screen=goal');
+    fireEvent.click(cards[0]!);
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ screen: 'goal', goal: 'g-open' }));
+    cleanup();
+    // On the goal: the teacher's feedback about it is in its history, with the faces in words (no "Confidence n of 5").
+    const withEntry = { ...data, goals: [goal('g-open', 'sub-en', { entries: [{ id: 'e1', kind: 'self_assessment', authorType: 'student', body: '', confidence: 4, createdAt: 3, updatedAt: 3 }] })] };
+    render(wrap(<GoalScreen data={withEntry} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-open' }} go={go} finish={() => undefined} titleId="t" />));
+    const goalScreen = screen.getByTestId('student-goal');
+    expect(goalScreen.textContent).toContain('Try a new comic.');
+    expect(goalScreen.textContent).toContain(en['student.how.face.4']);
+    expect(goalScreen.textContent).not.toContain('Confidence');
+  });
+
+  it('hides "Tell how it is going" and "Add my work" when their tiles are off (D-262)', () => {
+    const show = (tiles: typeof FULL_VIEW.tiles) =>
+      render(wrap(<GoalScreen data={section('sub-en', { canWrite: true })} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-sub-en' }} go={() => undefined} finish={() => undefined} titleId="t" view={{ ...FULL_VIEW, tiles }} />));
+    show(FULL_VIEW.tiles);
+    expect(screen.getByRole('button', { name: en['student.goals.tell'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Add my work/u })).toBeTruthy();
+    cleanup();
+    show(FULL_VIEW.tiles.filter((x) => x !== 'howIsItGoing' && x !== 'showMyWork'));
+    expect(screen.queryByRole('button', { name: en['student.goals.tell'] })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add my work/u })).toBeNull();
+    expect(screen.getByRole('button', { name: en['student.markAchieved'] })).toBeTruthy();
+  });
+});
+
+describe('buttons never go dead on the student page (S47, D-267)', () => {
+  it('the writing screens have no disabled button: what is missing is said instead', () => {
+    for (const f of ['screens/MyGoals.tsx', 'screens/NewGoal.tsx', 'screens/HowIsItGoing.tsx', 'screens/ShowMyWork.tsx', 'screens/GoalAddWork.tsx', 'screens/EditWords.tsx', 'StudentApp.tsx', 'ClassPointsSection.tsx', 'AchievementsSection.tsx', 'HomeworkSection.tsx'])
+      expect(readFileSync(`src/client/student/${f}`, 'utf8'), f).not.toMatch(/isDisabled/u);
+    expect(readFileSync('src/client/modules/goals/EvidenceAdder.tsx', 'utf8')).not.toMatch(/isDisabled/u);
+  });
+
+  it('How is it going? (Full): with one goal the faces come first ("Step 1 of 2"); Save with no words says so and sends nothing', async () => {
+    await preloadWritingScreens();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const data = section('sub-en', { canWrite: true });
+    render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} render={({ nav, go }) => <HowIsItGoing data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={(target) => go(target)} titleId="t" />} />));
+    expect(screen.queryByText(en['student.whichGoal'])).toBeNull();
+    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
+    // Five different faces, each with its word.
+    const faces = [1, 2, 3, 4, 5].map((n) => screen.getByTestId(`how-face-${n}`));
+    expect(new Set(faces.map((f) => f.querySelector('svg.cc-face')!.innerHTML)).size).toBe(5);
+    expect(faces.map((f) => f.textContent)).toEqual([1, 2, 3, 4, 5].map((n) => en[`student.how.face.${n}` as 'student.how.face.1']));
+    fireEvent.click(faces[3]!);
+    expect(screen.getByText('Step 2 of 2')).toBeTruthy();
+    const save = screen.getByRole('button', { name: en['student.how.save'] });
+    expect(save.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(save);
+    expect(screen.getByText(en['student.missing.words'], { exact: false })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText(en['student.reflectionWords']));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('How is it going? asks "Which goal?" with two or more goals ("Step 1 of 3")', () => {
+    const data = section('sub-en', { canWrite: true, goals: [goal('g1', 'sub-en'), goal('g2', 'sub-en', { text: 'I will write a story.' })] });
+    render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} render={({ nav, go }) => <HowIsItGoing data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={(target) => go(target)} titleId="t" />} />));
+    expect(screen.getByText(en['student.whichGoal'])).toBeTruthy();
+    expect(screen.getByText('Step 1 of 3')).toBeTruthy();
+  });
+
+  it('Show my work: Save pressed too early says what is missing for the way chosen', () => {
+    const props = { goals: [], media: { photos: true, audio: true, documents: true, video: false }, idPrefix: 'w', upload: vi.fn(), add: vi.fn(), run: vi.fn(), layout: 'steps' as const };
+    render(wrap(<EvidenceAdder {...props} />));
+    // The ways come in groups (S47).
+    expect(screen.getByRole('group', { name: en['evidence.group.pictures'] })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.mode.text'] }));
+    fireEvent.click(screen.getByRole('button', { name: en['student.work.save'] }));
+    expect(screen.getByText(en['student.missing.words'], { exact: false })).toBeTruthy();
+    cleanup();
+    render(wrap(<EvidenceAdder {...props} />));
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.mode.document'] }));
+    fireEvent.click(screen.getByRole('button', { name: en['student.work.save'] }));
+    expect(screen.getByRole('status').textContent).toContain(en['student.missing.file']);
+    cleanup();
+    render(wrap(<EvidenceAdder {...props} />));
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.mode.voice'] }));
+    fireEvent.click(screen.getByRole('button', { name: en['student.work.save'] }));
+    expect(screen.getByText(en['student.missing.recording'])).toBeTruthy();
+    expect(props.run).not.toHaveBeenCalled();
+  });
+
+  it('the student faces are five different drawings in theme tokens only (D-268)', () => {
+    const { container } = render(
+      <div>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <StudentFace key={n} value={n} />
+        ))}
+      </div>,
+    );
+    const svgs = [...container.querySelectorAll('svg')];
+    expect(svgs.map((s) => s.getAttribute('data-face'))).toEqual(['1', '2', '3', '4', '5']);
+    expect(new Set(svgs.map((s) => s.innerHTML)).size).toBe(5);
+    expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,6}\b|rgb\(/iu);
   });
 });
 
@@ -220,7 +357,11 @@ function StarterBox({ initial = '' }: { initial?: string }) {
 describe('changing the words of a goal: the focus goes back to "Change my words" (UX-3, STU)', () => {
   const mine = () => section('sub-en', { canWrite: true, goals: [goal('g-own', 'sub-en', { authorType: 'student' })] });
   const editButton = () => document.querySelector<HTMLButtonElement>('[data-edit-for="g-own"]');
-  const show = () => render(wrap(<MyGoals data={mine()} subjectId="sub-en" media={media} nav={HOME} go={() => undefined} finish={() => undefined} titleId="t" />));
+  const show = () => {
+    render(wrap(<GoalScreen data={mine()} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-own' }} go={() => undefined} finish={() => undefined} titleId="t" />));
+    // Change my words for the goal sits in the "Change or delete" fold (S47, D-266).
+    fireEvent.click(screen.getByRole('button', { name: en['student.goals.changeDelete'] }));
+  };
 
   // The browser may paint (and run animation-frame callbacks) before React has put the button back on
   // the page. An animation frame that fires at once is that order of events, every time.
@@ -291,7 +432,7 @@ describe('sentence starters (D-152)', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const data = section('sub-en', { canWrite: true });
-    render(wrap(<Harness start={{ ...HOME, screen: 'newGoal' }} render={({ nav, go }) => <NewGoal data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={go} titleId="t" />} />));
+    render(wrap(<Harness start={{ ...HOME, screen: 'newGoal' }} render={({ nav, go }) => <NewGoal data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={(target) => go(target)} titleId="t" />} />));
     fireEvent.click(screen.getByRole('button', { name: /Reading/u }));
     // No presets in this category: own words straight away, with the goal starters.
     expect(screen.getByTestId('new-goal-own')).toBeTruthy();

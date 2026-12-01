@@ -4,6 +4,8 @@
  * and the privileges as an owed / planned / done list. Positive things only (D-220): no minus history, no other
  * child, no rank, no reason a teacher gave. Choosing saves at once (the picture the child taps is theirs) and
  * says so in words. Celebrations are `PointsCelebration.ts`. A lazy chunk of the student page (budget D-151).
+ * S47: the bar runs from the last reward reached to the next with both numbers at its ends, and the next
+ * characters still to earn show as a locked place "At {n} points" after the ones to choose from.
  */
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -50,6 +52,8 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
   const next = data.steps.find((s) => s.state === 'next') ?? null;
   // The bar runs from the highest reward reached that is not above the total and below the next one (after minus points the total may sit under a reached step).
   const from = next ? Math.max(0, ...data.steps.filter((s) => s.state === 'reached' && s.threshold <= data.total && s.threshold < next.threshold).map((s) => s.threshold)) : 0;
+  /** The next new characters still to earn (S47): shown locked, "At {n} points", after the ones to choose. */
+  const nextCharacters = data.steps.find((s) => s.kind === 'character' && s.state !== 'reached') ?? null;
   const rewardName = (s: StudentLadderStep) => (s.kind === 'character' ? t('studentPoints.newCharacters') : pickText(s.label, locale));
   const choose = async (c: StudentCharacter) => {
     if (busy || c.id === mine?.id) return;
@@ -99,12 +103,16 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
           {next ? (
             <>
               <p data-testid="student-points-next">{t('studentPoints.toNext', { count: next.threshold - data.total, reward: rewardName(next) })}</p>
-              <progress
-                className="cc-progress"
-                value={Math.max(0, data.total - from)}
-                max={Math.max(1, next.threshold - from)}
-                aria-label={t('studentPoints.progress', { current: Math.max(0, data.total - from), target: Math.max(1, next.threshold - from) })}
-              />
+              <p className="cc-points__bar">
+                <span aria-hidden="true">{from}</span>
+                <progress
+                  className="cc-progress"
+                  value={Math.max(0, data.total - from)}
+                  max={Math.max(1, next.threshold - from)}
+                  aria-label={t('studentPoints.progress', { current: Math.max(0, data.total - from), target: Math.max(1, next.threshold - from) })}
+                />
+                <span aria-hidden="true">{next.threshold}</span>
+              </p>
             </>
           ) : data.steps.length ? (
             <p className="cc-muted">{t('studentPoints.allReached')}</p>
@@ -134,6 +142,12 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
               </Button>
             </li>
           ))}
+          {nextCharacters ? (
+            <li className="cc-points__later" data-testid="student-points-later">
+              <IconLock />
+              <span>{t('studentPoints.atPoints', { count: nextCharacters.threshold })}</span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <p role="status" className="cc-points__status" data-testid="student-points-status">

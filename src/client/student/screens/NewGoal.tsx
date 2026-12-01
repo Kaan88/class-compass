@@ -3,6 +3,8 @@
  * 2 a ready goal, or my own words with sentence starters → 3 how I will practise (practice idea
  * chips, my own ideas) and Save. The step is in the page address; a step whose earlier choice was lost
  * (a reload) starts again from the first step. Text hints show when Next or Save is pressed.
+ * S47 (Full, D-267, D-270): the steps show their bars; no button goes dead: Next or "Add this idea" with
+ * an empty box says "Write a few words first."; after Save the child is on My goals with a "Saved" line.
  */
 import { useEffect, useRef, useState } from 'react';
 import * as G from '../../../shared/contracts/goals.ts';
@@ -72,6 +74,11 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
 
   const own = choice === OWN || (step === 2 && presets.length === 0);
   const goalText = () => {
+    if (!text.trim()) {
+      setTextHint(t('student.missing.words'));
+      focusBox(goalBox.current);
+      return false;
+    }
     const r = check(text.trim(), 'goal');
     setTextHint(r.hint);
     if (!r.send) focusBox(goalBox.current);
@@ -108,7 +115,6 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
               <Button
                 variant="primary"
                 size="big"
-                isDisabled={!text.trim()}
                 onPress={() => {
                   if (!goalText()) return;
                   setChoice(OWN);
@@ -126,7 +132,10 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
 
   const addIdea = () => {
     const words = idea.trim();
-    if (!words) return;
+    if (!words) {
+      setIdeaHint(t('student.missing.words'));
+      return focusBox(ideaBox.current);
+    }
     const r = check(words, 'practiceChoice');
     setIdeaHint(r.hint);
     if (!r.send) return focusBox(ideaBox.current);
@@ -134,6 +143,7 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
     setIdea('');
   };
   const save = async () => {
+    if (busy) return;
     if (choice === OWN && !goalText()) {
       toStep(2);
       return;
@@ -151,9 +161,8 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
     try {
       const r = await run(
         () => call(G.studentCreateGoal, { subjectId, ...(choice === OWN ? { categoryId: categoryId!, text: text.trim() } : { presetId: choice! }), ...(list.length ? { practiceChoices: list } : {}) }),
-        t('student.toast.goalAdded'),
       );
-      if (r) finish({ screen: 'goals', subject: subjectId });
+      if (r) finish({ screen: 'goals', subject: subjectId }, t('student.toast.goalAdded'));
     } finally {
       setBusy(false);
     }
@@ -184,7 +193,7 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
           <SentenceStarters starters={startersOf(data, 'practice', locale, categoryId)} value={idea} onChange={(v) => (setIdea(v), setIdeaHint(undefined))} target={ideaBox} />
           <TextArea label={t('student.newGoal.idea')} rows={2} value={idea} onChange={(v) => (setIdea(v), setIdeaHint(undefined))} maxLength={120} errorMessage={ideaHint} inputRef={ideaBox} />
           <div>
-            <Button isDisabled={!idea.trim()} onPress={addIdea}>
+            <Button onPress={addIdea}>
               <IconPlus />
               {t('student.newGoal.addIdea')}
             </Button>
@@ -192,7 +201,7 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
         </div>
       ) : null}
       <div>
-        <Button variant="primary" size="big" isDisabled={busy} onPress={() => void save()}>
+        <Button variant="primary" size="big" aria-busy={busy || undefined} onPress={() => void save()}>
           <IconCheck />
           {t('student.newGoal.save')}
         </Button>

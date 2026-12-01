@@ -89,11 +89,8 @@ export function focusBox(el: HTMLTextAreaElement | null) {
   if (r) el.setSelectionRange(r.start, r.end);
 }
 
-/** "Step 2 of 3" above a step's question. */
-export function StepCount({ step, total }: { step: number; total: number }) {
-  const { t } = useI18n();
-  return <p className="cc-student__step">{t('student.step', { n: step, total })}</p>;
-}
+/** "Step 2 of 3" above a step's question, with its bars (S47). */
+export { StepCount } from '../ui/StepCount.tsx';
 
 /** A big choice button (icon above words) in a `.cc-student-choices` grid. */
 export function Choice({ icon, label, selected, onPress, testId }: { icon?: ReactNode; label: string; selected?: boolean; onPress: () => void; testId?: string }) {

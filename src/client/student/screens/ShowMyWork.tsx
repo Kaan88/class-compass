@@ -3,6 +3,8 @@
  * (how → which goal, "For all my learning" for none → the work and a few words with sentence
  * starters), then the work already added. Picture and voice choices appear only while the admin media
  * flags allow them; there is still one upload pipeline.
+ * S47 (Full, D-270): the ways come in four groups; after Save the child is back at the first step with a
+ * "Saved" line, and the work is in the list below.
  */
 import { useI18n } from '../../lib/i18n.tsx';
 import * as G from '../../../shared/contracts/goals.ts';
@@ -28,13 +30,14 @@ export function ShowMyWork({ data, subjectId, media, nav, go, finish }: ScreenPr
           layout="steps"
           step={nav.step}
           onStep={(n, replace) => go({ screen: 'showMyWork', subject: subjectId, step: n }, { replace })}
-          onDone={() => finish({ screen: 'showMyWork', subject: subjectId })}
+          onDone={() => finish({ screen: 'showMyWork', subject: subjectId }, t('student.work.saved'))}
           idPrefix={`evidence-${subjectId}`}
           goals={live.map((g) => ({ id: g.id, label: goalText(g, locale) }))}
           media={media}
           upload={(kind, file, name, onProgress) => upload(G.studentUploadFile, { kind }, file, name, onProgress)}
           add={(input) => call(G.studentAddEvidence, { subjectId, ...input })}
-          run={(fn, success) => run(fn, success)}
+          // The "Saved" line on the first step says it (D-270); no toast on top of it.
+          run={(fn) => run(fn)}
           check={check}
           starters={({ kind, goalId, value, onChange, target }) => (
             <SentenceStarters starters={startersOf(data, kind, locale, live.find((g) => g.id === goalId)?.category.id ?? null)} value={value} onChange={onChange} target={target} />

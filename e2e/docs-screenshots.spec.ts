@@ -720,10 +720,12 @@ for (const lang of ['en', 'tr'] as const) {
         await expect(page.getByTestId('student-page')).toBeVisible();
         await page.waitForTimeout(800);
         await shot(page, lang, 'student-page');
-        // S14d (D-151): home tiles; "My goals" and "My avatar" are screens of their own.
-        await page.getByTestId('student-tile-goals').click();
+        // S47 (D-266): "All my goals" on home opens My goals; a goal card opens the goal's own screen.
+        await page.getByTestId('student-all-goals').click();
         await expect(page.getByTestId('student-goals')).toBeVisible();
         await shot(page, lang, 'student-goals', { from: '#student-screen-title' });
+        await page.getByTestId('student-goal-card').first().click();
+        await expect(page.getByTestId('student-goal')).toBeVisible();
         // S27b (D-194): "Add my work" on a goal, and the steps it opens (for that goal, no goal step).
         const addWork = page.locator('[data-add-work-for]').first();
         await expect(addWork).toBeVisible();
@@ -745,7 +747,9 @@ for (const lang of ['en', 'tr'] as const) {
         const home = new URL(page.url()).pathname;
         await page.goto(home);
         await page.getByTestId('student-tile-howIsItGoing').click();
-        await page.locator('.cc-student-choices--list .cc-student-choice').first().click();
+        // "Which goal?" only with two or more goals (S47).
+        await expect(page.locator('.cc-student-faces, .cc-student-choices--list').first()).toBeVisible();
+        if (!(await page.locator('.cc-student-faces').count())) await page.locator('.cc-student-choices--list .cc-student-choice').first().click();
         await expect(page.getByTestId('how-face-4')).toBeVisible();
         await shot(page, lang, 'student-how', { from: '#student-screen-title' });
         // Show my work: how do you want to show it?

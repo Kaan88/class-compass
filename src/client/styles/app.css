@@ -5053,7 +5053,7 @@ html:has(.cc-classroom) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 0.5rem;
   padding: 0.5rem 1rem 0;
   max-width: 42rem;
@@ -5214,6 +5214,487 @@ html:has(.cc-classroom) {
 .cc-evidence-steps__question {
   padding: 0;
   margin-bottom: 0.5rem;
+}
+/* ---- S47 (D-266 to D-270): the student page's one frame for both layouts. Only --cc-* tokens; every
+   text a child reads is at least 14 px (0.875rem); main actions at least 56 px, top-bar pills 46 px. */
+.cc-student__bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-inline-start: auto;
+}
+.cc-student__pill.cc-btn {
+  min-height: 2.875rem;
+  min-width: 2.875rem;
+  border-radius: 999px;
+  font-size: 1rem;
+}
+.cc-student__pill--round.cc-btn {
+  width: 2.875rem;
+  padding: 0;
+}
+.cc-student-lang {
+  display: inline-flex;
+  border: var(--cc-border-width) solid var(--cc-border-strong);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--cc-surface);
+}
+.cc-student-lang .cc-btn {
+  min-height: 2.625rem;
+  min-width: 2.75rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 0;
+  text-decoration: none;
+  font-size: 1rem;
+}
+.cc-student__saved {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: var(--cc-border-width) solid var(--cc-success);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-success-soft);
+  color: var(--cc-text);
+  font-weight: 700;
+}
+.cc-student__saved svg {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--cc-success);
+}
+.cc-student__kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--cc-text-muted);
+}
+.cc-student__kicker svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex: none;
+}
+.cc-student-wide.cc-btn {
+  width: 100%;
+  white-space: normal;
+}
+.cc-student__foot {
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.cc-student__foot p {
+  margin: 0;
+}
+/* The goal card (home's goal and the cards in My goals): a link to the one-goal screen. */
+.cc-student-goallist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cc-student-goalcard {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--cc-touch);
+  padding: 0.75rem;
+  color: var(--cc-text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.cc-student-goalcard:focus-visible,
+.cc-student__all-link:focus-visible {
+  outline: 3px solid var(--cc-focus);
+  outline-offset: 2px;
+}
+.cc-student-goalcard--hero {
+  border: var(--cc-border-width-strong) solid var(--cc-accent);
+}
+.cc-student-goalcard__pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent-strong);
+}
+.cc-student-goalcard__pic[data-done] {
+  background: var(--cc-success-soft);
+  color: var(--cc-success);
+}
+.cc-student-goalcard__pic > svg {
+  width: 2rem;
+  height: 2rem;
+}
+.cc-student-goalcard__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0.2rem;
+}
+.cc-student-goalcard__words {
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+.cc-student-goalcard__go {
+  flex: none;
+  color: var(--cc-accent-strong);
+}
+.cc-student__all {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.25rem 0 0;
+}
+.cc-student__all-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.4rem;
+  font-weight: 700;
+  color: var(--cc-accent-strong);
+  text-underline-offset: 3px;
+}
+.cc-student-empty {
+  align-items: center;
+  text-align: center;
+}
+.cc-student-empty__pic {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent-strong);
+}
+.cc-student-empty__pic svg {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.cc-student-empty__words {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+/* Home tiles: two columns; an odd last tile runs the full width, so there is never a hole (no empty track). */
+.cc-student-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cc-student-tiles > li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.cc-student-tile {
+  position: relative;
+}
+.cc-student-tile__icon {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-accent);
+  color: var(--cc-on-strong);
+}
+.cc-student-tile .cc-student-tile__icon svg {
+  width: 2rem;
+  height: 2rem;
+  color: var(--cc-on-strong);
+}
+/* Two tiles side by side on a phone: a long word ("achievements") is hyphenated, not cut anywhere. */
+.cc-student-tiles .cc-student-tile {
+  padding-inline: 0.4rem;
+  font-size: 1.1rem;
+}
+.cc-student-tiles .cc-student-tile__label {
+  hyphens: auto;
+}
+.cc-student-tile__icon[data-tile='newGoal'] {
+  background: var(--cc-counter-leaf);
+}
+.cc-student-tile__icon[data-tile='howIsItGoing'] {
+  background: var(--cc-counter-plum);
+}
+.cc-student-tile__icon[data-tile='showMyWork'] {
+  background: var(--cc-counter-rust);
+}
+.cc-student-tile__icon[data-tile='achievements'] {
+  background: var(--cc-counter-teal);
+}
+.cc-student-tile__icon[data-tile='avatar'] {
+  background: var(--cc-counter-berry);
+}
+.cc-student-tile__icon--points {
+  display: flex;
+  gap: 0.2rem;
+  width: auto;
+  min-width: 3.25rem;
+  padding: 0 0.6rem;
+  background: var(--cc-warning-soft);
+  color: var(--cc-text);
+  font-family: var(--cc-font-display, inherit);
+  font-size: 1.5rem;
+  font-weight: var(--cc-weight-display, 800);
+}
+.cc-student-tile .cc-student-tile__icon--points svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--cc-warning);
+  fill: var(--cc-badge-gold);
+  stroke: var(--cc-warning);
+}
+.cc-student-tile__todo {
+  font-size: 0.9rem;
+}
+/* The one-goal screen. */
+.cc-goal__tags {
+  gap: 0.4rem;
+}
+.cc-student-topic {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.cc-student-topic .cc-student-goalcard__pic {
+  width: 1.75rem;
+  height: 1.75rem;
+  background: transparent;
+}
+.cc-student-topic .cc-student-goalcard__pic > svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.cc-student-practice {
+  gap: 0.3rem;
+}
+.cc-student-practice__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.cc-student-practice__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.cc-student-practice__list svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--cc-success);
+}
+.cc-student-goal__actions {
+  gap: 0.6rem;
+}
+.cc-student-goal__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.6rem;
+}
+.cc-student-goal__row .cc-btn--big {
+  min-height: var(--cc-touch);
+  font-size: 1.1rem;
+  padding: 0 0.75rem;
+  white-space: normal;
+}
+.cc-student-written {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cc-student-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0 var(--cc-radius-sm) var(--cc-radius-sm) 0;
+  background: var(--cc-surface-2);
+}
+.cc-student-entry__head {
+  flex-wrap: nowrap;
+  gap: 0.6rem;
+}
+.cc-student-entry__what {
+  gap: 0.1rem;
+  min-width: 0;
+}
+.cc-student-entry__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--cc-surface);
+  color: var(--cc-accent-strong);
+}
+.cc-student-fold {
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.cc-student-fold__body {
+  align-self: stretch;
+}
+/* The student page's faces (D-268): five different faces in the theme's colours, in one row on a phone. */
+.cc-student-faces {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.9rem), 1fr));
+  gap: 0.25rem;
+  /* The row uses some of the card's own padding, so five faces with their words fit a phone. */
+  margin-inline: -0.5rem;
+}
+.cc-student-faces .cc-student-choice {
+  min-width: 0;
+  padding-inline: 0;
+  font-size: 0.875rem;
+}
+.cc-student-faces .cc-student-choice__label {
+  overflow-wrap: break-word;
+}
+.cc-face {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+}
+.cc-face--sm {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.cc-face--md {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.cc-face__bg {
+  fill: var(--cc-warning-soft);
+  stroke: var(--cc-text);
+  stroke-width: 2.6;
+}
+.cc-face__eye {
+  fill: var(--cc-text);
+}
+.cc-face__line {
+  fill: none;
+  stroke: var(--cc-text);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cc-face__mouth {
+  fill: var(--cc-surface);
+}
+.cc-face__cheek {
+  fill: var(--cc-avatar-blush);
+  opacity: 0.6;
+}
+.cc-student-choice {
+  position: relative;
+}
+.cc-student-tick {
+  position: absolute;
+  top: -0.5rem;
+  inset-inline-end: -0.4rem;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--cc-accent);
+  color: var(--cc-accent-text);
+  box-shadow: 0 0 0 2px var(--cc-bg);
+}
+.cc-student-choice .cc-student-tick svg {
+  width: 1rem;
+  height: 1rem;
+}
+.cc-student__step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.cc-student__step-bars {
+  display: flex;
+  gap: 0.3rem;
+}
+.cc-student__step-bars i {
+  width: 1.9rem;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+}
+.cc-student__step-bars i[data-on] {
+  background: var(--cc-accent);
+  border-color: var(--cc-accent-strong);
+}
+.cc-evidence-group {
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+.cc-evidence-group__label {
+  margin: 0;
+  font-weight: 700;
+  color: var(--cc-text-muted);
+}
+/* My achievements: a badge still to earn is dashed with a lock, never dimmed (S47). */
+.cc-student .cc-badge--locked {
+  border-style: dashed;
+  border-color: var(--cc-border-strong);
+}
+.cc-student .cc-badge-art--locked {
+  opacity: 1;
+  filter: none;
+}
+.cc-student .cc-badge-art--locked > g:not([fill='none']) {
+  fill: var(--cc-surface-2);
+  stroke: var(--cc-border-strong);
+  stroke-dasharray: 3 2;
+}
+.cc-badge__tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+/* My points: the bar's two ends (the last reward reached, the next one) and the characters still to earn. */
+.cc-points__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-weight: 700;
+}
+.cc-points__later {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: var(--cc-touch);
+  padding: 0.5rem;
+  border: var(--cc-border-width-strong) dashed var(--cc-border-strong);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-surface-2);
+  font-weight: 700;
+  text-align: center;
+}
+/* Nothing a child reads is under 14 px (D-268). */
+.cc-student :is(.cc-level, .cc-avatar-family, .cc-avatar-unlocks, .cc-switch__state) {
+  font-size: 0.875rem;
 }
 /* S14d (D-152): sentence starter chips above a text box. */
 .cc-starters {

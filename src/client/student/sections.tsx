@@ -9,12 +9,13 @@ import type { ReactNode } from 'react';
 import type { StudentPage, StudentPageSection } from '../../shared/contracts/goals.ts';
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import { FULL_VIEW, type StudentPageView } from '../../shared/studentPage.ts';
-import { IconClipboardCheck, IconFace, IconPlus, IconStar, IconTarget, IconTrophy, IconUpload } from '../ui/icons.tsx';
+import { IconAvatar, IconClipboardCheck, IconPlus, IconStar, IconTarget, IconTrophy, IconUpload } from '../ui/icons.tsx';
 import { AchievementsSection } from './AchievementsSection.tsx';
-import { HomeworkSection } from './HomeworkSection.tsx';
+import { HomeworkSection, homeworkToDo, localToday } from './HomeworkSection.tsx';
 import type { NavApi, Screen } from './nav.ts';
 import { preloadable } from './preloadable.ts';
-import { MyGoals, preloadAddWork } from './screens/MyGoals.tsx';
+import { GoalScreen, MyGoals, preloadAddWork } from './screens/MyGoals.tsx';
+import { StudentFace } from './StudentFace.tsx';
 
 /**
  * The writing screens (New goal, How is it going?, Show my work) with the text checks and sentence
@@ -22,8 +23,8 @@ import { MyGoals, preloadAddWork } from './screens/MyGoals.tsx';
  * `preloadWritingScreens` fetches them right after the page has rendered (so a visit still downloads
  * them; the saving is in what must load and parse before the first render). A screen opened after the
  * preload renders at once, without a "Loading…" frame (`preloadable`); only one opened before its chunk
- * has arrived shows the screen frame's "Loading…". My goals, the first tile, stays eager; its "Add my work"
- * steps (S27b, D-194) are lazy the same way and preloaded with them.
+ * has arrived shows the screen frame's "Loading…". My goals and the one-goal screen (the home path, S47)
+ * stay eager; "Add my work" (S27b, D-194) is lazy the same way and preloaded with them.
  */
 const newGoal = preloadable(() => import('./screens/NewGoal.tsx').then((m) => m.NewGoal));
 const howIsItGoing = preloadable(() => import('./screens/HowIsItGoing.tsx').then((m) => m.HowIsItGoing));
@@ -51,27 +52,46 @@ export interface ScreenProps<D> {
   nav: NavApi['nav'];
   go: NavApi['go'];
   finish: NavApi['finish'];
+  /** One step back (Back), with the "Saved" line to say there (S47, D-270). */
+  back?: NavApi['back'];
   /** The id of the screen's h1 (for a section that names itself with it). */
   titleId: string;
+  /** The subject's page view (S47, D-260): which tiles are on, faces, ways. Without it: today's Full page. */
+  view?: StudentPageView;
 }
+
+/** A small count on a home tile (S47): the points total with its star, or the homework still to do. */
+export type TileMark = { kind: 'points'; total: number } | { kind: 'todo'; count: number };
 
 export interface SectionScreen<K extends SectionKey> {
   screen: Screen;
   label: MessageKey;
   Icon: () => React.JSX.Element;
+  /**
+   * Whether the screen can be opened for this subject's view (default: its tile is on, D-262). My goals
+   * and the one-goal screen are always open (S47, D-266): they are no tiles, home leads to them.
+   */
+  on?: (view: StudentPageView) => boolean;
+  /** Not a tile on home (My goals, one goal): only a screen. */
+  tile?: false;
   /** Shown only when this is true for the section's data (default: always). */
   show?: (data: DataOf<K>) => boolean;
   /** A small "New!" mark on the tile. */
   isNew?: (data: DataOf<K>) => boolean;
+  /** A count on the tile (points, homework to do). */
+  mark?: (data: DataOf<K>) => TileMark | null;
   render: (p: ScreenProps<DataOf<K>>) => ReactNode;
 }
 
-const FaceIcon = () => <IconFace level={4} />;
+const FaceIcon = () => <StudentFace value={4} />;
+const always = () => true;
 
 export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = {
   goals: [
-    { screen: 'goals', label: 'student.tile.goals', Icon: IconTarget, render: (p) => <MyGoals {...p} /> },
-    { screen: 'newGoal', label: 'student.tile.newGoal', Icon: IconPlus, show: (d) => d.canWrite, render: (p) => <NewGoal {...p} /> },
+    { screen: 'goals', label: 'student.tile.goals', Icon: IconTarget, on: always, tile: false, render: (p) => <MyGoals {...p} /> },
+    { screen: 'goal', label: 'student.goal.title', Icon: IconTarget, on: always, tile: false, render: (p) => <GoalScreen {...p} /> },
+    // Full: a tile; Simple: the button inside My goals (S47c). Either way the screen opens only while the child may add a goal.
+    { screen: 'newGoal', label: 'student.tile.newGoal', Icon: IconPlus, on: (v) => v.newGoal, show: (d) => d.canWrite, render: (p) => <NewGoal {...p} /> },
     { screen: 'howIsItGoing', label: 'student.tile.howIsItGoing', Icon: FaceIcon, show: (d) => d.canWrite, render: (p) => <HowIsItGoing {...p} /> },
     { screen: 'showMyWork', label: 'student.tile.showMyWork', Icon: IconUpload, render: (p) => <ShowMyWork {...p} /> },
   ],
@@ -90,19 +110,31 @@ export const STUDENT_SECTIONS: { [K in SectionKey]: Array<SectionScreen<K>> } = 
       label: 'student.tile.points',
       Icon: IconStar,
       isNew: (d) => [d, ...d.others].some((c) => c.fresh.some((r) => !r.quiet)),
+      mark: (d) => ({ kind: 'points', total: d.total }),
       render: (p) => <ClassPointsScreen data={p.data} titleId={p.titleId} />,
     },
   ],
-  homework: [{ screen: 'homework', label: 'student.tile.homework', Icon: IconClipboardCheck, render: (p) => <HomeworkSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} /> }],
+  homework: [
+    {
+      screen: 'homework',
+      label: 'student.tile.homework',
+      Icon: IconClipboardCheck,
+      mark: (d) => {
+        const count = homeworkToDo(d.assignments, localToday());
+        return count ? { kind: 'todo', count } : null;
+      },
+      render: (p) => <HomeworkSection data={p.data} subjectId={p.subjectId} titleId={p.titleId} />,
+    },
+  ],
 };
 
 /**
- * The order of the home screen for a subject's page view (S47, D-260): My goals first, then the tiles
- * the teacher switched on in their order (the avatar tile belongs to no section; Simple's New goal, an
- * option inside My goals, sits right after My goals until the Simple screens arrive).
+ * The order of the tiles on home for a subject's page view (S47, D-260): the tiles the teacher switched
+ * on, in their order. My goals is no tile (the goal card and "All my goals" lead to it, D-266); Simple's
+ * New goal is a button inside My goals, never a tile.
  */
 export function homeOrder(view: StudentPageView): Screen[] {
-  return ['goals', ...(view.layout === 'simple' && view.newGoal ? (['newGoal'] as const) : []), ...view.tiles];
+  return view.tiles.filter((k) => !(view.layout === 'simple' && k === 'newGoal'));
 }
 
 export interface Tile {
@@ -110,14 +142,18 @@ export interface Tile {
   label: MessageKey;
   Icon: () => React.JSX.Element;
   isNew: boolean;
+  mark: TileMark | null;
+  /** Whether this screen is a tile on home (false: My goals and the one-goal screen). */
+  tile: boolean;
   render: (p: Omit<ScreenProps<unknown>, 'data'>) => ReactNode;
 }
 
 /**
- * The tiles (and their screens) of one subject: only for sections it has and tiles its page view has on
- * (a tile off is a feature off, D-262), in the home order. Without a view: today's Full page.
+ * Every screen of one subject the child can open (S47, D-266): My goals and the one-goal screen while
+ * the subject has goals, and the screens of the sections it has whose tile its view has on (a tile off
+ * is a feature off, D-262). Without a view: today's Full page.
  */
-export function tilesOf(sections: readonly StudentPageSection[], view: StudentPageView = FULL_VIEW): Tile[] {
+export function screensOf(sections: readonly StudentPageSection[], view: StudentPageView = FULL_VIEW): Tile[] {
   const order = homeOrder(view);
   const out: Tile[] = [];
   for (const section of sections) {
@@ -125,15 +161,28 @@ export function tilesOf(sections: readonly StudentPageSection[], view: StudentPa
     for (const s of list ?? []) {
       const data = section.data as DataOf<SectionKey>;
       if (s.show && !(s.show as (d: unknown) => boolean)(data)) continue;
-      if (!order.includes(s.screen)) continue;
+      if (!(s.on ?? ((v: StudentPageView) => v.tiles.includes(s.screen as never)))(view)) continue;
       out.push({
         screen: s.screen,
         label: s.label,
         Icon: s.Icon,
         isNew: s.isNew ? (s.isNew as (d: unknown) => boolean)(data) : false,
-        render: (p) => (s.render as (q: ScreenProps<unknown>) => ReactNode)({ ...p, data }),
+        mark: s.mark ? (s.mark as (d: unknown) => TileMark | null)(data) : null,
+        tile: s.tile !== false && order.includes(s.screen),
+        render: (p) => (s.render as (q: ScreenProps<unknown>) => ReactNode)({ view, ...p, data }),
       });
     }
   }
-  return out.sort((a, b) => order.indexOf(a.screen) - order.indexOf(b.screen));
+  return out;
+}
+
+/** My avatar belongs to no section (core, per child): a tile of its own where the teacher has it on. */
+const AVATAR_TILE: Tile = { screen: 'avatar', label: 'student.tile.avatar', Icon: IconAvatar, isNew: false, mark: null, tile: true, render: () => null };
+
+/** The tiles on home of one subject, in the teacher's order (S47, D-260): My goals is not one of them (D-266). */
+export function tilesOf(sections: readonly StudentPageSection[], view: StudentPageView = FULL_VIEW): Tile[] {
+  const order = homeOrder(view);
+  const tiles = screensOf(sections, view).filter((x) => x.tile);
+  if (order.includes('avatar')) tiles.push(AVATAR_TILE);
+  return tiles.sort((a, b) => order.indexOf(a.screen) - order.indexOf(b.screen));
 }

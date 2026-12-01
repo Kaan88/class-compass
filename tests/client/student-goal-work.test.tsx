@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * S27b (D-194, GOL-4, STU-2): "Add my work" on each goal in My goals opens the shared evidence steps
- * for that goal (1 how → 2 the work; no "which goal" step), sends the evidence linked to the goal,
- * then goes back to the goal list with a calm note at that goal; each goal lists its own work. Only
- * while the child may write, never on an archived goal; a stale address goes back to the list.
- * Fictional data only.
+ * S27b (D-194, GOL-4, STU-2): "Add my work" on a goal opens the shared evidence steps for that goal
+ * (1 how → 2 the work; no "which goal" step), sends the evidence linked to the goal, then goes back to
+ * the goal with a calm note there; each goal lists its own work. Only while the child may write, never
+ * on an archived goal; a stale address goes back to the goal, or to the list for a goal that is gone.
+ * S47 (D-266): the button is on the one-goal screen (`screen=goal`). Fictional data only.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,7 +14,7 @@ import { DEFAULT_GOAL_OUTCOMES, type Evidence, type Goal, type StudentGoalsSecti
 import { en, tr } from '../messages.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { HOME, type NavApi, type StudentNav } from '../../src/client/student/nav.ts';
-import { ADD_WORK_FIRST_STEP, MyGoals, preloadAddWork } from '../../src/client/student/screens/MyGoals.tsx';
+import { ADD_WORK_FIRST_STEP, GoalScreen, MyGoals, preloadAddWork } from '../../src/client/student/screens/MyGoals.tsx';
 
 // The steps are a lazy chunk (S26c, D-191) that the page preloads after its first render; once it is
 // here they open at once, with no "Loading…" (the getByTestId right after the click below checks that).
@@ -91,30 +91,40 @@ function Harness({ data, start, onGo }: { data: StudentGoalsSection; start: Stud
   const finish: NavApi['finish'] = (next) => setNav({ subject: null, goal: null, step: 1, ...next });
   return (
     <div data-nav={`${nav.goal ?? '-'}:${nav.step}`}>
-      <MyGoals data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={finish} titleId="t" />
+      {nav.screen === 'goals' ? (
+        <MyGoals data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={finish} titleId="t" />
+      ) : (
+        <GoalScreen data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={finish} titleId="t" />
+      )}
     </div>
   );
 }
 
-describe('add my work from My goals (S27b, D-194)', () => {
+const onGoal = (id: string) => ({ ...HOME, screen: 'goal' as const, subject: 'sub-en', goal: id });
+
+describe('add my work from a goal (S27b, D-194; S47, D-266)', () => {
   it('offers "Add my work" on each goal the child can still work on, named with the goal', () => {
-    render(wrap(<Harness data={section()} start={{ ...HOME, screen: 'goals', subject: 'sub-en' }} />));
+    render(wrap(<Harness data={section()} start={onGoal('g-read')} />));
     expect(screen.getByRole('button', { name: `Add my work: ${READ}` }).textContent).toContain(en['student.goals.addWork']);
+    cleanup();
+    render(wrap(<Harness data={section()} start={onGoal('g-spell')} />));
     expect(screen.getByRole('button', { name: `Add my work: ${SPELL}` })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: `Add my work: ${OLD}` })).toBeNull();
+    cleanup();
+    render(wrap(<Harness data={section()} start={onGoal('g-old')} />));
+    expect(screen.queryByRole('button', { name: /^Add my work/u })).toBeNull();
   });
 
   it('shows no "Add my work" on a read-only page', () => {
-    render(wrap(<Harness data={section({ canWrite: false })} start={{ ...HOME, screen: 'goals', subject: 'sub-en' }} />));
+    render(wrap(<Harness data={section({ canWrite: false })} start={onGoal('g-read')} />));
     expect(screen.queryByRole('button', { name: /^Add my work/u })).toBeNull();
   });
 
   it('lists each goal\'s own work under that goal only', () => {
     const data = section({ evidence: [evidence('e1', 'g-read', 'My reading log page'), evidence('e2', null, 'A poster for all my learning')] });
-    render(wrap(<Harness data={data} start={{ ...HOME, screen: 'goals', subject: 'sub-en' }} />));
+    render(wrap(<Harness data={data} start={onGoal('g-read')} />));
     const lists = screen.getAllByTestId('student-goal-work');
     expect(lists).toHaveLength(1);
-    expect(lists[0]!.getAttribute('aria-label')).toBe(en['student.goals.work']);
+    expect(screen.getByRole('heading', { name: en['student.goals.work'] })).toBeTruthy();
     expect(lists[0]!.closest('[data-testid="student-goal"]')?.textContent).toContain(READ);
     expect(lists[0]!.textContent).toContain('My reading log page');
     expect(screen.queryByText('A poster for all my learning')).toBeNull();
@@ -124,9 +134,9 @@ describe('add my work from My goals (S27b, D-194)', () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(evidence('e9', 'g-spell', 'x')), { status: 200, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
     const moves: StudentNav[] = [];
-    const { container } = render(wrap(<Harness data={section()} start={{ ...HOME, screen: 'goals', subject: 'sub-en' }} onGo={(n) => moves.push(n)} />));
+    const { container } = render(wrap(<Harness data={section()} start={onGoal('g-spell')} onGo={(n) => moves.push(n)} />));
     fireEvent.click(screen.getByRole('button', { name: `Add my work: ${SPELL}` }));
-    expect(moves.at(-1)).toMatchObject({ screen: 'goals', subject: 'sub-en', goal: 'g-spell', step: ADD_WORK_FIRST_STEP });
+    expect(moves.at(-1)).toMatchObject({ screen: 'goal', subject: 'sub-en', goal: 'g-spell', step: ADD_WORK_FIRST_STEP });
 
     // Step 1 of 2: how, with the goal named; every way the media flags allow (the same EvidenceAdder).
     const form = screen.getByTestId('evidence-form');
@@ -135,7 +145,7 @@ describe('add my work from My goals (S27b, D-194)', () => {
     expect(screen.getByTestId('evidence-for-goal').textContent).toBe(`Goal: ${SPELL}`);
     expect(screen.getByRole('button', { name: en['evidence.mode.picture'] })).toBeTruthy();
     expect(screen.queryByRole('button', { name: en['evidence.mode.voice'] })).toBeNull();
-    expect(screen.queryByTestId('student-goals')).toBeNull();
+    expect(screen.queryByRole('button', { name: en['student.goals.tell'] })).toBeNull();
 
     // Step 2 of 2: the work (no "which goal" step).
     fireEvent.click(screen.getByRole('button', { name: en['evidence.mode.text'] }));
@@ -151,8 +161,8 @@ describe('add my work from My goals (S27b, D-194)', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain('/api/student/evidence');
     expect(JSON.parse(String(init.body))).toMatchObject({ subjectId: 'sub-en', goalId: 'g-spell', kind: 'text', body: 'I wrote my five new words in a fictional story.' });
-    // Back at the list (the steps' entries left behind), with the note at that goal.
-    expect(container.querySelector('[data-nav]')?.getAttribute('data-nav')).toBe('-:1');
+    // Back on the goal (the steps' entries left behind), with the note there.
+    expect(container.querySelector('[data-nav]')?.getAttribute('data-nav')).toBe('g-spell:1');
     const note = screen.getByRole('status');
     expect(note.textContent).toBe(en['student.goals.workAdded']);
     expect(note.closest('[data-testid="student-goal"]')?.textContent).toContain(SPELL);
@@ -162,16 +172,17 @@ describe('add my work from My goals (S27b, D-194)', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe(`Add my work: ${SPELL}`);
   });
 
-  it('goes back to the list when the address names a goal that can no longer take work', () => {
+  it('goes back to the goal when the address names a goal that can no longer take work', () => {
     const moves: Array<[StudentNav, boolean]> = [];
-    render(wrap(<Harness data={section()} start={{ screen: 'goals', subject: 'sub-en', goal: 'g-old', step: 3 }} onGo={(n, replace) => moves.push([n, replace])} />));
-    expect(moves).toEqual([[{ screen: 'goals', subject: 'sub-en', goal: null, step: 1 }, true]]);
-    expect(screen.getByTestId('student-goals')).toBeTruthy();
+    render(wrap(<Harness data={section()} start={{ screen: 'goal', subject: 'sub-en', goal: 'g-old', step: 3 }} onGo={(n, replace) => moves.push([n, replace])} />));
+    expect(moves).toEqual([[{ screen: 'goal', subject: 'sub-en', goal: 'g-old', step: 1 }, true]]);
+    expect(screen.getByTestId('student-goal')).toBeTruthy();
+    expect(screen.queryByTestId('evidence-form')).toBeNull();
   });
 
   it('a goal id that is not one of the child’s own goals goes back to the list and never opens the evidence steps', () => {
     const moves: Array<[StudentNav, boolean]> = [];
-    render(wrap(<Harness data={section()} start={{ screen: 'goals', subject: 'sub-en', goal: 'g-not-mine', step: 3 }} onGo={(n, replace) => moves.push([n, replace])} />));
+    render(wrap(<Harness data={section()} start={{ screen: 'goal', subject: 'sub-en', goal: 'g-not-mine', step: 3 }} onGo={(n, replace) => moves.push([n, replace])} />));
     expect(moves).toEqual([[{ screen: 'goals', subject: 'sub-en', goal: null, step: 1 }, true]]);
     expect(screen.queryByTestId('evidence-form')).toBeNull();
     expect(screen.queryByTestId('student-goal-add-work')).toBeNull();
@@ -182,7 +193,7 @@ describe('add my work from My goals (S27b, D-194)', () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(evidence('e9', 'g-spell', 'x')), { status: 200, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
     const data = section({ evidence: [evidence('e1', 'g-spell', 'My spelling list')] });
-    render(wrap(<Harness data={data} start={{ ...HOME, screen: 'goals', subject: 'sub-en' }} />));
+    render(wrap(<Harness data={data} start={onGoal('g-spell')} />));
     fireEvent.click(screen.getByRole('button', { name: `Add my work: ${SPELL}` }));
     fireEvent.click(screen.getByRole('button', { name: en['evidence.mode.text'] }));
     fireEvent.change(screen.getByLabelText(en['student.work.words']), { target: { value: 'I wrote my five new words in a fictional story.' } });

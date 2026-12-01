@@ -56,7 +56,9 @@ test('a student adds a written piece and a picture to a goal from My goals and s
     await expect(p.getByTestId('student-page')).toBeVisible();
     const subjects = p.getByRole('group', { name: 'My subject' });
     if (await subjects.count()) await subjects.getByRole('button', { name: 'English', exact: true }).click();
-    await p.getByRole('link', { name: 'My goals' }).click();
+    // S47 (D-266): My goals is reached from home ("All my goals"); a card opens the one-goal screen.
+    await p.getByTestId('student-all-goals').click();
+    await p.getByTestId('student-goal-card').filter({ hasText: goalText }).click();
     const card = () => p!.getByTestId('student-goal').filter({ hasText: goalText });
     const addWork = () => card().getByRole('button', { name: `Add my work: ${goalText}` });
     await expect(addWork()).toBeVisible();

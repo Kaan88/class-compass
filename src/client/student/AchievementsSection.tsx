@@ -8,6 +8,8 @@
  * every card, earned or still to earn, shows its tier word and what it is for, so two badges with the
  * same name (one family of tiers) and an earned tier next to the next tier
  * ("On a roll" Bronze earned, Silver next) are told apart.
+ * S47: a badge still to earn has a dashed outline and a lock beside its tier word; nothing is dimmed, so
+ * its words read as well as an earned one's. The level counts stars (D-269).
  */
 import { useState } from 'react';
 import type { AchievementTier } from '../../shared/achievements.ts';
@@ -18,6 +20,7 @@ import { ApiError, call } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { whenText } from '../modules/goals/shared.tsx';
 import { Button } from '../ui/Button.tsx';
+import { IconLock } from '../ui/icons.tsx';
 
 const TIER_KEY: Record<AchievementTier, 'achievements.tier.bronze' | 'achievements.tier.silver' | 'achievements.tier.gold' | 'achievements.tier.none'> = {
   bronze: 'achievements.tier.bronze',
@@ -197,7 +200,10 @@ export function AchievementsSection({ data, subjectId, titleId }: { data: Studen
                   <BadgeArt icon={b.icon} tier={b.tier} size={44} locked />
                   <span className="cc-stack cc-badge__text">
                     <strong>{pickText(b.name, locale)}</strong>
-                    <span className="cc-muted">{t(TIER_KEY[b.tier])}</span>
+                    <span className="cc-muted cc-badge__tier">
+                      <IconLock />
+                      {t(TIER_KEY[b.tier])}
+                    </span>
                     <span className="cc-muted">{pickText(b.description, locale)}</span>
                     {p && label ? (
                       <span className="cc-badge__progress">

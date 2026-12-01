@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
-import { tilesOf } from '../../src/client/student/sections.tsx';
+import { screensOf, tilesOf } from '../../src/client/student/sections.tsx';
 import { DEFAULT_GOAL_OUTCOMES, type StudentPageSection } from '../../src/shared/contracts/goals.ts';
 import { defaultStudentPageSettings, effectivePage, FULL_VIEW, type StudentPageSettings } from '../../src/shared/studentPage.ts';
 import { en } from '../messages.ts';
@@ -124,12 +124,16 @@ describe('the student home follows the view (D-262)', () => {
     { key: 'homework', data: { assignments: [] } },
     { key: 'achievements', data: { earned: [], locked: [], level: null } },
   ];
-  it('keeps the teacher\'s order, leaves out tiles that are off, and keeps My goals first', () => {
-    expect(tilesOf(sections).map((x) => x.screen)).toEqual(['goals', 'newGoal', 'howIsItGoing', 'showMyWork', 'achievements', 'homework']);
+  it('keeps the teacher’s order and leaves out tiles that are off; My goals is reached from the goal card, never a tile (S47, D-266)', () => {
+    expect(tilesOf(sections).map((x) => x.screen)).toEqual(['newGoal', 'howIsItGoing', 'showMyWork', 'achievements', 'homework', 'avatar']);
     const view = { ...FULL_VIEW, tiles: ['homework', 'showMyWork', 'achievements'] as typeof FULL_VIEW.tiles, newGoal: false, ownGoal: false };
-    expect(tilesOf(sections, view).map((x) => x.screen)).toEqual(['goals', 'homework', 'showMyWork', 'achievements']);
+    expect(tilesOf(sections, view).map((x) => x.screen)).toEqual(['homework', 'showMyWork', 'achievements']);
+    // A screen whose tile is off cannot be opened either (D-262).
+    expect(screensOf(sections, view).map((x) => x.screen)).toEqual(['goals', 'goal', 'showMyWork', 'homework', 'achievements']);
     const simple = effectivePage(defaultStudentPageSettings('simple'), { modules: { goals: true, classPoints: false, achievements: true, homework: true }, media: { photos: true, audio: true, video: false } });
     expect(simple.ways).toEqual(['camera', 'voice']);
-    expect(tilesOf(sections, simple).map((x) => x.screen)).toEqual(['goals', 'newGoal', 'howIsItGoing', 'showMyWork', 'achievements']);
+    // Simple's New goal is the button inside My goals: a screen, never a home tile.
+    expect(tilesOf(sections, simple).map((x) => x.screen)).toEqual(['howIsItGoing', 'showMyWork', 'achievements', 'avatar']);
+    expect(screensOf(sections, simple).map((x) => x.screen)).toContain('newGoal');
   });
 });

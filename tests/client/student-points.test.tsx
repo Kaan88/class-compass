@@ -70,8 +70,10 @@ describe('the tile (CPT-13)', () => {
       { key: 'achievements' as const, data: { earned: [], locked: [], level: null } },
       { key: 'classPoints' as const, data: data({ fresh }) },
     ];
-    expect(tilesOf(sections([])).map((x) => x.screen)).toEqual(['points', 'achievements']);
+    expect(tilesOf(sections([])).map((x) => x.screen)).toEqual(['points', 'achievements', 'avatar']);
     expect(tilesOf(sections([]))[0]!.isNew).toBe(false);
+    // The total sits on the tile with its star (S47), so home does not show the points twice.
+    expect(tilesOf(sections([]))[0]!.mark).toEqual({ kind: 'points', total: data().total });
     expect(tilesOf(sections([{ reachedId: 'r1', kind: 'character', threshold: 10, label: {}, quiet: false }]))[0]!.isNew).toBe(true);
     // A quiet reward (no give reached it) gets no "New!" mark.
     expect(tilesOf(sections([{ reachedId: 'r1', kind: 'character', threshold: 10, label: {}, quiet: true }]))[0]!.isNew).toBe(false);
@@ -99,6 +101,19 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
     expect(privs[2]).toContain('Done on 2 Nov 2026');
     // Positive things only: no minus sign, no "minus", no rank, no other child.
     expect(screen.getByTestId('student-points').textContent).not.toMatch(/[−-]\d|minus|rank|top/iu);
+  });
+
+  it('runs the bar from the last reward reached to the next one, with both numbers, and shows the next characters as "At {n} points" (S47)', () => {
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    const bar = screen.getByRole('progressbar').closest('p')!;
+    expect(bar.textContent).toBe('510');
+    expect(bar.firstElementChild!.textContent).toBe('5');
+    expect(bar.lastElementChild!.textContent).toBe('10');
+    expect(screen.getByTestId('student-points-later').textContent).toBe('At 10 points');
+    cleanup();
+    // Every character reached: no locked place.
+    render(wrap(<ClassPointsSection data={data({ total: 12, steps: [{ threshold: 10, kind: 'character', label: {}, state: 'reached' }] })} titleId="t" />));
+    expect(screen.queryByTestId('student-points-later')).toBeNull();
   });
 
   it('says so in Turkish, and shows a calm message when there is no step or no privilege yet', () => {

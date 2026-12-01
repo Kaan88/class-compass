@@ -42,7 +42,13 @@ export default function EditWords({ data, initial, label, textKind, starterKind,
     setHint(undefined);
   };
   const save = async () => {
+    if (busy) return;
     const words = text.trim();
+    // An empty box says what is missing instead of a dead button (S47, D-267).
+    if (!words) {
+      setHint(t('student.missing.words'));
+      return focusBox(box.current);
+    }
     if (words === initial.trim()) return onCancel();
     const r = check(words, textKind);
     setHint(r.hint);
@@ -59,7 +65,7 @@ export default function EditWords({ data, initial, label, textKind, starterKind,
       <SentenceStarters starters={startersOf(data, starterKind, locale, categoryId)} value={text} onChange={change} target={box} />
       <TextArea label={label} rows={3} value={text} onChange={change} maxLength={maxLength} errorMessage={hint} inputRef={box} autoFocus />
       <div className="cc-row">
-        <Button variant="primary" isDisabled={!text.trim() || busy} onPress={() => void save()}>
+        <Button variant="primary" aria-busy={busy || undefined} onPress={() => void save()}>
           <IconCheck />
           {t('student.edit.save')}
         </Button>

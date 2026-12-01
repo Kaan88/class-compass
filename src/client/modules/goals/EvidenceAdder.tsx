@@ -26,6 +26,11 @@
  * "Add evidence" on a goal card opens this form for that goal.
  * S27b (D-194): the student's "My goals" opens the `steps` layout for one goal (`fixedGoal`): there is
  * no "which goal" step (1 how → 2 the work) and every step names the goal.
+ * S47 (D-267, D-270): in `steps` the ways are grouped (with words, with pictures, with sound, with
+ * video; a way the school has off is not shown), the steps show their bars, and Save never goes dead:
+ * pressed too early it says what is missing ("Write a few words first.", "Take a picture first.",
+ * "Record something first.", "Choose a file first."). The work is seen before Save (the text, the link,
+ * the chosen files with their pictures, the camera's and the recorders' previews).
  */
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ACCEPT_HINT, MAX_VIDEO_MS, UPLOAD_LIMITS, VIDEO_DURATION_GRACE_MS } from '../../../shared/contracts/files.ts';
@@ -40,6 +45,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { Select, TextArea, TextField } from '../../ui/Fields.tsx';
 import { IconCamera, IconFile, IconFilm, IconImage, IconLink, IconMic, IconNote, IconPlus, IconSound, IconTrash, IconVideo } from '../../ui/icons.tsx';
+import { StepCount } from '../../ui/StepCount.tsx';
 import { CameraCapture, prefersSystemCamera } from './CameraCapture.tsx';
 import { FilePick } from './FilePick.tsx';
 import { chosenGoalHint } from './shared.tsx';
@@ -92,6 +98,27 @@ const MODE_ICON: Record<EvidenceMode, () => React.JSX.Element> = {
   voiceFile: IconSound,
   video: IconVideo,
   videoFile: IconFilm,
+};
+
+/** The student's ways to show work in four groups (S47): only the ways the media flags allow appear. */
+const MODE_GROUPS: ReadonlyArray<{ label: 'evidence.group.words' | 'evidence.group.pictures' | 'evidence.group.sound' | 'evidence.group.video'; modes: readonly EvidenceMode[] }> = [
+  { label: 'evidence.group.words', modes: ['text', 'link', 'document'] },
+  { label: 'evidence.group.pictures', modes: ['picture', 'camera'] },
+  { label: 'evidence.group.sound', modes: ['voice', 'voiceFile'] },
+  { label: 'evidence.group.video', modes: ['video', 'videoFile'] },
+];
+
+/** What a Save pressed too early says, per way (S47, D-267). */
+const MISSING: Record<EvidenceMode, 'student.missing.words' | 'student.missing.link' | 'student.missing.picture' | 'student.missing.recording' | 'student.missing.file'> = {
+  text: 'student.missing.words',
+  link: 'student.missing.link',
+  camera: 'student.missing.picture',
+  voice: 'student.missing.recording',
+  video: 'student.missing.recording',
+  picture: 'student.missing.file',
+  document: 'student.missing.file',
+  voiceFile: 'student.missing.file',
+  videoFile: 'student.missing.file',
 };
 
 type Pending = { key: number; blob: Blob; name: string; kind: UploadKind; preview: string | null };
@@ -187,6 +214,8 @@ export function EvidenceAdder({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ name: string; video: boolean; percent: number } | null>(null);
   const [hints, setHints] = useState<{ body?: string; url?: string }>({});
+  /** What a Save pressed too early said (cleared once something is added). */
+  const [missing, setMissing] = useState<string | null>(null);
   const words = useRef<HTMLTextAreaElement>(null);
   const nextKey = useRef(1);
   const previews = useRef(new Set<string>());
@@ -218,7 +247,8 @@ export function EvidenceAdder({
     if (steps && step !== asked) toStep(step, true);
   });
 
-  const push = (items: Array<Omit<Pending, 'key' | 'preview'>>) =>
+  const push = (items: Array<Omit<Pending, 'key' | 'preview'>>) => {
+    if (items.length) setMissing(null);
     setPending((p) => {
       const room = Math.max(0, MAX_FILES_AT_ONCE - p.length);
       if (items.length > room) setNotice(t('evidence.tooMany', { max: MAX_FILES_AT_ONCE }));
@@ -231,6 +261,7 @@ export function EvidenceAdder({
         }),
       ];
     });
+  };
   const drop = (key: number) =>
     setPending((p) =>
       p.filter((it) => {
@@ -313,8 +344,21 @@ export function EvidenceAdder({
     setRecording(null);
     setNotice(null);
     setHints({});
+    setMissing(null);
   };
   const save = async () => {
+    if (busy) return;
+    // Nothing to save yet: say what is missing, never a dead button (S47, D-267).
+    if (!valid) {
+      const say = current === 'link' && url.trim() ? t('student.linkInvalid') : t(MISSING[current]);
+      if (current === 'text') {
+        setHints((h) => ({ ...h, body: say }));
+        words.current?.focus();
+      } else if (current === 'link') setHints((h) => ({ ...h, url: url.trim() ? undefined : say }));
+      else setMissing(say);
+      return;
+    }
+    setMissing(null);
     const common = { ...(goalId ? { goalId } : {}), ...(body.trim() ? { body: body.trim() } : {}) };
     if (check) {
       const b = body.trim() ? check(body.trim(), current === 'text' ? 'evidenceText' : 'linkTitle') : undefined;
@@ -390,38 +434,55 @@ export function EvidenceAdder({
     );
   };
 
+  const modeButton = (m: EvidenceMode) => {
+    const Icon = MODE_ICON[m];
+    return (
+      <Button
+        key={m}
+        size="big"
+        variant={current === m && (!steps || picked.mode) ? 'primary' : 'secondary'}
+        aria-pressed={current === m && (!steps || picked.mode)}
+        className="cc-evidence-mode"
+        onPress={() => {
+          setMode(m);
+          setNotice(null);
+          setHints({});
+          setMissing(null);
+          if (steps) {
+            setPicked((p) => ({ ...p, mode: true }));
+            toStep(2);
+          }
+        }}
+      >
+        <Icon />
+        <span className="cc-evidence-mode__label">{t(`evidence.mode.${m}`)}</span>
+      </Button>
+    );
+  };
   const modeButtons = (legend: string) => (
     <fieldset className="cc-field">
       <legend className={steps ? 'cc-h2 cc-evidence-steps__question' : 'cc-field__label'}>{legend}</legend>
-      <div className="cc-evidence-modes">
-        {modes.map((m) => {
-          const Icon = MODE_ICON[m];
+      {steps ? (
+        // The student's steps: the ways in four groups (S47); a group the school has wholly off is not shown.
+        MODE_GROUPS.map((g) => {
+          const here = g.modes.filter((m) => modes.includes(m));
+          if (!here.length) return null;
+          const id = `${idPrefix}-${g.label}`;
           return (
-            <Button
-              key={m}
-              size="big"
-              variant={current === m && (!steps || picked.mode) ? 'primary' : 'secondary'}
-              aria-pressed={current === m && (!steps || picked.mode)}
-              className="cc-evidence-mode"
-              onPress={() => {
-                setMode(m);
-                setNotice(null);
-                setHints({});
-                if (steps) {
-                  setPicked((p) => ({ ...p, mode: true }));
-                  toStep(2);
-                }
-              }}
-            >
-              <Icon />
-              <span className="cc-evidence-mode__label">{t(`evidence.mode.${m}`)}</span>
-            </Button>
+            <div key={g.label} className="cc-stack cc-evidence-group" role="group" aria-labelledby={id}>
+              <p id={id} className="cc-evidence-group__label">
+                {t(g.label)}
+              </p>
+              <div className="cc-evidence-modes">{here.map(modeButton)}</div>
+            </div>
           );
-        })}
-      </div>
+        })
+      ) : (
+        <div className="cc-evidence-modes">{modes.map(modeButton)}</div>
+      )}
     </fieldset>
   );
-  const stepCount = (n: number) => <p className="cc-student__step">{t('student.step', { n, total: workStep })}</p>;
+  const stepCount = (n: number) => <StepCount step={n} total={workStep} />;
   const forFixedGoal = fixedGoal ? <p className="cc-muted" data-testid="evidence-for-goal">{t('student.forGoal', { goal: fixedGoal.label })}</p> : null;
 
   if (steps && step === 1)
@@ -493,7 +554,15 @@ export function EvidenceAdder({
       {current === 'document' ? fileInput('document', t('evidence.chooseDocuments'), media.photos ? `${ACCEPT_HINT.document},${ACCEPT_HINT.image}` : ACCEPT_HINT.document, true) : null}
       {current === 'document' ? <p className="cc-muted">{t('evidence.documentsHint')}</p> : null}
       {current === 'voiceFile' ? fileInput('voiceFile', t('evidence.chooseVoiceFile'), ACCEPT_HINT.audio, false) : null}
-      {current === 'voice' ? <VoiceRecorder value={recording} onChange={setRecording} /> : null}
+      {current === 'voice' ? (
+        <VoiceRecorder
+          value={recording}
+          onChange={(b) => {
+            setRecording(b);
+            if (b) setMissing(null);
+          }}
+        />
+      ) : null}
       {current === 'video' && !noVideoSpace ? (
         <>
           {recorderOk ? (
@@ -570,8 +639,9 @@ export function EvidenceAdder({
           <progress className="cc-progress" max={100} value={progress.percent} aria-label={t('evidence.sendingProgress')} />
         </div>
       ) : null}
+      {missing ? <Alert kind="warning">{missing}</Alert> : null}
       <div>
-        <Button variant="primary" size={steps ? 'big' : 'md'} isDisabled={!valid || busy} onPress={() => void save()}>
+        <Button variant="primary" size={steps ? 'big' : 'md'} aria-busy={busy || undefined} onPress={() => void save()}>
           <IconPlus />
           {busy ? t('evidence.sending') : fileMode && pending.length > 1 ? t('evidence.addMany', { count: pending.length }) : steps ? t('student.work.save') : t('student.addEvidence')}
         </Button>

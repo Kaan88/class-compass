@@ -166,12 +166,14 @@ test('choice buttons fit at 375/768/1280 px, in English and Turkish, at 100 % an
         await sp.getByRole('button', { name: 'Reading' }).click();
         await sp.getByRole('button', { name: 'I will read a short book every week.' }).click();
         await sp.getByRole('button', { name: T('student.newGoal.save') }).click();
-        await expect(sp.getByTestId('student-goal').first()).toBeVisible();
+        await expect(sp.getByTestId('student-goal-card').first()).toBeVisible();
         // Back after a finished flow goes to where it started: How is it going?
         await sp.getByTestId('student-back').click();
         await expect(sp.locator('#student-screen-title')).toHaveText(T('student.tile.howIsItGoing'));
       }
-      await sp.locator('.cc-student-choices--list .cc-student-choice').first().click();
+      // "Which goal?" is asked only with two or more goals (S47); with one the faces come at once.
+      await expect(sp.locator('.cc-student-faces, .cc-student-choices--list').first()).toBeVisible();
+      if (!(await sp.locator('.cc-student-faces').count())) await sp.locator('.cc-student-choices--list .cc-student-choice').first().click();
       await expect(sp.locator('.cc-student-faces')).toBeVisible();
       await checkAll(sp, '.cc-student-faces', `${lang} how-is-it-going faces`);
       await checkAll(sp, '.cc-student-choices', `${lang} how-is-it-going kinds`);
