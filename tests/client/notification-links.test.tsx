@@ -21,6 +21,7 @@ const item = (category: NotificationItem['category'], extra: Partial<Notificatio
   entity: 'goal',
   goalId: null,
   count: 1,
+  students: null,
   localDate: '2026-11-09',
   createdAt: 0,
   updatedAt: 0,
@@ -45,6 +46,13 @@ describe('notification Open links (D-155)', () => {
   it('keeps the student without a class+subject, and opens nothing for a line that is gone', () => {
     expect(deepLink(item('avatarChanged', { context: null }))).toEqual({ page: 'avatars', search: { studentId: 'st1' } });
     expect(deepLink(item('goalCreated', { gone: true }))).toBeNull();
+  });
+
+  it('S45 item 8 (D-237): a notice about one give to several children opens the class+subject’s page, not a student', () => {
+    const students = [{ id: 'st1', fullName: 'Elif Demo' }, { id: 'st2', fullName: 'Mert Demo' }];
+    expect(deepLink(item('privilegeOwed', { student: null, students, entity: 'class_point_batch', count: 2 }))).toEqual({ page: 'class-points-privileges', search: { contextId: 'ctx1' } });
+    expect(deepLink(item('achievementEarned', { student: null, students, entity: 'achievement_batch', count: 2 }))).toEqual({ page: 'achievements', search: { contextId: 'ctx1' } });
+    expect(deepLink(item('privilegeOwed', { student: null, students: [], gone: true, entity: 'class_point_batch' }))).toBeNull();
   });
 });
 

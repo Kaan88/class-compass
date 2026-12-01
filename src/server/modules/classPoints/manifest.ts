@@ -15,7 +15,7 @@ export const classPointsManifest = defineServerModule({
   lessonState: [classPointsLessonState],
   // Positive-only: the child's total and selected character (D-154, D-220, D-223).
   classroomCard: [{ key: 'classPoints', order: 15, build: classPointsCard }],
-  // Counts only, minus counts for the teacher alone (S38e, D-225).
+  // Counts only; minus counts for the teacher and the administrator, never for an AI tool (S38e, D-225 as changed in S45).
   reports: [
     {
       key: 'classPoints',

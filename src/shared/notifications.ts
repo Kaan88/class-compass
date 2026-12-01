@@ -38,6 +38,7 @@ export const NOTIFICATION_CATEGORIES = [
   'lessonAutoEnded',
   'emailChanged',
   'signInAlert',
+  'privilegeOwed',
 ] as const;
 export const NotificationCategory = z.enum(NOTIFICATION_CATEGORIES);
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -71,6 +72,8 @@ export const DEFAULT_ON: Readonly<Record<NotificationCategory, boolean>> = {
   emailChanged: true,
   /** S43 (D-231): for administrators, the daily summary of failed sign-ins and lockouts. */
   signInAlert: true,
+  /** S45 (D-237): children reached a privilege step with a give (one line per give, naming them); on, the owner asked for it. */
+  privilegeOwed: true,
 };
 
 /** One row per teacher, student, category and local day, with a count (unique partial index). */
@@ -101,13 +104,14 @@ export const CATEGORY_MODULE: Readonly<Record<NotificationCategory, PolicyKey | 
   lessonAutoEnded: null,
   emailChanged: null,
   signInAlert: null,
+  privilegeOwed: 'classPoints',
 };
 
 /** Groups for the page's filter and the settings screen, in display order. */
 export const NOTIFICATION_GROUPS = {
   goals: ['goalCreated', 'goalEdited', 'goalAchieved', 'reflection', 'note', 'selfAssessment'],
   evidence: ['evidenceText', 'evidenceLink', 'evidencePicture', 'evidenceDocument', 'evidenceVoice', 'evidenceVideo'],
-  achievements: ['achievementEarned', 'speakersPoints'],
+  achievements: ['achievementEarned', 'privilegeOwed', 'speakersPoints'],
   other: ['avatarChanged', 'avatarPicture', 'textBlocked', 'linkNewDevice'],
   lessons: ['lessonStillRunning', 'lessonAutoEnded'],
 } as const satisfies Record<string, readonly NotificationCategory[]>;
@@ -118,7 +122,19 @@ export const NotificationGroup = z.enum(['goals', 'evidence', 'achievements', 'o
 export const groupOf = (c: NotificationCategory): NotificationGroup | null => NOTIFICATION_GROUP_KEYS.find((g) => (NOTIFICATION_GROUPS[g] as readonly string[]).includes(c)) ?? null;
 
 /** What a row is about (`notifications.entity`). */
-export const NOTIFICATION_ENTITIES = ['goal', 'goal_entry', 'evidence', 'student_achievement', 'student', 'student_link', 'text_check', 'point_event', 'lesson', 'user', 'sign_in_summary'] as const;
+export const NOTIFICATION_ENTITIES = ['goal', 'goal_entry', 'evidence', 'student_achievement', 'student', 'student_link', 'text_check', 'point_event', 'lesson', 'user', 'sign_in_summary', 'achievement_batch', 'class_point_batch'] as const;
+
+/**
+ * S45 (D-237): what a notice about ONE GIVE is about. A Class Points give to several children can earn each of
+ * them an achievement or a privilege at once; instead of one line per child the teacher of the class+subject
+ * gets one line for the give. Such a row has no student (`studentId` null, `contextId` set), names the give's
+ * batch in `entityId` and counts the children; who they are is read when the page is shown (only children the
+ * teacher still teaches, never an award or a reward taken back since).
+ */
+export const GIVE_ENTITIES = ['achievement_batch', 'class_point_batch'] as const satisfies readonly (typeof NOTIFICATION_ENTITIES)[number][];
+/** The record a notice about achievements earned with one give points at: the give's batch id (never an audit record type). */
+export const ACHIEVEMENT_GIVE = 'achievement_batch' satisfies (typeof GIVE_ENTITIES)[number];
+export const isGiveEntity = (e: string) => (GIVE_ENTITIES as readonly string[]).includes(e);
 
 /** Categories about the teacher's own lesson rather than a student (S37, D-218): rows without a student. */
 export const LESSON_CATEGORIES = ['lessonStillRunning', 'lessonAutoEnded'] as const satisfies readonly NotificationCategory[];

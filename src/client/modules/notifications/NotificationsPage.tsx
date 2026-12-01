@@ -30,9 +30,15 @@ const listKey = (unread: boolean, group: string, contextId: string) => [...NOTIF
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** A notice about one give names up to this many children; the rest are counted. */
+const NAMED_MAX = 6;
+
 /** The teacher page a line opens (with the class+subject and the student preselected where the page reads them). */
 export function deepLink(item: NotificationItem): { page: string; search: Record<string, string> } | null {
-  if (item.gone || !item.student) return null;
+  if (item.gone) return null;
+  // A notice about one give (S45, D-237) opens the class+subject's page, where the children are listed.
+  if (item.students && item.context) return { page: item.category === 'privilegeOwed' ? 'class-points-privileges' : 'achievements', search: { contextId: item.context.id } };
+  if (!item.student) return null;
   const base: Record<string, string> = { ...(item.context ? { contextId: item.context.id } : {}), studentId: item.student.id };
   // Class pages (avatars, student links) take the class; the student's row is marked there (S14i).
   const byClass: Record<string, string> = { ...(item.context ? { classId: item.context.classId } : {}), studentId: item.student.id };
@@ -90,8 +96,9 @@ function NotificationList() {
   const items = q.data?.items ?? [];
   const byStudent = useMemo(() => {
     const out = new Map<string, NotificationItem[]>();
-    // Lesson notices (no student) first, as one group.
-    for (const i of items.filter((x) => !x.student)) out.set('', [...(out.get('') ?? []), i]);
+    // Lesson notices (no student) first, as one group; then the notices about one give to several children (S45, D-237).
+    for (const i of items.filter((x) => !x.student && !x.students)) out.set('', [...(out.get('') ?? []), i]);
+    for (const i of items.filter((x) => !x.student && x.students)) out.set(' classes', [...(out.get(' classes') ?? []), i]);
     for (const i of items) if (i.student) out.set(i.student.id, [...(out.get(i.student.id) ?? []), i]);
     return [...out.values()];
   }, [items]);
@@ -140,15 +147,16 @@ function NotificationList() {
       {byStudent.map((list) => {
         const first = list[0]!;
         const student = first.student;
+        const heading = first.students ? t('notifications.classesHeading') : t('notifications.lessonsHeading');
         const unreadIds = list.filter((i) => !i.read).map((i) => i.id);
         return (
-          <section key={student?.id ?? 'lessons'} className="cc-card cc-stack cc-notifications__student" data-testid={student ? 'notification-student' : 'notification-lessons'}>
+          <section key={student?.id ?? (first.students ? 'classes' : 'lessons')} className="cc-card cc-stack cc-notifications__student" data-testid={student ? 'notification-student' : first.students ? 'notification-classes' : 'notification-lessons'}>
             <div className="cc-row cc-notifications__head">
-              <h2 className="cc-h3 cc-notifications__name">{student ? <StudentName id={student.id} name={student.fullName} contextId={first.context?.id} /> : t('notifications.lessonsHeading')}</h2>
+              <h2 className="cc-h3 cc-notifications__name">{student ? <StudentName id={student.id} name={student.fullName} contextId={first.context?.id} /> : heading}</h2>
               {unreadIds.length ? (
                 <Button size="small" onPress={() => void markRead(unreadIds)}>
                   {t('notifications.markStudentRead')}
-                  <span className="cc-visually-hidden">{student ? t('notifications.markStudentReadFor', { name: student.fullName }) : t('notifications.lessonsHeading')}</span>
+                  <span className="cc-visually-hidden">{student ? t('notifications.markStudentReadFor', { name: student.fullName }) : heading}</span>
                 </Button>
               ) : null}
             </div>
@@ -178,8 +186,16 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
       <div className="cc-notifications__what">
         {!item.read ? <span className="cc-notifications__new">{t('notifications.new')}</span> : null}
         <strong>{t(`notifications.item.${item.category}` as MessageKey)}</strong>
-        {item.count > 1 ? <span className="cc-muted">{t('notifications.times', { count: item.count })}</span> : null}
+        {item.count > 1 && !item.students ? <span className="cc-muted">{t('notifications.times', { count: item.count })}</span> : null}
       </div>
+      {item.students?.length ? (
+        // One give, several children (S45, D-237): who they are, up to six by name and the rest counted.
+        <p className="cc-notifications__snippet" data-testid="notification-children">
+          {item.students.length > NAMED_MAX
+            ? t('notifications.childrenMore', { names: item.students.slice(0, NAMED_MAX).map((x) => x.fullName).join(', '), count: item.students.length - NAMED_MAX })
+            : item.students.map((x) => x.fullName).join(', ')}
+        </p>
+      ) : null}
       {item.snippet ? <p className="cc-notifications__snippet">{item.snippet}</p> : null}
       {item.label ? <p className="cc-notifications__snippet">{pickText(item.label, locale)}</p> : null}
       {item.gone ? <p className="cc-muted">{t('notifications.gone')}</p> : null}

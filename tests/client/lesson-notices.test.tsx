@@ -470,7 +470,7 @@ describe('?endLesson= on the classroom page (S37, D-218)', () => {
 
 describe('lesson lines on the notifications page (S37, D-218)', () => {
   it('a notice about a lesson has no student and opens no teacher page', () => {
-    const item = { id: 'n1', category: 'lessonAutoEnded', student: null, context: { id: 'ctx-3a', classId: 'c-3a', className: '3-A', subjectName: { en: 'English' } }, entity: 'lesson', goalId: null, count: 1, localDate: '2026-11-09', createdAt: 1, updatedAt: 1, read: false, snippet: null, label: null, gone: false, fillIn: null } satisfies NotificationItem;
+    const item = { id: 'n1', category: 'lessonAutoEnded', student: null, context: { id: 'ctx-3a', classId: 'c-3a', className: '3-A', subjectName: { en: 'English' } }, entity: 'lesson', goalId: null, students: null, count: 1, localDate: '2026-11-09', createdAt: 1, updatedAt: 1, read: false, snippet: null, label: null, gone: false, fillIn: null } satisfies NotificationItem;
     expect(deepLink(item)).toBeNull();
   });
 });

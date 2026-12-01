@@ -16,13 +16,15 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { NotificationItem, NotificationSettingsView } from '../../../shared/contracts/notifications.ts';
-import { CATEGORY_MODULE, groupOf, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettings } from '../../../shared/notifications.ts';
+import { CATEGORY_MODULE, groupOf, isGiveEntity, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettings } from '../../../shared/notifications.ts';
 import { findRiskyWord } from '../../../shared/text/textQuality.ts';
+import { sortByName } from '../../../shared/text/turkish.ts';
 import type { Db } from '../../db/client.ts';
 import { evidence, goalEntries, goals, lessons, notifications, studentAchievements, teachingContexts } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
+import { privilegesOfGives } from '../classPoints/steps.ts';
 import { canFillIn, lessonFillInUntil } from '../lessons/service.ts';
 import { teacherStudentScopes, type ScopeContext } from '../links/scope.ts';
 import { moduleEnabledLookup } from '../school/modules.ts';
@@ -48,13 +50,15 @@ export function visibleRows(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, r
   const moduleOn = moduleEnabledLookup(
     deps.db,
     // Only the contexts a row can be shown in need their switches.
-    [...new Set(rows.flatMap((r) => (r.studentId === null ? [] : (access.scopeOf(r.studentId)?.contexts ?? [])).map((c) => c.context.id)))],
+    [...new Set(rows.flatMap((r) => (r.studentId === null ? (r.contextId ? [r.contextId] : []) : (access.scopeOf(r.studentId)?.contexts ?? []).map((c) => c.context.id))))],
   );
   for (const row of rows) {
     if (row.studentId === null) {
       // A notice about a lesson (S37, D-218): shown while the class+subject is still the teacher's.
+      // A notice about one give (S45, D-237) also needs its module on there, like a student's row.
       const sc = row.contextId ? access.contextOf(row.contextId) : null;
-      if (sc) out.push({ row, sc, fullName: null });
+      const module = CATEGORY_MODULE[row.category];
+      if (sc && (!module || moduleOn(sc.context.id, module))) out.push({ row, sc, fullName: null });
       continue;
     }
     const scope = access.scopeOf(row.studentId);
@@ -92,10 +96,53 @@ interface Detail {
   label: NotificationItem['label'];
   gone: boolean;
   goalId: string | null;
+  /** A notice about one give (S45, D-237): the children it names now, in name order; null for every other row. */
+  students: NotificationItem['students'];
+}
+
+/**
+ * Who a notice about one give names now (S45, D-237): the children of the give who still hold what it gave them (an
+ * award not revoked, a privilege not taken away) and whom the teacher still teaches, and what they got when it is the
+ * same for all of them. Nobody left means the line is "gone".
+ */
+function giveDetails(deps: Pick<AppDeps, 'db' | 'now'>, rows: readonly NotificationRow[], teacherId: string): Map<string, Detail> {
+  const out = new Map<string, Detail>();
+  const gives = rows.filter((r) => isGiveEntity(r.entity) && r.entityId !== null && r.contextId !== null);
+  if (!gives.length) return out;
+  const access = teacherStudentScopes(deps, teacherId);
+  const awardGives = gives.filter((r) => r.entity === 'achievement_batch');
+  const awards = awardGives.length
+    ? deps.db
+        .select({ batchId: studentAchievements.sourceBatchId, contextId: studentAchievements.contextId, studentId: studentAchievements.studentId, label: studentAchievements.nameSnapshot })
+        .from(studentAchievements)
+        .where(and(inArray(studentAchievements.sourceBatchId, [...new Set(awardGives.map((r) => r.entityId!))]), isNull(studentAchievements.revokedAt), eq(studentAchievements.quiet, false)))
+        .all()
+    : [];
+  const privileges = privilegesOfGives(deps.db, gives.filter((r) => r.entity === 'class_point_batch').map((r) => ({ contextId: r.contextId!, batchId: r.entityId! })));
+  for (const r of gives) {
+    const got = r.entity === 'achievement_batch' ? awards.filter((a) => a.batchId === r.entityId && a.contextId === r.contextId) : (privileges.get(r.entityId!) ?? []);
+    const names = new Map<string, string>();
+    for (const g of got) {
+      const fullName = access.scopeOf(g.studentId)?.student.fullName;
+      if (fullName) names.set(g.studentId, fullName);
+    }
+    const shown = got.filter((g) => names.has(g.studentId));
+    const labels = new Set(shown.map((g) => JSON.stringify(g.label)));
+    out.set(r.id, {
+      snippet: null,
+      label: labels.size === 1 ? shown[0]!.label : null,
+      gone: names.size === 0,
+      goalId: null,
+      students: sortByName([...names].map(([id, fullName]) => ({ id, fullName })), (x) => x.fullName),
+    });
+  }
+  return out;
 }
 
 /** Snippets and "gone" flags for a page of rows, a few queries per kind of record. */
-function details(db: Db, rows: readonly NotificationRow[], teacherId: string): Map<string, Detail> {
+function details(deps: Pick<AppDeps, 'db' | 'now'>, rows: readonly NotificationRow[], teacherId: string): Map<string, Detail> {
+  const db: Db = deps.db;
+  const ofGives = giveDetails(deps, rows, teacherId);
   const ids = (pick: (r: NotificationRow) => boolean) => [...new Set(rows.filter(pick).flatMap((r) => (r.entityId ? [r.entityId] : [])))];
   const goalIds = ids((r) => GOAL_CATEGORIES.has(r.category));
   const entryIds = ids((r) => ENTRY_CATEGORIES.has(r.category));
@@ -116,24 +163,26 @@ function details(db: Db, rows: readonly NotificationRow[], teacherId: string): M
   const goalGone = (g: { deletedAt: number | null; hiddenAt: number | null } | undefined) => !g || g.deletedAt !== null || g.hiddenAt !== null;
   const out = new Map<string, Detail>();
   for (const r of rows) {
-    let d: Detail = { snippet: null, label: null, gone: false, goalId: null };
-    if (GOAL_CATEGORIES.has(r.category)) {
+    let d: Detail = { snippet: null, label: null, gone: false, goalId: null, students: null };
+    const give = ofGives.get(r.id);
+    if (give) d = give;
+    else if (GOAL_CATEGORIES.has(r.category)) {
       const g = r.entityId ? goalRows.get(r.entityId) : undefined;
       const gone = goalGone(g);
-      d = { snippet: gone ? null : safe(g!.text), label: null, gone, goalId: gone ? null : g!.id };
+      d = { snippet: gone ? null : safe(g!.text), label: null, gone, goalId: gone ? null : g!.id, students: null };
     } else if (ENTRY_CATEGORIES.has(r.category)) {
       const e = r.entityId ? entries.get(r.entityId) : undefined;
       const g = e ? goalRows.get(e.goalId) : undefined;
       const gone = !e || e.deletedAt !== null || e.hiddenAt !== null || goalGone(g);
-      d = { snippet: gone ? null : safe(e!.body), label: null, gone, goalId: gone ? null : g!.id };
+      d = { snippet: gone ? null : safe(e!.body), label: null, gone, goalId: gone ? null : g!.id, students: null };
     } else if (r.entity === 'evidence') {
       const e = r.entityId ? evidences.get(r.entityId) : undefined;
       const gone = !e || e.deletedAt !== null || e.hiddenAt !== null;
-      d = { snippet: gone ? null : safe(e!.kind === 'link' ? (e!.body ?? e!.url) : e!.body), label: null, gone, goalId: gone ? null : e!.goalId };
+      d = { snippet: gone ? null : safe(e!.kind === 'link' ? (e!.body ?? e!.url) : e!.body), label: null, gone, goalId: gone ? null : e!.goalId, students: null };
     } else if (r.category === 'achievementEarned') {
       const a = r.entityId ? awards.get(r.entityId) : undefined;
       const gone = !a || a.revokedAt !== null;
-      d = { snippet: null, label: gone ? null : a!.nameSnapshot, gone, goalId: null };
+      d = { snippet: null, label: gone ? null : a!.nameSnapshot, gone, goalId: null, students: null };
     }
     out.set(r.id, d);
   }
@@ -157,7 +206,7 @@ export function listNotifications(ctx: RequestContext, input: In<typeof C.notifi
   );
   const page = visible.slice(0, NOTIFICATIONS_PAGE_MAX);
   const more = details(
-    ctx.db,
+    ctx,
     page.map((v) => v.row),
     uid,
   );
@@ -170,7 +219,9 @@ export function listNotifications(ctx: RequestContext, input: In<typeof C.notifi
       context: { id: sc.context.id, classId: sc.cls.id, className: sc.cls.name, subjectName: sc.subject.name },
       entity: row.entity,
       goalId: d.goalId,
-      count: row.count,
+      // A notice about one give counts the children it names now (S45, D-237).
+      count: d.students ? Math.max(1, d.students.length) : row.count,
+      students: d.students,
       localDate: row.localDate,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,

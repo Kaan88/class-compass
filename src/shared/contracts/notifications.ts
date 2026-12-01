@@ -23,6 +23,12 @@ export const NotificationItem = z.object({
   /** The goal the item belongs to (goals, entries, evidence on a goal), for the deep link. */
   goalId: z.string().nullable(),
   count: z.number().int().min(1),
+  /**
+   * A notice about one give to several children (S45, D-237: achievements or privileges earned together): the
+   * children it names now, in name order (only ones the teacher still teaches, never one whose award or reward
+   * was taken back). Null for every other row. `student` is null on such a row and `count` is their number.
+   */
+  students: z.array(z.object({ id: z.string(), fullName: z.string() })).nullable(),
   localDate: z.string(),
   createdAt: z.number(),
   updatedAt: z.number(),

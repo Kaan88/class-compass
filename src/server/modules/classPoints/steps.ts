@@ -29,6 +29,7 @@ import { audit } from '../../lib/audit.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
+import { notify } from '../../lib/notify.ts';
 import { isModuleEnabled, moduleEnabledLookup } from '../school/modules.ts';
 import { assertOwnsContext, effectiveTimezone, getClass, todayFor, type ContextRow } from '../school/policy.ts';
 import { rosterRowsOn } from '../students/service.ts';
@@ -246,6 +247,27 @@ export function hasReached(db: Db, studentId: string, contextIds: readonly strin
   return Boolean(db.select({ id: classPointReached.id }).from(classPointReached).where(and(eq(classPointReached.studentId, studentId), inArray(classPointReached.contextId, [...contextIds]))).limit(1).get());
 }
 
+/**
+ * For the teacher's notifications (S45, D-237): the children each give put on the owed list, with the privilege's
+ * words, in this class+subject. A reward taken away since is left out (and its reason is never read here).
+ */
+export function privilegesOfGives(db: Db, gives: ReadonlyArray<{ contextId: string; batchId: string }>): Map<string, Array<{ studentId: string; label: LocalizedTextValue }>> {
+  const out = new Map<string, Array<{ studentId: string; label: LocalizedTextValue }>>();
+  const batchIds = [...new Set(gives.map((g) => g.batchId))];
+  if (!batchIds.length) return out;
+  const contextOf = new Map(gives.map((g) => [g.batchId, g.contextId]));
+  const rows = db
+    .select({ batchId: classPointReached.batchId, contextId: classPointReached.contextId, studentId: classPointReached.studentId, label: classPointReached.labelSnapshotJson })
+    .from(classPointReached)
+    .where(and(inArray(classPointReached.batchId, batchIds), eq(classPointReached.kindSnapshot, 'privilege'), isNull(classPointReached.takenAt)))
+    .all();
+  for (const r of rows) {
+    if (r.batchId === null || contextOf.get(r.batchId) !== r.contextId) continue;
+    out.set(r.batchId, [...(out.get(r.batchId) ?? []), { studentId: r.studentId, label: r.label }]);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- the reached rule (writes)
 function writeReached(ctx: RequestContext, context: ContextRow, inserts: readonly ReachedInsert[], now: number, why: string): void {
   if (!inserts.length) return;
@@ -284,6 +306,12 @@ function writeReached(ctx: RequestContext, context: ContextRow, inserts: readonl
     { action: 'classPoints.steps_reached', entity: 'teaching_context', entityId: context.id, after: { why, celebrated: inserts[0]!.batchId !== null, rows: inserts.map((i) => ({ studentId: i.studentId, stepId: i.stepId })) } },
     now,
   );
+  // S45 (D-237): a give that put children on the owed list tells the teacher of the class+subject, in ONE line for the
+  // give (ids only; the names are read when the page is shown). She gave the points herself, so she is not left out as
+  // the actor: the notice is for her list of things to plan. A quiet reach (a step she just added or lowered, a void, a
+  // reset undone) follows her own action in the teacher area and is on the Privileges page; it sends nothing.
+  const owed = new Set(inserts.filter((i) => i.batchId !== null && byId.get(i.stepId)?.kind === 'privilege').map((i) => i.studentId));
+  if (owed.size) notify(ctx, { category: 'privilegeOwed', studentId: null, subjectId: context.subjectId, contextId: context.id, entity: 'class_point_batch', entityId: inserts[0]!.batchId, count: owed.size });
   // A step reached quietly (a give emits for itself) can open an achievement (S38e, D-225).
   if (inserts[0]!.batchId === null) emitStudentActivity(ctx, { source: 'classPoints', studentIds: [...new Set(inserts.map((i) => i.studentId))], contextId: context.id });
 }

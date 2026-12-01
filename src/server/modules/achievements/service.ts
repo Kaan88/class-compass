@@ -25,6 +25,7 @@ import { achievementDefinitions, defaultItemArchives, lessons, studentAchievemen
 import type { StudentActivity, StudentActivityRetraction } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import { notify } from '../../lib/notify.ts';
+import { ACHIEVEMENT_GIVE } from '../../../shared/notifications.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
 import { actorUserId, requireStudent, requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -158,11 +159,16 @@ export function evaluate(ctx: RequestContext, context: ContextRow, studentIds: r
       // later it is evaluated (badges were off meanwhile, an unrelated activity triggers the evaluation; S42 third pass, D-230).
       const quiet = opts.quiet === true || !ruleReached(ruleOf(d)!, withoutLateSecret(f), since);
       const row = insertAward(ctx, d, sid, context.id, { source: opts.source ?? 'auto', by: null, ref: opts.ref ?? null, batchId: opts.batchId ?? null, quiet });
-      notifyAward(ctx, context, row);
       out.push(row);
       held.add(`${sid}:${d.id}`);
     }
   }
+  // S45 (D-237): one give that earned several children an achievement is ONE line for the teacher of the class+subject
+  // (it names the children when it is read), not one line per child. One child, or an evaluation without a give, is as before.
+  const loud = out.filter((r) => !r.quiet && r.source !== 'backfill');
+  const children = new Set(loud.map((r) => r.studentId)).size;
+  if (opts.batchId && children > 1) notify(ctx, { category: 'achievementEarned', studentId: null, subjectId: context.subjectId, contextId: context.id, entity: ACHIEVEMENT_GIVE, entityId: opts.batchId, count: children });
+  else for (const row of out) notifyAward(ctx, context, row);
   return out;
 }
 

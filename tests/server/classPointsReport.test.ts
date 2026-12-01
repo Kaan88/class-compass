@@ -331,25 +331,25 @@ describe('the report section and the timeline (CPT-14, RPT-1, RPT-5)', () => {
     expect(closed.metrics!.map((m) => m.cell)).toEqual([{ t: 'closed' }, { t: 'closed' }, { t: 'closed' }]);
   });
 
-  it('the administrator sees the plus counts and steps but no minus column, minus rule or note (D-225)', async () => {
+  it('S45 item 8 (D-225 changed): the administrator sees the minus counts too, as counts (column, rule row, note, CSV)', async () => {
     const { hand, minus } = await lessonWithPoints();
     await give(hand, [ada]);
     await give(minus, [bora]);
     const teacher = sectionOf(await reportOf())!;
     expect(table(teacher, 'students').columns.map((c) => c.key)).toContain('minus');
     const admin = sectionOf(await reportOf(s.admin, 'admin'))!;
-    expect(table(admin, 'students').columns.map((c) => c.key)).toEqual(['student', 'plus', 'steps', 'privileges']);
+    // The same tables as the teacher's: the owner's answer of 2026-12-01 (an administrator may have to answer a family).
+    expect(table(admin, 'students').columns.map((c) => c.key)).toEqual(table(teacher, 'students').columns.map((c) => c.key));
     expect(cellOf(admin, 'students', ada, 'plus')).toEqual({ t: 'n', v: 1 });
-    expect(table(admin, 'rules').rows.map((r) => (r.cells[1] as any).v)).toEqual([1]);
-    const text = JSON.stringify(admin);
-    expect(text).not.toContain('Did not listen');
-    expect(text).not.toContain('Dinlemedi');
-    expect(text).not.toContain('"minus"');
-    expect(admin.notes?.length).toBe(1);
-    // The CSV of the administrator's table has no minus column either.
+    expect(cellOf(admin, 'students', bora, 'minus')).toEqual(cellOf(teacher, 'students', bora, 'minus'));
+    expect(cellOf(admin, 'students', bora, 'minus')).toMatchObject({ t: 'n', v: 1 });
+    expect(table(admin, 'rules').rows).toHaveLength(2);
+    expect(JSON.stringify(admin)).toContain('Did not listen');
+    expect(admin.notes?.length).toBe(2);
+    // The CSV of the administrator's table has the minus column too.
     const csv = await s.admin.get(`/api/admin/contexts/${s.ctxA.id}/report/csv?section=classPoints&table=students`);
     expect(csv.status).toBe(200);
-    expect(String(csv.body)).not.toMatch(/minus|eksi/iu);
+    expect(String(csv.body)).toMatch(/minus/iu);
   });
 
   it('counts a privilege done and never carries the reason a reward was taken away', async () => {
@@ -568,13 +568,13 @@ describe('what a report counts up to the end of the period (CPT-14, D-225)', () 
 });
 
 describe('who may see minus counts (CPT-14, D-225)', () => {
-  it('showsMinus is true for a teacher at her own screen and false for an administrator view and for every mcp actor, the Assistant chat included', async () => {
+  it('showsMinus is true for a teacher and an administrator at their own screens and false for every mcp actor, the Assistant chat included (S45 item 8)', async () => {
     const { showsMinus } = await import('../../src/server/modules/classPoints/report.ts');
     const user = { type: 'user', id: 'u1', role: 'teacher' } as const;
     const mcp = { type: 'mcp', id: 'u1', role: 'teacher', tokenId: 'tok1' } as const;
     const assistant = { type: 'mcp', id: 'u1', role: 'teacher', tokenId: 'assistant:chat-fictional' } as const;
     expect(showsMinus({ actor: user } as any, { viewer: 'teacher' })).toBe(true);
-    expect(showsMinus({ actor: user } as any, { viewer: 'admin' })).toBe(false);
+    expect(showsMinus({ actor: user } as any, { viewer: 'admin' })).toBe(true); // S45: the owner's answer of 2026-12-01
     expect(showsMinus({ actor: mcp } as any, { viewer: 'teacher' })).toBe(false);
     expect(showsMinus({ actor: assistant } as any, { viewer: 'teacher' })).toBe(false);
     expect(showsMinus({ actor: { ...assistant, role: 'admin' } } as any, { viewer: 'admin' })).toBe(false);

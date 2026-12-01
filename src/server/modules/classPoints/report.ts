@@ -4,9 +4,9 @@
  * denominator, "not recorded" when nothing was given at all, never an overall score and never a ranking: names
  * in name order, rules in value order, steps by threshold).
  *
- * Minus points are counted for the teacher alone: the administrator's report, an AI tool acting for the
- * teacher (an `mcp` actor, also the Assistant chat) and the CSV of those never get a minus column, a minus
- * rule row or a minus timeline entry. A teacher's reason for taking a reward away is not read here at all
+ * Minus points are counted for people only (S45: the teacher and, by the owner's answer of 2026-12-01, the
+ * administrator): an AI tool acting for either (an `mcp` actor, also the Assistant chat) never gets a minus
+ * column, a minus rule row or a minus timeline entry. A teacher's reason for taking a reward away is not read here at all
  * (`reachedFactsOf` does not carry it). Reads the ledger and the steps only through their owners'
  * helpers (`ledger.ts`, `steps.ts`).
  */
@@ -20,8 +20,11 @@ import { schoolDaysBetween } from '../../../domain/periods.ts';
 import { liveGivesOf, type LiveGive } from './ledger.ts';
 import { ladderAt, reachedFactsOf } from './steps.ts';
 
-/** Only the teacher herself sees minus counts: not an administrator's view, not an AI tool (D-225). */
-export const showsMinus = (ctx: RequestContext, scope: Pick<ReportScope, 'viewer'>): boolean => scope.viewer === 'teacher' && ctx.actor.type !== 'mcp';
+/**
+ * Who sees minus counts in the reports (D-225, changed in S45 by the owner's answer of 2026-12-01): the teacher and the
+ * administrator at their own screens, never an AI tool or the Assistant chat (an `mcp` actor), whatever role it acts for.
+ */
+export const showsMinus = (ctx: RequestContext, _scope: Pick<ReportScope, 'viewer'>): boolean => ctx.actor.type !== 'mcp';
 
 const inPeriod = (scope: ReportScope, date: string) => date >= scope.from && date <= scope.to;
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
@@ -156,7 +159,7 @@ export function classPointsSection(ctx: RequestContext, scope: ReportScope): Rep
   };
 }
 
-/** One entry a day with the plus points given and, for the teacher alone, the minus points; every step reached; a privilege done. */
+/** One entry a day with the plus points given and, for a person (never an AI tool), the minus points; every step reached; a privilege done. */
 export function classPointsTimeline(ctx: RequestContext, scope: ReportScope, studentId: string): TimelineEvent[] {
   const minus = showsMinus(ctx, scope);
   const gives = liveGivesOf(ctx.db, scope.context.id, [studentId]).filter((g) => minus || g.value > 0);

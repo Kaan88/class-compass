@@ -41,6 +41,9 @@ export function recipientsOf(deps: NotifyDeps, e: Pick<NotifyEvent, 'category' |
       .innerJoin(users, eq(users.id, teachingContexts.teacherId))
       .where(and(eq(teachingContexts.id, e.contextId), isNull(teachingContexts.endedAt), eq(users.role, 'teacher'), isNull(users.disabledAt)))
       .get();
+    // A notice about one give (S45, D-237) belongs to a module: nothing while it is off in that class+subject.
+    const module = CATEGORY_MODULE[e.category];
+    if (row && module && !isModuleEnabled(deps.db, row.context.id, module)) return out;
     if (row && row.context.teacherId !== e.actorUserId) out.set(row.context.teacherId, row);
     return out;
   }
