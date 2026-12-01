@@ -8,7 +8,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { getOutbox } from '../../lib/outbox-client.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Alert, OutboxAttentionTray, OutboxSaveBadge } from '../../ui/Feedback.tsx';
-import { IconCheck, IconImage } from '../../ui/icons.tsx';
+import { IconCheck } from '../../ui/icons.tsx';
 import { awaitOrQueued } from '../lessons/lessonClient.ts';
 import { characterOptionsKey, OPEN_REVALIDATE_MS, useRefetchOnPictureChange } from './classPointsClient.ts';
 
@@ -56,11 +56,20 @@ export function CharacterChooser({ contextId, lessonId, studentId, onClose, onCh
       {q.data?.options.length === 0 ? <p>{t('classPoints.character.emptyChoice')}</p> : null}
       {q.data?.options.length ? (
         <div className="cc-character-choices" role="group" aria-labelledby={title}>
+          {/* S46 (D-243): the whole card is the button; only the chosen one has the accent border, a tick on its circle and
+              "Chosen" (aria-hidden: `aria-pressed` says it, so the button's name stays the character's name). */}
           {q.data.options.map((p) => (
-            <Button key={p.id} variant={selected === p.id ? 'primary' : 'secondary'} aria-pressed={selected === p.id} onPress={() => setPicked(p.id)} isDisabled={busy || notice === 'queued'}>
-              <img className="cc-character-art" src={urlFor(classroomCharacterImage, { contextId, pictureId: p.id })} alt="" />
+            <Button key={p.id} variant="secondary" aria-pressed={selected === p.id} onPress={() => setPicked(p.id)} isDisabled={busy || notice === 'queued'}>
+              <span className="cc-character-choice__art">
+                <img className="cc-character-art" src={urlFor(classroomCharacterImage, { contextId, pictureId: p.id })} alt="" />
+                {selected === p.id ? (
+                  <span className="cc-character-choice__tick" aria-hidden="true">
+                    <IconCheck />
+                  </span>
+                ) : null}
+              </span>
               <span>{pickText(p.name, locale)}</span>
-              {selected === p.id ? <IconCheck /> : <IconImage />}
+              {selected === p.id ? <span className="cc-character-choice__chosen" aria-hidden="true">{t('classPoints.character.chosenMark')}</span> : null}
             </Button>
           ))}
         </div>

@@ -83,6 +83,7 @@ export const tr = {
   'card.level.0': 'İyi',
   'card.level.1': 'Birkaç',
   'card.level.2': 'Epey',
+  'card.levelMeter': 'Düzey: {level}',
   'error.NETWORK': 'Sunucuya bağlanılamadı. Ağı kontrol edip yeniden deneyin.',
   'error.VALIDATION': 'Bazı bilgiler geçerli değil. Kontrol edip yeniden deneyin.',
   'error.STEP_PICTURES_REQUIRED': 'Arşivde olmayan en az bir resim seçin.',

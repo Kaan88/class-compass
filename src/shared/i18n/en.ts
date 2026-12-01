@@ -90,6 +90,7 @@ export const en = {
   'card.level.0': 'OK',
   'card.level.1': 'A few',
   'card.level.2': 'Several',
+  'card.levelMeter': 'Level: {level}',
   'error.NETWORK': 'No connection to the server. Check the network and try again.',
   'error.VALIDATION': 'Some of the information is not valid. Check it and try again.',
   'error.STEP_PICTURES_REQUIRED': 'Select at least one picture that is not archived.',

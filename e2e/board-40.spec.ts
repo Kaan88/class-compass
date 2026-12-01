@@ -181,30 +181,54 @@ async function smallAddButtons(page: Page) {
   });
 }
 
-/** Parts of a card that overlap: the name, the + button, the count, the level chip, attendance chips and the marks. */
+/**
+ * Parts of a card that overlap: the name, the + button, the count, the level meter, attendance chips, the marks and the
+ * Class Points corner tag (S46, D-242). The name is its lines of text (a line beside the tag leaves room for it). The
+ * "just got" band covers the count and the meter by design: it is left out of the pairs, but it must stay inside its
+ * card and never overlap the + button.
+ */
 async function overlaps(page: Page) {
   return page.locator('.cc-student-card').evaluateAll((cards) =>
     cards.flatMap((card) => {
+      // A line's text box can be taller than the line (the font's ascent and descent): each is taken as its line box (the line
+      // height around the text's middle, where half-leading puts it), inside the name's own box.
+      const nameLines = [...card.querySelectorAll<HTMLElement>('.cc-student-card__name-text')].flatMap((e) => {
+        const box = e.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(e).lineHeight);
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        return [...range.getClientRects()]
+          .filter((r) => r.width > 0)
+          .map((r) => {
+            const mid = (r.top + r.bottom) / 2;
+            const top = Math.max(box.top, Number.isFinite(lh) ? mid - lh / 2 : r.top);
+            const bottom = Math.min(box.bottom, Number.isFinite(lh) ? mid + lh / 2 : r.bottom);
+            return ['name', new DOMRect(r.left, top, r.width, Math.max(0, bottom - top))] as const;
+          });
+      });
       const parts = [
-        ...[...card.querySelectorAll('.cc-student-card__name-text')].map((e) => ['name', e] as const),
-        ...[...card.querySelectorAll('.cc-student-card__add')].map((e) => ['+', e] as const),
-        ...[...card.querySelectorAll('.cc-student-card__count')].map((e) => ['count', e] as const),
-        ...[...card.querySelectorAll('.cc-level, .cc-att-chip, .cc-chip')].map((e) => ['chip', e] as const),
-        ...[...card.querySelectorAll('.cc-student-card__mark')].map((e) => [`mark ${(e as HTMLElement).dataset.mark}`, e] as const),
-        ...[...card.querySelectorAll('.cc-avatar')].map((e) => ['avatar', e] as const),
-      ].map(([what, e]) => [what, e.getBoundingClientRect()] as const);
+        ...nameLines,
+        ...[...card.querySelectorAll('.cc-student-card__add')].map((e) => ['+', e.getBoundingClientRect()] as const),
+        ...[...card.querySelectorAll('.cc-student-card__count')].map((e) => ['count', e.getBoundingClientRect()] as const),
+        ...[...card.querySelectorAll('.cc-level-meter, .cc-att-chip, .cc-chip')].map((e) => ['chip', e.getBoundingClientRect()] as const),
+        ...[...card.querySelectorAll('.cc-student-card__mark')].map((e) => [`mark ${(e as HTMLElement).dataset.mark}`, e.getBoundingClientRect()] as const),
+        ...[...card.querySelectorAll('.cc-student-card__tag')].map((e) => ['tag', e.getBoundingClientRect()] as const),
+        ...[...card.querySelectorAll('.cc-avatar')].map((e) => ['avatar', e.getBoundingClientRect()] as const),
+      ];
+      const band = card.querySelector('.cc-student-card__just-got')?.getBoundingClientRect();
       const c = card.getBoundingClientRect();
       const out: string[] = [];
       const name = card.getAttribute('aria-label');
-      for (const [what, r] of parts) if (r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1) out.push(`${name}: ${what} outside the card`);
+      const hits = (ra: DOMRect, rb: DOMRect) => Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 1;
+      for (const [what, r] of [...parts, ...(band ? [['band', band] as const] : [])]) if (r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1) out.push(`${name}: ${what} outside the card`);
       for (let i = 0; i < parts.length; i += 1)
         for (let j = i + 1; j < parts.length; j += 1) {
           const [a, ra] = parts[i]!;
           const [b, rb] = parts[j]!;
-          const x = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
-          const y = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
-          if (x > 1 && y > 1) out.push(`${name}: ${a} overlaps ${b}`);
+          if (a === 'name' && b === 'name') continue;
+          if (hits(ra, rb)) out.push(`${name}: ${a} overlaps ${b}`);
         }
+      if (band) for (const [what, r] of parts) if ((what === '+' || what === 'tag') && hits(band, r)) out.push(`${name}: the band overlaps the ${what}`);
       return out;
     }),
   );
@@ -407,7 +431,7 @@ async function chooseCharacters(teacher: Page, cls: TestClass) {
   for (const result of r.body.results) expect(result.ok, JSON.stringify(result)).toBe(true);
 }
 
-/** One point for every child: the card mark of a total is drawn from 1 up (nothing at 0, D-177), so the marks check needs a total on every card. */
+/** One point for every child: the corner tag of a total is drawn from 1 up (nothing at 0, D-177), so the marks check needs a total on every card. */
 async function givePoints(teacher: Page, cls: TestClass) {
   const contextId = cls.contextId!;
   const lessonId = cls.lessonId!;
@@ -551,12 +575,15 @@ for (const classSize of CLASS_SIZES) {
         try {
           expect((await api(teacher, 'PUT', policy, { enabled: true })).status).toBe(200);
           await chooseCharacters(teacher, cls);
-          await givePoints(teacher, cls);
           for (const size of SIZES) {
+            // A whole-class give right before each display: its 30-second "+1" bands are on the cards during the checks.
+            await givePoints(teacher, cls);
             const { ctx, p } = await openDisplay(browser, size);
             try {
               await showClass(p, cls);
-              await expect(p.locator('.cc-student-card [data-mark="classPoints"]')).toHaveCount(cls.size);
+              // S46 (D-242): every total in its card's corner (one point each), and the "+1" bands of the give live during the checks.
+              await expect(p.locator('.cc-student-card > .cc-student-card__tag')).toHaveCount(cls.size);
+              await expect(p.locator('.cc-student-card > .cc-student-card__just-got').first()).toBeVisible();
               // S45 (D-234, owner 2026-12-01): on a default board with Class Points on, the Class Points box is on the board
               // beside the counters, and the counters do not wrap (no content taller than its box).
               await expect(p.locator('.cc-lesson-box[data-box="classPointsBoard"]')).toBeVisible();
@@ -652,5 +679,84 @@ for (const classSize of CLASS_SIZES) {
       if (archived.status !== 200) cleanupFailures.push(`archive ${cls.name}: ${archived.status}`);
     }
     expect(cleanupFailures, 'the test class and its students are gone again').toEqual([]);
+  });
+}
+
+/**
+ * S46 (D-245, CPT-21): a class of 40 with Today's goal and Class Points on: the second row is focus | goal | Class Points box,
+ * the counters sit beside the timer (routine 5, timer 4, counters 3) and the student cards keep the marked-board floors, with
+ * a character on every card and the "+1" bands of a give on them. One test per display, each with its own class.
+ */
+for (const size of SIZES) {
+  test(`a class of 40 with Today's goal and Class Points at ${size.name}: focus | goal | box, the counters beside the timer, the card floors`, async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    // Open for the owner (S46): at 1280×720 the routine box (5 of 12 columns, under 40rem) wraps its six stage chips onto two
+    // lines, its row grows, and 16 whole cards show where the floor is 18 (measured; every fallback of the brief tried). The
+    // floor is not loosened: this display is marked as failing until the owner decides.
+    test.fail(size.name === '1280x720', 'S46: the 40-children floor at 1280×720 with Today\'s goal and Class Points (owner decision)');
+    await login(page, 'admin');
+    const years = (await api(page, 'GET', '/api/admin/years')).body.years as Array<{ id: string; archived: boolean; startsOn: string }>;
+    const year = years.filter((y) => !y.archived).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0]!;
+    const english = ((await api(page, 'GET', '/api/admin/subjects')).body.subjects as Array<{ id: string; name: { en: string }; archived: boolean }>).find((s) => s.name.en === 'English' && !s.archived)!;
+    const teacherUser = ((await api(page, 'GET', '/api/admin/users')).body.users as Array<{ id: string; login: string }>).find((u) => u.login === 'english')!;
+    const name = `9-${letters().toUpperCase()}`;
+    const created = await api(page, 'POST', '/api/admin/classes', { schoolYearId: year.id, name, grade: null });
+    expect(created.status).toBe(200);
+    const cls: TestClass = { size: 40, name, classId: created.body.id as string, contextId: null, lessonId: null, students: [] };
+    const teacherCtx = await browser.newContext();
+    const teacher = await teacherCtx.newPage();
+    try {
+      for (const fullName of namesOf(cls.size)) {
+        const r = await api(page, 'POST', '/api/admin/students', { classId: cls.classId, fullName, allowDuplicateName: true });
+        expect(r.status, fullName).toBe(200);
+        cls.students.push({ id: r.body.id as string, fullName });
+      }
+      const assigned = await api(page, 'POST', '/api/admin/teaching-contexts', { teacherId: teacherUser.id, classId: cls.classId, subjectId: english.id });
+      expect(assigned.status).toBe(200);
+      cls.contextId = assigned.body.id as string;
+      await login(teacher, 'english');
+      await ensurePin(teacher);
+      const started = await api(teacher, 'POST', '/api/commands', {
+        commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: cls.contextId, payload: { contextId: cls.contextId, othersPresent: true, attendance: [] } }],
+      });
+      expect(started.body.results[0].ok).toBe(true);
+      const active = (await api(teacher, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
+      cls.lessonId = active.find((l) => l.contextId === cls.contextId)!.lessonId;
+      await giveMarks(teacher, cls);
+      for (const module of ['classPoints', 'lessonGoals'] as const) expect((await api(teacher, 'PUT', `/api/teacher/contexts/${cls.contextId}/modules/${module}`, { enabled: true })).status).toBe(200);
+      await chooseCharacters(teacher, cls);
+      await givePoints(teacher, cls);
+      const { ctx, p } = await openDisplay(browser, size);
+      try {
+        await showClass(p, cls);
+        const rowOf = (key: string) => p.locator(`.cc-lesson-row:has(> .cc-lesson-box[data-box="${key}"])`).getAttribute('data-row');
+        expect(await rowOf('classPointsBoard'), `${size.name}: the box in the second row`).toBe('1');
+        expect(await rowOf('lessonGoal'), `${size.name}: the goal in the second row`).toBe('1');
+        expect(await rowOf('focus'), `${size.name}: the focus in the second row`).toBe('1');
+        expect(await rowOf('counters'), `${size.name}: the counters beside the timer`).toBe(await rowOf('core.timer'));
+        await expect(p.locator('.cc-lesson-box[data-box="classPointsBoard"]')).toBeVisible();
+        const counters = p.locator('.cc-lesson-box[data-box="counters"] > .cc-lesson-box__body');
+        expect(await counters.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `${size.name}: the counters fit their box`).toBe(true);
+        await expect(p.locator('.cc-student-card > .cc-student-card__tag')).toHaveCount(cls.size);
+        const label = `${size.name} 40 goal, characters and marks`;
+        const seen = await checkMarks(p, cls, label);
+        expect(seen.visible, `${label}: whole cards on screen`).toBeGreaterThanOrEqual(FLOOR[size.name].marks);
+        expect(seen.rows, `${label}: full rows of cards on screen`).toBeGreaterThanOrEqual(2);
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      if (cls.contextId) {
+        await endLessonsOf(teacher, cls.contextId).catch(() => undefined);
+        for (const module of ['classPoints', 'lessonGoals'] as const) await api(teacher, 'PUT', `/api/teacher/contexts/${cls.contextId}/modules/${module}`, { enabled: false }).catch(() => undefined);
+        await api(page, 'POST', `/api/admin/teaching-contexts/${cls.contextId}/end`, {});
+      }
+      await teacherCtx.close();
+      for (const st of cls.students) {
+        await api(page, 'POST', `/api/admin/students/${st.id}/deactivate`, {});
+        await api(page, 'POST', `/api/admin/students/${st.id}/erase`, { confirm: st.fullName });
+      }
+      await api(page, 'POST', `/api/admin/classes/${cls.classId}/archive`, {});
+    }
   });
 }

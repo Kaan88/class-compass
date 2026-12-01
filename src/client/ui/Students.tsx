@@ -3,7 +3,7 @@
  * CounterBar, MetricCell. Designed for 18–20 cards on one 1920×1080 classroom screen; a compact
  * density kicks in automatically for larger classes (34+).
  */
-import { useState, type ComponentType, type CSSProperties } from 'react';
+import { useEffect, useState, type ComponentType, type CSSProperties } from 'react';
 import { Button as RACButton } from 'react-aria-components';
 import { isAway, type EffectiveAttendance } from '../../domain/attendance.ts';
 import { generatedAvatar, type AvatarSpecValue } from '../../shared/avatars.ts';
@@ -13,7 +13,7 @@ import { avatarHue, initials as initialsOf } from '../../shared/text/turkish.ts'
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from './Button.tsx';
 import { FrameOverlay } from './Frame.tsx';
-import { IconAlert, IconCheck, IconClock, IconDot, IconMinus, IconNote, IconPlus, IconUp, IconUserOff } from './icons.tsx';
+import { IconCheck, IconClock, IconMinus, IconNote, IconPlus, IconStar, IconUserOff } from './icons.tsx';
 
 export function Avatar({
   name,
@@ -86,19 +86,78 @@ export function Avatar({
 
 /**
  * Visual level of an individual count (CNT-6): 0 neutral, 1 amber, 2 deeper amber, 3 red.
- * Always icon + text + pattern next to the number, never colour alone (UX-7).
+ * Never colour alone (UX-7): on a classroom card the number of filled squares carries it.
  */
 export type CountLevel = 0 | 1 | 2 | 3;
 
 const LEVEL_KEYS = ['card.level.0', 'card.level.1', 'card.level.2', 'card.level.3'] as const;
 
-export function LevelChip({ level }: { level: CountLevel }) {
+/**
+ * S46 (D-241, CRD-4): the level on a classroom card without words: three small squares, the first `level` of them
+ * filled, and "!" after them at the top level (drawn by the style sheet). The number of filled squares carries the
+ * level, the level colour is only a supplement, and a screen reader hears the level word ("Level: Several").
+ * Teacher screens and reports keep their words.
+ */
+export function LevelMeter({ level }: { level: CountLevel }) {
   const { t } = useI18n();
-  const icon = level === 0 ? <IconDot /> : level === 3 ? <IconAlert /> : <IconUp />;
   return (
-    <span className="cc-level" data-level={level}>
-      {icon}
-      {t(LEVEL_KEYS[level])}
+    <span className="cc-level-meter" data-level={level} role="img" aria-label={t('card.levelMeter', { level: t(LEVEL_KEYS[level]) })}>
+      {[0, 1, 2].map((i) => (
+        <i key={i} data-filled={i < level ? '' : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * S46 (D-242): a number a module shows in the card's top-right corner (the Class Points total): an icon and the
+ * number, read out as `label`. Drawn over the card (absolutely positioned), so it never moves the card's content;
+ * the grid keeps the corner free while a module says so (`reservesCorner` of its card add-on).
+ */
+export interface StudentCardTag {
+  value: number;
+  /** Accessible name, e.g. "Class points: 12". */
+  label: string;
+}
+
+/**
+ * S46 (D-242): a short line a module draws over the card's counter row for a while (the Class Points "just got"
+ * line, D-220): an icon, the signed value and words where they fit, never covering the + button and letting taps
+ * through. It is not part of the card's shape, so its arrival and its end move nothing.
+ */
+export interface StudentCardLine {
+  /** A new key replaces the line (and starts its fade again). */
+  key: string;
+  sign: 'plus' | 'minus';
+  /** The signed value as shown, e.g. "+2". */
+  value: string;
+  /** Words after the value (the rule), shown where the line has room. */
+  words: string;
+  /** Accessible name, e.g. "+2 Great idea". */
+  label: string;
+  /** Local time (ms) at which the line goes. */
+  endsAt: number;
+  /** A plus fades in and out where motion is allowed; a minus never animates (D-220). */
+  fade: boolean;
+}
+
+/** How long before its end a fading line starts to fade out (the fade itself is a little shorter). */
+export const LINE_LEAVE_MS = 450;
+
+function JustGotLine({ line }: { line: StudentCardLine }) {
+  const fades = line.fade && line.sign === 'plus';
+  const [leaving, setLeaving] = useState(() => fades && line.endsAt - Date.now() <= LINE_LEAVE_MS);
+  useEffect(() => {
+    if (!fades) return;
+    const timer = setTimeout(() => setLeaving(true), Math.max(0, line.endsAt - LINE_LEAVE_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [fades, line.endsAt]);
+  const Icon = line.sign === 'minus' ? IconMinus : IconPlus;
+  return (
+    <span className="cc-student-card__just-got" data-sign={line.sign} data-fade={fades ? '' : undefined} data-leaving={fades && leaving ? '' : undefined} role="img" aria-label={line.label}>
+      <Icon />
+      <span className="cc-student-card__just-got-value">{line.value}</span>
+      {line.words ? <span className="cc-student-card__just-got-words">{line.words}</span> : null}
     </span>
   );
 }
@@ -115,11 +174,6 @@ export interface StudentCardMark {
   value: string;
   /** Accessible name, e.g. "2 achievements this lesson". */
   label: string;
-  /**
-   * S38a (D-220): words after the value ("Did not listen"), drawn where there is room and left to the
-   * accessible name where there is not (a 1280×720 board, a phone).
-   */
-  words?: string;
 }
 
 export interface StudentCardData {
@@ -162,6 +216,8 @@ export function StudentCard({
   addLabel,
   notice,
   marks,
+  cornerTag,
+  justGot,
   replacementPictureUrl,
   onOpen,
 }: {
@@ -180,6 +236,10 @@ export function StudentCard({
   absent?: boolean;
   /** S22c (D-177): the modules' marks (icon + value), shown with the count under the name. */
   marks?: readonly StudentCardMark[];
+  /** S46 (D-242): a number in the card's top-right corner (nothing at 0). */
+  cornerTag?: StudentCardTag | null;
+  /** S46 (D-242): a line over the counter row for a while. */
+  justGot?: StudentCardLine | null;
   replacementPictureUrl?: string;
   /** Effective attendance for the lesson; absent/excused render the card as away. */
   attendance?: EffectiveAttendance;
@@ -222,14 +282,13 @@ export function StudentCard({
             <span className="cc-muted cc-student-card__week" aria-hidden="true">
               {periodLabel ?? t('card.thisWeek')}
             </span>
-            {level !== undefined ? <LevelChip level={level} /> : null}
+            {level !== undefined ? <LevelMeter level={level} /> : null}
           </>
         ) : null}
-        {marks?.map(({ key, Icon, value, label, words }) => (
+        {marks?.map(({ key, Icon, value, label }) => (
           <span key={key} className="cc-student-card__mark" role="img" aria-label={label} data-mark={key}>
             <Icon />
             {value}
-            {words ? <span className="cc-student-card__mark-words">{` ${words}`}</span> : null}
           </span>
         ))}
         {notice ? (
@@ -238,6 +297,13 @@ export function StudentCard({
           </span>
         ) : null}
       </div>
+      {cornerTag ? (
+        <span className="cc-student-card__tag" role="img" aria-label={cornerTag.label} data-long={cornerTag.value >= 1000 ? '' : undefined}>
+          <IconStar />
+          {cornerTag.value}
+        </span>
+      ) : null}
+      {justGot ? <JustGotLine key={justGot.key} line={justGot} /> : null}
       {onAdd && !away ? (
         <Button variant="primary" className="cc-student-card__add" aria-label={addLabel ?? t('card.add', { name: student.fullName })} onPress={onAdd} isDisabled={disabled}>
           <IconPlus />
@@ -247,10 +313,13 @@ export function StudentCard({
   );
 }
 
-/** Grid of student cards; switches to a compact density above 24 students (CRD-3). */
-export function StudentGrid({ children, count, label }: { children: React.ReactNode; count: number; label: string }) {
+/**
+ * Grid of student cards; switches to a compact density above 24 students (CRD-3). `corner` keeps every card's
+ * top-right corner free for a `cornerTag` (S46, D-242), whatever the values, so the first point moves nothing.
+ */
+export function StudentGrid({ children, count, label, corner = false }: { children: React.ReactNode; count: number; label: string; corner?: boolean }) {
   return (
-    <section className="cc-student-grid" data-density={count > 24 ? 'compact' : 'regular'} aria-label={label}>
+    <section className="cc-student-grid" data-density={count > 24 ? 'compact' : 'regular'} data-corner={corner ? '' : undefined} aria-label={label}>
       {children}
     </section>
   );

@@ -195,18 +195,25 @@ function measureIn(scroller: HTMLElement, grid: HTMLElement): FitMeasure {
  * One step, measured. Its own number of columns first; when not every card fits, also with more
  * columns (each try one row less, never narrower than the readable minimum's cards), so a small class
  * grows taller instead of into a second row, and with fewer columns (wider cards keep long names on
- * one line, so a row is lower and more whole cards can show). Each layout first with the name beside
- * the + button and, when that breaks a word of a name, with the name across the card above it (the
- * S14i layout of compact cards). A layout that still breaks a word is never chosen (`full: -1`); the
+ * one line, so a row is lower and more whole cards can show). Each layout with the name beside the +
+ * button and with the name across the card above it (the S14i layout of compact cards): the first that
+ * shows every card, else the one with more whole cards (S46, D-242). A layout that still breaks a word is never chosen (`full: -1`); the
  * readable minimum then takes its widest cards, where only a word wider than the card can break.
  */
 function measureStep(scroller: HTMLElement, grid: HTMLElement, step: FitStep, count: number): FitMeasure & { v: Variant } {
   const tryLayout = (cols: number): (FitMeasure & { v: Variant }) | null => {
+    // Both name layouts that keep every name whole are measured, and the one with more whole cards is kept (S46: with
+    // the corner tag the name across the card is lower at some widths, beside the + button at others); a tie keeps the
+    // name beside the + button.
+    let best: (FitMeasure & { v: Variant }) | null = null;
     for (const across of step.tight ? [false] : [false, true]) {
       apply(grid, step, { cols, across });
-      if (!splitsWords(grid)) return { ...measureIn(scroller, grid), v: { cols, across } };
+      if (splitsWords(grid)) continue;
+      const r = { ...measureIn(scroller, grid), v: { cols, across } };
+      if (r.all) return r;
+      if (!best || r.full > best.full) best = r;
     }
-    return null;
+    return best;
   };
   const { natural, most } = columnsOf(grid, step);
   const tries = [natural];

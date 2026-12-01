@@ -13,11 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { achievementsCardAddon, achievementsKey } from '../../src/client/modules/achievements/AchievementsPanel.tsx';
 import { groupsCardAddon } from '../../src/client/modules/grouping/GroupsPanel.tsx';
-import { useCardsBelow } from '../../src/client/modules/lessons/board/Box.tsx';
+import { cardShapeOf, useCardsBelow } from '../../src/client/modules/lessons/board/Box.tsx';
 import { FIT_START, FIT_STEPS, chooseFitStep, type FitMeasure } from '../../src/client/modules/lessons/board/cardFit.ts';
 import { lessonKey } from '../../src/client/modules/lessons/lessonClient.ts';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
-import { StudentCard } from '../../src/client/ui/Students.tsx';
+import { LINE_LEAVE_MS, StudentCard, StudentGrid, type StudentCardLine } from '../../src/client/ui/Students.tsx';
+import { act } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { IconTrophy } from '../../src/client/ui/icons.tsx';
 
 afterEach(cleanup);
@@ -104,6 +106,88 @@ describe('student card marks (UX-6)', () => {
     expect(mark).toHaveProperty('textContent', '3');
     expect(mark.querySelector('svg')).not.toBeNull();
     expect(mark.dataset.mark).toBe('achievements');
+  });
+});
+
+describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn over the card and move nothing', () => {
+  const ada = { id: 's1', fullName: 'Ada Example' } as never;
+  const line = (over: Partial<StudentCardLine> = {}): StudentCardLine => ({ key: 'batch-1', sign: 'plus', value: '+2', words: 'Great idea', label: '+2 Great idea', endsAt: Date.now() + 30_000, fade: true, ...over });
+  afterEach(() => vi.useRealTimers());
+
+  it('the tag and the line are direct children of the card (never inside the counter row), read by their names', () => {
+    const { container } = render(
+      <I18nProvider locale="en">
+        <StudentCard student={ada} weeklyCount={2} level={1} onAdd={() => undefined} cornerTag={{ value: 12, label: 'Class points: 12' }} justGot={line()} />
+      </I18nProvider>,
+    );
+    const card = container.querySelector('article.cc-student-card')!;
+    const tag = card.querySelector(':scope > .cc-student-card__tag')!;
+    expect(tag.getAttribute('role')).toBe('img');
+    expect(tag.getAttribute('aria-label')).toBe('Class points: 12');
+    expect(tag.textContent).toBe('12');
+    const band = card.querySelector(':scope > .cc-student-card__just-got')!;
+    expect(band.getAttribute('role')).toBe('img');
+    expect(band.getAttribute('aria-label')).toBe('+2 Great idea');
+    expect(band.getAttribute('role')).not.toBe('status');
+    expect(card.querySelector('.cc-student-card__meta .cc-student-card__just-got, .cc-student-card__meta .cc-student-card__tag')).toBeNull();
+    // Nothing at 0: the add-on gives null and the card draws nothing.
+    const { container: zero } = render(<StudentCard student={ada} weeklyCount={2} cornerTag={null} justGot={null} />);
+    expect(zero.querySelector('.cc-student-card__tag, .cc-student-card__just-got')).toBeNull();
+  });
+
+  it("neither is part of the card's shape: the fit does not measure again when a line comes or the total goes from 0 to 1", () => {
+    const base = { weeklyCount: 2, onAdd: () => undefined };
+    expect(cardShapeOf({ ...base, cornerTag: { value: 1, label: '' }, justGot: line() })).toBe(cardShapeOf(base));
+    expect(cardShapeOf({ ...base, cornerTag: null, justGot: null })).toBe(cardShapeOf(base));
+  });
+
+  it('the grid keeps the corner while asked (a class-level attribute)', () => {
+    const { container } = render(<StudentGrid count={3} label="Students" corner>{null}</StudentGrid>);
+    expect(container.querySelector('.cc-student-grid')!.hasAttribute('data-corner')).toBe(true);
+    const { container: off } = render(<StudentGrid count={3} label="Students">{null}</StudentGrid>);
+    expect(off.querySelector('.cc-student-grid')!.hasAttribute('data-corner')).toBe(false);
+  });
+
+  it('a plus fades: in at once, leaving under 450 ms before its end; a new give restarts it; a minus and a reduced-motion plus never animate', () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    const draw = (l: StudentCardLine) => <StudentCard student={ada} weeklyCount={1} justGot={l} />;
+    const { container, rerender } = render(draw(line({ endsAt: now + 30_000 })));
+    const band = () => container.querySelector<HTMLElement>('.cc-student-card__just-got')!;
+    expect(band().dataset.sign).toBe('plus');
+    expect(band().hasAttribute('data-fade')).toBe(true);
+    expect(band().hasAttribute('data-leaving')).toBe(false);
+    act(() => vi.advanceTimersByTime(30_000 - LINE_LEAVE_MS - 10));
+    expect(band().hasAttribute('data-leaving')).toBe(false);
+    act(() => vi.advanceTimersByTime(20));
+    expect(band().hasAttribute('data-leaving')).toBe(true);
+    // A new give replaces the line: a new key, a new fade.
+    rerender(draw(line({ key: 'batch-2', endsAt: Date.now() + 30_000 })));
+    expect(band().hasAttribute('data-leaving')).toBe(false);
+    rerender(draw(line({ key: 'batch-3', sign: 'minus', value: '−1', fade: false, endsAt: Date.now() + 30_000 })));
+    expect(band().dataset.sign).toBe('minus');
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(band().hasAttribute('data-fade')).toBe(false);
+    expect(band().hasAttribute('data-leaving')).toBe(false);
+    // A plus where motion is not allowed (reduced motion, the class's animations off): no fade at all.
+    rerender(draw(line({ key: 'batch-4', fade: false, endsAt: Date.now() + 30_000 })));
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(band().hasAttribute('data-fade')).toBe(false);
+    expect(band().hasAttribute('data-leaving')).toBe(false);
+  });
+
+  it('the style sheet: taps pass through the line, it covers the counter row only (left of the + button), and only a plus animates', () => {
+    const css = readFileSync('src/client/styles/app.css', 'utf8');
+    const rule = (sel: string) => css.slice(css.indexOf(`${sel} {`), css.indexOf('}', css.indexOf(`${sel} {`)));
+    const band = rule('.cc-student-card__just-got');
+    expect(band).toContain('pointer-events: none');
+    expect(band).toContain('grid-area: meta');
+    expect(band).toContain('position: absolute');
+    expect(band).not.toContain('animation');
+    expect(rule('.cc-student-card__tag')).toContain('position: absolute');
+    // Animations only on a plus; never an ellipsis on the card.
+    for (const m of css.matchAll(/([^{}]*\.cc-student-card__just-got[^{}]*)\{([^}]*)\}/gu)) if (/animation/u.test(m[2]!)) expect(m[1]).toContain("[data-sign='plus']");
+    expect(css).not.toMatch(/\.cc-student-card[^{]*\{[^}]*text-overflow: ellipsis/u);
   });
 });
 

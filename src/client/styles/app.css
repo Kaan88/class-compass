@@ -866,6 +866,8 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   border: var(--cc-border-width) solid var(--cc-border);
   background: var(--cc-surface);
   min-height: 5.5rem;
+  /* The corner tag and the "just got" line are drawn over the card (S46, D-242). */
+  position: relative;
 }
 .cc-student-card > .cc-avatar {
   grid-area: avatar;
@@ -1005,21 +1007,54 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   width: 1em;
   height: 1em;
 }
-/* levels differ by icon + text + pattern, never by colour alone (UX-7, CNT-6) */
-.cc-level[data-level='1'] {
+/* S46 (D-241, CRD-4): the level on a classroom card without words: three small squares that fill (the number of
+   filled squares is the level, never colour alone, UX-7, CNT-6), "!" after them at the top level, the level colour
+   behind them as a supplement. The text colour on every level colour is contrast-checked (`card level chip N`); the
+   level word is the accessible name. */
+.cc-level-meter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.16em;
+  padding: 0.2em 0.4em;
+  border-radius: 999px;
+  border: var(--cc-border-width) solid var(--cc-level-edge-0);
+  background: var(--cc-level-0);
+  color: var(--cc-text);
+  font-size: 0.8rem;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+.cc-level-meter > i {
+  display: block;
+  flex: none;
+  width: 0.72em;
+  height: 0.72em;
+  box-sizing: border-box;
+  border: 0.14em solid currentColor;
+  border-radius: 0.18em;
+}
+.cc-level-meter > i[data-filled] {
+  background: currentColor;
+}
+.cc-level-meter[data-level='1'] {
   border-color: var(--cc-level-edge-1);
-  background: repeating-linear-gradient(135deg, var(--cc-level-1) 0 6px, var(--cc-surface) 6px 9px);
+  background: var(--cc-level-1);
 }
-.cc-level[data-level='2'] {
+.cc-level-meter[data-level='2'] {
   border-color: var(--cc-level-edge-2);
-  border-width: 3px;
-  background: repeating-linear-gradient(135deg, var(--cc-level-2) 0 6px, var(--cc-surface) 6px 8px);
+  background: var(--cc-level-2);
 }
-.cc-level[data-level='3'] {
+.cc-level-meter[data-level='3'] {
   border-color: var(--cc-level-edge-3);
-  border-width: 3px;
-  background: repeating-linear-gradient(45deg, var(--cc-level-3) 0 4px, var(--cc-surface) 4px 6px),
-    repeating-linear-gradient(135deg, var(--cc-level-3) 0 4px, transparent 4px 6px);
+  background: var(--cc-level-3);
+}
+.cc-level-meter[data-level='3']::after {
+  content: '!';
+  margin-inline-start: 0.04em;
+  font-size: 1.1em;
+  line-height: 0.75;
 }
 
 /* ------------------------------------------------------------------ counter bar & metrics */
@@ -2269,6 +2304,153 @@ html:has(.cc-classroom) {
 .cc-student-grid .cc-student-card:has(> .cc-student-card__meta:empty) {
   grid-template-areas: 'avatar name add';
 }
+/* S46 (D-242, CPT-10): Class Points on the card. The total is a tag in the card's top-right corner and the "just
+   got" line a band over the counter row; both are drawn over the card (absolutely positioned) and are not part of
+   its shape, so their arrival and their end move nothing. While a module keeps the corner (`data-corner`, whatever
+   the totals), the name never reaches under it and the + button sits in the counter row only. */
+.cc-student-grid[data-corner] {
+  /* One line of a name high, so a name runs under the tag from its second line on. */
+  --cc-card-tag-w: 2.4rem;
+  --cc-card-tag-h: calc(var(--cc-card-name, 1rem) * 1.12);
+}
+.cc-student-grid[data-corner] .cc-student-card {
+  grid-template-columns: auto minmax(0, 1fr) minmax(var(--cc-card-tag-w), auto);
+  grid-template-areas:
+    'avatar name tag'
+    'avatar meta add';
+}
+.cc-student-grid[data-corner][data-density='compact'] .cc-student-card,
+.cc-classroom .cc-student-grid[data-corner] .cc-student-card {
+  grid-template-areas:
+    'avatar name tag'
+    'meta meta add';
+}
+.cc-student-grid[data-corner] .cc-student-card:has(> .cc-student-card__meta:empty) {
+  grid-template-areas: 'avatar name tag';
+}
+.cc-student-grid[data-corner] .cc-student-card:has(> .cc-student-card__meta:empty):has(> .cc-student-card__add) {
+  grid-template-areas:
+    'avatar name tag'
+    'avatar name add';
+}
+.cc-student-grid[data-corner] .cc-student-card__name {
+  min-height: var(--cc-card-tag-h);
+}
+.cc-student-card__tag {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1em;
+  box-sizing: border-box;
+  min-width: var(--cc-card-tag-w, 2.4rem);
+  height: var(--cc-card-tag-h, 1.1rem);
+  padding-inline: 0.2em;
+  border-start-end-radius: calc(var(--cc-radius) - var(--cc-border-width));
+  border-end-start-radius: var(--cc-radius-sm);
+  background: var(--cc-accent-soft);
+  color: var(--cc-text);
+  font-size: 0.7rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cc-student-card__tag[data-long] {
+  font-size: 0.58rem;
+}
+.cc-student-card__tag svg {
+  width: 0.95em;
+  height: 0.95em;
+  flex: none;
+}
+/* The band over the counter row: its containing block is the `meta` grid area, so it covers the count and the
+   meter, left of the + button in every layout, and taps pass through it. A plus is a success band, a minus a
+   dashed danger band (an icon and the sign too, never colour alone). No `role="status"` per card: the Class
+   Points box announces. */
+.cc-student-card__just-got {
+  grid-area: meta;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  min-width: 0;
+  padding-inline: 0.4em;
+  border: var(--cc-border-width-strong) solid var(--cc-success);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-success-soft);
+  color: var(--cc-success);
+  font-size: 1rem;
+  font-weight: 850;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.cc-student-card__just-got[data-sign='minus'] {
+  border-style: dashed;
+  border-color: var(--cc-danger);
+  background: var(--cc-danger-soft);
+  color: var(--cc-danger);
+}
+.cc-student-card__just-got > svg {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+}
+.cc-student-card__just-got-value {
+  flex: none;
+  white-space: nowrap;
+}
+/* The rule's words only where the band has room for them (never an ellipsis; the accessible name has them). */
+.cc-student-card__just-got-words {
+  display: none;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 11rem) {
+  .cc-student-card__just-got-words {
+    display: block;
+  }
+}
+/* A plus fades in and out (opacity only; not with reduced motion or the class's animations off, where the
+   line simply appears and goes). A minus never animates (D-220). */
+.cc-student-card__just-got[data-sign='plus'][data-fade] {
+  animation: cc-fade-in-place 200ms ease-out;
+}
+.cc-student-card__just-got[data-sign='plus'][data-fade][data-leaving] {
+  animation: cc-fade-out-place 400ms ease-in forwards;
+}
+@keyframes cc-fade-out-place {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* A card without a counter row (counters off): a small pill in the card's bottom-right corner instead. */
+.cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got {
+  grid-area: auto;
+  inset: auto;
+  inset-block-end: 0.2rem;
+  inset-inline-end: 0.2rem;
+  padding: 0.05em 0.45em;
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+.cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got .cc-student-card__just-got-words {
+  display: none;
+}
 .cc-classroom-bar {
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr) auto;
@@ -3151,6 +3333,28 @@ html:has(.cc-classroom) {
     'avatar meta add';
   column-gap: 0.35rem;
 }
+/* S46 (D-242): with the corner kept, the name's first line leaves room for the tag where the name runs to the card's
+   right edge (across, tight, unfitted): a float one line high and as wide as the tag, so only the line beside the tag
+   is shorter and the name keeps the whole width under it. The lowest card beside the + button (`snug`) keeps the +
+   over both lines (a card as low as the + button) and has the tag at the top of the name's column, beside the +:
+   moving the + under the tag cost a row of cards at 1280×720 with 40 children (measured, S46). */
+.cc-lesson-board .cc-student-grid[data-corner][data-fit='snug']:not([data-fit-name='across']) .cc-student-card__tag {
+  grid-area: name;
+  border-radius: var(--cc-radius-sm);
+}
+/* There the tag stands inside the name's column (not over the card's padding): the first line leaves its whole width. */
+.cc-lesson-board .cc-student-grid[data-corner][data-fit='snug']:not([data-fit-name='across']) .cc-student-card__name-text::before {
+  width: calc(var(--cc-card-tag-w) + 0.1rem);
+}
+.cc-lesson-board .cc-student-grid[data-corner]:is(:not([data-fit]), [data-fit-name='across'], [data-fit='tight'], [data-fit='snug']) .cc-student-card__name-text {
+  overflow-wrap: break-word;
+}
+.cc-lesson-board .cc-student-grid[data-corner]:is(:not([data-fit]), [data-fit-name='across'], [data-fit='tight'], [data-fit='snug']) .cc-student-card__name-text::before {
+  content: '';
+  float: right;
+  width: calc(var(--cc-card-tag-w) - var(--cc-card-pad-x, 0.5rem) + 0.1rem);
+  height: 1lh;
+}
 /* The lowest steps leave no room above a card for a theme's top trim (a drift's cap reached 10px over
    the name, a scallop or torn edge over the + button of the card above): the cards keep their frame,
    without the edge, like compact cards did before S27c. */
@@ -3160,9 +3364,8 @@ html:has(.cc-classroom) {
 .cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card__meta {
   line-height: 1.1;
 }
-.cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card .cc-level {
-  padding-block: 0;
-  line-height: 1.2;
+.cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card .cc-level-meter {
+  padding-block: 0.12em;
 }
 .cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta {
   align-self: center;
@@ -3180,21 +3383,7 @@ html:has(.cc-classroom) {
   padding: 0;
   border: none;
 }
-/* Save inline space for the additional Class Points mark without shrinking names or touch targets. */
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card:has([data-mark='classPoints']) {
-  column-gap: 0.2rem;
-  padding-inline: 0.35rem;
-}
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta:has(> [data-mark='classPoints']) {
-  column-gap: 0.1rem;
-}
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta:has(> [data-mark='classPoints']) > .cc-student-card__count {
-  min-width: 0;
-}
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta:has(> [data-mark='classPoints']) > .cc-student-card__mark svg {
-  width: 0.875em;
-}
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta > :is(.cc-level, .cc-student-card__notice),
+.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta > :is(.cc-level-meter, .cc-student-card__notice),
 .cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__meta:has(> .cc-student-card__count) > :not(.cc-student-card__count, .cc-student-card__mark) {
   order: 1;
 }
@@ -3211,9 +3400,8 @@ html:has(.cc-classroom) {
 .cc-lesson-board .cc-student-card__meta {
   gap: 0.25rem;
 }
-.cc-lesson-board .cc-student-card .cc-level {
-  gap: 0.2rem;
-  padding-inline: 0.4rem;
+.cc-lesson-board .cc-student-card .cc-level-meter {
+  padding-inline: 0.3em;
 }
 /* The + is a square touch target on a phone too (the phone's button padding made it 66 px wide and
    left the count and the chips 77 px, one per line). */
@@ -8169,28 +8357,6 @@ html[data-cursor='off'] * {
 .cc-points-reward[data-taken] .cc-chip {
   text-decoration: none;
 }
-/* Units and rule words on a card are for boards with room; the accessible name always has them. */
-.cc-student-card__mark-words {
-  margin-inline-start: 0.25em;
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 11em;
-}
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__mark-words,
-.cc-lesson-board .cc-student-card__mark[data-mark='classPointsChange'] .cc-student-card__mark-words {
-  display: none;
-}
-.cc-lesson-board .cc-student-card__mark[data-mark='classPoints'] .cc-student-card__mark-words {
-  margin-inline-start: 0;
-  font-weight: inherit;
-}
-@media (min-width: 90rem) and (min-height: 50rem) {
-  .cc-lesson-board .cc-student-grid:not([data-fit='tight'], [data-fit='snug']) .cc-student-card__mark[data-mark='classPointsChange'] .cc-student-card__mark-words {
-    display: inline;
-  }
-}
-
 /* Class Points character library (teacher/admin) and the classroom chooser. */
 .cc-character-library,
 .cc-character-choices {
@@ -8210,12 +8376,14 @@ html[data-cursor='off'] * {
   margin: 0;
   padding-inline-start: 1.2em;
 }
+/* S46 (D-243, CPT-12): character pictures are circles everywhere (the stored picture is the chosen square, cropped to
+   fill the circle). */
 .cc-character-art {
   display: block;
   inline-size: min(100%, 5rem);
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: var(--cc-radius);
+  border-radius: 50%;
 }
 .cc-character-check {
   display: flex;
@@ -8302,6 +8470,42 @@ html[data-cursor='off'] * {
   overflow-wrap: anywhere;
   text-align: center;
 }
+/* S46 (D-243): only the chosen character is marked: an accent border, a tick on its circle and the word "Chosen"; the
+   whole card is the button (`aria-pressed` carries the state). */
+.cc-character-choices > .cc-btn[aria-pressed='true'] {
+  border-color: var(--cc-accent);
+  box-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+}
+.cc-character-choice__art {
+  position: relative;
+  display: block;
+  inline-size: min(100%, 5rem);
+}
+.cc-character-choice__art > .cc-character-art {
+  inline-size: 100%;
+}
+.cc-character-choice__tick {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 1.7rem;
+  block-size: 1.7rem;
+  border-radius: 50%;
+  border: var(--cc-border-width-strong) solid var(--cc-surface);
+  background: var(--cc-accent);
+  color: var(--cc-accent-text);
+}
+.cc-character-choice__tick > svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.cc-character-choice__chosen {
+  font-size: 0.85em;
+  font-weight: 800;
+  color: var(--cc-accent-strong);
+}
 
 /* Class Points on the student page: "My points" (S38d). Tokens only; no colour alone (every state has an icon and words). */
 .cc-points {
@@ -8335,7 +8539,7 @@ html[data-cursor='off'] * {
   flex: none;
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: var(--cc-radius);
+  border-radius: 50%;
 }
 .cc-points-art--lg {
   inline-size: 6rem;

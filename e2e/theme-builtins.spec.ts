@@ -174,7 +174,7 @@ async function cueOnCards(page: Page) {
     if (!cue) return [];
     const a = cue.getBoundingClientRect();
     const out: string[] = [];
-    for (const t of document.querySelectorAll<HTMLElement>('.cc-student-card, .cc-student-card button, .cc-student-card [role="button"], .cc-student-card .cc-att-chip')) {
+    for (const t of document.querySelectorAll<HTMLElement>('.cc-student-card, .cc-student-card button, .cc-student-card [role="button"], .cc-student-card .cc-att-chip, .cc-student-card__tag')) {
       const b = t.getBoundingClientRect();
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);

@@ -16,7 +16,7 @@ import type { LessonCommandPayload, LessonState } from '../../shared/contracts/l
 import type { ContextModule, MediaModule, PolicyKey } from '../../shared/modules.ts';
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import type { CommandInvalidation } from '../lib/outbox-client.ts';
-import type { StudentCardMark } from '../ui/Students.tsx';
+import type { StudentCardLine, StudentCardMark, StudentCardTag } from '../ui/Students.tsx';
 
 export interface ClassroomContext {
   id: string;
@@ -163,6 +163,17 @@ export interface StudentCardExtras {
    * (concatenated in registry order), not replaced. Return none rather than a zero.
    */
   marks?: readonly StudentCardMark[];
+  /**
+   * S46 (D-242): a number in the card's top-right corner (the Class Points total; absent or null at 0). Drawn over
+   * the card, not part of the card's shape: it never moves anything. The add-on keeps the corner free with
+   * `reservesCorner`.
+   */
+  cornerTag?: StudentCardTag | null;
+  /**
+   * S46 (D-242): a line over the card's counter row for a while (the Class Points "just got" line, D-220): never over
+   * the + button, taps pass through, not part of the card's shape. Its `key` restarts it.
+   */
+  justGot?: StudentCardLine | null;
 }
 
 /**
@@ -181,7 +192,13 @@ export interface StudentCardAddon {
     context: ClassroomContext,
     lesson: LessonState,
     enabled: boolean,
-  ) => { summary?: ReactNode; header?: ReactNode; cardProps: (studentId: string, fullName: string) => StudentCardExtras } | null;
+  ) => {
+    summary?: ReactNode;
+    header?: ReactNode;
+    /** S46 (D-242): keep every card's top-right corner free for a `cornerTag` while this is true (a class-level fact, not a per-card one). */
+    reservesCorner?: boolean;
+    cardProps: (studentId: string, fullName: string) => StudentCardExtras;
+  } | null;
 }
 
 /** Search parameters of a teacher page URL (`/teacher/<path>?a=b`), as strings. */

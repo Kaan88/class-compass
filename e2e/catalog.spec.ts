@@ -36,8 +36,9 @@ test('catalog: every theme × language, grids for 20 and 34 students, 200 % text
       await expect(panel.getByTestId('catalog-avatars').locator('svg[role="img"]')).toHaveCount(READY_MADE.length);
     }
   }
-  await expect(page.getByTestId('catalog-animals-tr')).toContainText('Çok sayıda');
-  await expect(page.getByTestId('catalog-animals-en')).toContainText('Many');
+  // S46 (D-241, CRD-4): the level on a classroom card is the wordless meter; its level word is the accessible name.
+  await expect(page.getByTestId('catalog-animals-tr').locator('.cc-level-meter[data-level="3"]').first()).toHaveAttribute('aria-label', 'Düzey: Çok sayıda');
+  await expect(page.getByTestId('catalog-animals-en').locator('.cc-level-meter[data-level="3"]').first()).toHaveAttribute('aria-label', 'Level: Many');
 
   await page.getByLabel('Themes').selectOption('classroom');
   const g20 = page.getByTestId('catalog-grid-20');

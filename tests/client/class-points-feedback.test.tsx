@@ -208,18 +208,28 @@ describe('review: the card mark is positive only, and the shared names line leav
     expect(namesOrCount(['a', 'b', 'c', 'd'], nameOf, (n) => `${n} children`)).toBe('4 children');
   });
 
-  it('the Class Points card mark is nothing at a total of 0, a number above 0, and the change line still shows (card marks rule, D-177, D-220)', () => {
-    const marksFor = (state: ClassPointsLessonState, studentId: string) => {
+  it('CPT-10 (S46, D-242): the total is a corner tag (nothing at 0), the change a line over the counter row, neither a mark; the corner is kept while Class Points is on', () => {
+    const propsFor = (state: ClassPointsLessonState, studentId: string) => {
       seed(state);
       visibleChanges(state.recent, Date.now(), Date.now());
       const { result, unmount } = renderHook(() => classPointsCardAddon.useAddon(context, lesson, true), { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> });
-      const keys = result.current!.cardProps(studentId, '').marks!.map((m) => m.key);
+      const out = { reservesCorner: result.current!.reservesCorner, props: result.current!.cardProps(studentId, '') };
       unmount();
-      return keys;
+      return out;
     };
     const minus: PointChange = { batchId: 'batch-minus', label: { en: 'Did not listen' }, icon: 'bell', value: -1, studentIds: ['s1'], ageMs: 0 };
-    expect(marksFor(stateOf({ totals: { s2: 3 } }), 's1')).toEqual([]);
-    expect(marksFor(stateOf({ totals: { s2: 3 } }), 's2')).toEqual(['classPoints']);
-    expect(marksFor(stateOf({ recent: [minus] }), 's1')).toEqual(['classPointsChange']);
+    const zero = propsFor(stateOf({ totals: { s2: 3 } }), 's1');
+    expect(zero.reservesCorner).toBe(true);
+    expect(zero.props.cornerTag).toBeNull();
+    expect(zero.props.justGot).toBeNull();
+    expect(zero.props.marks).toBeUndefined();
+    const three = propsFor(stateOf({ totals: { s2: 3 } }), 's2');
+    expect(three.props.cornerTag).toEqual({ value: 3, label: en['classPoints.cardTotalLabel'].replace('{count}', '3') });
+    const line = propsFor(stateOf({ recent: [minus] }), 's1').props.justGot!;
+    expect(line).toMatchObject({ key: 'batch-minus', sign: 'minus', value: '−1', words: 'Did not listen', label: '−1 Did not listen', fade: false });
+    expect(line.endsAt).toBeGreaterThan(Date.now() + 29_000);
+    // A newer give replaces the line (`recent` is newest first).
+    const newer: PointChange = { batchId: 'batch-plus', label: { en: 'Speak English' }, icon: 'star', value: 2, studentIds: ['s1'], ageMs: 0 };
+    expect(propsFor(stateOf({ recent: [newer, minus] }), 's1').props.justGot).toMatchObject({ key: 'batch-plus', sign: 'plus', value: '+2' });
   });
 });

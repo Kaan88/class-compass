@@ -6,12 +6,13 @@
  * ask again on their own every few seconds for what the map cannot show. Fictional data only.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { classroomCharacterOptions } from '../../src/shared/contracts/classPointCharacters.ts';
 import { classroomStudentCard } from '../../src/shared/contracts/classroomCard.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
+import { en } from '../messages.ts';
 
 const calls: string[] = [];
 let cardCharacter: { id: string; name: { en: string } } | null = null;
@@ -90,6 +91,29 @@ describe('the open student card (CPT-12)', () => {
 });
 
 describe('the open character chooser (CPT-12)', () => {
+  it('S46 (D-243): only the chosen character is marked (tick on its circle, "Chosen", pressed); no picture icon on the others; the name is the button name', async () => {
+    cardCharacter = kite;
+    options = [kite, owl];
+    putPictures({ s1: kite.id });
+    render(wrap(<CharacterChooser contextId={CTX} lessonId={LESSON} studentId="s1" onClose={() => {}} />));
+    const chosen = await screen.findByRole('button', { name: 'Kite Mouse' });
+    const other = screen.getByRole('button', { name: 'Night Owl' });
+    expect(chosen.getAttribute('aria-pressed')).toBe('true');
+    expect(other.getAttribute('aria-pressed')).toBe('false');
+    expect(chosen.querySelector('.cc-character-choice__tick svg')).not.toBeNull();
+    expect(chosen.querySelector('.cc-character-choice__chosen')?.textContent).toBe(en['classPoints.character.chosenMark']);
+    expect(chosen.querySelector('.cc-character-choice__chosen')?.getAttribute('aria-hidden')).toBe('true');
+    expect(other.querySelector('.cc-character-choice__tick, .cc-character-choice__chosen')).toBeNull();
+    // Only the circle and the name on the others: no picture icon under the name.
+    expect(other.querySelectorAll('svg')).toHaveLength(0);
+    expect(other.querySelector('img.cc-character-art')).not.toBeNull();
+    // Picking another moves the mark.
+    fireEvent.click(other);
+    expect(other.getAttribute('aria-pressed')).toBe('true');
+    expect(other.querySelector('.cc-character-choice__tick')).not.toBeNull();
+    expect(chosen.querySelector('.cc-character-choice__tick')).toBeNull();
+  });
+
   it('stops offering a picture that was removed: when the child\'s own picture leaves the map, and on the interval', async () => {
     cardCharacter = kite;
     options = [kite, owl];

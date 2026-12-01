@@ -13,8 +13,9 @@ import { ME_KEY } from '../../src/client/lib/session.ts';
 import { STYLE_ELEMENT_ID, installThemeStyles, themeTokens } from '../../src/client/themes/css.ts';
 import { THEMES, ThemeProvider, useTheme } from '../../src/client/themes/index.tsx';
 import { StudentCard } from '../../src/client/ui/Students.tsx';
+import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { SensitiveGate } from '../../src/client/routes/Lock.tsx';
-import { en } from '../messages.ts';
+import { en, tr } from '../messages.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 
 const path = { current: '/teacher/students' };
@@ -67,13 +68,39 @@ describe('ThemeProvider', () => {
 describe('StudentCard', () => {
   const ada = { id: 'fictional-1', fullName: 'Ada Yıldız' };
 
-  it('shows the weekly count as a number with an accessible text name and the level as a word, not colour only', () => {
+  it('shows the weekly count as a number with an accessible text name', () => {
     render(<StudentCard student={ada} weeklyCount={4} level={2} onAdd={() => undefined} />);
     const count = screen.getByTestId('student-count');
     expect(count.textContent).toBe('4');
     expect(count.getAttribute('aria-label')).toBe('4 reminders this week');
-    expect(screen.getByText(en['card.level.2'])).toBeTruthy();
     expect(screen.getByText(en['card.thisWeek'])).toBeTruthy();
+  });
+
+  // CRD-4 (S46, D-241): the level is a wordless meter of three squares; the filled squares carry it (never colour alone),
+  // "!" at the top level (drawn by the style sheet from data-level), and the level word is its accessible name.
+  it.each([['en', en], ['tr', tr]] as const)('CRD-4: the level is three squares, the filled ones the level, the word its accessible name (%s)', (locale, messages) => {
+    for (const level of [0, 1, 2, 3] as const) {
+      const { container, unmount } = render(
+        <I18nProvider locale={locale}>
+          <StudentCard student={ada} weeklyCount={level} level={level} onAdd={() => undefined} />
+        </I18nProvider>,
+      );
+      const meter = container.querySelector('.cc-level-meter')!;
+      expect(meter.getAttribute('role')).toBe('img');
+      expect(meter.getAttribute('data-level')).toBe(String(level));
+      expect(meter.getAttribute('aria-label')).toBe(messages['card.levelMeter'].replace('{level}', messages[`card.level.${level}`]));
+      expect(meter.querySelectorAll('i')).toHaveLength(3);
+      expect(meter.querySelectorAll('i[data-filled]')).toHaveLength(level);
+      // No visible level word on the classroom card.
+      expect(meter.textContent).toBe('');
+      expect(container.textContent).not.toContain(messages[`card.level.${level}`]);
+      unmount();
+    }
+  });
+
+  it('CRD-4: the "!" of the top level is drawn for level 3 only', async () => {
+    const css = (await import('node:fs')).readFileSync('src/client/styles/app.css', 'utf8');
+    expect(css).toMatch(/\.cc-level-meter\[data-level='3'\]::after \{\s*content: '!';/u);
   });
 
   it('shows no fake zero when no counter value is given', () => {

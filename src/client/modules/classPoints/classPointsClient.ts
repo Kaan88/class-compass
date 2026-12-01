@@ -121,6 +121,9 @@ onLessonAnswer((_contextId, data, times) => {
   noteCues(state.reached ?? [], times);
 });
 
+/** When the line of a change goes (local ms), or null when it was never shown: the board card fades a plus out just before (S46, D-242). */
+export const lineEndsAt = (batchId: string): number | null => endsAt.get(batchId) ?? null;
+
 /** The test hook: forget every line (a new lesson in a test). */
 export const forgetChanges = () => endsAt.clear();
 

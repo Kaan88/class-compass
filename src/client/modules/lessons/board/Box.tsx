@@ -29,6 +29,12 @@ const readGridOpen = () => {
 };
 
 /**
+ * What changes a card's height, for the fit (`useCardFit` measures again when it changes): the marks, the attendance, a count
+ * and a + button. A corner tag and a "just got" line are drawn over the card and are not in it (S46, D-242), nor is a passing notice.
+ */
+export const cardShapeOf = (e: StudentCardExtras): string => `${e.marks?.length ?? 0}${e.attendance ?? ''}${e.weeklyCount === undefined ? '' : 'c'}${e.onAdd ? '+' : ''}`;
+
+/**
  * How many student cards are not fully in view below the bottom of the box that scrolls the grid
  * (S14i review): on a short display (1280×720) the grid scrolls inside its box and a cut row must not
  * hide that more children are there. 0 when the box does not scroll (the page scrolls below 64rem).
@@ -84,12 +90,11 @@ function StudentsBox({ context, lesson }: { context: ClassroomContext; lesson: L
   };
   const extras = new Map(students.map((s) => [s.id, extrasFor(s.id, s.fullName)]));
   const below = useCardsBelow(sectionRef, [gridOpen, students.length]);
-  // What changes a card's height (not a passing notice): the fit measures again when it changes.
-  const cardShape = students.map((s) => {
-    const e = extras.get(s.id)!;
-    return `${e.marks?.length ?? 0}${e.attendance ?? ''}${e.weeklyCount === undefined ? '' : 'c'}${e.onAdd ? '+' : ''}`;
-  });
-  useCardFit(sectionRef, [gridOpen, students.length, cardShape.join('|'), addons.some((a) => a.header)]);
+  // What changes a card's height (not a passing notice, a corner tag or a "just got" line, which are drawn over the card,
+  // S46, D-242): the fit measures again when it changes.
+  const corner = addons.some((a) => a.reservesCorner);
+  const cardShape = students.map((s) => cardShapeOf(extras.get(s.id)!));
+  useCardFit(sectionRef, [gridOpen, students.length, cardShape.join('|'), addons.some((a) => a.header), corner]);
   const showMore = () => {
     const scroller = sectionRef.current?.parentElement;
     scroller?.scrollBy({ top: Math.max(80, scroller.clientHeight * 0.8), behavior: motionAllowed(display) ? 'smooth' : 'auto' });
@@ -126,7 +131,7 @@ function StudentsBox({ context, lesson }: { context: ClassroomContext; lesson: L
       </div>
       {gridOpen ? (
         <div id="cc-student-grid" className="cc-students-box__grid">
-          <StudentGrid count={students.length} label={t('lesson.studentCards')}>
+          <StudentGrid count={students.length} label={t('lesson.studentCards')} corner={corner}>
             {students.map((s) => (
               <StudentCard key={s.id} student={s} {...extras.get(s.id)} onOpen={() => setCardFor(s.id)} />
             ))}

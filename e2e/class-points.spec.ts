@@ -54,6 +54,24 @@ async function openGiveScreen(page: Page, testId = 'dock-classPoints') {
 
 const cardOf = (page: Page, name: string) => page.locator('.cc-student-card', { has: page.getByRole('button', { name }) });
 
+/**
+ * Every card's and every + button's box on the board, relative to the student grid (S46, D-242, CPT-10: the corner tag
+ * and the "just got" line are drawn over the card, so nothing moves while they come and go).
+ */
+const boardBoxes = (p: Page) =>
+  p.evaluate(() => {
+    const g = document.querySelector('.cc-student-grid')!.getBoundingClientRect();
+    return [...document.querySelectorAll('.cc-student-card, .cc-student-card__add')].map((e) => {
+      const r = e.getBoundingClientRect();
+      return [r.left - g.left, r.top - g.top, r.width, r.height];
+    });
+  });
+function expectSameBoxes(a: number[][], b: number[][], what: string) {
+  expect(b.length, what).toBe(a.length);
+  const moved = a.flatMap((box, i) => (box.some((v, j) => Math.abs(v - b[i]![j]!) > 0.5) ? [`${i}: ${box.map(Math.round).join(',')} -> ${b[i]!.map(Math.round).join(',')}`] : []));
+  expect(moved, what).toEqual([]);
+}
+
 async function enterBoard(page: Page) {
   await page.goto('/classroom');
   await page.getByRole('button', { name: /3-A · English/ }).first().click();
@@ -87,6 +105,10 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
   const { context: displayCtx, p: d } = await displayPage(browser);
   try {
     await enterBoard(d);
+    // S46 (D-242): the corner is kept while Class Points is on, whatever the totals; the boxes before anything is given.
+    await expect(d.locator('.cc-student-grid')).toHaveAttribute('data-corner', '');
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    const before = await boardBoxes(d);
     // CPT-9 (D-226): one button, named after both; the Achievements button is gone while Class Points is on.
     await expect(d.getByTestId('dock-classPoints')).toContainText(/Points and achievements/);
     await expect(d.getByTestId('dock-achievements')).toHaveCount(0);
@@ -165,15 +187,35 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await view.getByTestId('dialog-close').click();
     await expect(view).toHaveCount(0);
 
-    // The card: the total in words (first was +1 −1 +2 = 2) and the change line of the last 30 seconds.
+    // The card (S46, D-242, CPT-10): the total is a star tag in the corner (first was +1 −1 +2 = 2), the last change a band
+    // over the counter row for 30 seconds. A whole-class give and a minus moved nothing on the board.
     const card = cardOf(d, first.fullName);
-    await expect(card.locator('[data-mark="classPoints"]')).toHaveAttribute('aria-label', `Class points: ${base + 2}`);
-    await expect(card.locator('[data-mark="classPoints"]')).toContainText(words(base + 2));
-    // The last give was the +2 for everyone; the minus line (30 seconds) was before it and is gone, the plus line is not a minus.
-    await expect(card.locator('[data-mark="classPointsChange"]')).toHaveAttribute('aria-label', '+2 Great idea');
+    const tag = card.locator('.cc-student-card__tag');
+    await expect(tag).toHaveAttribute('aria-label', `Class points: ${base + 2}`);
+    await expect(tag).toHaveText(String(base + 2));
+    // The last give was the +2 for everyone; the minus line (30 seconds) was before it and is replaced, the plus line is not a minus.
+    const band = card.locator('.cc-student-card__just-got');
+    await expect(band).toHaveAttribute('aria-label', '+2 Great idea');
+    await expect(band).toHaveAttribute('data-sign', 'plus');
+    expect(await band.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    expectSameBoxes(before, await boardBoxes(d), 'cards and + buttons while the lines show');
+    // The band never covers the + button, and a tap on the + while the band shows records a reminder.
+    const add = card.locator('.cc-student-card__add');
+    if (await add.count()) {
+      const [b, a] = [await band.boundingBox(), await add.boundingBox()];
+      expect(b!.x + b!.width <= a!.x + 0.5 || b!.y + b!.height <= a!.y + 0.5 || a!.y + a!.height <= b!.y + 0.5, 'the band is beside the + button').toBe(true);
+      const count = card.getByTestId('student-count');
+      const was = Number(await count.textContent());
+      await add.click();
+      await expect(count).toHaveText(String(was + 1));
+    }
     // Nothing on the board shows a child's earlier minus points (rule 7, D-220): after 30 seconds no change line remains.
-    await expect(d.locator('[data-mark="classPointsChange"]')).toHaveCount(0, { timeout: 45_000 });
+    await expect(d.locator('.cc-student-card__just-got')).toHaveCount(0, { timeout: 45_000 });
     await expect(d.locator('.cc-lesson-board, [data-testid="lesson-dashboard"]').first()).not.toContainText('Did not listen');
+    // The + tap's double-tap notice is a passing line under the count (deliberately outside the shape): measured after it went.
+    await expect(d.locator('.cc-student-card__notice')).toHaveCount(0, { timeout: 15_000 });
+    expectSameBoxes(before, await boardBoxes(d), 'cards and + buttons after the lines went');
 
     // The tapped student card: the total only, never a minus.
     await card.getByTestId('student-card-name').click();
