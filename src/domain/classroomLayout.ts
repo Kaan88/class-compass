@@ -10,6 +10,7 @@
 import {
   BOX_CATALOGUE,
   MAX_BOXES_PER_ROW,
+  addBesidePartners,
   addRowBox,
   cloneLayout,
   dockRowIndex,
@@ -123,12 +124,16 @@ export function toDock(l: ClassroomLayout, key: BoxKey): ClassroomLayout {
   return checked(l, next);
 }
 
-/** Show a dock button as a box: beside its default partners, else in a new row above the student grid. */
+/**
+ * Show a dock button (or a parked box) as a box: beside its default partners, the boxes that may give way moving
+ * first (S46, D-245: the same step as a newly available box, so no row changes height), else in a new row above
+ * the student grid.
+ */
 export function fromDock(l: ClassroomLayout, key: BoxKey): ClassroomLayout {
   if (!BOX_CATALOGUE[key].row || !l.dock.includes(key)) return l;
   const next = cloneLayout(l);
   next.dock = next.dock.filter((k) => k !== key);
-  if (!addRowBox(next, key, 2)) return l;
+  if (!addBesidePartners(next, key) && !addRowBox(next, key, 2)) return l;
   return checked(l, next);
 }
 

@@ -44,15 +44,17 @@ export interface BoxSpec {
   minW: number;
   minH: number;
   /**
-   * For a row box that is not in DEFAULT_LAYOUT (an opt-in module's box): the box it goes right after
-   * when it becomes available, and its width there. Without it, such a box gets a new row above the
-   * student grid (which costs the grid height).
+   * For a row box that is not in DEFAULT_LAYOUT (an opt-in module's box): the boxes it goes right after when
+   * it becomes available, in order of preference (the first one that is in a row and has room), and its width
+   * there. Without it, such a box gets a new row above the student grid (which costs the grid height).
    */
-  nextTo?: { key: BoxKey; w: number };
-  /** With `nextTo`: where the box goes when the `nextTo` box is not in a row (off or docked), e.g. beside the focus. */
-  nextToFallback?: { key: BoxKey; w: number };
-  /** With `nextTo`: the widths of the whole row once this box is added to it, only while the row holds exactly those boxes at their default widths (a teacher's own widths are kept: the widest box gives room). */
-  rowWidths?: Partial<Record<BoxKey, number>>;
+  nextTo?: readonly { key: BoxKey; w: number }[];
+  /**
+   * S46 (D-245): this box may give way. When a box added beside its partners (`nextTo`) finds no room in the
+   * row this box shares with them, this box moves right after `after`, in that box's row, at its minimum width
+   * (taking width from that row, widest first), and only if that row has the room; never into a new row.
+   */
+  movesTo?: { after: BoxKey };
   /**
    * S38a (D-226): while this box is offered it stands in for that one (which is then not offered, see
    * the client's `dashboardSlotsFor`). A stored layout that docks the other box gets this one there.
@@ -74,7 +76,8 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
   'core.dock': spec('core.dock', { core: true, dock: false, required: true, fixed: true, minW: 12 }),
   routine: spec('routine', { minW: 5 }),
   focus: spec('focus', { minW: 3 }),
-  counters: spec('counters', { minW: 4 }),
+  /** S46 (D-245): gives way to the timer row when today's goal and the Class Points box need the second row. */
+  counters: spec('counters', { minW: 4, movesTo: { after: 'core.timer' } }),
   attendance: spec('attendance', { row: false, defaultPlace: 'dock' }),
   assistant: spec('assistant', { defaultPlace: 'dock' }),
   secret: spec('secret', { defaultPlace: 'dock' }),
@@ -85,7 +88,7 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
    * S25d (D-188): today's goal, in the second row right after today's focus when the class turns it on
    * (the counters give the width), so it never takes a row of height from the student grid.
    */
-  lessonGoal: spec('lessonGoal', { minW: 3, nextTo: { key: 'focus', w: 4 } }),
+  lessonGoal: spec('lessonGoal', { minW: 3, nextTo: [{ key: 'focus', w: 4 }] }),
   /**
    * S38a (D-219, D-226): the Class Points give screen. In the dock it is the one "Points and achievements"
    * button; as a box it is that screen on the board, like every other panel. (Until S45 its box was a
@@ -93,14 +96,31 @@ export const BOX_CATALOGUE: Readonly<Record<BoxKey, BoxSpec>> = {
    */
   classPoints: spec('classPoints', { defaultPlace: 'dock', minW: 4, takesPlaceOf: 'achievements' }),
   /**
-   * S45 (D-234): the Class Points box the class reads (the last points given), separate from the give
-   * button. On the board from the start (the owner, 2026-12-01): in the second row after the counters (focus 3, counters 6,
-   * box 3: the width the counters need without wrapping; 4/5/3 and the timer row broke the 40-children fit), so no row changes height. Taken off by the teacher it is parked (`parked`).
+   * S45 (D-234), S46 (D-245): the Class Points box the class reads (the last points given), separate from the
+   * give button. On the board from the start (the owner, 2026-12-01), in the second row: after today's goal when
+   * the class has one (focus 3, goal 6, box 3; the counters give way to the timer row, `movesTo`), else after the
+   * counters (focus 3, counters 6, box 3: the width the counters need without wrapping), else after the focus.
+   * No row changes height. Taken off by the teacher it is parked (`parked`).
    */
-  classPointsBoard: spec('classPointsBoard', { minW: 3, parked: true, nextTo: { key: 'counters', w: 3 }, nextToFallback: { key: 'focus', w: 3 }, rowWidths: { focus: 3, counters: 6, classPointsBoard: 3 } }),
+  classPointsBoard: spec('classPointsBoard', { minW: 3, parked: true, nextTo: [{ key: 'lessonGoal', w: 3 }, { key: 'counters', w: 3 }, { key: 'focus', w: 3 }] }),
 };
 
 export const isBoxKey = (k: string): k is BoxKey => (BOX_KEYS as readonly string[]).includes(k);
+
+/**
+ * S46 (D-245): the widths a row gets when boxes are added to it automatically and it then holds exactly
+ * these boxes. Applied only while the row was at the widths the board gives by itself (the default board or
+ * one of these shapes): a teacher's own widths are kept, and the widest box gives the room (D-234).
+ */
+export const ROW_SHAPES: readonly Readonly<Partial<Record<BoxKey, number>>>[] = [
+  // Today's goal beside the focus (D-188).
+  { focus: 3, lessonGoal: 4, counters: 5 },
+  // The Class Points box beside the counters (D-234).
+  { focus: 3, counters: 6, classPointsBoard: 3 },
+  // Today's goal and the Class Points box together; the counters beside the timer (D-245).
+  { focus: 3, lessonGoal: 6, classPointsBoard: 3 },
+  { routine: 5, 'core.timer': 3, counters: 4 },
+];
 
 export const LayoutBox = z.object({ key: z.enum(BOX_KEYS), w: z.number().int().min(1).max(LAYOUT_COLUMNS) }).strict();
 export const LayoutRow = z.object({ h: z.number().int().min(1).max(LAYOUT_ROWS), boxes: z.array(LayoutBox).min(1).max(MAX_BOXES_PER_ROW) }).strict();
@@ -307,9 +327,9 @@ export function insertNewRow(l: ClassroomLayout, at: number, key: BoxKey, h: num
 
 /**
  * Where the default layout puts a row box: its row's other boxes (partners), index and size. A box that
- * is not in the default layout but names a `nextTo` box goes right after that box, in that box's row.
+ * is not in the default layout goes right after its `near` box (one of its `nextTo` boxes), in that box's row.
  */
-function defaultPlacement(key: BoxKey, near: { key: BoxKey; w: number } | undefined = BOX_CATALOGUE[key].nextTo) {
+function defaultPlacement(key: BoxKey, near?: { key: BoxKey; w: number }) {
   const ri = DEFAULT_LAYOUT.rows.findIndex((r) => r.boxes.some((b) => b.key === key));
   if (ri < 0) {
     if (!near) return null;
@@ -321,15 +341,34 @@ function defaultPlacement(key: BoxKey, near: { key: BoxKey; w: number } | undefi
   return { ri, index, w: row.boxes[index]!.w, h: row.h, partners: row.boxes.filter((b) => b.key !== key).map((b) => b.key), after: null };
 }
 
+/** The places a box may be added beside, in order: its partners from the default layout, else its `nextTo` boxes. */
+function placements(key: BoxKey) {
+  const inDefault = DEFAULT_LAYOUT.rows.some((r) => r.boxes.some((b) => b.key === key));
+  const all = inDefault ? [defaultPlacement(key)] : (BOX_CATALOGUE[key].nextTo ?? []).map((n) => defaultPlacement(key, n));
+  return all.filter((c): c is NonNullable<typeof c> => c !== null);
+}
+
+type Widths = readonly { key: BoxKey; w: number }[];
+const defaultWidth = (k: BoxKey) => DEFAULT_LAYOUT.rows.flatMap((r) => r.boxes).find((b) => b.key === k)?.w;
+const shapeHolds = (boxes: Widths, shape: Partial<Record<BoxKey, number>>) => boxes.length === Object.keys(shape).length && boxes.every((b) => shape[b.key] !== undefined);
+/** Widths the board gives a row by itself: every box at its default-board width, or exactly one of the `ROW_SHAPES`. */
+const automaticWidths = (boxes: Widths) => boxes.every((b) => defaultWidth(b.key) === b.w) || ROW_SHAPES.some((s) => shapeHolds(boxes, s) && boxes.every((b) => s[b.key] === b.w));
+
+/** A row that held automatic widths `before` a box was added gets the `ROW_SHAPES` widths for its boxes now (a teacher's own widths are kept). */
+function applyRowShape(row: LayoutRow, before: Widths) {
+  if (!automaticWidths(before)) return;
+  const shape = ROW_SHAPES.find((s) => shapeHolds(row.boxes, s) && row.boxes.every((b) => s[b.key]! >= BOX_CATALOGUE[b.key].minW));
+  if (shape) for (const b of row.boxes) b.w = shape[b.key]!;
+}
+
 /**
- * Add a box to the rows: beside its partners from the default layout (or its `nextTo` box, else its `nextToFallback`)
- * when they are there, else (unless `onlyBesidePartners`) in a new row above the student grid, else in any row with room.
+ * Add a box to the rows: beside its partners from the default layout (or after the first of its `nextTo` boxes that is in a
+ * row with room) when they are there, else (unless `onlyBesidePartners`) in a new row above the student grid, else in any
+ * row with room. `beforeRows` are the rows to judge "automatic widths" by (the rows before a make-room step moved a box).
  * Returns false when it fits nowhere.
  */
-export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyBesidePartners = false): boolean {
-  const spec = BOX_CATALOGUE[key];
-  const inDefault = DEFAULT_LAYOUT.rows.some((r) => r.boxes.some((b) => b.key === key));
-  const candidates = (inDefault ? [defaultPlacement(key)] : [spec.nextTo, spec.nextToFallback].map((n) => defaultPlacement(key, n))).filter((c): c is NonNullable<typeof c> => c !== null);
+export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyBesidePartners = false, beforeRows: readonly LayoutRow[] = l.rows): boolean {
+  const candidates = placements(key);
   const d = candidates[0];
   for (const c of candidates) {
     const ri = l.rows.findIndex((r) => r.boxes.some((b) => c.partners.includes(b.key)));
@@ -338,13 +377,9 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyB
     // Same side of its partners as in the default layout (or right after its `nextTo` box).
     const firstPartner = row.boxes.findIndex((b) => c.partners.includes(b.key));
     const index = c.after ? row.boxes.findIndex((b) => b.key === c.after) + 1 : c.index === 0 ? firstPartner : row.boxes.length;
-    const before = row.boxes.map((b) => ({ key: b.key, w: b.w }));
+    const before = (beforeRows[ri] ?? row).boxes.map((b) => ({ key: b.key, w: b.w }));
     if (!insertIntoRow(l, ri, index, key, c.w)) continue;
-    // `rowWidths`: the widths this box wants its row to have, only when the row held exactly those boxes at their default widths.
-    const want = spec.rowWidths;
-    const defaultW = (k: BoxKey) => DEFAULT_LAYOUT.rows.flatMap((r) => r.boxes).find((b) => b.key === k)?.w;
-    const fits = want && row.boxes.length === Object.keys(want).length && before.every((b) => defaultW(b.key) === b.w) && row.boxes.every((b) => want[b.key] !== undefined && want[b.key]! >= BOX_CATALOGUE[b.key].minW);
-    if (fits) for (const b of row.boxes) b.w = want[b.key]!;
+    applyRowShape(row, before);
     return true;
   }
   const si = studentsRowIndex(l);
@@ -352,6 +387,42 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyB
   if (insertNewRow(l, si >= 0 ? si : 0, key, d?.h ?? preferredH)) return true;
   for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, BOX_CATALOGUE[key].minW)) return true;
   return false;
+}
+
+/** S46 (D-245): move a box that may give way right after `after`, in that box's row, at its minimum width (false: changed nothing usable). */
+function moveAfter(l: ClassroomLayout, key: BoxKey, after: BoxKey): boolean {
+  const rowOf = (k: BoxKey) => l.rows.findIndex((r) => r.boxes.some((b) => b.key === k));
+  const from = rowOf(key);
+  if (from < 0 || rowOf(after) < 0 || rowOf(after) === from) return false;
+  removeFromRows(l, key);
+  const to = rowOf(after);
+  const row = l.rows[to]!;
+  const before = row.boxes.map((b) => ({ key: b.key, w: b.w }));
+  if (!insertIntoRow(l, to, row.boxes.findIndex((b) => b.key === after) + 1, key, BOX_CATALOGUE[key].minW)) return false;
+  applyRowShape(row, before);
+  return true;
+}
+
+/**
+ * S46 (D-245): add a box beside its partners without a new row. When the row of the first partner that is on the board has
+ * no room, the boxes of that row that may give way (`movesTo`; never the partner itself) move first, on a copy that is kept
+ * only when the box then fits. The same in whatever order the boxes become available. Returns false (and changes nothing)
+ * when it does not fit.
+ */
+export function addBesidePartners(l: ClassroomLayout, key: BoxKey): boolean {
+  if (addRowBox(l, key, 1, true)) return true;
+  const first = placements(key).find((c) => l.rows.some((r) => r.boxes.some((b) => c.partners.includes(b.key))));
+  if (!first) return false;
+  const ri = l.rows.findIndex((r) => r.boxes.some((b) => first.partners.includes(b.key)));
+  const movers = l.rows[ri]!.boxes.map((b) => b.key).filter((k) => BOX_CATALOGUE[k].movesTo && !first.partners.includes(k));
+  if (!movers.length) return false;
+  const c = cloneLayout(l);
+  for (const m of movers) if (!moveAfter(c, m, BOX_CATALOGUE[m].movesTo!.after)) return false;
+  // Moving a box out of a row it shares with a partner never removes or adds a row, so the row indices still match `l`.
+  if (!addRowBox(c, key, 1, true, l.rows)) return false;
+  l.rows = c.rows;
+  l.dock = c.dock;
+  return true;
 }
 
 /**
@@ -411,24 +482,27 @@ export function effectiveLayout(storedRaw: unknown, available: ReadonlySet<BoxKe
   for (const k of BOX_KEYS) {
     if (!isAvailable(k) || placed.has(k)) continue;
     const s = BOX_CATALOGUE[k];
-    if (s.defaultPlace === 'row' && !s.parked) {
-      // Beside its partners; when a parked-kind box (the Class Points box) is what fills the row, that box is parked so this one
-      // fits without a new row (Today's goal wins, D-188: the student grid keeps its height).
-      if (addRowBox(l, k, 1, true)) continue;
-      const c = cloneLayout(l);
-      const evicted = c.rows.flatMap((r) => r.boxes.map((b) => b.key)).filter((x) => BOX_CATALOGUE[x].parked);
-      for (const x of evicted) {
-        removeFromRows(c, x);
-        c.dock.push(x);
+    if (s.defaultPlace === 'row') {
+      // Beside its partners, the boxes that may give way moving first (D-245), so no row changes height.
+      if (addBesidePartners(l, k)) continue;
+      if (!s.parked) {
+        // The last resort before a new row: a parked-kind box (the Class Points box) in the rows is parked so this one fits
+        // (Today's goal wins, D-188: the student grid keeps its height).
+        const c = cloneLayout(l);
+        const evicted = c.rows.flatMap((r) => r.boxes.map((b) => b.key)).filter((x) => BOX_CATALOGUE[x].parked);
+        for (const x of evicted) {
+          removeFromRows(c, x);
+          c.dock.push(x);
+        }
+        if (evicted.length && addBesidePartners(c, k)) {
+          l.rows = c.rows;
+          l.dock = c.dock;
+          continue;
+        }
+        if (addRowBox(l, k)) continue;
       }
-      if (evicted.length && addRowBox(c, k, 1, true)) {
-        l.rows = c.rows;
-        l.dock = c.dock;
-        continue;
-      }
+      // A parked box never takes a row of height from the student grid (40 children must fit): no room beside its partners, it is parked.
     }
-    // A parked box never takes a row of height from the student grid (40 children must fit): no room beside its partners, it is parked.
-    if (s.defaultPlace === 'row' && addRowBox(l, k, 1, s.parked)) continue;
     if (s.dock) l.dock.push(k);
   }
   return l;
