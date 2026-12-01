@@ -606,7 +606,7 @@ Decision D-200; no migration.
 
 ## S45 Class Points feedback round 1 (owner 2026-11-30 and 2026-12-01)
 
-What the owner found on the test site, and the three answers to the Class Points questions. Built by Fable (medium), not reviewed yet (row in `docs/design/fable-review-backlog.md`). No migration. Not deployed.
+What the owner found on the test site, and the three answers to the Class Points questions. Built by Fable (medium); Fable review 2026-12-01 (one finding fixed, D-239; `docs/design/fable-review-backlog.md`). No migration. Not deployed.
 
 - [x] Item 1 (D-235): change a child's character from the give screen ("Choose children"), by the same rule, command and audit as the board card
 - [x] Item 2 (D-234): the Class Points box (`classPointsBoard`, new key, on the board from the start beside the counters, parked only when that row has no room or the teacher removed it) and the give button (`classPoints`, "Give points") are two things; a layout stored before S45 keeps its box and gets the button (`migrateLayout`)
@@ -621,6 +621,8 @@ What the owner found on the test site, and the three answers to the Class Points
 - [x] Item 7 (D-233): hints for features somebody else switched off, across the teacher and administrator screens; rule in CONVENTIONS; not on children's screens
   - [ ] The owner confirms the always-visible notes with the default switches and the calmer module notes
 - [x] D-233 to D-237 confirmed by the owner (2026-12-01)
+- [x] Fable review 2026-12-01 of S38a to S38e, S39 to S44, the Astra second review with its fix passes, and S45 (D-238): the give screen as a box no longer lists the lesson's minus points by name (D-239); an administrator reset clears the account's sign-in lock (D-240)
+  - [ ] Open from the review: a warning when the late fill-in is left unsaved (owner); migrations 0039 to 0048 on a copy of a production-shaped database with a restore drill; the real-device checks above
 - [x] Item 8 (D-237, D-225 changed): a privilege owed notifies the teacher (`privilegeOwed`); the administrator sees minus counts in Class Points reports (AI tools never); one notification per give naming the children
   - [ ] The owner confirms "one notification per give" (he had no opinion)
   - [ ] The daily email names the children of a give row: not built (it adds them to the category's count)
