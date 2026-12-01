@@ -1,0 +1,414 @@
+/**
+ * One upload flow for character pictures (S46, D-244, CPT-20): one picture, many or a .zip. A teacher-area screen with the
+ * plain app look (no class theme).
+ *
+ * Chosen (or dropped) pictures show at once as round thumbnails, exactly what children will see (the server keeps the
+ * centre square, the circle shows it), with the file name and a name field prefilled from the file name when it is usable
+ * (`nameFromFileName`), otherwise empty and marked "Name needed" (an icon and words). Each has "Adjust (optional)" (move
+ * and zoom in the circle, `CircleAdjust`) and "Remove". A .zip is opened here into its pictures (`zipEntries`); a
+ * browser that cannot sends it as it is. Files too big or not a picture are shown with the reason and left out.
+ *
+ * The confirmation is the app's big tick, shown with the thumbnails. The button says what it does ("Add 5 pictures"); it is
+ * never silently disabled: while something is missing it is `aria-disabled`, described by the line under it that says
+ * what is missing, and pressing it emphasises that line and moves the focus to the first missing thing. The pictures go
+ * in requests of at most 50 pictures and 90 MB (`CHARACTER_BATCH`), one after another, each with the names of its
+ * pictures (`names`). After adding, "N pictures added" takes the focus, the new pictures are marked "New" in the library
+ * (`onAdded`), and pictures the server refused stay listed with their reason and "Try these again".
+ */
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { nameFromFileName } from '../../../shared/characterNames.ts';
+import * as C from '../../../shared/contracts/classPointCharacters.ts';
+import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
+import { upload } from '../../lib/api.ts';
+import { errorText } from '../../lib/errors.ts';
+import { useI18n } from '../../lib/i18n.tsx';
+import { Button } from '../../ui/Button.tsx';
+import { FilePick } from '../../ui/FilePick.tsx';
+import { useEditorLocales } from '../../ui/LangFields.tsx';
+import { IconAlert, IconCheck, IconImage, IconMove, IconNote, IconTrash, IconUndo, IconUpload } from '../../ui/icons.tsx';
+import type { EditState, PictureSource } from '../../ui/pictureCrop.ts';
+import { CHARACTER_LIBRARY_KEY as LIBRARY_KEY } from './classPointsClient.ts';
+import { CircleAdjust, openPicture } from './CircleAdjust.tsx';
+import { canOpenZips, isZip, zipEntries } from './zipEntries.ts';
+
+type Text = { key: Parameters<ReturnType<typeof useI18n>['t']>[0]; values?: Record<string, string | number> };
+
+export interface UploadItem {
+  id: string;
+  /** What is sent: the picture (or, without a zip reader, the zip as it is). */
+  file: File;
+  kind: 'picture' | 'zip';
+  /** Preview URL (an object URL of the picture, or of the adjusted square). */
+  url: string | null;
+  name: string;
+  /** The zip a picture came out of. */
+  zipName?: string;
+  /** Why it is left out (shown in words). */
+  refused: Text | null;
+  /** The adjusted 512 × 512 square, when "Adjust" was used. */
+  adjusted: Blob | null;
+  edit: EditState | null;
+}
+
+const PICTURE_TYPES = /^image\/(?:jpeg|png|webp)$/u;
+const PICTURE_NAMES = /\.(?:jpe?g|png|webp)$/iu;
+const MB = 1024 * 1024;
+/** Room for the multipart headers of a request (the server counts the files' bytes only, but a proxy counts the body). */
+const REQUEST_BYTES = C.CHARACTER_BATCH.maxBytes - MB;
+let seq = 0;
+
+/** Splits the pictures into requests of at most `maxPictures` pictures and `maxBytes` bytes, in order. */
+export function requestsOf<T>(items: readonly T[], size: (item: T) => number): T[][] {
+  const out: T[][] = [];
+  let cur: T[] = [];
+  let bytes = 0;
+  for (const it of items) {
+    const n = size(it);
+    if (cur.length && (cur.length >= C.CHARACTER_BATCH.maxPictures || bytes + n > REQUEST_BYTES)) {
+      out.push(cur);
+      cur = [];
+      bytes = 0;
+    }
+    cur.push(it);
+    bytes += n;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+/** What still keeps the pictures from being added, as the line under the button says it; null when nothing does. */
+export function missingLine(items: readonly UploadItem[], ticked: boolean): Text | null {
+  const usable = items.filter((i) => !i.refused);
+  if (!usable.length) return items.length ? { key: 'classPoints.upload.missing.none' } : null;
+  const unnamed = usable.filter((i) => i.kind === 'picture' && !i.name.trim()).length;
+  if (unnamed) return { key: ticked ? 'classPoints.upload.missing.names' : 'classPoints.upload.missing.namesThenTick', values: { count: unnamed } };
+  return ticked ? null : { key: 'classPoints.upload.missing.tick' };
+}
+
+export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) => void }) {
+  const { t, locale } = useI18n();
+  const locales = useEditorLocales();
+  const qc = useQueryClient();
+  const uid = useId();
+  const [items, setItems] = useState<UploadItem[]>([]);
+  const [ticked, setTicked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [tooMany, setTooMany] = useState(false);
+  const [emphasis, setEmphasis] = useState(0);
+  const [adjusting, setAdjusting] = useState<{ id: string; source: PictureSource | null } | null>(null);
+  const [outcome, setOutcome] = useState<{ added: number; failed: Array<{ item: UploadItem | null; file: string; reason: Text | string }> } | null>(null);
+  const tick = useRef<HTMLInputElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  const urls = useRef(new Set<string>());
+  // The names a file name gives follow the page's name fields: Turkish casing when they are Turkish only.
+  const nameLocale = locales.length === 1 ? locales[0]! : locale;
+
+  const makeUrl = (blob: Blob) => {
+    if (typeof URL.createObjectURL !== 'function') return null;
+    const url = URL.createObjectURL(blob);
+    urls.current.add(url);
+    return url;
+  };
+  const dropUrl = (url: string | null) => {
+    if (!url || !urls.current.has(url)) return;
+    urls.current.delete(url);
+    URL.revokeObjectURL(url);
+  };
+  // Every preview goes with the page.
+  useEffect(
+    () => () => {
+      for (const url of urls.current) URL.revokeObjectURL(url);
+      urls.current.clear();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (outcome) status.current?.focus();
+  }, [outcome]);
+
+  const pictureItem = (file: File, zipName?: string): UploadItem => {
+    const tooBig = file.size > UPLOAD_LIMITS.character_picture;
+    const picture = file.size > 0 && (PICTURE_TYPES.test(file.type) || (!file.type && PICTURE_NAMES.test(file.name)) || (file.type === 'application/octet-stream' && PICTURE_NAMES.test(file.name)));
+    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: (file.size / MB).toFixed(1) } } : picture ? null : { key: 'classPoints.upload.reason.notPicture' };
+    return { id: `u${(seq += 1)}`, file, kind: 'picture', url: picture && !tooBig ? makeUrl(file) : null, name: refused ? '' : nameFromFileName(file.name, nameLocale), ...(zipName ? { zipName } : {}), refused, adjusted: null, edit: null };
+  };
+  const refusedItem = (fileName: string, reason: Text): UploadItem => ({ id: `u${(seq += 1)}`, file: new File([], fileName), kind: 'picture', url: null, name: '', refused: reason, adjusted: null, edit: null });
+
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    setOutcome(null);
+    const next: UploadItem[] = [];
+    for (const f of files) {
+      if (!isZip(f)) next.push(pictureItem(f));
+      else if (!canOpenZips()) next.push({ id: `u${(seq += 1)}`, file: f, kind: 'zip', url: null, name: '', refused: null, adjusted: null, edit: null });
+      else {
+        const inside = await zipEntries(f);
+        if (typeof inside === 'string') next.push(refusedItem(f.name, { key: `classPoints.character.batch.reason.${inside}` }));
+        else {
+          for (const p of inside.files) next.push(pictureItem(p, f.name));
+          for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: t(`classPoints.character.batch.reason.${r.reason}`) } }));
+        }
+      }
+    }
+    setItems((cur) => {
+      const room = C.CHARACTER_PICTURES_PER_MINUTE - cur.filter((i) => !i.refused).length;
+      const kept: UploadItem[] = [];
+      let used = 0;
+      for (const it of next) {
+        if (it.refused || used < room) {
+          kept.push(it);
+          if (!it.refused) used += 1;
+        } else dropUrl(it.url);
+      }
+      setTooMany(kept.length < next.length);
+      return [...cur, ...kept];
+    });
+  }
+
+  const update = (id: string, patch: Partial<UploadItem>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const remove = (id: string) =>
+    setItems((cur) => {
+      const it = cur.find((i) => i.id === id);
+      if (it) dropUrl(it.url);
+      if (adjusting?.id === id) setAdjusting(null);
+      return cur.filter((i) => i.id !== id);
+    });
+  const startAdjust = async (it: UploadItem) => {
+    setAdjusting({ id: it.id, source: null });
+    const source = await openPicture(it.file);
+    setAdjusting((cur) => (cur?.id === it.id ? { id: it.id, source } : cur));
+  };
+
+  const usable = items.filter((i) => !i.refused);
+  const missing = missingLine(items, ticked);
+  const unnamed = usable.filter((i) => i.kind === 'picture' && !i.name.trim()).length;
+  const missingId = `${uid}-missing`;
+
+  function pressAdd() {
+    if (busy) return;
+    if (missing) {
+      setEmphasis((n) => n + 1);
+      const firstEmpty = usable.find((i) => i.kind === 'picture' && !i.name.trim());
+      if (firstEmpty) document.getElementById(`${uid}-name-${firstEmpty.id}`)?.focus();
+      else if (!ticked) tick.current?.focus();
+      return;
+    }
+    void send();
+  }
+
+  async function send() {
+    setBusy(true);
+    setAdjusting(null);
+    const en = locales.includes('en');
+    const tr = locales.includes('tr');
+    const pictures = usable.filter((i) => i.kind === 'picture');
+    const zips = usable.filter((i) => i.kind === 'zip');
+    const added: string[] = [];
+    const failed: Array<{ item: UploadItem | null; file: string; reason: Text | string }> = [];
+    const blobOf = (i: UploadItem) => (i.adjusted ? new File([i.adjusted], i.file.name, { type: 'image/png' }) : i.file);
+    for (const group of requestsOf(pictures, (i) => (i.adjusted ?? i.file).size)) {
+      try {
+        const r = await upload(C.uploadCharacterBatch, { confirmed: true, en, tr }, group.map(blobOf), undefined, undefined, { names: JSON.stringify(group.map((i) => i.name.trim())) });
+        group.forEach((item, k) => {
+          const res = r.results[k];
+          if (res?.picture) added.push(res.picture.id);
+          else failed.push({ item, file: item.file.name, reason: { key: `classPoints.character.batch.reason.${res?.reason ?? 'FAILED'}` } });
+        });
+      } catch (err) {
+        for (const item of group) failed.push({ item, file: item.file.name, reason: errorText(t, err) });
+      }
+    }
+    // A zip sent as it is (no zip reader here): one request of its own, so every answer is about its pictures.
+    for (const z of zips) {
+      try {
+        const r = await upload(C.uploadCharacterBatch, { confirmed: true, en, tr }, [z.file]);
+        for (const res of r.results) {
+          if (res.picture) added.push(res.picture.id);
+          else failed.push({ item: null, file: res.file, reason: { key: `classPoints.character.batch.reason.${res.reason ?? 'FAILED'}` } });
+        }
+      } catch (err) {
+        failed.push({ item: z, file: z.file.name, reason: errorText(t, err) });
+      }
+    }
+    await qc.invalidateQueries({ queryKey: LIBRARY_KEY });
+    // The thumbnails clear (their previews go, except those of pictures to try again) and the tick is asked again next time.
+    const keep = new Set(failed.flatMap((f) => (f.item ? [f.item.id] : [])));
+    for (const i of items) if (!keep.has(i.id)) dropUrl(i.url);
+    setItems([]);
+    setTicked(false);
+    setTooMany(false);
+    setBusy(false);
+    setOutcome({ added: added.length, failed });
+    if (added.length) onAdded(added);
+  }
+
+  const retry = () => {
+    if (!outcome) return;
+    const back = outcome.failed.flatMap((f) => (f.item ? [f.item] : []));
+    setItems((cur) => [...cur, ...back]);
+    setOutcome({ ...outcome, failed: outcome.failed.filter((f) => !f.item) });
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    void addFiles([...(e.dataTransfer?.files ?? [])]);
+  };
+  const textOf = (x: Text | string) => (typeof x === 'string' ? x : t(x.key, x.values));
+
+  return (
+    <section className="cc-card cc-stack cc-character-upload" aria-labelledby={`${uid}-title`} data-testid="character-upload">
+      <h2 id={`${uid}-title`} className="cc-h2">
+        {t('classPoints.upload.title')}
+      </h2>
+      <p>{t('classPoints.character.rules')}</p>
+      <p className="cc-muted">{t('classPoints.character.fileHint')}</p>
+      <div className="cc-upload-drop" onDragOver={(e) => e.preventDefault()} onDrop={onDrop} data-testid="character-drop">
+        <IconImage />
+        <p>{t('classPoints.upload.drop')}</p>
+        <FilePick id={`${uid}-files`} testId="character-files" label={t('classPoints.upload.choose')} icon={<IconImage />} accept={C.CHARACTER_BATCH_ACCEPT} multiple onFiles={(files) => void addFiles(files)} />
+      </div>
+      {tooMany ? (
+        <p className="cc-row cc-upload-note" role="status">
+          <IconAlert />
+          {t('classPoints.upload.tooMany', { max: C.CHARACTER_PICTURES_PER_MINUTE })}
+        </p>
+      ) : null}
+      {items.length ? (
+        <>
+          <p className="cc-upload-count" role="status" data-testid="character-upload-count">
+            {unnamed ? t('classPoints.upload.readyNeed', { ready: t('classPoints.upload.ready', { count: usable.length }), missing: t('classPoints.upload.needName', { count: unnamed }) }) : t('classPoints.upload.ready', { count: usable.length })}
+          </p>
+          <ul className="cc-upload-list" aria-label={t('classPoints.upload.list')}>
+            {items.map((it) => {
+              const fileId = `${uid}-file-${it.id}`;
+              const open = adjusting?.id === it.id;
+              return (
+                <li key={it.id} className="cc-upload-item" data-refused={it.refused ? '' : undefined} data-adjusting={open ? '' : undefined} data-testid="character-upload-item">
+                  {it.url ? (
+                    <img className="cc-character-art cc-upload-item__art" src={it.url} alt="" onError={() => !it.refused && !it.adjusted && update(it.id, { refused: { key: 'classPoints.upload.reason.notPicture' }, name: '' })} />
+                  ) : (
+                    <span className="cc-character-art cc-upload-item__art cc-upload-item__none" aria-hidden="true">
+                      {it.kind === 'zip' ? <IconNote /> : <IconImage />}
+                    </span>
+                  )}
+                  <p id={fileId} className="cc-upload-item__file">
+                    {it.zipName ? t('classPoints.upload.reason.inZip', { zip: it.zipName, reason: it.file.name }) : it.file.name}
+                  </p>
+                  {it.refused ? (
+                    <p className="cc-row cc-upload-item__reason" data-testid="character-upload-reason">
+                      <IconAlert />
+                      {textOf(it.refused)}
+                    </p>
+                  ) : it.kind === 'zip' ? (
+                    <p className="cc-muted">{t('classPoints.upload.zipAsOne')}</p>
+                  ) : (
+                    <div className="cc-field">
+                      <label htmlFor={`${uid}-name-${it.id}`} className="cc-field__label">
+                        {t('classPoints.upload.nameLabel', { file: it.file.name })}
+                      </label>
+                      <input
+                        id={`${uid}-name-${it.id}`}
+                        className="cc-input"
+                        value={it.name}
+                        maxLength={C.CHARACTER_NAME_MAX}
+                        aria-invalid={it.name.trim() ? undefined : true}
+                        aria-describedby={it.name.trim() ? undefined : `${uid}-need-${it.id}`}
+                        onChange={(e) => update(it.id, { name: e.target.value })}
+                        disabled={busy}
+                        data-testid="character-upload-name"
+                      />
+                      {it.name.trim() ? null : (
+                        <p id={`${uid}-need-${it.id}`} className="cc-row cc-upload-item__need" data-testid="character-name-needed">
+                          <IconAlert />
+                          {t('classPoints.upload.nameNeeded')}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <div className="cc-row cc-wrap cc-upload-item__tools">
+                    {!it.refused && it.kind === 'picture' && !open ? (
+                      <Button size="small" aria-describedby={fileId} onPress={() => void startAdjust(it)} isDisabled={busy} data-testid="character-adjust">
+                        <IconMove />
+                        {t('classPoints.upload.adjust')}
+                      </Button>
+                    ) : null}
+                    <Button size="small" aria-describedby={fileId} onPress={() => remove(it.id)} isDisabled={busy} data-testid="character-remove">
+                      <IconTrash />
+                      {t('classPoints.upload.remove')}
+                    </Button>
+                  </div>
+                  {open ? (
+                    adjusting.source ? (
+                      <CircleAdjust
+                        source={adjusting.source}
+                        fileName={it.file.name}
+                        {...(it.edit ? { initial: it.edit } : {})}
+                        onDone={(blob, edit) => {
+                          if (blob) {
+                            dropUrl(it.adjusted ? it.url : null);
+                            update(it.id, { adjusted: blob, edit, url: makeUrl(blob) ?? it.url });
+                          }
+                          setAdjusting(null);
+                        }}
+                      />
+                    ) : (
+                      <p className="cc-muted" role="status">
+                        {t('classPoints.upload.cannotOpen')}
+                      </p>
+                    )
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          <label className="cc-tick cc-tick--choice">
+            <input ref={tick} type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} disabled={busy} data-testid="character-confirm" />
+            <span>{t('classPoints.upload.confirm', { count: Math.max(1, usable.length) })}</span>
+          </label>
+          <div className="cc-stack cc-upload-send">
+            <Button variant="primary" size="big" onPress={pressAdd} aria-disabled={missing || busy ? true : undefined} aria-describedby={missing ? missingId : undefined} data-testid="character-add">
+              <IconUpload />
+              {t('classPoints.upload.add', { count: usable.length })}
+            </Button>
+            {missing ? (
+              <p id={missingId} key={emphasis} className="cc-row cc-upload-missing" data-emphasis={emphasis ? '' : undefined} data-testid="character-missing">
+                <IconNote />
+                {textOf(missing)}
+              </p>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {busy ? <p role="status">{t('classPoints.character.uploading')}</p> : null}
+      {outcome ? (
+        <div className="cc-stack cc-character-results" data-testid="character-upload-outcome">
+          <p ref={status} tabIndex={-1} className="cc-row cc-upload-added" role="status" data-testid="character-added">
+            <IconCheck />
+            {t('classPoints.upload.added', { count: outcome.added })}
+          </p>
+          {outcome.failed.length ? (
+            <>
+              <h3 className="cc-h3">{t('classPoints.upload.notAdded')}</h3>
+              <ul>
+                {outcome.failed.map((f, i) => (
+                  <li key={i} data-ok="false">
+                    <IconAlert />
+                    <span>
+                      <strong>{f.file}</strong>{' '}{textOf(f.reason)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {outcome.failed.some((f) => f.item) ? (
+                <Button onPress={retry} data-testid="character-retry">
+                  <IconUndo />
+                  {t('classPoints.upload.retry')}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}

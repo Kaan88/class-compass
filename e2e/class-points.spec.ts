@@ -15,6 +15,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import JSZip from 'jszip';
 import sharp from 'sharp';
 import { api, ensurePin, login } from './helpers.ts';
 
@@ -624,39 +625,75 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     await teacher.p.goto('/teacher/class-points-characters');
     const library = teacher.p.getByTestId('character-library');
     await expect(library.getByRole('heading', { name: 'Pebble Bot' })).toBeVisible();
-    const tick = library.getByRole('checkbox', { name: /no real child or private person; I may use this picture/ });
-    await tick.check();
-    await library.getByLabel('Picture name (English)').fill(name);
+    // S46 (D-244, CPT-20): one flow for one picture, several and a .zip: round thumbnails at once, names from usable file
+    // names, "Name needed" otherwise, the big tick, a button that says what it adds, "N pictures added" and "New".
+    const proj = test.info().project.name === 'mobile' ? 'Phone' : 'Board';
     const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#8ab6ba' } }).png().toBuffer();
-    await library.locator('#cc-character-file').setInputFiles({ name: 'fictional-kite.png', mimeType: 'image/png', buffer: png });
-    const [saved] = await Promise.all([
-      teacher.p.waitForResponse((r) => r.url().includes(`${lib}/pictures?`) && r.request().method() === 'POST' && r.ok()),
-      library.getByRole('button', { name: 'Upload picture' }).click(),
-    ]);
-    pictureId = (await saved.json()).id as string;
+    const files = library.getByTestId('character-files');
+    const addAndWait = async (label: string) => {
+      const [res] = await Promise.all([
+        teacher.p.waitForResponse((r) => r.url().includes(`${lib}/picture-batches?`) && r.request().method() === 'POST' && r.ok()),
+        library.getByRole('button', { name: label, exact: true }).click(),
+      ]);
+      return (await res.json()).results as Array<{ file: string; picture: { id: string } | null; reason: string | null }>;
+    };
+    await files.setInputFiles({ name: 'fictional-kite.png', mimeType: 'image/png', buffer: png });
+    const one = library.getByLabel('Name: fictional-kite.png');
+    await expect(one).toHaveValue('Fictional kite');
+    await one.fill(name);
+    const tick = library.getByRole('checkbox', { name: /This picture shows no real child or private person, and I may use it in my class/ });
+    await tick.check();
+    const first = await addAndWait('Add 1 picture');
+    pictureId = first[0]!.picture!.id;
+    await expect(library.getByTestId('character-added')).toHaveText('1 picture added to My characters.');
+    await expect(library.getByTestId('character-added')).toBeFocused();
     const row = library.getByRole('listitem').filter({ has: teacher.p.getByRole('heading', { name, exact: true }) });
     await expect(row).toBeVisible();
-    // S45 item 5: several pictures at once with one tick for the batch; every file gets its result in words.
-    await expect(tick).not.toBeChecked();
-    await tick.check();
-    await library.locator('#cc-character-files').setInputFiles([
-      { name: `${name}_one.png`, mimeType: 'image/png', buffer: png },
-      { name: `${name}-two.png`, mimeType: 'image/png', buffer: png },
+    await expect(row.getByTestId('character-new')).toHaveText('New');
+    // Several pictures: one without a usable name, one that is not a picture, one adjusted in the circle.
+    await files.setInputFiles([
+      { name: `${proj} Kite One.png`, mimeType: 'image/png', buffer: png },
+      { name: `${proj}-Kite-Two.png`, mimeType: 'image/png', buffer: png },
+      { name: 'IMG_2041.png', mimeType: 'image/png', buffer: png },
       { name: 'fictional notes.txt', mimeType: 'text/plain', buffer: Buffer.from('fictional notes') },
     ]);
-    await expect(library.getByText('Files chosen: 3')).toBeVisible();
-    const [batch] = await Promise.all([
-      teacher.p.waitForResponse((r) => r.url().includes(`${lib}/picture-batches?`) && r.request().method() === 'POST' && r.ok()),
-      library.getByRole('button', { name: 'Upload these pictures' }).click(),
-    ]);
-    for (const r of (await batch.json()).results as Array<{ picture: { id: string } | null }>) if (r.picture) batchIds.push(r.picture.id);
-    expect(batchIds).toHaveLength(2);
-    const batchResults = library.getByTestId('character-batch-results');
-    await expect(batchResults).toHaveAttribute('role', 'status');
-    await expect(batchResults).toContainText('Pictures added: 2. Not added: 1.');
-    await expect(batchResults.getByRole('listitem').filter({ hasText: 'fictional notes.txt' })).toContainText('this is not a JPG, PNG or WebP picture');
-    await expect(library.getByRole('heading', { name: `${name} one`, exact: true })).toBeVisible();
-    await expect(library.getByRole('heading', { name: `${name} two`, exact: true })).toBeVisible();
+    await expect(library.getByLabel(`Name: ${proj} Kite One.png`)).toHaveValue(`${proj} Kite One`);
+    await expect(library.getByLabel(`Name: ${proj}-Kite-Two.png`)).toHaveValue(`${proj} Kite Two`);
+    await expect(library.getByLabel('Name: IMG_2041.png')).toHaveValue('');
+    await expect(library.getByTestId('character-name-needed')).toHaveText('Name needed');
+    await expect(library.getByTestId('character-upload-reason')).toHaveText('Not a picture we can use. It will not be added.');
+    const addThree = library.getByRole('button', { name: 'Add 3 pictures', exact: true });
+    await expect(addThree).toHaveAttribute('aria-disabled', 'true');
+    await expect(library.getByTestId('character-missing')).toHaveText('One picture needs a name. Then tick the box above.');
+    // Not silently disabled: it can be reached and pressed (the keyboard here), and then the focus goes to what is missing.
+    await addThree.press('Enter');
+    await expect(library.getByLabel('Name: IMG_2041.png')).toBeFocused();
+    await library.getByLabel('Name: IMG_2041.png').fill(`${proj} Kite Three`);
+    const firstItem = library.getByTestId('character-upload-item').first();
+    await firstItem.getByRole('button', { name: 'Adjust (optional)' }).click();
+    const stage = firstItem.getByTestId('circle-adjust-stage');
+    await expect(stage).toBeFocused();
+    await stage.press('ArrowRight');
+    await firstItem.getByTestId('circle-adjust-done').click();
+    await expect(firstItem.getByTestId('circle-adjust')).toHaveCount(0);
+    await library.getByRole('checkbox', { name: /These pictures show no real child/ }).check();
+    for (const r of await addAndWait('Add 3 pictures')) if (r.picture) batchIds.push(r.picture.id);
+    expect(batchIds).toHaveLength(3);
+    await expect(library.getByTestId('character-added')).toHaveText('3 pictures added to My characters.');
+    for (const n of ['One', 'Two', 'Three']) await expect(library.getByRole('heading', { name: `${proj} Kite ${n}`, exact: true })).toBeVisible();
+    // A .zip opens into its pictures on the page.
+    const zip = new JSZip();
+    zip.file(`set/${proj} Kite Four.png`, png);
+    zip.file(`__MACOSX/._${proj} Kite Four.png`, 'fork');
+    zip.file(`${proj}_kite_five.png`, png);
+    await files.setInputFiles({ name: 'fictional set.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) });
+    await expect(library.getByTestId('character-upload-item')).toHaveCount(2);
+    await expect(library.getByLabel(`Name: ${proj}_kite_five.png`)).toHaveValue(`${proj} kite five`);
+    await library.getByRole('checkbox', { name: /These pictures show no real child/ }).check();
+    for (const r of await addAndWait('Add 2 pictures')) if (r.picture) batchIds.push(r.picture.id);
+    expect(batchIds).toHaveLength(5);
+    await expect(library.getByTestId('character-new')).toHaveCount(6);
+    await axe(teacher.p, '[data-testid="character-library"]');
     const initialGroup = `Garden ${name}`;
     const renamedGroup = `Woodland ${name}`;
     await library.getByRole('button', { name: 'Make a character in stages' }).click();

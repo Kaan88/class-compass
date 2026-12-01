@@ -59,6 +59,10 @@ export const uploadCharacter = endpoint({
 /**
  * Several pictures in one request (S45): multipart with up to `maxPictures` `file` parts, each a still picture or a
  * .zip of pictures. Every picture passes the single upload's checks; the limits bound what one request can cost.
+ * S46 (D-244): an optional text field `names` before the file parts: a JSON array of at most `maxPictures` names (each at
+ * most `CHARACTER_NAME_MAX` after trimming), index-aligned with the picture parts in order (a .zip part has no entry). An
+ * empty entry, or a picture without one, is named from its file name (`nameFromFileName`); a malformed field refuses the
+ * request (`BAD_REQUEST`) before a file is read; a field after the first file part is ignored.
  */
 const MB = 1024 * 1024;
 export const CHARACTER_BATCH = {
@@ -73,6 +77,11 @@ export const CHARACTER_BATCH = {
   /** Bytes unpacked from zips per request, counted while unpacking. */
   zipMaxInflatedBytes: 100 * MB,
 } as const;
+/**
+ * Pictures an account may have re-encoded in one minute, single uploads and batches together (S45, D-236): the server's
+ * budget (`pictureBudget.ts`); the upload page holds at most this many pictures at a time (S46, D-244).
+ */
+export const CHARACTER_PICTURES_PER_MINUTE = 150;
 /** `accept` hint of the batch picker; the server decides by content. */
 export const CHARACTER_BATCH_ACCEPT = 'image/jpeg,image/png,image/webp,.zip,application/zip';
 /** Why one file of a batch was not added. The first eight are the single upload's reasons. */

@@ -1,50 +1,78 @@
 // @vitest-environment jsdom
 /**
- * "My characters" (S45 items 5 to 7, CPT-12): uploads switched off are said in words, a batch is one request with
- * one tick and every file's result is shown calmly, and the page shows no native file input. Fictional data only.
+ * "My characters" upload (S45 items 5 to 7; S46, D-244, CPT-20): uploads switched off are said in words; one flow for one,
+ * many or a .zip: thumbnails at once with names from usable file names and "Name needed" otherwise, Remove, files too big
+ * or not a picture shown with their reason and left out, a button that says what it does and a line that says what is
+ * missing, requests of at most 50 pictures with a name each, "N pictures added" taking the focus and "New" in the library,
+ * previews released. Fictional data only.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import JSZip from 'jszip';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CHARACTER_BATCH } from '../../src/shared/contracts/classPointCharacters.ts';
+import { CHARACTER_BATCH, CHARACTER_PICTURES_PER_MINUTE } from '../../src/shared/contracts/classPointCharacters.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { en, tr } from '../messages.ts';
 
 let uploadsEnabled = true;
-const uploads: Array<{ path: string; input: Record<string, unknown>; files: string[] }> = [];
+let library: Array<{ id: string; name: { en: string } }> = [];
+type Sent = { path: string; input: Record<string, unknown>; files: string[]; types: string[]; names: string[] | null };
+const uploads: Sent[] = [];
+const allAdded = (sent: Sent) => ({ results: sent.files.map((f, i) => ({ file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names?.[i] ?? f } } })) });
+let answer: (sent: Sent) => unknown = allAdded;
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/client/lib/api.ts')>();
   return {
     ...actual,
     call: vi.fn(async (ep: { path: string; method: string }) => {
       if (ep.path === '/api/teacher/contexts') return { contexts: [], media: {}, available: {} };
-      if (ep.path === '/api/teacher/class-points/characters') return { uploadsEnabled, pictures: [], contexts: [], groups: [] };
+      if (ep.path === '/api/teacher/class-points/characters') return { uploadsEnabled, pictures: library.map((p) => ({ ...p, starting: false, archived: false, characterId: null, stage: null, uses: [] })), contexts: [], groups: [] };
       throw new Error(`unexpected ${ep.method} ${ep.path}`);
     }),
-    upload: vi.fn(async (ep: { path: string }, input: Record<string, unknown>, file: File | File[]) => {
-      uploads.push({ path: ep.path, input, files: (Array.isArray(file) ? file : [file]).map((f) => f.name) });
-      return {
-        results: [
-          { file: 'kite_mouse.png', reason: null, picture: { id: 'pic-1', name: { en: 'kite mouse' } } },
-          { file: 'notes.txt', reason: 'FILE_TYPE_NOT_ALLOWED', picture: null },
-          { file: 'moving.webp', reason: 'IMAGE_ANIMATED', picture: null },
-        ],
-      };
+    upload: vi.fn(async (ep: { path: string }, input: Record<string, unknown>, file: File | File[], _name?: string, _progress?: unknown, fields?: Record<string, string>) => {
+      const list = Array.isArray(file) ? file : [file];
+      const sent: Sent = { path: ep.path, input, files: list.map((f) => f.name), types: list.map((f) => f.type), names: fields?.names ? (JSON.parse(fields.names) as string[]) : null };
+      uploads.push(sent);
+      const r = answer(sent) as { results: Array<{ picture: { id: string; name: { en: string } } | null }> };
+      for (const x of r.results) if (x.picture) library.push(x.picture);
+      return r;
     }),
   };
 });
 
 const { CharacterLibrary } = await import('../../src/client/modules/classPoints/CharacterLibrary.tsx');
+const { missingLine, requestsOf } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
 
+const created: string[] = [];
+const revoked: string[] = [];
 const renderPage = (locale: 'en' | 'tr' = 'en') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={qc}><I18nProvider locale={locale}><CharacterLibrary /></I18nProvider></QueryClientProvider>);
 };
-const picture = (name: string) => new File(['fictional'], name, { type: 'image/png' });
+const picture = (name: string, size = 9, type = 'image/png') => new File([new Uint8Array(size)], name, { type });
+const choose = async (files: File[]) => {
+  const input = (await screen.findByTestId('character-files')) as HTMLInputElement;
+  await act(async () => {
+    fireEvent.change(input, { target: { files } });
+  });
+};
+const items = () => screen.queryAllByTestId('character-upload-item');
+const nameField = (file: string) => screen.getByLabelText(en['classPoints.upload.nameLabel'].replace('{file}', file)) as HTMLInputElement;
 
 beforeEach(() => {
   uploadsEnabled = true;
+  library = [];
   uploads.length = 0;
+  created.length = 0;
+  revoked.length = 0;
+  answer = allAdded;
+  let n = 0;
+  URL.createObjectURL = vi.fn(() => {
+    const url = `blob:fictional-${(n += 1)}`;
+    created.push(url);
+    return url;
+  });
+  URL.revokeObjectURL = vi.fn((url: string) => void revoked.push(url));
 });
 afterEach(cleanup);
 
@@ -61,82 +89,149 @@ it.each([['en', en], ['tr', tr]] as const)('S45 item 7: with uploads switched of
   expect(screen.getByRole('button', { name: messages['classPoints.character.makeGroup'] })).toBeTruthy();
 });
 
-it('S45 item 5: several files go up as one request with one tick; every file gets its result in words, in a status region', async () => {
+it('CPT-20: thumbnails come at once, before the tick; names from usable file names, "Name needed" otherwise; Remove; refused files with their reason, left out', async () => {
   renderPage();
-  const tick = await screen.findByRole('checkbox', { name: en['classPoints.character.confirm'] });
-  expect(screen.queryByTestId('character-batch-files')).toBeNull(); // nothing to choose before the tick
-  fireEvent.click(tick);
-  const input = screen.getByTestId('character-batch-files') as HTMLInputElement;
+  const input = (await screen.findByTestId('character-files')) as HTMLInputElement;
   expect(input.multiple).toBe(true);
   expect(input.accept).toContain('.zip');
   expect(input.className).toContain('cc-visually-hidden'); // never the browser's own file input
-  const send = screen.getByRole('button', { name: en['classPoints.character.uploadMany'] });
-  expect(send.hasAttribute('disabled')).toBe(true);
-  fireEvent.change(input, { target: { files: [picture('kite_mouse.png'), picture('notes.txt'), picture('moving.webp')] } });
-  expect(screen.getByText('Files chosen: 3')).toBeTruthy();
-  fireEvent.click(send);
-  const results = await screen.findByTestId('character-batch-results');
-  expect(uploads).toEqual([{ path: '/api/teacher/class-points/characters/picture-batches', input: { confirmed: true, en: true, tr: true }, files: ['kite_mouse.png', 'notes.txt', 'moving.webp'] }]);
-  expect(results.getAttribute('role')).toBe('status');
-  expect(results.textContent).toContain('Pictures added: 1. Not added: 2.');
-  const rows = within(results).getAllByRole('listitem');
-  expect(rows.map((r) => r.textContent)).toEqual([
-    'kite_mouse.png Added as “kite mouse”.',
-    `notes.txt ${en['classPoints.character.batch.reason.FILE_TYPE_NOT_ALLOWED']}`,
-    `moving.webp ${en['classPoints.character.batch.reason.IMAGE_ANIMATED']}`,
+  expect(screen.queryByRole('checkbox')).toBeNull(); // the tick comes with the thumbnails
+  expect(screen.getByText(en['classPoints.character.fileHint'])).toBeTruthy();
+  expect(en['classPoints.character.fileHint']).toContain('circle');
+  await choose([picture('Pebble_Bot.png'), picture('IMG_2041.jpg', 9, 'image/jpeg'), picture('night_owl_v2_final.png'), picture('big_drawing.png', 12.4 * 1024 * 1024 + 1), picture('notes.txt', 9, 'text/plain'), picture('fox-friend.webp', 9, 'image/webp')]);
+  expect(items()).toHaveLength(6);
+  // Round previews of the pictures that can be used (object URLs of the files).
+  expect(document.querySelectorAll('img.cc-character-art')).toHaveLength(4);
+  expect(nameField('Pebble_Bot.png').value).toBe('Pebble Bot');
+  expect(nameField('night_owl_v2_final.png').value).toBe('Night owl');
+  expect(nameField('fox-friend.webp').value).toBe('Fox friend');
+  expect(nameField('IMG_2041.jpg').value).toBe('');
+  expect(nameField('IMG_2041.jpg').getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getAllByTestId('character-name-needed')).toHaveLength(1);
+  expect(screen.getByTestId('character-name-needed').textContent).toBe(en['classPoints.upload.nameNeeded']);
+  const reasons = screen.getAllByTestId('character-upload-reason').map((r) => r.textContent);
+  expect(reasons).toEqual([en['classPoints.upload.reason.tooBig'].replace('{size}', '12.4'), en['classPoints.upload.reason.notPicture']]);
+  // A refused file has only Remove; the count leaves it out.
+  const refused = items().filter((li) => li.hasAttribute('data-refused'));
+  expect(refused).toHaveLength(2);
+  for (const li of refused) expect(within(li).queryByTestId('character-adjust')).toBeNull();
+  expect(screen.getByTestId('character-upload-count').textContent).toBe('4 pictures ready · 1 needs a name');
+  expect(screen.getByTestId('character-add').textContent).toBe('Add 4 pictures');
+  // The tick is the app's big tick, worded for many.
+  const tick = screen.getByRole('checkbox', { name: en['classPoints.upload.confirm_other'] });
+  expect(tick.closest('label')!.className).toBe('cc-tick cc-tick--choice');
+  // Remove releases the preview.
+  const before = revoked.length;
+  fireEvent.click(within(items()[0]!).getByTestId('character-remove'));
+  expect(items()).toHaveLength(5);
+  expect(revoked.length).toBe(before + 1);
+});
+
+it('CPT-20: with something missing the button stays focusable, aria-disabled and described by the line that says what; pressing it moves the focus there', async () => {
+  renderPage();
+  await choose([picture('IMG_0001.png'), picture('DSC0042.png'), picture('kite_mouse.png')]);
+  const add = screen.getByTestId('character-add');
+  expect(add.hasAttribute('disabled')).toBe(false);
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  const line = screen.getByTestId('character-missing');
+  expect(add.getAttribute('aria-describedby')).toBe(line.id);
+  expect(line.textContent).toBe(en['classPoints.upload.missing.namesThenTick_other'].replace('{count}', '2'));
+  fireEvent.click(add);
+  expect(uploads).toHaveLength(0);
+  await waitFor(() => expect(document.activeElement).toBe(nameField('IMG_0001.png')));
+  expect(screen.getByTestId('character-missing').hasAttribute('data-emphasis')).toBe(true);
+  fireEvent.change(nameField('IMG_0001.png'), { target: { value: 'Moon Moth' } });
+  expect(screen.getByTestId('character-missing').textContent).toBe(en['classPoints.upload.missing.namesThenTick_one']);
+  fireEvent.change(nameField('DSC0042.png'), { target: { value: 'Sun Cat' } });
+  expect(screen.getByTestId('character-missing').textContent).toBe(en['classPoints.upload.missing.tick']);
+  fireEvent.click(add);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox')));
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.queryByTestId('character-missing')).toBeNull();
+  expect(add.hasAttribute('aria-disabled')).toBe(false);
+});
+
+it('CPT-20: adding sends the names with the pictures; "N pictures added" takes the focus, the thumbnails and the tick clear, the new pictures are marked New, previews released', async () => {
+  renderPage();
+  await choose([picture('Pebble_Bot.png'), picture('IMG_2041.png'), picture('fox-friend.webp', 9, 'image/webp')]);
+  fireEvent.change(nameField('IMG_2041.png'), { target: { value: 'Kite Mouse' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.getByTestId('character-add').textContent).toBe('Add 3 pictures');
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  expect(uploads).toEqual([
+    { path: '/api/teacher/class-points/characters/picture-batches', input: { confirmed: true, en: true, tr: true }, files: ['Pebble_Bot.png', 'IMG_2041.png', 'fox-friend.webp'], types: ['image/png', 'image/png', 'image/webp'], names: ['Pebble Bot', 'Kite Mouse', 'Fox friend'] },
   ]);
-  expect(rows.map((r) => r.getAttribute('data-ok'))).toEqual(['true', 'false', 'false']);
-  // The tick is asked again for the next batch.
-  await waitFor(() => expect((screen.getByRole('checkbox', { name: en['classPoints.character.confirm'] }) as HTMLInputElement).checked).toBe(false));
-  expect(screen.queryByTestId('character-batch-files')).toBeNull();
+  const added = await screen.findByTestId('character-added');
+  expect(added.textContent).toBe('3 pictures added to My characters.');
+  await waitFor(() => expect(document.activeElement).toBe(added));
+  expect(items()).toHaveLength(0);
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  await waitFor(() => expect(screen.getAllByTestId('character-new')).toHaveLength(3));
+  expect(screen.getAllByTestId('character-new')[0]!.textContent).toBe(en['classPoints.character.newMark']);
+  for (const url of created) expect(revoked).toContain(url);
 });
 
-it('FR3: when an upload is over the focus is not lost with the controls that go: a batch puts it on the answer, one picture on the tick', async () => {
+it('CPT-20: more than 50 pictures go in several requests, one after another; refused ones stay listed with their reason and "Try these again"', async () => {
   renderPage();
-  fireEvent.click(await screen.findByRole('checkbox', { name: en['classPoints.character.confirm'] }));
-  fireEvent.change(screen.getByTestId('character-batch-files'), { target: { files: [picture('kite_mouse.png')] } });
-  const send = screen.getByRole('button', { name: en['classPoints.character.uploadMany'] });
-  send.focus();
-  fireEvent.click(send);
-  const results = await screen.findByTestId('character-batch-results');
-  await waitFor(() => expect(document.activeElement).toBe(within(results).getByRole('heading', { name: en['classPoints.character.batch.title'] })));
-
-  const tick = screen.getByRole('checkbox', { name: en['classPoints.character.confirm'] });
-  await waitFor(() => expect((tick as HTMLInputElement).checked).toBe(false));
-  fireEvent.click(tick);
-  fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'Kite mouse' } });
-  fireEvent.change(document.getElementById('cc-character-file')!, { target: { files: [picture('kite_mouse.png')] } });
-  const one = screen.getByRole('button', { name: en['classPoints.character.uploadOne'] });
-  await waitFor(() => expect(one.hasAttribute('disabled')).toBe(false));
-  one.focus();
-  fireEvent.click(one);
-  await waitFor(() => expect(screen.queryByRole('button', { name: en['classPoints.character.uploadOne'] })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(tick));
+  answer = (sent) => ({ results: sent.files.map((f, i) => (f === 'pic 07.png' ? { file: f, reason: 'IMAGE_ANIMATED', picture: null } : { file: f, reason: null, picture: { id: `pic-${uploads.length}-${i}`, name: { en: sent.names![i]! } } })) });
+  await choose(Array.from({ length: CHARACTER_BATCH.maxPictures + 1 }, (_, i) => picture(`pic ${String(i).padStart(2, '0')}.png`)));
+  expect(nameField('pic 00.png').value).toBe('Pic'); // "00" is a number and is left out
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  expect(uploads.map((u) => u.files.length)).toEqual([CHARACTER_BATCH.maxPictures, 1]);
+  expect(uploads.every((u) => u.names!.length === u.files.length)).toBe(true);
+  expect((await screen.findByTestId('character-added')).textContent).toBe(`${CHARACTER_BATCH.maxPictures} pictures added to My characters.`);
+  const outcome = screen.getByTestId('character-upload-outcome');
+  expect(outcome.textContent).toContain('pic 07.png');
+  expect(outcome.textContent).toContain(en['classPoints.character.batch.reason.IMAGE_ANIMATED']);
+  fireEvent.click(screen.getByTestId('character-retry'));
+  expect(items()).toHaveLength(1);
+  expect(nameField('pic 07.png').value).toBe('Pic');
 });
 
-it('S45 item 5: more files than one batch holds are not sent; the page says how many fit', async () => {
+it('CPT-20: a .zip opens into its pictures here, named from their file names; what is not a picture is shown with its reason', async () => {
+  const zip = new JSZip();
+  zip.file('animals/Moon_Moth.png', new Uint8Array([1, 2, 3]));
+  zip.file('__MACOSX/._Moon_Moth.png', 'fork');
+  zip.file('Screenshot 2026-11-30.png', new Uint8Array([4, 5]));
+  zip.file('notes.txt', 'fictional');
+  const data = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   renderPage();
-  fireEvent.click(await screen.findByRole('checkbox', { name: en['classPoints.character.confirm'] }));
-  const many = Array.from({ length: CHARACTER_BATCH.maxPictures + 1 }, (_, i) => picture(`picture ${i}.png`));
-  fireEvent.change(screen.getByTestId('character-batch-files'), { target: { files: many } });
-  expect(screen.getByText(`Choose at most ${CHARACTER_BATCH.maxPictures} files at a time.`)).toBeTruthy();
-  expect(screen.getByRole('button', { name: en['classPoints.character.uploadMany'] }).hasAttribute('disabled')).toBe(true);
-  expect(uploads).toEqual([]);
+  await choose([new File([data as BlobPart], 'my set.zip', { type: 'application/zip' })]);
+  await waitFor(() => expect(items()).toHaveLength(3));
+  expect(nameField('Moon_Moth.png').value).toBe('Moon Moth');
+  expect(nameField('Screenshot 2026-11-30.png').value).toBe('');
+  expect(screen.getAllByTestId('character-upload-reason').map((r) => r.textContent)).toEqual([en['classPoints.upload.reason.notPicture']]);
+  expect(items()[0]!.textContent).toContain('my set.zip');
 });
 
-it('S45 item 6: a picker and its upload button are the same big button in one row; the stage button shares a bottom-aligned row with the labelled select', async () => {
+it('CPT-20: the page holds at most the per-minute budget of pictures and says so', async () => {
   renderPage();
-  fireEvent.click(await screen.findByRole('checkbox', { name: en['classPoints.character.confirm'] }));
-  for (const [pick, sendLabel] of [['cc-character-file', en['classPoints.character.uploadOne']], ['cc-character-files', en['classPoints.character.uploadMany']]] as const) {
-    const label = document.querySelector(`label[for="${pick}"]`)!;
-    const button = screen.getByRole('button', { name: sendLabel });
-    expect(label.className).toContain('cc-btn--big');
-    expect(button.className).toContain('cc-btn--big');
-    const row = button.parentElement!;
-    expect(row.className).toContain('cc-character-upload-row');
-    expect(row.contains(label)).toBe(true);
+  await choose(Array.from({ length: CHARACTER_PICTURES_PER_MINUTE + 3 }, (_, i) => picture(`owl ${i}.png`)));
+  expect(items()).toHaveLength(CHARACTER_PICTURES_PER_MINUTE);
+  expect(screen.getByText(en['classPoints.upload.tooMany'].replace('{max}', String(CHARACTER_PICTURES_PER_MINUTE)))).toBeTruthy();
+});
+
+it('requestsOf splits by count and by bytes; missingLine names what is missing', () => {
+  const sizes = Array.from({ length: 51 }, () => 1);
+  expect(requestsOf(sizes, (x) => x).map((g) => g.length)).toEqual([50, 1]);
+  const big = 40 * 1024 * 1024;
+  expect(requestsOf([big, big, big], (x) => x).map((g) => g.length)).toEqual([2, 1]);
+  const item = (name: string, refused = false) => ({ id: name, file: new File([], name), kind: 'picture' as const, url: null, name, refused: refused ? { key: 'classPoints.upload.reason.notPicture' as const } : null, adjusted: null, edit: null });
+  expect(missingLine([], false)).toBeNull();
+  expect(missingLine([item('', true)], true)).toEqual({ key: 'classPoints.upload.missing.none' });
+  expect(missingLine([item('Owl')], false)).toEqual({ key: 'classPoints.upload.missing.tick' });
+  expect(missingLine([item('Owl')], true)).toBeNull();
+  expect(missingLine([item(''), item('Owl')], true)).toEqual({ key: 'classPoints.upload.missing.names', values: { count: 1 } });
+});
+
+it.each([['en', en], ['tr', tr]] as const)('the upload words exist in both languages and say circle, not square (%s)', (_locale, messages) => {
+  expect(messages['classPoints.character.fileHint']).not.toMatch(/square|kare/iu);
+  for (const k of ['classPoints.upload.add_one', 'classPoints.upload.add_other', 'classPoints.upload.confirm_one', 'classPoints.upload.confirm_other', 'classPoints.upload.added_one', 'classPoints.upload.added_other', 'classPoints.upload.nameNeeded', 'classPoints.upload.adjust', 'classPoints.character.newMark'] as const) {
+    expect(messages[k], k).toBeTruthy();
   }
-  const tools = screen.getByRole('button', { name: en['classPoints.character.makeGroup'] }).parentElement!;
-  expect(tools.className).toContain('cc-character-tools');
-  expect(within(tools).getByLabelText(en['classPoints.character.filter'])).toBeTruthy();
 });

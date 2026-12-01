@@ -159,7 +159,8 @@ function sendWithProgress(method: string, url: string, form: FormData, onProgres
  * sets the multipart content type; the server sniffs the content and never trusts the file name.
  * With `onProgress` (a large video, D-193) the upload reports how far it is.
  */
-export async function upload<I extends z.ZodType, O extends z.ZodType>(ep: Endpoint<I, O>, input: z.input<I>, file: Blob | readonly File[], fileName?: string, onProgress?: UploadProgress): Promise<z.infer<O>> {
+/** `fields` (S46): text parts sent before the files, e.g. the character batch's `names`. */
+export async function upload<I extends z.ZodType, O extends z.ZodType>(ep: Endpoint<I, O>, input: z.input<I>, file: Blob | readonly File[], fileName?: string, onProgress?: UploadProgress, fields?: Readonly<Record<string, string>>): Promise<z.infer<O>> {
   const rest: Record<string, unknown> = { ...(input as Record<string, unknown>) };
   const path = ep.path.replace(/:([A-Za-z0-9_]+)/g, (_m, k: string) => {
     const v = rest[k];
@@ -169,6 +170,7 @@ export async function upload<I extends z.ZodType, O extends z.ZodType>(ep: Endpo
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(rest)) if (v !== undefined && v !== null) qs.set(k, String(v));
   const form = new FormData();
+  for (const [k, v] of Object.entries(fields ?? {})) form.append(k, v);
   // Several files (S45): one `file` part each, under their own names.
   for (const f of file instanceof Blob ? [file] : file) form.append('file', f, (f === file && fileName) || (f instanceof File ? f.name : 'upload'));
   const url = [...qs].length ? `${path}?${qs}` : path;

@@ -3,9 +3,10 @@
  * upload or in a batch or a .zip, costs one from the same per-account budget, so many small requests and a few big ones are
  * limited alike (a batch of 50 is never five times a single upload's work). In memory and per process, like the HTTP rate limiter.
  */
+import { CHARACTER_PICTURES_PER_MINUTE } from '../../../shared/contracts/classPointCharacters.ts';
 import { AppError } from '../../lib/errors.ts';
 
-export const PICTURES_PER_MINUTE = 150;
+export const PICTURES_PER_MINUTE = CHARACTER_PICTURES_PER_MINUTE;
 const WINDOW_MS = 60_000;
 const spent = new Map<string, number[]>();
 

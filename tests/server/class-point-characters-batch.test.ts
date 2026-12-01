@@ -9,7 +9,7 @@ import { CHARACTER_BATCH, CHARACTER_NAME_MAX } from '../../src/shared/contracts/
 import { UPLOAD_LIMITS } from '../../src/shared/contracts/files.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { resetPictureBudget } from '../../src/server/modules/classPoints/pictureBudget.ts';
-import { nameFromFileName } from '../../src/server/modules/classPoints/characterBatch.ts';
+import { nameFromFileName } from '../../src/shared/characterNames.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 
@@ -23,13 +23,16 @@ type Result = { file: string; reason: string | null; picture: { id: string; name
 
 const media = (on: boolean) => ok(s.admin.put('/api/admin/module-policies/media.characterPictures', { availability: on ? 'enabled' : 'disabled' }));
 const drawing = (colour = '#459db2') => sharp({ create: { width: 300, height: 200, channels: 3, background: colour } }).png().toBuffer();
-/** A multipart body with one `file` part per entry, as the page sends a batch. */
-function form(parts: Part[]) {
+/** A multipart body with one `file` part per entry, as the page sends a batch; text fields before (S46: `names`) or after the files. */
+function form(parts: Part[], fields: Array<[string, string]> = [], after: Array<[string, string]> = []) {
   const boundary = `----ccBatch${Math.random().toString(16).slice(2)}`;
   const chunks: Buffer[] = [];
+  const field = ([name, value]: [string, string]) => chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  fields.forEach(field);
   for (const [name, data] of parts) {
     chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`), data, Buffer.from('\r\n'));
   }
+  after.forEach(field);
   chunks.push(Buffer.from(`--${boundary}--\r\n`));
   return { body: Buffer.concat(chunks), headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
 }
@@ -74,9 +77,11 @@ it('S45 item 5 (CPT-12): several pictures in one request are each stored like a 
   const long = `${'Very long fictional dragon name '.repeat(3)}.png`;
   const results = await batch([['kite_mouse.png', png], ['Reading-Owl.JPG', jpeg], ['  Çay bardağı.webp', webp], [long, png]], 'confirmed=true&en=true');
   expect(brief(results)).toEqual([
-    ['kite_mouse.png', 'kite mouse'], ['Reading-Owl.JPG', 'Reading Owl'], ['Çay bardağı.webp', 'Çay bardağı'], [long, nameFromFileName(long)],
+    ['kite_mouse.png', 'Kite mouse'], ['Reading-Owl.JPG', 'Reading Owl'], ['Çay bardağı.webp', 'Çay bardağı'], [long, nameFromFileName(long)],
   ]);
-  expect(results[3]!.picture!.name.en).toHaveLength(CHARACTER_NAME_MAX);
+  // S46 (D-244): cut between words, at most the limit.
+  expect(results[3]!.picture!.name.en!.length).toBeLessThanOrEqual(CHARACTER_NAME_MAX);
+  expect(results[3]!.picture!.name.en!.endsWith(' ')).toBe(false);
   for (const r of results) expect(r.picture!.name).toEqual({ en: r.picture!.name.en }); // only the languages asked for, like the single upload's name fields
   expect((await batch([['Moon_Cat.png', png]]))[0]!.picture!.name).toEqual({ en: 'Moon Cat', tr: 'Moon Cat' });
   expect((await batch([['Star-Fox.png', png]], 'confirmed=true&tr=true'))[0]!.picture!.name).toEqual({ tr: 'Star Fox' });
@@ -104,6 +109,40 @@ it('S45 item 5 (CPT-12): several pictures in one request are each stored like a 
   expect(registeredEndpoints.find((e) => e.path === BATCH)!.mcp).toBeUndefined();
 });
 
+it('S46 (D-244, CPT-20): the page sends a name per picture part; an empty one falls back to the file name, a zip part has none', async () => {
+  await media(true);
+  const png = await drawing();
+  const zip = await zipOf([['puffy-cloud (1).png', png], ['IMG_2041.png', png]]);
+  const named = (names: unknown, parts: Part[], query = 'confirmed=true&en=true', after: Array<[string, string]> = []) => {
+    const m = form(parts, names === undefined ? [] : [['names', typeof names === 'string' ? names : JSON.stringify(names)]], after);
+    return s.teacherA.req('POST', `${BATCH}?${query}`, m.body, m.headers);
+  };
+  // Index-aligned with the picture parts only: the zip between them takes no entry; its pictures are named from their file names.
+  const results = (await ok(named(['  Moon Moth  ', '', 'Sun Cat'], [['IMG_0001.png', png], ['set.zip', zip], ['night_owl_v2_final.png', png], ['DSC0042.png', png]]))).results as Result[];
+  expect(brief(results)).toEqual([
+    ['IMG_0001.png', 'Moon Moth'],
+    ['puffy-cloud (1).png', 'Puffy cloud'],
+    ['IMG_2041.png', 'NAME_REQUIRED'],
+    ['night_owl_v2_final.png', 'Night owl'],
+    ['DSC0042.png', 'Sun Cat'],
+  ]);
+  // Fewer names than pictures: the rest are named from their file names. A Turkish-only page gets Turkish casing.
+  const tr = (await ok(named(['Uçurtma'], [['a1.png', png], ['ıhlamur_kedi.png', png]], 'confirmed=true&tr=true'))).results as Result[];
+  expect(tr.map((r) => r.picture!.name)).toEqual([{ tr: 'Uçurtma' }, { tr: 'Ihlamur kedi' }]);
+  // A field after the files is ignored: the file names decide.
+  expect(brief((await ok(named(undefined, [['star_fox.png', png]], undefined, [['names', JSON.stringify(['Too late'])]]))).results)).toEqual([['star_fox.png', 'Star fox']]);
+  const stored = uploadedPictures();
+  // A malformed field, more names than a request holds, or a name over the limit: refused before a file is read.
+  // (Six batch requests a minute: the other malformed shapes, an object or too many names, take the same check.)
+  for (const bad of ['not json', JSON.stringify([1, 2]), JSON.stringify(['x'.repeat(CHARACTER_NAME_MAX + 1)])]) {
+    const r = await named(bad, [['ok_name.png', png]]);
+    expect(r.status, bad.slice(0, 20)).toBe(400);
+    expect(r.body.error.details.reason).toBe('BAD_NAMES');
+  }
+  expect(uploadedPictures()).toBe(stored);
+  expect(await tempFiles()).toEqual([]);
+});
+
 it('S45 item 5 (STU-8): a mixed batch answers per file; a bad file never fails the rest', async () => {
   await media(true);
   const png = await drawing();
@@ -124,7 +163,7 @@ it('S45 item 5 (STU-8): a mixed batch answers per file; a bad file never fails t
     ['last.png', await drawing('#af93ab')],
   ]);
   expect(brief(results)).toEqual([
-    ['first.png', 'first'],
+    ['first.png', 'First'],
     ['drawing.svg', 'FILE_TYPE_NOT_ALLOWED'],
     ['says-it-is.png', 'FILE_TYPE_NOT_ALLOWED'],
     ['moving.webp', 'IMAGE_ANIMATED'],
@@ -134,7 +173,7 @@ it('S45 item 5 (STU-8): a mixed batch answers per file; a bad file never fails t
     ['heavy.png', 'FILE_TOO_LARGE'],
     ['.png', 'NAME_REQUIRED'],
     ['broken.png', 'IMAGE_UNREADABLE'],
-    ['last.png', 'last'],
+    ['last.png', 'Last'],
   ]);
   for (const r of results) expect(r.reason === null).toBe(r.picture !== null);
   expect(uploadedPictures()).toBe(2);
@@ -181,9 +220,9 @@ it('S45 item 5: a zip of pictures is unpacked; folders and system files are skip
   ], ['animals', 'empty folder']);
   const results = await batch([['beside.png', png], ['my characters.zip', zip]]);
   expect(brief(results)).toEqual([
-    ['beside.png', 'beside'],
-    ['kite_mouse.png', 'kite mouse'],
-    ['reading-owl.jpg', 'reading owl'],
+    ['beside.png', 'Beside'],
+    ['kite_mouse.png', 'Kite mouse'],
+    ['reading-owl.jpg', 'Reading owl'],
     ['inner.zip', 'FILE_TYPE_NOT_ALLOWED'],
     ['notes.txt', 'FILE_TYPE_NOT_ALLOWED'],
   ]);
@@ -196,27 +235,27 @@ it('S45 item 5: a zip of pictures is unpacked; folders and system files are skip
     ['cut-off.zip', zip.subarray(0, 200)],
     ['after.png', png],
   ]);
-  expect(brief(more)).toEqual([['only-system-files.zip', 'ZIP_EMPTY'], ['pictures.zip', 'FILE_TYPE_NOT_ALLOWED'], ['cut-off.zip', 'ZIP_UNREADABLE'], ['after.png', 'after']]);
+  expect(brief(more)).toEqual([['only-system-files.zip', 'ZIP_EMPTY'], ['pictures.zip', 'FILE_TYPE_NOT_ALLOWED'], ['cut-off.zip', 'ZIP_UNREADABLE'], ['after.png', 'After']]);
   expect(await tempFiles()).toEqual([]);
 });
 
 it('S45 item 5: zip entries with traversal, absolute and nested names are safe: only the base name is used, as the picture name', async () => {
   await media(true);
   const png = await drawing();
-  const names = ['../../x.png', '/abs.png', 'a/b/c.png', 'C:\\Users\\Fictional\\drive_letter.png', '..\\..\\back-slash.png', 'a/../../up and over.png'];
+  const names = ['../../ox.png', '/abs.png', 'a/b/cat.png', 'C:\\Users\\Fictional\\drive_letter.png', '..\\..\\back-slash.png', 'a/../../up and over.png'];
   const zip = await zipOf(names.map((n) => [n, png]));
   // The names really are in the archive as written (the test would prove nothing if the library cleaned them).
   for (const n of names) expect(zip.includes(Buffer.from(n))).toBe(true);
   const before = await namesOnDisk();
   const results = await batch([['tricky.zip', zip]]);
   expect(brief(results)).toEqual([
-    ['x.png', 'x'], ['abs.png', 'abs'], ['c.png', 'c'], ['drive_letter.png', 'drive letter'], ['back-slash.png', 'back slash'], ['up and over.png', 'up and over'],
+    ['ox.png', 'Ox'], ['abs.png', 'Abs'], ['cat.png', 'Cat'], ['drive_letter.png', 'Drive letter'], ['back-slash.png', 'Back slash'], ['up and over.png', 'Up and over'],
   ]);
   const after = await namesOnDisk();
-  for (const base of ['x.png', 'abs.png', 'c.png', 'drive_letter.png', 'back-slash.png', 'up and over.png']) expect(after).not.toContain(base);
+  for (const base of ['ox.png', 'abs.png', 'cat.png', 'drive_letter.png', 'back-slash.png', 'up and over.png']) expect(after).not.toContain(base);
   expect(after.length - before.length).toBeGreaterThanOrEqual(6); // six stored pictures, under random keys
-  await expect(fs.stat(path.join(path.dirname(dir), 'x.png'))).rejects.toMatchObject({ code: 'ENOENT' });
-  await expect(fs.stat(path.join(path.dirname(path.dirname(dir)), 'x.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.stat(path.join(path.dirname(dir), 'ox.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.stat(path.join(path.dirname(path.dirname(dir)), 'ox.png'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await tempFiles()).toEqual([]);
 });
 
@@ -238,7 +277,7 @@ it('S45 item 5: a zip bomb is stopped by counting while unpacking: an oversized 
   const zeros = Buffer.alloc(UPLOAD_LIMITS.character_picture + 1024);
   const bomb = await zipOf([['good.png', png], ['bomb.png', zeros], ['after.png', png]]);
   expect(bomb.length).toBeLessThan(100_000); // 8 MB of nothing in a few kilobytes
-  expect(brief(await batch([['bomb.zip', bomb]]))).toEqual([['good.png', 'good'], ['bomb.png', 'FILE_TOO_LARGE'], ['after.png', 'after']]);
+  expect(brief(await batch([['bomb.zip', bomb]]))).toEqual([['good.png', 'Good'], ['bomb.png', 'FILE_TOO_LARGE'], ['after.png', 'After']]);
 
   // The same bomb saying it is 1000 bytes long (uncompressed size: +22 in the local header, +24 in the central one): not believed.
   const lying = await zipOf([['bomb.png', zeros], ['after.png', png]]);
@@ -247,14 +286,14 @@ it('S45 item 5: a zip bomb is stopped by counting while unpacking: an oversized 
   expect(lying.readUInt32LE(lyingAt.central[0]! + 24)).toBe(zeros.length);
   lying.writeUInt32LE(1000, lyingAt.local[0]! + 22);
   lying.writeUInt32LE(1000, lyingAt.central[0]! + 24);
-  expect(brief(await batch([['lying.zip', lying]]))).toEqual([['bomb.png', 'ZIP_UNREADABLE'], ['after.png', 'after']]);
+  expect(brief(await batch([['lying.zip', lying]]))).toEqual([['bomb.png', 'ZIP_UNREADABLE'], ['after.png', 'After']]);
 
   // Encrypted (bit 0 of the flags: +6 local, +8 central): the whole zip is refused, nothing is unpacked.
   const locked = await zipOf([['secret.png', png]]);
   const lockedAt = zipHeaders(locked);
   locked.writeUInt16LE(locked.readUInt16LE(lockedAt.local[0]! + 6) | 1, lockedAt.local[0]! + 6);
   locked.writeUInt16LE(locked.readUInt16LE(lockedAt.central[0]! + 8) | 1, lockedAt.central[0]! + 8);
-  expect(brief(await batch([['locked.zip', locked], ['beside.png', png]]))).toEqual([['locked.zip', 'ZIP_ENCRYPTED'], ['beside.png', 'beside']]);
+  expect(brief(await batch([['locked.zip', locked], ['beside.png', png]]))).toEqual([['locked.zip', 'ZIP_ENCRYPTED'], ['beside.png', 'Beside']]);
 
   // More entries than a zip may hold: refused as a whole before any entry is read.
   const many = await zipOf(Array.from({ length: CHARACTER_BATCH.zipMaxEntries + 1 }, (_, i): [string, string] => [`n${i}.txt`, 'x']));
@@ -283,7 +322,7 @@ it('S45 item 5: the batch limits hold: 50 pictures a request, the unpacking budg
   const unpacked = await batch([['wide.zip', wide], ['beside.png', png]]);
   expect(unpacked.slice(0, perBudget).every((r) => r.reason === 'FILE_TYPE_NOT_ALLOWED')).toBe(true);
   expect(brief(unpacked.slice(perBudget))).toEqual([
-    [`layer ${perBudget}.png`, 'BATCH_TOO_LARGE'], [`layer ${perBudget + 1}.png`, 'BATCH_TOO_LARGE'], ['beside.png', 'beside'],
+    [`layer ${perBudget}.png`, 'BATCH_TOO_LARGE'], [`layer ${perBudget + 1}.png`, 'BATCH_TOO_LARGE'], ['beside.png', 'Beside'],
   ]);
 
   // A zip larger than a zip may be, then plain files until the request's byte limit: each is answered, the request is read to its end.
@@ -312,7 +351,7 @@ it('S45 item 5: the school switching uploads off while a batch is arriving stops
   env.db.$client.exec(`create temp trigger cc_test_switch_off after insert on class_point_pictures begin
     update module_policies set availability = 'disabled' where module = 'media.characterPictures'; end`);
   const results = await batch([['one.png', png], ['two.png', png], ['three.png', png]]);
-  expect(brief(results)).toEqual([['one.png', 'one'], ['two.png', 'MEDIA_DISABLED'], ['three.png', 'MEDIA_DISABLED']]);
+  expect(brief(results)).toEqual([['one.png', 'One'], ['two.png', 'MEDIA_DISABLED'], ['three.png', 'MEDIA_DISABLED']]);
   expect(uploadedPictures()).toBe(1);
   expect((await fs.readdir(env.config.uploadsDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile())).toHaveLength(1);
 });

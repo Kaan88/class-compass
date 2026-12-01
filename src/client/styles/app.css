@@ -8507,6 +8507,155 @@ html[data-cursor='off'] * {
   color: var(--cc-accent-strong);
 }
 
+/* S46 (D-244, CPT-20): one upload flow for character pictures (a teacher-area screen, the plain app look). */
+.cc-upload-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1.1rem;
+  border: var(--cc-border-width-strong) dashed var(--cc-border-strong);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface-2);
+  text-align: center;
+}
+.cc-upload-drop > svg {
+  width: 2.2rem;
+  height: 2.2rem;
+  color: var(--cc-accent-strong);
+}
+.cc-upload-drop > p {
+  margin: 0;
+}
+.cc-upload-note,
+.cc-upload-item__reason,
+.cc-upload-item__need,
+.cc-upload-missing,
+.cc-upload-added {
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin: 0;
+}
+.cc-upload-note > svg,
+.cc-upload-item__reason > svg,
+.cc-upload-item__need > svg,
+.cc-upload-missing > svg,
+.cc-upload-added > svg {
+  flex: none;
+  margin-top: 0.15em;
+}
+.cc-upload-count {
+  margin: 0;
+  font-weight: 700;
+}
+.cc-upload-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+  gap: var(--cc-area-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-upload-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: var(--cc-border-width) solid var(--cc-border);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface);
+  overflow-wrap: anywhere;
+}
+.cc-upload-item[data-refused] {
+  border-style: dashed;
+  background: var(--cc-surface-2);
+}
+.cc-upload-item[data-adjusting] {
+  grid-column: 1 / -1;
+}
+.cc-upload-item__art {
+  align-self: center;
+  inline-size: 6rem;
+}
+.cc-upload-item__none {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: var(--cc-surface-2);
+  color: var(--cc-text-muted);
+  border: var(--cc-border-width) solid var(--cc-border);
+}
+.cc-upload-item__file {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--cc-text-muted);
+}
+.cc-upload-item__need {
+  color: var(--cc-warning);
+  font-weight: 700;
+}
+.cc-upload-item__reason {
+  color: var(--cc-danger);
+  font-weight: 700;
+}
+.cc-upload-item__tools {
+  gap: 0.35rem;
+}
+.cc-upload-send {
+  align-items: flex-start;
+}
+.cc-upload-send > .cc-btn[aria-disabled='true'] {
+  opacity: 0.75;
+}
+.cc-upload-missing {
+  font-weight: 700;
+}
+/* Pressed while something is missing: the line says so louder (a border and a short nudge where motion is allowed). */
+.cc-upload-missing[data-emphasis] {
+  padding: 0.35rem 0.6rem;
+  border: var(--cc-border-width-strong) solid var(--cc-warning);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-warning-soft);
+  color: var(--cc-warning);
+  animation: cc-fade-in-place 200ms ease-out;
+}
+.cc-upload-added {
+  font-weight: 800;
+}
+.cc-upload-added > svg {
+  color: var(--cc-success);
+}
+.cc-character-new {
+  align-self: flex-start;
+  gap: 0.3rem;
+}
+.cc-circle-adjust__stage {
+  align-self: center;
+  width: min(100%, 16rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--cc-surface-2);
+  border: var(--cc-border-width-strong) solid var(--cc-border-strong);
+}
+.cc-circle-adjust__stage:focus-visible {
+  outline: 3px solid var(--cc-focus);
+  outline-offset: 3px;
+}
+.cc-circle-adjust__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.cc-range.cc-circle-adjust__range {
+  min-height: var(--cc-touch);
+  width: 100%;
+}
+
 /* Class Points on the student page: "My points" (S38d). Tokens only; no colour alone (every state has an icon and words). */
 .cc-points {
   min-width: 0;

@@ -1,6 +1,8 @@
 /**
  * Several character pictures in one request (S45, D-236; the rules of D-223): multipart `file` parts, each a still picture or a .zip
- * of pictures. This file only receives and unpacks bytes into temp files; every picture then takes the single
+ * of pictures. S46 (D-244): an optional text field `names` before the file parts gives the picture parts their names (a JSON
+ * array, index-aligned with the picture parts in order; a zip part has none, its pictures are named from their file names);
+ * an empty entry, or a picture without one, is named from its file name by the shared rule (`nameFromFileName`). This file only receives and unpacks bytes into temp files; every picture then takes the single
  * upload's path (`storeBatchPicture` → `ingestTemp`: sniffing, re-encoding, quota, audit), and one bad file never
  * stops the others.
  *
@@ -17,6 +19,7 @@ import type { z } from 'zod';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
+import { nameFromFileName } from '../../../shared/characterNames.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, invalid } from '../../lib/errors.ts';
 import { cleanFileName } from '../files/service.ts';
@@ -32,9 +35,21 @@ const ZIP_STARTS = [0x04034b50, 0x06054b50, 0x08074b50];
 /** What an operating system adds to a zip by itself: skipped without a word. */
 const JUNK_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 
-/** A picture's name from its file name: no extension, `_` and `-` as spaces, at most the name limit. */
-export function nameFromFileName(fileName: string): string {
-  return fileName.replace(/\.[A-Za-z0-9]{1,5}$/u, '').replace(/[_-]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, C.CHARACTER_NAME_MAX).trim();
+/**
+ * The `names` field (S46, D-244): a JSON array of at most `maxPictures` strings of at most the name limit (after trimming).
+ * Anything else refuses the request before a file is read.
+ */
+function parseNames(value: unknown): string[] {
+  let parsed: unknown;
+  try {
+    parsed = typeof value === 'string' ? JSON.parse(value) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!Array.isArray(parsed) || parsed.length > LIMITS.maxPictures || !parsed.every((n) => typeof n === 'string' && n.trim().length <= C.CHARACTER_NAME_MAX)) {
+    throw invalid('The picture names are not a list of names', { reason: 'BAD_NAMES' });
+  }
+  return (parsed as string[]).map((n) => n.trim());
 }
 
 function reasonOf(err: unknown): Reason | null {
@@ -129,14 +144,19 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
   const results: C.CharacterBatchResult[] = [];
   const used = { pictures: 0, bytes: 0, inflated: 0 };
   const fail = (file: string, reason: Reason) => results.push({ file, reason, picture: null });
+  // The names a file name gives follow the page's language: Turkish casing when only Turkish names are stored.
+  const locale = input.tr && !input.en ? 'tr' : 'en';
+  /** The names sent for the picture parts (S46), and how many picture parts came so far. */
+  let names: string[] = [];
+  let pictureParts = 0;
 
   /** Consumes `tmp`. Counts every try, so one request re-encodes at most `maxPictures` pictures. */
-  async function addPicture(tmp: string, fileName: string) {
+  async function addPicture(tmp: string, fileName: string, given = '') {
     try {
       if (used.pictures >= LIMITS.maxPictures) return fail(fileName, 'BATCH_FULL');
       used.pictures += 1;
       if (!spendPicture(requireUser(ctx).id, ctx.now())) return fail(fileName, 'RATE_LIMITED');
-      const name = nameFromFileName(fileName);
+      const name = given || nameFromFileName(fileName, locale);
       if (!name) return fail(fileName, 'NAME_REQUIRED');
       const picture = await storeBatchPicture(ctx, tmp, fileName, localized(name));
       results.push({ file: fileName, reason: null, picture });
@@ -205,9 +225,10 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
         used.bytes += chunk.length;
         return used.bytes > LIMITS.maxBytes ? 'BATCH_TOO_LARGE' : size > (isZip ? LIMITS.zipMaxBytes : PICTURE_MAX) ? tooLarge() : null;
       }) ?? (part.file.truncated ? tooLarge() : null);
+      if (!isZip) pictureParts += 1;
       if (refused) fail(fileName, refused);
       else if (isZip) await addZip(tmp, fileName);
-      else return await addPicture(tmp, fileName);
+      else return await addPicture(tmp, fileName, names[pictureParts - 1] ?? '');
     } catch (err) {
       req.log.error({ err }, 'character batch: a file could not be received');
       part.file.resume();
@@ -219,13 +240,21 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
   try {
     // `throwFileSizeLimit: false` (read by @fastify/multipart, missing from its types): a part over the size limit is
     // cut and marked `truncated` instead of ending the whole request, so the other files still get their answer.
-    const options = { limits: { files: LIMITS.maxPictures, parts: LIMITS.maxPictures + 10, fileSize: LIMITS.zipMaxBytes }, throwFileSizeLimit: false };
+    // S46: a few text fields (`names`, 50 Turkish names of 60 characters in JSON fit in 16 KiB); the app-wide limits stay.
+    const options = { limits: { files: LIMITS.maxPictures, parts: LIMITS.maxPictures + 10, fileSize: LIMITS.zipMaxBytes, fields: 4, fieldSize: 16 * 1024 }, throwFileSizeLimit: false };
     const parts = req.parts(options as Parameters<typeof req.parts>[0]);
-    for await (const part of parts) if (part.type === 'file') await addPart(part);
+    let sawFile = false;
+    for await (const part of parts) {
+      if (part.type === 'file') {
+        sawFile = true;
+        await addPart(part);
+      } else if (part.fieldname === 'names' && !sawFile) names = parseNames(part.value); // a field after the files is ignored
+    }
   } catch (err) {
     // More parts than a batch holds (the page never sends that many): what was read is answered. A broken body with
     // nothing read is an error; with something read, the teacher still learns which pictures were added.
     const code = (err as { code?: string }).code;
+    if (err instanceof AppError && (err.details as { reason?: string } | undefined)?.reason === 'BAD_NAMES') throw err;
     if (code !== 'FST_FILES_LIMIT' && code !== 'FST_PARTS_LIMIT' && !results.length) throw err;
   }
   return { results };
