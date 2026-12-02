@@ -21,6 +21,7 @@ import { IconCheck, IconClock, IconImage, IconX } from '../ui/icons.tsx';
 import { InlineConfirm } from '../ui/InlineConfirm.tsx';
 import { Avatar } from '../ui/Students.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
+import { couldNotReach, setSaveFailure } from './run.ts';
 import type { PictureSource } from './PictureEditor.tsx';
 import './avatarPicture.css';
 
@@ -87,14 +88,17 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
   const [picking, setPicking] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
 
+  // As every student save (D-275; S49, D-298): no answer offers Try again in place, a refusal says why.
   const remove = async (which: 'pending' | 'refused' | 'approved', message: string | null) => {
     setAsking(null);
+    setSaveFailure(null);
     try {
       await call(studentRemovePicture, { which });
       if (message) showToast({ message, kind: 'success' });
       await refresh();
     } catch (e) {
-      showToast({ message: errorText(t, e), kind: 'error' });
+      if (couldNotReach(e)) setSaveFailure({ retry: () => void remove(which, message) });
+      else showToast({ message: errorText(t, e), kind: 'error' });
     }
   };
   const choose = async (files: File[]) => {
@@ -111,6 +115,7 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
   };
   const send = async (blob: Blob) => {
     setBusy(true);
+    setSaveFailure(null);
     try {
       await upload(studentUploadPicture, { subjectId }, blob, 'picture.png');
       setSource(null);
@@ -118,7 +123,9 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
       showToast({ message: t('avatar.picture.sent'), kind: 'success' });
       await refresh();
     } catch (e) {
-      setProblem(errorText(t, e));
+      // The adjusted picture stays on the screen: Try again sends it again.
+      if (couldNotReach(e)) setSaveFailure({ retry: () => void send(blob) });
+      else setProblem(errorText(t, e));
     } finally {
       setBusy(false);
     }

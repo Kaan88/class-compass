@@ -286,6 +286,8 @@ export function StudentPageSettingsPage() {
     <main className="cc-page cc-stack">
       <h1 className="cc-h1">{t('teacher.studentPage')}</h1>
       <p className="cc-muted">{t('studentPage.intro')}</p>
+      {/* D-260 by design: one class's settings answer for a subject; said here so a teacher of a mixed group is not surprised (S49, D-298). */}
+      <p className="cc-muted" data-testid="student-page-two-classes">{t('studentPage.twoClasses')}</p>
       {ctx ? (
         <>
           <Select label={t('teacher.chooseClass')} value={ctx.id} onChange={setSelected} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} />

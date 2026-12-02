@@ -5374,6 +5374,15 @@ html:has(.cc-classroom) {
 }
 /* S48 (D-284, D-285): a goal's "by when" day and its calm mark: a bell and the word ("Soon", "Today"), on
    a soft warm chip with the page's text colour, so colour is never the message. */
+.cc-student-bywhen__day {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.cc-student-bywhen__day > span {
+  min-width: 0;
+}
 .cc-student-soon {
   background: var(--cc-warning-soft);
   color: var(--cc-text);

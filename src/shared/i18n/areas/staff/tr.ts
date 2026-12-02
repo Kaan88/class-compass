@@ -1448,6 +1448,7 @@ export const tr = {
   // ---------------------------------------------------------------- S47 Öğrenci sayfası paneli (D-260 – D-265)
   'teacher.studentPage': 'Öğrenci sayfası',
   'studentPage.intro': 'Bu sınıfın çocuklarının bu derste kendi sayfalarında gördükleri. Her değişiklik hemen kaydedilir ve bu sınıfın bu dersteki bütün öğretmenleri için aynıdır.',
+  'studentPage.twoClasses': 'Bu dersi iki sınıfta alan bir çocuk (örneğin karma bir grupta), sayfayı bu dersi önce almış sınıfın ayarlarıyla görür.',
   'studentPage.layout': 'Görünüm',
   'studentPage.layout.simple': 'Basit',
   'studentPage.layout.simpleHint': 'Büyük resimler, az kelime, kısa adımlar',

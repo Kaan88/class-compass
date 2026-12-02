@@ -231,6 +231,7 @@ export const en = {
   'error.TILE_OFF': 'Your teacher has switched this off for now.',
   'error.NEW_GOAL_OFF': 'Your teacher gives you your goals here.',
   'error.OWN_GOAL_OFF': 'Choose one of the ready goals.',
+  'error.ENTRY_REWORD_OFF': 'On this page you can delete what you wrote and write it again.',
   'error.WORDS_REQUIRED': 'Write a few words first.',
   'error.FACE_NOT_OFFERED': 'Tap one of the faces.',
   'error.WAY_OFF': 'Your teacher has switched this way off. Choose another way.',

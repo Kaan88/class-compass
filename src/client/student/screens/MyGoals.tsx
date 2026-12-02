@@ -82,8 +82,11 @@ export function ByWhenLine({ day, open, as: Tag = 'span' }: { day: string; open:
   const mark = open ? byWhenMark(day, localToday()) : null;
   return (
     <Tag className="cc-student__kicker cc-student-bywhen" data-mark={mark ?? undefined} data-testid="student-bywhen">
-      <IconClock />
-      <span>{t('goals.reviewOn', { date: calendarDateText(day, locale) })}</span>
+      {/* The clock stays beside its words, and the date wraps as a whole ("24 Kas 2026", never "24 Kas / 2026"; S49). */}
+      <span className="cc-student-bywhen__day">
+        <IconClock />
+        <span>{t('goals.reviewOn', { date: calendarDateText(day, locale).replace(/ /gu, '\u00a0') })}</span>
+      </span>
       {mark ? (
         <span className="cc-chip cc-student-soon" data-testid="student-soon">
           <IconBell />

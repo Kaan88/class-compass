@@ -10,7 +10,7 @@ import axe from 'axe-core';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { en } from '../../src/shared/i18n/en.ts';
 import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
@@ -108,6 +108,38 @@ describe('the picker screen', () => {
     cleanup();
     const tr = mount('tr');
     expect(tr.getByTestId('avatar-class-sees').textContent).toBe('Sınıfın seni bu resimle görür.');
+  });
+
+  it('a save that cannot reach the server offers Try again in place; a refusal says why (TILE_OFF) (S49, D-298)', async () => {
+    const { SaveFailed } = await import('../../src/client/student/SaveFailed.tsx');
+    const { setSaveFailure } = await import('../../src/client/student/run.ts');
+    const { clearAllToasts } = await import('../../src/client/lib/toast.ts');
+    const { Toaster } = await import('../../src/client/ui/Feedback.tsx');
+    let mode: 'offline' | 'off' | 'ok' = 'offline';
+    let saves = 0;
+    vi.stubGlobal('fetch', async () => {
+      saves += 1;
+      if (mode === 'offline') throw new TypeError('Failed to fetch');
+      if (mode === 'off') return new Response(JSON.stringify({ error: { code: 'FEATURE_DISABLED', message: 'x', details: { reason: 'TILE_OFF', tile: 'avatar' } } }), { status: 403, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    try {
+      const view = render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(I18nProvider, { locale: 'en', children: [createElement(AvatarPanel, { key: 'p', info, name: 'Ada' }), createElement(SaveFailed, { key: 'f' }), createElement(Toaster, { key: 't' })] })));
+      await act(async () => view.getByTestId('avatar-change').click());
+      await act(async () => view.getByTestId('avatar-save').click());
+      const failed = await view.findByTestId('student-save-failed');
+      expect(failed.textContent).toContain(en['student.saveFailed']);
+      // Try again sends the same avatar again; this time the tile is off: the toast says so in words.
+      mode = 'off';
+      await act(async () => within(failed).getByRole('button', { name: en['student.retry.button'] }).click());
+      expect(saves).toBe(2);
+      expect(await view.findByText(en['error.TILE_OFF'])).toBeTruthy();
+      expect(view.queryByTestId('student-save-failed')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      setSaveFailure(null);
+      clearAllToasts();
+    }
   });
 
   it('shows families with thumbnails and one family of ready-made avatars at a time', async () => {

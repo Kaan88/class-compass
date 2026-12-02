@@ -1451,6 +1451,7 @@ export const en = {
   // ---------------------------------------------------------------- S47 Student page panel (D-260 to D-265)
   'teacher.studentPage': 'Student page',
   'studentPage.intro': 'What the children of this class see on their own page in this subject. Every change is saved at once and is the same for every teacher of this class and subject.',
+  'studentPage.twoClasses': 'A child who is in two classes with this subject (a mixed group, for example) sees the page as the class that had the subject first sets it.',
   'studentPage.layout': 'Layout',
   'studentPage.layout.simple': 'Simple',
   'studentPage.layout.simpleHint': 'Big pictures, few words, short steps',

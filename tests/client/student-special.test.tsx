@@ -553,6 +553,36 @@ describe('offline and a save that could not be done (UX-10, UX-11, D-275)', () =
     expect(screen.getByTestId('student-saved').textContent).toBe(en['student.toast.reflectionAdded']);
   });
 
+  it('a layout switch by the teacher while the child types keeps the screen and its words until the child leaves it (S49, D-298)', async () => {
+    await preloadWritingScreens();
+    let current = page();
+    vi.stubGlobal('fetch', vi.fn(async () => json(current)));
+    window.history.replaceState(null, '', '/s?screen=howIsItGoing&subject=sub-en');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <StudentApp token={null} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('how-face-4'));
+    fireEvent.change(await screen.findByLabelText(en['student.reflectionWords']), { target: { value: 'It is going well because I read at night.' } });
+    expect(screen.getByTestId('student-page').getAttribute('data-layout')).toBe('full');
+    // The teacher switches the class to Simple; the page refreshes.
+    current = page({ layout: 'simple' });
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    expect(screen.getByTestId('student-page').getAttribute('data-layout')).toBe('full');
+    expect((screen.getByLabelText(en['student.reflectionWords']) as HTMLTextAreaElement).value).toBe('It is going well because I read at night.');
+    // Leaving the screen (Back past its steps) shows home as the teacher set it now.
+    for (let i = 0; i < 3 && screen.getByTestId('student-page').getAttribute('data-screen') !== 'home'; i++) {
+      fireEvent.click(screen.getByTestId('student-back'));
+      await act(async () => undefined);
+    }
+    await waitFor(() => expect(screen.getByTestId('student-page').getAttribute('data-screen')).toBe('home'));
+    expect(screen.getByTestId('student-page').getAttribute('data-layout')).toBe('simple');
+  });
+
   it('a refusal of the words is not a "could not be saved" failure', async () => {
     await preloadWritingScreens();
     vi.stubGlobal(

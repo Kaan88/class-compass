@@ -301,11 +301,21 @@ describe('off means off for the goals tiles (STU-5, GOL-2, GOL-4, STU-8, D-262, 
       x.faces = 5;
     });
     await ok(entry({ confidence: 2 }));
-    // Updating to a face Simple does not offer is refused too.
+    // Simple deletes an entry, it does not change it (D-271), on the server too (S49, D-298); Full may.
     await change((x) => {
       x.faces = 3;
     });
-    expect(reasonOf(await adaPhone.patch(`/api/student/entries/${saved.entries[0].id}`, { confidence: 4 }))).toBe('FACE_NOT_OFFERED');
+    const reworded = await adaPhone.patch(`/api/student/entries/${saved.entries[0].id}`, { confidence: 4 });
+    expect(reworded.status).toBe(403);
+    expect(reasonOf(reworded)).toBe('ENTRY_REWORD_OFF');
+    expect(reasonOf(await adaPhone.patch(`/api/student/entries/${saved.entries[0].id}`, { body: 'I read two books.' }))).toBe('ENTRY_REWORD_OFF');
+    await change((x) => {
+      x.layout = 'full';
+    });
+    await ok(adaPhone.patch(`/api/student/entries/${saved.entries[0].id}`, { body: 'I read two books.', confidence: 4 }));
+    await change((x) => {
+      x.layout = 'simple';
+    });
     // The tile off: no entries at all.
     await change((x) => {
       x.simple.on.howIsItGoing = false;
@@ -498,8 +508,25 @@ describe('the goal on home (STU-2, GOL-2, D-265)', () => {
     const r = await pin(second.id);
     expect(r.status).toBe(409);
     expect(reasonOf(r)).toBe('GOAL_NOT_PINNABLE');
-    await ok(pin(null));
-    expect(auditRows('goal.unpin')).toHaveLength(2);
+    // A goal that is done is no longer pinned (S49, D-298): the teacher's list shows no pin, and reopened it does not
+    // take home over again without a word.
+    const after = await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/students/${ada.id}/goals`));
+    expect(after.goals.filter((g: any) => g.pinned)).toEqual([]);
+    expect(JSON.parse(auditRows('goal.update').at(-1)!.afterJson)).toMatchObject({ status: 'achieved', unpinned: true });
+    await ok(s.teacherA.patch(`/api/teacher/goals/${second.id}`, { status: 'active' }));
+    env.clock.advance(60_000);
+    const third = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, categoryId: READING, text: 'I will read a poem.' }));
+    expect(await home()).toBe(third.id);
+    // The same for a goal the teacher sets aside, and for a goal hidden by the teacher.
+    await ok(pin(second.id));
+    await ok(s.teacherA.patch(`/api/teacher/goals/${second.id}`, { status: 'archived' }));
+    expect((await ok(s.teacherA.get(`/api/teacher/contexts/${s.ctxA.id}/students/${ada.id}/goals`))).goals.filter((g: any) => g.pinned)).toEqual([]);
+    await ok(pin(first.id));
     expect(await home()).toBe(first.id);
+    await ok(s.teacherA.put(`/api/teacher/student-text/goal/${first.id}/hidden`, { hidden: true }));
+    await ok(s.teacherA.put(`/api/teacher/student-text/goal/${first.id}/hidden`, { hidden: false }));
+    expect(await home()).toBe(third.id);
+    await ok(pin(null));
+    expect(await home()).toBe(third.id);
   });
 });

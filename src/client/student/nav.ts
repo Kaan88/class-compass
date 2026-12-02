@@ -11,7 +11,9 @@
  * out of the address so a reload never repeats it.
  * S47c (D-271): Simple says "Great job, {name}!" after a save on a well-done card (`card`) instead of
  * the line; its OK closes the card on the screen the save returned to. Like the line, the card is never
- * in the address.
+ * in the address. S49 (D-298): the card has a history entry of its own (the same address, `ccCard` in its
+ * state), so the phone's Back closes the card and shows the screen under it, as OK does, instead of
+ * leaving that screen too; a place opened from the card takes the card's entry.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -90,6 +92,14 @@ const startOf = (state: unknown, depth: number, step: number) => {
   const s = state && typeof state === 'object' ? (state as { ccStart?: unknown }).ccStart : undefined;
   return typeof s === 'number' && Number.isInteger(s) && s >= 0 && s <= depth ? s : depth - step + 1;
 };
+/** The entry of the well-done card (S49, D-298): the screen under it is the entry behind. */
+const isCardEntry = (state: unknown) => Boolean(state && typeof state === 'object' && (state as { ccCard?: unknown }).ccCard === true);
+/** Push the card's own entry over the current one (same address and state, one deeper). */
+const pushCardEntry = () => {
+  const state = window.history.state as Record<string, unknown> | null;
+  if (isCardEntry(state)) return;
+  window.history.pushState({ ...(state ?? {}), ccStudent: depthOf(state) + 1, ccCard: true }, '', window.location.href);
+};
 /** The history state of one of our entries. */
 const entryState = (depth: number, opener: Opener | null, start: number) => (opener ? { ccStudent: depth, ccOpener: opener, ccStart: start } : { ccStudent: depth, ccStart: start });
 /** One screen: a step of it is the same place, another screen or another goal is not. */
@@ -143,6 +153,8 @@ export function useStudentNav(): NavApi {
   useEffect(() => {
     // Mark the entry the page opened on, so Back knows where our own history starts.
     if (depthOf(window.history.state) === 0) window.history.replaceState(entryState(0, openerOf(window.history.state), 0), '', navHref(readNav(window.location.search)));
+    // A reload on a card's entry: the card is gone (it is never kept), so its entry is left for the screen under it.
+    else if (isCardEntry(window.history.state)) window.history.back();
     const onPop = () => {
       const target = pending.current;
       pending.current = null;
@@ -155,6 +167,7 @@ export function useStudentNav(): NavApi {
       setSaved(pendingSaved.current);
       pendingSaved.current = null;
       setCard(pendingCard.current);
+      if (pendingCard.current !== null) pushCardEntry();
       pendingCard.current = null;
       setNav(readNav(window.location.search));
     };
@@ -165,12 +178,15 @@ export function useStudentNav(): NavApi {
     const target: StudentNav = { subject: null, goal: null, step: 1, ...next };
     const depth = depthOf(window.history.state);
     const here = readNav(window.location.search);
+    // From the well-done card, the new place takes the card's entry (one deeper than the screen under it),
+    // so Back from it shows that screen once (S49, D-298).
+    const onCard = isCardEntry(window.history.state);
     // A further step of the same screen keeps the place its first step was opened from, and where its
     // steps began; a new place was opened from here and begins with its new entry.
     const further = opts.replace || sameSteps(here, target);
     const opener = further ? openerOf(window.history.state) : { screen: here.screen, goal: here.goal };
-    const start = further ? startOf(window.history.state, depth, here.step) : depth + 1;
-    if (opts.replace) window.history.replaceState(entryState(depth, opener, start), '', navHref(target));
+    const start = further ? startOf(window.history.state, depth, here.step) : onCard ? depth : depth + 1;
+    if (opts.replace || onCard) window.history.replaceState(entryState(depth, opener, start), '', navHref(target));
     else window.history.pushState(entryState(depth + 1, opener, start), '', navHref(target));
     // A step change inside one screen (a redirect with `replace`) keeps the line; a new place drops it.
     if (!opts.replace) {
@@ -207,6 +223,7 @@ export function useStudentNav(): NavApi {
     const steps = Math.min(depth - start + 1 - (leaveOpener ? 0 : 1), depth);
     if (steps <= 0) {
       window.history.replaceState(entryState(depth, opener, start), '', navHref(target));
+      if (asCard && line) pushCardEntry();
       setSaved(asCard ? null : (line ?? null));
       setCard(asCard ? (line ?? null) : null);
       setNav(target);
@@ -218,9 +235,14 @@ export function useStudentNav(): NavApi {
     window.history.go(-steps);
   }, []);
   const showCard = useCallback<NavApi['showCard']>((line) => {
+    pushCardEntry();
     setSaved(null);
     setCard(line);
   }, []);
-  const closeCard = useCallback(() => setCard(null), []);
+  // OK (and the top bar's Back) on the card: its entry is left, as the phone's Back would (S49, D-298).
+  const closeCard = useCallback(() => {
+    if (isCardEntry(window.history.state)) window.history.back();
+    else setCard(null);
+  }, []);
   return { nav, saved, card, showCard, closeCard, go, back, finish };
 }

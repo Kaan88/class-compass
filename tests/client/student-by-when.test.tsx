@@ -104,6 +104,13 @@ describe('the day on the goal card (D-284, D-285)', () => {
     }
   });
 
+  it('keeps the clock beside its words and the date whole on a narrow card (S49)', () => {
+    render(wrap(<GoalCard goal={goal({ reviewOn: '2026-11-24' })} data={section(goal())} subjectId="sub-en" go={() => undefined} />, 'tr'));
+    const day = screen.getByTestId('student-bywhen').querySelector('.cc-student-bywhen__day')!;
+    expect(day.querySelector('svg')).toBeTruthy();
+    expect(day.textContent).toContain('24\u00a0Kas\u00a02026');
+  });
+
   it('says it in Turkish; a goal that is done shows no day on its card', () => {
     render(wrap(<GoalCard goal={goal({ reviewOn: '2026-11-11' })} data={section(goal())} subjectId="sub-en" go={() => undefined} />, 'tr'));
     expect(screen.getByTestId('student-bywhen').textContent).toContain('Ne zamana kadar:');

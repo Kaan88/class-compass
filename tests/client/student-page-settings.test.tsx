@@ -78,6 +78,8 @@ describe('Student page panel (UX-3, D-260, D-262)', () => {
     const puts = mount(panelOf(s, owned({ homework: 'on' })));
     const panel = await screen.findByTestId('student-page-panel');
     expect(panel.dataset.layout).toBe('simple');
+    // A child in two classes with this subject follows one class's settings (D-260): said under the intro (S49, D-298).
+    expect(screen.getByTestId('student-page-two-classes').textContent).toBe(en['studentPage.twoClasses']);
     // My goals + How, Work, Points, Achievements, Avatar = 6 of 6.
     expect(within(panel).getByTestId('sp-tile-count').textContent).toBe('6 of 6 tiles');
     const homework = within(panel).getByRole('switch', { name: 'My homework' });

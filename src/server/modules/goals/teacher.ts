@@ -246,6 +246,8 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.teacherUpdate
       patch.status = input.status;
       // When the goal became achieved (the achievement rules use it, not updatedAt, so later edits never re-date it).
       if (input.status !== goal.status) patch.achievedAt = input.status === 'achieved' ? ctx.now() : null;
+      // A goal that is no longer open is no longer pinned (S49, D-298): reopened later, it does not take home over again.
+      if (input.status !== 'active') Object.assign(patch, { pinnedAt: null, pinnedBy: null });
     }
     if (input.categoryId !== undefined && input.categoryId !== goal.categoryId) {
       const cat = getCategory(ctx.db, input.categoryId);
@@ -254,7 +256,7 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.teacherUpdate
       patch.labelSnapshot = { ...(patch.labelSnapshot ?? goal.labelSnapshot), category: categoryName(cat, categoryNamesOf(ctx.db, s.context.teacherId, goal.subjectId)) };
     }
     ctx.db.update(goals).set(patch).where(eq(goals.id, goal.id)).run();
-    audit(ctx.db, ctx.actor, { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status, reviewOn: goal.reviewOn, categoryId: goal.categoryId }, after: { status: patch.status, reviewOn: patch.reviewOn, categoryId: patch.categoryId, textChanged: input.text !== undefined } }, ctx.now());
+    audit(ctx.db, ctx.actor, { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status, reviewOn: goal.reviewOn, categoryId: goal.categoryId }, after: { status: patch.status, reviewOn: patch.reviewOn, categoryId: patch.categoryId, textChanged: input.text !== undefined, ...(goal.pinnedAt !== null && patch.pinnedAt === null ? { unpinned: true } : {}) } }, ctx.now());
     emitStudentActivity(ctx, { source: 'goals', studentIds: [goal.studentId], subjectId: goal.subjectId });
     return goalDto(ctx.db, ctx.db.select().from(goals).where(eq(goals.id, goal.id)).get()!);
   });

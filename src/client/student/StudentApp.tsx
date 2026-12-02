@@ -512,6 +512,12 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     }
     onLeft();
   };
+  /**
+   * The view a screen was opened with (S49, D-298): a teacher who switches the layout while a child types on a screen must not
+   * swap that screen for the other layout's (its words would go). The screen keeps it until the child leaves it; home and the
+   * tiles follow the teacher at once, and the server checks every save against the settings as they are now.
+   */
+  const heldView = useRef<{ key: string; view: StudentPageView } | null>(null);
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
   const leaveWaiting = useSaveFailure()?.leave === true;
@@ -551,6 +557,9 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   const tiles = tilesOf(subject?.sections ?? [], view);
   const screens = subject ? screensOf(subject.sections, view) : [];
   const avatarOn = homeOrder(view).includes('avatar');
+  const placeKey = `${screen}|${subject?.subjectId ?? ''}|${nav.nav.goal ?? ''}`;
+  if (heldView.current?.key !== placeKey) heldView.current = { key: placeKey, view };
+  const screenView = heldView.current.view;
   const subjectName = subject && page.subjects.length > 1 ? pickText(subject.name, locale) : null;
   const target = screens.find((x) => x.screen === screen);
   let content: ReactNode;
@@ -571,10 +580,10 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
           name={page.student.fullName}
           titleId={SCREEN_TITLE_ID}
           subjectId={subject?.subjectId}
-          mode={view.layout}
+          mode={screenView.layout}
           onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })}
           // A save ends with the "Saved" line (Full) or the well-done card (Simple), never a toast (S47 review).
-          onSaved={(line) => nav.finish({ screen: 'avatar', subject: nav.nav.subject }, line, { card: view.layout === 'simple' })}
+          onSaved={(line) => nav.finish({ screen: 'avatar', subject: nav.nav.subject }, line, { card: screenView.layout === 'simple' })}
         />
       </ScreenFrame>
     );
@@ -591,7 +600,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
       <ScreenFrame title={t(target.label)} subjectName={subjectName} saved={nav.saved}>
         {/* S26c (D-191): the writing screens are lazy chunks; this fallback shows only before their preload has arrived. */}
         <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
-          {target.render({ subjectId: subject.subjectId, media: page.media, nav: nav.nav, go: nav.go, finish: nav.finish, back: nav.back, showCard: nav.showCard, titleId: SCREEN_TITLE_ID, view })}
+          {target.render({ subjectId: subject.subjectId, media: page.media, nav: nav.nav, go: nav.go, finish: nav.finish, back: nav.back, showCard: nav.showCard, titleId: SCREEN_TITLE_ID, view: screenView })}
         </Suspense>
       </ScreenFrame>
     );
@@ -629,7 +638,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   return (
     <>
       {bar(shown === 'home' ? 'home' : shown === 'help' ? 'help' : 'screen', view.listen)}
-      <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen={shown} data-layout={view.layout}>
+      <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen={shown} data-layout={shown === 'home' ? view.layout : screenView.layout}>
         {offline ? <OfflineLine /> : null}
         {content}
         <SaveFailed />

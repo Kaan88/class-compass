@@ -45,6 +45,10 @@ describe('finish leaves the steps behind (UX-2, D-279)', () => {
     act(() => result.current.finish({ screen: 'goals', subject: 'sub-en' }, 'Great job!', { card: true }));
     await popTo(result, 'goals');
     expect(result.current.card).toBe('Great job!');
+    // The phone's Back on the card closes it and shows My goals (its own entry, S49 D-298); the next Back goes home.
+    act(() => window.history.back());
+    await waitFor(() => expect(result.current.card).toBeNull());
+    expect(where()).toBe('goals');
     act(() => result.current.back());
     await popTo(result, 'home');
   });
@@ -100,6 +104,30 @@ describe('finish leaves the steps behind (UX-2, D-279)', () => {
     act(() => result.current.finish({ screen: 'goal', subject: 'sub-en', goal: 'g1' }, 'Great job!', { card: true }));
     await waitFor(() => expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g1' }));
     expect(result.current.card).toBe('Great job!');
+    // OK closes the card on the goal; Back then goes to My goals.
+    act(() => result.current.closeCard());
+    await waitFor(() => expect(result.current.card).toBeNull());
+    expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g1' });
+    act(() => result.current.back());
+    await popTo(result, 'goals');
+  });
+
+  it('the card of "I did it!" (showCard) closes with the phone Back on its goal; a place opened from the card takes its entry (S49, D-298)', async () => {
+    window.history.replaceState(null, '', '/s');
+    const { result } = renderHook(() => useStudentNav());
+    act(() => result.current.go({ screen: 'goals', subject: 'sub-en' }));
+    act(() => result.current.go({ screen: 'goal', subject: 'sub-en', goal: 'g1' }));
+    act(() => result.current.showCard('Well done!'));
+    expect(window.history.state).toMatchObject({ ccCard: true });
+    act(() => window.history.back());
+    await waitFor(() => expect(result.current.card).toBeNull());
+    expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g1' });
+    // Again, and this time Help is opened from the card: Back from Help shows the goal once, then My goals.
+    act(() => result.current.showCard('Well done!'));
+    act(() => result.current.go({ screen: 'help', subject: 'sub-en' }));
+    expect(window.history.state).not.toHaveProperty('ccCard');
+    act(() => result.current.back());
+    await popTo(result, 'goal');
     act(() => result.current.back());
     await popTo(result, 'goals');
   });

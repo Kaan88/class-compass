@@ -254,7 +254,8 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.studentUpdate
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
     const { goal, scope } = ownGoal(ctx, input.goalId);
     if (goal.authorType !== 'student') throw notYours();
-    if (input.reviewOn !== undefined) assertByWhen(ctx, goal, scope, input.reviewOn);
+    // The day is checked against the status the goal will have: reopening it and setting its day in one request works (S49).
+    if (input.reviewOn !== undefined) assertByWhen(ctx, { ...goal, status: input.status ?? goal.status }, scope, input.reviewOn);
     // Simple with "Also in their own words" off: a ready goal is not reworded into free text (D-262).
     // Nor are practice lines, the child's own words too, added to it (S47 fifth review); taking them away stays possible.
     const ownWords = input.text !== undefined || Boolean(input.practiceChoices?.length);
@@ -273,12 +274,14 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.studentUpdate
       patch.status = input.status;
       // When the goal became achieved (the achievement rules use it, not updatedAt, so later edits never re-date it).
       if (input.status !== goal.status) patch.achievedAt = input.status === 'achieved' ? ctx.now() : null;
+      // A goal that is no longer open is no longer pinned (S49, D-298).
+      if (input.status !== 'active') Object.assign(patch, { pinnedAt: null, pinnedBy: null });
     }
     ctx.db.update(goals).set(patch).where(eq(goals.id, goal.id)).run();
     audit(
       ctx.db,
       ctx.actor,
-      { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status, ...(input.reviewOn !== undefined ? { reviewOn: goal.reviewOn } : {}) }, after: { status: patch.status, textChanged: input.text !== undefined, ...(input.reviewOn !== undefined ? { reviewOn: input.reviewOn } : {}) } },
+      { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status, ...(input.reviewOn !== undefined ? { reviewOn: goal.reviewOn } : {}) }, after: { status: patch.status, textChanged: input.text !== undefined, ...(input.reviewOn !== undefined ? { reviewOn: input.reviewOn } : {}), ...(goal.pinnedAt !== null && patch.pinnedAt === null ? { unpinned: true } : {}) } },
       ctx.now(),
     );
     activity(ctx, goal.studentId, goal.subjectId);
@@ -338,6 +341,8 @@ export function updateEntry(ctx: RequestContext, input: In<typeof C.studentUpdat
     const { entry, goal, scope } = ownEntry(ctx, input.entryId);
     const view = pageView(ctx, scope, goal.subjectId);
     if (!tileOn(view, 'howIsItGoing')) throw tileOff('howIsItGoing');
+    // Simple: an entry is deleted, not reworded (D-271), on the server too (S49, D-298).
+    if (view.layout === 'simple') throw new AppError('FEATURE_DISABLED', 'On this page an entry is deleted, not changed', { reason: 'ENTRY_REWORD_OFF' });
     assertEntryFits(view, entry.kind, input.body, input.confidence);
     if (input.body) assertStudentText(ctx, textTarget(scope, goal.subjectId), input.body, ENTRY_TEXT_KIND[entry.kind]);
     const patch: Partial<typeof goalEntries.$inferInsert> = { updatedAt: ctx.now() };

@@ -29,13 +29,14 @@ import { studentSetAvatar, type StudentAvatarInfo } from '../../shared/contracts
 import { pickText } from '../../shared/i18n/index.ts';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { call } from '../lib/api.ts';
-import { reasonOf } from '../lib/errors.ts';
+import { errorText, reasonOf } from '../lib/errors.ts';
 import { showToast } from '../lib/toast.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 import { IconClock, IconImage, IconLock } from '../ui/icons.tsx';
 import { useTheme } from '../themes/index.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
+import { couldNotReach, setSaveFailure } from './run.ts';
 import { familyOrder, pickerParts, readyMadeGroups, setPart, surpriseOptions, type PickerPart } from './avatarPicker.ts';
 
 type Locale = 'en' | 'tr';
@@ -202,7 +203,13 @@ export function AvatarPanel({
       // The pressed Save is gone with the creator: the focus goes to the screen's title (or the card's).
       if (titleId) requestAnimationFrame(() => document.getElementById(titleId)?.focus({ preventScroll: true }));
     },
-    onError: (e) => showToast({ message: reasonOf(e) === 'AVATAR_LOCKED' ? t('avatar.lockedByTeacher') : reasonOf(e) === 'AVATAR_PART_LOCKED' ? t('avatar.partLocked') : t('common.error'), kind: 'error' }),
+    // As every student save (CONVENTIONS, D-275; S49, D-298): no answer keeps the avatar being made and offers Try again in
+    // place; a refusal says why (a lock, a part not earned, the tile off: "Your teacher has switched this off for now.").
+    onMutate: () => setSaveFailure(null),
+    onError: (e, spec) => {
+      if (couldNotReach(e)) return setSaveFailure({ retry: () => save.mutate(spec) });
+      showToast({ message: reasonOf(e) === 'AVATAR_LOCKED' ? t('avatar.lockedByTeacher') : reasonOf(e) === 'AVATAR_PART_LOCKED' ? t('avatar.partLocked') : errorText(t, e), kind: 'error' });
+    },
   });
   const current = info.spec ?? (info.fallback === 'generated' ? info.generated : null);
   const unlockOf = (part: string, o: string) => AVATAR_UNLOCKS[`${part}.${o}`];

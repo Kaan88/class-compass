@@ -243,7 +243,8 @@ export function hide(ctx: RequestContext, input: In<typeof C.hideStudentText>) {
       studentId = g.studentId;
       before = g.hiddenAt;
       assertTeachesStudentSubject(ctx, g.studentId, g.subjectId);
-      ctx.db.update(goals).set(set).where(eq(goals.id, g.id)).run();
+      // A hidden goal is no longer pinned to the child's home (S49, D-298); shown again, it is not pinned back.
+      ctx.db.update(goals).set(input.hidden ? { ...set, pinnedAt: null, pinnedBy: null } : set).where(eq(goals.id, g.id)).run();
     } else if (input.kind === 'entry') {
       const e = ctx.db.select().from(goalEntries).where(eq(goalEntries.id, input.itemId)).get();
       const g = e ? ctx.db.select().from(goals).where(eq(goals.id, e.goalId)).get() : undefined;
