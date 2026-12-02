@@ -58,6 +58,8 @@ export default function PictureEditor({ source, busy, onSend, onCancel }: { sour
     update((s) => ({ ...s, x: s.x + m.dx, y: s.y + m.dy }));
   };
   const send = () => {
+    // Busy: a second press is ignored (`aria-busy`, never a grey button, D-267).
+    if (busy) return;
     const c = document.createElement('canvas');
     drawInto(c, source, state, AVATAR_PICTURE_EDGE);
     c.toBlob((b) => b && onSend(b), 'image/png');
@@ -164,7 +166,7 @@ export default function PictureEditor({ source, busy, onSend, onCancel }: { sour
         <Button onPress={onCancel} data-testid="picture-choose-another">
           {t('avatar.picture.chooseAnother')}
         </Button>
-        <Button variant="primary" className="cc-push-right" isDisabled={busy} onPress={send} data-testid="picture-send">
+        <Button variant="primary" className="cc-push-right" aria-busy={busy || undefined} onPress={send} data-testid="picture-send">
           <IconUpload />
           {busy ? t('avatar.picture.editor.sending') : t('avatar.picture.editor.send')}
         </Button>

@@ -24,7 +24,7 @@ import { GoalScreen, MyGoals } from '../../src/client/student/screens/MyGoals.ts
 import { HowIsItGoing } from '../../src/client/student/screens/HowIsItGoing.tsx';
 import { EvidenceAdder } from '../../src/client/modules/goals/EvidenceAdder.tsx';
 import { StudentFace } from '../../src/client/student/StudentFace.tsx';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { NewGoal } from '../../src/client/student/screens/NewGoal.tsx';
 import { openLink, StudentApp, type OpenResult } from '../../src/client/student/StudentApp.tsx';
 import { queueSeen, resetSeenQueueForTests, SEEN_RETRY_MS } from '../../src/client/student/AchievementsSection.tsx';
@@ -336,9 +336,12 @@ describe('the one-goal screen follows the switches the server checks (S47 review
 });
 
 describe('buttons never go dead on the student page (S47, D-267)', () => {
-  it('the writing screens have no disabled button: what is missing is said instead', () => {
-    for (const f of ['screens/MyGoals.tsx', 'screens/NewGoal.tsx', 'screens/HowIsItGoing.tsx', 'screens/ShowMyWork.tsx', 'screens/GoalAddWork.tsx', 'screens/EditWords.tsx', 'StudentApp.tsx', 'ClassPointsSection.tsx', 'AchievementsSection.tsx', 'HomeworkSection.tsx'])
-      expect(readFileSync(`src/client/student/${f}`, 'utf8'), f).not.toMatch(/isDisabled/u);
+  it('no screen of the student page has a disabled button: what is missing is said instead (Simple, avatar and picture screens too)', () => {
+    // Every file of the page (S47 review: the list once left out the avatar, picture and Simple screens).
+    const files = readdirSync('src/client/student', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'));
+    for (const must of ['AvatarPanel.tsx', 'PictureEditor.tsx', 'AvatarPictureScreen.tsx', 'StudentApp.tsx']) expect(files).toContain(must);
+    expect(files.filter((f) => /^simple[\\/]/u.test(f)).length).toBeGreaterThanOrEqual(4);
+    for (const f of files) expect(readFileSync(`src/client/student/${f}`, 'utf8'), f).not.toMatch(/isDisabled/u);
     expect(readFileSync('src/client/modules/goals/EvidenceAdder.tsx', 'utf8')).not.toMatch(/isDisabled/u);
   });
 

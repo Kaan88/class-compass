@@ -16,6 +16,10 @@
  * "Surprise me" (another ready-made of the family), Undo and Save, and "Use my own picture" with the
  * teacher's approval as in Full; making one from parts stays in Full. That is a choice of the page
  * only: the server takes any valid avatar either way. The default is Full.
+ * S47 review (D-267, D-270, D-271): on the student page a save ends with `onSaved` (the page's "Saved"
+ * line in Full, the well-done card in Simple) and the focus on the screen's title, never a toast; Undo
+ * with nothing to undo says so and Save pressed again while saving is ignored (`aria-busy`): no grey
+ * buttons.
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -148,6 +152,7 @@ export function AvatarPanel({
   onPicture,
   subjectId,
   mode = 'full',
+  onSaved,
 }: {
   info: StudentAvatarInfo;
   name: string;
@@ -156,6 +161,8 @@ export function AvatarPanel({
   subjectId?: string;
   /** The subject's layout (S47c, D-272): Simple has no "Make my own". */
   mode?: 'simple' | 'full';
+  /** How a save ends on the page (S47 review): the "Saved" line or the well-done card; without it a toast. */
+  onSaved?: (line: string) => void;
 }) {
   const simple = mode === 'simple';
   const { t, locale } = useI18n();
@@ -164,6 +171,8 @@ export function AvatarPanel({
   const [tab, setTab] = useState<'ready' | 'make'>('ready');
   const [draft, setDraft] = useState<AvatarSpecValue>(info.spec ?? info.generated);
   const [history, setHistory] = useState<AvatarSpecValue[]>([]);
+  /** Undo pressed with nothing to undo says so (D-267). */
+  const [nothingToUndo, setNothingToUndo] = useState(false);
   // Theme sets (S17a, D-166): only the order changes; nothing is hidden and saved avatars never change.
   const first = useTheme().sets?.avatarFamiliesFirst;
   const firstKey = first?.join(',') ?? '';
@@ -174,6 +183,7 @@ export function AvatarPanel({
   const earned = new Set(info.earned);
   const change = (next: AvatarSpecValue) => {
     setHistory((h) => [...h.slice(-19), draft]);
+    setNothingToUndo(false);
     setDraft(next);
     if (next.type === 'creature') setMakeFamily(next.family);
   };
@@ -182,8 +192,15 @@ export function AvatarPanel({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
       // While their own picture is in use the saved avatar is not shown yet: say so (review fix).
-      showToast({ message: info.picture.approvedUrl ? t('avatar.savedForLater') : t('avatar.saved'), kind: 'success' });
+      const line = info.picture.approvedUrl ? t('avatar.savedForLater') : t('avatar.saved');
       setOpen(false);
+      if (!onSaved) {
+        showToast({ message: line, kind: 'success' });
+        return;
+      }
+      onSaved(line);
+      // The pressed Save is gone with the creator: the focus goes to the screen's title (or the card's).
+      if (titleId) requestAnimationFrame(() => document.getElementById(titleId)?.focus({ preventScroll: true }));
     },
     onError: (e) => showToast({ message: reasonOf(e) === 'AVATAR_LOCKED' ? t('avatar.lockedByTeacher') : reasonOf(e) === 'AVATAR_PART_LOCKED' ? t('avatar.partLocked') : t('common.error'), kind: 'error' }),
   });
@@ -304,10 +321,10 @@ export function AvatarPanel({
               </Button>
             )}
             <Button
-              isDisabled={!history.length}
+              size={simple ? 'big' : undefined}
               onPress={() => {
                 const prev = history[history.length - 1];
-                if (!prev) return;
+                if (!prev) return setNothingToUndo(true);
                 setHistory((h) => h.slice(0, -1));
                 setDraft(prev);
               }}
@@ -315,10 +332,24 @@ export function AvatarPanel({
             >
               {t('avatar.undo')}
             </Button>
-            <Button variant="primary" className="cc-push-right" isDisabled={save.isPending} onPress={() => save.mutate(draft)} data-testid="avatar-save">
+            <Button
+              variant="primary"
+              size={simple ? 'big' : undefined}
+              className="cc-push-right"
+              aria-busy={save.isPending || undefined}
+              onPress={() => {
+                if (!save.isPending) save.mutate(draft);
+              }}
+              data-testid="avatar-save"
+            >
               {t('avatar.save')}
             </Button>
           </div>
+          {nothingToUndo ? (
+            <p className="cc-muted" role="status" data-testid="avatar-nothing-to-undo">
+              {t('avatar.nothingToUndo')}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>

@@ -130,9 +130,10 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
           <span className="cc-student__pill-word">{t('help.link')}</span>
         </Button>
       ) : place === 'screen' || place === 'help' ? (
-        <Button size="small" className="cc-student__pill" onPress={onBack} data-testid="student-back">
+        // A worded pill: on a 320 px phone it turns round with its word as its name (S47 review).
+        <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onBack} data-testid="student-back">
           <IconBack />
-          {t('student.back')}
+          <span className="cc-student__pill-word">{t('student.back')}</span>
         </Button>
       ) : (
         <span />
@@ -531,7 +532,16 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     content = (
       <ScreenFrame title={t('student.tile.avatar')} subjectName={null} saved={nav.saved}>
         {/* The avatar screen follows the layout of the subject it was opened from (S47c, D-272). */}
-        <AvatarPanel info={page.avatar} name={page.student.fullName} titleId={SCREEN_TITLE_ID} subjectId={subject?.subjectId} mode={view.layout} onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })} />
+        <AvatarPanel
+          info={page.avatar}
+          name={page.student.fullName}
+          titleId={SCREEN_TITLE_ID}
+          subjectId={subject?.subjectId}
+          mode={view.layout}
+          onPicture={() => nav.go({ screen: 'avatarPicture', subject: nav.nav.subject })}
+          // A save ends with the "Saved" line (Full) or the well-done card (Simple), never a toast (S47 review).
+          onSaved={(line) => nav.finish({ screen: 'avatar', subject: nav.nav.subject }, line, { card: view.layout === 'simple' })}
+        />
       </ScreenFrame>
     );
   else if (screen === 'avatarPicture' && avatarOn && page.avatar.picture.state !== 'off')

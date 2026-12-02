@@ -5260,7 +5260,13 @@ html:has(.cc-classroom) {
     white-space: nowrap;
   }
 }
-@container cc-student-bar (max-width: 16.5rem) {
+/* A 320 px phone (S47 review): Back turns round too (its word stays its name) and the end group sits
+   closer, so Back, Help, EN | TR and Listen keep one row in the same place on every screen (D-266).
+   A 375 px phone's bar is 18.8rem wide and keeps the word. */
+@container cc-student-bar (max-width: 17.5rem) {
+  .cc-student__bar-end {
+    gap: 0.25rem;
+  }
   .cc-student__pill--word.cc-btn {
     width: 2.875rem;
     padding: 0;
@@ -5698,6 +5704,25 @@ html:has(.cc-classroom) {
 }
 .cc-student-faces .cc-student-choice__label {
   overflow-wrap: break-word;
+}
+/* A 320 px phone (S47 review): five faces still in one row, read left to right ("Harika!" inside its
+   button): the page's side gutter is half as wide (the top bar's too, so Back stays above the content),
+   the row takes more of the card's padding and the faces are a little smaller; the words keep 14 px.
+   Three faces (Simple) have their own rule. At large text they may still wrap. */
+@media (max-width: 22.5rem) {
+  .cc-student,
+  .cc-student__bar {
+    padding-inline: 0.5rem;
+  }
+  .cc-student-faces:not([data-count='3']) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.6rem), 1fr));
+    gap: 0.1rem;
+    margin-inline: -0.9rem;
+  }
+  .cc-student-faces:not([data-count='3']) .cc-face {
+    width: 2.3rem;
+    height: 2.3rem;
+  }
 }
 .cc-face {
   width: 2.75rem;

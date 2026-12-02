@@ -4,8 +4,10 @@
  * on (D-014); the server checks the flag again on upload. At most MAX_VOICE_RECORDING_MS, with a
  * running timer; the recording can be played back, recorded again or deleted before it is added.
  * Nothing is uploaded until "Add evidence"; the microphone is released as soon as recording stops.
+ * S47 review: a form can hold a `control` to ask whether a recording is running (Save then says "Tap
+ * Stop first.") or to stop it and wait for the recording (Simple's Done keeps what the child said).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { MAX_VOICE_RECORDING_MS } from '../../../shared/contracts/files.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
@@ -18,7 +20,15 @@ export function clockText(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-export function VoiceRecorder({ value, onChange }: { value: Blob | null; onChange: (b: Blob | null) => void }) {
+/** What a form may ask a running recorder. */
+export interface VoiceControl {
+  /** Is the microphone recording now? */
+  isRecording: () => boolean;
+  /** Stop a running recording and resolve with it (also passed to `onChange`); null when none was running. */
+  finish: () => Promise<Blob | null>;
+}
+
+export function VoiceRecorder({ value, onChange, control }: { value: Blob | null; onChange: (b: Blob | null) => void; control?: Ref<VoiceControl> }) {
   const { t } = useI18n();
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -26,6 +36,8 @@ export function VoiceRecorder({ value, onChange }: { value: Blob | null; onChang
   const recorder = useRef<MediaRecorder | null>(null);
   const started = useRef(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Waiting for the running recording (`control.finish`). */
+  const waiting = useRef<Array<(b: Blob | null) => void>>([]);
   const [preview, setPreview] = useState<string | null>(null);
   const supported = typeof window !== 'undefined' && 'MediaRecorder' in window && Boolean(navigator.mediaDevices?.getUserMedia);
 
@@ -42,6 +54,7 @@ export function VoiceRecorder({ value, onChange }: { value: Blob | null; onChang
     () => () => {
       if (timer.current) clearInterval(timer.current);
       recorder.current?.stream.getTracks().forEach((tr) => tr.stop());
+      for (const done of waiting.current.splice(0)) done(null);
     },
     [],
   );
@@ -51,6 +64,16 @@ export function VoiceRecorder({ value, onChange }: { value: Blob | null; onChang
     timer.current = null;
     if (recorder.current?.state === 'recording') recorder.current.stop();
   };
+  useImperativeHandle(control, () => ({
+    isRecording: () => recorder.current?.state === 'recording',
+    finish: () => {
+      if (recorder.current?.state !== 'recording') return Promise.resolve(null);
+      return new Promise<Blob | null>((resolve) => {
+        waiting.current.push(resolve);
+        stop();
+      });
+    },
+  }));
   const start = async () => {
     setError(false);
     try {
@@ -61,7 +84,9 @@ export function VoiceRecorder({ value, onChange }: { value: Blob | null; onChang
       rec.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
         setRecording(false);
-        onChange(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }));
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        onChange(blob);
+        for (const done of waiting.current.splice(0)) done(blob);
       };
       recorder.current = rec;
       rec.start();

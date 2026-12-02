@@ -7,16 +7,20 @@
  *   when the teacher allows them; the save ends on the well-done card;
  * - How is it going?: three faces are 1, 3 and 5, five are 1 to 5; Done without a face says so and sends
  *   nothing; a face alone is saved (no words); Say why only while the school allows voice, and a
- *   recording whose save fails is kept with Try again, which sends only the recording;
+ *   recording whose save fails is kept with Try again, which sends only the recording, with the extras
+ *   put away; Done while still recording keeps the recording; Say why with nothing says so; a refusal
+ *   is no "could not be saved" (S47 review);
  * - Show my work: only the teacher's ways the school allows, as big tiles with short words; none left
- *   says so; the goals come before "For all my learning";
+ *   says so; the goals come before "For all my learning"; words left under "Write it" are never sent
+ *   with another way; Save while recording says "Tap Stop first." (S47 review);
  * - the well-done card after "I did it!": "Great job, {name}!", the focus on it, OK back to the goal;
  * - My achievements as a grid with tap-to-see and two next achievements;
- * - My avatar without "Make my own", with Surprise me.
+ * - My avatar without "Make my own", with Surprise me; Undo says when there is nothing to undo, and a
+ *   save ends with the page's well-done card or Saved line, never a toast (S47 review).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement, useState, type ReactNode } from 'react';
+import { createElement, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_GOAL_OUTCOMES, type Goal, type StudentGoalsSection, type StudentPageSection } from '../../src/shared/contracts/goals.ts';
@@ -32,13 +36,33 @@ import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
 import { StudentApp } from '../../src/client/student/StudentApp.tsx';
 import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
 import { READY_MADE } from '../../src/shared/avatars.ts';
+import { currentToasts } from '../../src/client/lib/toast.ts';
 import { en, tr } from '../messages.ts';
 
-// The recorder needs a microphone: a stand-in gives "Say why" a recording at a tap.
-vi.mock('../../src/client/modules/goals/VoiceRecorder.tsx', () => ({
-  VoiceRecorder: ({ onChange }: { onChange: (b: Blob | null) => void }) => createElement('button', { type: 'button', onClick: () => onChange(new Blob(['fictional sound'], { type: 'audio/webm' })) }, 'Fake record'),
-  clockText: () => '0:00',
-}));
+// The recorder needs a microphone: a stand-in gives "Say why" a recording at a tap ("Fake record"), or
+// starts one that runs until the form's control stops it ("Fake start").
+const fakeSound = () => new Blob(['fictional sound'], { type: 'audio/webm' });
+type FakeControl = { isRecording: () => boolean; finish: () => Promise<Blob | null> };
+function FakeRecorder({ onChange, control }: { onChange: (b: Blob | null) => void; control?: Ref<FakeControl> }) {
+  const running = useRef(false);
+  useImperativeHandle(control, () => ({
+    isRecording: () => running.current,
+    finish: async () => {
+      if (!running.current) return null;
+      running.current = false;
+      const b = fakeSound();
+      onChange(b);
+      return b;
+    },
+  }));
+  return createElement(
+    'div',
+    null,
+    createElement('button', { type: 'button', onClick: () => ((running.current = false), onChange(fakeSound())) }, 'Fake record'),
+    createElement('button', { type: 'button', onClick: () => void (running.current = true) }, 'Fake start'),
+  );
+}
+vi.mock('../../src/client/modules/goals/VoiceRecorder.tsx', () => ({ VoiceRecorder: FakeRecorder, clockText: () => '0:00' }));
 
 afterEach(() => {
   cleanup();
@@ -222,12 +246,59 @@ describe('Simple How is it going? (D-263, D-264, D-271)', () => {
     expect(done).not.toHaveBeenCalled();
     const again = screen.getByTestId('simple-how-done');
     expect(again.textContent).toContain(en['student.retry.button']);
+    // The face is saved: the extras are put away, so nothing can change what Try again sends (S47 review).
+    expect(screen.queryByRole('button', { name: en['student.simple.sayWhy'] })).toBeNull();
+    expect(screen.queryByRole('button', { name: en['student.simple.writeWhy'] })).toBeNull();
     uploadFails = false;
     await act(async () => fireEvent.click(again));
     await waitFor(() => expect(done).toHaveBeenCalled());
     // The face was not saved twice.
     expect(urls.filter((u) => u.includes('/entries'))).toHaveLength(1);
     expect(urls.filter((u) => u.includes('/evidence'))).toHaveLength(1);
+  });
+
+  it('Done while still recording stops the recording and saves it; Say why with nothing recorded says so (S47 review)', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        if (String(url).includes('/api/student/files')) return json({ id: 'f1', kind: 'audio', name: 'recording.webm', mime: 'audio/webm', size: 10 });
+        if (String(url).includes('/evidence')) return json({ ok: true });
+        return json(goal('g1'));
+      }),
+    );
+    const done = vi.fn();
+    mount(simpleView(), { ...media, audio: true }, done);
+    fireEvent.click(screen.getByTestId('how-face-5'));
+    fireEvent.click(screen.getByRole('button', { name: en['student.simple.sayWhy'] }));
+    await act(async () => fireEvent.click(screen.getByTestId('simple-how-done')));
+    expect(screen.getByText(en['student.missing.recording'])).toBeTruthy();
+    expect(urls).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Fake start' }));
+    await act(async () => fireEvent.click(screen.getByTestId('simple-how-done')));
+    await waitFor(() => expect(done).toHaveBeenCalledWith({ screen: 'goal', subject: 'sub-en', goal: 'g1' }, en['student.work.saved'], { card: true }));
+    expect(urls.filter((u) => u.includes('/api/student/files'))).toHaveLength(1);
+    expect(urls.filter((u) => u.includes('/evidence'))).toHaveLength(1);
+  });
+
+  it('a refusal is not "could not be saved": its toast says why, Done stays Done (S47 review, D-275)', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        return json({ error: { code: 'VALIDATION', message: 'x', details: { reason: 'FACE_NOT_OFFERED' } } }, 400);
+      }),
+    );
+    const done = vi.fn();
+    mount(simpleView(), media, done);
+    fireEvent.click(screen.getByTestId('how-face-1'));
+    await act(async () => fireEvent.click(screen.getByTestId('simple-how-done')));
+    await waitFor(() => expect(urls).toHaveLength(1));
+    expect(screen.queryByText(en['student.saveFailed'])).toBeNull();
+    expect(screen.getByTestId('simple-how-done').textContent).toContain(en['student.simple.done']);
+    expect(done).not.toHaveBeenCalled();
   });
 });
 
@@ -256,6 +327,38 @@ describe('Simple Show my work (D-271)', () => {
     fireEvent.click(screen.getByRole('button', { name: goals[1]!.label }));
     expect(screen.getByLabelText(en['student.work.words'])).toBeTruthy();
     expect(screen.queryByLabelText(en['student.work.caption'])).toBeNull();
+  });
+
+  /** The steps follow the page address as on the page, with the page's Back. */
+  function Steps(p: { add: (x: unknown) => Promise<unknown>; upload: () => Promise<{ id: string }> }) {
+    const [step, setStep] = useState(1);
+    return (
+      <>
+        <button type="button" onClick={() => setStep(1)}>
+          Page back
+        </button>
+        <EvidenceAdder {...props} add={p.add} upload={p.upload} run={async (fn) => fn()} check={() => ({ send: false, hint: 'Finish your sentence.' })} goals={[]} ways={['text', 'voice']} step={step} onStep={setStep} />
+      </>
+    );
+  }
+
+  it('words left under "Write it" are never sent (or checked) with "Say it"; Save while recording says "Tap Stop first." (S47 review)', async () => {
+    const add = vi.fn(async () => ({ ok: true }));
+    const upload = vi.fn(async () => ({ id: 'f1' }));
+    render(wrap(<Steps add={add} upload={upload} />));
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.simple.text'] }));
+    fireEvent.change(screen.getByLabelText(en['student.work.words']), { target: { value: 'I think that' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Page back' }));
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.simple.voice'] }));
+    expect(screen.queryByLabelText(en['student.work.words'])).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Fake start' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: en['student.work.save'] })));
+    expect(screen.getByText(en['student.missing.stop'])).toBeTruthy();
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fake record' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: en['student.work.save'] })));
+    // The refusing check would have stopped Save had the hidden words been checked; none are sent.
+    await waitFor(() => expect(add).toHaveBeenCalledWith({ kind: 'audio', fileId: 'f1' }));
   });
 });
 
@@ -352,5 +455,37 @@ describe('Simple My avatar (D-272)', () => {
     render(wrap(<AvatarPanel info={info} name="Ada" />));
     await act(async () => fireEvent.click(screen.getByTestId('avatar-change')));
     expect(screen.getByTestId('avatar-tab-make')).toBeTruthy();
+  });
+
+  it('Undo with nothing to undo says so; Save ends with the page (well-done card or Saved line), the focus on the title, no toast (S47 review)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(info)),
+    );
+    const onSaved = vi.fn();
+    render(
+      wrap(
+        <>
+          <h1 id="t" tabIndex={-1}>
+            My avatar
+          </h1>
+          <AvatarPanel info={info} name="Ada" mode="simple" titleId="t" onSaved={onSaved} />
+        </>,
+      ),
+    );
+    await act(async () => fireEvent.click(screen.getByTestId('avatar-change')));
+    const undo = screen.getByTestId('avatar-undo');
+    expect(undo.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(undo);
+    expect(screen.getByTestId('avatar-nothing-to-undo').textContent).toBe(en['avatar.nothingToUndo']);
+    fireEvent.click(screen.getByTestId('avatar-surprise'));
+    expect(screen.queryByTestId('avatar-nothing-to-undo')).toBeNull();
+    const save = screen.getByTestId('avatar-save');
+    expect(save.hasAttribute('disabled')).toBe(false);
+    await act(async () => fireEvent.click(save));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(en['avatar.saved']));
+    await waitFor(() => expect(document.activeElement?.id).toBe('t'));
+    expect(screen.queryByTestId('avatar-creator')).toBeNull();
+    expect(currentToasts().map((x) => x.message)).not.toContain(en['avatar.saved']);
   });
 });

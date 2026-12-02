@@ -29,13 +29,15 @@
  * S47 (D-267, D-270): in `steps` the ways are grouped (with words, with pictures, with sound, with
  * video; a way the school has off is not shown), the steps show their bars, and Save never goes dead:
  * pressed too early it says what is missing ("Write a few words first.", "Take a picture first.",
- * "Record something first.", "Choose a file first."). The work is seen before Save (the text, the link,
- * the chosen files with their pictures, the camera's and the recorders' previews).
+ * "Record something first.", "Choose a file first."; "Tap Stop first." while a recording runs). The
+ * work is seen before Save (the text, the link, the chosen files with their pictures, the camera's and
+ * the recorders' previews).
  * S47c (D-271): the Simple layout (`simple`) offers only the teacher's ways (`ways`) that the school
  * allows, as big tiles with short words ("Take a picture", "Say it", "Write it", "Film it"); the goal step
  * lists the goals first and "For all my learning" last; there is no caption box (only "Write it" has
  * words) and the camera app is offered only where the page cannot record video. With no way left it says
- * "Your teacher has not chosen a way yet." The preview before Save is the same as in Full.
+ * "Your teacher has not chosen a way yet." The preview before Save is the same as in Full. Words written
+ * under "Write it" stay there and are never sent with another way (S47 review: no box shows them).
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ACCEPT_HINT, MAX_VIDEO_MS, UPLOAD_LIMITS, VIDEO_DURATION_GRACE_MS } from '../../../shared/contracts/files.ts';
@@ -54,7 +56,7 @@ import { StepCount } from '../../ui/StepCount.tsx';
 import { CameraCapture, prefersSystemCamera } from './CameraCapture.tsx';
 import { FilePick } from './FilePick.tsx';
 import { chosenGoalHint } from './shared.tsx';
-import { VoiceRecorder } from './VoiceRecorder.tsx';
+import { VoiceRecorder, type VoiceControl } from './VoiceRecorder.tsx';
 
 /** The in-page video recorder loads only when "Record a video" is chosen (student page budget, D-151). */
 const VideoRecorder = lazy(() => import('./VideoRecorder.tsx'));
@@ -230,6 +232,7 @@ export function EvidenceAdder({
   /** What a Save pressed too early said (cleared once something is added). */
   const [missing, setMissing] = useState<string | null>(null);
   const words = useRef<HTMLTextAreaElement>(null);
+  const voice = useRef<VoiceControl>(null);
   const nextKey = useRef(1);
   const latestSave = useRef<() => Promise<void>>(async () => undefined);
   const retry = useCallback(() => void latestSave.current(), []);
@@ -349,9 +352,12 @@ export function EvidenceAdder({
   };
 
   const urlOk = !url.trim() || G.isSafeHttpUrl(url);
+  // Simple has a words box only for "Write it" (S47 review): words written there and left behind by
+  // choosing another way are kept for "Write it" but never sent unseen with a picture, sound or video.
+  const text = !simple || current === 'text' ? body.trim() : '';
   const fileMode = current === 'picture' || current === 'camera' || current === 'document' || current === 'voiceFile' || current === 'video' || current === 'videoFile';
   const valid =
-    current === 'text' ? Boolean(body.trim()) : current === 'link' ? Boolean(url.trim()) && urlOk : current === 'voice' ? recording !== null : pending.length > 0;
+    current === 'text' ? Boolean(text) : current === 'link' ? Boolean(url.trim()) && urlOk : current === 'voice' ? recording !== null : pending.length > 0;
 
   const reset = () => {
     setBody('');
@@ -363,6 +369,11 @@ export function EvidenceAdder({
   };
   const save = async () => {
     if (busy) return;
+    // A recording still running (also "Record again" over an older one) is not ready yet (S47 review).
+    if (current === 'voice' && voice.current?.isRecording()) {
+      setMissing(t('student.missing.stop'));
+      return;
+    }
     // Nothing to save yet: say what is missing, never a dead button (S47, D-267).
     if (!valid) {
       const say = current === 'link' && url.trim() ? t('student.linkInvalid') : t(MISSING[current]);
@@ -374,9 +385,9 @@ export function EvidenceAdder({
       return;
     }
     setMissing(null);
-    const common = { ...(goalId ? { goalId } : {}), ...(body.trim() ? { body: body.trim() } : {}) };
+    const common = { ...(goalId ? { goalId } : {}), ...(text ? { body: text } : {}) };
     if (check) {
-      const b = body.trim() ? check(body.trim(), current === 'text' ? 'evidenceText' : 'linkTitle') : undefined;
+      const b = text ? check(text, current === 'text' ? 'evidenceText' : 'linkTitle') : undefined;
       const u = current === 'link' && url.trim() ? check(url.trim(), 'url') : undefined;
       setHints({ body: b?.hint, url: u?.hint });
       if (b && !b.send) words.current?.focus();
@@ -611,6 +622,7 @@ export function EvidenceAdder({
       {current === 'voiceFile' ? fileInput('voiceFile', t('evidence.chooseVoiceFile'), ACCEPT_HINT.audio, false) : null}
       {current === 'voice' ? (
         <VoiceRecorder
+          control={voice}
           value={recording}
           onChange={(b) => {
             setRecording(b);
