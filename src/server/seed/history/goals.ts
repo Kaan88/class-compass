@@ -86,6 +86,9 @@ function teacherTime(h: HistoryRun, week: HistoryWeek) {
   h.setTime(h.at(week.days[week.days.length - 1]!, '15:40') + h.int(0, 80) * 60_000);
 }
 
+/** Days from the demo's today to a teacher goal's "by when" day: a third within the three days of "Soon" (D-285). */
+const BY_WHEN_DEMO_DAYS = [2, 9, 16, 3, 23, 12] as const;
+
 function teacherGoal(h: HistoryRun, plan: ContextPlan, studentId: string, lib: Library) {
   const own = h.chance(0.3);
   const preset = lib.presets.length && !own ? h.pick(lib.presets) : null;
@@ -96,7 +99,9 @@ function teacherGoal(h: HistoryRun, plan: ContextPlan, studentId: string, lib: L
     categoryId,
     ...(preset ? { presetId: preset.id } : { text: h.pick(bank(STUDENT_GOALS, plan.subject)) }),
     ...(h.chance(0.4) ? { practiceChoices: h.shuffle(bank(PRACTICE_CHOICES, plan.subject)).slice(0, 2) } : {}),
-    reviewOn: h.chance(0.7) ? addDays(plan.lessonDates[0] ?? h.from, 35) : null,
+    // The "by when" day counts from the demo's today, so an open goal shows a sensible state (some Soon, none long past; S49).
+    // Picked without a random draw, so the rest of the demo history stays the same.
+    reviewOn: h.chance(0.7) ? addDays(h.today, BY_WHEN_DEMO_DAYS[goalsOf(h).length % BY_WHEN_DEMO_DAYS.length]!) : null,
   });
   goalsOf(h).push({ id: g.id, studentId, subjectId: plan.context.subjectId, classId: plan.cls.id, author: 'teacher', confidence: null, step: -1, status: 'active' });
   h.count(KEY, preset ? 'teacher goals (preset)' : 'teacher goals (own words)');

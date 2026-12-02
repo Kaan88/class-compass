@@ -4,12 +4,13 @@
  */
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { weekdayOf } from '../../src/domain/dates.ts';
+import { addDays, localDate, weekdayOf } from '../../src/domain/dates.ts';
 import { lessons, schoolSettings, students, teachingContexts } from '../../src/server/db/schema.ts';
 import { privateNotesCount } from '../../src/server/modules/goals/history.ts';
 import { allReportContributions } from '../../src/server/modules/index.ts';
 import { tableMatches } from '../../src/shared/reportViews.ts';
 import { isModuleAvailable, isModuleEnabled } from '../../src/server/modules/school/modules.ts';
+import { getSchoolSettings } from '../../src/server/modules/school/policy.ts';
 import { buildBoard } from '../../src/server/modules/superSpeakers/service.ts';
 import { urlWords } from '../../src/server/modules/textChecks/service.ts';
 import { SeedRefused, seedDemo } from '../../src/server/seed/demo.ts';
@@ -68,6 +69,12 @@ describe('seed:demo-history', () => {
       'command_log',
     ];
     for (const t of tables) expect(rows(t), t).toBeGreaterThan(0);
+    // The "by when" days of open goals count from the demo's today: none long past, some within "Soon" (S49, D-285).
+    const days = (env.db.$client.prepare("select review_on d from goals where status = 'active' and review_on is not null and deleted_at is null").all() as Array<{ d: string }>).map((x) => x.d);
+    const today = localDate(env.clock.now(), getSchoolSettings(env.db).timezone);
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.filter((d) => d < today)).toEqual([]);
+    expect(days.some((d) => d <= addDays(today, 3))).toBe(true);
     expect(privateNotesCount(env.db)).toBeGreaterThan(0);
     const statuses = env.db.$client.prepare(`select distinct status from attendance_daily`).all() as Array<{ status: string }>;
     expect(statuses.map((s) => s.status).sort()).toEqual(['absent', 'excused', 'late', 'present']);

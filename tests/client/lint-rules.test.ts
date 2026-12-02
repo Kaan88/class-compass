@@ -215,10 +215,19 @@ describe('file pickers (owner feedback 2026-11-11)', () => {
 describe('whole words (S48, D-286)', () => {
   // `hyphens: auto` lets a phone's browser split a word that has a line of its own ("My achieve- /
   // ments", the owner's report). A word breaks only where it cannot fit (`overflow-wrap: break-word`).
-  it('no stylesheet asks the browser to hyphenate', () => {
+  // S49 (D-299): also `-webkit-hyphens`, a declaration after another on the same line, and an inline style in a .tsx file
+  // (`hyphens: 'auto'`, `WebkitHyphens: "auto"`).
+  const HYPHENS_AUTO = /(?:^|[;{\s-])(?:webkit-|-webkit-|Webkit)?hyphens\s*:\s*['"]?auto\b/gimu;
+  it('no stylesheet or inline style asks the browser to hyphenate', () => {
     const offenders = walk(CLIENT)
-      .filter((f) => f.endsWith('.css'))
-      .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/^\s*hyphens:\s*auto\b/gmu)].map(() => rel(f)));
+      .filter((f) => f.endsWith('.css') || f.endsWith('.tsx'))
+      .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(HYPHENS_AUTO)].map(() => rel(f)));
     expect(offenders).toEqual([]);
+  });
+
+  it('the hyphenation check finds every way to write it', () => {
+    for (const bad of ['.a { hyphens: auto; }', '.a { color: red; hyphens:auto }', '.a{-webkit-hyphens: auto}', "<p style={{ hyphens: 'auto' }} />", '<p style={{ WebkitHyphens: "auto" }} />'])
+      expect([...bad.matchAll(HYPHENS_AUTO)], bad).toHaveLength(1);
+    for (const ok of ['.a { hyphens: manual; }', '.a { -webkit-hyphens: none; }', "<p style={{ hyphens: 'manual' }} />"]) expect([...ok.matchAll(HYPHENS_AUTO)], ok).toHaveLength(0);
   });
 });

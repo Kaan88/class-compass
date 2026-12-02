@@ -87,8 +87,28 @@ export function ensureGoalDefaults(db: Db, now: number): void {
       db.insert(goalPresets).values({ id: p.id, categoryId: c.id, subjectId: null, text: p.text, createdBy: null, archivedAt: null, createdAt: now, updatedAt: now }).onConflictDoNothing().run();
     }
   });
+  fixDefaultPresetTexts(db);
   // S14d (D-152): the built-in sentence starters come with the goal defaults.
   ensureStarterDefaults(db, now);
+}
+
+/**
+ * Corrections of a built-in preset's words in one language (S49, D-300). Presets are inserted once, so a school that
+ * started before a correction keeps the old words in `goal_presets` and in the goals made from it (their label
+ * snapshot): both are changed here, at start-up, only where they still hold exactly the old words, so a text a teacher
+ * changed is never touched and a second run changes nothing.
+ */
+const PRESET_TEXT_FIXES: ReadonlyArray<{ id: string; locale: 'en' | 'tr'; from: string; to: string }> = [
+  { id: '00000000-0000-7000-8000-00000000d031', locale: 'tr', from: '"is" ve "are"yı doğru kullanacağım.', to: '"is" ve "are" sözcüklerini doğru kullanacağım.' },
+];
+
+function fixDefaultPresetTexts(db: Db): void {
+  for (const f of PRESET_TEXT_FIXES) {
+    const path = `$.${f.locale}`;
+    db.$client.prepare('update goal_presets set text = json_set(text, ?, ?) where id = ? and json_extract(text, ?) = ?').run(path, f.to, f.id, path, f.from);
+    const snapshot = `$.preset.${f.locale}`;
+    db.$client.prepare('update goals set label_snapshot = json_set(label_snapshot, ?, ?) where preset_id = ? and json_extract(label_snapshot, ?) = ?').run(snapshot, f.to, f.id, snapshot, f.from);
+  }
 }
 
 /** Defaults hidden by these teachers for their own classes (D-116; sentence starters since S14d, D-152). */

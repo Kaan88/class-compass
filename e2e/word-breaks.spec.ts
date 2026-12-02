@@ -10,7 +10,7 @@
  * themes, module switches, links) is put back in `finally`.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
+import { api, ensurePin, login, setTextScale, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
 
 type Lang = 'en' | 'tr';
 type Ctx = { id: string; classId: string; className: string; subjectId: string; subjectName: { en: string } };
@@ -161,6 +161,63 @@ test('the student page keeps whole words: Full and Simple, three themes, both la
     await language(c2d.classId, 'en');
     await teacher.close();
     await admin.close();
+  }
+});
+
+/** What spills out of its box sideways on the page (the page itself, and the given elements). */
+async function sideways(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const out: string[] = [];
+    const root = document.scrollingElement!;
+    if (root.scrollWidth > root.clientWidth + 1) out.push(`the page scrolls sideways (${root.scrollWidth} > ${root.clientWidth})`);
+    for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+      const box = el.getBoundingClientRect();
+      if (el.scrollWidth > el.clientWidth + 1 || box.right > window.innerWidth + 0.5) out.push(`${el.className}: "${(el.textContent ?? '').trim().slice(0, 40)}"`);
+    }
+    return out;
+  }, selector);
+}
+
+// S49 (Fable review of S48): the notifications tile's label and the student page's titles at 200 % text on a 320 px phone,
+// in Turkish (the longest words), stay inside their boxes and nothing scrolls sideways.
+test('at 200 % text on a 320 px phone in Turkish the bell tile and the student page titles stay inside their boxes', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { ctx, page } = await newPhone(browser, 'tr');
+  const teacher = await browser.newContext();
+  const tp = await teacher.newPage();
+  await login(tp, 'english');
+  await ensurePin(tp);
+  const c3a = await contextOf(tp, '3-A');
+  const language = (lang: Lang) => api(tp, 'PUT', `/api/teacher/classes/${c3a.classId}/language`, lang === 'tr' ? { mainLanguage: 'tr', secondLanguageEnabled: true } : { mainLanguage: 'en', secondLanguageEnabled: false });
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await login(page, 'english');
+    await ensurePin(page);
+    expect((await api(page, 'PATCH', '/api/auth/preferences', { locale: 'tr' })).status).toBe(200);
+    await page.goto('/teacher');
+    await expect(page.getByTestId('bell-tile')).toBeVisible();
+    await setTextScale(page, 2);
+    await settle(page);
+    expect(await sideways(page, '[data-testid="bell-tile"], .cc-bell-tile__label'), 'teacher menu tr 200 %').toEqual([]);
+    expect((await language('tr')).status).toBe(200);
+    const roster = (await api(tp, 'GET', `/api/classroom/contexts/${c3a.id}/roster`)).body.students as Array<{ id: string }>;
+    const link = await studentLinkUrl(tp, c3a.classId, roster[2]!.id);
+    await page.addInitScript(() => localStorage.setItem('cc.studentLocale', 'tr'));
+    await page.goto(link);
+    await expect(page.getByTestId('student-page')).toBeVisible();
+    const home = new URL(page.url()).pathname;
+    for (const screen of ['home', 'goals', 'achievements', 'avatar']) {
+      if (screen !== 'home') await page.goto(`${home}?screen=${screen}&subject=${c3a.subjectId}`);
+      await expect(page.getByTestId('student-page')).toHaveAttribute('data-screen', screen);
+      await setTextScale(page, 2);
+      await settle(page);
+      expect(await sideways(page, '.cc-student__title, .cc-student .cc-h1, .cc-student .cc-h2'), `student ${screen} tr 200 %`).toEqual([]);
+    }
+  } finally {
+    await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' }).catch(() => undefined);
+    await language('en');
+    await ctx.close();
+    await teacher.close();
   }
 });
 

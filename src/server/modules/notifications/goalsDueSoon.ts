@@ -9,7 +9,7 @@
  * notice (the writer renews a row the teacher has not read yet, D-155); a goal set with a day already
  * inside the window gets its notice at the next tick. Nothing about the goal is stored for this.
  */
-import { and, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { localDate } from '../../../domain/dates.ts';
 import { addDaysIso, BY_WHEN_SOON_DAYS } from '../../../shared/byWhen.ts';
 import { tx } from '../../db/client.ts';
@@ -27,20 +27,23 @@ export function notifyGoalsDueSoon(deps: Pick<AppDeps, 'db' | 'now'>): number {
     .from(goals)
     .where(and(eq(goals.status, 'active'), isNull(goals.deletedAt), isNull(goals.hiddenAt), gte(goals.reviewOn, today), lte(goals.reviewOn, addDaysIso(today, BY_WHEN_SOON_DAYS))))
     .all();
+  if (!due.length) return 0;
+  // The reminders already sent, in ONE read for all due goals (S49, D-299): the table's entity index starts with the
+  // recipient, so a read per goal scanned the notifications every five minutes for each goal.
+  const lastSent = new Map<string, number>();
+  for (const n of deps.db
+    .select({ entityId: notifications.entityId, updatedAt: notifications.updatedAt })
+    .from(notifications)
+    .where(and(eq(notifications.category, 'goalDueSoon'), inArray(notifications.entityId, due.map((g) => g.id))))
+    .all())
+    if (n.entityId) lastSent.set(n.entityId, Math.max(lastSent.get(n.entityId) ?? 0, n.updatedAt));
   let sent = 0;
   for (const g of due) {
     const windowStart = addDaysIso(g.reviewOn!, -BY_WHEN_SOON_DAYS);
-    tx(deps.db, () => {
-      const done = deps.db
-        .select({ updatedAt: notifications.updatedAt })
-        .from(notifications)
-        .where(and(eq(notifications.category, 'goalDueSoon'), eq(notifications.entityId, g.id)))
-        .all()
-        .some((n) => localDate(n.updatedAt, tz) >= windowStart);
-      if (done) return;
-      notify(deps, { category: 'goalDueSoon', studentId: g.studentId, subjectId: g.subjectId, entity: 'goal', entityId: g.id });
-      sent += 1;
-    });
+    const last = lastSent.get(g.id);
+    if (last !== undefined && localDate(last, tz) >= windowStart) continue;
+    tx(deps.db, () => notify(deps, { category: 'goalDueSoon', studentId: g.studentId, subjectId: g.subjectId, entity: 'goal', entityId: g.id }));
+    sent += 1;
   }
   return sent;
 }

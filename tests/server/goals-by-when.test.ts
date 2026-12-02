@@ -76,6 +76,10 @@ describe('the child sets the day of their own open goal (S48, D-284)', () => {
     expect((await setDay(goal.id, '2026-13-40')).status).toBe(400);
     await ok(adaPhone.patch(`/api/student/goals/${goal.id}`, { status: 'achieved' }));
     expect(reason(await setDay(goal.id, '2026-11-20'))).toBe('GOAL_NOT_OPEN');
+    // Reopening it and setting its day in one request is fine (S49); closing it with a day is not.
+    expect((await ok(adaPhone.patch(`/api/student/goals/${goal.id}`, { status: 'active', reviewOn: '2026-11-20' }))).reviewOn).toBe('2026-11-20');
+    expect(reason(await adaPhone.patch(`/api/student/goals/${goal.id}`, { status: 'achieved', reviewOn: '2026-11-21' }))).toBe('GOAL_NOT_OPEN');
+    await ok(adaPhone.patch(`/api/student/goals/${goal.id}`, { status: 'achieved' }));
     // A teacher's goal keeps the teacher's day.
     const teacherGoal = await ok(s.teacherA.post(`/api/teacher/contexts/${s.ctxA.id}/students/${ada.id}/goals`, { categoryId: READING, text: 'Read aloud for five minutes.', reviewOn: '2026-11-30' }));
     const refused = await setDay(teacherGoal.id, '2026-11-20');
@@ -146,5 +150,29 @@ describe('the teacher is reminded three days before the day (S48, D-285)', () =>
     await ok(setDay(goal.id, addDaysIso(TODAY, 2)));
     await runNotificationTick(env.deps);
     expect(await items()).toEqual([]);
+  });
+});
+
+describe('a corrected built-in preset reaches schools that started before the correction (S49, D-300)', () => {
+  const GRAMMAR_PRESET = '00000000-0000-7000-8000-00000000d031';
+  const OLD = '"is" ve "are"yı doğru kullanacağım.';
+  const NEW = '"is" ve "are" sözcüklerini doğru kullanacağım.';
+  it('the preset and the goals made from it get the new Turkish words; a changed text is left alone; a second run changes nothing', async () => {
+    const { ensureGoalDefaults } = await import('../../src/server/modules/goals/library.ts');
+    const goal = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: GRAMMAR_PRESET }));
+    const other = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: GRAMMAR_PRESET }));
+    // As a school that started before the correction: the old words in the preset and in both goals' snapshots, one changed by hand.
+    const db = env.db.$client;
+    db.prepare("update goal_presets set text = json_set(text, '$.tr', ?) where id = ?").run(OLD, GRAMMAR_PRESET);
+    db.prepare("update goals set label_snapshot = json_set(label_snapshot, '$.preset.tr', ?) where id in (?, ?)").run(OLD, goal.id, other.id);
+    db.prepare("update goals set label_snapshot = json_set(label_snapshot, '$.preset.tr', ?) where id = ?").run('Kendi sözlerim.', other.id);
+    ensureGoalDefaults(env.db, env.clock.now());
+    const presetTr = (db.prepare("select json_extract(text, '$.tr') t from goal_presets where id = ?").get(GRAMMAR_PRESET) as { t: string }).t;
+    const snap = (id: string) => (db.prepare("select json_extract(label_snapshot, '$.preset.tr') t, json_extract(label_snapshot, '$.preset.en') e from goals where id = ?").get(id) as { t: string; e: string });
+    expect(presetTr).toBe(NEW);
+    expect(snap(goal.id)).toEqual({ t: NEW, e: 'I will use "is" and "are" correctly.' });
+    expect(snap(other.id).t).toBe('Kendi sözlerim.');
+    ensureGoalDefaults(env.db, env.clock.now());
+    expect(snap(goal.id).t).toBe(NEW);
   });
 });
