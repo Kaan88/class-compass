@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e9360894-9a04-4ed7-9601-f8f9dcca8d95",
+  "id": "d81dbb04-993a-404d-a9f6-3c6d4f257eb5",
   "prevId": "15b3de40-b8a5-4adf-a641-1b9bf2f273e8",
   "tables": {
     "achievement_definitions": {
