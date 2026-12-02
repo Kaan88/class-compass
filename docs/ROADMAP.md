@@ -712,6 +712,7 @@ Decisions D-302 to D-304. Migration 0050 (`starter_key` on `class_point_characte
 - [x] Docs: ASSETS (made by the owner with ChatGPT and Codex image generation, owned by the owner), teacher guides EN/TR, CPT-12, the Class Points plan
 - [x] The guide picture of the give screen (`class-points-give.png`, EN and TR) retaken with the new characters; the other guide pictures were not retaken
 - [x] e2e: `class-points`, `class-points-student`, `board-40` (40 character pictures on the board), `button-groups`, `classroom-layout`, `student-page-settings`, `lang-fields-width`, `lesson-goals` pass; the visual baseline passes unchanged (no baseline shows a character picture)
+- [x] Fable review fixes (2026-12-02): the administrator's character list shows uploads only, with a "Show built-in pictures" switch and their count (D-303); "Built-in picture" / "Hazır resim" instead of "Original starting art"; the showcase test checks its character steps open Ember Dragon's stages; the demo history and the showcase leave out their character steps, and say so, when those stages were archived (D-304); admin guides EN/TR
 - [ ] Turkish names: native check open (the owner's proposal is in `builtInArt.ts`)
 - [ ] Seen on the test site by the owner: the library with 60 pictures, the chooser with 24 starting pictures on the board and on the student page
 
