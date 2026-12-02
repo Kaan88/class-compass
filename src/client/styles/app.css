@@ -7077,7 +7077,7 @@ li > .cc-admin-list {
    option is at least --cc-touch, and the native radio keeps arrow keys and screen readers working. */
 /* My avatar: the picture, then what it is for and the one action under it (S47 fifth review). */
 .cc-avatar-panel__now {
-  flex: 1 1 12rem;
+  flex: 1 1 9rem;
   min-width: 0;
   gap: 0.5rem;
 }
