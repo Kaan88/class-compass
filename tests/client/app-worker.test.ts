@@ -3,10 +3,12 @@
  * which requests it answers, that it never caches or answers an API request, how it versions its
  * caches, and how the build turns it into a classic script with the build's file list.
  */
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
-import { buildIdOf, precacheList, workerScript } from '../../scripts/appWorker.ts';
+import { buildIdOf, MASCOT_PICTURE, precacheList, workerScript } from '../../scripts/appWorker.ts';
 import { isQuietMoment, pageBuild } from '../../src/client/lib/appWorker.ts';
 
 const ORIGIN = 'https://school.example.org';
@@ -293,6 +295,13 @@ describe('the build of the worker (D-190)', () => {
     expect(list).toContain('/assets/compy-celebrate-AbC123.webp');
     expect(list).toContain('/assets/yildiz-sleepy-Zz9.webp');
     expect(list).not.toContain('/assets/other-1.webp');
+  });
+
+  it('the mascot precache pattern covers every picture file in the mascots folder (drift)', () => {
+    const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.webp'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(MASCOT_PICTURE.test(`assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`), f).toBe(true);
   });
 
   it('has a build id that changes with the files and the worker code', () => {

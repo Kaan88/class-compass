@@ -46,7 +46,7 @@ export function RootLayout() {
       </AvatarDirectoryProvider>
       <Toaster />
       <ManualCopyDialog />
-      <CelebrationLayer />
+      <CelebrationLayer warm="all" />
     </I18nProvider>
   );
 }

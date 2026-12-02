@@ -12,7 +12,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDisplay, soundsAllowed, useDisplay } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
-import { Mascot, motionMode, playThemeSound, ThemeScope, themeOf, useTheme } from './index.tsx';
+import { Mascot, motionMode, playThemeSound, ThemeScope, themeOf, useTheme, useWarmMascot } from './index.tsx';
 import { celebrationCues } from './sequences.ts';
 import type { ColorToken, SoundEvent } from './types.ts';
 
@@ -150,8 +150,10 @@ export function CelebrationPreview({ play }: { play: number }) {
   );
 }
 
-export function CelebrationLayer() {
+/** `warm`: which mascot pictures to fetch when idle (the staff app all five, the student page and board only `celebrate`). */
+export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celebrate' }) {
   const { t } = useI18n();
+  useWarmMascot(warm);
   const display = useDisplay();
   const theme = useTheme();
   const [active, setActive] = useState<{ id: number; message: string | null } | null>(null);

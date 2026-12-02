@@ -13,7 +13,7 @@
  * Only `vite build` runs it; in development no worker is registered.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformWithOxc, type Plugin } from 'vite';
@@ -37,8 +37,13 @@ interface AssetLike {
 }
 type BundleLike = Record<string, ChunkLike | AssetLike>;
 
-/** Hashed built mascot pictures (`src/client/themes/mascots/<name>-<pose>.webp`). */
-const MASCOT_PICTURE = /^assets\/(?:compy|findik|yildiz)-(?:idle|cheer|thinking|celebrate|sleepy)-[^/]+\.webp$/u;
+/**
+ * Hashed built mascot pictures: built from the files in `src/client/themes/mascots/`, so a new or renamed
+ * picture follows without editing a list (Vite names a built file `<base name>-<hash>.webp`).
+ */
+const MASCOT_DIR = fileURLToPath(new URL('../src/client/themes/mascots/', import.meta.url));
+const MASCOT_BASES = readdirSync(MASCOT_DIR).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -'.webp'.length));
+export const MASCOT_PICTURE = new RegExp('^assets/(?:' + MASCOT_BASES.join('|') + ')-[^/]+\\.webp$', 'u');
 
 /** Every script and style reachable from the entry chunk named `entry` (static and lazy imports). */
 export function precacheList(bundle: BundleLike, entry = 'main'): string[] {

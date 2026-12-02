@@ -173,16 +173,19 @@ export function Mascot({
 }
 
 /**
- * Fetches the five pictures of the theme's mascot once the browser is idle (S52, D-S52a), so the first
- * celebration, drumroll or lock screen does not draw an empty box. For the classroom and teacher
- * screens only (never the student page, which draws no mascot). Does nothing for SVG mascot art.
+ * Fetches pictures of the theme's mascot once the browser is idle (S52, D-S52a), so the first
+ * celebration, drumroll or lock screen does not draw an empty box. `all` (the staff app: the lock
+ * screen, drumroll and lessons draw other poses too) loads the five poses; `celebrate` (the student
+ * page and the hall board, which draw only the celebration mascot) loads that one. Does nothing for SVG
+ * mascot art. Called by `CelebrationLayer`, which every app root mounts.
  */
-export function useWarmMascot(theme?: ThemeKey): void {
+export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeKey): void {
   const pictures = useTheme(theme).mascotPictures;
   useEffect(() => {
     if (!pictures || typeof window === 'undefined') return;
+    const srcs = which === 'all' ? Object.values(pictures) : [pictures.celebrate];
     const warm = () => {
-      for (const src of Object.values(pictures)) new Image().src = src;
+      for (const src of srcs) new Image().src = src;
     };
     if ('requestIdleCallback' in window) {
       const id = window.requestIdleCallback(warm, { timeout: 4000 });
@@ -190,7 +193,7 @@ export function useWarmMascot(theme?: ThemeKey): void {
     }
     const id = setTimeout(warm, 1500);
     return () => clearTimeout(id);
-  }, [pictures]);
+  }, [pictures, which]);
 }
 
 /** A theme illustration (lock screen, empty state, threshold, start/end lesson, celebration). Always decorative. */

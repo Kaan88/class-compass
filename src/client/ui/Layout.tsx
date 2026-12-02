@@ -5,7 +5,7 @@ import type { LocalizedTextValue } from '../../shared/contracts/define.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from './Button.tsx';
 import { IconBoard, IconCheck, IconLock, IconPlay } from './icons.tsx';
-import { Mascot, ThemeDecoration, useWarmMascot } from './Mascot.tsx';
+import { Mascot, ThemeDecoration } from './Mascot.tsx';
 
 /**
  * Header of a classroom panel (usability pass, D-139): an optional icon and the title on one line, the
@@ -40,7 +40,6 @@ export function ClassBanner({
   showMascot?: boolean;
 }) {
   const { t, locale } = useI18n();
-  useWarmMascot();
   return (
     <header className="cc-classbanner" aria-label={t('classroom.activeClass')}>
       <ThemeDecoration size={180} />
