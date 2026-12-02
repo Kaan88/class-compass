@@ -23,7 +23,7 @@ import '../tests/messages.ts';
 import '../src/shared/i18n/areas/assistantChat.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, ensurePin, login, openDock, PASSWORD, PIN, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 /** The POST that "New chat" sends (its response carries the new chat's id). */
 const isCreateChat = (r: Response) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/teacher/assistant-chat/chats';
@@ -210,6 +210,16 @@ for (const lang of ['en', 'tr'] as const) {
       await tp.getByLabel(T('teacher.chooseClass'), { exact: true }).first().selectOption({ label: classLabel }).catch(() => undefined);
       await expect(tp.getByRole('heading', { name: T('teacher.classSettings'), level: 1 })).toBeVisible();
       await shot(tp, lang, 'class-settings', { from: 'main h1' });
+
+      // S47 (D-260, D-271): the Student page panel of 2-D English, which starts Simple (D-261).
+      {
+        const ctx2D = contexts.find((c) => c.className === '2-D' && c.subjectName.en === 'English')!;
+        await tp.goto('/teacher/student-page');
+        await tp.getByLabel(T('teacher.chooseClass'), { exact: true }).first().selectOption({ label: `${ctx2D.className} · ${subject(ctx2D)}` });
+        await expect(tp.getByTestId('student-page-panel')).toHaveAttribute('data-layout', 'simple');
+        await tp.waitForTimeout(300);
+        await shot(tp, lang, 'student-page-settings', { from: 'main h1' });
+      }
 
       await tp.goto('/teacher/student-links');
       const links = tp.getByTestId('links-page');
@@ -714,6 +724,7 @@ for (const lang of ['en', 'tr'] as const) {
         }
         const url = await studentLinkUrl(tp, ctx3A.classId, chosen);
         const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+        await withVoices(phone);
         await phone.addInitScript((l) => localStorage.setItem('cc.studentLocale', l), lang);
         const page = await phone.newPage();
         await page.goto(url);
@@ -764,6 +775,31 @@ for (const lang of ['en', 'tr'] as const) {
         await page.getByTestId('avatar-tab-make').click();
         // One phone screen from the top of the avatar panel (the whole creator was a 354×2794 strip).
         await shot(page, lang, 'student-avatar', { from: '[data-testid="student-avatar"]' });
+
+        // S47c (D-271): the Simple page of a child in 2-D (demo history), and its How is it going? faces.
+        {
+          const ctx2D = contexts.find((c) => c.className === '2-D' && c.subjectName.en === 'English')!;
+          const roster2D = (await api(tp, 'GET', `/api/classroom/contexts/${ctx2D.id}/roster`)).body.students as Array<{ id: string }>;
+          // 2-D gets the picture's language as 3-A does, and is English-only again afterwards.
+          expect((await api(tp, 'PUT', `/api/teacher/classes/${ctx2D.classId}/language`, classLang)).status).toBe(200);
+          const simplePhone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+          await withVoices(simplePhone);
+          try {
+            await simplePhone.addInitScript((l) => localStorage.setItem('cc.studentLocale', l), lang);
+            const sp = await simplePhone.newPage();
+            await sp.goto(await studentLinkUrl(tp, ctx2D.classId, roster2D[2]!.id));
+            await expect(sp.getByTestId('student-page')).toHaveAttribute('data-layout', 'simple');
+            await sp.waitForTimeout(800);
+            await shot(sp, lang, 'student-simple');
+            await sp.getByTestId('student-tile-howIsItGoing').click();
+            if (!(await sp.locator('.cc-student-faces').count())) await sp.locator('.cc-student-choices--list .cc-student-choice').first().click();
+            await expect(sp.locator('.cc-student-faces')).toBeVisible();
+            await shot(sp, lang, 'student-simple-how', { from: '#student-screen-title' });
+          } finally {
+            await simplePhone.close();
+            await api(tp, 'PUT', `/api/teacher/classes/${ctx2D.classId}/language`, { mainLanguage: 'en', secondLanguageEnabled: false });
+          }
+        }
 
         // S24 (D-184): students' own avatar pictures. The school switch and the class switch are on only
         // here; the picture is a drawing made by the script; everything is removed in `finally`.
@@ -831,6 +867,7 @@ for (const lang of ['en', 'tr'] as const) {
         {
           // Closed in `finally` too, so a failed step does not leave the fake camera open.
           camPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, permissions: ['camera', 'microphone'] });
+          await withVoices(camPhone);
           await camPhone.addInitScript((l) => localStorage.setItem('cc.studentLocale', l), lang);
           const vp = await camPhone.newPage();
           await vp.goto(url);

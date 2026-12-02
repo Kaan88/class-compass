@@ -20,7 +20,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PIN, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
 const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
@@ -207,11 +207,35 @@ for (const lang of ['en', 'tr'] as const) {
     const link = await studentLinkUrl(page, ctx3a.classId, roster[3]!.id);
     const restore = await class3ALanguage(page, ctx3a.classId, lang);
     const student = await device(browser, { viewport: page.viewportSize()!, hasTouch: true });
+    await withVoices(student.ctx);
     try {
       await student.page.goto(link);
       await expect(student.page.getByTestId('student-page').or(student.page.locator('main')).first()).toBeVisible();
       await expect(student.page.locator('.cc-avatar').first()).toBeVisible();
       await snap(student.page, `student-page-${lang}`);
+    } finally {
+      await student.ctx.close();
+      await restore();
+    }
+  });
+}
+
+// S47c (D-271): the Simple student page of a child in demo class 2-D (grade 2 starts Simple, D-261), no goals yet.
+for (const lang of ['en', 'tr'] as const) {
+  test(`student page, Simple (${lang})`, async ({ page, browser }) => {
+    await login(page, 'english');
+    await ensurePin(page);
+    const ctx2d = ((await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '2-D' && c.subjectName.en === 'English')!;
+    const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx2d.id}/roster`)).body.students as Array<{ id: string }>;
+    const link = await studentLinkUrl(page, ctx2d.classId, roster[2]!.id);
+    const restore = await class3ALanguage(page, ctx2d.classId, lang);
+    const student = await device(browser, { viewport: page.viewportSize()!, hasTouch: true });
+    await withVoices(student.ctx);
+    try {
+      await student.page.goto(link);
+      await expect(student.page.getByTestId('student-page')).toHaveAttribute('data-layout', 'simple');
+      await expect(student.page.locator('.cc-avatar').first()).toBeVisible();
+      await snap(student.page, `student-page-simple-${lang}`);
     } finally {
       await student.ctx.close();
       await restore();
@@ -228,6 +252,7 @@ test('avatar picture editor (en)', async ({ page, browser }) => {
   const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx3a.id}/roster`)).body.students as Array<{ id: string }>;
   const link = await studentLinkUrl(page, ctx3a.classId, roster[5]!.id);
   const student = await device(browser, { viewport: page.viewportSize()!, hasTouch: true });
+  await withVoices(student.ctx);
   try {
     expect((await api(admin.page, 'PUT', '/api/admin/module-policies/media.avatarPictures', { availability: 'enabled' })).status).toBe(200);
     expect((await api(page, 'PUT', `/api/teacher/classes/${ctx3a.classId}/avatar-settings`, { uploads: true })).status).toBe(200);

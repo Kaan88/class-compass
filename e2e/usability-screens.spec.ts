@@ -22,7 +22,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
 import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LABEL = process.env.USABILITY_LABEL ?? 'before';
@@ -1096,6 +1096,55 @@ test('student page', async ({ browser }) => {
       const full = theme === DEFAULT_THEME;
       await step(`student page ${dev.name} ${lang} ${theme}`, () => studentRun(browser, dev, lang, url, full));
     }
+    // S47c (D-271): the Simple page of demo class 2-D (grade 2 starts Simple), on a phone in both languages.
+    await step('student page Simple', async () => {
+      const ctx2D = await contextOf(tp, '2-D');
+      const roster2D = (await api(tp, 'GET', `/api/classroom/contexts/${ctx2D.id}/roster`)).body.students as Array<{ id: string }>;
+      const url2D = await studentLinkUrl(tp, ctx2D.classId, roster2D[2]!.id);
+      try {
+        for (const lang of ['en', 'tr'] as const) {
+          await setClassLanguage(tp, ctx2D.classId, lang === 'tr' ? { mainLanguage: 'tr', secondLanguageEnabled: true } : { mainLanguage: 'en', secondLanguageEnabled: false });
+          const dev = DEV.phone;
+          const { context, page } = await newPage(browser, dev, lang);
+          const S = (pg: string, state: string) => shot(page, { area: 'student', page: `simple-${pg}`, state, dev, lang });
+          try {
+            await withVoices(context);
+            await page.addInitScript((l) => localStorage.setItem('cc.studentLocale', l), lang);
+            await page.goto(url2D);
+            await expect(page.getByTestId('student-page')).toHaveAttribute('data-layout', 'simple');
+            await page.waitForTimeout(800);
+            await S('page', 'default');
+            const home = new URL(page.url()).pathname;
+            for (const [screen, state] of [
+              ['howIsItGoing', 'faces'],
+              ['showMyWork', 'ways'],
+              ['achievements', 'grid'],
+              ['avatar', 'ready-made'],
+            ] as const) {
+              await page.goto(home);
+              await expect(page.getByTestId('student-page')).toHaveAttribute('data-screen', 'home');
+              const t = page.getByTestId(`student-tile-${screen}`);
+              if (!(await t.count())) {
+                miss(`student simple: no ${screen} tile ${lang}`);
+                continue;
+              }
+              await t.click();
+              if (screen === 'howIsItGoing') {
+                const first = page.locator('.cc-student-choices--list .cc-student-choice').first();
+                if (!(await page.locator('.cc-student-faces').count()) && (await first.count())) await first.click();
+              }
+              if (screen === 'avatar') await page.getByTestId('avatar-change').first().click().catch(() => undefined);
+              await page.waitForTimeout(500);
+              await S(screen, state);
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      } finally {
+        await setClassLanguage(tp, ctx2D.classId, { mainLanguage: 'en', secondLanguageEnabled: false });
+      }
+    });
     // A Turkish-only student page for an English-only class (the class's student-page override).
     await setClassTheme(ap, ctx3A.classId, originalTheme);
     await step('student page Turkish-only class', async () => {
@@ -1144,6 +1193,8 @@ async function studentRun(browser: Browser, dev: Device, lang: Locale, url: stri
   const S = (pg: string, state: string) => shot(page, { area: 'student', page: pg, state, dev, lang });
   const where = `${dev.name} ${lang}`;
   try {
+    // Listen shows only with a device voice (S47d, D-274): the same stand-in voices on every machine.
+    await withVoices(context);
     await page.addInitScript((l) => localStorage.setItem('cc.studentLocale', l), lang);
     await page.goto(url);
     await expect(page.getByTestId('student-page')).toBeVisible();
@@ -1268,6 +1319,63 @@ async function studentRun(browser: Browser, dev: Device, lang: Locale, url: stri
       await expect(page.getByTestId('help-panel')).toBeVisible();
       await page.waitForTimeout(800);
       await S('help', 'student-guide');
+    });
+
+    // S47b/S47d: My points and My homework, Listen while it reads, no connection, a save that could
+    // not be done, Leave asking first and the page after it (the last scene: it ends this device's session).
+    for (const [name, en] of [
+      ['points', 'My points'],
+      ['homework', 'My homework'],
+    ] as const)
+      await step(`student ${name} ${where}`, async () => {
+        await home();
+        const t = page.getByTestId(`student-tile-${name}`);
+        if (!(await t.count())) return miss(`student ${name}: no tile (${en}) ${where}`);
+        await t.click();
+        await page.waitForTimeout(500);
+        await S(name, 'default');
+      });
+
+    await step(`student listen ${where}`, async () => {
+      await home();
+      const listen = page.getByTestId('student-listen');
+      if (!(await listen.count())) return miss(`student listen: no button ${where}`);
+      await listen.click();
+      await page.waitForTimeout(300);
+      await S('listen', 'reading');
+      await listen.click();
+    });
+
+    await step(`student offline and a failed save ${where}`, async () => {
+      await home();
+      await tile('How is it going?').click();
+      await page.waitForTimeout(300);
+      const first = page.locator('.cc-student-choices--list .cc-student-choice').first();
+      if (!(await page.getByTestId('how-face-4').count()) && (await first.count())) await first.click();
+      await page.getByTestId('how-face-4').click();
+      await page.getByRole('textbox').first().fill(lang === 'tr' ? 'Her akşam iki sayfa okuyorum.' : 'I read two pages every night.');
+      await context.setOffline(true);
+      try {
+        await expect(page.getByTestId('student-offline')).toBeVisible();
+        await S('special', 'offline-line');
+        await page.getByRole('button', { name: nm('Save') }).click();
+        await expect(page.getByTestId('student-save-failed')).toBeVisible();
+        await page.waitForTimeout(300);
+        await S('special', 'save-failed-words-kept');
+      } finally {
+        await context.setOffline(false);
+      }
+    });
+
+    await step(`student leave ${where}`, async () => {
+      await home();
+      await page.getByTestId('student-leave').click();
+      await expect(page.getByTestId('inline-confirm')).toBeVisible();
+      await page.getByTestId('inline-confirm').scrollIntoViewIfNeeded();
+      await S('special', 'leave-asks-first');
+      await page.getByTestId('inline-confirm').getByRole('button', { name: nm('Yes, leave') }).click();
+      await expect(page.getByTestId('student-left')).toBeVisible();
+      await S('special', 'left-page');
     });
   } finally {
     await context.close();

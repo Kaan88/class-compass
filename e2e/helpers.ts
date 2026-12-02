@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 /** Fixed, test-only password of every demo account (see e2e/server.ts). Fictional data only. */
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'e2e-only-Passw0rd!';
@@ -97,4 +97,19 @@ export async function dragInView(page: Page, source: Locator, target: Locator) {
   await page.mouse.move(a.x + a.width / 2 + 8, a.y + a.height / 2 + 8, { steps: 3 });
   await page.mouse.move(b.x + b.width / 2, b.y + Math.min(b.height / 2, 24), { steps: 12 });
   await page.mouse.up();
+}
+
+/**
+ * The same device voices everywhere (S47d, D-274): the student page's Listen shows only where the device
+ * has a voice for the page's language, and Windows, Linux and headless browsers differ. A stand-in with
+ * an English and a Turkish voice (it says nothing) keeps pictures of the student page the same on every
+ * machine.
+ */
+export async function withVoices(ctx: BrowserContext) {
+  await ctx.addInitScript(() => {
+    const voices = ['en-GB', 'tr-TR'].map((lang) => ({ lang, name: `Fictional ${lang}`, localService: true, default: false, voiceURI: lang }));
+    const synth = { getVoices: () => voices, speak: () => undefined, cancel: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined };
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {}, configurable: true });
+  });
 }
