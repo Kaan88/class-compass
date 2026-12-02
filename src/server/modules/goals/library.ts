@@ -45,7 +45,7 @@ const DEFAULTS: Array<{ id: string; name: LocalizedTextValue; icon: TopicIcon; p
     id: '00000000-0000-7000-8000-00000000c003',
     icon: 'grammar',
     name: { en: 'Grammar', tr: 'Dil bilgisi' },
-    presets: [{ id: '00000000-0000-7000-8000-00000000d031', text: { en: 'I will use "is" and "are" correctly.', tr: '"is" ve "are"yı doğru kullanacağım.' } }],
+    presets: [{ id: '00000000-0000-7000-8000-00000000d031', text: { en: 'I will use "is" and "are" correctly.', tr: '"is" ve "are" sözcüklerini doğru kullanacağım.' } }],
   },
   {
     id: '00000000-0000-7000-8000-00000000c004',
