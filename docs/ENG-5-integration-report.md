@@ -113,6 +113,7 @@ by one: for each deploy they state only "healthy", with the backup and migration
 | 2026-12-01 | `1be0cdf` (S45 Class Points feedback round, Fable review fixes, Ultrareview fixes, from `0727a51`) | test | none | healthy, no warning or error lines, backup before the switch; full e2e not run |
 | 2026-12-02 | `056a789` (S46 Class Points round 2, S47 student page, S48 to-dos, S49 review fixes, S50 `seed:showcase`, from `1be0cdf`) | test | `0049` (pre-migration snapshot taken) | healthy, 50 of 50 migrations, no warning or error lines, backup before the switch; then `seed:showcase --origin test.sareteacher.com`; full e2e not run on this commit (the S49 specs and the visual baseline were) |
 | 2026-12-02 | `36e59f7` (S51 character pictures, S52 picture mascots, from `056a789`) | test | `0050` (pre-migration snapshot taken) | healthy, 51 of 51 migrations, no warning or error lines, backup before the switch; pictures present in the image; full e2e not run on this commit (the S51 and S52 specs and the visual baseline were) |
+| 2026-12-02 | `e821a4d` (rollback from `36e59f7` on the owner's word) | test | `0038` (restored from the 30 November pre-migration snapshot) | healthy, no error lines, backup of the `36e59f7` state first; the two ODTÜ accounts recreated with their old password and PIN hashes and the demo classes 3-A, 3-B and 4-C; sign-in of both checked |
 
 So every migration from the baseline to `0033` has been applied on a deployed copy holding weeks of
 fictional history, on top of the snapshot the app takes first. A **rollback** (OPERATIONS section 5)
