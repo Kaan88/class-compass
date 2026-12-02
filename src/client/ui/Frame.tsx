@@ -429,7 +429,26 @@ export function FrameDocumentFlags() {
  * `boxKey` (board boxes): whether this box gets the trim (`trimOn`).
  */
 export function FrameOverlay({ surface, boxKey, theme }: { surface: FrameSurface; boxKey?: BoxKey; theme?: ThemeKey }) {
-  const f = useTheme(theme).frame;
+  const def = useTheme(theme);
+  const f = def.frame;
+  // SPIKE: a theme drawn as pictures: a repeating edge strip on top, a corner ornament, a header strip.
+  const pics = def.pictures;
+  if (pics) {
+    if (surface === 'topBar') return <span className="cc-frame cc-frame--under cc-pic-header" style={{ backgroundImage: `url(${pics.header})` }} aria-hidden="true" />;
+    if (surface !== 'boardBoxes' && surface !== 'studentCards' && surface !== 'dialogs') return null;
+    const small = surface === 'studentCards';
+    return (
+      <>
+        <span className={`cc-frame cc-frame--over cc-pic-edge${small ? ' cc-pic-edge--card' : ''}`} style={{ backgroundImage: `url(${pics.edge})` }} aria-hidden="true" />
+        {small ? null : (
+          <>
+            <img src={pics.corner} alt="" aria-hidden="true" draggable={false} className="cc-frame cc-frame--over cc-frame--detail cc-frame__corner cc-frame__corner--top-right cc-pic-corner" />
+            <img src={pics.corner} alt="" aria-hidden="true" draggable={false} className="cc-frame cc-frame--over cc-frame--detail cc-frame__corner cc-frame__corner--bottom-left cc-pic-corner" />
+          </>
+        )}
+      </>
+    );
+  }
   if (!f || !f.apply.includes(surface)) return null;
   // Student cards are small: the edge only (mockup); ordinary cards too. The top bar has its own
   // content right up to its corners (the class name, Teacher area): the edge only, so a corner never

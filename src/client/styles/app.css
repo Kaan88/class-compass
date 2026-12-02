@@ -9748,3 +9748,22 @@ html[data-cursor='off'] * {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- SPIKE: themes drawn as pictures ---- */
+.cc-pic-edge { left: 10px; width: calc(100% - 20px); top: -6px; height: 14px; background-repeat: repeat-x; background-size: auto 14px; background-position: left top; }
+.cc-pic-edge--card { left: 4px; width: calc(100% - 8px); top: -5px; height: 9px; background-size: auto 9px; }
+.cc-modal > .cc-pic-edge { top: 0; left: 0; width: 100%; }
+.cc-pic-corner { width: 26px; height: 26px; object-fit: contain; }
+.cc-pic-header { left: 0; right: 0; top: 0; bottom: 0; background-repeat: no-repeat; background-size: 100% 100%; opacity: 0.9; }
+.cc-classroom-bar:has(> .cc-pic-header) { position: relative; isolation: isolate; }
+.cc-pic-ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; transition: opacity 400ms ease-out; }
+.cc-pic-ambient.cc-ambient--contained { position: absolute; }
+body:has(.cc-celebration) .cc-pic-ambient { opacity: 0.3; }
+.cc-pic-sprite { position: absolute; display: block; opacity: 0.9; will-change: transform; animation-timing-function: linear; animation-iteration-count: infinite; }
+.cc-pic-sprite--drift { left: 0; animation-name: cc-pic-drift; }
+.cc-pic-sprite--rise { bottom: 0; animation-name: cc-pic-rise; }
+@keyframes cc-pic-drift { 0% { transform: translate(-10vw, 0) rotate(-4deg); } 25% { transform: translate(25vw, -2.5vh) rotate(3deg); } 50% { transform: translate(60vw, 1.5vh) rotate(-3deg); } 75% { transform: translate(90vw, -2vh) rotate(3deg); } 100% { transform: translate(112vw, 0) rotate(-4deg); } }
+@keyframes cc-pic-rise { 0% { transform: translate(0, 10vh); } 33% { transform: translate(2.5vw, -35vh); } 66% { transform: translate(-2.5vw, -75vh); } 100% { transform: translate(0, -115vh); } }
+.cc-pic-burst { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.cc-pic-burst__sprite { position: absolute; left: 50%; top: 45%; height: auto; opacity: 0; animation: cc-pic-burst 2.2s ease-out both; }
+@keyframes cc-pic-burst { 0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; } 15% { opacity: 1; } 70% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1) rotate(180deg); opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 14vh)) scale(0.9) rotate(260deg); opacity: 0; } }

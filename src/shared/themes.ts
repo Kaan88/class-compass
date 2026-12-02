@@ -10,7 +10,7 @@
  *   checks the slug shape, the server checks that it is usable (`assertThemeUsable`: built-in or an
  *   enabled package) and reads fall back to `DEFAULT_THEME` when a package is disabled.
  */
-export const THEME_KEYS = ['explorer', 'animals', 'classroom'] as const;
+export const THEME_KEYS = ['explorer', 'animals', 'classroom', 'explorerpics', 'deepsea'] as const;
 /** A built-in theme key. */
 export type BuiltinThemeKey = (typeof THEME_KEYS)[number];
 /** Any theme key: a built-in key or the slug of an imported theme package. */

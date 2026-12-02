@@ -20,6 +20,7 @@ import { AMBIENT_LIMITS } from '../../shared/themePackage/limits.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { useDisplay, useReducedMotion } from '../lib/display.ts';
 import { motionMode, useTheme } from './index.tsx';
+import type { ThemeDefinition } from './types.ts';
 
 /** Highest backing-store ratio of the ambient canvas (the classroom PC's 1.25 is below it). */
 export const AMBIENT_MAX_DPR = 2;
@@ -212,6 +213,25 @@ export function ThemeAmbient({ theme, contained = false, motion }: { theme?: The
     return startAmbient(canvas, spec, mode);
     // The spec object may be rebuilt with the same content; restart only when it really changed.
   }, [specKey, mode, def.key]);
+  if (def.pictures) return mode === 'full' ? <PictureAmbient sprites={def.pictures.ambient} contained={contained} /> : null;
   if (!spec) return null;
   return <canvas ref={ref} className={`cc-ambient${contained ? ' cc-ambient--contained' : ''}`} aria-hidden="true" data-testid="theme-ambient" data-mode={mode} data-preset={spec.preset} />;
+}
+
+/** SPIKE: picture sprites that drift across or rise slowly (CSS transforms only; off unless motion is full). */
+function PictureAmbient({ sprites, contained }: { sprites: NonNullable<ThemeDefinition['pictures']>['ambient']; contained: boolean }) {
+  return (
+    <div className={`cc-pic-ambient${contained ? ' cc-ambient--contained' : ''}`} aria-hidden="true" data-testid="theme-ambient" data-mode="full" data-preset="pictures">
+      {sprites.map((s, i) => (
+        <img
+          key={i}
+          src={s.src}
+          alt=""
+          draggable={false}
+          className={`cc-pic-sprite cc-pic-sprite--${s.kind}`}
+          style={{ width: s.size, height: s.size, top: s.kind === 'drift' ? `${12 + ((i * 23) % 52)}%` : undefined, left: s.kind === 'rise' ? `${8 + ((i * 29) % 84)}%` : undefined, animationDuration: `${s.kind === 'drift' ? 70 + i * 13 : 55 + i * 9}s`, animationDelay: `-${i * 17}s` }}
+        />
+      ))}
+    </div>
+  );
 }

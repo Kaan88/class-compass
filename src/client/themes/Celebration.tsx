@@ -28,6 +28,9 @@ export function celebrate(message: string | null = null) {
   for (const l of listeners) l({ id: seq, message });
 }
 
+// SPIKE: lets the screenshot script trigger the same celebrate() a Class Points give uses.
+if (typeof window !== 'undefined') (window as unknown as { __ccCelebrate: typeof celebrate }).__ccCelebrate = celebrate;
+
 interface Particle {
   x: number;
   y: number;
@@ -96,6 +99,29 @@ function Fireworks({ colors }: { colors: readonly ColorToken[] }) {
   return <canvas ref={ref} className="cc-celebration__fireworks" aria-hidden="true" />;
 }
 
+/** SPIKE: picture sprites burst out of the middle and fall back (CSS transforms; the success burst). */
+function PictureBurst({ sprites }: { sprites: readonly string[] }) {
+  const n = 18;
+  return (
+    <div className="cc-pic-burst" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2 + 0.3;
+        const d = 22 + (i % 4) * 9;
+        return (
+          <img
+            key={i}
+            src={sprites[i % sprites.length]}
+            alt=""
+            draggable={false}
+            className="cc-pic-burst__sprite"
+            style={{ ['--dx' as string]: `${Math.cos(a) * d * 1.5}vw`, ['--dy' as string]: `${Math.sin(a) * d * 0.9 - 8}vh`, width: 56 + (i % 3) * 14, animationDelay: `${(i % 6) * 70}ms` }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /** Still stars for reduced motion (no movement, only the layer's fade). */
 function Stars({ colors }: { colors: readonly ColorToken[] }) {
   const spots = [
@@ -141,7 +167,7 @@ export function CelebrationPreview({ play }: { play: number }) {
   }, [play]);
   return (
     <div className={['cc-celebration-preview', mode === 'reduced' ? 'cc-motion-reduced' : ''].join(' ')} data-testid="celebration-preview" data-mode={mode}>
-      {active && mode === 'full' ? <Fireworks key={active} colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
+      {active && mode === 'full' ? theme.pictures ? <PictureBurst key={active} sprites={theme.pictures.celebration} /> : <Fireworks key={active} colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
       <div className="cc-celebration__mascot">
         <Mascot key={active} pose="celebrate" size={140} motion={active && mode === 'full' ? 'celebrate' : undefined} />
         <p className="cc-celebration-preview__message">{t('celebration.wellDone')}</p>
@@ -209,7 +235,7 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
   if (!active) return null;
   return (
     <div key={active.id} className={['cc-celebration', mode === 'reduced' ? 'cc-motion-reduced' : ''].join(' ')} data-mode={mode} data-testid="celebration" role="status">
-      {mode === 'full' ? <Fireworks colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
+      {mode === 'full' ? theme.pictures ? <PictureBurst sprites={theme.pictures.celebration} /> : <Fireworks colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
       <div className="cc-celebration__mascot">
         <Mascot pose="celebrate" size={260} motion={mode === 'full' ? 'celebrate' : undefined} />
         <p className="cc-celebration__message">{active.message ?? t('celebration.wellDone')}</p>

@@ -120,6 +120,17 @@ export interface ThemeScene {
   smallScreens: SceneSmallScreens;
 }
 
+/** SPIKE: pictures that fill slots which are code-drawn in other themes. */
+export interface ThemePictures {
+  scene: string;
+  pattern: string;
+  corner: string;
+  edge: string;
+  header: string;
+  ambient: ReadonlyArray<{ src: string; kind: 'drift' | 'rise'; size: number }>;
+  celebration: readonly string[];
+}
+
 export interface ThemeDefinition {
   /** A built-in key (`THEME_KEYS`) or the slug of an imported theme package. */
   key: ThemeKey;
@@ -170,6 +181,7 @@ export interface ThemeDefinition {
   frame?: ResolvedFrame;
   ambient?: AmbientSpec;
   sets?: ThemeSetsSpec;
+  pictures?: ThemePictures;
   /**
    * Set for an imported theme package (S14g): where it came from and its own names. Built-in themes
    * leave it out. Components never branch on it (use `useThemeLabels`).
