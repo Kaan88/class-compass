@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { CHARACTER_BATCH, CHARACTER_NAME_MAX } from '../../src/shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../src/shared/contracts/files.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
-import { resetPictureBudget } from '../../src/server/modules/classPoints/pictureBudget.ts';
+import { PICTURES_PER_MINUTE, resetPictureBudget, spendPicture } from '../../src/server/modules/classPoints/pictureBudget.ts';
 import { nameFromFileName } from '../../src/shared/characterNames.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
@@ -390,9 +390,10 @@ it('S49 (D-293): a picture without a usable name is refused before it spends the
   // A zip of camera-named pictures: every one is NAME_REQUIRED and none is re-encoded or counted.
   const camera = await zipOf(Array.from({ length: CHARACTER_BATCH.maxPictures }, (_, i): [string, Buffer] => [`IMG_${2000 + i}.png`, png]));
   expect((await batch([['camera.zip', camera]])).every((r) => r.reason === 'NAME_REQUIRED')).toBe(true);
-  // The budget of 150 a minute is untouched: three full batches still go in.
-  const many = (n: number, tag: string): Part[] => Array.from({ length: n }, (_, i) => [`${tag} ${i}.png`, png] as Part);
-  for (const tag of ['one', 'two', 'three']) expect((await batch(many(CHARACTER_BATCH.maxPictures, tag))).every((r) => r.reason === null)).toBe(true);
+  // The whole budget of the minute is still there.
+  const me = (await ok(s.teacherA.get('/api/auth/me'))) as { id: string };
+  for (let i = 0; i < PICTURES_PER_MINUTE; i++) expect(spendPicture(me.id, env.clock.now()), `picture ${i + 1}`).toBe(true);
+  expect(spendPicture(me.id, env.clock.now())).toBe(false);
 });
 
 it('review: the picture budget counts pictures, not requests: 150 a minute per account across batches and single uploads (D-236)', async () => {
