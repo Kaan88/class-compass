@@ -179,9 +179,12 @@ test('End lesson offline, then a reload: the saved end shows, never the board; b
   const admin = await adminCtx.newPage();
   await login(admin, 'admin');
   const since = Date.now();
+  let lessonId = '';
+  // Only this lesson's ends: lesson-auto-end.spec.ts saves a late End Lesson while the server's test clock is 156 minutes
+  // ahead, and that audit row lies "after" this test's start in the shared database.
   const ends = async () => {
     const r = await api(admin, 'GET', `/api/admin/audit?entity=lesson&action=lesson.end&from=${since}&pageSize=50`);
-    return (r.body?.items ?? []).length as number;
+    return ((r.body?.items ?? []) as Array<{ entityId: string }>).filter((i) => i.entityId === lessonId).length;
   };
   try {
     await openClassroomWithCopy(page);
@@ -192,6 +195,9 @@ test('End lesson offline, then a reload: the saved end shows, never the board; b
     for (let i = 0; i < 8 && !(await begin.isVisible()); i += 1) await start.getByRole('button', { name: 'Next', exact: true }).click();
     await begin.click();
     await expect(page.getByTestId('lesson-dashboard')).toBeVisible({ timeout: 20_000 });
+    const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>;
+    expect(active).toHaveLength(1);
+    lessonId = active[0]!.lessonId;
     await page.waitForTimeout(1_000);
 
     // Offline: End lesson, Save and end. The end waits, shown as saved.
