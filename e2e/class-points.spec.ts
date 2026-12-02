@@ -947,6 +947,16 @@ test('CPT-12: manage a private character, choose it on the board, and remove it 
     await expect(adminRow).toBeVisible();
     await expect(adminRow.locator('img')).toHaveCount(0);
     await expect(adminRow.getByText('Teacher upload · Archived')).toBeVisible();
+    // S51 review: uploads only until the administrator asks for the built-in pictures every teacher has.
+    const builtIns = adminSection.getByRole('switch', { name: 'Show built-in pictures' });
+    await expect(builtIns).not.toBeChecked();
+    await expect(adminSection.getByText(/built-in pictures? in (teachers' libraries|a teacher's library) (are|is) not listed/u)).toBeVisible();
+    await expect(adminSection.getByText(/^Built-in picture/u)).toHaveCount(0);
+    await builtIns.press('Space');
+    await expect(adminSection.getByText(/^Built-in picture/u).first()).toBeVisible();
+    await expect(adminRow).toBeVisible();
+    await builtIns.press('Space');
+    await expect(adminSection.getByText(/^Built-in picture/u)).toHaveCount(0);
     await axe(admin, 'section[aria-labelledby="character-pictures-admin-title"]');
     await adminRow.getByRole('button', { name: 'Delete picture' }).click();
     const confirmation = admin.getByRole('alertdialog');

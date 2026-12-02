@@ -190,8 +190,9 @@ Sayfanın beş sekmesi vardır: **Modüller**, **Fotoğraf ve medya**, **Varsay�
 Öğretmen, her Sınıf Puanları resminde gerçek bir çocuk ya da kamuya mal olmamış bir kişi olmadığını ve
 resmi sınıfta kullanma hakkı olduğunu onaylar. **Sınıf Puanları karakter resimleri → Karakter
 resimlerini listele** bölümünde resimlerin adlarını ve sahiplerini görebilir (resimlerin kendisi
-gösterilmez), yüklemeler kapalı olsa da resim silebilirsiniz. Yüklemeyi kapatmak kullanılan
-resimleri gizlemez.
+gösterilmez), yüklemeler kapalı olsa da resim silebilirsiniz. Listede öğretmenlerin yüklediği
+resimler yer alır; her öğretmende bulunan hazır karakterleri de görmek için **Hazır resimleri
+göster** anahtarını açın. Yüklemeyi kapatmak kullanılan resimleri gizlemez.
 
 ## Temalar
 

@@ -167,3 +167,25 @@ it('CPT-12 (S51): a child who chose pebble before S51 keeps it, now drawn by the
   expect([home.statusCode, home.rawPayload.equals(bundled)]).toEqual([200, true]);
   expect(rowCount("class_point_pictures where owner_user_id = ? and starter_key = 'pebble'", teacher)).toBe(1);
 });
+
+it('CPT-12 / ACC-10 (S51 review): the administrator lists teacher uploads only, with the count of built-ins, and the built-ins when asked', async () => {
+  const ADMIN = '/api/admin/class-points/characters';
+  await library(s.teacherA);
+  await library(s.teacherB);
+  await ok(s.admin.put('/api/admin/module-policies/media.characterPictures', { availability: 'enabled' }));
+  const png = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#7a9e3b' } }).png().toBuffer();
+  const m = multipart(png, 'kite.png', 'image/png');
+  const uploaded = await ok(s.teacherA.req('POST', `${LIB}/pictures?en=Kite%20Mouse&confirmed=true`, m.body, m.headers));
+  const fox = (await library(s.teacherA)).pictures.find((p) => keyOf(p.id) === 'compass-fox')!;
+  await ok(s.teacherA.req('DELETE', `${LIB}/pictures/${fox.id}`, { confirm: 'REMOVE' }));
+
+  const uploads = await ok(s.admin.get(ADMIN));
+  expect(uploads).toEqual({ pictures: [{ id: uploaded.id, name: { en: 'Kite Mouse' }, ownerName: s.ayse.displayName, archived: false, builtIn: false }], builtInCount: 119 });
+  expect(await ok(s.admin.get(`${ADMIN}?builtIn=false`))).toEqual(uploads);
+  const all = await ok(s.admin.get(`${ADMIN}?builtIn=true`));
+  expect(all.builtInCount).toBe(119);
+  expect(all.pictures).toHaveLength(120);
+  expect(all.pictures.filter((p: { builtIn: boolean }) => p.builtIn)).toHaveLength(119);
+  expect(all.pictures.map((p: { id: string }) => p.id)).not.toContain(fox.id);
+  expect((await s.teacherA.get(ADMIN)).status).toBe(403);
+});

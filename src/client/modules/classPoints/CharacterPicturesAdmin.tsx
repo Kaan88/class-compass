@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { listAdminCharacters, removeAdminCharacter, REMOVE_CHARACTER_CONFIRM } from '../../../shared/contracts/classPointCharacters.ts';
 import { pictureRef } from '../../../shared/classPoints.ts';
 import { pickText } from '../../../shared/i18n/index.ts';
@@ -9,6 +9,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { ConfirmDestructive } from '../../ui/Dialog.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
+import { Toggle } from '../../ui/Fields.tsx';
 
 const KEY = ['sensitive', 'admin', 'characterPictures'] as const;
 
@@ -17,7 +18,9 @@ export default function CharacterPicturesAdmin() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const list = useQuery({ queryKey: KEY, queryFn: () => call(listAdminCharacters, {}), enabled: open });
+  // S51 review: every teacher holds 60 built-in pictures, so the list shows uploads until the administrator asks for the rest.
+  const [builtIn, setBuiltIn] = useState(false);
+  const list = useQuery({ queryKey: [...KEY, builtIn], queryFn: () => call(listAdminCharacters, { builtIn }), enabled: open, placeholderData: keepPreviousData });
   const removing = list.data?.pictures.find((p) => p.id === selected);
   return (
     <section className="cc-card cc-stack" aria-labelledby="character-pictures-admin-title">
@@ -29,7 +32,11 @@ export default function CharacterPicturesAdmin() {
             <p>{t('classPoints.character.adminHint')}</p>
             {list.isLoading ? <p role="status">{t('common.loading')}</p> : null}
             {list.error ? <Alert>{errorText(t, list.error)}</Alert> : null}
-            {list.data?.pictures.length === 0 ? <p>{t('classPoints.character.emptyLibrary')}</p> : null}
+            {list.data ? (
+              <Toggle label={t('classPoints.character.showBuiltIn')} isSelected={builtIn} onChange={setBuiltIn}
+                description={builtIn ? undefined : t('classPoints.character.builtInHidden', { count: list.data.builtInCount })} />
+            ) : null}
+            {list.data?.pictures.length === 0 ? <p>{t(builtIn ? 'classPoints.character.emptyLibrary' : 'classPoints.character.noUploads')}</p> : null}
             {list.data?.pictures.length ? (
               <ul className="cc-character-library">
                 {list.data.pictures.map((p) => (
@@ -37,7 +44,7 @@ export default function CharacterPicturesAdmin() {
                     <h3 id={`admin-character-${p.id}`} className="cc-h3">{pickText(p.name, locale)}</h3>
                     <p>{p.ownerName}</p>
                     <p className="cc-muted" data-testid="character-ref">{t('classPoints.character.ref', { ref: pictureRef(p.id) })}</p>
-                    <p className="cc-muted">{t(p.builtIn ? 'classPoints.character.original' : 'classPoints.character.uploadedKind')}{p.archived ? ` · ${t('classPoints.character.archivedStatus')}` : ''}</p>
+                    <p className="cc-muted">{t(p.builtIn ? 'classPoints.character.builtInKind' : 'classPoints.character.uploadedKind')}{p.archived ? ` · ${t('classPoints.character.archivedStatus')}` : ''}</p>
                     <Button aria-describedby={`admin-character-${p.id}`} variant="danger-outline" onPress={() => setSelected(p.id)}>{t('classPoints.character.remove')}</Button>
                   </li>
                 ))}

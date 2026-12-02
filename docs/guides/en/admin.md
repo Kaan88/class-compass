@@ -189,8 +189,9 @@ The page has five tabs: **Modules**, **Photos and media**, **Default goals**, **
 **Teacher character picture uploads** is a separate switch, off by default. A teacher confirms
 that each Class Points picture shows no real child or private person and may be used in class.
 Under **Class Points character pictures → List character pictures**, you can see the names and
-owners (not the pictures) and delete an entry even with uploads off. Turning the upload switch
-off does not hide pictures already in use.
+owners (not the pictures) and delete an entry even with uploads off. The list shows teachers'
+uploads; switch on **Show built-in pictures** to see the ready-made characters every teacher has
+as well. Turning the upload switch off does not hide pictures already in use.
 
 ## Themes
 

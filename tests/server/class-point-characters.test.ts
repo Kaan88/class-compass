@@ -475,7 +475,7 @@ it('CPT-12 / DAT-3: on teacher deactivation the library and choices remain under
   await ok(s.admin.post(`/api/admin/users/${s.ayse.id}/deactivate`));
   expect((await raw(s.teacherA, preview(picture.id))).statusCode).toBe(404);
   expect((await raw(adaPhone, studentImage(s.ctxA.id, picture.id))).statusCode).toBe(200);
-  expect((await ok(s.admin.get(ADMIN))).pictures).toEqual(expect.arrayContaining([expect.objectContaining({ id: picture.id, builtIn: true })]));
+  expect((await ok(s.admin.get(`${ADMIN}?builtIn=true`))).pictures).toEqual(expect.arrayContaining([expect.objectContaining({ id: picture.id, builtIn: true })]));
   expect(env.db.$client.prepare('select picture_id from class_point_choices where student_id = ?').get(ada.id)).toEqual({ picture_id: picture.id });
   await ok(s.admin.req('DELETE', `${ADMIN}/pictures/${picture.id}`, { confirm: 'REMOVE' }));
   expect((await raw(adaPhone, studentImage(s.ctxA.id, picture.id))).statusCode).toBe(404);

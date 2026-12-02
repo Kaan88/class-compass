@@ -278,12 +278,15 @@ export function editPicture(ctx: RequestContext, input: z.infer<typeof C.editCha
   return { ok: true as const };
 }
 
-export function adminLibrary(ctx: RequestContext): z.infer<typeof C.listAdminCharacters.output> {
+/** Teacher uploads by default; the built-in pictures (60 per teacher, S51) only when asked for, with their count always. */
+export function adminLibrary(ctx: RequestContext, input: z.infer<typeof C.listAdminCharacters.input>): z.infer<typeof C.listAdminCharacters.output> {
+  const builtInCount = ctx.db.select({ n: count() }).from(classPointPictures).where(and(live, isNotNull(classPointPictures.starterKey))).get()?.n ?? 0;
   return {
     pictures: ctx.db.select({ r: classPointPictures, ownerName: users.displayName }).from(classPointPictures)
-      .innerJoin(users, eq(users.id, classPointPictures.ownerUserId)).where(live).all()
+      .innerJoin(users, eq(users.id, classPointPictures.ownerUserId)).where(input.builtIn ? live : and(live, isNull(classPointPictures.starterKey))).all()
       .map(({ r, ownerName }) => ({ ...option(r), ownerName, archived: r.archivedAt !== null, builtIn: r.starterKey !== null }))
       .sort((a, b) => compareNames(a.ownerName, b.ownerName) || orderByName(a, b)),
+    builtInCount,
   };
 }
 

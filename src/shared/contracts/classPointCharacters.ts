@@ -120,9 +120,16 @@ export const editCharacter = endpoint({
 });
 const RemoveInput = z.object({ pictureId: Id, confirm: z.string().max(20) });
 export const removeOwnCharacter = endpoint({ method: 'DELETE', path: `${teacherPath}/pictures/:pictureId`, access: 'teacher', input: RemoveInput, output: Ok });
+/**
+ * The administrator's list (D-223). Teacher uploads only unless `builtIn` asks for the built-in pictures too (S51 review:
+ * every teacher holds 60 of them); `builtInCount` is how many live built-in pictures there are in all.
+ */
 export const listAdminCharacters = endpoint({
-  method: 'GET', path: adminPath, access: 'admin', input: z.object({}),
-  output: z.object({ pictures: z.array(CharacterOption.extend({ ownerName: z.string(), archived: z.boolean(), builtIn: z.boolean() })) }),
+  method: 'GET', path: adminPath, access: 'admin', input: z.object({ builtIn: QueryBool.optional() }),
+  output: z.object({
+    pictures: z.array(CharacterOption.extend({ ownerName: z.string(), archived: z.boolean(), builtIn: z.boolean() })),
+    builtInCount: z.number().int().nonnegative(),
+  }),
 });
 export const removeAdminCharacter = endpoint({ method: 'DELETE', path: `${adminPath}/pictures/:pictureId`, access: 'admin', input: RemoveInput, output: Ok });
 

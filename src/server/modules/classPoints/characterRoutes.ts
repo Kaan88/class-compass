@@ -15,7 +15,7 @@ export function registerCharacterRoutes(app: FastifyInstance, deps: AppDeps) {
   rawRoute(app, deps, C.uploadCharacterBatch, (ctx, p, { req }) => uploadPictureBatch(ctx, p, req), { rateLimit: { max: C.CHARACTER_BATCH.requestsPerMinute, timeWindow: '1 minute' } });
   route(app, deps, C.editCharacter, svc.editPicture);
   route(app, deps, C.removeOwnCharacter, svc.removeOwnPicture);
-  route(app, deps, C.listAdminCharacters, svc.adminLibrary);
+  route(app, deps, C.listAdminCharacters, (ctx, input) => svc.adminLibrary(ctx, input));
   route(app, deps, C.removeAdminCharacter, svc.removeAdminPicture);
   route(app, deps, C.classroomCharacterOptions, svc.classroomOptions);
   rawRoute(app, deps, C.teacherCharacterImage, (ctx, p, { req, reply }) => svc.teacherImage(ctx, p, req, reply));
