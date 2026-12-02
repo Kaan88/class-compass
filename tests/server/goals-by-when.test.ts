@@ -153,7 +153,7 @@ describe('the teacher is reminded three days before the day (S48, D-285)', () =>
   });
 });
 
-describe('a corrected built-in preset reaches schools that started before the correction (S49, D-300)', () => {
+describe('a corrected built-in preset reaches schools that started before the correction (S49, D-301)', () => {
   const GRAMMAR_PRESET = '00000000-0000-7000-8000-00000000d031';
   const OLD = '"is" ve "are"yı doğru kullanacağım.';
   const NEW = '"is" ve "are" sözcüklerini doğru kullanacağım.';

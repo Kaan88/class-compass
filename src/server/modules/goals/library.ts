@@ -93,7 +93,7 @@ export function ensureGoalDefaults(db: Db, now: number): void {
 }
 
 /**
- * Corrections of a built-in preset's words in one language (S49, D-300). Presets are inserted once, so a school that
+ * Corrections of a built-in preset's words in one language (S49, D-301). Presets are inserted once, so a school that
  * started before a correction keeps the old words in `goal_presets` and in the goals made from it (their label
  * snapshot): both are changed here, at start-up, only where they still hold exactly the old words, so a text a teacher
  * changed is never touched and a second run changes nothing.

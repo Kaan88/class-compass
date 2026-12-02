@@ -1,6 +1,6 @@
 # S49 Fixes from the Fable review of S46, S47 and S48: stage brief
 
-Status: built (2026-12-02), not deployed. Decisions D-287 to D-300. No migration. Source: an independent Fable review
+Status: built (2026-12-02), not deployed. Decisions D-287 to D-299 and D-301 (D-300 is S50's). No migration. Source: an independent Fable review
 of S46 (Class Points round 2), S47 (student page redesign) and S48 (same-email chooser, "by when", whole words), which
 could not run tests; every finding was checked in the code before it was fixed. Two were marked "fix before
 production" (S47-1, S48-1).
@@ -41,8 +41,8 @@ production" (S47-1, S48-1).
 | S48-8 Bell tile and titles at 200 % text (unsure) | Low | Checked: they fit; the new e2e check found a big student button ("İlk hedefimi seç") past the screen, fixed | D-299 |
 | S48-9 Reopen and set the day in one request | Note | The day is checked against the new status | D-299 |
 | Main session: by-when line wraps the clock and the year | — | Clock and words together, the date whole | D-298 |
-| Main session: demo days in the past | — | Days from the demo's today, a third "Soon" | D-300 |
-| Main session: corrected preset on existing schools | — | Start-up fix of the preset and its goals' snapshots, only where the old words remain | D-300 |
+| Main session: demo days in the past | — | Days from the demo's today, a third "Soon" | D-301 |
+| Main session: corrected preset on existing schools | — | Start-up fix of the preset and its goals' snapshots, only where the old words remain | D-301 |
 
 ## Not done, and why
 

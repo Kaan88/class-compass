@@ -691,14 +691,14 @@ Decision D-300. No migration. Not deployed; the run on test.sareteacher.com is t
 
 ## S49 Fixes from the Fable review of S46, S47 and S48 (2026-12-02)
 
-Brief: `docs/design/s49-review-fixes.md`. Decisions D-287 to D-300. No migration. Not deployed.
+Brief: `docs/design/s49-review-fixes.md`. Decisions D-287 to D-299 and D-301 (S50 took D-300). No migration. Not deployed.
 
 - [x] Before production: Listen speaks only with a voice on the device, never an online one (D-287); after a passkey the chooser names no other account, "Another account with this email address" sends the address's ordinary sign-in email (D-288); guides EN/TR
 - [x] Medium: the 1280×720 board with Today's goal and Class Points keeps one line of chips and the 40-children floor, `test.fail` removed (D-291); zip limits count pictures only, with a 1000-entry cap (D-292); stored student page settings read field by field, rule in CONVENTIONS and the AGENTS pitfalls (D-289); a Leave without an answer says "You have not left yet" and retries when online (D-290)
 - [x] S46 lows (D-293 to D-297): a page-wide memory budget for unpacked pictures and async thumbnails, no side effects in list updaters, the name before the picture budget, a board-made park not stored as removed, real words kept in names from file names, the corner sized by the longest total, nudge buttons and a readable not-ready Add button, docs
 - [x] S47 lows (D-287, D-298): the Listen engine loaded with the button and a start watchdog; avatar saves with Try again; Simple entries not reworded on the server; the well-done card's own history entry; no pin on a goal that is not open or hidden; a screen keeps its layout while the child types; the two-classes note; Turkish wording; brief corrections
 - [x] S48 lows (D-288, D-299): a shared link that survives its token row, a right code that uses up the whole mail, list audits, the limit documented; one read for due-soon reminders; a wider hyphenation lint; the 200 % text check in Turkish; reopening a goal with its day
-- [x] Main session findings (D-298, D-300): the by-when line keeps its clock and whole date; demo "by when" days from the demo's today; the corrected Turkish preset reaches existing schools at start-up
+- [x] Main session findings (D-298, D-301): the by-when line keeps its clock and whole date; demo "by when" days from the demo's today; the corrected Turkish preset reaches existing schools at start-up
 - [ ] Listen on a real iPhone and a low-end Android phone (which voices report `localService`, the tap that speaks): a person's check (with S47d's)
 - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
 
