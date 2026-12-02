@@ -9,14 +9,16 @@
  * - Show my work: no tile while no way to show work is on and allowed (the school has photos and voice
  *   off), until the teacher offers Write it; then the way, the box, what is missing, Save my work, the
  *   card and home;
- * - three faces in one row on the phone, five faces with each word inside its button;
- * - My achievements and My avatar (no "Make my own", Surprise me);
+ * - three faces in one row on the phone, five faces with each word inside its button, also in one row
+ *   with the top bar in one row on a 320 px phone, in English and Turkish (S47 review);
+ * - My achievements and My avatar (no "Make my own", Surprise me; the save ends on the well-done card);
  * - Turkish: "Bütün hedeflerim", "Hedefim bu", "Harikasın";
- * - axe and the h1 focus on every screen, no sideways scroll, also at 200 % text.
+ * - axe and the h1 focus on every screen, no sideways scroll, also at 200 % text; nothing a child reads
+ *   under 14 px and no main action under 56 px (D-268, S47 review).
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { api, ensurePin, login, studentLinkUrl, studentSizeProblems, withVoices } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 
@@ -42,12 +44,31 @@ async function fits(p: Page, what: string) {
   }
   await p.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '1'));
 }
-/** A new screen: its h1 has the focus, nothing serious for axe, no sideways scroll. */
+/** The faces' words that stick out of their buttons. */
+const spilled = (faces: Locator) =>
+  faces.evaluateAll((els) =>
+    els.flatMap((b) => {
+      const range = document.createRange();
+      range.selectNodeContents(b.querySelector('.cc-student-choice__label')!);
+      const [w, box] = [range.getBoundingClientRect(), b.getBoundingClientRect()];
+      return w.left < box.left - 0.5 || w.right > box.right + 0.5 ? [b.textContent] : [];
+    }),
+  );
+/** How many rows these elements take. */
+const rows = (l: Locator) => l.evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+/** Every button of the top bar starts above the bottom of the first one: one row. */
+const barRows = (p: Page) =>
+  p.evaluate(() => {
+    const buttons = [...document.querySelectorAll('.cc-student__bar .cc-student__pill, .cc-student__bar .cc-student-lang')].map((b) => b.getBoundingClientRect());
+    return buttons.some((b) => b.top >= buttons[0]!.bottom) ? 2 : 1;
+  });
+/** A new screen: its h1 has the focus, nothing serious for axe, no sideways scroll, no text under 14 px and no main action under 56 px (D-268). */
 async function screenOk(p: Page, heading: string | RegExp, what: string) {
   await expect(title(p)).toHaveText(heading);
   await expect(title(p)).toBeFocused();
   expect(await seriousViolations(p), what).toEqual([]);
   await fits(p, what);
+  expect(await studentSizeProblems(p), what).toEqual([]);
 }
 
 test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways and the well-done card, in English and Turkish @mobile', async ({ page, browser }) => {
@@ -63,6 +84,8 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
   const student = roster[test.info().project.name === 'mobile' ? 1 : 0]!;
   const url = await studentLinkUrl(page, ctx.classId, student.id);
   const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, locale: 'en-GB' });
+  // A device voice, so Listen is in the top bar as on a real phone (the 320 px bar check counts it).
+  await withVoices(phone);
   const p = await phone.newPage();
   try {
     await p.goto(url);
@@ -128,16 +151,17 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await tiles.getByRole('link', { name: 'How is it going?' }).click();
     const five = p.getByRole('group', { name: 'How is it going?' }).getByRole('button');
     await expect(five).toHaveText(['Not yet', 'A little', 'OK', 'Good', 'Great!']);
-    const spill = await five.evaluateAll((els) =>
-      els.flatMap((b) => {
-        const range = document.createRange();
-        range.selectNodeContents(b.querySelector('.cc-student-choice__label')!);
-        const [w, box] = [range.getBoundingClientRect(), b.getBoundingClientRect()];
-        return w.left < box.left - 0.5 || w.right > box.right + 0.5 ? [b.textContent] : [];
-      }),
-    );
-    expect(spill).toEqual([]);
+    expect(await spilled(five)).toEqual([]);
     await fits(p, 'five faces');
+    // A 320 px phone (S47 review): the five faces still in one row, left to right, each word inside its
+    // button; Back, Help and EN | TR (and Listen where the device has a voice) in one row.
+    await p.setViewportSize({ width: 320, height: 812 });
+    expect(await rows(five)).toBe(1);
+    expect(await spilled(five)).toEqual([]);
+    expect(await barRows(p)).toBe(1);
+    await expect(p.getByTestId('student-back')).toHaveAccessibleName('Back');
+    await fits(p, 'five faces at 320 px');
+    await p.setViewportSize({ width: 375, height: 812 });
 
     // ---- Show my work once the teacher offers "Write it": the box, what is missing, the card, home.
     const withText = structuredClone(original);
@@ -175,8 +199,12 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await p.getByTestId('avatar-surprise').click();
     expect(await seriousViolations(p)).toEqual([]);
     await fits(p, 'avatar');
+    // The save ends on the well-done card, never a toast (S47 review); OK shows My avatar again.
     await p.getByTestId('avatar-save').click();
-    await expect(p.getByText('Your avatar is saved.')).toBeVisible();
+    await screenOk(p, `Great job, ${student.fullName}!`, 'well-done card after the avatar');
+    await expect(p.getByTestId('student-done')).toContainText('Your avatar is saved.');
+    await p.getByTestId('student-done-ok').click();
+    await expect(title(p)).toHaveText('My avatar');
 
     // ---- Turkish: New goal from My goals, "Hedefim bu" and "Harikasın".
     expect((await api(page, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage: 'tr', secondLanguageEnabled: false })).status).toBe(200);
@@ -195,6 +223,19 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await p.getByRole('button', { name: 'Tamam' }).click();
     await expect(title(p)).toHaveText('Hedeflerim');
     await expect(p.getByTestId('student-goal-card')).toHaveCount(2);
+
+    // ---- Turkish five faces on a 320 px phone (S47 review): one row, "Harika!" inside its button.
+    expect((await api(page, 'PUT', panelPath, { settings: { ...withText, faces: 5 } })).status).toBe(200);
+    await p.setViewportSize({ width: 320, height: 812 });
+    await p.goto(`${new URL(url).origin}/s`);
+    await p.getByRole('navigation', { name: 'Ne yapmak istiyorsun?' }).getByRole('link', { name: 'Nasıl gidiyor?' }).click();
+    await p.locator('.cc-student-choices--list .cc-student-choice').first().click();
+    const fiveTr = p.getByRole('group', { name: 'Nasıl gidiyor?' }).getByRole('button');
+    await expect(fiveTr).toHaveText(['Henüz değil', 'Biraz', 'Fena değil', 'İyi', 'Harika!']);
+    expect(await rows(fiveTr)).toBe(1);
+    expect(await spilled(fiveTr)).toEqual([]);
+    expect(await barRows(p)).toBe(1);
+    await fits(p, 'five faces tr at 320 px');
   } finally {
     await api(page, 'PUT', panelPath, { settings: original });
     await api(page, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage: 'en', secondLanguageEnabled: false });

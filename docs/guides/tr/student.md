@@ -44,7 +44,7 @@ Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** ve çiz
 
 - Ana ekranda hedefinin altında en fazla beş büyük kutucuk vardır. **Yeni hedef**, **Hedeflerim** içindeki bir düğmedir (öğretmenin hedef eklemene izin veriyorsa).
 - **Yeni hedef** iki adımdır: neyde daha iyi olmak istediğini seç, sonra bir hedefe dokun ve **Hedefim bu** düğmesine bas. Öğretmenin izin veriyorsa hedefini **Kendi sözlerimle** de yazabilirsin.
-- **Nasıl gidiyor?**: bir yüze dokun (üç ya da beş yüz olur, öğretmenin seçer). Bu kadarı yeter. İstersen **Nedenini yaz** düğmesine dokunup birkaç sözcük yaz ya da **Nedenini söyle** düğmesine dokunup sesini kaydet (yalnızca okulun ses kaydına izin veriyorsa). Sonra **Tamam** düğmesine dokun.
+- **Nasıl gidiyor?**: bir yüze dokun (üç ya da beş yüz olur, öğretmenin seçer). Bu kadarı yeter. İstersen **Nedenini yaz** düğmesine dokunup birkaç sözcük yaz ya da **Nedenini söyle** düğmesine dokunup sesini kaydet (yalnızca okulun ses kaydına izin veriyorsa). Sonra **Tamam** düğmesine dokun. Kayıt sürerken **Tamam** düğmesine dokunursan kayıt durur ve o da kaydedilir.
 - **Çalışmamı göster**: öğretmeninin seçtiği yollardan birine dokun, örneğin **Fotoğraf çek**, **Söyle**, **Yaz** ya da **Videoya çek**. **Çalışmamı kaydet** düğmesine basmadan önce çalışmanı görür ya da dinlersin. Henüz çalışmanı göstermenin bir yolu yoksa bu kutucuk sayfanda görünmez.
   ![Basit sayfada Nasıl gidiyor?: üç yüz](../img/tr/student-simple-how.png)
 - Kaydettikten sonra bir kartta adınla birlikte **Harikasın** yazar. Geri dönmek için **Tamam** düğmesine dokun.
@@ -166,7 +166,7 @@ Avatarın, sınıfının sınıf ekranında gördüğü küçük resmindir. Bir 
 
 1. **Avatarım**'ı açıp **Avatarımı değiştir**'e bas.
 2. **Hazır**'ı ya da **Kendim yapayım**'ı seç: **Bir kişi** ya da **Bir karakter** (örneğin bir dinozor, tek boynuzlu at ya da ejderha). Bir ailenin resmine dokunup karakterlerini gör, sonra yüz, saç, kıyafet ve daha fazlası için beğendiğin resimlere ve renklere dokun; seçtiğinin üstünde bir onay işareti olur. **Sürpriz yap** senin için bir parça seçer, **Hepsini rastgele seç** her şeyi değiştirir, **Geri al** geri götürür.
-3. **Avatarımı kaydet**'e bas.
+3. **Avatarımı kaydet**'e bas. Sayfada **Avatarın kaydedildi.** yazar.
 
 Bazı parçalarda **açmak için "…" başarısını kazan** yazar: önce o başarıyı kazanman gerekir. **Öğretmenin avatar değişikliklerini şimdilik durdurdu.** yazıyorsa avatarını daha sonra değiştirebilirsin.
 

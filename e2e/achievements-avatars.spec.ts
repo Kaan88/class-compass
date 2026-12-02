@@ -118,6 +118,10 @@ test('a student chooses an avatar on the phone and it appears on their classroom
     const saved = p.waitForResponse((r) => r.url().endsWith('/api/student/avatar') && r.request().method() === 'PUT');
     await creator.getByTestId('avatar-save').click();
     expect((await saved).status()).toBe(200);
+    // The page's "Saved" line under the title, with the focus on the title, not a toast (S47 review).
+    await expect(p.getByTestId('student-saved')).toHaveText('Your avatar is saved.');
+    await expect(p.locator('#student-screen-title')).toBeFocused();
+    await expect(p.getByTestId('avatar-creator')).toHaveCount(0);
   } finally {
     await phone.close();
   }

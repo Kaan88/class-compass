@@ -113,3 +113,42 @@ export async function withVoices(ctx: BrowserContext) {
     Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {}, configurable: true });
   });
 }
+
+/**
+ * The student page's size floors (S47 review, D-268), measured on what the screen draws now: nothing a
+ * child reads under 14 px; every main action (a button that is not small, a tile, a choice) at least
+ * 56 px high; the top bar's small buttons at least 46 px. Returns what breaks them (empty: all good).
+ * Art (SVG) and what is not drawn (visually hidden, hidden) are left out.
+ */
+export function studentSizeProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const root = document.querySelector('[data-testid="student-page"]');
+    const bar = document.querySelector('.cc-student__bar');
+    const drawn = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    const name = (el: Element) => `${el.tagName.toLowerCase()}.${String(el.getAttribute('class') ?? '').split(' ').join('.')} "${(el.textContent ?? '').trim().slice(0, 30)}"`;
+    for (const scope of [root, bar]) {
+      if (!scope) continue;
+      const walk = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const el = n.parentElement;
+        if (!el || !n.textContent?.trim() || el.closest('svg') || !drawn(el)) continue;
+        const px = parseFloat(getComputedStyle(el).fontSize);
+        if (px < 13.95) out.push(`text ${px}px: ${name(el)}`);
+      }
+    }
+    for (const b of root?.querySelectorAll('.cc-btn:not(.cc-btn--small), .cc-student-tile, .cc-student-choice') ?? []) {
+      const h = b.getBoundingClientRect().height;
+      if (drawn(b) && h < 55.5) out.push(`main action ${Math.round(h)}px: ${name(b)}`);
+    }
+    for (const b of bar?.querySelectorAll('.cc-btn') ?? []) {
+      const h = b.getBoundingClientRect().height;
+      if (drawn(b) && h < 45.5) out.push(`top bar ${Math.round(h)}px: ${name(b)}`);
+    }
+    return out;
+  });
+}

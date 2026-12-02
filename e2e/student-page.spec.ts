@@ -10,12 +10,13 @@
  *   string); the focus is on each screen's h1;
  * - a link with a screen in the query and the token in the fragment opens that screen (the token is
  *   never taken for a screen);
- * - axe on every screen, in English and in Turkish; an emergency revoke (D-118) shows "This link no
+ * - axe on every screen, in English and in Turkish, with the size floors (D-268, S47 review: nothing a
+ *   child reads under 14 px, main actions at least 56 px); an emergency revoke (D-118) shows "This link no
  *   longer works".
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, studentLinkUrl, studentSizeProblems } from './helpers.ts';
 
 async function context3A(page: Page) {
   const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; subjectId: string; className: string; subjectName: { en: string } }>;
@@ -86,6 +87,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(p.getByTestId('student-teacher-feedback')).toHaveText('From my teacher');
     expect(await noSideScroll(p), 'horizontal scroll on home').toBeLessThanOrEqual(0);
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
 
     // ---- New goal: category → ready goal → a practice idea from a starter chip.
     await tiles.getByRole('link', { name: 'New goal' }).click();
@@ -93,6 +95,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(title(p)).toBeFocused();
     expect(query(p)).toMatchObject({ screen: 'newGoal' });
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.getByRole('button', { name: 'Reading' }).click();
     await expect(p.getByText('Step 2 of 3')).toBeVisible();
     expect(query(p)).toMatchObject({ screen: 'newGoal', step: '2' });
@@ -106,6 +109,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(idea).toHaveValue('Read comics at bedtime.');
     await p.getByRole('button', { name: 'Add this idea' }).click();
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.getByRole('button', { name: 'Save my goal' }).click();
     // Back on My goals with a "Saved" line (S47, D-270); the card opens the one-goal screen.
     await expect(title(p)).toHaveText('My goals');
@@ -114,6 +118,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(card).toBeVisible();
     await expect(p.getByTestId('student-feedback')).toContainText(feedback);
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     // A reload keeps the screen (it is in the query string); the line was for that moment only.
     await p.reload();
     await expect(title(p)).toHaveText('My goals');
@@ -127,6 +132,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(goal).toContainText('I will read a short book every week.');
     await expect(goal).toContainText('Read comics at bedtime.');
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     expect(await noSideScroll(p), 'horizontal scroll on the goal').toBeLessThanOrEqual(0);
 
     // ---- Home: the goal card and "All my goals (1)" instead of a My goals tile.
@@ -142,6 +148,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     expect(query(p)).toMatchObject({ screen: 'howIsItGoing', step: '2' });
     expect(query(p).goal).toBeTruthy();
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.getByTestId('how-face-4').click();
     await p.getByRole('button', { name: 'It is going well because …' }).click();
     // Unchanged, the starter is not saved: the hint shows when Save is pressed.
@@ -154,6 +161,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(p.getByText('Write a few words first.')).toBeVisible();
     await p.getByLabel('My words').fill('It is going well because I read every night.');
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.getByRole('button', { name: 'Save', exact: true }).click();
     // The child lands on that goal, with the new line and a "Saved" line (D-270).
     await expect(title(p)).toHaveText('My goal');
@@ -176,6 +184,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
       await p.keyboard.type(k.words);
       await expect(p.getByLabel('My words')).toHaveValue(k.saved);
       expect(await seriousViolations(p)).toEqual([]);
+      expect(await studentSizeProblems(p)).toEqual([]);
       await p.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(title(p)).toHaveText('My goal');
       await expect(goal).toContainText(k.saved);
@@ -190,12 +199,14 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     const form = p.getByTestId('evidence-form');
     await expect(form.getByRole('group', { name: 'How do you want to show it?' }).getByRole('button')).toHaveText(['Write', 'Add a link', 'Add a document']);
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await form.getByRole('button', { name: 'Write' }).click();
     await form.getByRole('button', { name: 'For all my learning' }).click();
     await form.getByRole('button', { name: 'This is my …' }).click();
     await p.keyboard.type('book list about a little fox');
     await expect(form.getByLabel('Write about your work')).toHaveValue('This is my book list about a little fox.');
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await form.getByRole('button', { name: 'Save my work' }).click();
     await expect(p.getByTestId('student-saved')).toHaveText('Saved!');
     await expect(p.getByTestId('student-evidence').getByRole('listitem').filter({ hasText: 'This is my book list about a little fox.' })).toBeVisible();
@@ -205,6 +216,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await tiles.getByRole('link', { name: 'My avatar' }).click();
     await expect(title(p)).toHaveText('My avatar');
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.goBack();
     await expect(p.getByRole('heading', { name: `Hello, ${student.fullName}!`, level: 1 })).toBeFocused();
 
@@ -218,6 +230,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
       await expect(title(p)).toBeFocused();
       expect(await noSideScroll(p), `horizontal scroll on ${heading}`).toBeLessThanOrEqual(0);
       expect(await seriousViolations(p)).toEqual([]);
+      expect(await studentSizeProblems(p)).toEqual([]);
       await p.getByTestId('student-back').click();
       await expect(p.getByRole('heading', { name: `Hello, ${student.fullName}!`, level: 1 })).toBeFocused();
     }
@@ -229,6 +242,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(title(p)).toBeFocused();
     await expect(p.getByRole('heading', { level: 1 })).toHaveCount(1);
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.getByRole('button', { name: 'Back to the page' }).first().click();
     await expect(p.getByRole('heading', { name: `Hello, ${student.fullName}!`, level: 1 })).toBeFocused();
 
@@ -259,12 +273,14 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     const trTiles = p.getByRole('navigation', { name: 'Ne yapmak istiyorsun?' });
     await expect(trTiles.getByRole('link', { name: 'Yeni hedef' })).toBeVisible();
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await trTiles.getByRole('link', { name: 'Yeni hedef' }).click();
     await p.getByRole('button', { name: 'Okuma' }).click();
     await p.getByRole('button', { name: 'Kendi sözlerimle' }).click();
     await expect(p.getByRole('group', { name: 'Şöyle başla:' }).getByRole('button', { name: '… konusunda daha iyi olmak istiyorum.' })).toBeVisible();
     expect(await noSideScroll(p), 'horizontal scroll in Turkish').toBeLessThanOrEqual(0);
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.reload();
     // After a reload the lost choices start the steps again, still in Turkish.
     await expect(p.getByText('Adım 1 / 3')).toBeVisible();
@@ -297,6 +313,7 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     await expect(p.getByTestId('student-link-gone')).toBeVisible();
     await expect(p.getByRole('heading', { name: 'This link no longer works' })).toBeVisible();
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
 
     const other = await browser.newContext({ viewport: { width: 375, height: 812 } });
     try {
@@ -338,6 +355,7 @@ test('a busy server (429) offers "Try again" instead of "this link no longer wor
     await expect(p.getByTestId('student-link-gone')).toHaveCount(0);
     expect(p.url()).not.toContain('#');
     expect(await seriousViolations(p)).toEqual([]);
+    expect(await studentSizeProblems(p)).toEqual([]);
     await p.getByRole('button', { name: 'Try again' }).click();
     await expect(p.getByRole('heading', { name: `Hello, ${student.fullName}!` })).toBeVisible();
   } finally {

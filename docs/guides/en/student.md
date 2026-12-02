@@ -44,7 +44,7 @@ Your teacher can give your class a **simple page**, with bigger tiles, fewer wor
 
 - Home has at most five big tiles under your goal. **New goal** is a button inside **My goals** (if your teacher lets you add goals).
 - **New goal** has two steps: choose what you want to get better at, then tap a goal and **This is my goal**. If your teacher allows it, you can also write the goal in **My own words**.
-- **How is it going?**: tap a face (three or five faces, your teacher chooses). That is enough. If you want, tap **Write why** and write a few words, or **Say why** and record your voice (only when your school allows voice recordings). Then tap **Done**.
+- **How is it going?**: tap a face (three or five faces, your teacher chooses). That is enough. If you want, tap **Write why** and write a few words, or **Say why** and record your voice (only when your school allows voice recordings). Then tap **Done**. If you are still recording when you tap **Done**, the recording stops and is saved too.
 - **Show my work**: tap one of the ways your teacher chose, for example **Take a picture**, **Say it**, **Write it** or **Film it**. You see or hear your work before **Save my work**. If there is no way to show work yet, the tile is not on your page.
   ![How is it going? on the simple page: three faces](../img/en/student-simple-how.png)
 - After you save, a card says **Great job** with your name. Tap **OK** to go back.
@@ -166,7 +166,7 @@ Your avatar is the little picture of you that your class sees on the classroom s
 
 1. Open **My avatar** and press **Change my avatar**.
 2. Choose **Ready-made**, or **Make my own**: **A person** or **A character** (for example a dinosaur, a unicorn or a dragon). Tap a family picture to see its characters, then tap the pictures and colours you like for the face, hair, clothes and more; the one you chose has a tick. **Surprise me** picks one part for you, **Randomise all** changes everything, **Undo** goes back.
-3. Press **Save my avatar**.
+3. Press **Save my avatar**. The page says **Your avatar is saved.**
 
 Some parts say **earn "…" to unlock**: earn that achievement first. If you see **Your teacher has paused avatar changes for now**, you can change it later.
 
