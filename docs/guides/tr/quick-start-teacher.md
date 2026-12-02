@@ -12,6 +12,7 @@ Dersten sonra, öğretmen alanında:
 
 - Öğretmen menüsünde **Bugün**: **Yoklama**, **Ödevler**, **Hedefler**, **Raporlar** ve **Bildirimler** zili (öğrencilerinizin kendi sayfalarında yaptıkları).
 - **Sınıf kurulumu** → **Öğrenci bağlantıları**: öğrencilerin QR kartlarını yazdırın (**Tüm kartları yazdır**). Bağlantıları gizli tutun.
+- **Sınıf kurulumu** → **Öğrenci sayfası**: bir sınıf ve ders için **Basit** ya da **Tam** görünümü, öğrencilerin gördüğü kutucukları ve sıralarını, **Dinle** düğmesinin olup olmayacağını seçin ([Öğrenci sayfası](teacher.md#öğrenci-sayfası-görünüm-ve-kutucuklar)). Bir hedefte **Ana sayfaya sabitle**, o hedefi öğrencinin sayfasında en üste koyar.
 - Öğretmen alanında bir öğrencinin adı her yerde istatistiklerini açar.
 - Zamanlayıcıyı büyütmek ya da sayaçları alt satıra almak mı istiyorsunuz? Sınıf ekranında **Ekran** → **Yerleşimi düzenle** ([Yerleşimi düzenlemek](teacher.md#yerleşimi-düzenlemek)).
 - Öğretmen menüsündeki **Yardım** kılavuzları istediğiniz zaman açar.

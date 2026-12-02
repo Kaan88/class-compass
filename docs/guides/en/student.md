@@ -14,9 +14,9 @@ Hello! Your teacher gave you a **card with a QR code**. It opens **your own page
 
 **Keep your card private.** Your link is only for you. Anyone who has it can see your page and add things to it. If you lose your card, or someone else has seen it, tell your teacher. They can stop the old link and give you a new card.
 
-On a shared computer or tablet, press **Leave this page on this device** at the bottom of the home screen when you are done.
+On a shared computer or tablet, press **Leave this page on this device** at the bottom of the home screen when you are done. The page asks first: **Leave this page? You need your card to open it again.** Press **Yes, leave**, and the page says **You left your page**. To open it again, scan your card.
 
-**Help** is at the top of your page. If your class uses two languages, you can switch between **EN** (English) and **TR** (Türkçe) there too. On every other screen the top of the page has **Back**, the round **Help** button and the language switch, always in the same place.
+**Help** is at the top of your page. If your class uses two languages, you can switch between **EN** (English) and **TR** (Türkçe) there too. **Listen** is there too, if your teacher left it on: see [Listen](#listen-and-when-something-goes-wrong). On every other screen the top of the page has **Back**, the round **Help** button, the language switch and the round **Listen** button, always in the same place.
 
 ## The home screen
 
@@ -38,15 +38,28 @@ Most tiles open a few short steps. **Step 1 of 3** and the bars at the top tell 
 
 ## If your page is the simple page
 
+![The simple page on a phone](../img/en/student-simple.png)
+
 Your teacher can give your class a **simple page**, with bigger tiles, fewer words and shorter steps. It works like this:
 
 - Home has at most five big tiles under your goal. **New goal** is a button inside **My goals** (if your teacher lets you add goals).
 - **New goal** has two steps: choose what you want to get better at, then tap a goal and **This is my goal**. If your teacher allows it, you can also write the goal in **My own words**.
 - **How is it going?**: tap a face (three or five faces, your teacher chooses). That is enough. If you want, tap **Write why** and write a few words, or **Say why** and record your voice (only when your school allows voice recordings). Then tap **Done**.
 - **Show my work**: tap one of the ways your teacher chose, for example **Take a picture**, **Say it**, **Write it** or **Film it**. You see or hear your work before **Save my work**. If there is no way to choose yet, the page says **Your teacher has not chosen a way yet.**
+  ![How is it going? on the simple page: three faces](../img/en/student-simple-how.png)
 - After you save, a card says **Great job** with your name. Tap **OK** to go back.
 - **My achievements** shows your achievements as big pictures. Tap one to see what it is for. Under them are the next two achievements you can earn.
 - **My avatar** has the ready-made avatars and **Surprise me**, and **Use my own picture** if your class allows it. Making an avatar part by part is on the full page.
+
+## Listen, and when something goes wrong
+
+**Listen** reads the screen to you. Tap it, and your phone or tablet reads the screen from top to bottom; a frame shows the part it is reading. Tap **Listen** again to stop. It also stops when you go to another screen. Listen uses the voice of your phone or tablet, in the language of your page. If the device has no voice for that language, the button is not there. Your teacher can switch Listen off.
+
+- **No connection.** A line at the top says **No connection. You can still look at your page. Saving works again when you are online.**
+- **Could not save.** If something could not be saved, nothing you wrote is lost: the page says **This could not be saved now. Nothing is lost. Try again.** Tap **Try again** when you are online again.
+- **We could not open your page just now.** Wait a moment and tap **Try again**.
+- **This link no longer works.** Ask your teacher for your new card.
+- **Loading…** shows while your page opens.
 
 ## New goal
 
@@ -196,6 +209,7 @@ What Class Compass does with your child's page, in plain words:
 - **AI tools.** The school can let teachers use an AI assistant (for example Claude Code) with Class Compass; it is off unless the school's administrator switches it on. By default the assistant is not given your child's name or anything your child wrote: students appear as "Student 1", "Student 2" and so on, and names and student numbers in teachers' notes are replaced as far as the app can recognise them (a misspelt name or a nickname is not recognised, so teachers are asked not to write names into text they use with AI tools). Only if the school decides so, after its KVKK contact has agreed, can names and your child's texts be shared with the AI service a teacher uses; the school then tells you. Photos, voice recordings, files and private teacher notes are never shared.
 - **Kind words check.** When a word is refused, the text is not stored; only the number of attempts is counted. A teacher can choose to see that number.
 - **Your rights.** You can ask the school for a copy of the data about your child or for its deletion (KVKK). The school's administrator can prepare an export of one student's data and can delete a student's records permanently once the student is deactivated; backups made before that keep the data until they expire.
+- **Listen.** The Listen button uses the speech voice built into your child's phone, tablet or computer. Class Compass sends nothing for it. Some devices use an online voice of the device maker (for example Google or Apple) to speak, as they do for any app that reads aloud. The teacher can switch Listen off for the class.
 - **The page is not public.** It is not shown to search engines, and the page does not send its address to other websites.
 
 If you have questions, please contact the class teacher or the school administration.

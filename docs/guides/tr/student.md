@@ -14,9 +14,9 @@ Merhaba! Öğretmenin sana **QR kodlu bir kart** verdi. Bu kart Sınıf Pusulas�
 
 **Kartını kimseye gösterme.** Bağlantın yalnızca senin için. Ona sahip olan herkes sayfanı görebilir ve sayfana bir şeyler ekleyebilir. Kartını kaybedersen ya da başka biri gördüyse öğretmenine söyle. Öğretmenin eski bağlantıyı durdurup sana yeni bir kart verebilir.
 
-Ortak kullanılan bir bilgisayarda ya da tablette işin bitince ana ekranın altındaki **Bu cihazda sayfadan çık** düğmesine bas.
+Ortak kullanılan bir bilgisayarda ya da tablette işin bitince ana ekranın altındaki **Bu cihazda sayfadan çık** düğmesine bas. Sayfa önce sorar: **Sayfadan çıkılsın mı? Yeniden açmak için kartın gerekir.** **Evet, çık** düğmesine basınca sayfada **Sayfandan çıktın** yazar. Sayfanı yeniden açmak için kartını okut.
 
-**Yardım** sayfanın üstündedir. Sınıfın iki dil kullanıyorsa oradan **EN** (English) ile **TR** (Türkçe) arasında da geçebilirsin. Diğer bütün ekranlarda sayfanın üstünde hep aynı yerde **Geri**, yuvarlak **Yardım** düğmesi ve dil seçimi vardır.
+**Yardım** sayfanın üstündedir. Sınıfın iki dil kullanıyorsa oradan **EN** (English) ile **TR** (Türkçe) arasında da geçebilirsin. Öğretmenin açık bıraktıysa **Dinle** de oradadır: [Dinle](#dinle-ve-bir-şey-ters-gidince) bölümüne bak. Diğer bütün ekranlarda sayfanın üstünde hep aynı yerde **Geri**, yuvarlak **Yardım** düğmesi, dil seçimi ve yuvarlak **Dinle** düğmesi vardır.
 
 ## Ana ekran
 
@@ -38,15 +38,28 @@ Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** ve çiz
 
 ## Sayfan basit sayfaysa
 
+![Telefonda basit sayfa](../img/tr/student-simple.png)
+
 Öğretmenin sınıfına daha büyük kutucuklu, daha az yazılı ve daha kısa adımlı **basit bir sayfa** verebilir. Basit sayfa şöyle çalışır:
 
 - Ana ekranda hedefinin altında en fazla beş büyük kutucuk vardır. **Yeni hedef**, **Hedeflerim** içindeki bir düğmedir (öğretmenin hedef eklemene izin veriyorsa).
 - **Yeni hedef** iki adımdır: neyde daha iyi olmak istediğini seç, sonra bir hedefe dokun ve **Hedefim bu** düğmesine bas. Öğretmenin izin veriyorsa hedefini **Kendi sözlerimle** de yazabilirsin.
 - **Nasıl gidiyor?**: bir yüze dokun (üç ya da beş yüz olur, öğretmenin seçer). Bu kadarı yeter. İstersen **Nedenini yaz** düğmesine dokunup birkaç sözcük yaz ya da **Nedenini söyle** düğmesine dokunup sesini kaydet (yalnızca okulun ses kaydına izin veriyorsa). Sonra **Tamam** düğmesine dokun.
 - **Çalışmamı göster**: öğretmeninin seçtiği yollardan birine dokun, örneğin **Fotoğraf çek**, **Söyle**, **Yaz** ya da **Videoya çek**. **Çalışmamı kaydet** düğmesine basmadan önce çalışmanı görür ya da dinlersin. Henüz seçilecek bir yol yoksa sayfada **Öğretmenin henüz bir yol seçmedi.** yazar.
+  ![Basit sayfada Nasıl gidiyor?: üç yüz](../img/tr/student-simple-how.png)
 - Kaydettikten sonra bir kartta adınla birlikte **Harikasın** yazar. Geri dönmek için **Tamam** düğmesine dokun.
 - **Başarılarım** başarılarını büyük resimlerle gösterir. Ne için verildiğini görmek için birine dokun. Altında kazanabileceğin sıradaki iki başarı vardır.
 - **Avatarım** ekranında hazır avatarlar, **Sürpriz yap** ve sınıfın izin veriyorsa **Kendi resmimi kullan** vardır. Avatarı parça parça yapmak tam sayfadadır.
+
+## Dinle ve bir şey ters gidince
+
+**Dinle** ekranı sana okur. Dokununca telefonun ya da tabletin ekranı yukarıdan aşağıya okur; okuduğu yerin çevresinde bir çerçeve görünür. Durdurmak için **Dinle** düğmesine yeniden dokun. Başka bir ekrana geçince de durur. Dinle, telefonunun ya da tabletinin sesini, sayfanın dilinde kullanır. Cihazda o dil için bir ses yoksa düğme görünmez. Öğretmenin Dinle'yi kapatabilir.
+
+- **Bağlantı yok.** Üstte bir satırda **Bağlantı yok. Sayfana yine bakabilirsin. Bağlantı gelince yeniden kaydedebilirsin.** yazar.
+- **Kaydedilemedi.** Bir şey kaydedilemezse yazdıkların kaybolmaz: sayfada **Şu anda kaydedilemedi. Hiçbir şey kaybolmadı. Yeniden dene.** yazar. Bağlantı gelince **Yeniden dene** düğmesine dokun.
+- **Sayfanı şu anda açamadık.** Biraz bekle ve **Yeniden dene** düğmesine dokun.
+- **Bu bağlantı artık çalışmıyor.** Öğretmeninden yeni kartını iste.
+- Sayfan açılırken **Yükleniyor…** yazar.
 
 ## Yeni hedef
 
@@ -196,6 +209,7 @@ Sınıf Pusulası'nın çocuğunuzun sayfasıyla ne yaptığı, sade bir dille:
 - **Yapay zekâ araçları.** Okul, öğretmenlerin Sınıf Pusulası ile bir yapay zekâ asistanı (örneğin Claude Code) kullanmasına izin verebilir; okulun yöneticisi açmadıkça bu kapalıdır. Varsayılan olarak asistana çocuğunuzun adı ya da çocuğunuzun yazdığı hiçbir şey verilmez: öğrenciler "Student 1", "Student 2" gibi takma adlarla görünür, öğretmen notlarındaki adlar ve okul numaraları da uygulamanın tanıyabildiği ölçüde değiştirilir (yanlış yazılmış bir ad ya da bir lakap tanınmaz; bu yüzden öğretmenlerden, yapay zekâ araçlarıyla kullanacakları metinlere ad yazmamaları istenir). Adlar ve çocuğunuzun yazdıkları, ancak okul KVKK sorumlusunun onayıyla böyle karar verirse öğretmenin kullandığı yapay zekâ hizmetiyle paylaşılabilir; okul bu durumda sizi bilgilendirir. Fotoğraflar, ses kayıtları, dosyalar ve öğretmenin özel notları hiçbir zaman paylaşılmaz.
 - **Nazik sözcük denetimi.** Bir sözcük reddedildiğinde metin saklanmaz; yalnızca deneme sayısı sayılır. Öğretmen isterse bu sayıyı görebilir.
 - **Haklarınız.** Okuldan çocuğunuzla ilgili verilerin bir kopyasını ya da silinmesini isteyebilirsiniz (KVKK). Okulun yöneticisi tek bir öğrencinin verisini dışa aktarabilir ve öğrenci pasifleştirildikten sonra kayıtlarını kalıcı olarak silebilir; bundan önce alınmış yedekler süreleri dolana kadar veriyi içermeye devam eder.
+- **Dinle.** Dinle düğmesi çocuğunuzun telefonunda, tabletinde ya da bilgisayarında bulunan konuşma sesini kullanır. Sınıf Pusulası bunun için hiçbir şey göndermez. Bazı cihazlar, sesli okuyan her uygulamada olduğu gibi, konuşmak için cihaz üreticisinin (örneğin Google ya da Apple) çevrim içi bir sesini kullanır. Öğretmen sınıf için Dinle'yi kapatabilir.
 - **Sayfa herkese açık değildir.** Arama motorlarında gösterilmez ve sayfa kendi adresini başka web sitelerine göndermez.
 
 Sorularınız için lütfen sınıf öğretmeniyle ya da okul yönetimiyle iletişime geçin.

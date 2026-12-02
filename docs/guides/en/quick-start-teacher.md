@@ -12,6 +12,7 @@ Afterwards, in the teacher area:
 
 - **Today** on the teacher menu: **Attendance**, **Homework**, **Goals**, **Reports** and the **Notifications** bell (what your students did on their own pages).
 - **Class setup** → **Student links**: print the students' QR cards (**Print all cards**). Keep the links private.
+- **Class setup** → **Student page**: choose the **Simple** or **Full** layout for a class and subject, the tiles the children see and their order, and whether **Listen** is there ([The student page](teacher.md#the-student-page-layout-and-tiles)). On a goal, **Pin to home** puts it first on that child's page.
 - A student's name opens their statistics anywhere in the teacher area.
 - Want the timer bigger or the counters in the bottom row? **Display** → **Customise layout** on the classroom screen ([Customise layout](teacher.md#customise-layout)).
 - **Help** on the teacher menu opens the guides at any time.
