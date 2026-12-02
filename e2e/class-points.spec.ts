@@ -205,8 +205,19 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
       const bandWords = band.locator('.cc-student-card__just-got-words');
       await expect(bandWords).toBeVisible();
       await expect(bandWords).toHaveText('Great idea');
-      const [bb, wb] = [(await band.boundingBox())!, (await bandWords.boundingBox())!];
-      expect(wb.y >= bb.y - 0.5 && wb.y + wb.height <= bb.y + bb.height + 0.5 && wb.x + wb.width <= bb.x + bb.width + 0.5, 'the words inside the band').toBe(true);
+      // Inside the band's padding box, where its `overflow: hidden` clips, not its border box: words reaching into the strong
+      // border are cut there (seventh review). The border widths come from the computed style, so a fractional band is exact.
+      const pb = await band.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const cs = getComputedStyle(e);
+        const [t, rt, b, l] = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map(parseFloat) as [number, number, number, number];
+        return { left: r.left + l, top: r.top + t, right: r.right - rt, bottom: r.bottom - b };
+      });
+      const wb = (await bandWords.boundingBox())!;
+      expect(
+        wb.x >= pb.left - 0.5 && wb.y >= pb.top - 0.5 && wb.x + wb.width <= pb.right + 0.5 && wb.y + wb.height <= pb.bottom + 0.5,
+        `the words inside the band's padding box (${JSON.stringify({ wb, pb })})`,
+      ).toBe(true);
       // The total in the corner is near the name's size (the mockup's 16 px beside a 19 px name), not a footnote (review).
       const px = (l: typeof tag) => l.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
       expect(await px(tag)).toBeGreaterThanOrEqual(0.8 * (await px(card.getByTestId('student-card-name'))));
