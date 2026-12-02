@@ -145,7 +145,7 @@ then walks the school days in order (Europe/Istanbul or the school timezone, wee
 holidays skipped), starting and ending every lesson through the real commands on a backdated clock.
 The engine itself is `runHistory(deps, { year, classIds, admin, weeks, generators?, seed?, auditAction? })`:
 `seed:showcase` (S50, D-300) runs it on the ODTÜ classes it adds, with `HISTORY_GENERATORS` minus the
-school-wide Super Speakers one plus `showcaseGenerator` (`src/server/seed/showcase/generator.ts`), which
+school-wide Super Speakers one plus `makeShowcaseGenerator(warn)` (`src/server/seed/showcase/generator.ts`), which
 does in those classes what some generators do only in named demo classes (Class Points, Lesson goals) and
 adds what a first visit should see ("by when" days relative to today, a pinned goal, student page
 settings, this week's podium). A generator that is keyed to a demo class name or login does nothing there.
