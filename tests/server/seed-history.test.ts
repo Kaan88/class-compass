@@ -29,6 +29,9 @@ afterEach(async () => env.app.close());
 
 const PASSWORD = 'demo-history-password';
 const rows = (table: string) => (env.db.$client.prepare(`select count(*) as n from ${table}`).get() as { n: number }).n;
+/** Archives every Ember Dragon stage as it is made, as a teacher who put them away before the run would have (S51 review). */
+const archiveDemoCharacter = () => env.db.$client.exec(`create trigger archive_demo_character after insert on class_point_pictures
+  when new.starter_key like 'ember-dragon-%' begin update class_point_pictures set archived_at = 1 where id = new.id; end`);
 
 describe('seed:demo-history', () => {
   it('fills past school weeks for every module through the real services, then refuses a second run', async () => {
@@ -249,6 +252,18 @@ describe('seed:demo-history', () => {
     expect(() => seedDemoHistory(env.deps)).toThrow(/already has history/);
     expect(rows('audit_events')).toBe(before);
   }, 240_000); // the whole history run (about 20 s alone; much slower while every test file runs in parallel)
+
+  it('CPT-12 / S51 review (D-304): with the demo character archived the ladder has no character step, the run completes and says so', async () => {
+    env = await makeEnv();
+    await seedDemo(env.deps, { fixedPassword: PASSWORD });
+    archiveDemoCharacter();
+    const r = seedDemoHistory(env.deps, { weeks: 2 });
+    expect(r.counts.classPoints).toMatchObject({ "character steps left out: the demo character's stages were archived or removed": 2, 'reward steps': 1 });
+    expect(env.db.$client.prepare('select kind, threshold from class_point_steps').all()).toEqual([{ kind: 'privilege', threshold: 12 }]);
+    expect(rows('class_point_step_pictures')).toBe(0);
+    expect(rows("class_point_reached where kind_snapshot = 'character'")).toBe(0);
+    expect(rows('class_point_choices')).toBeGreaterThan(0); // the starting set is still chosen on the board
+  }, 240_000);
 
   it('refuses in production and on a database that is not the demo school', async () => {
     env = await makeEnv({ NODE_ENV: 'production', isProd: true });

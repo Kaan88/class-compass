@@ -34,6 +34,9 @@ const tables = () => all(`select name from sqlite_master where type = 'table' an
 const counts = () => Object.fromEntries(tables().map((t) => [t, one(`select count(*) n from "${t}"`).n as number]));
 /** Every row of these tables by key, to show that the rows that were there are still the same. */
 const KEPT = ['users', 'classes', 'students', 'enrolments', 'teaching_contexts', 'lessons', 'goals', 'homework_assignments', 'class_point_events', 'class_point_reached', 'point_events', 'notifications', 'student_page_settings'];
+/** Archives every Ember Dragon stage as it is made, as a teacher who put them away before the run would have (S51 review). */
+const archiveDemoCharacter = () => env.db.$client.exec(`create trigger archive_demo_character after insert on class_point_pictures
+  when new.starter_key like 'ember-dragon-%' begin update class_point_pictures set archived_at = 1 where id = new.id; end`);
 const byKey = (t: string) => new Map(all(`select * from "${t}"`).map((r) => [String(r.id ?? `${r.class_id}:${r.subject_id}`), JSON.stringify(r)]));
 
 async function demoSchool(now: number, history: boolean) {
@@ -101,6 +104,10 @@ describe('seed:showcase', () => {
     expect(one(`select count(*) n from class_point_events where ${inOurs} and value > 0`, ...ids).n).toBeGreaterThan(50);
     expect(one(`select count(*) n from class_point_choices where ${inOurs}`, ...ids).n).toBeGreaterThan(20);
     expect(one(`select count(*) n from class_point_reached where ${inOurs} and kind_snapshot = 'character'`, ...ids).n).toBeGreaterThan(5);
+    // S51 (D-304): in every class+subject the two character steps open Ember Egg, then Ember Hatchling, earned rather than starting.
+    const linked = all(`select s.context_id c, p.starting, p.starter_key k from class_point_steps s join class_point_step_pictures l on l.step_id = s.id
+      join class_point_pictures p on p.id = l.picture_id where s.${inOurs} and s.kind = 'character' order by s.context_id, s.threshold`, ...ids);
+    expect(linked).toEqual([...ids].sort().flatMap((c) => [{ c, starting: 0, k: 'ember-dragon-1' }, { c, starting: 0, k: 'ember-dragon-2' }]));
     const privileges = new Set(all(`select privilege_state s from class_point_reached where ${inOurs} and kind_snapshot = 'privilege'`, ...ids).map((x) => x.s));
     expect([...privileges].sort()).toEqual(['done', 'owed', 'planned']);
     // Gives in this week's lessons (Monday and Tuesday).
@@ -235,6 +242,19 @@ describe('seed:showcase', () => {
     const perChild = all(`select student_id, count(*) n from point_events where scorer_link_id = ? and week_start = '2026-11-30' group by student_id order by n desc limit 3`, ours).map((x) => x.n as number);
     expect(perChild.length).toBe(3);
     expect(perChild[2]!).toBeGreaterThanOrEqual(15);
+  }, 240_000);
+
+  it('CPT-12 / S51 review (D-304): with the demo character archived it warns, leaves out the character steps and still completes', async () => {
+    await demoSchool(WEDNESDAY, false);
+    archiveDemoCharacter();
+    const r = await seedShowcase(env.deps, { origin: origin(), weeks: 1 });
+    if (r.status !== 'created') throw new Error('expected a new showcase');
+    const ids = all(`select t.id from teaching_contexts t join users u on u.id = t.teacher_id where u.login = 'odtu-ogretmen@demo.example'`).map((x) => x.id as string);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(r.warnings.filter((w) => /the demo character's stages were archived or removed/u.test(w))).toHaveLength(ids.length);
+    const inOurs = `context_id in (${ids.map(() => '?').join(',')})`;
+    expect(all(`select distinct kind from class_point_steps where ${inOurs}`, ...ids)).toEqual([{ kind: 'privilege' }]);
+    expect(one(`select count(*) n from class_point_reached where ${inOurs} and kind_snapshot = 'character'`, ...ids).n).toBe(0);
   }, 240_000);
 
   it('refuses in production, without this site as --origin, on the production host, outside the demo school, while passwords are off, and when only part of it exists; nothing is written', async () => {

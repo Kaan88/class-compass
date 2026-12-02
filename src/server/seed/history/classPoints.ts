@@ -57,9 +57,15 @@ export const classPointsGenerator: HistoryGenerator = {
       if (!isDemoClass(plan)) continue;
       h.call(setContextModuleEp, setContextModule, plan.ctx, { contextId: plan.context.id, module: 'classPoints', enabled: true });
       h.count(KEY, 'class+subjects switched on');
+      // S51 (D-304): the character steps open the stages of a built-in staged character in order. With none left
+      // (archived or removed before the run) the ladder has no character step, and the run's counts say so.
       const stages = demoRewardPictures(plan.ctx);
       let characterSteps = 0;
       for (const step of DEMO_STEPS) {
+        if (step.kind === 'character' && !stages.length) {
+          h.count(KEY, "character steps left out: the demo character's stages were archived or removed");
+          continue;
+        }
         const pictureIds = step.kind === 'character' ? [stages[Math.min(characterSteps++, stages.length - 1)]!] : undefined;
         h.call(createPointStep, (ctx, input) => stepsSvc.createStep(ctx, input), plan.ctx, { contextId: plan.context.id, ...step, ...(pictureIds ? { pictureIds } : {}) });
         h.count(KEY, 'reward steps');
