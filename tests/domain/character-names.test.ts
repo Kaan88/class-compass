@@ -21,6 +21,16 @@ describe('nameFromFileName (S46, D-244)', () => {
     ['folder/sub/Sun_Cat.png', 'Sun Cat'],
     ['C:\\pictures\\sun-cat.png', 'Sun cat'],
     ['Kopya - Leaf Bug.png', 'Leaf Bug'],
+    // What a copy adds around a name (S46 review): Google Drive's "Copy of", "(copy)" and "(kopya)".
+    ['Copy of fox.png', 'Fox'],
+    ['copy_of_night_owl.png', 'Night owl'],
+    ['fox (Kopya).png', 'Fox'],
+    ['fox (copy).png', 'Fox'],
+    ['Copycat.png', 'Copycat'],
+    // Camera-like words that are names, without a long number after them.
+    ['Sam the cat.png', 'Sam the cat'],
+    ['Panorama owl.png', 'Panorama owl'],
+    ['Owl 2026.png', 'Owl'],
   ])('%s → %s', (file, name) => expect(nameFromFileName(file)).toBe(name));
 
   it.each([
@@ -46,6 +56,17 @@ describe('nameFromFileName (S46, D-244)', () => {
     'Screenshot2026.png',
     'download1.png',
     'WhatsApp2026.jpeg',
+    // Other cameras (S46 review): Adobe RGB "_DSC", Fujifilm, Nikon Coolpix, Canon, GoPro, DJI, Samsung, panoramas.
+    '_DSC0042.JPG',
+    'DSCF1234.JPG',
+    'DSCN0042.JPG',
+    'CIMG0001.JPG',
+    'GOPR0001.MP4.jpg',
+    'DJI_0001.JPG',
+    'SAM_0001.JPG',
+    'MVI_0001.jpg',
+    'PANO_20261130_101010.jpg',
+    'ABCD0001.jpg',
     '2041.png',
     'a.png',
     'v2_final (1).png',
@@ -56,6 +77,15 @@ describe('nameFromFileName (S46, D-244)', () => {
     expect(nameFromFileName('ilkbahar_kuşu.png', 'tr')).toBe('İlkbahar kuşu');
     expect(nameFromFileName('IŞIK_böceği.png', 'tr')).toBe('Işık böceği');
     expect(nameFromFileName('ilkbahar_kuşu.png', 'en')).toBe('Ilkbahar kuşu');
+  });
+
+  it('a name with İ or ı gets Turkish casing on an English page too: no combining dot left after an i (S46 review)', () => {
+    expect(nameFromFileName('mavi KEDİ.png', 'en')).toBe('Mavi kedi');
+    expect(nameFromFileName('KEDİ mavi.png', 'en')).toBe('Kedi mavi');
+    expect(nameFromFileName('mavi İnci.png', 'en')).toBe('Mavi inci');
+    expect(nameFromFileName('İnci kuş.png', 'en')).toBe('İnci kuş');
+    expect(nameFromFileName('ıhlamur_kedi.png', 'en')).toBe('Ihlamur kedi');
+    for (const f of ['mavi KEDİ.png', 'KEDİ mavi.png', 'mavi İnci.png', 'İnci kuş.png']) expect(nameFromFileName(f, 'en')).not.toMatch(/̇/u);
   });
 
   it('a name the browser or a zip could not read (control or replacement characters) is no name (S46 review)', () => {
