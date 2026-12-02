@@ -240,7 +240,9 @@ function byWhenAndPins(h: HistoryRun): void {
       let day: string | null = null;
       if (!seen.has(g.studentId) && soon < 3) day = addDaysIso(h.today, ++soon);
       else if (!seen.has(g.studentId) && more < later.length) day = addDaysIso(h.today, later[more++]!);
-      else if (g.reviewOn !== null && g.reviewOn < h.today) day = addDaysIso(h.today, later[(more + g.id.length) % later.length]!);
+      // A day the demo history left in the past or (since S49, D-301, days count from today) within Soon moves later, so
+      // exactly three children per class+subject are Soon.
+      else if (g.reviewOn !== null && g.reviewOn <= addDaysIso(h.today, 3)) day = addDaysIso(h.today, later[(more + g.id.length) % later.length]!);
       if (day === null) continue;
       seen.add(g.studentId);
       h.setTime(h.realNow - h.int(10, 50) * 60_000);

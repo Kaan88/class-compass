@@ -411,4 +411,4 @@ it('review: the picture budget counts pictures, not requests: 150 a minute per a
   // A minute later the budget is back.
   env.clock.t += 61_000;
   expect((await batch(many(2, 'three'))).every((r) => r.reason === null)).toBe(true);
-});
+}, 60_000); // it re-encodes 150 pictures: past the 20 s default when the whole suite runs in parallel (seen twice in S49)
