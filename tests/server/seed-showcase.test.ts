@@ -74,8 +74,9 @@ describe('seed:showcase', () => {
       const rowsOf = all(`select * from "${t}"`);
       const text = JSON.stringify(rowsOf);
       for (const a of r.accounts) expect(text, t).not.toContain(a.password);
-      expect(rowsOf.flatMap((row) => Object.values(row)).some((v) => v === r.teacherPin || v === Number(r.teacherPin)), t).toBe(false);
-      expect(text, t).not.toMatch(new RegExp(`"${r.teacherPin}"|:${r.teacherPin}[,}]`, 'u'));
+      expect(rowsOf.flatMap((row) => Object.values(row)).some((v) => v === r.teacherPin), t).toBe(false);
+      // A string value, also inside a JSON column (escaped quotes); never compared as a number (a PIN like 000100).
+      expect(text, t).not.toMatch(new RegExp(String.raw`\\?"${r.teacherPin}\\?"`, 'u'));
     }
 
     // The rows that were there before are unchanged (inserts only, apart from the school-wide effects in D-300).
@@ -195,6 +196,45 @@ describe('seed:showcase', () => {
       expect(n).toBeLessThanOrEqual(4);
     }
     expect(buildBoard(env.db, env.clock.now()).places.length).toBe(3);
+  }, 240_000);
+
+  it('says so when no ODTÜ class takes part in Super Speakers, and when other children keep the podium (the capped extra points shared round-robin)', async () => {
+    const FRIDAY = at('2026-12-04T16:00:00');
+    await demoSchool(FRIDAY, false);
+    const demoAdmin = new Client(env);
+    await demoAdmin.login('admin', 'demo-showcase-password');
+    await ok(demoAdmin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
+    const c3a = one(`select id from classes where name = '3-A'`).id as string;
+    await ok(demoAdmin.put('/api/admin/speakers/settings', { participatingClassIds: [c3a] }));
+    let r = await seedShowcase(env.deps, { origin: origin(), weeks: 1 });
+    if (r.status !== 'created') throw new Error('expected a new showcase');
+    expect(r.warnings.join(' ')).toMatch(/no ODTÜ class is among them/u);
+    await env.app.close();
+
+    // A demo child with 70 points this week: the 60 extra points at most cannot beat that, and are shared by the three.
+    await demoSchool(at('2026-12-04T09:00:00'), false);
+    const admin2 = new Client(env);
+    await admin2.login('admin', 'demo-showcase-password');
+    await ok(admin2.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
+    const link = await ok(admin2.post('/api/admin/speakers/scorers', { label: 'Demo phone' }));
+    const phone = new Client(env);
+    await ok(phone.post('/api/scorer/session', { token: link.url.slice(link.url.indexOf('#') + 1) }));
+    const star = one(`select e.student_id id from enrolments e join classes c on c.id = e.class_id where c.name = '4-C' limit 1`).id as string;
+    for (let i = 0; i < 70; i++) {
+      env.clock.advance(20_000);
+      const res = await ok(phone.post('/api/scorer/commands', { commands: [{ opId: crypto.randomUUID(), type: 'points.award', payload: { studentId: star } }] }));
+      expect(res.results[0].ok).toBe(true);
+    }
+    env.clock.t = FRIDAY;
+    r = await seedShowcase(env.deps, { origin: origin(), weeks: 1 });
+    if (r.status !== 'created') throw new Error('expected a new showcase');
+    expect(r.warnings.join(' ')).toMatch(/not the three chosen ODTÜ children/u);
+    const board = buildBoard(env.db, env.clock.now());
+    expect(board.places[0]!.students.map((x) => x.id)).toEqual([star]);
+    const ours = one(`select id from scorer_links where label = 'ODTÜ puanlayıcı'`).id as string;
+    const perChild = all(`select student_id, count(*) n from point_events where scorer_link_id = ? and week_start = '2026-11-30' group by student_id order by n desc limit 3`, ours).map((x) => x.n as number);
+    expect(perChild.length).toBe(3);
+    expect(perChild[2]!).toBeGreaterThanOrEqual(15);
   }, 240_000);
 
   it('refuses in production, without this site as --origin, on the production host, outside the demo school, while passwords are off, and when only part of it exists; nothing is written', async () => {

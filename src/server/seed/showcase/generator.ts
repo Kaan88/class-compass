@@ -286,11 +286,16 @@ const MAX_PODIUM_EXTRA = 60;
  * second and third. All of them are spread over this week's school hours before the run (this week's
  * past school days and earlier today, up to an hour ago), at most half the scorer link's limit in any
  * window of its length, and never more than MAX_PODIUM_EXTRA extra points; a point the limit still
- * refuses is left out. Says so when the week has no school hours yet or the podium is not full.
+ * refuses is left out; the extra points are dealt round-robin among the three. Says so when the week has
+ * no school hours yet, no ODTÜ class takes part, the podium is not full, or it is not those three.
  */
 function speakersThisWeek(h: HistoryRun, warn: (message: string) => void): void {
   const s = stateOf(h).speakers;
-  if (!s || !s.ids.length) return;
+  if (!s) return;
+  if (!s.ids.length) {
+    warn('Super Speakers takes part only in classes the administrator chose, and no ODTÜ class is among them: the ODTÜ children have no Super Speakers points. Add the ODTÜ classes in Admin → Super Speakers if they should take part.');
+    return;
+  }
   const db = h.deps.db;
   const settings = getSettings(db);
   const weekStart = weekStartOf(h.realNow, h.tz, settings.weekStartsOn);
@@ -320,16 +325,30 @@ function speakersThisWeek(h: HistoryRun, warn: (message: string) => void): void 
   );
   for (const id of plain) totals.set(id, (totals.get(id) ?? 0) + 1);
   const top = Math.max(0, ...[...totals].filter(([id]) => !s.keen.includes(id)).map(([, n]) => n));
-  const extra = s.keen
-    .flatMap((id, i) => Array.from({ length: Math.max(0, top + 3 - i - (totals.get(id) ?? 0)) }, () => id))
-    .slice(0, Math.max(0, Math.min(MAX_PODIUM_EXTRA, capacity - plain.length)));
+  // Dealt round-robin, so a cap cut shares the points among the three instead of filling the first one only.
+  const need = s.keen.map((id, i) => Math.max(0, top + 3 - i - (totals.get(id) ?? 0)));
+  let budget = Math.max(0, Math.min(MAX_PODIUM_EXTRA, capacity - plain.length));
+  const extra: string[] = [];
+  while (budget > 0 && need.some((n) => n > 0)) {
+    for (const [i, id] of s.keen.entries()) {
+      if (budget > 0 && need[i]! > 0) {
+        extra.push(id);
+        need[i]!--;
+        budget--;
+      }
+    }
+  }
   const who = h.shuffle([...plain, ...extra]);
   spread(usable, who.length).forEach((at, i) => award(h, s, who[i]!, at));
   h.setTime(latest);
   const board = buildBoard(db, h.now());
   stateOf(h).podium = board.places.length;
   h.count(KEY, 'podium places this week', board.places.length);
+  const onPodium = new Set(board.places.flatMap((p) => p.students.map((x) => x.id)));
   if (board.places.length < 3) warn(`This week's Super Speakers podium has ${board.places.length} of 3 places (few school hours before the run, or the scorer limit).`);
+  else if (onPodium.size !== s.keen.length || !s.keen.every((id) => onPodium.has(id))) {
+    warn("This week's Super Speakers podium is not the three chosen ODTÜ children only (other children have many points this week, or the scorer limit cut the extra points).");
+  }
 }
 
 /** Notifications the teacher keeps new in her bell: the newest of each kind, about ten in all (the due-soon reminders come on top). */
