@@ -155,12 +155,17 @@ export function fitJustGotWords(band: HTMLElement): void {
   const words = band.querySelector<HTMLElement>('.cc-student-card__just-got-words');
   if (!words || band.hasAttribute('data-compact')) return;
   band.setAttribute('data-words', '');
-  const b = band.getBoundingClientRect();
+  // Inside the band's padding box, not its border box: `overflow: hidden` clips at the padding edge, so words reaching into the
+  // (strong) border would lose the top of the first line and the bottom of the last (sixth review).
+  const r = band.getBoundingClientRect();
+  const top = r.top + band.clientTop;
+  const left = r.left + band.clientLeft;
+  const b = { top, left, bottom: top + band.clientHeight, right: left + band.clientWidth };
   const w = words.getBoundingClientRect();
   const inside = w.top >= b.top - 0.5 && w.bottom <= b.bottom + 0.5 && w.left >= b.left - 0.5 && w.right <= b.right + 0.5;
   // A word wider than its column overflows the words (no break inside a word).
   const whole = words.scrollWidth <= words.clientWidth + 1;
-  if (!inside || !whole || (w.width === 0 && b.width > 0)) band.removeAttribute('data-words');
+  if (!inside || !whole || (w.width === 0 && r.width > 0)) band.removeAttribute('data-words');
 }
 
 /** What the band covers in the counter row: the count, its period and the level meter (owner item 2). */
@@ -173,8 +178,8 @@ const BAND_COVERS = ['cc-student-card__count', 'cc-student-card__week', 'cc-leve
  * stay visible. The band stops at the nearest such item on each side and above or below the count's line. Where that leaves
  * too little room, it tries in turn: the same place with the signed value only (`data-compact`: no icon, no words, little
  * padding; the sign and the minus band's dashed border still tell plus from minus, the accessible name has all); covering the
- * marks too (never the chip or the notice), with the icon, then compact; and as the last resort the whole row, compact, under
- * the chip (which is drawn over a band). A card without a count, whatever else its row holds (a Late chip, a group mark), has
+ * marks too (never the chip or the notice), with the icon, then compact; and as the last resort the whole row above the notice,
+ * compact, under the chip (which is drawn over a band; the notice is not, so the band still stops above it, sixth review). A card without a count, whatever else its row holds (a Late chip, a group mark), has
  * the corner twin (D-242; the style sheet keys it on the count) and keeps the style sheet's place. Only the band's own offsets
  * and size change: nothing moves.
  */
@@ -204,7 +209,8 @@ export function placeJustGot(band: HTMLElement): void {
   };
   const near = edges(() => true);
   const overMarks = edges((el) => !el.classList.contains('cc-student-card__mark'));
-  const whole = { top: b.top, right: b.right, bottom: b.bottom, left: b.left };
+  // The last resort: the whole width (under the chip), never over the notice's own line.
+  const whole = edges((el) => el.classList.contains('cc-student-card__notice'));
   const steps = [
     [near, false],
     [near, true],

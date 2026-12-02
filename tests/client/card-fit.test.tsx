@@ -186,23 +186,39 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
       Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll });
       Object.defineProperty(el, 'clientWidth', { configurable: true, value: client });
     };
-    band.getBoundingClientRect = () => rect(0, 0, 160, 66);
+    /** The band's border box and, inside its border, its padding box (where `overflow: hidden` clips). */
+    const bandAt = (left: number, top: number, width: number, height: number, border = 0) => {
+      band.getBoundingClientRect = () => rect(left, top, width, height);
+      for (const [k, v] of [['clientTop', border], ['clientLeft', border], ['clientWidth', width - 2 * border], ['clientHeight', height - 2 * border]] as const)
+        Object.defineProperty(band, k, { configurable: true, value: v });
+    };
+    bandAt(0, 0, 160, 66);
     // Two lines of "Great idea" in a 160 × 66 band (the 1920 × 1080 board): shown.
     words.getBoundingClientRect = () => rect(50, 15, 100, 36);
     size(words, 100, 100);
     fitJustGotWords(band);
     expect(band.hasAttribute('data-words')).toBe(true);
     // Taller than the band (a snug card's 23 px band): hidden, never cut.
-    band.getBoundingClientRect = () => rect(0, 0, 74, 23);
+    bandAt(0, 0, 74, 23);
     words.getBoundingClientRect = () => rect(45, -10, 28, 43);
     fitJustGotWords(band);
     expect(band.hasAttribute('data-words')).toBe(false);
     // A word wider than its column (it would need a break inside the word): hidden.
-    band.getBoundingClientRect = () => rect(0, 0, 160, 66);
+    bandAt(0, 0, 160, 66);
     words.getBoundingClientRect = () => rect(50, 25, 100, 16);
     size(words, 130, 100);
     fitJustGotWords(band);
     expect(band.hasAttribute('data-words')).toBe(false);
+    // Sixth review: words inside the border box but reaching into the 3 px border (centred, 1 px past the padding box at the top
+    // and the bottom) are clipped there by `overflow: hidden`: hidden. With 1 px to spare they show.
+    size(words, 100, 100);
+    bandAt(0, 0, 160, 40, 3);
+    words.getBoundingClientRect = () => rect(50, 2, 100, 36);
+    fitJustGotWords(band);
+    expect(band.hasAttribute('data-words')).toBe(false);
+    words.getBoundingClientRect = () => rect(50, 4, 100, 32);
+    fitJustGotWords(band);
+    expect(band.hasAttribute('data-words')).toBe(true);
     const css = readFileSync('src/client/styles/app.css', 'utf8');
     expect(css).toContain(".cc-student-card__just-got[data-words] .cc-student-card__just-got-words {");
     expect(css).not.toMatch(/\.cc-student-card__just-got-words[^{]*\{[^}]*overflow-wrap: anywhere/u);
@@ -278,10 +294,11 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     placeJustGot(marked);
     expect(offsets(marked)).toEqual(['0px', '148px', '4px', '0px']);
     expect(marked.hasAttribute('data-compact')).toBe(false);
-    // The chip right after the count with no room at all (21 px, 25 needed): the whole row as the last resort, compact; the chip is drawn over it.
+    // The chip right after the count with no room at all (21 px, 25 needed): the whole width as the last resort, compact; the chip is
+    // drawn over it. Sixth review: never over the notice's line (the notice is not drawn over a band).
     const full = late(21);
     placeJustGot(full);
-    expect(offsets(full)).toEqual(['0px', '0px', '0px', '0px']);
+    expect(offsets(full)).toEqual(['0px', '0px', '4px', '0px']);
     expect(full.hasAttribute('data-compact')).toBe(true);
     const sheet = readFileSync('src/client/styles/app.css', 'utf8');
     expect(sheet).toMatch(/\.cc-student-card:has\(> \.cc-student-card__just-got\) > \.cc-student-card__meta > \.cc-att-chip \{\s*position: relative;\s*z-index: 3;/u);
