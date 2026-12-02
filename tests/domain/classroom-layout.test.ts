@@ -7,6 +7,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { findBox, fromDock, moveBox, moveInDock, resizeH, resizeW, stepBox, stepSize, toDock, type KeyboardMove } from '../../src/domain/classroomLayout.ts';
 import {
+  addRowBox,
   BOX_CATALOGUE,
   BOX_KEYS,
   DEFAULT_LAYOUT,
@@ -560,6 +561,42 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(layoutIssues(later)).toEqual([]);
       expect(rowsOf(later)[0]).toBe(shape);
       expect(later.rows.map((r) => r.h)).toEqual(stored.rows.map((r) => r.h));
+    });
+
+    it('the counters added to a teacher\'s row that holds the timer keep the timer at 4: the box going in counts as in the row (S46 review, D-245 afterMinW)', () => {
+      const students = { h: 8, boxes: [{ key: 'core.students' as BoxKey, w: 12 }] };
+      const dockRow = { h: 1, boxes: [{ key: 'core.dock' as BoxKey, w: 12 }] };
+      // She moved the focus into the timer row and docked the counters; "Show as a box" puts them beside the focus.
+      const hers: ClassroomLayout = { version: 1, rows: [{ h: 3, boxes: [{ key: 'focus', w: 3 }, { key: 'core.timer', w: 9 }] }, students, dockRow], dock: ['routine', 'counters'] };
+      expect(layoutIssues(hers)).toEqual([]);
+      const shown = fromDock(hers, 'counters');
+      expect(layoutIssues(shown)).toEqual([]);
+      expect(rowsOf(shown)[0]).toBe('focus:3 core.timer:4 counters:5');
+      // Her timer at 4 beside the focus and the goal, the counters switched on again: no room without taking the timer to 3,
+      // so the counters do not go into that row.
+      const goalRow: ClassroomLayout = { version: 1, rows: [{ h: 2, boxes: [{ key: 'focus', w: 3 }, { key: 'lessonGoal', w: 5 }, { key: 'core.timer', w: 4 }] }, { ...students, h: 9 }, dockRow], dock: [] };
+      expect(layoutIssues(goalRow)).toEqual([]);
+      const on = effectiveLayout(goalRow, new Set<BoxKey>(['focus', 'lessonGoal', 'counters']));
+      expect(layoutIssues(on)).toEqual([]);
+      expect(rowsOf(on)[0]).toBe('focus:3 lessonGoal:5 core.timer:4');
+      // The any-row fallback (no partner on the board, no room for a new row) keeps the timer at 4 as well: counters 3, not 4.
+      const full: ClassroomLayout = {
+        version: 1,
+        rows: [
+          { h: 2, boxes: [{ key: 'routine', w: 5 }, { key: 'core.timer', w: 7 }] },
+          { h: 1, boxes: [{ key: 'assistant', w: 12 }] },
+          { h: 1, boxes: [{ key: 'secret', w: 12 }] },
+          { h: 1, boxes: [{ key: 'groups', w: 12 }] },
+          { h: 6, boxes: [{ key: 'core.students', w: 12 }] },
+          dockRow,
+        ],
+        dock: [],
+      };
+      expect(layoutIssues(full)).toEqual([]);
+      const added = cloneLayout(full);
+      expect(addRowBox(added, 'counters')).toBe(true);
+      expect(layoutIssues(added)).toEqual([]);
+      expect(rowsOf(added)[0]).toBe('routine:5 core.timer:4 counters:3');
     });
 
     it('"Show as a box" for Today\'s focus on the goal + Class Points board puts it back before the goal: no new row, never the timer row (S46 review, D-245)', () => {

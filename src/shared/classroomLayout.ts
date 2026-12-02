@@ -139,10 +139,11 @@ const placeMin = (k: BoxKey) => BOX_CATALOGUE[k].placeMinW ?? BOX_CATALOGUE[k].m
 /**
  * S46 review (D-245): `placeMin` for the boxes of one row. A box that gave way (`movesTo`) and stands in the row of its `after`
  * box is at its `minW` there (the counters 3 beside the timer), and that `after` box is never made narrower than `afterMinW`
- * (the timer keeps 4), whatever box the board adds to the row (the routine shown again beside timer and counters).
+ * (the timer keeps 4), whatever box the board adds to the row (the routine shown again beside timer and counters). `adding`
+ * is the box about to go in, which counts as in the row already (the counters added to a teacher's row that holds the timer).
  */
-function rowPlaceMin(row: LayoutRow): (k: BoxKey) => number {
-  const keys = row.boxes.map((b) => b.key);
+function rowPlaceMin(row: LayoutRow, adding?: BoxKey): (k: BoxKey) => number {
+  const keys = [...row.boxes.map((b) => b.key), ...(adding ? [adding] : [])];
   return (k) => {
     const move = BOX_CATALOGUE[k].movesTo;
     if (move && keys.includes(move.after)) return BOX_CATALOGUE[k].minW;
@@ -452,14 +453,17 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyB
     const follower = row.boxes.findIndex((b, i) => i > firstPartner && c.followers.includes(b.key));
     const index = c.after ? row.boxes.findIndex((b) => b.key === c.after) + 1 : c.index === 0 ? firstPartner : follower >= 0 ? follower : row.boxes.length;
     const before = (beforeRows[ri] ?? row).boxes.map((b) => ({ key: b.key, w: b.w }));
-    if (!insertIntoRow(l, ri, index, key, c.w, rowPlaceMin(row))) continue;
+    if (!insertIntoRow(l, ri, index, key, c.w, rowPlaceMin(row, key))) continue;
     applyRowShape(row, before);
     return true;
   }
   const si = studentsRowIndex(l);
   if (onlyBesidePartners) return false;
   if (insertNewRow(l, si >= 0 ? si : 0, key, d?.h ?? preferredH)) return true;
-  for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, placeMin(key), rowPlaceMin(l.rows[ri]!))) return true;
+  for (let ri = 0; ri < l.rows.length; ri += 1) {
+    const minOf = rowPlaceMin(l.rows[ri]!, key);
+    if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, minOf(key), minOf)) return true;
+  }
   return false;
 }
 
