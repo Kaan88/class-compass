@@ -3169,7 +3169,7 @@ html:has(.cc-classroom) {
 .cc-lesson-box .cc-routine__now-label {
   font-size: 0.95rem;
 }
-/* In a routine box at least 40rem wide (the default board from 1024 px) the chips keep to one line of
+/* In a routine box at least 24rem wide (the default board from 1024 px, S49) the chips keep to one line of
    chips (D-148, D-099), and every name is whole, never cut mid-word (S29, D-200). The fit in
    RoutineClassroom.tsx (`fitStepper`) sets `data-fit` on the list to the first that fits:
    - `one`: every name on one line;
@@ -3183,9 +3183,12 @@ html:has(.cc-classroom) {
      second line, which can take a card row (an accepted limit, D-200, left to the owner on the display).
    So longer stage names (a Turkish class) never add a chip line that takes a card row from the student
    grid. In a box under 60rem (the default board up to about 1500 px) the chips are a little tighter and
-   the "now" word gives way to the current chip's frame (the head says which stage is now). In a box
-   narrower than 40rem the chips wrap. */
-@container (min-width: 40rem) {
+   the "now" word gives way to the current chip's frame (the head says which stage is now). The fit
+   depends on the routine box's own width, not the screen's: from 24rem, so the routine at 5 of 12
+   columns of a 1280 px display (about 32rem, beside the timer and the counters when Today's goal and
+   Class Points are on, D-245) also keeps one line of chips (S49, D-291). In a box narrower than 24rem
+   (a phone) the chips wrap. */
+@container (min-width: 24rem) {
   .cc-lesson-box .cc-stepper {
     flex-wrap: nowrap;
   }
@@ -3251,7 +3254,7 @@ html:has(.cc-classroom) {
     font-size: 0.62em;
   }
 }
-@container (min-width: 40rem) and (max-width: 60rem) {
+@container (min-width: 24rem) and (max-width: 60rem) {
   .cc-lesson-box .cc-stepper {
     gap: 0.3rem;
   }

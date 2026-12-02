@@ -690,10 +690,9 @@ for (const classSize of CLASS_SIZES) {
 for (const size of SIZES) {
   test(`a class of 40 with Today's goal and Class Points at ${size.name}: focus | goal | box, the counters beside the timer, the card floors`, async ({ page, browser }) => {
     test.setTimeout(240_000);
-    // Open for the owner (S46): at 1280×720 the routine box (5 of 12 columns, under 40rem) wraps its six stage chips onto two
-    // lines, its row grows, and 16 whole cards show where the floor is 18 (measured; every fallback of the brief tried). The
-    // floor is not loosened: this display is marked as failing until the owner decides.
-    test.fail(size.name === '1280x720', 'S46: the 40-children floor at 1280×720 with Today\'s goal and Class Points (owner decision)');
+    // S49 (D-291): the routine's chips fit by the routine box's own width (from 24rem), so at 1280×720 the box (5 of 12
+    // columns, about 32rem) keeps one line of compact chips and the floor of 18 holds there too (it showed 16 with two
+    // lines of chips in S46, D-245). Every size runs every assertion; nothing is marked as failing.
     await login(page, 'admin');
     const years = (await api(page, 'GET', '/api/admin/years')).body.years as Array<{ id: string; archived: boolean; startsOn: string }>;
     const year = years.filter((y) => !y.archived).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0]!;
@@ -735,6 +734,9 @@ for (const size of SIZES) {
         expect(await rowOf('focus'), `${size.name}: the focus in the second row`).toBe('1');
         expect(await rowOf('counters'), `${size.name}: the counters beside the timer`).toBe(await rowOf('core.timer'));
         await expect(p.locator('.cc-lesson-box[data-box="classPointsBoard"]')).toBeVisible();
+        // One line of stage chips in the routine box (D-200), also at 1280×720 (S49, D-291).
+        const chipLines = await p.locator('.cc-lesson-box[data-box="routine"] .cc-stepper > li').evaluateAll((lis) => new Set(lis.map((li) => Math.round(li.getBoundingClientRect().top))).size);
+        expect(chipLines, `${size.name}: one line of stage chips`).toBe(1);
         const counters = p.locator('.cc-lesson-box[data-box="counters"] > .cc-lesson-box__body');
         expect(await counters.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `${size.name}: the counters fit their box`).toBe(true);
         await expect(p.locator('.cc-student-card > .cc-student-card__tag')).toHaveCount(cls.size);

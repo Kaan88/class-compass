@@ -101,7 +101,7 @@ function stepperFits(list: HTMLElement, maxLines: number): boolean {
  * box has room for them as it is, without growing or scrolling (larger text in a box the board made
  * high enough, S29 review), and otherwise `compact`, where the chips other than the current one show
  * only their number (the name stays their accessible name) and the current chip and the stage name
- * above it are shown in full. Sets `data-fit` on the list; in a box narrower than 40rem the chips wrap
+ * above it are shown in full. Sets `data-fit` on the list; in a box narrower than 24rem (S49, D-291) the chips wrap
  * and every fit looks the same. While it measures, `data-fitting` turns transitions off, so no size is
  * read in the middle of one (the reduced-motion rule gives every property a tiny one; S29 review).
  */
@@ -154,7 +154,7 @@ export function fitStageName(name: HTMLElement): void {
 
 /**
  * The routine on the classroom board (S14b, D-148): name, the current stage in big type, Previous /
- * Next, and every stage as a chip (no sideways strip). In a box at least 40rem wide the chips keep to
+ * Next, and every stage as a chip (no sideways strip). In a box at least 24rem wide (S49, D-291) the chips keep to
  * one line and the fit (S29, D-200, `fitStepper`) chooses names on one line, on two lines of whole
  * words, or compact chips (numbers, the current chip named), so long stage names (Turkish) are never
  * cut mid-word and never take a second line of chips from the student grid; in a narrower box they

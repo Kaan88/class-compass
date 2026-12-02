@@ -451,7 +451,7 @@ test('every stage name of the default routine is whole in English and Turkish at
             expect(s.problems, run).toEqual([]);
             expect(s.overflow, `${run}: no sideways strip`).toBe(false);
             expect(s.shown, `${run}: every stage named on screen`).toBe(6);
-            // A box at least 40rem wide keeps the chips to one line; a phone wraps them.
+            // A box at least 24rem wide keeps the chips to one line (S49, D-291); a phone wraps them.
             if (vp.width >= 1024) expect(s.chipLines, `${run}: one line of chips`).toBe(1);
             if (vp.width >= 1024) {
               // Today's focus with three topics and the student grid at every classroom display, not
