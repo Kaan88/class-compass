@@ -33,7 +33,7 @@ test('catalog: every theme × language, grids for 20 and 34 students, 200 % text
       await expect(panel.getByTestId(`theme-slots-${theme}`).locator('[data-illustration]')).toHaveCount(6);
       // S13c review: every badge glyph and every ready-made avatar renders in every theme (axe below).
       await expect(panel.getByTestId('catalog-badges').locator('svg[data-tier]')).toHaveCount(BADGE_ICONS.length);
-      await expect(panel.getByTestId('catalog-avatars').locator('svg[role="img"]')).toHaveCount(READY_MADE.length);
+      await expect(panel.getByTestId('catalog-avatars').locator('canvas[role="img"]')).toHaveCount(READY_MADE.length);
     }
   }
   // S46 (D-241, CRD-4): the level on a classroom card is the wordless meter; its level word is the accessible name.

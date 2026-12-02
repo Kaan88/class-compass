@@ -211,7 +211,7 @@ Each stage ends with: tests green, docs updated, commit(s) pushed, demo with fic
 - [x] Hints on student edit forms: "Change my words" on My goals (S22b, D-176, `EditWords.tsx`) uses the same client check, starters and hint on Save as the writing screens (D-151), and the server checks the PATCH with the large lists (D-198); covered by `e2e/goals-edit.spec.ts` (a too-short edit shows the hint on Save and sends nothing). Checked 2026-11-12
 - [x] Themes supplying their own badge icon variants, frames and avatar families: **closed by the owner's decision**, not built (D-191). Art sets mean choosing and recolouring the built-in sets, no custom SVG badge or avatar sets (S17 plan, 2026-11-09); S17a shipped `sets.achievementFrame` (five built-in frames around the tier shape), `sets.avatarFamiliesFirst` and `sets.mascotFrom` besides the tokens and the graphical frames (D-166). Theme-specific glyph variants and theme-supplied avatar families or parts are out of scope (THEMING.md)
 - [x] A group shortcut in the award dialog (S25a, D-185): "Or tick a group from this lesson" ticks the members of a group shown in the lesson in one tap (a second tap unticks them); the groups of a saved option not in use are not offered (D-185 says why). `e2e/achievements-avatars.spec.ts`, `e2e/button-groups.spec.ts`
-- [x] Avatars: 120+ ready-made original avatars plus a layered character creator (12 skin tones, hijab/headscarf, Randomise, Surprise me, Undo), a server-validated spec, teacher lock/reset, parts unlocked by badges, shown on classroom cards, lists, groups, reveals and the student page (D-124, D-125). Reset needs a typed confirmation and keeps the previous spec in the audit log. Every glyph, tier and ready-made avatar renders in every theme (unit test) and is axe-checked per theme in the catalog e2e. E2E: an avatar chosen on the phone appears on the classroom card; axe on the creator at 375×812; 1,500-student performance test (server side; not yet timed on a real low-end phone)
+- [x] Avatars: 120+ ready-made original avatars plus a layered character creator (12 skin tones, hijab/headscarf until S53 removed them (D-311), Randomise, Surprise me, Undo), a server-validated spec, teacher lock/reset, parts unlocked by badges, shown on classroom cards, lists, groups, reveals and the student page (D-124, D-125). Reset needs a typed confirmation and keeps the previous spec in the audit log. Every glyph, tier and ready-made avatar renders in every theme (unit test) and is axe-checked per theme in the catalog e2e. E2E: an avatar chosen on the phone appears on the classroom card; axe on the creator at 375×812; 1,500-student performance test (server side; not yet timed on a real low-end phone)
 - [x] Student text checks: nonsense and risky words in EN and TR, server authoritative with live hints (goal, practice choices, reflections, evidence, captions, link address; with the school's goal limits), the language check also on link addresses and upload names, our own word lists, admin block/allow lists and goal limits, teacher words, a count-only notice (off by default), hide from the student page with audit, corpus of 100+ sentences per language plus 42 goals written without looking at the lists (D-123). Archived classes are read-only for every S13c teacher write
 
 ## S12 Super Speakers (school-wide English points)
@@ -726,6 +726,19 @@ The three built-in mascots (Compy, Fındık, Yıldız) become pictures; custom-p
 - [ ] Poses of one mascot share one crop (no jump when the pose changes): looked at in the contact sheet, not asserted by a test; the owner's visual check
 - [ ] Owner confirms the `mascot-*` decision (D-306) and the look of each mascot on his devices
 - [ ] Check on real devices (phone, classroom screen, hall board), light and dark
+
+## S53 Avatar pictures: the elementary set replaces the drawn avatars (owner 2026-12-03)
+The creator stays; every part is now a picture layer from the owner's set. Decisions D-309 to D-314. Brief: [docs/design/2026-12-03-s53-avatar-pictures.md](design/2026-12-03-s53-avatar-pictures.md).
+- [x] 229 lossless WebP layers (512 px, cropped) and the compact manifest, `scripts/avatar-layers.ts` (`npm run gen:avatar-layers`)
+- [x] Renderer: manifest-driven plan (`compose.ts`), canvas tinting with the theme's tokens, cache, time-sliced queue, lazy chunk (student page 364.8 kB, budget unchanged)
+- [x] Eye colour (six, iris lift on skin 10 to 12), in the creator, Randomise and the accessible names (EN, TR)
+- [x] Hijab and headscarf removed from the creator; stored and frozen avatars show long hair; frozen defaults only gain an eye colour from a separate hash
+- [x] The SVG avatar code (`AvatarArt.tsx` 1,362 lines) and its tests are replaced; precache of the layers in the staff app's worker
+- [x] Tests: `tests/client/avatars-pictures.test.ts`, picker, defaults and badges tests; `e2e/avatar-fixtures.spec.ts` against the 54 approved renders (worst MAD 1.48, worst share 0.16 %)
+- [ ] Real-device check of avatars on the classroom display, a phone and the hall board, light and dark, in a few themes (owner)
+- [ ] Turkish eye-colour names confirmed by a native speaker; owner confirms the two simplifications of D-309 (no body rim, no hat edge)
+- [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (only win32 regenerated)
+- [ ] Test site, then production only on the owner's word
 
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)

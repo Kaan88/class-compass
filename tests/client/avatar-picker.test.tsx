@@ -15,7 +15,7 @@ import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { en } from '../../src/shared/i18n/en.ts';
 import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
 import { clashesWith, familyOrder, pickerParts, readyMadeGroups, setPart, surpriseOptions } from '../../src/client/student/avatarPicker.ts';
-import { AVATAR_COLOURS, CREATURE_FAMILY_KEYS, PERSON_PARTS, READY_MADE, TR_WITH, coloursClash, describeAvatar, type CreatureSpec, type PersonSpec } from '../../src/shared/avatars.ts';
+import { AVATAR_COLOURS, CREATURE_FAMILY_KEYS, EYE_COLOURS, PERSON_PARTS, READY_MADE, TR_WITH, coloursClash, describeAvatar, type CreatureSpec, type PersonSpec } from '../../src/shared/avatars.ts';
 import { COLOUR_NAMES, OPTION_NAMES } from '../../src/shared/avatars.ts';
 
 afterEach(cleanup);
@@ -62,6 +62,47 @@ describe('picker logic', () => {
     expect(kinds).toMatchObject({ color: 'colour', bgColor: 'colour', eyes: 'face', mouth: 'face', hat: 'picture', accessory: 'picture', bg: 'picture' });
     const person = Object.fromEntries(pickerParts({ ...READY_MADE[0]!, type: 'person' } as unknown as PersonSpec).map((p) => [p.key, p.kind]));
     expect(person).toMatchObject({ skin: 'skin', hairColor: 'hair', topColor: 'colour', glasses: 'face', hair: 'picture' });
+  });
+});
+
+describe('eye colour and the retired hair (S53, D-310, D-311)', () => {
+  const person: PersonSpec = { v: 1, type: 'person', body: 'round', skin: 'skin5', face: 'round', hair: 'short', hairColor: 'brown', eyes: 'round', brows: 'curved', mouth: 'smile', glasses: 'none', cheeks: 'none', top: 'tshirt', topColor: 'teal', hat: 'none', accessory: 'none', accentColor: 'blue', pet: 'none', bg: 'circle', bgColor: 'mint' };
+
+  it('persons and creatures are offered the six eye colours right after the eyes; the swatch names them (UX-7)', () => {
+    for (const spec of [person, cat]) {
+      const parts = pickerParts(spec);
+      const at = parts.findIndex((p) => p.key === 'eyeColor');
+      expect(parts[at]).toMatchObject({ kind: 'eye', options: EYE_COLOURS });
+      expect(parts[at - 1]!.key).toBe('eyes');
+    }
+  });
+
+  it('hijab and headscarf are not offered; a creature species with no back mount is not offered a backpack', () => {
+    expect(pickerParts(person).find((p) => p.key === 'hair')!.options).not.toEqual(expect.arrayContaining(['hijab']));
+    expect(pickerParts(person).find((p) => p.key === 'hair')!.options).not.toEqual(expect.arrayContaining(['headscarf']));
+    expect(pickerParts(cat).find((p) => p.key === 'accessory')!.options).not.toContain('backpack');
+    expect(pickerParts({ ...cat, family: 'dinosaurs', species: 'rex' }).find((p) => p.key === 'accessory')!.options).toContain('backpack');
+  });
+
+  it('the creator shows the eye colour swatches with their names in English and Turkish, and a stored hijab opens as long hair', async () => {
+    const stored = { ...person, hair: 'hijab' } as PersonSpec;
+    const info = { spec: stored, generated: READY_MADE[0]!, locked: false, fallback: 'generated' as const, earned: [], picture: { state: 'off' as const, approvedUrl: null, pending: null, refused: null } };
+    for (const locale of ['en', 'tr'] as const) {
+      const view = render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(I18nProvider, { locale, children: createElement(AvatarPanel, { info, name: 'Ada' }) })));
+      await act(async () => view.getByTestId('avatar-change').click());
+      await act(async () => view.getByTestId('avatar-tab-make').click());
+      const group = view.getByTestId('avatar-part-eyeColor');
+      expect(group.querySelector('legend')?.textContent).toBe(locale === 'en' ? 'Eye colour' : 'Göz rengi');
+      const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
+      expect(radios).toHaveLength(6);
+      expect(radios.filter((r) => r.checked).map((r) => r.value)).toEqual(['honey']);
+      expect(group.querySelectorAll('.cc-avatar-opt__name')).toHaveLength(6);
+      expect(group.textContent).toContain(locale === 'en' ? 'hazel' : 'ela');
+      const hair = view.getByTestId('avatar-part-hair');
+      expect((within(hair).getAllByRole('radio') as HTMLInputElement[]).filter((r) => r.checked).map((r) => r.value)).toEqual(['long']);
+      expect(view.container.querySelector('.cc-avatar-preview canvas[role="img"]')?.getAttribute('aria-label')?.toLowerCase()).toContain(locale === 'en' ? 'long hair' : 'uzun saçlı');
+      cleanup();
+    }
   });
 });
 
@@ -147,7 +188,7 @@ describe('the picker screen', () => {
     await act(async () => getByTestId('avatar-change').click());
     const families = within(getByTestId('avatar-ready-families')).getAllByRole('button');
     expect(families).toHaveLength(CREATURE_FAMILY_KEYS.length);
-    for (const f of families) expect(f.querySelector('svg')).not.toBeNull();
+    for (const f of families) expect(f.querySelector('canvas')).not.toBeNull();
     expect(getAllByTestId('avatar-ready')).toHaveLength(12);
     await act(async () => getByTestId('avatar-ready-family-space').click());
     expect(getAllByTestId('avatar-ready').map((b) => b.getAttribute('aria-label'))).toEqual(READY_MADE.filter((a) => a.family === 'space').map((a) => describeAvatar(a, 'en')));
@@ -157,7 +198,7 @@ describe('the picker screen', () => {
     const { getByTestId, container } = mount();
     await act(async () => getByTestId('avatar-change').click());
     await act(async () => getByTestId('avatar-tab-make').click());
-    for (const key of ['species', 'color', 'eyes', 'mouth', 'hat', 'accessory', 'accentColor', 'bg', 'bgColor']) {
+    for (const key of ['species', 'color', 'eyes', 'eyeColor', 'mouth', 'hat', 'accessory', 'accentColor', 'bg', 'bgColor']) {
       const group = getByTestId(`avatar-part-${key}`);
       expect(group.tagName, key).toBe('FIELDSET');
       expect(group.querySelector('legend')?.textContent, key).toBeTruthy();
@@ -173,7 +214,7 @@ describe('the picker screen', () => {
     await act(async () => getByTestId('avatar-make-family-robots').click());
     const boxy = within(getByTestId('avatar-part-species')).getByRole('radio', { name: 'boxy robot' });
     await act(async () => fireEvent.click(boxy));
-    expect(container.querySelector('.cc-avatar-preview svg[role="img"]')?.getAttribute('aria-label')).toBe('Blue boxy robot with a cap and a scarf');
+    expect(container.querySelector('.cc-avatar-preview canvas[role="img"]')?.getAttribute('aria-label')).toBe('Blue boxy robot with honey eyes, a cap and a scarf');
     const r = await axe.run(getByTestId('avatar-creator'), { rules: { 'color-contrast': { enabled: false } } });
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
   });
@@ -200,8 +241,8 @@ describe('the picker screen', () => {
     await act(async () => getByTestId('avatar-change').click());
     for (let i = 0; i < 40; i++) {
       await act(async () => getByTestId('avatar-randomise').click());
-      const label = container.querySelector('.cc-avatar-preview svg[role="img"]')!;
-      expect(label.innerHTML).not.toContain('data-part="veil"');
+      const label = container.querySelector('.cc-avatar-preview canvas[role="img"]')!;
+      expect(label.getAttribute('aria-label')).toMatch(/ eyes/u);
     }
   });
 });
@@ -213,18 +254,18 @@ describe('Turkish and English names (D-169)', () => {
   });
 
   it('names an avatar the Turkish way: what it has comes before the noun', () => {
-    expect(describeAvatar({ ...cat, species: 'cat', hat: 'cap', accessory: 'scarf' }, 'tr')).toBe('Şapkalı ve atkılı mavi kedi');
-    expect(describeAvatar({ ...cat, species: 'cat', hat: 'none', accessory: 'none', color: 'teal' }, 'tr')).toBe('Petrol yeşili kedi');
-    expect(describeAvatar({ ...cat, family: 'space', species: 'pilot', hat: 'none', accessory: 'medal' }, 'tr')).toBe('Madalyalı mavi roket pilotu');
+    expect(describeAvatar({ ...cat, species: 'cat', hat: 'cap', accessory: 'scarf' }, 'tr')).toBe('Bal rengi gözlü, şapkalı ve atkılı mavi kedi');
+    expect(describeAvatar({ ...cat, species: 'cat', hat: 'none', accessory: 'none', color: 'teal' }, 'tr')).toBe('Bal rengi gözlü petrol yeşili kedi');
+    expect(describeAvatar({ ...cat, family: 'space', species: 'pilot', hat: 'none', accessory: 'medal' }, 'tr')).toBe('Bal rengi gözlü ve madalyalı mavi roket pilotu');
     const person: PersonSpec = { v: 1, type: 'person', body: 'round', skin: 'skin12', face: 'round', hair: 'short', hairColor: 'black', eyes: 'dots', brows: 'flat', mouth: 'smile', glasses: 'round', cheeks: 'none', top: 'tshirt', topColor: 'blue', hat: 'none', accessory: 'scarf', accentColor: 'red', pet: 'none', bg: 'circle', bgColor: 'yellow' };
-    expect(describeAvatar(person, 'tr')).toBe('Kısa saçlı, çok koyu tenli, tişörtlü, atkılı ve yuvarlak gözlüklü kişi');
-    expect(describeAvatar(person, 'en')).toBe('Person with short hair, deep brown skin, a T-shirt, a scarf and round glasses');
-    expect(describeAvatar({ ...cat, species: 'cat' }, 'en')).toBe('Blue cat with a cap and a scarf');
+    expect(describeAvatar(person, 'tr')).toBe('Kısa saçlı, çok koyu tenli, bal rengi gözlü, tişörtlü, atkılı ve yuvarlak gözlüklü kişi');
+    expect(describeAvatar(person, 'en')).toBe('Person with short hair, deep brown skin, honey eyes, a T-shirt, a scarf and round glasses');
+    expect(describeAvatar({ ...cat, species: 'cat' }, 'en')).toBe('Blue cat with honey eyes, a cap and a scarf');
   });
 
   it('a ball is "top tutan", never the ambiguous "toplu" ("plump", "collective")', () => {
-    expect(describeAvatar({ ...cat, species: 'cat', hat: 'none', accessory: 'ball' }, 'tr')).toBe('Top tutan mavi kedi');
-    expect(describeAvatar({ ...cat, species: 'bunny', hat: 'cap', accessory: 'ball', color: 'mint' }, 'tr')).toBe('Şapkalı ve top tutan nane yeşili tavşan');
+    expect(describeAvatar({ ...cat, species: 'cat', hat: 'none', accessory: 'ball' }, 'tr')).toBe('Bal rengi gözlü ve top tutan mavi kedi');
+    expect(describeAvatar({ ...cat, species: 'bunny', hat: 'cap', accessory: 'ball', color: 'mint' }, 'tr')).toBe('Bal rengi gözlü, şapkalı ve top tutan nane yeşili tavşan');
     for (const a of READY_MADE) expect(describeAvatar(a, 'tr')).not.toMatch(/toplu/i);
   });
 

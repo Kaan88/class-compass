@@ -49,7 +49,7 @@ Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** ve çiz
   ![Basit sayfada Nasıl gidiyor?: üç yüz](../img/tr/student-simple-how.png)
 - Kaydettikten sonra bir kartta adınla birlikte **Harikasın** yazar. Geri dönmek için **Tamam** düğmesine dokun.
 - **Başarılarım** başarılarını büyük resimlerle gösterir. Ne için verildiğini görmek için birine dokun. Altında kazanabileceğin sıradaki iki başarı vardır.
-- **Avatarım** ekranında hazır avatarlar, **Sürpriz yap** ve sınıfın izin veriyorsa **Kendi resmimi kullan** vardır. Avatarı parça parça yapmak tam sayfadadır.
+- **Avatarım** ekranında hazır avatarlar, **Sürpriz yap** ve sınıfın izin veriyorsa **Kendi resmimi kullan** vardır. Avatarı parça parça yapmak (göz rengi dahil) tam sayfadadır.
 
 ## Dinle ve bir şey ters gidince
 

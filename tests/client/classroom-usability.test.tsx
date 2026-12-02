@@ -100,6 +100,6 @@ describe('stylesheet rules from the audit', () => {
     expect(css).toContain('.cc-assistant__ticks .cc-tick:has(input:checked) span');
   });
   it('lets avatar art fill its circle even inside buttons that size every svg', () => {
-    expect(css).toMatch(/\.cc-avatar\.cc-avatar--art > svg\.cc-avatar-art \{\s*width: 100%;\s*height: 100%;/u);
+    expect(css).toMatch(/\.cc-avatar\.cc-avatar--art > canvas\.cc-avatar-art \{\s*width: 100%;\s*height: 100%;/u);
   });
 });

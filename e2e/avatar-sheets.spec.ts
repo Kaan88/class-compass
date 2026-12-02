@@ -29,8 +29,8 @@ test('avatar sheets: every species × 12 colours at 48 px in every built-in them
     await page.goto(`/dev/avatars?theme=${theme}`);
     const species = page.getByTestId('sheet-species');
     await expect(species).toBeVisible();
-    for (const s of ALL_SPECIES) await expect(page.getByTestId(`sheet-species-${s}`).locator('svg[role="img"]')).toHaveCount(AVATAR_COLOURS.length);
-    await expect(page.getByTestId('sheet-people').locator('svg[role="img"]')).toHaveCount(SKIN_TONES.length * 8);
+    for (const s of ALL_SPECIES) await expect(page.getByTestId(`sheet-species-${s}`).locator('canvas[role="img"]')).toHaveCount(AVATAR_COLOURS.length);
+    await expect(page.getByTestId('sheet-people').locator('canvas[role="img"]')).toHaveCount(SKIN_TONES.length * 8);
     for (const section of ['species', 'same', 'hats', 'people']) await page.getByTestId(`sheet-${section}`).screenshot({ path: out(`${theme}-${section}`) });
   }
   const r = await new AxeBuilder({ page }).include('[data-testid="sheet-species"]').analyze();

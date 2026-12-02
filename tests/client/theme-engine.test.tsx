@@ -544,7 +544,7 @@ describe('sets: avatar order and achievement frames', () => {
     expect(first).toEqual(expected);
     expect(orderByFamilies(READY_MADE, snow().sets.avatarFamiliesFirst)[0]!.family).toBe(snow().sets.avatarFamiliesFirst[0]);
     // The current (saved) avatar is still the robot: a theme never changes it.
-    expect(container.querySelector('[data-testid="student-avatar"] svg[role="img"]')?.getAttribute('aria-label')).toBe(describeAvatar(saved, 'en'));
+    expect(container.querySelector('[data-testid="student-avatar"] canvas[role="img"]')?.getAttribute('aria-label')).toBe(describeAvatar(saved, 'en'));
     await act(async () => getByTestId('avatar-tab-make').click());
     await act(async () => getByTestId('avatar-type-creature').click());
     expect(familyIds('avatar-make').slice(0, 2)).toEqual(snow().sets.avatarFamiliesFirst);

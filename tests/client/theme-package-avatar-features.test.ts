@@ -8,7 +8,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FEATURE_RIM } from '../../src/client/avatars/AvatarArt.tsx';
 import { THEME_LIST } from '../../src/client/themes/registry.ts';
 import { AVATAR_COLOURS, SKIN_TONES } from '../../src/shared/avatars.ts';
 import { AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, avatarFeatureFailures, contrast, contrastFailures } from '../../src/shared/themePackage/contrast.ts';
@@ -21,7 +20,8 @@ const ocean = () => example('ocean.theme.json');
 
 describe('avatar features in the theme package validator (D-173)', () => {
   it('checks the tokens the faces are drawn with, on every catalogue colour and skin tone', () => {
-    expect([AVATAR_FEATURE_INK, AVATAR_FEATURE_RIM]).toEqual([FEATURE_RIM.ink, FEATURE_RIM.token]);
+    // S53 (D-312): the pictures draw their own faces; the rule on ink and rim stays as the theme package contract.
+    expect([AVATAR_FEATURE_INK, AVATAR_FEATURE_RIM]).toEqual(['avatar-ink', 'avatar-white']);
     expect(AVATAR_FEATURE_MIN).toBe(3);
     expect(AVATAR_BODY_TOKENS).toEqual([...AVATAR_COLOURS.map((c) => `avatar-${c}`), ...SKIN_TONES.map((_, i) => `avatar-skin-${i + 1}`)]);
     for (const t of AVATAR_BODY_TOKENS) expect(COLOR_TOKENS, t).toContain(t);

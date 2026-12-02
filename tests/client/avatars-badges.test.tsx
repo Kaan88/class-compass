@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /**
- * Avatars and badge art (S13c items 1, 9–11, D-124): original SVG drawn from the catalogue only, theme
- * tokens instead of colours, every random spec renders, 80+ badge icons with the tier shown by shape,
- * 120+ ready-made avatars, and the tokens exist (and contrast) in every theme. Fictional data only.
+ * Avatars and badge art (S13c items 1, 9–11, D-124; the avatars are pictures since S53, D-309): catalogue-only specs,
+ * every random spec is valid and draws a canvas, 80+ badge icons with the tier shown by shape, 120+ ready-made
+ * avatars, and the tokens exist (and contrast) in every theme. Fictional data only.
  */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BadgeArt, GLYPHS } from '../../src/client/achievements/icons.tsx';
-import { AvatarArt, accessoryTransform, faceOf } from '../../src/client/avatars/AvatarArt.tsx';
+import { AvatarArt } from '../../src/client/avatars/AvatarArt.tsx';
+import { MANIFEST, planOf, stateOf } from '../../src/client/avatars/compose.ts';
 import { contrast } from '../../src/client/themes/contrast.ts';
 import { themeTokens } from '../../src/client/themes/css.ts';
 import { THEME_LIST } from '../../src/client/themes/registry.ts';
@@ -48,22 +49,25 @@ describe('avatars (items 9–11)', () => {
     for (const r of READY_MADE) expect(AvatarSpec.safeParse(r).success).toBe(true);
   });
 
-  it('offers inclusive choices: 12 skin tones, hijab and headscarf, many hair colours', () => {
+  it('offers inclusive choices: 12 skin tones, many hair colours and styles, and no hijab or headscarf any more (D-311)', () => {
     expect(SKIN_TONES).toHaveLength(12);
-    expect(PERSON_PARTS.hair).toEqual(expect.arrayContaining(['hijab', 'headscarf', 'afro', 'braids']));
+    expect(PERSON_PARTS.hair).toEqual(expect.arrayContaining(['afro', 'braids']));
+    expect(PERSON_PARTS.hair).not.toContain('hijab');
+    expect(PERSON_PARTS.hair).not.toContain('headscarf');
     expect(HAIR_COLOURS.length).toBeGreaterThanOrEqual(10);
   });
 
-  it('renders any random spec (property test) with theme tokens only, no ids and no text that could leak', () => {
+  it('draws any random spec (property test) as one canvas with no text that could leak', () => {
     for (let seed = 1; seed <= 300; seed++) {
       const rnd = seededRandom(seed);
       const spec = seed % 2 ? randomPerson(rnd) : randomCreature(rnd);
       expect(AvatarSpec.safeParse(spec).success, JSON.stringify(spec)).toBe(true);
       const out = html(createElement(AvatarArt, { spec, size: 64 }));
-      expect(out.startsWith('<svg'), JSON.stringify(spec)).toBe(true);
-      expect(out).not.toMatch(RAW_COLOUR);
-      expect(out).not.toMatch(/\sid="/);
-      expect(out).not.toMatch(/<script|<image|href=/);
+      expect(out.startsWith('<canvas'), JSON.stringify(spec)).toBe(true);
+      expect(out).toContain('aria-hidden="true"');
+      expect(out).not.toMatch(/<script|<image|href=|<svg/);
+      // The plan draws something, in a palette of tokens, for every random spec.
+      expect(planOf(stateOf(spec)).ops.length, JSON.stringify(spec)).toBeGreaterThan(3);
     }
     const g = generatedAvatar('00000000-0000-7000-8000-000000000001');
     expect(generatedAvatar('00000000-0000-7000-8000-000000000001')).toEqual(g);
@@ -71,7 +75,17 @@ describe('avatars (items 9–11)', () => {
   });
 
   it('every theme defines the avatar and badge tokens; badge ink reads on every tier fill', () => {
-    const needed = [...AVATAR_COLOURS.map((c) => `avatar-${c}`), ...SKIN_TONES.map((_, i) => `avatar-skin-${i + 1}`), 'badge-bronze', 'badge-silver', 'badge-gold', 'badge-plain', 'badge-ink'];
+    const needed = [
+      ...AVATAR_COLOURS.map((c) => `avatar-${c}`),
+      ...SKIN_TONES.map((_, i) => `avatar-skin-${i + 1}`),
+      ...HAIR_COLOURS.map((h) => `avatar-hair-${h}`),
+      'avatar-white',
+      'badge-bronze',
+      'badge-silver',
+      'badge-gold',
+      'badge-plain',
+      'badge-ink',
+    ];
     for (const n of needed) expect(COLOR_TOKENS as readonly string[], n).toContain(n);
     for (const theme of THEME_LIST) {
       const c = theme.colors as Record<string, string>;
@@ -81,13 +95,7 @@ describe('avatars (items 9–11)', () => {
   });
 });
 
-/**
- * S13c review: every badge glyph in every tier (and locked), and every ready-made avatar plus random
- * specs, render as well-formed SVG whose every `var(--cc-…)` is defined by each theme. The art uses
- * tokens only, so this is what "renders in every theme" means; the e2e catalog runs axe on the same
- * badges and avatars in each theme (e2e/catalog.spec.ts).
- */
-describe('recognisable creatures (S14a, D-146)', () => {
+describe('recognisable creatures (S14a, D-146; pictures S53, D-309)', () => {
   const ALL_SPECIES_SPECS = CREATURE_FAMILY_KEYS.flatMap((family) => (CREATURE_FAMILIES[family] as readonly string[]).map((species) => ({ family, species })));
   const base = (family: CreatureFamily, species: string, over: Partial<CreatureSpec> = {}): CreatureSpec => ({
     v: 1,
@@ -104,106 +112,51 @@ describe('recognisable creatures (S14a, D-146)', () => {
     bgColor: 'yellow',
     ...over,
   });
-  /** The body of the picture: everything between the background circle and the eyes. */
-  const bodyOf = (spec: CreatureSpec) => {
-    const svg = html(createElement(AvatarArt, { spec, size: 48 }));
-    const doc = new DOMParser().parseFromString(svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml');
-    const layers = [...doc.documentElement.firstElementChild!.children];
-    return layers[1]!; // [0] background, [1] body, [2] eyes …
-  };
+  const filesOf = (spec: CreatureSpec) => planOf(stateOf(spec)).ops.map((o) => o.f);
 
-  it('every species has its own outline, and none is a bare ellipse or circle', () => {
-    const signatures = new Map<string, string>();
+  it('every species has its own body pictures, and no two share them', () => {
+    const seen = new Map<string, string>();
     for (const { family, species } of ALL_SPECIES_SPECS) {
-      const body = bodyOf(base(family, species));
-      const shapes = [body, ...body.querySelectorAll('*')].filter((e) => ['path', 'ellipse', 'circle', 'rect'].includes(e.nodeName));
-      expect(shapes.length > 1 || shapes[0]?.nodeName === 'path', `${species}: more than one plain shape`).toBe(true);
-      const sig = new XMLSerializer().serializeToString(body);
-      expect(signatures.has(sig), `${species} looks like ${signatures.get(sig)}`).toBe(false);
-      signatures.set(sig, species);
+      const bodies = filesOf(base(family, species)).filter((f) => f.startsWith('creature-'));
+      expect(bodies.length, species).toBeGreaterThan(0);
+      for (const f of bodies) {
+        expect(f, species).toContain(species);
+        expect(seen.has(f), `${species} shares ${f} with ${seen.get(f)}`).toBe(false);
+        seen.set(f, species);
+      }
     }
   });
 
-  it('the unicorn horn is drawn after the hat, whatever the hat', () => {
-    for (const hat of PERSON_PARTS.hat) {
-      const svg = html(createElement(AvatarArt, { spec: base('mythical', 'unicorn', { hat }) }));
-      const hatAt = svg.indexOf('data-part="hat"');
-      const hornAt = svg.indexOf('data-part="horn"');
+  it('the unicorn mane and every other layer that belongs in front of a hat is drawn after the hat, whatever the hat', () => {
+    for (const hat of PERSON_PARTS.hat.filter((h) => h !== 'none')) {
+      const ops = planOf(stateOf(base('mythical', 'unicorn', { hat }))).ops;
+      const at = (pred: (f: string) => boolean) => ops.findIndex((o) => pred(o.f));
+      const hatAt = at((f) => f.startsWith('hat-'));
+      const maneAt = at((f) => f.includes('mane'));
       expect(hatAt, hat).toBeGreaterThan(0);
-      expect(hornAt, hat).toBeGreaterThan(hatAt);
+      expect(maneAt, hat).toBeGreaterThan(hatAt);
     }
   });
 
-  it('a beak species never gets a person mouth, whatever mouth was chosen', () => {
-    for (const mouth of PERSON_PARTS.mouth) {
-      const svg = html(createElement(AvatarArt, { spec: base('mythical', 'phoenix', { mouth }) }));
-      expect(svg, mouth).toContain('data-part="beak"');
-      expect(svg, mouth).not.toContain('data-part="mouth"');
-    }
+  it("a species' mouth comes from its own family (beak, jaw, snout, muzzle) and a person mouth only where the art says so", () => {
+    const mouths = (family: CreatureFamily, species: string) => filesOf(base(family, species, { mouth: 'grin' })).filter((f) => f.startsWith('mouth-'));
+    expect(mouths('mythical', 'phoenix').join()).toContain('beak-open');
+    expect(mouths('dinosaurs', 'rex').join()).toContain('jaw-open');
+    expect(mouths('dinosaurs', 'spikes').join()).toContain('snout-small-open');
+    expect(mouths('dinosaurs', 'longNeck').join()).toContain('snout-small-open');
+    expect(mouths('mythical', 'unicorn').join()).toContain('muzzle-open');
+    expect(mouths('mythical', 'dragon').join()).toContain('snout-fangs-open');
+    expect(mouths('animals', 'cat').join()).toContain('mouth-grin');
+    for (const mouth of PERSON_PARTS.mouth) expect(filesOf(base('mythical', 'phoenix', { mouth })).filter((f) => f.startsWith('mouth-')).every((f) => f.includes('beak')), mouth).toBe(true);
   });
 
-  it('dinosaurs and mythical creatures get their own mouths (jaw, snout, muzzle), people-like mouths stay elsewhere', () => {
-    const part = (family: CreatureFamily, species: string) => /data-part="(\w+)"/.exec(html(createElement(AvatarArt, { spec: base(family, species) })).replace(/data-part="(hat|eyes)"/g, ''))?.[1];
-    expect(part('dinosaurs', 'rex')).toBe('jaw');
-    expect(part('dinosaurs', 'spikes')).toBe('snout');
-    expect(part('dinosaurs', 'longNeck')).toBe('snout');
-    expect(part('mythical', 'unicorn')).toBe('muzzle');
-    expect(part('mythical', 'dragon')).toBe('snout');
-    expect(part('animals', 'cat')).toBe('mouth');
-  });
-
-  /** Where a point of the person drawing lands after an SVG transform list (translate, rotate, scale). */
-  const apply = (transform: string | null | undefined, [x0, y0]: [number, number]): [number, number] => {
-    const ops = [...(transform ?? '').matchAll(/(translate|rotate|scale)\(([^)]*)\)/g)].map((m) => [m[1]!, m[2]!.trim().split(/[\s,]+/).map(Number)] as const);
-    let [x, y] = [x0, y0];
-    for (const [op, a] of ops.reverse()) {
-      if (op === 'translate') [x, y] = [x + a[0]!, y + (a[1] ?? 0)];
-      else if (op === 'scale') [x, y] = [x * a[0]!, y * (a[1] ?? a[0]!)];
-      else {
-        const r = (a[0]! * Math.PI) / 180;
-        [x, y] = [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)];
-      }
-    }
-    return [x, y];
-  };
-  const accessoryOf = (spec: CreatureSpec) => {
-    const svg = html(createElement(AvatarArt, { spec, size: 48 }));
-    const doc = new DOMParser().parseFromString(svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml');
-    return doc.querySelector('[data-part="accessory"]');
-  };
-  const near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-
-  it('headphones sit on the head and the scarf round the neck of the side-view dinosaurs (review fix, D-146)', () => {
-    // The headphones are drawn round (50, 44) and the scarf round (50, 73) on a person.
+  it('the creature eyes are two placements, left and right half of one picture, spaced by the species (D-309)', () => {
     for (const { family, species } of ALL_SPECIES_SPECS) {
-      const f = faceOf({ species });
-      const phones = accessoryOf(base(family, species, { accessory: 'headphones' }));
-      expect(phones, species).not.toBeNull();
-      const transform = phones!.getAttribute('transform');
-      expect(transform ?? undefined, species).toBe(accessoryTransform(species, 'headphones'));
-      if (f.eyes.x === 50 && f.eyes.scale === 1) continue; // a front view: drawn as on a person
-      // A side view: the middle of the headphones lands on the head, next to the eyes, and smaller.
-      expect(near(apply(transform, [50, 44]), [f.eyes.x, f.eyes.y]), `${species} headphones`).toBeLessThanOrEqual(6);
-      expect(transform, species).toMatch(/scale\(0\.\d+\)/);
-      // The scarf and the medal move to the neck: between the head and the body, under the eyes.
-      for (const accessory of ['scarf', 'medal'] as const) {
-        const t = accessoryOf(base(family, species, { accessory }))!.getAttribute('transform');
-        const [x, y] = apply(t, [50, 73]);
-        expect(y, `${species} ${accessory}`).toBeGreaterThan(f.eyes.y);
-        expect(y, `${species} ${accessory}`).toBeLessThan(f.eyes.y + 40);
-        expect(Math.abs(x - f.eyes.x), `${species} ${accessory}`).toBeLessThan(20);
-        if (accessory === 'medal') expect(t, species).not.toContain('rotate'); // a medal hangs straight down
-      }
-    }
-    // Held things stay at the side for every species.
-    for (const accessory of ['wand', 'ball', 'book'] as const) expect(accessoryOf(base('dinosaurs', 'rex', { accessory }))!.getAttribute('transform')).toBeNull();
-  });
-
-  it("the unicorn's scarf and medal hang under its muzzle, not over its mouth (review fix, D-146)", () => {
-    const mouthY = faceOf({ species: 'unicorn' }).mouth.y;
-    for (const accessory of ['scarf', 'medal'] as const) {
-      const [, y] = apply(accessoryOf(base('mythical', 'unicorn', { accessory }))!.getAttribute('transform'), [50, 70]);
-      expect(y, accessory).toBeGreaterThan(mouthY + 3);
+      const eyes = planOf(stateOf(base(family, species))).ops.filter((o) => o.f === 'eyes-dots');
+      expect(eyes.map((e) => e.side), species).toEqual(['left', 'right']);
+      const fit = MANIFEST.species[species]!;
+      expect(eyes[1]!.target[0] - eyes[0]!.target[0], species).toBeCloseTo(fit.eyeSpacing, 6);
+      expect(eyes[0]!.sx).toBeCloseTo(fit.eyeScale, 6);
     }
   });
 
@@ -217,11 +170,11 @@ describe('recognisable creatures (S14a, D-146)', () => {
     const tr = (s: string) => OPTION_NAMES[`species.${s}`]!.tr;
     expect(['rex', 'spikes', 'longNeck', 'unicorn', 'dragon', 'phoenix'].map(tr)).toEqual(['tiranozor', 'stegozor', 'uzun boyunlu dinozor', 'tek boynuzlu at', 'ejderha', 'anka kuşu']);
     expect(OPTION_NAMES['species.phoenix']!.en).toBe('fire bird');
-    expect(describeAvatar(base('dinosaurs', 'rex'), 'tr')).toBe('Mavi tiranozor');
+    expect(describeAvatar(base('dinosaurs', 'rex'), 'tr')).toBe('Bal rengi gözlü mavi tiranozor');
   });
 });
 
-describe('every badge and avatar in every theme (item 10, review fix)', () => {
+describe('every badge in every theme (item 10, review fix)', () => {
   const VAR = /var\((--cc-[a-z0-9-]+)\)/g;
   const wellFormed = (svg: string) => {
     const doc = new DOMParser().parseFromString(svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml');
@@ -229,17 +182,15 @@ describe('every badge and avatar in every theme (item 10, review fix)', () => {
   };
   const art: string[] = [];
   for (const icon of BADGE_ICONS) for (const tier of ACHIEVEMENT_TIERS) for (const locked of [false, true]) art.push(html(createElement(BadgeArt, { icon, tier, locked })));
-  for (const spec of READY_MADE) art.push(html(createElement(AvatarArt, { spec, size: 48, title: 'Avatar' })));
-  for (let seed = 1; seed <= 100; seed++) art.push(html(createElement(AvatarArt, { spec: seed % 2 ? randomPerson(seededRandom(seed)) : randomCreature(seededRandom(seed)), size: 48 })));
   const used = new Set(art.flatMap((svg) => [...svg.matchAll(VAR)].map((m) => m[1]!)));
 
   it('renders well-formed SVG for all of them', () => {
-    expect(art.length).toBeGreaterThanOrEqual(BADGE_ICONS.length * ACHIEVEMENT_TIERS.length * 2 + READY_MADE.length);
+    expect(art.length).toBeGreaterThanOrEqual(BADGE_ICONS.length * ACHIEVEMENT_TIERS.length * 2);
     for (const svg of art) expect(wellFormed(svg), svg.slice(0, 120)).toBe(true);
-    expect(used.size).toBeGreaterThan(10);
+    expect(used.size).toBeGreaterThanOrEqual(5);
   });
 
-  it.each(THEME_LIST.map((t) => [t.key, t] as const))('every colour and style variable the art uses is defined by the %s theme', (_key, theme) => {
+  it.each(THEME_LIST.map((t) => [t.key, t] as const))('every colour and style variable the badge art uses is defined by the %s theme', (_key, theme) => {
     const defined = new Map(themeTokens(theme));
     for (const v of used) {
       expect(defined.has(v), `${theme.key} ${v}`).toBe(true);
@@ -247,4 +198,3 @@ describe('every badge and avatar in every theme (item 10, review fix)', () => {
     }
   });
 });
-

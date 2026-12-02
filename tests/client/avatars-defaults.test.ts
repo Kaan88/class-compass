@@ -3,10 +3,14 @@
  * disappears: the generated avatar of a child who never chose one and the 120 ready-made avatars are
  * pinned to the v1 copy captured from origin/main before S17c (`avatars-v1.golden.json`), and every
  * v1 catalogue key still exists, so every stored spec stays valid and is drawn as the same character.
+ *
+ * S53 (D-310, D-311): the frozen draws are unchanged, and each default only gains an eyeColor (a separate stable
+ * hash, so nothing else about anybody's generated avatar moves). The one catalogue exception is the retired hair
+ * keys hijab and headscarf (owner decision 2026-12-02): they are no longer offered but stay valid and show as long hair.
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_PARTS, HAIR_COLOURS, PERSON_PARTS, READY_MADE, SKIN_TONES, generatedAvatar, hashOf, seededRandom } from '../../src/shared/avatars.ts';
+import { ACCEPTED_HAIR, AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_PARTS, EYE_COLOURS, HAIR_COLOURS, PERSON_PARTS, READY_MADE, RETIRED_HAIR, SKIN_TONES, generatedAvatar, hashOf, seededRandom } from '../../src/shared/avatars.ts';
 import { AvatarSpec } from '../../src/shared/contracts/avatars.ts';
 
 interface Golden {
@@ -26,12 +30,19 @@ const golden = JSON.parse(fs.readFileSync(new URL('./avatars-v1.golden.json', im
 describe('frozen avatar defaults (D-169)', () => {
   it('the generated avatar of 20 fixed student ids is exactly the v1 one', () => {
     expect(golden.generated).toHaveLength(20);
-    for (const [id, spec] of golden.generated) expect(generatedAvatar(id), id).toEqual(spec);
+    for (const [id, spec] of golden.generated) {
+      const { eyeColor, ...rest } = generatedAvatar(id);
+      expect(rest, id).toEqual(spec); // the frozen draws, draw for draw
+      expect(EYE_COLOURS, id).toContain(eyeColor);
+      expect(generatedAvatar(id).eyeColor, id).toBe(eyeColor); // stable
+    }
   });
 
   it('all 120 ready-made avatars are exactly the v1 ones, in the same order', () => {
     expect(golden.readyMade).toHaveLength(120);
-    expect(READY_MADE).toEqual(golden.readyMade);
+    expect(READY_MADE.map((s) => ({ ...s, eyeColor: undefined })).map((s) => JSON.parse(JSON.stringify(s)))).toEqual(golden.readyMade);
+    for (const s of READY_MADE) expect(EYE_COLOURS).toContain(s.eyeColor);
+    expect(new Set(READY_MADE.map((s) => s.eyeColor)).size).toBe(EYE_COLOURS.length); // the six colours all occur
   });
 
   it('every frozen default is still a valid spec (the catalogue only grows)', () => {
@@ -57,7 +68,10 @@ describe('catalogue keys are only added, never removed or renamed (D-169)', () =
     for (const [part, options] of Object.entries(golden.catalogue.personParts)) {
       const now = (PERSON_PARTS as unknown as Record<string, readonly string[]>)[part];
       expect(now, part).toBeDefined();
-      expect(missing(options, now!), part).toEqual([]);
+      // Hair: the two retired keys are accepted on read but no longer offered (D-311).
+      const accepted = part === 'hair' ? ACCEPTED_HAIR : now!;
+      expect(missing(options, accepted), part).toEqual([]);
+      if (part === 'hair') expect(RETIRED_HAIR.filter((k) => !(now as readonly string[]).includes(k))).toEqual([...RETIRED_HAIR]); // gone from the offered list
     }
   });
   it('creature families, their species and the creature parts', () => {

@@ -49,7 +49,7 @@ Your teacher can give your class a **simple page**, with bigger tiles, fewer wor
   ![How is it going? on the simple page: three faces](../img/en/student-simple-how.png)
 - After you save, a card says **Great job** with your name. Tap **OK** to go back.
 - **My achievements** shows your achievements as big pictures. Tap one to see what it is for. Under them are the next two achievements you can earn.
-- **My avatar** has the ready-made avatars and **Surprise me**, and **Use my own picture** if your class allows it. Making an avatar part by part is on the full page.
+- **My avatar** has the ready-made avatars and **Surprise me**, and **Use my own picture** if your class allows it. Making an avatar part by part (with the colour of the eyes, too) is on the full page.
 
 ## Listen, and when something goes wrong
 
