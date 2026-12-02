@@ -5733,6 +5733,14 @@ html:has(.cc-classroom) {
   padding-inline: 1.1rem;
   text-wrap: balance;
 }
+/* A big button never runs past the screen: at a large text size on a phone ("İlk hedefimi seç" at 200 % on 320 px) its
+   longest word breaks where it cannot fit, as titles do there (D-286; S49, D-299). */
+.cc-student .cc-btn--big {
+  max-width: 100%;
+}
+:root[data-text='large'] .cc-student .cc-btn--big {
+  overflow-wrap: anywhere;
+}
 .cc-student-goal__row .cc-btn--big {
   min-height: var(--cc-touch);
   font-size: 1.1rem;

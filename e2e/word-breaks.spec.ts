@@ -169,7 +169,11 @@ async function sideways(page: Page, selector: string) {
   return page.evaluate((sel) => {
     const out: string[] = [];
     const root = document.scrollingElement!;
-    if (root.scrollWidth > root.clientWidth + 1) out.push(`the page scrolls sideways (${root.scrollWidth} > ${root.clientWidth})`);
+    if (root.scrollWidth > root.clientWidth + 1) {
+      // Name the deepest elements that reach past the right edge, so a failure says what spills.
+      const past = [...document.querySelectorAll<HTMLElement>('body *')].filter((el) => el.getBoundingClientRect().right > root.clientWidth + 1 && ![...el.children].some((c) => c.getBoundingClientRect().right > root.clientWidth + 1));
+      out.push(`the page scrolls sideways (${root.scrollWidth} > ${root.clientWidth}): ${past.slice(0, 4).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} "${(el.textContent ?? '').trim().slice(0, 30)}"`).join('; ')}`);
+    }
     for (const el of document.querySelectorAll<HTMLElement>(sel)) {
       const box = el.getBoundingClientRect();
       if (el.scrollWidth > el.clientWidth + 1 || box.right > window.innerWidth + 0.5) out.push(`${el.className}: "${(el.textContent ?? '').trim().slice(0, 40)}"`);
@@ -179,8 +183,9 @@ async function sideways(page: Page, selector: string) {
 }
 
 // S49 (Fable review of S48): the notifications tile's label and the student page's titles at 200 % text on a 320 px phone,
-// in Turkish (the longest words), stay inside their boxes and nothing scrolls sideways.
-test('at 200 % text on a 320 px phone in Turkish the bell tile and the student page titles stay inside their boxes', async ({ browser }) => {
+// in Turkish (the longest words), stay inside their boxes and nothing scrolls sideways (it found "İlk hedefimi seç" running past
+// the screen on a child's home without a goal).
+test('at 200 % text on a 320 px phone in Turkish nothing scrolls sideways: the bell tile, the student page titles and big buttons', async ({ browser }) => {
   test.setTimeout(180_000);
   const { ctx, page } = await newPhone(browser, 'tr');
   const teacher = await browser.newContext();

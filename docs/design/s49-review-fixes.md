@@ -38,7 +38,7 @@ production" (S47-1, S48-1).
 | S48-5 Account at its limit silently left out | Low | Documented in the administrator guide | D-288 |
 | S48-6 Per-goal notifications scan | Low | One read for all due goals; no migration | D-299 |
 | S48-7 Hyphenation lint gaps | Low | `-webkit-`, later declarations, inline styles | D-299 |
-| S48-8 Bell tile and titles at 200 % text (unsure) | Low | Checked: no overflow; an e2e check keeps it so | D-299 |
+| S48-8 Bell tile and titles at 200 % text (unsure) | Low | Checked: they fit; the new e2e check found a big student button ("İlk hedefimi seç") past the screen, fixed | D-299 |
 | S48-9 Reopen and set the day in one request | Note | The day is checked against the new status | D-299 |
 | Main session: by-when line wraps the clock and the year | — | Clock and words together, the date whole | D-298 |
 | Main session: demo days in the past | — | Days from the demo's today, a third "Soon" | D-300 |
