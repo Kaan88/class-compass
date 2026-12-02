@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { codeIn, linkIn, waitForMail } from './mail.ts';
-import { escapeRegExp, login } from './helpers.ts';
+import { api, escapeRegExp, login } from './helpers.ts';
 
 test('invite link → email sign-in links → sign in with the link and with the code', async ({ browser }) => {
   const adminCtx = await browser.newContext();
@@ -88,6 +88,50 @@ test('invite link → email sign-in links → sign in with the link and with the
     await adminCtx.close();
     await teacherCtx.close();
     await otherCtx.close();
+  }
+});
+
+// S48 (D-282): one mail for the email-link accounts that share an address; after its link the person chooses.
+test('two accounts on one address: one sign-in mail, then the account chooser after the link', async ({ browser }) => {
+  const adminCtx = await browser.newContext();
+  const ctx = await browser.newContext();
+  const admin = await adminCtx.newPage();
+  const page = await ctx.newPage();
+  const stamp = Date.now().toString(36);
+  const email = `shared.${stamp}@school.example`;
+  const ids: string[] = [];
+  try {
+    await login(admin, 'admin');
+    for (const [suffix, name] of [
+      ['a', 'Defne Paylaşım (E2E)'],
+      ['b', 'Defne Paylaşım (E2E office)'],
+    ] as const) {
+      const made = await api(admin, 'POST', '/api/admin/users', { login: `e2e.shared.${suffix}.${stamp}`, displayName: name, role: 'teacher', email, setup: 'invite' });
+      expect(made.status).toBe(200);
+      ids.push(made.body.user.id);
+      const token = new URL(made.body.invite.link).hash.slice('#token='.length);
+      expect((await api(page, 'POST', '/api/auth/invite/accept', { token, method: 'email_link' })).status).toBe(200);
+      await api(page, 'POST', '/api/auth/logout');
+    }
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    await page.getByLabel('Email').fill(email);
+    await page.getByRole('button', { name: 'Send the link' }).click();
+    // The invites went to the address first: the sign-in mail is the third, and the only one for this request.
+    const mail = await waitForMail(email, 3);
+    expect(mail.text).toContain('more than one Class Compass account');
+    await page.goto(linkIn(mail.text));
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    const chooser = page.getByTestId('account-chooser');
+    await expect(chooser).toBeVisible();
+    await expect(chooser.getByRole('button')).toHaveCount(2);
+    await chooser.getByRole('button', { name: 'Defne Paylaşım (E2E office), Teacher' }).click();
+    await expect(page.getByTestId('teacher-menu')).toBeVisible();
+    expect((await api(page, 'GET', '/api/auth/me')).body.id).toBe(ids[1]);
+  } finally {
+    for (const id of ids) await api(admin, 'POST', `/api/admin/users/${id}/deactivate`);
+    await adminCtx.close();
+    await ctx.close();
   }
 });
 

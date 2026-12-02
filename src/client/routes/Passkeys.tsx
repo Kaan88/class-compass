@@ -12,7 +12,7 @@
  *   button above stays the way for everything else.
  * The WebAuthn browser library is loaded only when a passkey is used or the browser supports autofill.
  */
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
@@ -27,10 +27,57 @@ import { Button } from '../ui/Button.tsx';
 import { DialogActions, Modal } from '../ui/Dialog.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
-import { useSignedIn } from './SignIn.tsx';
+import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
+import { EmailCodeForm, useSignedIn } from './SignIn.tsx';
 
 type Passkey = z.infer<typeof Auth.Passkey>;
 const PASSKEYS = ['sensitive', 'account', 'passkeys'];
+
+/**
+ * S48 (D-283): where a passkey sign-in that answers a list of accounts shows it. The sign-in page gives
+ * the list its own card in place of the form (`LoginPage`); without one the list is not shown.
+ */
+export const PasskeyChoiceContext = createContext<((accounts: AccountChoice[]) => void) | null>(null);
+
+/** Signs in, or hands the list of accounts to the sign-in page (D-283). */
+function usePasskeyFinished() {
+  const signedIn = useSignedIn();
+  const choose = useContext(PasskeyChoiceContext);
+  return async (r: z.infer<typeof Auth.ProviderSignInResult>) => {
+    if (!('choose' in r)) return signedIn(r);
+    if (choose) choose(r.choose);
+  };
+}
+
+/**
+ * The accounts a passkey sign-in listed (D-283): the passkey's own account signs in; another one gets a
+ * sign-in email, and its code is typed here. A list that is gone (`PASSKEY_SIGNIN_FAILED`) ends with
+ * `onGone`, back to the sign-in form.
+ */
+export function PasskeyChooser({ accounts, onGone }: { accounts: AccountChoice[]; onGone: (error: string) => void }) {
+  const { t } = useI18n();
+  const signedIn = useSignedIn();
+  const [requestId, setRequestId] = useState<string | null>(null);
+  if (requestId)
+    return (
+      <div className="cc-stack" data-testid="passkey-chooser-email">
+        <Alert kind="success">{t('signin.chooseAccount.emailSent')}</Alert>
+        <EmailCodeForm requestId={requestId} />
+      </div>
+    );
+  return (
+    <AccountChooser
+      accounts={accounts}
+      pick={async (a) => {
+        const r = await call(Auth.choosePasskeyAccount, { userId: a.id });
+        if ('requestId' in r) setRequestId(r.requestId);
+        else await signedIn(r);
+      }}
+      failedReason="PASSKEY_SIGNIN_FAILED"
+      onFailed={(err) => onGone(errorText(t, err))}
+    />
+  );
+}
 
 /** The browser can use passkeys at all (also false in a page that is not a secure context). */
 export const passkeysSupported = () => typeof window !== 'undefined' && typeof window.PublicKeyCredential === 'function';
@@ -119,7 +166,7 @@ async function autofillAvailable(): Promise<boolean> {
  */
 export function PasskeyAutofill() {
   const { t } = useI18n();
-  const signedIn = useSignedIn();
+  const signedIn = usePasskeyFinished();
   const [error, setError] = useState<string | null>(null);
   // The effect starts once; it reads the newest text and sign-in function through these.
   const latest = useRef({ t, signedIn });
@@ -300,7 +347,7 @@ export function PasskeyAutofill() {
 
 export function PasskeySignIn() {
   const { t } = useI18n();
-  const signedIn = useSignedIn();
+  const signedIn = usePasskeyFinished();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!passkeysSupported()) return null;

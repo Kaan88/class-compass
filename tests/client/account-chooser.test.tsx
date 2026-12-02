@@ -144,3 +144,69 @@ describe.each(PAGES)('the account chooser after $name (S36, D-216)', ({ provider
     expect(sent.filter((x) => x.url.endsWith('/choose'))).toHaveLength(4);
   });
 });
+
+describe('the same chooser after an email link or code (S48, D-282)', () => {
+  /** A fake server: the link or code answers the list, the choice answers `chosen`. */
+  function emailServer(chosen: Answer) {
+    const sent: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      const r = url.endsWith('/choose') ? chosen : { status: 200, body: { choose } };
+      if (r === 'network') throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'content-type': 'application/json' } });
+    });
+    return sent;
+  }
+
+  it.each(['en', 'tr'] as const)('the link page asks which account after "Sign in" (%s); a choice signs it in', async (locale) => {
+    const m = locale === 'en' ? en : tr;
+    const { SignInLinkPage } = await import('../../src/client/routes/SignIn.tsx');
+    const sent = emailServer({ status: 200, body: me });
+    history.replaceState(null, '', '/signin-link#token=fictional-token-000000000000000');
+    const qc = show(<SignInLinkPage />, locale);
+    fireEvent.click(screen.getByRole('button', { name: m['auth.signIn'] }));
+    await waitFor(() => expect(screen.getByText(m['signin.chooseAccount'])).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: `Deniz Yıldız, ${m['role.admin']}` }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent.map((x) => x.url)).toEqual(['/api/auth/email-link/complete', '/api/auth/email-link/choose']);
+    expect(sent[1]!.body).toEqual({ userId: 'u-admin' });
+    expect(qc.getQueryData(ME_KEY)).toMatchObject({ id: 'u-admin' });
+  });
+
+  it('the code form asks the same way; a list that is gone goes back to the code with the reason', async () => {
+    const { EmailCodeForm } = await import('../../src/client/routes/SignIn.tsx');
+    emailServer(refusal(401, 'UNAUTHENTICATED', 'SIGNIN_LINK_INVALID'));
+    show(<EmailCodeForm requestId="fictional-request-0000000000000" />);
+    fireEvent.change(screen.getByLabelText(en['signin.code']), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: en['auth.signIn'] }));
+    await waitFor(() => expect(screen.getByTestId('account-chooser')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: `Deniz Yıldız, ${en['role.teacher']}` }));
+    await waitFor(() => expect(screen.queryByTestId('account-chooser')).toBeNull());
+    expect(screen.getByText(en['error.SIGNIN_LINK_INVALID'])).toBeTruthy();
+    expect(screen.getByLabelText(en['signin.code'])).toBeTruthy();
+  });
+});
+
+describe('the chooser after a passkey (S48, D-283)', () => {
+  const listed = [
+    { id: 'u-admin', displayName: 'Deniz Yıldız', role: 'admin', byEmail: true },
+    { id: 'u-teacher', displayName: 'Deniz Yıldız', role: 'teacher', byEmail: false },
+  ];
+  it.each(['en', 'tr'] as const)('says in words which account opens by a sign-in email (%s); choosing it shows the code form', async (locale) => {
+    const m = locale === 'en' ? en : tr;
+    const { PasskeyChooser } = await import('../../src/client/routes/Passkeys.tsx');
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      sent.push(url);
+      return new Response(JSON.stringify({ requestId: 'fictional-request-0000000000000' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    show(<PasskeyChooser accounts={listed as never} onGone={() => undefined} />, locale);
+    const byEmail = screen.getByRole('button', { name: m['signin.chooseAccount.optionByEmail'].replace('{name}', 'Deniz Yıldız').replace('{role}', m['role.admin']) });
+    expect(byEmail.textContent).toContain(m['signin.chooseAccount.byEmail']);
+    expect(screen.getByRole('button', { name: `Deniz Yıldız, ${m['role.teacher']}` }).textContent).not.toContain(m['signin.chooseAccount.byEmail']);
+    fireEvent.click(byEmail);
+    await waitFor(() => expect(screen.getByText(m['signin.chooseAccount.emailSent'])).toBeTruthy());
+    expect(screen.getByLabelText(m['signin.code'])).toBeTruthy();
+    expect(sent).toEqual(['/api/auth/passkeys/signin/choose']);
+  });
+});

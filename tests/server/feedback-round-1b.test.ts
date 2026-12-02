@@ -221,23 +221,19 @@ describe('email-link sign-in (S13b item 9, D-108)', () => {
     expect((await new Client(env).post('/api/auth/email-link/code', { requestId: again.requestId, code: good })).status).toBe(401);
   });
 
-  it('two accounts with the same address each get a code for the same request; each code signs in its own account', async () => {
+  // S48 (D-282) replaced one mail per account: one mail, and the code answers the list to choose from.
+  it('two accounts with the same address get one mail for the request; its code answers both accounts to choose from', async () => {
     const { mailer, s } = await emailTeacher();
     const twin = await invite(s, { login: 'deniz.twin', displayName: 'Deniz İkiz', email: 'deniz@school.example' });
     await ok(new Client(env).post('/api/auth/invite/accept', { token: tokenFrom(twin.invite.link), method: 'email_link' }));
     mailer.sent.length = 0;
     const pc = new Client(env);
     const { requestId } = await ok(pc.post('/api/auth/email-link/request', { email: 'deniz@school.example' }));
-    expect(mailer.sent).toHaveLength(2);
-    const codes = mailer.sent.map((m) => codeFrom(m.text));
-    // Whichever row the database returns first, the second account's code works for the second account.
-    const me = await ok(pc.post('/api/auth/email-link/code', { requestId, code: codes[1]! }));
-    const names = mailer.sent.map((m) => (m.text.includes('Deniz İkiz') ? 'Deniz İkiz' : 'Zehra Öğretmen'));
-    expect(new Set(names).size).toBe(2);
-    expect(me.displayName).toBe(names[1]);
-    // The other account's code still works on its own.
-    const me2 = await ok(new Client(env).post('/api/auth/email-link/code', { requestId, code: codes[0]! }));
-    expect(me2.displayName).toBe(names[0]);
+    expect(mailer.sent).toHaveLength(1);
+    const listed = await ok(pc.post('/api/auth/email-link/code', { requestId, code: codeFrom(mailer.sent[0]!.text) }));
+    expect(listed.choose.map((a: { displayName: string }) => a.displayName).sort()).toEqual(['Deniz İkiz', 'Zehra Öğretmen']);
+    const me = await ok(pc.post('/api/auth/email-link/choose', { userId: listed.choose.find((a: { displayName: string }) => a.displayName === 'Deniz İkiz').id }));
+    expect(me.displayName).toBe('Deniz İkiz');
   });
 
   it('wrong codes are counted per account across codes: after 10 the code path closes, the emailed link still works', async () => {

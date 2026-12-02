@@ -566,6 +566,7 @@ export const tr = {
   'error.INVITE_INVALID': 'Bu davet bağlantısı çalışmıyor (kullanılmış, iptal edilmiş ya da süresi dolmuş). Yöneticiden yenisini isteyin.',
   'error.SIGNIN_LINK_INVALID': 'Bu giriş bağlantısı artık çalışmıyor (kullanılmış ya da 15 dakikadan eski). Yenisini isteyin.',
   'error.SIGNIN_CODE_INVALID': 'Bu kod artık çalışmıyor. Yeni bir e-posta isteyin.',
+  'error.SIGNIN_ACCOUNT_UNAVAILABLE': 'Bu hesapla artık bu yoldan giriş yapılamıyor. Başka bir hesap seçin ya da başka bir yolla giriş yapın.',
   'error.REAUTH_REQUIRED': 'Bunun için önce yeni bir e-posta bağlantısıyla yeniden giriş yapın (15 dakika geçerli sayılır).',
   'error.SMTP_NOT_CONFIGURED': 'Bu sunucuda e-posta gönderimi ayarlanmamış.',
   'error.ADMIN_PASSWORD_REQUIRED': 'Yönetici hesapları şifreyle giriş yapmalıdır.',

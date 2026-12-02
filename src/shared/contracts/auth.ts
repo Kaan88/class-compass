@@ -165,6 +165,31 @@ export const completePasswordReset = endpoint({
   output: Ok,
 });
 
+// ---------------------------------------------------------------- choosing one of several accounts (S36 D-216, S48 D-282)
+/**
+ * S36 (D-216): the proven address belongs to several accounts the person may be (D-108). Nothing is
+ * signed in; the page lets the person choose. Only the name and the role of each account: no login
+ * name, no address.
+ */
+export const ChooseAccount = z.object({
+  choose: z
+    .array(
+      z.object({
+        id: z.string(),
+        displayName: z.string(),
+        role: z.enum(['admin', 'teacher']),
+        /** After a passkey (S48, D-283): this account is opened by a sign-in email, not by the passkey. */
+        byEmail: z.boolean().optional(),
+      }),
+    )
+    .min(2)
+    .max(10),
+});
+/** A finished provider, email-link or passkey sign-in: signed in, or the accounts to choose from (D-216, S48 D-282, D-283). */
+export const ProviderSignInResult = z.union([ChooseAccount, Me]);
+/** The account chosen from the list; the proof comes from the short-lived cookie the list set. */
+const ChooseInput = z.object({ userId: z.string().min(1).max(100) });
+
 // ---------------------------------------------------------------- invites and email-link sign-in (S13b, D-108)
 const TokenString = z.string().min(20).max(200);
 export const SixDigitCode = z.string().regex(/^\d{6}$/u, 'The code has 6 digits');
@@ -212,40 +237,32 @@ export const requestEmailLink = endpoint({
   output: z.object({ ok: z.literal(true), requestId: z.string() }),
 });
 
-/** The landing page's button (POST): a link pre-fetched by a mail scanner is never used. */
+/**
+ * The landing page's button (POST): a link pre-fetched by a mail scanner is never used. One mail for an
+ * address that several email-link accounts share (S48, D-282): the list to choose from and a 5-minute
+ * cookie, as Google's.
+ */
 export const completeEmailLink = endpoint({
   method: 'POST',
   path: '/api/auth/email-link/complete',
   access: 'public',
   input: z.object({ token: TokenString }),
-  output: Me,
+  output: ProviderSignInResult,
 });
 
-/** The 6-digit code typed on the device that asked for the email (5 tries). */
+/** The 6-digit code typed on the device that asked for the email (5 tries); as the link, it may answer a list (D-282). */
 export const completeEmailCode = endpoint({
   method: 'POST',
   path: '/api/auth/email-link/code',
   access: 'public',
   input: z.object({ requestId: TokenString, code: SixDigitCode }),
-  output: Me,
+  output: ProviderSignInResult,
 });
 
+/** One of the accounts the link or code listed (D-282); the proof is the list's cookie, as for `chooseGoogleAccount`. */
+export const chooseEmailAccount = endpoint({ method: 'POST', path: '/api/auth/email-link/choose', access: 'public', input: ChooseInput, output: Me });
+
 // ---------------------------------------------------------------- Sign in with Google (S31, D-208)
-/**
- * S36 (D-216): the proven address belongs to several accounts the person may be (D-108). Nothing is
- * signed in; the page lets the person choose. Only the name and the role of each account: no login
- * name, no address.
- */
-export const ChooseAccount = z.object({
-  choose: z
-    .array(z.object({ id: z.string(), displayName: z.string(), role: z.enum(['admin', 'teacher']) }))
-    .min(2)
-    .max(10),
-});
-/** A finished provider sign-in: signed in, or the accounts to choose from. */
-export const ProviderSignInResult = z.union([ChooseAccount, Me]);
-/** The account chosen from the list; the proof comes from the short-lived cookie the list set. */
-const ChooseInput = z.object({ userId: z.string().min(1).max(100) });
 
 /**
  * Where to send the browser. Also sets a short-lived HttpOnly cookie that binds Google's answer to this
@@ -381,7 +398,19 @@ export const dismissPasskeyOffer = endpoint({ method: 'POST', path: '/api/auth/p
 
 /** Signing in with a passkey: no username; the browser offers the passkeys it holds for this site. */
 export const startPasskeySignIn = endpoint({ method: 'POST', path: '/api/auth/passkeys/signin/start', access: 'public', input: Empty, output: z.object({ options: WebAuthnJson }) });
-export const finishPasskeySignIn = endpoint({ method: 'POST', path: '/api/auth/passkeys/signin/finish', access: 'public', input: z.object({ response: WebAuthnJson }), output: Me });
+/** Signed in; or, when other email-link accounts carry the passkey account's verified address (S48, D-283), the list to choose from. */
+export const finishPasskeySignIn = endpoint({ method: 'POST', path: '/api/auth/passkeys/signin/finish', access: 'public', input: z.object({ response: WebAuthnJson }), output: ProviderSignInResult });
+/**
+ * One of the accounts a passkey sign-in listed (D-283): the passkey's own account is signed in; another
+ * account gets a sign-in email and the answer is the request id for its code (typed on this device).
+ */
+export const choosePasskeyAccount = endpoint({
+  method: 'POST',
+  path: '/api/auth/passkeys/signin/choose',
+  access: 'public',
+  input: ChooseInput,
+  output: z.union([Me, z.object({ requestId: z.string() })]),
+});
 
 /** Switching to email-link sign-in, step 1: current password, then a code is emailed to the account's address. */
 export const startEmailLinkMethod = endpoint({

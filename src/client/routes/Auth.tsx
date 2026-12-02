@@ -14,7 +14,8 @@ import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 import { AuthCard } from './AuthCard.tsx';
 import { GoogleSignIn } from './GoogleSignIn.tsx';
-import { PasskeyAutofill, PasskeySignIn } from './Passkeys.tsx';
+import type { AccountChoice } from './AccountChooser.tsx';
+import { PasskeyAutofill, PasskeyChoiceContext, PasskeyChooser, PasskeySignIn } from './Passkeys.tsx';
 import { SsoSignIn } from './SsoSignIn.tsx';
 import { EmailLinkRequest, LinkDeadEnd, useFragmentToken } from './SignIn.tsx';
 import { homeFor, safeNext } from './guards.ts';
@@ -35,6 +36,8 @@ export function LoginPage() {
   // `?mode=forgot` / `?mode=email-link` (from an expired link's page) opens that form at once.
   const [forgot, setForgot] = useState(search.mode === 'forgot');
   const [byEmail, setByEmail] = useState(search.mode === 'email-link');
+  // S48 (D-283): a passkey whose address other accounts share answers a list; it takes the card's place.
+  const [passkeyChoices, setPasskeyChoices] = useState<AccountChoice[] | null>(null);
   const resetInfo = useQuery({ queryKey: ['public', 'reset-available'], queryFn: () => call(Auth.passwordResetAvailable, {}), staleTime: 60_000 });
   // A server that does not answer must not leave the page on "Loading…": after a few seconds the form is drawn anyway.
   const [waitedLongEnough, setWaitedLongEnough] = useState(false);
@@ -64,63 +67,82 @@ export function LoginPage() {
     }
   }
 
-  if (forgot && resetInfo.data?.emailResetEnabled !== false) return <ForgotPassword onBack={back(() => setForgot(false))} />;
-  if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
-  // Until the page knows how this school signs in, it draws no form: otherwise the password form shows
-  // for a moment and is then taken away where passwords are off. If the answer cannot be had (no
-  // connection), the form below is the fallback.
-  if (resetInfo.isLoading && !waitedLongEnough) {
+  if (passkeyChoices) {
     return (
       <AuthCard title={t('auth.signIn')}>
-        <p className="cc-muted" role="status">
-          {t('common.loading')}
-        </p>
+        <PasskeyChooser
+          accounts={passkeyChoices}
+          onGone={(msg) => {
+            setPasskeyChoices(null);
+            setError(msg);
+          }}
+        />
       </AuthCard>
     );
   }
-  // D-207: while the school has switched passwords off there is no password to type, so the page is the
-  // email link (and Google) only. Without working email the form stays: the server's way back needs it.
-  if (resetInfo.data?.passwordsOff && resetInfo.data.emailLinkEnabled) {
+  return <PasskeyChoiceContext.Provider value={setPasskeyChoices}>{signInCard()}</PasskeyChoiceContext.Provider>;
+
+  function signInCard() {
+    if (forgot && resetInfo.data?.emailResetEnabled !== false) return <ForgotPassword onBack={back(() => setForgot(false))} />;
+    if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
+    // Until the page knows how this school signs in, it draws no form: otherwise the password form shows
+    // for a moment and is then taken away where passwords are off. If the answer cannot be had (no
+    // connection), the form below is the fallback.
+    if (resetInfo.isLoading && !waitedLongEnough) {
+      return (
+        <AuthCard title={t('auth.signIn')}>
+          <p className="cc-muted" role="status">
+            {t('common.loading')}
+          </p>
+        </AuthCard>
+      );
+    }
+    // D-207: while the school has switched passwords off there is no password to type, so the page is the
+    // email link (and Google) only. Without working email the form stays: the server's way back needs it.
+    if (resetInfo.data?.passwordsOff && resetInfo.data.emailLinkEnabled) {
+      return (
+        <AuthCard title={t('auth.signIn')}>
+          <p>{t('signin.noPasswords')}</p>
+          {/* A passkey's list of accounts that ended (D-283) says why here. */}
+          {error ? <Alert>{error}</Alert> : null}
+          <Button variant="primary" size="big" onPress={() => setByEmail(true)}>
+            {t('signin.emailMe')}
+          </Button>
+          {resetInfo.data.googleSignInEnabled ? <GoogleSignIn /> : null}
+          {resetInfo.data.passkeysEnabled ? <PasskeySignIn /> : null}
+          {resetInfo.data.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
+        </AuthCard>
+      );
+    }
     return (
       <AuthCard title={t('auth.signIn')}>
-        <p>{t('signin.noPasswords')}</p>
-        <Button variant="primary" size="big" onPress={() => setByEmail(true)}>
-          {t('signin.emailMe')}
-        </Button>
-        {resetInfo.data.googleSignInEnabled ? <GoogleSignIn /> : null}
-        {resetInfo.data.passkeysEnabled ? <PasskeySignIn /> : null}
-        {resetInfo.data.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
+        <form onSubmit={submit} className="cc-stack">
+          <TextField label={t('auth.login')} name="login" autoComplete={resetInfo.data?.passkeysEnabled ? AUTOFILL_TOKENS : 'username'} isRequired value={login} onChange={setLogin} autoFocus />
+          <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" isRequired value={password} onChange={setPassword} />
+          {resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null}
+          {error ? <Alert>{error}</Alert> : null}
+          <Button type="submit" variant="primary" size="big" isDisabled={busy}>
+            {t('auth.signIn')}
+          </Button>
+        </form>
+        {resetInfo.data?.emailResetEnabled ? (
+          <Button variant="ghost" onPress={() => setForgot(true)}>
+            {t('auth.forgot')}
+          </Button>
+        ) : (
+          <p className="cc-muted">{t('auth.forgotAskAdmin')}</p>
+        )}
+        {resetInfo.data?.emailLinkEnabled ? (
+          <Button variant="ghost" onPress={() => setByEmail(true)}>
+            {t('signin.emailMe')}
+          </Button>
+        ) : null}
+        {resetInfo.data?.googleSignInEnabled ? <GoogleSignIn /> : null}
+        {resetInfo.data?.passkeysEnabled ? <PasskeySignIn /> : null}
+        {resetInfo.data?.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
       </AuthCard>
     );
   }
-  return (
-    <AuthCard title={t('auth.signIn')}>
-      <form onSubmit={submit} className="cc-stack">
-        <TextField label={t('auth.login')} name="login" autoComplete={resetInfo.data?.passkeysEnabled ? AUTOFILL_TOKENS : 'username'} isRequired value={login} onChange={setLogin} autoFocus />
-        <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" isRequired value={password} onChange={setPassword} />
-        {resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null}
-        {error ? <Alert>{error}</Alert> : null}
-        <Button type="submit" variant="primary" size="big" isDisabled={busy}>
-          {t('auth.signIn')}
-        </Button>
-      </form>
-      {resetInfo.data?.emailResetEnabled ? (
-        <Button variant="ghost" onPress={() => setForgot(true)}>
-          {t('auth.forgot')}
-        </Button>
-      ) : (
-        <p className="cc-muted">{t('auth.forgotAskAdmin')}</p>
-      )}
-      {resetInfo.data?.emailLinkEnabled ? (
-        <Button variant="ghost" onPress={() => setByEmail(true)}>
-          {t('signin.emailMe')}
-        </Button>
-      ) : null}
-      {resetInfo.data?.googleSignInEnabled ? <GoogleSignIn /> : null}
-      {resetInfo.data?.passkeysEnabled ? <PasskeySignIn /> : null}
-      {resetInfo.data?.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
-    </AuthCard>
-  );
 }
 
 function ForgotPassword({ onBack }: { onBack: () => void }) {

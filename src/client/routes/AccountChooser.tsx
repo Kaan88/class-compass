@@ -1,7 +1,8 @@
 /**
  * S36 (D-216): after Google or the operator's sign-in server proved an address that belongs to more
  * than one account the person may be (one person's teacher and administrator accounts, D-108), the
- * return page asks which one. One big button per account with its name and its role in words; pressing
+ * return page asks which one. S48: the same screen after an email link or code (D-282) and after a
+ * passkey (D-283; an account marked `byEmail` says under its role that a sign-in email opens it). One big button per account with its name and its role in words; pressing
  * one signs that account in (the proof is in a short-lived cookie the server set with the list).
  *
  * When the list appears in place of "Loading…" the question takes the focus, so a screen reader reads
@@ -26,13 +27,16 @@ const reasonOf = (err: unknown): unknown => (err instanceof ApiError ? (err.deta
 export function AccountChooser({
   accounts,
   endpoint,
+  pick,
   failedReason,
   onFailed,
 }: {
   accounts: AccountChoice[];
-  /** `chooseGoogleAccount` or `chooseSsoAccount` (the same shape). */
-  endpoint: typeof Auth.chooseGoogleAccount | typeof Auth.chooseSsoAccount;
-  /** The reason that means the list's cookie is gone (`GOOGLE_SIGNIN_FAILED` / `SSO_SIGNIN_FAILED`). */
+  /** `chooseGoogleAccount`, `chooseSsoAccount` or `chooseEmailAccount` (the same shape): the answer signs in. */
+  endpoint?: typeof Auth.chooseGoogleAccount | typeof Auth.chooseSsoAccount | typeof Auth.chooseEmailAccount;
+  /** Instead of `endpoint`: what a press does (the passkey list, whose answer may be a sign-in email). */
+  pick?: (account: AccountChoice) => Promise<void>;
+  /** The reason that means the list's cookie is gone (`GOOGLE_SIGNIN_FAILED`, `SSO_SIGNIN_FAILED`, `SIGNIN_LINK_INVALID`, `PASSKEY_SIGNIN_FAILED`). */
   failedReason: string;
   onFailed: (err: unknown) => void;
 }) {
@@ -57,13 +61,14 @@ export function AccountChooser({
             size="big"
             className="cc-account-choice"
             // Read as "name, role": the two lines would otherwise run together.
-            aria-label={t('signin.chooseAccount.option', { name: a.displayName, role })}
+            aria-label={a.byEmail ? t('signin.chooseAccount.optionByEmail', { name: a.displayName, role }) : t('signin.chooseAccount.option', { name: a.displayName, role })}
             isDisabled={busy}
             onPress={async () => {
               setBusy(true);
               setError(null);
               try {
-                await signedIn(await call(endpoint, { userId: a.id }));
+                if (pick) await pick(a);
+                else if (endpoint) await signedIn(await call(endpoint, { userId: a.id }));
               } catch (err) {
                 setBusy(false);
                 if (reasonOf(err) === failedReason) onFailed(err);
@@ -73,6 +78,7 @@ export function AccountChooser({
           >
             <span className="cc-account-choice__name">{a.displayName}</span>
             <span className="cc-account-choice__role">{role}</span>
+            {a.byEmail ? <span className="cc-account-choice__how">{t('signin.chooseAccount.byEmail')}</span> : null}
           </Button>
         );
       })}

@@ -53,6 +53,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   // The cookies of Google (S31, D-208) and of the sign-in server (S34, D-213) that bind a provider's answer to the browser that asked, and the lists to choose from (D-216).
   const googleCookie = { path: google.GOOGLE_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
   const ssoCookie = { path: sso.SSO_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
+  // The lists after an email link or code (S48, D-282) and after a passkey (D-283).
+  const emailChoiceCookie = { path: email.EMAIL_CHOICE_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
+  const passkeyChoiceCookie = { path: passkey.PASSKEY_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'strict' as const };
   route(
     app,
     deps,
@@ -71,6 +74,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     // A list of accounts to choose from (D-216) does not outlive the sign-out on this browser.
     reply.clearCookie(google.GOOGLE_CHOICE_COOKIE, googleCookie);
     reply.clearCookie(sso.SSO_CHOICE_COOKIE, ssoCookie);
+    reply.clearCookie(email.EMAIL_CHOICE_COOKIE, emailChoiceCookie);
+    reply.clearCookie(passkey.PASSKEY_CHOICE_COOKIE, passkeyChoiceCookie);
     return { ok: true as const };
   });
 
@@ -161,8 +166,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     setSessionCookie(deps, reply, r.token, svc.SESSION_ABSOLUTE_MS);
     return svc.toMe(ctx.db, r.user, r.session, ctx.now());
   };
-  // Google or the sign-in server proved the person: signed in, or several accounts to choose from (D-216).
-  const providerFinished = (ctx: RequestContext, reply: FastifyReply, r: ProviderResult, choiceCookie: string, cookieOptions: { path: string; httpOnly: boolean; secure: boolean; sameSite: 'lax' }) => {
+  // Google, the sign-in server, an email link or code or a passkey proved the person: signed in, or several accounts to choose from (D-216, D-282, D-283).
+  const providerFinished = (ctx: RequestContext, reply: FastifyReply, r: ProviderResult | email.EmailSignInResult | passkey.PasskeySignInResult, choiceCookie: string, cookieOptions: { path: string; httpOnly: boolean; secure: boolean; sameSite: 'lax' | 'strict' }) => {
     if (r.kind === 'signed_in') return signedIn(ctx, reply, r.signedIn);
     reply.setCookie(choiceCookie, r.cookie, { ...cookieOptions, maxAge: Math.floor(CHOICE_TTL_MS / 1000) });
     return { choose: r.choose };
@@ -179,13 +184,35 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     },
     { rateLimit: { max: 10, timeWindow: '15 minutes' } },
   );
-  route(app, deps, C.requestEmailLink, (ctx, input) => ({ ok: true as const, requestId: email.requestEmailLink(ctx, input.email).requestId }), {
-    rateLimit: { max: 10, timeWindow: '15 minutes' },
-  });
-  route(app, deps, C.completeEmailLink, counted('emailLink', (ctx, input, { reply }) => signedIn(ctx, reply, email.completeEmailLink(ctx, input.token))), { rateLimit: { max: 20, timeWindow: '15 minutes' } });
-  route(app, deps, C.completeEmailCode, counted('emailCode', (ctx, input, { reply }) => signedIn(ctx, reply, email.completeEmailCode(ctx, input.requestId, input.code))), {
+  route(
+    app,
+    deps,
+    C.requestEmailLink,
+    (ctx, input, { reply }) => {
+      // A list left from an earlier link is not this request's (D-282).
+      reply.clearCookie(email.EMAIL_CHOICE_COOKIE, emailChoiceCookie);
+      return { ok: true as const, requestId: email.requestEmailLink(ctx, input.email).requestId };
+    },
+    { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+  );
+  route(app, deps, C.completeEmailLink, counted('emailLink', (ctx, input, { reply }) => providerFinished(ctx, reply, email.completeEmailLink(ctx, input.token), email.EMAIL_CHOICE_COOKIE, emailChoiceCookie)), {
     rateLimit: { max: 20, timeWindow: '15 minutes' },
   });
+  route(app, deps, C.completeEmailCode, counted('emailCode', (ctx, input, { reply }) => providerFinished(ctx, reply, email.completeEmailCode(ctx, input.requestId, input.code), email.EMAIL_CHOICE_COOKIE, emailChoiceCookie)), {
+    rateLimit: { max: 20, timeWindow: '15 minutes' },
+  });
+  route(
+    app,
+    deps,
+    C.chooseEmailAccount,
+    counted('emailLink', (ctx, input, { req, reply }) => {
+      const spent = () => reply.clearCookie(email.EMAIL_CHOICE_COOKIE, emailChoiceCookie);
+      const r = email.chooseEmailAccount(ctx, req.cookies?.[email.EMAIL_CHOICE_COOKIE], input.userId, spent);
+      spent();
+      return signedIn(ctx, reply, r);
+    }),
+    { rateLimit: { max: 20, timeWindow: '15 minutes' } },
+  );
   route(
     app,
     deps,
@@ -381,7 +408,20 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     C.finishPasskeySignIn,
     counted('passkey', async (ctx, input, { req, reply }) => {
       reply.clearCookie(passkey.PASSKEY_SIGNIN_COOKIE, passkeyCookie);
-      return signedIn(ctx, reply, await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_SIGNIN_COOKIE], input.response));
+      return providerFinished(ctx, reply, await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_SIGNIN_COOKIE], input.response), passkey.PASSKEY_CHOICE_COOKIE, passkeyChoiceCookie);
+    }),
+    passkeyLimit,
+  );
+  route(
+    app,
+    deps,
+    C.choosePasskeyAccount,
+    counted('passkey', (ctx, input, { req, reply }) => {
+      const spent = () => reply.clearCookie(passkey.PASSKEY_CHOICE_COOKIE, passkeyChoiceCookie);
+      const r = passkey.choosePasskeyAccount(ctx, req.cookies?.[passkey.PASSKEY_CHOICE_COOKIE], input.userId, spent);
+      if (r.kind === 'emailed') return { requestId: r.requestId };
+      spent();
+      return signedIn(ctx, reply, r.signedIn);
     }),
     passkeyLimit,
   );

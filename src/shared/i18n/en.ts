@@ -573,6 +573,7 @@ export const en = {
   'error.INVITE_INVALID': 'This invite link does not work (used, revoked or expired). Ask the administrator for a new one.',
   'error.SIGNIN_LINK_INVALID': 'This sign-in link does not work any more (used or older than 15 minutes). Ask for a new one.',
   'error.SIGNIN_CODE_INVALID': 'This code does not work any more. Ask for a new email.',
+  'error.SIGNIN_ACCOUNT_UNAVAILABLE': 'This account cannot be signed in this way any more. Choose another one, or sign in another way.',
   'error.REAUTH_REQUIRED': 'For this, sign in again with a fresh email link first (it counts for 15 minutes).',
   'error.SMTP_NOT_CONFIGURED': 'Sending email is not set up on this server.',
   'error.ADMIN_PASSWORD_REQUIRED': 'Administrator accounts must sign in with a password.',

@@ -23,9 +23,9 @@ import { AppError } from '../../lib/errors.ts';
 // Rate-limit replies are raised before the handler. Match the registered route rather than the
 // requested URL, and leave account recovery and other non-sign-in requests out.
 const signInPaths = new Set<string>([
-  auth.login, auth.requestEmailLink, auth.completeEmailLink, auth.completeEmailCode,
+  auth.login, auth.requestEmailLink, auth.completeEmailLink, auth.completeEmailCode, auth.chooseEmailAccount,
   auth.startGoogleSignIn, auth.completeGoogleSignIn, auth.chooseGoogleAccount,
-  auth.startSsoSignIn, auth.completeSsoSignIn, auth.chooseSsoAccount, auth.startPasskeySignIn, auth.finishPasskeySignIn,
+  auth.startSsoSignIn, auth.completeSsoSignIn, auth.chooseSsoAccount, auth.startPasskeySignIn, auth.finishPasskeySignIn, auth.choosePasskeyAccount,
 ].map((endpoint) => endpoint.path));
 export const isSignInPath = (path: string | undefined): boolean => path !== undefined && signInPaths.has(path);
 

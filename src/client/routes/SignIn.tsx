@@ -5,6 +5,8 @@
  * - /signin-link#token=…: the email link lands here; nothing happens until "Sign in" is pressed (a POST),
  *   so mail scanners that open links cannot use them up.
  * - The 6-digit code from the same email works on the device that asked (bound to its request).
+ * - One mail for an address that several email-link accounts share (S48, D-282): after the link or the
+ *   code the person chooses the account (`AccountChooser`, as after Google).
  * - Profile: switching method needs re-authentication (password + emailed code, or a fresh email sign-in).
  * Tokens live in the URL fragment and are removed from the address bar at once.
  */
@@ -23,6 +25,7 @@ import { freshMe, ME_KEY, type Me } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
+import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
 import { AuthCard } from './AuthCard.tsx';
 import { homeFor } from './guards.ts';
 
@@ -79,6 +82,15 @@ export function useSignedIn() {
   };
 }
 
+/**
+ * The accounts one email link or code may open (S48, D-282). A list that is gone (`SIGNIN_LINK_INVALID`:
+ * its five minutes are over, or it was used) ends with `onGone`.
+ */
+export function EmailAccountChooser({ accounts, onGone }: { accounts: AccountChoice[]; onGone: (error: string) => void }) {
+  const { t } = useI18n();
+  return <AccountChooser accounts={accounts} endpoint={Auth.chooseEmailAccount} failedReason="SIGNIN_LINK_INVALID" onFailed={() => onGone(t('error.SIGNIN_LINK_INVALID'))} />;
+}
+
 /** Code entry for an email sign-in request made on this device. */
 export function EmailCodeForm({ requestId }: { requestId: string }) {
   const { t } = useI18n();
@@ -86,6 +98,19 @@ export function EmailCodeForm({ requestId }: { requestId: string }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Several accounts with this address (D-282): the code was right; the person chooses one.
+  const [choices, setChoices] = useState<AccountChoice[] | null>(null);
+  if (choices)
+    return (
+      <EmailAccountChooser
+        accounts={choices}
+        onGone={(msg) => {
+          setChoices(null);
+          setCode('');
+          setError(msg);
+        }}
+      />
+    );
   return (
     <form
       className="cc-stack"
@@ -94,7 +119,9 @@ export function EmailCodeForm({ requestId }: { requestId: string }) {
         setError(null);
         setBusy(true);
         try {
-          await signedIn(await call(Auth.completeEmailCode, { requestId, code: code.trim() }));
+          const r = await call(Auth.completeEmailCode, { requestId, code: code.trim() });
+          if ('choose' in r) setChoices(r.choose);
+          else await signedIn(r);
         } catch (err) {
           const left = err instanceof ApiError ? (err.details as { attemptsLeft?: number } | undefined)?.attemptsLeft : undefined;
           setError(typeof left === 'number' && left > 0 ? t('signin.codeWrong', { count: left }) : err instanceof ApiError && err.code === 'RATE_LIMITED' ? t('auth.tooMany') : t('error.SIGNIN_CODE_INVALID'));
@@ -173,7 +200,12 @@ export function SignInLinkPage() {
   const signedIn = useSignedIn();
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setFailed(null), [token]);
+  // Several accounts with this address (D-282): the link was right; the person chooses one.
+  const [choices, setChoices] = useState<AccountChoice[] | null>(null);
+  useEffect(() => {
+    setFailed(null);
+    setChoices(null);
+  }, [token]);
   const error = token ? failed : t('error.SIGNIN_LINK_INVALID');
   return (
     <AuthCard title={t('signin.linkTitle')}>
@@ -182,6 +214,14 @@ export function SignInLinkPage() {
           <Alert>{error}</Alert>
           <LinkDeadEnd to="email-link" label={t('signin.newLink')} />
         </>
+      ) : choices ? (
+        <EmailAccountChooser
+          accounts={choices}
+          onGone={(msg) => {
+            setChoices(null);
+            setFailed(msg);
+          }}
+        />
       ) : (
         <>
           <p>{t('signin.linkExplain')}</p>
@@ -192,7 +232,9 @@ export function SignInLinkPage() {
             onPress={async () => {
               setBusy(true);
               try {
-                await signedIn(await call(Auth.completeEmailLink, { token }));
+                const r = await call(Auth.completeEmailLink, { token });
+                if ('choose' in r) setChoices(r.choose);
+                else await signedIn(r);
               } catch (err) {
                 setFailed(err instanceof ApiError && err.status === 401 ? t('error.SIGNIN_LINK_INVALID') : errorText(t, err));
               } finally {

@@ -1576,6 +1576,12 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   font-size: 1rem;
   font-weight: 400;
 }
+/* S48 (D-283): after a passkey, how another account is opened (a sign-in email), in words under its role. */
+.cc-account-choice__how {
+  font-size: 0.95rem;
+  font-weight: 400;
+  font-style: italic;
+}
 /* The invite page shows the new username on its own, in a box that is easy to read and copy. */
 .cc-auth__username {
   display: flex;
