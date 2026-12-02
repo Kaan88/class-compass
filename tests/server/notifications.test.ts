@@ -133,11 +133,23 @@ describe('categories and defaults (D-155)', () => {
       'emailChanged', // S40 (D-228): for administrators only, always on
       'signInAlert', // S43 (D-231): administrators' daily sign-in summary, always on
       'privilegeOwed', // S45 (D-237): children reached a privilege step with a give
+      'goalDueSoon', // S48 (D-285): a goal's "by when" day is near
     ]);
     expect((await s.teacherA.put('/api/teacher/notification-settings', { categories: { nope: true }, digest: st.digest })).status).toBe(400);
     expect((await s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { ...st.digest, hour: 24 } })).status).toBe(400);
     // Administrators have no notifications (teacher access).
     expect((await s.admin.get('/api/teacher/notifications')).status).toBe(403);
+  });
+
+  it('a goal whose "by when" day is near reaches its teachers once, from the tick, with the day (S48, D-285)', async () => {
+    const goal = await addGoal();
+    await ok(adaPhone.patch(`/api/student/goals/${goal.id}`, { reviewOn: '2026-11-11' }));
+    await runNotificationTick(env.deps);
+    await runNotificationTick(env.deps);
+    const due = (await list(s.teacherA)).items.filter((i) => i.category === 'goalDueSoon');
+    expect(due).toMatchObject([{ student: { id: ada.id }, goalId: goal.id, dueOn: '2026-11-11', count: 1, read: false }]);
+    expect((await list(s.teacherB)).items.some((i) => i.category === 'goalDueSoon')).toBe(true);
+    expect((await list(deniz)).items).toEqual([]);
   });
 
   it('goals, entries and evidence reach the current teachers of that subject only, with ids only in the row', async () => {

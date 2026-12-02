@@ -39,6 +39,7 @@ export const NOTIFICATION_CATEGORIES = [
   'emailChanged',
   'signInAlert',
   'privilegeOwed',
+  'goalDueSoon',
 ] as const;
 export const NotificationCategory = z.enum(NOTIFICATION_CATEGORIES);
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -74,6 +75,8 @@ export const DEFAULT_ON: Readonly<Record<NotificationCategory, boolean>> = {
   signInAlert: true,
   /** S45 (D-237): children reached a privilege step with a give (one line per give, naming them); on, the owner asked for it. */
   privilegeOwed: true,
+  /** S48 (D-285): a goal's "by when" day is three days away or closer (once per goal and day, from the notifications tick); on. */
+  goalDueSoon: true,
 };
 
 /** One row per teacher, student, category and local day, with a count (unique partial index). */
@@ -105,11 +108,12 @@ export const CATEGORY_MODULE: Readonly<Record<NotificationCategory, PolicyKey | 
   emailChanged: null,
   signInAlert: null,
   privilegeOwed: 'classPoints',
+  goalDueSoon: 'goals',
 };
 
 /** Groups for the page's filter and the settings screen, in display order. */
 export const NOTIFICATION_GROUPS = {
-  goals: ['goalCreated', 'goalEdited', 'goalAchieved', 'reflection', 'note', 'selfAssessment'],
+  goals: ['goalCreated', 'goalEdited', 'goalAchieved', 'goalDueSoon', 'reflection', 'note', 'selfAssessment'],
   evidence: ['evidenceText', 'evidenceLink', 'evidencePicture', 'evidenceDocument', 'evidenceVoice', 'evidenceVideo'],
   achievements: ['achievementEarned', 'privilegeOwed', 'speakersPoints'],
   other: ['avatarChanged', 'avatarPicture', 'textBlocked', 'linkNewDevice'],

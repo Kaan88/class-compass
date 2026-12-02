@@ -30,6 +30,7 @@ const item = (category: NotificationItem['category'], extra: Partial<Notificatio
   label: null,
   gone: false,
   fillIn: null,
+  dueOn: null,
   ...extra,
 });
 

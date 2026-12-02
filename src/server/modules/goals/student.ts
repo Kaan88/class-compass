@@ -27,7 +27,8 @@ import { assertMediaAllowed, deleteFileRow, ingestUpload, type FileRow } from '.
 import { studentScope, type ScopeContext, type StudentScope } from '../links/scope.ts';
 import type { StudentPageInput } from '../manifest.ts';
 import { getMediaPolicy, isModuleEnabled } from '../school/modules.ts';
-import { getYear } from '../school/policy.ts';
+import { getYear, todayFor } from '../school/policy.ts';
+import { addDaysIso, BY_WHEN_MAX_DAYS } from '../../../shared/byWhen.ts';
 import { assertNoRiskyWords, assertStudentText, limitsOf, recordBlockedAttempts, urlWords } from '../textChecks/service.ts';
 import { evidenceDtos, evidenceOf, feedbackDtos, feedbackOf, goalDto, goalDtos, goalsOf, type EvidenceRow, type GoalRow } from './dto.ts';
 import { categoryName, categoryNamesOf, categoryUsable, getCategory, getPreset, hiddenDefaultsOf, inScope, outcomesOf, presetUsable, studentChoices } from './library.ts';
@@ -235,10 +236,25 @@ export function createGoal(ctx: RequestContext, input: In<typeof C.studentCreate
   }));
 }
 
+/**
+ * The child sets or takes away the "by when" day of their own open goal (S48, D-284): a day from today
+ * (the class's calendar day) to a year ahead. Teachers' goals keep the teacher's day (the caller already
+ * refused a goal the child did not write).
+ */
+function assertByWhen(ctx: RequestContext, goal: GoalRow, scope: StudentScope, day: string | null) {
+  if (goal.status !== 'active') throw invalid('This goal is not open any more', { reason: 'GOAL_NOT_OPEN' });
+  if (day === null) return;
+  const cls = writableSubject(ctx, scope, goal.subjectId).cls;
+  const today = todayFor(ctx, cls);
+  if (day < today) throw invalid('Choose today or a day after it', { reason: 'DATE_IN_PAST' });
+  if (day > addDaysIso(today, BY_WHEN_MAX_DAYS)) throw invalid('Choose a day within a year', { reason: 'DATE_TOO_FAR' });
+}
+
 export function updateGoal(ctx: RequestContext, input: In<typeof C.studentUpdateGoal>): Goal {
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
     const { goal, scope } = ownGoal(ctx, input.goalId);
     if (goal.authorType !== 'student') throw notYours();
+    if (input.reviewOn !== undefined) assertByWhen(ctx, goal, scope, input.reviewOn);
     // Simple with "Also in their own words" off: a ready goal is not reworded into free text (D-262).
     // Nor are practice lines, the child's own words too, added to it (S47 fifth review); taking them away stays possible.
     const ownWords = input.text !== undefined || Boolean(input.practiceChoices?.length);
@@ -252,13 +268,19 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.studentUpdate
       patch.labelSnapshot = { category: goal.labelSnapshot.category };
     }
     if (input.practiceChoices !== undefined) patch.practiceChoicesJson = input.practiceChoices;
+    if (input.reviewOn !== undefined) patch.reviewOn = input.reviewOn;
     if (input.status !== undefined) {
       patch.status = input.status;
       // When the goal became achieved (the achievement rules use it, not updatedAt, so later edits never re-date it).
       if (input.status !== goal.status) patch.achievedAt = input.status === 'achieved' ? ctx.now() : null;
     }
     ctx.db.update(goals).set(patch).where(eq(goals.id, goal.id)).run();
-    audit(ctx.db, ctx.actor, { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status }, after: { status: patch.status, textChanged: input.text !== undefined } }, ctx.now());
+    audit(
+      ctx.db,
+      ctx.actor,
+      { action: 'goal.update', entity: 'goal', entityId: goal.id, before: { status: goal.status, ...(input.reviewOn !== undefined ? { reviewOn: goal.reviewOn } : {}) }, after: { status: patch.status, textChanged: input.text !== undefined, ...(input.reviewOn !== undefined ? { reviewOn: input.reviewOn } : {}) } },
+      ctx.now(),
+    );
     activity(ctx, goal.studentId, goal.subjectId);
     const achieved = patch.status === 'achieved' && goal.status !== 'achieved';
     notify(ctx, { category: achieved ? 'goalAchieved' : 'goalEdited', studentId: goal.studentId, subjectId: goal.subjectId, entity: 'goal', entityId: goal.id });

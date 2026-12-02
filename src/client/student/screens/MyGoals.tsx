@@ -18,6 +18,9 @@
  * A tile switched off (D-262) takes its action off this screen too (How is it going?, Show my work).
  * S47c (Simple, D-271): "Add my work" offers the teacher's ways as big tiles, and after it and after "I
  * did it!" the well-done card says so; OK shows the goal again. A Simple entry is deleted, not reworded.
+ * S48 (D-284, D-285): a goal's "by when" day on its card and on its screen, with a calm "Soon" mark (a
+ * clock and the word, never colour alone) from three days before it; the child sets or takes away the
+ * day of their own open goal (`ByWhenPicker`, lazy).
  * S47 review: Full's "I did it!" and every delete in the lists leave the "Saved" line here with the focus
  * on the title; "Change my words" follows the switches the server checks (How is it going? for an
  * entry; in Simple "Also in their own words" for the goal).
@@ -26,13 +29,14 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type Reac
 import * as G from '../../../shared/contracts/goals.ts';
 import type { Feedback, Goal, GoalEntry, StudentGoalsSection } from '../../../shared/contracts/goals.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
+import { byWhenMark, localToday } from '../../../shared/byWhen.ts';
 import { FULL_VIEW, mayRewordGoal } from '../../../shared/studentPage.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { calendarDateText, EvidenceView, FeedbackLine, goalText, OutcomeChip, whenText } from '../../modules/goals/shared.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
-import { IconBook, IconCheck, IconChevronDown, IconChevronUp, IconClock, IconNext, IconNote, IconPencil, IconPlus, IconTarget, IconTrash, IconUpload, IconUser } from '../../ui/icons.tsx';
+import { IconBell, IconBook, IconCalendar, IconCheck, IconChevronDown, IconChevronUp, IconClock, IconNext, IconNote, IconPencil, IconPlus, IconTarget, IconTrash, IconUpload, IconUser } from '../../ui/icons.tsx';
 import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { TopicPicto } from '../../ui/pictos.tsx';
 import type { NavApi } from '../nav.ts';
@@ -44,6 +48,8 @@ import { faceWord, StudentFace } from '../StudentFace.tsx';
 
 /** The editor is loaded only when a child opens it (student page size budget, D-151). */
 const EditWords = lazy(() => import('./EditWords.tsx'));
+/** "By when?" (S48, D-284), loaded only when a child opens it. */
+const ByWhenPicker = lazy(() => import('./ByWhenPicker.tsx'));
 /**
  * "Add my work" (S27b, D-194) with the text checks and sentence starters is a lazy chunk like the writing
  * screens (S26c, D-191), preloaded with them after the page's first render (`preloadWritingScreens`).
@@ -65,6 +71,27 @@ export function lastFace(goal: Goal): number | null {
     if (e.kind === 'self_assessment' && e.confidence !== null) return e.confidence;
   }
   return null;
+}
+
+/**
+ * A goal's "by when" day (S48, D-284): "By when: 12 Dec 2026", and on an open goal from three days
+ * before it a calm mark in words with a bell ("Soon", "Today"; D-285), never colour alone.
+ */
+export function ByWhenLine({ day, open, as: Tag = 'span' }: { day: string; open: boolean; as?: 'span' | 'p' }) {
+  const { t, locale } = useI18n();
+  const mark = open ? byWhenMark(day, localToday()) : null;
+  return (
+    <Tag className="cc-student__kicker cc-student-bywhen" data-mark={mark ?? undefined} data-testid="student-bywhen">
+      <IconClock />
+      <span>{t('goals.reviewOn', { date: calendarDateText(day, locale) })}</span>
+      {mark ? (
+        <span className="cc-chip cc-student-soon" data-testid="student-soon">
+          <IconBell />
+          {t(mark === 'today' ? 'student.byWhen.today' : 'student.byWhen.soon')}
+        </span>
+      ) : null}
+    </Tag>
+  );
 }
 
 /** The topic picture of a goal's category (the category list carries its icon); a tick once it is done. */
@@ -93,6 +120,7 @@ export function GoalCard({ goal, data, subjectId, go, hero = false }: { goal: Go
           {hero ? t('student.goal.title') : goal.authorType === 'teacher' ? t('goals.setByTeacher') : t('student.goals.ownGoal')}
         </span>
         <strong className="cc-student-goalcard__words">{goalText(goal, locale)}</strong>
+        {goal.status === 'active' && goal.reviewOn ? <ByWhenLine day={goal.reviewOn} open /> : null}
         {goal.status !== 'active' ? (
           <span className="cc-student__kicker">
             <IconCheck />
@@ -244,6 +272,8 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
   const [justAdded, setJustAdded] = useState<string | null>(null);
   /** "Change or delete" is folded away until the child opens it. */
   const [more, setMore] = useState(false);
+  /** "By when?" is open (S48, D-284). */
+  const [pickingDay, setPickingDay] = useState(false);
   // A goal that is gone (deleted, a stale bookmark) goes to the list; a step address that cannot take work, to the goal.
   const stale = !goal ? 'goals' : nav.step >= ADD_WORK_FIRST_STEP && !addingTo ? 'goal' : null;
   useEffect(() => {
@@ -322,6 +352,16 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
   };
   const runHere = async (send: () => Promise<unknown>, line: string) => {
     if (await run(send)) doneHere(line);
+  };
+  /** The child's day for their own goal (D-284): Simple ends with the well-done card, Full with the Saved line. */
+  const saveDay = async (day: string | null) => {
+    const line = t(day ? 'student.byWhen.saved' : 'student.byWhen.removed');
+    const ok = Boolean(await run(() => call(G.studentUpdateGoal, { goalId: goal.id, reviewOn: day })));
+    if (!ok) return false;
+    setPickingDay(false);
+    if (simple) showCard?.(line);
+    else doneHere(line);
+    return true;
   };
   const work = data.evidence.filter((e) => e.goalId === goal.id);
   const latest = goal.assessments[0];
@@ -414,11 +454,18 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
             </ul>
           </div>
         ) : null}
-        {goal.reviewOn ? (
-          <p className="cc-student__kicker">
-            <IconClock />
-            {t('goals.reviewOn', { date: calendarDateText(goal.reviewOn, locale) })}
-          </p>
+        {goal.reviewOn ? <ByWhenLine day={goal.reviewOn} open={goal.status === 'active'} as="p" /> : null}
+        {mine && goal.status === 'active' ? (
+          pickingDay ? (
+            <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+              <ByWhenPicker current={goal.reviewOn} simple={view.layout === 'simple'} onSave={saveDay} onCancel={() => setPickingDay(false)} />
+            </Suspense>
+          ) : (
+            <Button variant="ghost" className="cc-student-bywhen-btn" onPress={() => setPickingDay(true)}>
+              <IconCalendar />
+              {goal.reviewOn ? t('student.byWhen.change') : t('student.byWhen.choose')}
+            </Button>
+          )
         ) : null}
         {justAdded === goal.id ? <Alert kind="success">{t('student.goals.workAdded')}</Alert> : null}
       </section>

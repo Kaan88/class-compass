@@ -89,7 +89,7 @@ export function unreadCount(deps: Pick<AppDeps, 'db' | 'now'>, userId: string): 
 }
 
 const ENTRY_CATEGORIES = new Set<NotificationCategory>(['reflection', 'note', 'selfAssessment']);
-const GOAL_CATEGORIES = new Set<NotificationCategory>(['goalCreated', 'goalEdited', 'goalAchieved']);
+const GOAL_CATEGORIES = new Set<NotificationCategory>(['goalCreated', 'goalEdited', 'goalAchieved', 'goalDueSoon']);
 
 interface Detail {
   snippet: string | null;
@@ -98,6 +98,8 @@ interface Detail {
   goalId: string | null;
   /** A notice about one give (S45, D-237): the children it names now, in name order; null for every other row. */
   students: NotificationItem['students'];
+  /** `goalDueSoon` (S48, D-285): the goal's "by when" day now. */
+  dueOn?: string | null;
 }
 
 /**
@@ -169,7 +171,7 @@ function details(deps: Pick<AppDeps, 'db' | 'now'>, rows: readonly NotificationR
     else if (GOAL_CATEGORIES.has(r.category)) {
       const g = r.entityId ? goalRows.get(r.entityId) : undefined;
       const gone = goalGone(g);
-      d = { snippet: gone ? null : safe(g!.text), label: null, gone, goalId: gone ? null : g!.id, students: null };
+      d = { snippet: gone ? null : safe(g!.text), label: null, gone, goalId: gone ? null : g!.id, students: null, dueOn: r.category === 'goalDueSoon' && !gone ? g!.reviewOn : null };
     } else if (ENTRY_CATEGORIES.has(r.category)) {
       const e = r.entityId ? entries.get(r.entityId) : undefined;
       const g = e ? goalRows.get(e.goalId) : undefined;
@@ -230,6 +232,7 @@ export function listNotifications(ctx: RequestContext, input: In<typeof C.notifi
       label: d.label,
       gone: d.gone,
       fillIn: row.category === 'lessonAutoEnded' ? fillInOf(ctx, row.entityId, uid) : null,
+      dueOn: d.dueOn ?? null,
     };
   });
   return { items, unread: unreadCount(ctx, uid), truncated: visible.length > page.length };

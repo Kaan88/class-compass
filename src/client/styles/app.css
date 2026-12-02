@@ -5346,6 +5346,27 @@ html:has(.cc-classroom) {
   width: 100%;
   white-space: normal;
 }
+/* S48 (D-284, D-285): a goal's "by when" day and its calm mark: a bell and the word ("Soon", "Today"), on
+   a soft warm chip with the page's text colour, so colour is never the message. */
+.cc-student-soon {
+  background: var(--cc-warning-soft);
+  color: var(--cc-text);
+  border-color: var(--cc-border-strong);
+}
+.cc-student-bywhen-btn.cc-btn {
+  align-self: flex-start;
+  white-space: normal;
+}
+/* The quick choices: side by side while each keeps its words whole, one under the other on a phone. */
+.cc-student-bywhen-pick__quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.5rem;
+}
+.cc-student-bywhen-pick__quick .cc-btn {
+  white-space: normal;
+  text-wrap: balance;
+}
 .cc-student__foot {
   align-items: center;
   text-align: center;

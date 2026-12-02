@@ -44,6 +44,8 @@ export const NotificationItem = z.object({
    * once that is over (the end of the next school day) or done, so the link is gone by itself.
    */
   fillIn: z.object({ lessonId: z.string(), until: z.number() }).nullable(),
+  /** `goalDueSoon` (S48, D-285): the goal's "by when" day as it is now (`YYYY-MM-DD`); null for every other row. */
+  dueOn: z.string().nullable(),
 });
 export type NotificationItem = z.infer<typeof NotificationItem>;
 

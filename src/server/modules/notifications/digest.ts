@@ -2,6 +2,8 @@
  * The notifications tick (S14e3, D-155), run every 5 minutes from main.ts (and directly by tests):
  *
  * 1. Purge: notifications and digest records older than NOTIFICATION_RETENTION_DAYS (90) are deleted.
+ *    Then the reminders of goals whose "by when" day is near (S48, D-285, `goalsDueSoon.ts`), before the
+ *    digests, so a digest counts them.
  * 2. Daily email digest, off by default: once a day per teacher (an active teacher account with an
  *    email address and the digest switched on), after the teacher's chosen hour in the school
  *    timezone, a plain-text email in the teacher's language with COUNTS ONLY: how many unread
@@ -25,6 +27,7 @@ import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { visibleRows } from './service.ts';
+import { notifyGoalsDueSoon } from './goalsDueSoon.ts';
 import { mailSignInSummary, runSignInSummary } from './signInSummary.ts';
 
 export const TICK_MS = 5 * 60_000;
@@ -119,6 +122,12 @@ export function digestMail(locale: Locale, name: string, content: DigestContent,
 /** One tick: purge, then the digests that are due. Resolves when every due mail was tried. */
 export async function runNotificationTick(deps: AppDeps, log: (code: string) => void = () => {}): Promise<{ purged: number; sent: number; empty: number; failed: number }> {
   const purged = await purgeNotifications(deps);
+  try {
+    notifyGoalsDueSoon(deps);
+  } catch {
+    // A reminder failure must not skip the summaries and digests; log no details.
+    log('goal_reminder_tick_failed');
+  }
   // The admin summary also runs without SMTP; the result below still describes teacher digests.
   try {
     const summary = runSignInSummary(deps, log);

@@ -21,6 +21,7 @@ import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, Toggle } from '../../ui/Fields.tsx';
 import { StudentName } from '../../ui/StudentName.tsx';
 import { Tabs } from '../../ui/Tabs.tsx';
+import { calendarDateText } from '../goals/shared.tsx';
 import type { TeacherPageSearch } from '../types.ts';
 import { useTeacherContexts } from '../../routes/teacher/Teacher.tsx';
 import { NOTIFICATIONS_KEY } from './Bell.tsx';
@@ -198,6 +199,7 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
       ) : null}
       {item.snippet ? <p className="cc-notifications__snippet">{item.snippet}</p> : null}
       {item.label ? <p className="cc-notifications__snippet">{pickText(item.label, locale)}</p> : null}
+      {item.dueOn ? <p className="cc-notifications__snippet">{t('goals.reviewOn', { date: calendarDateText(item.dueOn, locale) })}</p> : null}
       {item.gone ? <p className="cc-muted">{t('notifications.gone')}</p> : null}
       <div className="cc-row cc-notifications__meta">
         <span className="cc-muted">{[where, when].filter(Boolean).join(' · ')}</span>

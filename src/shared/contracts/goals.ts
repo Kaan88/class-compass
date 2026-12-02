@@ -132,6 +132,7 @@ export const Goal = z.object({
   presetText: LocalizedText.nullable(),
   text: z.string().meta(pii('authoredText')),
   practiceChoices: z.array(z.string()).meta(pii('authoredText')),
+  /** The goal's "by when" day (S48, D-284; was called the review date): the day it should be reached by. */
   reviewOn: z.string().nullable(),
   status: GoalStatus,
   createdAt: z.number(),
@@ -261,7 +262,7 @@ export const teacherCreateGoal = endpoint({
   access: 'teacher',
   input: z.object({ contextId: Id, studentId: Id, categoryId: Id, presetId: Id.optional(), text: GoalText.optional(), practiceChoices: PracticeChoices.optional(), reviewOn: IsoDate.nullable().optional() }),
   output: Goal,
-  mcp: { scope: 'goals:write', tool: 'create_student_goal', readOnly: false, description: 'Sets a goal for one student (from a preset, or your own text that the student will read), in a goal category, with an optional review date. Use a short, positive sentence a child understands and no names. Returns the goal.' },
+  mcp: { scope: 'goals:write', tool: 'create_student_goal', readOnly: false, description: 'Sets a goal for one student (from a preset, or your own text that the student will read), in a goal category, with an optional "by when" date (reviewOn: the day the goal should be reached by; the student sees it and their teachers get a reminder three days before). Use a short, positive sentence a child understands and no names. Returns the goal.' },
 });
 export const teacherUpdateGoal = endpoint({
   method: 'PATCH',
@@ -269,7 +270,7 @@ export const teacherUpdateGoal = endpoint({
   access: 'teacher',
   input: z.object({ goalId: Id, text: GoalText.optional(), practiceChoices: PracticeChoices.optional(), reviewOn: IsoDate.nullable().optional(), status: GoalStatus.optional(), categoryId: Id.optional() }),
   output: Goal,
-  mcp: { scope: 'goals:write', tool: 'update_student_goal', readOnly: false, description: 'Changes a goal: its status (active, achieved, archived), review date, category or (for goals you wrote) text. A student\'s own words are never rewritten. Returns the goal.' },
+  mcp: { scope: 'goals:write', tool: 'update_student_goal', readOnly: false, description: 'Changes a goal: its status (active, achieved, archived), "by when" date (reviewOn; null takes it away), category or (for goals you wrote) text. A student\'s own words are never rewritten. Returns the goal.' },
 });
 export const teacherAddProgress = endpoint({
   method: 'POST',
@@ -503,7 +504,8 @@ export const studentUpdateGoal = endpoint({
   method: 'PATCH',
   path: '/api/student/goals/:goalId',
   access: 'student',
-  input: z.object({ goalId: Id, text: GoalText.optional(), practiceChoices: PracticeChoices.optional(), status: z.enum(['active', 'achieved']).optional() }),
+  /** `reviewOn` (S48, D-284): the "by when" day of the child's own open goal, today to a year ahead; null takes it away. */
+  input: z.object({ goalId: Id, text: GoalText.optional(), practiceChoices: PracticeChoices.optional(), status: z.enum(['active', 'achieved']).optional(), reviewOn: IsoDate.nullable().optional() }),
   output: Goal,
 });
 export const studentDeleteGoal = endpoint({ method: 'DELETE', path: '/api/student/goals/:goalId', access: 'student', input: z.object({ goalId: Id }), output: Ok });
