@@ -642,7 +642,7 @@ What the owner decided after the round 2 mockups (`docs/design/class-points-mock
   - [ ] Read from the back of a real classroom on a real display, and the fade on the smartboard: a person's check
 - [x] Item 3 (D-243): character and avatar pictures are circles everywhere (`tests/client/character-library-upload.test.tsx` checks every rule of the picture classes); the starter art fits a circle; the upload text says circle
 - [x] Item 4 (D-243): the character chooser marks only the chosen character (tick on the circle, "Chosen", accent border); the whole card is the button
-  - [ ] The student page's character chooser (`src/client/student/ClassPointsSection.tsx`) gets the same chosen-only treatment (it has the circles; the primary button and "Mine" stay until then): with S47, the student page redesign (D-243)
+  - [x] The student page's character chooser (`src/client/student/ClassPointsSection.tsx`) gets the same chosen-only treatment: done with S47 after its rebase (every option secondary, tick on the chosen circle, "Chosen" / "Seçili", accent border; `tests/client/student-points.test.tsx`) (D-243)
 - [x] Item 5 (D-244): one upload flow for one picture, many or a .zip: round thumbnails at once, names from usable file names, "Name needed", "Adjust (optional)", "Remove", refused files with the reason, the big tick, "Add N pictures" with a line saying what is missing, "N pictures added" and "New"
   - [ ] A real zip and a batch of real pictures from a teacher's computer and phone: a person's check
 - [x] Docs: CONVENTIONS, EXTENDING, DECISIONS, REQUIREMENTS, guides EN/TR, guide screenshots of the board (`classroom`, `classroom-goal`) and the visual baseline (after looking at the diffs)

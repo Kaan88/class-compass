@@ -431,7 +431,7 @@ export const en = {
   'studentPoints.chooseTitle': 'Choose my character',
   'studentPoints.chooseHint': 'Tap a picture to choose it. You can change it any time.',
   'studentPoints.chooseNone': 'There are no characters to choose from yet.',
-  'studentPoints.chosen': 'Mine',
+  'studentPoints.chosen': 'Chosen',
   'studentPoints.saved': 'Saved. {name} is now your character.',
   'studentPoints.choiceFailed': 'The character could not be saved. Please try again.',
   'studentPoints.notAvailable': 'This character is not available now.',

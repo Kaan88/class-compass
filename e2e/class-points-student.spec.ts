@@ -83,7 +83,7 @@ test('a child sees their own points, chooses a character at home and is celebrat
     await expect(options.first()).toBeVisible();
     expect(await options.count()).toBeGreaterThanOrEqual(2);
     const last = options.nth((await options.count()) - 1);
-    const name = (await last.locator('span').first().innerText()).trim();
+    const name = (await last.locator('.cc-points__choice-name').innerText()).trim();
     await last.click();
     await expect(p.getByTestId('student-points-status')).toContainText(`${name} is now your character.`);
     await expect(last).toHaveAttribute('aria-pressed', 'true');

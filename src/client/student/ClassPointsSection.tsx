@@ -130,12 +130,21 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
         <ul className="cc-points__choices" data-testid="student-points-options">
           {data.options.map((c) => (
             <li key={c.id}>
-              <Button variant={mine?.id === c.id ? 'primary' : 'secondary'} aria-pressed={mine?.id === c.id} onPress={() => void choose(c)} data-testid="student-points-option">
-                <Picture contextId={data.contextId} id={c.id} size="sm" />
-                <span>{pickText(c.name, locale)}</span>
+              {/* S46 (D-243) with S47: every option is a secondary button, the whole card; only the chosen one has the accent
+                  border, a tick on its circle and the word "Chosen" (aria-hidden: `aria-pressed` says it, so the button's name
+                  stays the character's name). */}
+              <Button variant="secondary" aria-pressed={mine?.id === c.id} onPress={() => void choose(c)} data-testid="student-points-option">
+                <span className="cc-points__choice-art">
+                  <Picture contextId={data.contextId} id={c.id} size="sm" />
+                  {mine?.id === c.id ? (
+                    <span className="cc-points__tick" aria-hidden="true">
+                      <IconCheck />
+                    </span>
+                  ) : null}
+                </span>
+                <span className="cc-points__choice-name">{pickText(c.name, locale)}</span>
                 {mine?.id === c.id ? (
-                  <span className="cc-points__mine">
-                    <IconCheck />
+                  <span className="cc-points__mine" aria-hidden="true">
                     {t('studentPoints.chosen')}
                   </span>
                 ) : null}

@@ -134,7 +134,26 @@ describe('the screen (CPT-13, D-221, D-222)', () => {
     expect(screen.queryByTestId('student-points-next')).toBeNull();
   });
 
-  it('choosing a character saves at once, marks it "Mine" and says so in words; a failure says so and keeps the old choice', async () => {
+  it('S46 (D-243) with S47: only the chosen character is marked (tick on its circle, "Chosen", pressed); every option is a secondary button named by the character', () => {
+    render(wrap(<ClassPointsSection data={data()} titleId="t" />));
+    const [chosen, other] = screen.getAllByTestId('student-points-option');
+    expect(chosen!.getAttribute('aria-pressed')).toBe('true');
+    expect(other!.getAttribute('aria-pressed')).toBe('false');
+    for (const o of [chosen!, other!]) {
+      expect(o.className).toContain('cc-btn--secondary');
+      expect(o.className).not.toContain('cc-btn--primary');
+    }
+    expect(chosen!.querySelector('.cc-points__choice-art .cc-points__tick svg')).not.toBeNull();
+    expect(chosen!.querySelector('.cc-points__mine')?.textContent).toBe(en['studentPoints.chosen']);
+    expect(en['studentPoints.chosen']).toBe('Chosen');
+    expect(chosen!.querySelector('.cc-points__tick')?.getAttribute('aria-hidden')).toBe('true');
+    expect(chosen!.querySelector('.cc-points__mine')?.getAttribute('aria-hidden')).toBe('true');
+    expect(other!.querySelector('.cc-points__tick, .cc-points__mine')).toBeNull();
+    expect(other!.querySelectorAll('svg')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Pebble Bot', pressed: true })).toBe(chosen);
+  });
+
+  it('choosing a character saves at once, marks it "Chosen" and says so in words; a failure says so and keeps the old choice', async () => {
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({ pictureId: PIC_B }));
     vi.stubGlobal('fetch', fetch);
     const view = render(wrap(<ClassPointsSection data={data()} titleId="t" />));

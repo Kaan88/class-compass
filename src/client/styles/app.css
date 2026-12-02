@@ -9505,10 +9505,38 @@ html[data-cursor='off'] * {
   overflow-wrap: anywhere;
   text-align: center;
 }
+/* S46 (D-243) with S47: only the chosen character is marked, as in the classroom chooser: an accent border, a tick on
+   its circle and the word "Chosen". */
+.cc-points__choices .cc-btn[aria-pressed='true'] {
+  border-color: var(--cc-accent);
+  box-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+}
+.cc-points__choice-art {
+  position: relative;
+  display: grid;
+  inline-size: fit-content;
+  align-self: center;
+}
+.cc-points__tick {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 1.7rem;
+  block-size: 1.7rem;
+  border-radius: 50%;
+  border: var(--cc-border-width-strong) solid var(--cc-surface);
+  background: var(--cc-accent);
+  color: var(--cc-accent-text);
+}
+.cc-points__tick > svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
 .cc-points__mine {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+  font-weight: 800;
+  color: var(--cc-accent-strong);
 }
 .cc-points__status {
   min-height: 1.5em;
