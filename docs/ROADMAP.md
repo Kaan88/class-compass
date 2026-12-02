@@ -679,6 +679,15 @@ Brief: `docs/design/s48-todos.md`. Decisions D-282 to D-286. No migration. Not d
   - [ ] The home tiles and goal cards looked at on a real Android phone and an iPhone in English and Turkish (the owner's report came from a phone font): a person's check
   - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
 
+## S50 ODTÜ showcase accounts on the test site (owner 2026-12-02)
+
+Decision D-300. No migration. Not deployed; the run on test.sareteacher.com is the operator's (OPERATIONS → "ODTÜ showcase").
+
+- [x] `seed:showcase` (`src/server/seed/showcase.ts`, `showcase/generator.ts`, the engine `runHistory` exported from `seed/history.ts`): the administrator ODTÜ Yönetici and the teacher ODTÜ Öğretmen (Turkish, password sign-in, passwords and PIN printed once), three ODTÜ classes with 58 fictional children filled through the demo history engine: Class Points (ladder, characters, privileges waiting, planned and done, gives this week), board with Today's goal and the points box, student page Simple with Listen and Full with changed tiles, "by when" days relative to the run day with the due-soon reminders, a pinned goal, attendance with late arrivals this week, homework, goals, achievements, Super Speakers podium this week, notifications, reports; refuses in production, outside the demo school, while passwords are off, and on a partial showcase; a second run changes nothing (`tests/server/seed-showcase.test.ts`)
+- [x] Checked on a fresh local demo database (seed:demo, seed:demo-history, seed:showcase) in Turkish with Playwright: the teacher's home, notifications, reports, Class Points, privileges, goals, Student page panel, the board with a lesson started (Today's goal beside the Class Points box, a give and counter taps), the Simple and Full student pages of the pinned children, and the admin home, accounts, Super Speakers (links, board now), modules, notifications and reports
+  - [ ] Listen on the Simple page was not seen (the headless browser has no voice); a person's check on a device
+  - [ ] The run on test.sareteacher.com and the visit itself (operator: switch passwords on if they are off, then the one-off container command)
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high
