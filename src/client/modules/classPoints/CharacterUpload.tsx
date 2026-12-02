@@ -34,6 +34,12 @@
  * picture is released when the adjusted one replaces it, and the decoded picture when its editor closes. Pictures a .zip
  * opened here holds beyond its unpacking limit, and a .zip that cannot be opened at all, say what to do (split the .zip or
  * choose the pictures), not "upload it in the next group".
+ *
+ * Sixth review: names from file names get Turkish casing only when the name fields are Turkish only (as on the server), not
+ * on every Turkish page. A picture decoded for an Adjust that was superseded while it opened (another Adjust, Remove, Add, or
+ * the page left) is released at once. The waiting line counts down (visible) and is said once per wait, in the singular for
+ * one second. A .zip sent as it is says what to do with its pictures past the limit (split the .zip), not "the next group". A
+ * HEIC picture says to save it as a JPG, not "not a picture".
  */
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -42,7 +48,7 @@ import * as C from '../../../shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../../shared/contracts/files.ts';
 import { upload } from '../../lib/api.ts';
 import { errorText } from '../../lib/errors.ts';
-import { formatBytes } from '../../lib/images.ts';
+import { formatBytes, isHeic } from '../../lib/images.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
@@ -147,6 +153,12 @@ export function missingLine(items: readonly UploadItem[], ticked: boolean, openi
   return ticked ? null : { key: 'classPoints.upload.missing.tick' };
 }
 
+/** Releases a decoded picture (an ImageBitmap) instead of leaving it to the garbage collector. */
+function release(source: PictureSource | null | undefined): void {
+  const draw = source?.draw as { close?: () => void } | undefined;
+  if (typeof draw?.close === 'function') draw.close();
+}
+
 export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) => void }) {
   const { t, locale } = useI18n();
   const locales = useEditorLocales();
@@ -165,13 +177,27 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   /** The element (by id) that takes the focus once the list has changed (after Remove). */
   const focusAfter = useRef<string | null>(null);
   const [outcome, setOutcome] = useState<{ added: number; failed: Failure[] } | null>(null);
-  /** While the page waits before the next request: about how many seconds. */
-  const [waiting, setWaiting] = useState<number | null>(null);
+  /** While the page waits before the next request: about how many seconds are left (shown) and were at the start (said once). */
+  const [waiting, setWaiting] = useState<{ left: number; said: number } | null>(null);
   const tick = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const urls = useRef(new Set<string>());
-  // The names a file name gives follow the page's name fields: Turkish casing when they are Turkish only.
-  const nameLocale = locales.length === 1 ? locales[0]! : locale;
+  // The names a file name gives follow the page's name fields: Turkish casing when they are Turkish only (the server's rule
+  // for a .zip it names, characterBatch.ts), not on every Turkish page: the name goes into the English field too (sixth review).
+  const nameLocale = locales.length === 1 ? locales[0]! : 'en';
+  /** The picture being adjusted, as the latest Adjust, Remove or Add left it (a decode that ends later checks it). */
+  const adjustingId = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const adjust = (next: { id: string; source: PictureSource | null | undefined } | null) => {
+    adjustingId.current = next?.id ?? null;
+    setAdjusting(next);
+  };
 
   const makeUrl = (blob: Blob) => {
     if (typeof URL.createObjectURL !== 'function') return null;
@@ -211,18 +237,14 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   }, [adjusting, uid]);
   // The decoded picture is released when its editor closes (or another picture's opens), not left to the garbage collector.
   const openSource = adjusting?.source;
-  useEffect(
-    () => () => {
-      const draw = openSource?.draw as { close?: () => void } | undefined;
-      if (typeof draw?.close === 'function') draw.close();
-    },
-    [openSource],
-  );
+  useEffect(() => () => release(openSource), [openSource]);
 
   const pictureItem = (file: File, zipName?: string): UploadItem => {
     const tooBig = file.size > UPLOAD_LIMITS.character_picture;
     const picture = file.size > 0 && (PICTURE_TYPES.test(file.type) || (!file.type && PICTURE_NAMES.test(file.name)) || (file.type === 'application/octet-stream' && PICTURE_NAMES.test(file.name)));
-    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: formatBytes(file.size, locale) } } : picture ? null : { key: 'classPoints.upload.reason.notPicture' };
+    // A HEIC picture (an iPhone's, or a .zip of them) says what to do, as the server did before S46 (sixth review).
+    const notPicture: Text = isHeic(file) ? { key: 'classPoints.character.batch.reason.IMAGE_HEIC' } : { key: 'classPoints.upload.reason.notPicture' };
+    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: formatBytes(file.size, locale) } } : picture ? null : notPicture;
     return { id: `u${(seq += 1)}`, file, kind: 'picture', url: picture && !tooBig ? makeUrl(file) : null, name: refused ? '' : nameFromFileName(file.name, nameLocale), ...(zipName ? { zipName } : {}), refused, adjusted: null, edit: null };
   };
   const refusedItem = (fileName: string, reason: Text): UploadItem => ({ id: `u${(seq += 1)}`, file: new File([], fileName), kind: 'picture', url: null, name: '', refused: reason, adjusted: null, edit: null });
@@ -278,19 +300,21 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     setItems((cur) => {
       const it = cur.find((i) => i.id === id);
       if (it) dropUrl(it.url);
-      if (adjusting?.id === id) setAdjusting(null);
+      if (adjusting?.id === id) adjust(null);
       return cur.filter((i) => i.id !== id);
     });
   };
   const startAdjust = async (it: UploadItem) => {
-    setAdjusting({ id: it.id, source: undefined });
+    adjust({ id: it.id, source: undefined });
     const source = await openPicture(it.file);
-    setAdjusting((cur) => (cur?.id === it.id ? { id: it.id, source } : cur));
+    // Superseded while it opened (another picture's Adjust, Remove, Add, or the page left): released now, never shown (sixth review).
+    if (!mounted.current || adjustingId.current !== it.id) release(source);
+    else adjust({ id: it.id, source });
   };
   /** Closes the editor (or its message) of one picture and gives the focus back to that picture's Adjust button. */
   const closeAdjust = (id: string) => {
     refocus.current = id;
-    setAdjusting((cur) => (cur?.id === id ? null : cur));
+    if (adjustingId.current === id) adjust(null);
   };
 
   const usable = items.filter((i) => !i.refused);
@@ -312,7 +336,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
 
   async function send() {
     setBusy(true);
-    setAdjusting(null);
+    adjust(null);
     const en = locales.includes('en');
     const tr = locales.includes('tr');
     const pictures = usable.filter((i) => i.kind === 'picture');
@@ -330,8 +354,13 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
      */
     const paced = async (count: number) => {
       for (let wait = paceDelay(sentLog, Date.now(), count); wait > 0; wait = paceDelay(sentLog, Date.now(), count)) {
-        setWaiting(Math.ceil(wait / 1000));
-        await new Promise((res) => setTimeout(res, wait));
+        // The figure counts down each second (sixth review); the status line says the figure the wait started with, once.
+        const said = Math.ceil(wait / 1000);
+        const until = Date.now() + wait;
+        for (let left = wait; left > 0; left = until - Date.now()) {
+          setWaiting({ left: Math.ceil(left / 1000), said });
+          await new Promise((res) => setTimeout(res, left % 1000 || 1000));
+        }
       }
       setWaiting(null);
     };
@@ -363,7 +392,14 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         settled(group.length);
       }
     }
-    // A zip sent as it is (no zip reader here): one request of its own, so every answer is about its pictures.
+    // A zip sent as it is (no zip reader here): one request of its own, so every answer is about its pictures. Pictures past the
+    // server's limits for one request have no "next group" to go in: the teacher splits the .zip or chooses them (sixth review).
+    const zipReason = (reason: string | null): Text =>
+      reason === 'BATCH_FULL'
+        ? { key: 'classPoints.upload.reason.zipPictureLimit', values: { max: C.CHARACTER_BATCH.maxPictures } }
+        : reason === 'BATCH_TOO_LARGE'
+          ? { key: 'classPoints.upload.reason.zipUnpackLimit', values: { size: formatBytes(C.CHARACTER_BATCH.zipMaxInflatedBytes, locale) } }
+          : { key: `classPoints.character.batch.reason.${reason ?? 'FAILED'}` as Text['key'] };
     for (const z of zips) {
       // The server tries at most `maxPictures` pictures of one request, zip entries included.
       await paced(C.CHARACTER_BATCH.maxPictures);
@@ -371,7 +407,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         const r = await upload(C.uploadCharacterBatch, { confirmed: true, en, tr }, [z.file]);
         for (const res of r.results) {
           if (res.picture) added.push(res.picture.id);
-          else failed.push({ item: null, file: res.file, reason: { key: `classPoints.character.batch.reason.${res.reason ?? 'FAILED'}` } });
+          else failed.push({ item: null, file: res.file, reason: zipReason(res.reason) });
         }
       } catch (err) {
         failed.push({ item: z, file: z.file.name, reason: errorText(t, err) });
@@ -559,8 +595,13 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
       ) : null}
       {busy ? <p role="status">{t('classPoints.character.uploading')}</p> : null}
       {waiting !== null ? (
-        <p className="cc-muted" role="status" data-testid="character-upload-waiting">
-          {t('classPoints.upload.waiting', { seconds: waiting })}
+        <p className="cc-muted" data-testid="character-upload-waiting">
+          <span aria-hidden="true" data-testid="character-upload-countdown">
+            {t('classPoints.upload.waiting', { count: waiting.left })}
+          </span>
+          <span className="cc-visually-hidden" role="status">
+            {t('classPoints.upload.waiting', { count: waiting.said })}
+          </span>
         </p>
       ) : null}
       {outcome ? (

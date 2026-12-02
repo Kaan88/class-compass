@@ -28,7 +28,9 @@ const PICTURE_MAX = UPLOAD_LIMITS.character_picture;
 const JUNK = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
-export const isZip = (file: File) => /\.zip$/iu.test(file.name) || /zip/iu.test(file.type);
+/** The types browsers give a .zip; never "application/gzip" or "application/x-gzip" (a .gz or .tar.gz, sixth review). */
+const ZIP_TYPES = /^(?:application\/(?:x-)?zip(?:-compressed)?|multipart\/x-zip)$/iu;
+export const isZip = (file: File) => /\.zip$/iu.test(file.name) || ZIP_TYPES.test(file.type);
 /** Whether this browser can open a zip here; without it the zip is sent as it is. */
 export const canOpenZips = () => typeof DecompressionStream === 'function';
 

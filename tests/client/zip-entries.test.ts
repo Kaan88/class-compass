@@ -37,6 +37,9 @@ describe('zipEntries (S46, D-244)', () => {
     expect(isZip(new File([], 'My Characters.ZIP'))).toBe(true);
     expect(isZip(new File([], 'set', { type: 'application/x-zip-compressed' }))).toBe(true);
     expect(isZip(new File([], 'owl.png', { type: 'image/png' }))).toBe(false);
+    // Sixth review: the zip types only, never a .gz or .tar.gz ("application/gzip", "application/x-gzip").
+    for (const type of ['application/zip', 'application/x-zip', 'multipart/x-zip']) expect(isZip(new File([], 'set', { type }))).toBe(true);
+    for (const type of ['application/gzip', 'application/x-gzip']) expect(isZip(new File([], 'set.tar.gz', { type }))).toBe(false);
   });
 
   it.each(['STORE', 'DEFLATE'] as const)('%s entries come out as Files with their base names and picture types; folders and system files are skipped', async (compression) => {

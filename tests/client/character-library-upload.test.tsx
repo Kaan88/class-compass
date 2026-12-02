@@ -425,6 +425,96 @@ it('review: "Adjust" says the picture is opening (not that it failed), Cancel an
   }
 });
 
+it('sixth review: on a Turkish page with English and Turkish name fields, names from file names get English casing (as the server gives a .zip)', async () => {
+  renderPage('tr');
+  await choose([picture('MIKE_the_owl.png'), picture('pink_IGUANA.png'), picture('ılık_rüzgar.png')]);
+  const field = (file: string) => screen.getByLabelText(tr['classPoints.upload.nameLabel'].replace('{file}', file)) as HTMLInputElement;
+  expect(field('MIKE_the_owl.png').value).toBe('Mike the owl');
+  expect(field('pink_IGUANA.png').value).toBe('Pink iguana');
+  // A name with ı or İ keeps Turkish casing whatever the fields.
+  expect(field('ılık_rüzgar.png').value).toBe('Ilık rüzgar');
+});
+
+it('sixth review: a HEIC picture, chosen or inside a .zip, says to save it as a JPG; a .gz is not a .zip', async () => {
+  zipAnswer = { files: [new File([new Uint8Array(9)], 'IMG_0001.HEIC')], refused: [] };
+  renderPage();
+  await choose([picture('phone.heic', 9, 'image/heic'), new File([new Uint8Array(4)], 'iphone.zip', { type: 'application/zip' }), new File([new Uint8Array(4)], 'set.tar.gz', { type: 'application/x-gzip' })]);
+  await waitFor(() => expect(items()).toHaveLength(3));
+  expect(screen.getAllByTestId('character-upload-reason').map((r) => r.textContent)).toEqual([
+    en['classPoints.character.batch.reason.IMAGE_HEIC'],
+    en['classPoints.character.batch.reason.IMAGE_HEIC'],
+    en['classPoints.upload.reason.notPicture'],
+  ]);
+  expect(items()[1]!.textContent).toContain('iphone.zip');
+});
+
+it('sixth review: a .zip sent as it is (no zip reader here) says to split it for pictures past its limits, never "the next group"', async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream');
+  (globalThis as { DecompressionStream?: unknown }).DecompressionStream = undefined;
+  try {
+    answer = () => ({
+      results: [
+        { file: 'Moon_Moth.png', reason: null, picture: { id: 'pic-zip-0', name: { en: 'Moon Moth' } } },
+        { file: 'Owl 51.png', reason: 'BATCH_FULL', picture: null },
+        { file: 'Huge.png', reason: 'BATCH_TOO_LARGE', picture: null },
+      ],
+    });
+    renderPage();
+    await choose([new File([new Uint8Array(4)], 'my set.zip', { type: 'application/zip' })]);
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('character-add'));
+    });
+    await screen.findByTestId('character-added');
+    const outcome = screen.getByTestId('character-upload-outcome').textContent!;
+    expect(outcome).toContain(en['classPoints.upload.reason.zipPictureLimit'].replace('{max}', String(CHARACTER_BATCH.maxPictures)));
+    expect(outcome).toContain(en['classPoints.upload.reason.zipUnpackLimit'].replace('{size}', '100 MB'));
+    expect(outcome).not.toContain('next group');
+    expect(screen.queryByTestId('character-retry')).toBeNull();
+    expect(tr['classPoints.upload.reason.zipPictureLimit']).toContain('{max}');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'DecompressionStream', had);
+    else delete (globalThis as { DecompressionStream?: unknown }).DecompressionStream;
+  }
+});
+
+it('sixth review: a picture decoded for an Adjust that was superseded while it opened is released, never shown', async () => {
+  const decodes: Array<(v: unknown) => void> = [];
+  (globalThis as { createImageBitmap?: unknown }).createImageBitmap = vi.fn(() => new Promise((res) => decodes.push(res)));
+  const decoded = () => ({ width: 800, height: 400, close: vi.fn() });
+  try {
+    renderPage();
+    await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
+    // Adjust on the first picture, then on the second before the first has opened.
+    fireEvent.click(within(items()[0]!).getByTestId('character-adjust'));
+    fireEvent.click(within(items()[1]!).getByTestId('character-adjust'));
+    const first = decoded();
+    await act(async () => decodes[0]!(first));
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(within(items()[0]!).queryByTestId('circle-adjust')).toBeNull();
+    // The second opens; Remove of a picture that is opening releases its decode too.
+    const second = decoded();
+    await act(async () => decodes[1]!(second));
+    expect(within(items()[1]!).getByTestId('circle-adjust')).toBeTruthy();
+    expect(second.close).not.toHaveBeenCalled();
+    fireEvent.click(within(within(items()[1]!).getByTestId('circle-adjust')).getByTestId('circle-adjust-cancel'));
+    expect(second.close).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(items()[0]!).getByTestId('character-adjust'));
+    fireEvent.click(within(items()[0]!).getByTestId('character-remove'));
+    const third = decoded();
+    await act(async () => decodes[2]!(third));
+    expect(third.close).toHaveBeenCalledTimes(1);
+    // The page left while a picture opens: released as well.
+    fireEvent.click(within(items()[0]!).getByTestId('character-adjust'));
+    cleanup();
+    const fourth = decoded();
+    await act(async () => decodes[3]!(fourth));
+    expect(fourth.close).toHaveBeenCalledTimes(1);
+  } finally {
+    delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+  }
+});
+
 it('requestsOf splits by count and by bytes; missingLine names what is missing', () => {
   const sizes = Array.from({ length: 51 }, () => 1);
   expect(requestsOf(sizes, (x) => x).map((g) => g.length)).toEqual([50, 1]);
@@ -483,15 +573,29 @@ it('review: a second upload within the minute waits (and says so) instead of run
     fireEvent.click(screen.getByTestId('character-add'));
   });
   const waiting = await screen.findByTestId('character-upload-waiting');
-  expect(waiting.getAttribute('role')).toBe('status');
-  expect(waiting.textContent).toMatch(/the next part goes in about \d+ seconds/u);
+  // Sixth review: the visible figure counts down; the status line says the figure the wait started with, once.
+  const status = within(waiting).getByRole('status');
+  const countdown = within(waiting).getByTestId('character-upload-countdown');
+  expect(countdown.getAttribute('aria-hidden')).toBe('true');
+  expect(status.textContent).toMatch(/the next part goes in about \d+ seconds/u);
+  const said = status.textContent;
+  const first = Number(/about (\d+) seconds/u.exec(countdown.textContent!)![1]);
+  expect(first).toBeGreaterThan(5);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+  expect(Number(/about (\d+) seconds/u.exec(countdown.textContent!)![1])).toBeLessThan(first);
+  expect(status.textContent).toBe(said);
   expect(uploads).toHaveLength(3);
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(61_000);
+    await vi.advanceTimersByTimeAsync(58_000);
   });
   await waitFor(() => expect(uploads).toHaveLength(4));
   expect(uploads[3]!.files).toEqual(['owl 7.png']);
   expect(screen.queryByTestId('character-upload-waiting')).toBeNull();
+  // One second left is said in the singular.
+  expect(en['classPoints.upload.waiting_one']).not.toContain('{count}');
+  expect(tr['classPoints.upload.waiting_one']).toBeTruthy();
 });
 
 it('third review: a request counts for pacing from when its answer came (the server spends the budget while it works), not from when it went', async () => {
