@@ -22,6 +22,28 @@ does not back.
 
 | Ultrareview findings, fixed by Sonnet, awaiting Fable review (no migration) | the `UR:` commits on branch `worktree-agent-a3a2064e715cb4fe7` (not pushed) | Sonnet (Claude Opus 5.5 trailer per CLAUDE.md) | not yet | Eight items: (1) the Class Points card mark is not drawn at a total of 0 (owner decision), the D-220 minus line kept; e2e `board-40` now gives every child a point first; (2) D-224 recorded in CONVENTIONS and DECISIONS as an owner-confirmed exception (2026-12-01), no behaviour change; (3) character uploads share one 150-pictures-a-minute per-account budget (`pictureBudget.ts`, in memory and per process; new batch reason `RATE_LIMITED`; D-236 updated); (4) `classPointsCard` reads one child (`totalsOf` / `peaksOf` filter the ledger by student ids); (5) passkey autofill: only quick ceremony refusals count toward the 5-try stop, start failures back off 1, 2, 4 ... 60 s and `online` / tab shown ends the wait; (6) `namesOrCount` helper (a child who left no longer leaves a stray comma); (7) rule move buttons use `IconUp` and the new `IconDown`; (8) `MODULE` imported from `access.ts`, one shared `cleanLabel` (steps.ts), schema comment on `pictureIdsSnapshotJson`. Fable: check that a junk file in a batch costing a picture of budget is acceptable, and that the autofill backoff cap of 60 s is right. |
 
+## Open lows from Fable's check of S49 (2026-12-02, not fixed)
+
+Fable (cc-fable, effort medium) checked S49 (`4fb97b2..2f4bf4f`) against its own review of S46 to S48:
+fit to push, both before-production items fixed (Listen uses device voices only; after a passkey the
+chooser names no other account), no high or medium findings. Its first low (the big student button at a
+large text size split words that could wrap) is fixed in S49's last commit. These six lows are open:
+
+1. `src/client/styles/app.css` (routine compact chips, D-291): the 24rem width rule applies to every routine
+   box, so a box 24 to 40rem wide (a small tablet, a narrow layout) now shows stage numbers only where it
+   used to wrap chips with names. The owner should look at one tablet-width board.
+2. `src/server/modules/links/studentPageSettings.ts`: the JSON columns are read by Drizzle as JSON, so text
+   that is not valid JSON throws before `normaliseSettings` (D-289) runs and the child's page answers 500.
+   Only valid JSON of the wrong shape is normalised.
+3. `src/client/student/StudentApp.tsx`: the held view keeps the whole view, not only the layout, so a child
+   on My goals can see a stale button until leaving the screen (the server refuses the save; nothing leaks).
+4. `src/client/student/nav.ts`: after Back from the well-done card, Forward lands on its entry with no card;
+   a reload on a card entry goes back twice under StrictMode in development only.
+5. `src/server/modules/goals/student.ts`: `status: 'achieved'` together with `reviewOn` is now refused with
+   `GOAL_NOT_OPEN` (the client never sends both).
+6. `src/client/modules/classPoints/CharacterUpload.tsx`: two drops made while a zip is still opening both
+   read the same list, so the page can hold about twice its memory budget for unpacked pictures.
+
 ## Second review by GPT-6.2 Astra (for Fable to double-check)
 
 On 2026-11-30 the owner asked for a stand-in review of everything above "as Fable would", including the
