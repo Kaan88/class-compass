@@ -112,6 +112,7 @@ by one: for each deploy they state only "healthy", with the backup and migration
 | 2026-11-30 | `0727a51` (S38a–e Class Points, S39–S44, Astra second review and fix passes, from `e821a4d`) | test | `0039` to `0048` | healthy, no warning or error lines, backup after the migration verified; full e2e not completed (stopped by memory pressure after 88 passed) |
 | 2026-12-01 | `1be0cdf` (S45 Class Points feedback round, Fable review fixes, Ultrareview fixes, from `0727a51`) | test | none | healthy, no warning or error lines, backup before the switch; full e2e not run |
 | 2026-12-02 | `056a789` (S46 Class Points round 2, S47 student page, S48 to-dos, S49 review fixes, S50 `seed:showcase`, from `1be0cdf`) | test | `0049` (pre-migration snapshot taken) | healthy, 50 of 50 migrations, no warning or error lines, backup before the switch; then `seed:showcase --origin test.sareteacher.com`; full e2e not run on this commit (the S49 specs and the visual baseline were) |
+| 2026-12-02 | `36e59f7` (S51 character pictures, S52 picture mascots, from `056a789`) | test | `0050` (pre-migration snapshot taken) | healthy, 51 of 51 migrations, no warning or error lines, backup before the switch; pictures present in the image; full e2e not run on this commit (the S51 and S52 specs and the visual baseline were) |
 
 So every migration from the baseline to `0033` has been applied on a deployed copy holding weeks of
 fictional history, on top of the snapshot the app takes first. A **rollback** (OPERATIONS section 5)
