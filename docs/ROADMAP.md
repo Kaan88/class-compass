@@ -702,6 +702,19 @@ Brief: `docs/design/s49-review-fixes.md`. Decisions D-287 to D-299 and D-301 (S5
 - [ ] Listen on a real iPhone and a low-end Android phone (which voices report `localService`, the tap that speaks): a person's check (with S47d's)
 - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
 
+## S51 The owner's Class Points character pictures (owner 2026-12-02)
+
+Decisions D-302 to D-304. Migration 0050 (`starter_key` on `class_point_characters`, no table rebuild). Not deployed.
+
+- [x] The code-drawn character art (SVG and its rasteriser) replaced by the owner's picture set: 24 singles and 12 characters in three stages as 60 bundled 512 × 512 WebP files, made by `npm run gen:character-art -- <folder>` with the upload encoder, served by the unchanged art routes, in the Docker image (D-302; `tests/server/class-points-built-in-art.test.ts`, `tests/scripts/character-art.test.ts`, `tests/scripts/docker.test.ts`)
+- [x] Every teacher's library, existing ones included, gets the 24 singles as the starting set and the 12 staged characters as groups with three stages, not starting and linked to no step; `pebble`, `puff`, `fern` and `moon-moth` keep their keys; archived, removed and deleted built-ins never come back (D-303; `tests/server/class-points-built-in-library.test.ts`, `tests/server/migration-0050.test.ts`)
+- [x] Demo history and showcase: Moon Moth is a starting single; the character steps open the stages of Ember Dragon in order (D-304; `tests/server/seed-history.test.ts`, `tests/server/seed-showcase.test.ts`)
+- [x] Docs: ASSETS (made by the owner with ChatGPT and Codex image generation, owned by the owner), teacher guides EN/TR, CPT-12, the Class Points plan
+- [x] The guide picture of the give screen (`class-points-give.png`, EN and TR) retaken with the new characters; the other guide pictures were not retaken
+- [x] e2e: `class-points`, `class-points-student`, `board-40` (40 character pictures on the board), `button-groups`, `classroom-layout`, `student-page-settings`, `lang-fields-width`, `lesson-goals` pass; the visual baseline passes unchanged (no baseline shows a character picture)
+- [ ] Turkish names: native check open (the owner's proposal is in `builtInArt.ts`)
+- [ ] Seen on the test site by the owner: the library with 60 pictures, the chooser with 24 starting pictures on the board and on the student page
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high

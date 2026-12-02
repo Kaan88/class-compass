@@ -20,7 +20,7 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 | UI icons | Original SVG paths in `src/client/ui/icons.tsx` | Part of this code base |
 | Badge icons (94) and tier frames (S13c) | Original SVG paths drawn for Class Compass (`src/client/achievements/icons.tsx`), stroked and filled with theme tokens. No third-party icon set (D-125) | Part of this code base |
 | Avatars: 120+ ready-made characters and the layered creator parts (S13c) | Original SVG shapes drawn in code (`src/client/avatars/AvatarArt.tsx`) from a catalogue (`src/shared/avatars.ts`), coloured with theme tokens. Not copied from or imitating South Park or any other show or game (D-125) | Part of this code base |
-| Class Points characters: Pebble Bot, Puff Cloud and Fern Snail (starting set); Moon Moth (earned in demo history, S38c) | Original SVG illustrations made for Class Compass (`src/server/modules/classPoints/starterArt.ts`), rendered as WebP by the server and never published as public assets. No third-party characters or art. | Part of this code base |
+| Class Points characters (S51, D-302): 24 single characters (the starting set) and 12 characters in three stages | Made by the owner of Class Compass with an image generator (ChatGPT and Codex image generation) and owned by the owner; no third-party characters or art. Bundled as 512 × 512 WebP files (`src/server/modules/classPoints/art/`, names in `builtInArt.ts`), served only through the app's character routes and never published as public assets. They replace the original SVG drawings of S38c (Pebble Bot, Puff Cloud, Fern Snail, Moon Moth), whose names and keys they keep. | Owned by the owner; part of this code base |
 
 ## Fonts (test only, never shipped)
 

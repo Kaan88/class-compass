@@ -494,7 +494,10 @@ Basamaklar şöyle çalışır:
 ## Sınıf Puanları karakterleri
 
 **Sınıf kurulumu → İlerleme → Karakterlerim** bölümündeki kütüphane tüm sınıflarınız için ortaktır.
-Başlangıçta üç özgün karakter vardır. Karakterler her yerde **daire** içinde gösterilir. Okul yüklemeye
+Kütüphanede başlangıç setinde 24 karakter ve üç aşamalı 12 karakter hazır gelir (örneğin Kor
+Yumurtası, Kor Yavrusu ve Kor Ejderha). Aşamalı karakterleri çocuklar, siz onları bir ödül basamağına
+bağladıktan sonra seçebilir. Bunları kendi resimleriniz gibi yeniden adlandırabilir, arşivleyebilir ya
+da silebilirsiniz; kaldırdığınız bir karakter geri gelmez. Karakterler her yerde **daire** içinde gösterilir. Okul yüklemeye
 izin veriyorsa **Karakter resimleri ekle** bölümünü kullanın: bir resim, birkaç resim ya da resimlerden
 oluşan bir .zip dosyası seçin (her biri en fazla 8 MB olan hareketsiz JPG, PNG veya WebP) ya da onları
 sayfaya bırakın. Her resim hemen, çocukların göreceği gibi yuvarlak bir önizlemeyle, dosya adı ve bir ad

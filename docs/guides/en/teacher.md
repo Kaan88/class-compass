@@ -493,8 +493,11 @@ The **Class points** page in **Today** lists each child's points in name order.
 
 ## Class Points characters
 
-In **Class setup → Progress → My characters**, your classes share one library. There are three
-original characters to start with. Characters are always shown as **circles**. If the school allows
+In **Class setup → Progress → My characters**, your classes share one library. It comes with 24
+characters in the starting set and 12 characters in three stages (for example Ember Egg, Ember
+Hatchling and Ember Dragon), which children can choose only after you link them to a reward step.
+You can rename, archive or delete these like your own pictures; what you put away does not come
+back. Characters are always shown as **circles**. If the school allows
 uploads, use **Add character pictures**: choose one picture, several, or a .zip file of pictures
 (still JPG, PNG or WebP up to 8 MB each), or drop them on the page. Each picture shows at once as a
 round preview, exactly as children will see it, with its file name and a name field. The name is
