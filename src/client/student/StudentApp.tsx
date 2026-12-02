@@ -360,7 +360,8 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
       {goals && subjectId ? (
         <>
           {homeGoal ? <GoalCard goal={homeGoal} data={goals} subjectId={subjectId} go={go} hero /> : null}
-          {goals.goals.length === 0 ? <NoGoals data={goals} subjectId={subjectId} go={go} canAdd={goals.canWrite && view.newGoal} /> : null}
+          {/* No goal to work on (none yet, or all achieved or archived): one next step (S47 fifth review). */}
+          {homeGoal ? null : <NoGoals data={goals} subjectId={subjectId} go={go} canAdd={goals.canWrite && view.newGoal} />}
           {goals.goals.length ? (
             <p className="cc-student__all">
               <NavLink to={{ screen: 'goals', subject: subjectId }} go={go} className="cc-student__all-link" testId="student-all-goals">

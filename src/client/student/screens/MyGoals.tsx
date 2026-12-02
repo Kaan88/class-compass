@@ -114,21 +114,26 @@ export function GoalCard({ goal, data, subjectId, go, hero = false }: { goal: Go
 }
 
 /** No goal yet: one calm next step (S47): choose a first goal, or "Your teacher will give you a goal." */
+/**
+ * No goal to work on: one next step (S47). A child whose goals are all achieved or archived gets the
+ * same card in its own words, so home never ends at a link to older goals (S47 fifth review).
+ */
 export function NoGoals({ data, subjectId, go, canAdd }: { data: StudentGoalsSection; subjectId: string; go: NavApi['go']; canAdd: boolean }) {
   const { t } = useI18n();
+  const later = data.goals.length > 0;
   return (
     <section className="cc-card cc-stack cc-student-empty" data-testid="student-no-goals">
       <span className="cc-student-empty__pic">
         <IconTarget />
       </span>
-      <p className="cc-student-empty__words">{t('student.goals.none')}</p>
+      <p className="cc-student-empty__words">{t(later ? 'student.goals.noneOpen' : 'student.goals.none')}</p>
       {canAdd ? (
         <Button variant="primary" size="big" onPress={() => go({ screen: 'newGoal', subject: subjectId })}>
           <IconPlus />
-          {t('student.goals.firstGoal')}
+          {t(later ? 'student.goals.nextGoal' : 'student.goals.firstGoal')}
         </Button>
       ) : (
-        <p className="cc-muted">{t(data.canWrite ? 'student.goals.teacherWill' : 'student.readOnly')}</p>
+        <p className="cc-muted">{t(!data.canWrite ? 'student.readOnly' : later ? 'student.goals.teacherWillNext' : 'student.goals.teacherWill')}</p>
       )}
     </section>
   );
@@ -154,9 +159,9 @@ export function MyGoals({ data, subjectId, go, view = FULL_VIEW }: ScreenProps<S
   return (
     <div className="cc-stack" data-testid="student-goals">
       {!data.canWrite ? <p className="cc-card cc-muted">{t('student.readOnly')}</p> : null}
-      {data.goals.length === 0 ? <NoGoals data={data} subjectId={subjectId} go={go} canAdd={canAdd} /> : null}
+      {open.length === 0 ? <NoGoals data={data} subjectId={subjectId} go={go} canAdd={canAdd} /> : null}
       {open.length ? cards(open) : null}
-      {canAdd && data.goals.length > 0 ? (
+      {canAdd && open.length > 0 ? (
         <Button size="big" className="cc-student-wide" onPress={() => go({ screen: 'newGoal', subject: subjectId })}>
           <IconPlus />
           {t('student.tile.newGoal')}

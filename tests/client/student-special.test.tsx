@@ -385,6 +385,33 @@ describe('home keeps every way in (STU-2, S47 review)', () => {
     expect(screen.queryByTestId('student-all-goals')).toBeNull();
   });
 
+  it('only finished or archived goals: home still offers one next step, in its own words; My goals too (S47 fifth review)', async () => {
+    for (const layout of ['simple', 'full'] as const) {
+      const base = page({ layout }, [goal('g1', { status: 'archived', authorType: 'teacher' }), goal('g2', { status: 'achieved' })]);
+      (base.subjects[0]!.sections[0]!.data as StudentGoalsSection).homeGoalId = null;
+      vi.stubGlobal('fetch', serving(base));
+      app();
+      const none = await screen.findByTestId('student-no-goals');
+      expect(none.textContent).toContain(en['student.goals.noneOpen']);
+      expect(none.textContent).not.toContain(en['student.goals.none']);
+      expect(within(none).getByRole('button', { name: en['student.goals.nextGoal'] })).toBeTruthy();
+      // The older goals are still a tap away.
+      fireEvent.click(screen.getByTestId('student-all-goals'));
+      const list = await screen.findByTestId('student-goals');
+      expect(within(list).getByTestId('student-no-goals').textContent).toContain(en['student.goals.noneOpen']);
+      expect(within(list).queryByRole('button', { name: en['student.tile.newGoal'] })).toBeNull();
+      cleanup();
+      window.history.replaceState(null, '', '/s');
+    }
+    // New goal off: the teacher will give one.
+    const off = page({ layout: 'simple' }, [goal('g1', { status: 'archived', authorType: 'teacher' })]);
+    off.subjects[0]!.page.newGoal = false;
+    (off.subjects[0]!.sections[0]!.data as StudentGoalsSection).homeGoalId = null;
+    vi.stubGlobal('fetch', serving(off));
+    app();
+    expect((await screen.findByTestId('student-no-goals')).textContent).toContain(en['student.goals.teacherWillNext']);
+  });
+
   it('a child with no subject yet still has the My avatar tile', async () => {
     vi.stubGlobal('fetch', serving({ ...page(), subjects: [] }));
     app();
