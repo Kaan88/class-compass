@@ -6,7 +6,10 @@
  * buttons, and anything marked `data-say`, in page order; a part inside another part is read with it,
  * not twice, except a button in a list item (Delete on a goal entry or a piece of work), which is read
  * on its own after the item's words, so it never sounds like part of what was written (S47 fourth
- * review, D-280). Hidden parts (`hidden`, `aria-hidden`, `inert`, not drawn) are skipped, and so is what a
+ * review, D-280); the same holds for what sits in a block of its own inside a list item (Delete's
+ * question with Yes / No, a `role="group"`, a fieldset or form, or "Change my words" marked
+ * `data-say-apart`): each of its parts is read on its own (S47 fifth review). A field's hint and its
+ * error line are parts too, so a child who cannot read them hears them. Hidden parts (`hidden`, `aria-hidden`, `inert`, not drawn) are skipped, and so is what a
  * screen marks `data-say="no"`. The words read are the visible ones plus the names written for screen
  * readers only (e.g. "7 points" beside the star on My points); icons are not read.
  * One utterance per part, so the outline follows the voice (its `start` event), not a guess of the time.
@@ -16,7 +19,9 @@ import { getDisplay, motionAllowed } from '../lib/display.ts';
 import { speechEngine, voiceFor } from './listenVoice.ts';
 import './listen.css';
 
-const PARTS = 'h1, h2, h3, p, legend, label, li, a, button, [data-say]';
+const PARTS = 'h1, h2, h3, p, legend, label, li, a, button, .cc-field__hint, .cc-field__error, [data-say]';
+/** What is never read as part of a list item's words: a button, and a block of its own (Delete's question, "Change my words"). */
+const APART = 'button, [role="group"], fieldset, form, [data-say-apart]';
 const MARK = 'cc-say';
 
 function hidden(el: Element): boolean {
@@ -25,8 +30,15 @@ function hidden(el: Element): boolean {
   return typeof check === 'function' ? !check.call(el) : false;
 }
 
-/** A button in a list item is a part of its own, read after the item's words (D-280). */
-const ownPart = (el: Element, outer: Element) => el.tagName === 'BUTTON' && outer.tagName === 'LI';
+/**
+ * A button in a list item, or anything in a block of its own inside the item (Delete's question with
+ * Yes / No), is a part of its own, read after the item's words (D-280, S47 fifth review).
+ */
+function ownPart(el: Element, outer: Element): boolean {
+  if (outer.tagName !== 'LI') return false;
+  const block = el.closest(APART);
+  return block !== null && block !== outer && outer.contains(block);
+}
 
 /** The words of a part: its text without icons, without what is hidden from everyone and without the parts of its own inside it. */
 export function wordsOf(el: Element): string {

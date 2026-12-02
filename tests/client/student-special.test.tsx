@@ -152,6 +152,40 @@ describe('Listen (UX-3, UX-6, D-274)', () => {
     root.remove();
   });
 
+  it("Delete's question in a list item, and Change my words, are read on their own, never with the entry's words (S47 fifth review)", () => {
+    const root = document.createElement('main');
+    root.innerHTML = `<ul><li><p>OK</p><span>Me · 2 Dec 2026</span><div class="cc-inline-confirm__wrap">
+        <div class="cc-inline-confirm" role="group"><p>Delete this? You cannot get it back.</p>
+          <div><button>Yes, delete</button><button>No, keep it</button></div></div></div></li>
+      <li><p>I read every day.</p><div class="cc-student-edit" data-say-apart="">
+        <div class="cc-field"><label>My words</label><textarea>I read</textarea><span class="cc-field__error">⚠ Add a few words.</span></div>
+        <div><button>Save</button><button>Cancel</button></div></div></li></ul>`;
+    document.body.append(root);
+    const parts = partsOf(root);
+    expect(parts.map((p) => p.text)).toEqual([
+      'OK Me · 2 Dec 2026',
+      'Delete this? You cannot get it back.',
+      'Yes, delete',
+      'No, keep it',
+      'I read every day.',
+      'My words',
+      '⚠ Add a few words.',
+      'Save',
+      'Cancel',
+    ]);
+    expect(parts.map((p) => p.el.tagName)).toEqual(['LI', 'P', 'BUTTON', 'BUTTON', 'LI', 'LABEL', 'SPAN', 'BUTTON', 'BUTTON']);
+    root.remove();
+  });
+
+  it('a field outside a list item reads its hint on its own; a group outside a list item changes nothing', () => {
+    const root = document.createElement('main');
+    root.innerHTML = `<div class="cc-field"><label>Tell us why</label><textarea></textarea><span class="cc-field__hint">A few words.</span></div>
+      <div role="group"><p>Which class?</p><button>3-Demo</button></div>`;
+    document.body.append(root);
+    expect(partsOf(root).map((p) => p.text)).toEqual(['Tell us why', 'A few words.', 'Which class?', '3-Demo']);
+    root.remove();
+  });
+
   it('the engine says one part at a time with an outline; stop cancels and clears it', () => {
     const { synth, said } = fakeSpeech([{ lang: 'tr-TR' }]);
     const root = document.createElement('main');

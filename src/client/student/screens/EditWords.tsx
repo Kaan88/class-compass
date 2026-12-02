@@ -63,7 +63,7 @@ export default function EditWords({ data, initial, label, textKind, starterKind,
   };
   again.keep(save);
   return (
-    <div className="cc-stack cc-student-edit" data-testid="student-edit-words">
+    <div className="cc-stack cc-student-edit" data-testid="student-edit-words" data-say-apart="">
       <SentenceStarters starters={startersOf(data, starterKind, locale, categoryId)} value={text} onChange={change} target={box} />
       <TextArea label={label} rows={3} value={text} onChange={change} maxLength={maxLength} errorMessage={hint} inputRef={box} autoFocus />
       <div className="cc-row">
