@@ -37,6 +37,7 @@
     "docs:theming": "node scripts/theme-docs.ts",
     "docs:theme-examples": "node scripts/theme-examples.ts",
     "gen:character-art": "node scripts/character-art.ts",
+    "gen:avatar-layers": "node scripts/avatar-layers.ts",
     "gen:word-lists": "node scripts/word-lists.ts"
   },
   "dependencies": {
