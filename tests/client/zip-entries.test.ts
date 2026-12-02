@@ -3,7 +3,7 @@
  * dev dependency JSZip; fictional file names and bytes only.
  */
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canOpenZips, isZip, zipEntries, type ZipContents } from '../../src/client/modules/classPoints/zipEntries.ts';
 import { CHARACTER_BATCH } from '../../src/shared/contracts/classPointCharacters.ts';
 import { UPLOAD_LIMITS } from '../../src/shared/contracts/files.ts';
@@ -63,6 +63,44 @@ describe('zipEntries (S46, D-244)', () => {
     expect(out.files.map((f) => f.name)).toEqual(['good.png', 'after.png']);
     expect(out.refused).toEqual([{ name: 'bomb.png', reason: 'FILE_TOO_LARGE' }]);
   });
+
+  it('a deflated entry far over the picture limit is refused before its bytes are read; a read that fails loses that entry only (S46 fifth review)', async () => {
+    // Bytes that do not compress (a video, say): their deflated size stays above the picture limit.
+    const noise = new Uint8Array(UPLOAD_LIMITS.character_picture + 256 * 1024);
+    for (let i = 0; i < noise.length; i += 65536) crypto.getRandomValues(noise.subarray(i, i + 65536));
+    const zip = await zipFile([['good.png', PNG], ['clip.mp4', noise], ['after.png', PNG]]);
+    const { v, central } = headers(await bytesOf(zip));
+    const packed = v.getUint32(central[1]! + 20, true);
+    expect(packed).toBeGreaterThan(UPLOAD_LIMITS.character_picture + UPLOAD_LIMITS.character_picture / 1000 + 1024);
+    const read: number[] = [];
+    const original = Blob.prototype.arrayBuffer;
+    const spy = vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) {
+      read.push(this.size);
+      return original.call(this);
+    });
+    try {
+      const out = (await zipEntries(zip)) as ZipContents;
+      expect(out.files.map((f) => f.name)).toEqual(['good.png', 'after.png']);
+      expect(out.refused).toEqual([{ name: 'clip.mp4', reason: 'FILE_TOO_LARGE' }]);
+      expect(read.filter((n) => n !== zip.size && n >= UPLOAD_LIMITS.character_picture)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    // A read that fails (not enough memory for a big entry) refuses that entry, not the whole zip.
+    const two = await zipFile([['good.png', PNG], ['odd.png', new Uint8Array(5000).fill(7)]]);
+    const h = headers(await bytesOf(two));
+    const oddSize = h.v.getUint32(h.central[1]! + 20, true);
+    const failing = vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) {
+      return this.size === oddSize ? Promise.reject(new RangeError('fictional: out of memory')) : original.call(this);
+    });
+    try {
+      const out = (await zipEntries(two)) as ZipContents;
+      expect(out.files.map((f) => f.name)).toEqual(['good.png']);
+      expect(out.refused).toEqual([{ name: 'odd.png', reason: 'ZIP_UNREADABLE' }]);
+    } finally {
+      failing.mockRestore();
+    }
+  }, 60_000);
 
   it('the unpacking budget of a request is counted across entries', async () => {
     const full = new Uint8Array(UPLOAD_LIMITS.character_picture);

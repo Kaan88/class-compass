@@ -43,19 +43,22 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
 
 /** While set, a .zip stays "opening" until it resolves (the real reader runs after it). */
 let zipGate: Promise<void> | null = null;
+/** While set, what the zip reader answers instead of reading the zip (fifth review: refusals a real zip of 100 MB would give). */
+let zipAnswer: unknown = null;
 vi.mock('../../src/client/modules/classPoints/zipEntries.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/client/modules/classPoints/zipEntries.ts')>();
   return {
     ...actual,
     zipEntries: async (f: File) => {
       if (zipGate) await zipGate;
+      if (zipAnswer) return zipAnswer;
       return actual.zipEntries(f);
     },
   };
 });
 
 const { CharacterLibrary } = await import('../../src/client/modules/classPoints/CharacterLibrary.tsx');
-const { missingLine, paceDelay, requestsOf } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
+const { clearPacingLog, missingLine, paceDelay, requestsOf } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
 
 const created: string[] = [];
 const revoked: string[] = [];
@@ -81,6 +84,8 @@ beforeEach(() => {
   revoked.length = 0;
   answer = allAdded;
   zipGate = null;
+  zipAnswer = null;
+  clearPacingLog();
   let n = 0;
   URL.createObjectURL = vi.fn(() => {
     const url = `blob:fictional-${(n += 1)}`;
@@ -227,6 +232,49 @@ it('CPT-20: a .zip opens into its pictures here, named from their file names; wh
   expect(items()[0]!.textContent).toContain('my set.zip');
 });
 
+it('fifth review: pictures a .zip opened here holds beyond its unpacking limit, and a .zip that cannot be opened, say what to do (no "next group")', async () => {
+  zipAnswer = { files: [picture('Moon_Moth.png')], refused: [{ name: 'Big_Owl.png', reason: 'BATCH_TOO_LARGE' }] };
+  renderPage();
+  await choose([new File([new Uint8Array(4)], 'my set.zip', { type: 'application/zip' })]);
+  await waitFor(() => expect(items()).toHaveLength(2));
+  const limit = en['classPoints.upload.reason.zipUnpackLimit'].replace('{size}', '100 MB');
+  expect(screen.getAllByTestId('character-upload-reason').map((r) => r.textContent)).toEqual([en['classPoints.upload.reason.inZip'].replace('{zip}', 'my set.zip').replace('{reason}', limit)]);
+  expect(limit).not.toContain('next group');
+  cleanup();
+  zipAnswer = 'ZIP_UNREADABLE';
+  renderPage();
+  await choose([new File([new Uint8Array(4)], 'broken.zip', { type: 'application/zip' })]);
+  await waitFor(() => expect(items()).toHaveLength(1));
+  expect(screen.getByTestId('character-upload-reason').textContent).toBe(en['classPoints.upload.reason.zipUnreadable']);
+  expect(tr['classPoints.upload.reason.zipUnpackLimit']).toContain('{size}');
+});
+
+it('fifth review: the pacing log outlives the section: leaving the page and coming back within the minute still waits', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  renderPage();
+  await choose(Array.from({ length: CHARACTER_PICTURES_PER_MINUTE }, (_, i) => picture(`owl ${i}.png`)));
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  await screen.findByTestId('character-added');
+  expect(uploads).toHaveLength(3);
+  // The teacher leaves the library and comes back: a new section, the same tab.
+  cleanup();
+  renderPage();
+  await choose([picture('Moon_Moth.png')]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('character-add'));
+  });
+  await screen.findByTestId('character-upload-waiting');
+  expect(uploads).toHaveLength(3);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(61_000);
+  });
+  await waitFor(() => expect(uploads).toHaveLength(4));
+});
+
 it('CPT-20: the page holds at most the per-minute budget of pictures and says so', async () => {
   renderPage();
   await choose(Array.from({ length: CHARACTER_PICTURES_PER_MINUTE + 3 }, (_, i) => picture(`owl ${i}.png`)));
@@ -316,21 +364,32 @@ it('review: "Adjust" says the picture is opening (not that it failed), Cancel an
   let fail!: (e: unknown) => void;
   const bitmap = vi.fn(() => new Promise((res, rej) => ((decode = res), (fail = rej))));
   (globalThis as { createImageBitmap?: unknown }).createImageBitmap = bitmap;
+  /** A decoded picture that can be released (fifth review: closed when its editor closes). */
+  const decoded = () => ({ width: 800, height: 400, close: vi.fn() });
   try {
     renderPage();
     await choose([picture('Pebble_Bot.png'), picture('Kite_Mouse.png')]);
     const first = () => items()[0]!;
     const adjustOf = () => within(first()).getByTestId('character-adjust');
+    const original = first().querySelector('img')?.getAttribute('src');
+    // Fifth review: the pressed button stays (busy) while the picture opens, so the focus stays on it.
+    adjustOf().focus();
     fireEvent.click(adjustOf());
     expect(within(first()).getByTestId('character-adjust-opening').textContent).toBe(en['classPoints.upload.openingPicture']);
     expect(within(first()).queryByTestId('character-adjust-failed')).toBeNull();
-    await act(async () => decode({ width: 800, height: 400 }));
+    expect(adjustOf().getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(adjustOf());
+    fireEvent.click(adjustOf()); // pressed again while it opens: nothing new
+    expect(bitmap).toHaveBeenCalledTimes(1);
+    const firstPicture = decoded();
+    await act(async () => decode(firstPicture));
     const editor = within(first()).getByTestId('circle-adjust');
     const urlsBefore = created.length;
     fireEvent.click(within(editor).getByTestId('circle-adjust-cancel'));
     expect(within(first()).queryByTestId('circle-adjust')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(adjustOf()));
     expect(created.length).toBe(urlsBefore); // no adjusted square was made
+    expect(firstPicture.close).toHaveBeenCalledTimes(1); // the decoded picture is released
     // Escape cancels too.
     fireEvent.click(adjustOf());
     await act(async () => decode({ width: 800, height: 400 }));
@@ -345,11 +404,18 @@ it('review: "Adjust" says the picture is opening (not that it failed), Cancel an
     });
     expect(within(first()).queryByTestId('circle-adjust')).toBeNull();
     expect(created.length).toBe(urlsBefore + 1);
+    // Fifth review: the original picture's preview is released when the adjusted square's replaces it.
+    expect(original).toBeTruthy();
+    expect(revoked).toContain(original);
+    expect(revoked).not.toContain(created.at(-1));
     await waitFor(() => expect(document.activeElement).toBe(adjustOf()));
-    // A picture that cannot be opened here: the message says so and can be closed.
+    // A picture that cannot be opened here: the message says so, takes the focus on its Close button and can be closed.
+    adjustOf().focus();
     fireEvent.click(adjustOf());
     await act(async () => fail(new Error('fictional decode error')));
     expect(within(first()).getByTestId('character-adjust-failed').textContent).toBe(en['classPoints.upload.cannotOpen']);
+    expect(within(first()).queryByTestId('character-adjust')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(within(first()).getByTestId('character-adjust-close')));
     fireEvent.click(within(first()).getByTestId('character-adjust-close'));
     expect(within(first()).queryByTestId('character-adjust-failed')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(adjustOf()));

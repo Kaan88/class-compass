@@ -27,6 +27,13 @@
  * Third review: a request counts for pacing from when its answer came, not from when it went (the server spends the budget
  * while it processes the request). "Remove" gives the focus to the next picture's Remove button (or the one before, or the
  * file picker when the list is empty) instead of dropping it to the top of the page.
+ *
+ * Fifth review: the pacing log lives as long as the tab (`sentLog`), not as long as this section (the server still counts the
+ * requests of a visit that left and came back within the minute). "Adjust" stays where it is (busy) while the picture opens,
+ * and a picture that cannot be opened gives the focus to the message's Close button. The original preview of an adjusted
+ * picture is released when the adjusted one replaces it, and the decoded picture when its editor closes. Pictures a .zip
+ * opened here holds beyond its unpacking limit, and a .zip that cannot be opened at all, say what to do (split the .zip or
+ * choose the pictures), not "upload it in the next group".
  */
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -98,6 +105,16 @@ export interface SentRequest {
   at: number;
   pictures: number;
 }
+/**
+ * The requests this tab sent, each logged when its answer came, for pacing (`paceDelay`). Module state, like `seq`: the
+ * server's limits count per address and per account, so a section that unmounts and comes back within the minute must still
+ * see them (fifth review).
+ */
+let sentLog: SentRequest[] = [];
+/** Forgets the pacing log (tests start each case with a fresh tab). */
+export const clearPacingLog = () => {
+  sentLog = [];
+};
 
 /**
  * How long to wait before sending a request of `pictures` pictures so that no window of a minute (and a second) holds more
@@ -150,8 +167,6 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   const [outcome, setOutcome] = useState<{ added: number; failed: Failure[] } | null>(null);
   /** While the page waits before the next request: about how many seconds. */
   const [waiting, setWaiting] = useState<number | null>(null);
-  /** The requests this page sent, each logged when its answer came, for pacing (`paceDelay`). */
-  const sentLog = useRef<SentRequest[]>([]);
   const tick = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const urls = useRef(new Set<string>());
@@ -190,6 +205,19 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     document.getElementById(`${uid}-adjust-${refocus.current}`)?.focus();
     refocus.current = null;
   }, [adjusting, uid]);
+  // A picture that cannot be opened here: the focus goes from its (busy) Adjust button to the message's Close button.
+  useEffect(() => {
+    if (adjusting?.source === null) document.getElementById(`${uid}-adjust-close-${adjusting.id}`)?.focus();
+  }, [adjusting, uid]);
+  // The decoded picture is released when its editor closes (or another picture's opens), not left to the garbage collector.
+  const openSource = adjusting?.source;
+  useEffect(
+    () => () => {
+      const draw = openSource?.draw as { close?: () => void } | undefined;
+      if (typeof draw?.close === 'function') draw.close();
+    },
+    [openSource],
+  );
 
   const pictureItem = (file: File, zipName?: string): UploadItem => {
     const tooBig = file.size > UPLOAD_LIMITS.character_picture;
@@ -213,10 +241,13 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         else if (!canOpenZips()) next.push({ id: `u${(seq += 1)}`, file: f, kind: 'zip', url: null, name: '', refused: null, adjusted: null, edit: null });
         else {
           const inside = await zipEntries(f);
-          if (typeof inside === 'string') next.push(refusedItem(f.name, { key: `classPoints.character.batch.reason.${inside}` }));
+          // Advice that fits a .zip opened here: nothing of it is sent, so there is no "next group" (fifth review).
+          if (inside === 'ZIP_UNREADABLE') next.push(refusedItem(f.name, { key: 'classPoints.upload.reason.zipUnreadable' }));
+          else if (typeof inside === 'string') next.push(refusedItem(f.name, { key: `classPoints.character.batch.reason.${inside}` }));
           else {
             for (const p of inside.files) next.push(pictureItem(p, f.name));
-            for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: t(`classPoints.character.batch.reason.${r.reason}`) } }));
+            const unpackLimit = t('classPoints.upload.reason.zipUnpackLimit', { size: formatBytes(C.CHARACTER_BATCH.zipMaxInflatedBytes, locale) });
+            for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: r.reason === 'BATCH_TOO_LARGE' ? unpackLimit : t(`classPoints.character.batch.reason.${r.reason}`) } }));
           }
         }
       }
@@ -298,7 +329,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
      * the server counts the request itself (on arrival), so the route's limit is kept too.
      */
     const paced = async (count: number) => {
-      for (let wait = paceDelay(sentLog.current, Date.now(), count); wait > 0; wait = paceDelay(sentLog.current, Date.now(), count)) {
+      for (let wait = paceDelay(sentLog, Date.now(), count); wait > 0; wait = paceDelay(sentLog, Date.now(), count)) {
         setWaiting(Math.ceil(wait / 1000));
         await new Promise((res) => setTimeout(res, wait));
       }
@@ -306,7 +337,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     };
     const settled = (count: number) => {
       const now = Date.now();
-      sentLog.current = [...sentLog.current.filter((r) => r.at > now - PACE_WINDOW_MS), { at: now, pictures: count }];
+      sentLog = [...sentLog.filter((r) => r.at > now - PACE_WINDOW_MS), { at: now, pictures: count }];
     };
     for (const group of requestsOf(pictures, (i) => (i.adjusted ?? i.file).size)) {
       await paced(group.length);
@@ -450,8 +481,18 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
                     </div>
                   )}
                   <div className="cc-row cc-wrap cc-upload-item__tools">
-                    {!it.refused && it.kind === 'picture' && !open ? (
-                      <Button id={`${uid}-adjust-${it.id}`} size="small" aria-describedby={fileId} onPress={() => void startAdjust(it)} isDisabled={busy} data-testid="character-adjust">
+                    {!it.refused && it.kind === 'picture' && (!open || adjusting.source === undefined) ? (
+                      // While the picture opens the button stays (busy), so the focus stays on it (fifth review).
+                      <Button
+                        id={`${uid}-adjust-${it.id}`}
+                        size="small"
+                        aria-describedby={fileId}
+                        aria-disabled={open ? true : undefined}
+                        onPress={() => (open ? undefined : void startAdjust(it))}
+                        isDisabled={busy}
+                        data-busy={open ? '' : undefined}
+                        data-testid="character-adjust"
+                      >
                         <IconMove />
                         {t('classPoints.upload.adjust')}
                       </Button>
@@ -469,8 +510,10 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
                         {...(it.edit ? { initial: it.edit } : {})}
                         onDone={(blob, edit) => {
                           if (blob) {
-                            dropUrl(it.adjusted ? it.url : null);
-                            update(it.id, { adjusted: blob, edit, url: makeUrl(blob) ?? it.url });
+                            // The new preview replaces the one before (the original picture's, or an earlier square's): that one is released.
+                            const url = makeUrl(blob);
+                            if (url) dropUrl(it.url);
+                            update(it.id, { adjusted: blob, edit, url: url ?? it.url });
                           }
                           closeAdjust(it.id);
                         }}
@@ -485,7 +528,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
                         <p className="cc-muted" role="status" data-testid="character-adjust-failed">
                           {t('classPoints.upload.cannotOpen')}
                         </p>
-                        <Button size="small" aria-describedby={fileId} onPress={() => closeAdjust(it.id)} data-testid="character-adjust-close">
+                        <Button id={`${uid}-adjust-close-${it.id}`} size="small" aria-describedby={fileId} onPress={() => closeAdjust(it.id)} data-testid="character-adjust-close">
                           <IconX />
                           {t('classPoints.upload.closeMessage')}
                         </Button>

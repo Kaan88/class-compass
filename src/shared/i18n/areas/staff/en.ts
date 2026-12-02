@@ -3864,6 +3864,8 @@ export const en = {
   'classPoints.upload.reason.tooBig': 'Too big ({size}). Up to 8 MB. It will not be added.',
   'classPoints.upload.reason.notPicture': 'Not a picture we can use. It will not be added.',
   'classPoints.upload.reason.inZip': 'Inside {zip}: {reason}',
+  'classPoints.upload.reason.zipUnpackLimit': 'Not added: the pictures in this .zip come to more than {size} unpacked. Split the .zip into smaller ones, or choose the pictures themselves.',
+  'classPoints.upload.reason.zipUnreadable': 'This .zip file could not be opened. Choose the pictures themselves, or make the .zip again.',
   'classPoints.upload.zipAsOne': 'A .zip: its pictures are named from their file names.',
   'classPoints.upload.tooMany': 'The page holds {max} pictures at a time. Add these first, then choose the rest.',
   'classPoints.upload.confirm': 'These pictures show no real child or private person, and I may use them in my class.',

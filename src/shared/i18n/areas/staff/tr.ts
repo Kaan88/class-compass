@@ -3860,6 +3860,8 @@ export const tr = {
   'classPoints.upload.reason.tooBig': 'Çok büyük ({size}). En fazla 8 MB olabilir. Eklenmeyecek.',
   'classPoints.upload.reason.notPicture': 'Kullanabileceğimiz bir resim değil. Eklenmeyecek.',
   'classPoints.upload.reason.inZip': '{zip} içinde: {reason}',
+  'classPoints.upload.reason.zipUnpackLimit': 'Eklenmedi: bu .zip içindeki resimler açılınca {size} sınırını aşıyor. .zip dosyasını daha küçük parçalara bölün ya da resimleri tek tek seçin.',
+  'classPoints.upload.reason.zipUnreadable': 'Bu .zip dosyası açılamadı. Resimleri tek tek seçin ya da .zip dosyasını yeniden oluşturun.',
   'classPoints.upload.zipAsOne': 'Bir .zip dosyası: içindeki resimlerin adı dosya adlarından alınır.',
   'classPoints.upload.tooMany': 'Sayfa bir seferde en fazla {max} resim alır. Önce bunları ekleyin, sonra kalanları seçin.',
   'classPoints.upload.confirm': 'Bu resimlerde gerçek bir çocuk ya da kamuya mal olmamış bir kişi yok ve bu resimleri sınıfımda kullanma hakkım var.',

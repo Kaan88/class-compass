@@ -57,8 +57,17 @@ async function readEntry(data: Blob, method: number, budget: { left: number }): 
     return bytes(data);
   }
   if (method !== 8) return 'ZIP_UNREADABLE';
-  // The compressed bytes of one entry are read at once (never more than the zip itself) and inflated as a stream.
-  const packed = await bytes(data);
+  // Deflate never makes data much smaller than about 1:1 when it does not compress (at most 5 bytes per 64 KiB block), so
+  // compressed bytes well over the picture limit inflate to more than it: refused before anything is read (fifth review: a
+  // video of 1 GB in the zip was read into memory whole first).
+  if (data.size > PICTURE_MAX + PICTURE_MAX / 1000 + 1024) return 'FILE_TOO_LARGE';
+  // The compressed bytes of one entry are read at once (at most a little over the picture limit) and inflated as a stream.
+  let packed: Uint8Array;
+  try {
+    packed = await bytes(data);
+  } catch {
+    return 'ZIP_UNREADABLE';
+  }
   const source = new ReadableStream<Uint8Array>({
     start(c) {
       c.enqueue(packed);
