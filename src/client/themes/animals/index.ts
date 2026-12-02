@@ -2,6 +2,7 @@
 import { resolveFrame } from '../../../shared/themePackage/engine.ts';
 import { presetMotion } from '../motion.ts';
 import { themeSounds } from '../soundPack.ts';
+import { FINDIK_PICTURES } from '../mascots/index.tsx';
 import type { ThemeDefinition } from '../types.ts';
 import { AnimalDecoration, animalIllustrations, AnimalMascot, AnimalPattern } from './art.tsx';
 import { animalsScene } from './scene.tsx';
@@ -20,6 +21,7 @@ export const animalsTheme: ThemeDefinition = {
   decoOpacity: 0.2,
   patternOpacity: 0.06,
   Mascot: AnimalMascot,
+  mascotPictures: FINDIK_PICTURES,
   Decoration: AnimalDecoration,
   Pattern: AnimalPattern,
   patternSize: 90,

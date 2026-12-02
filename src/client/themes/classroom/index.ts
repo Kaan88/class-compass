@@ -2,6 +2,7 @@
 import { resolveFrame } from '../../../shared/themePackage/engine.ts';
 import { presetMotion } from '../motion.ts';
 import { themeSounds } from '../soundPack.ts';
+import { YILDIZ_PICTURES } from '../mascots/index.tsx';
 import type { ThemeDefinition } from '../types.ts';
 import { ClassroomDecoration, classroomIllustrations, ClassroomMascot, ClassroomPattern } from './art.tsx';
 import { classroomScene } from './scene.tsx';
@@ -20,6 +21,7 @@ export const classroomTheme: ThemeDefinition = {
   decoOpacity: 0.4,
   patternOpacity: 0.08,
   Mascot: ClassroomMascot,
+  mascotPictures: YILDIZ_PICTURES,
   Decoration: ClassroomDecoration,
   Pattern: ClassroomPattern,
   patternSize: 40,

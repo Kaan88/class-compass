@@ -477,7 +477,7 @@ export function ThemePackagePreview({ themeKey, onClose }: { themeKey: string; o
           <div className="cc-row">
             {MASCOT_POSES.map((pose) => (
               <figure key={pose} className="cc-catalog-figure">
-                <Mascot size={84} pose={pose} />
+                <Mascot size={84} pose={pose} lazy />
                 <figcaption>{t(`catalog.pose.${pose}`)}</figcaption>
               </figure>
             ))}

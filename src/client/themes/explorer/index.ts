@@ -2,6 +2,7 @@
 import { resolveFrame } from '../../../shared/themePackage/engine.ts';
 import { presetMotion } from '../motion.ts';
 import { themeSounds } from '../soundPack.ts';
+import { COMPY_PICTURES } from '../mascots/index.tsx';
 import type { ThemeDefinition } from '../types.ts';
 import { ExplorerDecoration, explorerIllustrations, ExplorerMascot, ExplorerPattern } from './art.tsx';
 import { explorerScene } from './scene.tsx';
@@ -20,6 +21,7 @@ export const explorerTheme: ThemeDefinition = {
   decoOpacity: 0.22,
   patternOpacity: 0.07,
   Mascot: ExplorerMascot,
+  mascotPictures: COMPY_PICTURES,
   Decoration: ExplorerDecoration,
   Pattern: ExplorerPattern,
   patternSize: 80,

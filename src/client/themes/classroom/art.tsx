@@ -3,28 +3,12 @@
  * board. All shapes use semantic tokens only.
  */
 import type { ComponentType } from 'react';
-import { Arms, Confetti, Face, mascotSlot, Moon, Place, PoseExtras, Scene, Sparkles, Stars, Sun, tok } from '../art.tsx';
-import type { IllustrationName, MascotProps } from '../types.ts';
+import { Confetti, mascotSlot, Moon, Place, Scene, Sparkles, Stars, Sun, tok } from '../art.tsx';
+import type { IllustrationName } from '../types.ts';
+import { YILDIZ_PICTURES, pictureMascot } from '../mascots/index.tsx';
 
-export function ClassroomMascot({ pose }: MascotProps) {
-  return (
-    <g>
-      <ellipse cx="50" cy="94" rx="24" ry="4" fill={tok('mascot-ink')} opacity="0.12" />
-      <Arms pose={pose} left={[26, 58]} right={[74, 58]} colour="mascot-body" length={14} />
-      <path
-        d="M50 8 L61 36 L91 37 L67 55 L76 85 L50 68 L24 85 L33 55 L9 37 L39 36 Z"
-        fill={tok('mascot-accent')}
-        stroke={tok('mascot-body')}
-        strokeWidth="4"
-        strokeLinejoin="round"
-      />
-      <Face pose={pose} eyes={[[42, 46], [58, 46]]} mouth={[50, 56]} />
-      <circle cx="36" cy="54" r="3.5" fill={tok('mascot-cheek')} opacity="0.4" />
-      <circle cx="64" cy="54" r="3.5" fill={tok('mascot-cheek')} opacity="0.4" />
-      <PoseExtras pose={pose} at={pose === 'sleepy' ? [76, 14] : pose === 'thinking' ? [80, 20] : [88, 26]} />
-    </g>
-  );
-}
+/** The mascot as pictures (S52, D-S52a); `classroom/index.ts` also gives the `<img>` form to `<Mascot>`. */
+export const ClassroomMascot = pictureMascot(YILDIZ_PICTURES);
 
 // The active theme's mascot in the illustrations (S17a, D-166); this theme's own where none is provided.
 const Mascot = mascotSlot(ClassroomMascot);

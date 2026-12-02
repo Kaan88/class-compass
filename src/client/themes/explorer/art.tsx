@@ -3,33 +3,12 @@
  * All shapes use semantic tokens only.
  */
 import type { ComponentType } from 'react';
-import { Arms, Confetti, Face, mascotSlot, Moon, Place, PoseExtras, Scene, Sparkles, Stars, Sun, tok } from '../art.tsx';
-import type { IllustrationName, MascotProps } from '../types.ts';
+import { Confetti, mascotSlot, Moon, Place, Scene, Sparkles, Stars, Sun, tok } from '../art.tsx';
+import type { IllustrationName } from '../types.ts';
+import { COMPY_PICTURES, pictureMascot } from '../mascots/index.tsx';
 
-export function ExplorerMascot({ pose }: MascotProps) {
-  return (
-    <g>
-      <ellipse cx="50" cy="95" rx="26" ry="4" fill={tok('mascot-ink')} opacity="0.12" />
-      <Arms pose={pose} left={[20, 60]} right={[80, 60]} />
-      <circle cx="50" cy="60" r="33" fill={tok('mascot-body')} />
-      {/* compass face on the belly */}
-      <circle cx="50" cy="73" r="14" fill={tok('mascot-belly')} />
-      <path d="M50 62 L53.5 73 L50 84 L46.5 73 Z" fill={tok('mascot-accent')} />
-      <circle cx="50" cy="73" r="2" fill={tok('mascot-ink')} />
-      {/* face */}
-      <circle cx="40" cy="45" r="6" fill={tok('mascot-belly')} />
-      <circle cx="60" cy="45" r="6" fill={tok('mascot-belly')} />
-      <Face pose={pose} eyes={[[40, 45.5], [60, 45.5]]} mouth={[50, 54]} size={3} />
-      <circle cx="33" cy="54" r="3.5" fill={tok('mascot-cheek')} opacity="0.35" />
-      <circle cx="67" cy="54" r="3.5" fill={tok('mascot-cheek')} opacity="0.35" />
-      {/* hat */}
-      <path d="M20 31 Q50 20 80 31 L74 35 Q50 27 26 35 Z" fill={tok('mascot-accent')} />
-      <path d="M33 31 Q50 6 67 31 Z" fill={tok('mascot-accent')} />
-      <path d="M36 27 Q50 23 64 27" stroke={tok('mascot-belly')} strokeWidth="2" fill="none" />
-      <PoseExtras pose={pose} at={pose === 'sleepy' ? [76, 18] : pose === 'thinking' ? [80, 26] : [86, 30]} />
-    </g>
-  );
-}
+/** The mascot as pictures (S52, D-S52a); `explorer/index.ts` also gives the `<img>` form to `<Mascot>`. */
+export const ExplorerMascot = pictureMascot(COMPY_PICTURES);
 
 // The active theme's mascot in the illustrations (S17a, D-166); Compy where none is provided.
 const Mascot = mascotSlot(ExplorerMascot);

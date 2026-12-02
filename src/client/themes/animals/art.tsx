@@ -3,35 +3,12 @@
  * All shapes use semantic tokens only.
  */
 import type { ComponentType } from 'react';
-import { Arms, Confetti, Face, mascotSlot, Moon, Place, PoseExtras, Scene, Sparkles, Stars, Sun, tok } from '../art.tsx';
-import type { IllustrationName, MascotProps } from '../types.ts';
+import { Confetti, mascotSlot, Moon, Place, Scene, Sparkles, Stars, Sun, tok } from '../art.tsx';
+import type { IllustrationName } from '../types.ts';
+import { FINDIK_PICTURES, pictureMascot } from '../mascots/index.tsx';
 
-export function AnimalMascot({ pose }: MascotProps) {
-  return (
-    <g>
-      <ellipse cx="50" cy="95" rx="26" ry="4" fill={tok('mascot-ink')} opacity="0.12" />
-      {/* tail */}
-      <path d="M66 86 Q90 80 88 62 Q80 74 64 78 Z" fill={tok('mascot-body')} />
-      <path d="M84 66 Q88 62 88 62 Q87 70 82 74 Z" fill={tok('mascot-belly')} />
-      <Arms pose={pose} left={[26, 70]} right={[74, 70]} length={14} />
-      {/* ears */}
-      <path d="M18 18 L36 34 L24 44 Z" fill={tok('mascot-body')} />
-      <path d="M82 18 L64 34 L76 44 Z" fill={tok('mascot-body')} />
-      <path d="M22 24 L32 34 L26 39 Z" fill={tok('mascot-belly')} />
-      <path d="M78 24 L68 34 L74 39 Z" fill={tok('mascot-belly')} />
-      {/* head */}
-      <circle cx="50" cy="56" r="32" fill={tok('mascot-body')} />
-      <path d="M26 62 Q50 92 74 62 Q62 70 50 70 Q38 70 26 62 Z" fill={tok('mascot-belly')} />
-      <Face pose={pose} eyes={[[39, 52], [61, 52]]} mouth={[50, 74]} />
-      <ellipse cx="50" cy="66" rx="4.5" ry="3.4" fill={tok('mascot-ink')} />
-      <circle cx="32" cy="64" r="4" fill={tok('mascot-cheek')} opacity="0.35" />
-      <circle cx="68" cy="64" r="4" fill={tok('mascot-cheek')} opacity="0.35" />
-      {/* leaf on the head */}
-      <path d="M50 24 Q62 14 70 22 Q60 30 50 24 Z" fill={tok('mascot-accent')} />
-      <PoseExtras pose={pose} at={pose === 'sleepy' ? [78, 14] : pose === 'thinking' ? [80, 22] : [86, 30]} />
-    </g>
-  );
-}
+/** The mascot as pictures (S52, D-S52a); `animals/index.ts` also gives the `<img>` form to `<Mascot>`. */
+export const AnimalMascot = pictureMascot(FINDIK_PICTURES);
 
 // The active theme's mascot in the illustrations (S17a, D-166); this theme's own where none is provided.
 const Mascot = mascotSlot(AnimalMascot);

@@ -12,6 +12,7 @@ import type { ThemeKey } from '../../shared/themes.ts';
 import type { AmbientSpec, ResolvedFrame, SceneAnchor, SceneFit, SceneSmallScreens, ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
 import type { Animation } from '../../shared/themePackage/motion.ts';
 import type { ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import type { MascotPictures } from './mascots/index.tsx';
 import { SOUND_EVENTS, type ColorToken, type IllustrationName, type MascotPose, type MotionName, type SoundEvent, type ThemeColors, type ThemeSoundPack } from '../../shared/themePackage/tokens.ts';
 
 /*
@@ -136,8 +137,16 @@ export interface ThemeDefinition {
   /** Opacity of the corner decoration and of the background pattern. */
   decoOpacity: number;
   patternOpacity: number;
-  /** Original SVG content (no <svg> wrapper) in a 100×100 box, coloured only with var(--cc-*) tokens. */
+  /**
+   * The mascot as content for a 100×100 SVG box (no <svg> wrapper): the theme's pictures (an SVG
+   * `<image>`) or, for a package with its own mascot art, SVG coloured only with var(--cc-*) tokens.
+   */
   Mascot: ComponentType<MascotProps>;
+  /**
+   * Set when `Mascot` is a picture (S52, D-S52a): `<Mascot>` then draws a plain `<img>` of the pose in
+   * HTML contexts. Unset for SVG mascot art, which `<Mascot>` draws inside an <svg>.
+   */
+  mascotPictures?: MascotPictures;
   /** Corner decoration, 100×100 box. */
   Decoration: ComponentType;
   /** Repeating background tile (`<pattern>` content) and its size in px. */

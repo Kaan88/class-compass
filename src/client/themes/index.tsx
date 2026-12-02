@@ -121,16 +121,38 @@ export function Mascot({
   size = 120,
   motion,
   label,
+  lazy = false,
 }: {
   theme?: ThemeKey;
   pose?: MascotPose;
   size?: number;
   motion?: MotionName;
   label?: string;
+  /** Load the picture only when it scrolls near (below the fold, e.g. a grid of poses). */
+  lazy?: boolean;
 }) {
   const def = useTheme(theme);
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const Body = def.Mascot;
+  if (def.mascotPictures) {
+    // S52 (D-S52a): a picture mascot is a plain <img>; the wrapper-free element takes the motion.
+    return (
+      <img
+        className={['cc-mascot', anim.className].filter(Boolean).join(' ')}
+        data-pose={pose}
+        data-animate={anim.style.animation ? 'true' : 'false'}
+        style={anim.style}
+        src={def.mascotPictures[pose]}
+        width={size}
+        height={size}
+        alt={label ?? ''}
+        aria-hidden={label ? undefined : 'true'}
+        decoding="async"
+        loading={lazy ? 'lazy' : undefined}
+        draggable={false}
+      />
+    );
+  }
   return (
     <svg
       className={['cc-mascot', anim.className].filter(Boolean).join(' ')}

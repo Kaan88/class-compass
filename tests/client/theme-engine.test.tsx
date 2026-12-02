@@ -248,6 +248,8 @@ describe('definitions: a package with the new fields (S17a)', () => {
     p.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'explorer' };
     const def = definitionFromPackage(p, 'enabled')!;
     expect(def.Mascot).toBe(THEMES.explorer.Mascot);
+    // S52: the borrowed built-in mascot is the picture one.
+    expect(def.mascotPictures).toBe(THEMES.explorer.mascotPictures);
     const q = ocean();
     delete q.art.mascot;
     expect(definitionFromPackage(q, 'enabled')!.Mascot).toBe(THEMES[q.base as 'classroom'].Mascot);

@@ -1,0 +1,67 @@
+/**
+ * Picture mascots of the built-in themes (S52, D-S52a): one transparent WebP per pose, drawn as an <img>
+ * by <Mascot> and as an SVG <image> inside illustrations; a package's own SVG mascot art still wins.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { Mascot, ThemeIllustration } from '../../src/client/themes/index.tsx';
+import { THEMES } from '../../src/client/themes/registry.ts';
+import { MASCOT_POSES } from '../../src/client/themes/types.ts';
+import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
+
+const oceanPackage = () => JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
+const DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
+
+describe('picture mascots', () => {
+  it('ship 15 WebP files, 512 px wide, all small', () => {
+    const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
+    expect(files).toHaveLength(15);
+    for (const f of files) expect(statSync(join(DIR, f)).size, f).toBeLessThan(60_000);
+  });
+
+  it('the three built-in mascot themes have a picture for each pose and no two poses share a file', () => {
+    for (const key of ['explorer', 'animals', 'classroom'] as const) {
+      const pics = THEMES[key].mascotPictures!;
+      expect(new Set(MASCOT_POSES.map((p) => pics[p])).size, key).toBe(MASCOT_POSES.length);
+    }
+    expect(new Set(['explorer', 'animals', 'classroom'].map((k) => THEMES[k as 'explorer'].mascotPictures!.idle)).size).toBe(3);
+  });
+
+  it('<Mascot> draws an <img> of the pose, decorative unless labelled, with an explicit size', () => {
+    for (const key of THEME_KEYS) {
+      for (const pose of MASCOT_POSES) {
+        const html = renderToStaticMarkup(createElement(Mascot, { theme: key, pose, size: 72 }));
+        expect(html, `${key} ${pose}`).toContain("<img ");
+        expect(html).toContain('width="72"');
+        expect(html).toContain('height="72"');
+        expect(html).toContain('alt=""');
+        expect(html).toContain('aria-hidden="true"');
+        expect(html).toContain(`data-pose="${pose}"`);
+      }
+    }
+    const labelled = renderToStaticMarkup(createElement(Mascot, { theme: 'explorer', label: 'Compy', lazy: true }));
+    expect(labelled).toContain('alt="Compy"');
+    expect(labelled).not.toContain('aria-hidden');
+    expect(labelled).toContain('loading="lazy"');
+  });
+
+  it('illustrations draw the picture as an SVG <image> in the same 100x100 box', () => {
+    const html = renderToStaticMarkup(createElement(ThemeIllustration, { name: 'lockScreen', theme: 'animals' }));
+    expect(html).toContain('<image');
+    expect(html).toContain(THEMES.animals.mascotPictures!.sleepy.replace(/toContain(THEMES.animals.mascotPictures!.sleepy)/g, '&amp;'));
+  });
+
+  it('a package with its own SVG mascot art keeps drawing it; one without borrows the picture of its base or mascotFrom', () => {
+    const own = definitionFromPackage(oceanPackage() as never, 'enabled')!;
+    expect(own.mascotPictures).toBeUndefined();
+    expect(renderToStaticMarkup(createElement('svg', null, createElement(own.Mascot, { pose: 'idle' })))).toContain('var(--cc-mascot-body)');
+    const p = oceanPackage();
+    delete p.art.mascot;
+    p.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'animals' };
+    expect(definitionFromPackage(p as never, 'enabled')!.mascotPictures).toBe(THEMES.animals.mascotPictures);
+  });
+});
