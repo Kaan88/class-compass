@@ -172,6 +172,27 @@ export function Mascot({
   );
 }
 
+/**
+ * Fetches the five pictures of the theme's mascot once the browser is idle (S52, D-S52a), so the first
+ * celebration, drumroll or lock screen does not draw an empty box. For the classroom and teacher
+ * screens only (never the student page, which draws no mascot). Does nothing for SVG mascot art.
+ */
+export function useWarmMascot(theme?: ThemeKey): void {
+  const pictures = useTheme(theme).mascotPictures;
+  useEffect(() => {
+    if (!pictures || typeof window === 'undefined') return;
+    const warm = () => {
+      for (const src of Object.values(pictures)) new Image().src = src;
+    };
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(warm, 1500);
+    return () => clearTimeout(id);
+  }, [pictures]);
+}
+
 /** A theme illustration (lock screen, empty state, threshold, start/end lesson, celebration). Always decorative. */
 export function ThemeIllustration({ name, theme, width = 200, motion }: { name: IllustrationName; theme?: ThemeKey; width?: number; motion?: MotionName }) {
   const def = useTheme(theme);

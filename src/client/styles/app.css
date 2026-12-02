@@ -1619,6 +1619,13 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   display: inline-block;
   flex: none;
 }
+/* A picture mascot is not a file to save or drag: no long-press menu, no selection (S52). */
+img.cc-mascot {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
 /* Theme motions are applied inline (useThemeMotion) and always play once. */
 .cc-illustration {
   display: block;

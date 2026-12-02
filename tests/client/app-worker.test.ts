@@ -282,6 +282,19 @@ describe('the build of the worker (D-190)', () => {
     expect(precacheList(bundle)).toEqual(['/assets/School-1.js', '/assets/app-1.css', '/assets/main-1.js', '/assets/vendor-1.js']);
   });
 
+  it('precaches the picture mascots (S52), whatever else is an asset', () => {
+    const withPictures = {
+      ...bundle,
+      'assets/compy-celebrate-AbC123.webp': { type: 'asset' as const, fileName: 'assets/compy-celebrate-AbC123.webp' },
+      'assets/yildiz-sleepy-Zz9.webp': { type: 'asset' as const, fileName: 'assets/yildiz-sleepy-Zz9.webp' },
+      'assets/other-1.webp': { type: 'asset' as const, fileName: 'assets/other-1.webp' },
+    };
+    const list = precacheList(withPictures);
+    expect(list).toContain('/assets/compy-celebrate-AbC123.webp');
+    expect(list).toContain('/assets/yildiz-sleepy-Zz9.webp');
+    expect(list).not.toContain('/assets/other-1.webp');
+  });
+
   it('has a build id that changes with the files and the worker code', () => {
     const id = buildIdOf(bundle, 'code');
     expect(id).toMatch(/^[0-9a-f]{16}$/u);

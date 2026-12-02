@@ -37,6 +37,9 @@ interface AssetLike {
 }
 type BundleLike = Record<string, ChunkLike | AssetLike>;
 
+/** Hashed built mascot pictures (`src/client/themes/mascots/<name>-<pose>.webp`). */
+const MASCOT_PICTURE = /^assets\/(?:compy|findik|yildiz)-(?:idle|cheer|thinking|celebrate|sleepy)-[^/]+\.webp$/u;
+
 /** Every script and style reachable from the entry chunk named `entry` (static and lazy imports). */
 export function precacheList(bundle: BundleLike, entry = 'main'): string[] {
   const chunks = new Map<string, ChunkLike>();
@@ -56,6 +59,10 @@ export function precacheList(bundle: BundleLike, entry = 'main'): string[] {
     }
   };
   visit(start);
+  // S52 (D-S52a): the picture mascots (15 WebP, about 400 KB) are drawn on the classroom screen offline too
+  // (celebration, lock screen, drumroll). All of them, not only the active theme: a class may change theme
+  // while offline-capable, packages borrow any of them, and 400 KB once per build is small next to the scripts.
+  for (const f of Object.values(bundle)) if (f.type === 'asset' && MASCOT_PICTURE.test(f.fileName)) files.add(f.fileName);
   return [...files].filter((f) => !f.endsWith('.map')).sort().map((f) => `/${f}`);
 }
 

@@ -722,6 +722,8 @@ The three built-in mascots (Compy, Fındık, Yıldız) become pictures; custom-p
 - [x] `<Mascot>` draws an `<img>` (decorative, explicit size, optional lazy loading); illustrations draw the same file as an SVG `<image>`; package SVG mascot art still wins; a package without mascot art gets the picture of `mascotFrom` or its base
 - [x] The old SVG mascot components and their drawing helpers are removed; `mascot-*` tokens stay and no longer recolour the pictures (D-S52b)
 - [x] Tests: `tests/client/mascot-pictures.test.tsx`, `tests/client/themes.test.tsx`, `tests/client/theme-engine.test.tsx`
+- [ ] Linux visual baseline (`e2e/visual-baselines/linux/`) refreshed by the CI `visual_update` workflow after the push (only the win32 baselines were regenerated locally)
+- [ ] Poses of one mascot share one crop (no jump when the pose changes): looked at in the contact sheet, not asserted by a test; the owner's visual check
 - [ ] Owner confirms the `mascot-*` decision (D-S52b) and the look of each mascot on his devices
 - [ ] Check on real devices (phone, classroom screen, hall board), light and dark
 

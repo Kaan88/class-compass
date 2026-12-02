@@ -491,7 +491,7 @@ A theme can do more than recolour the app. Four optional fields (built-in themes
 | `scene` | 1–3 SVG layers of viewport-scale art fixed **behind** the app (a village, a meadow, a classroom wall) | `themes/Scene.tsx` (`ThemeScene`, mounted in the root layout) |
 | `frame` | Card silhouettes (`edge`), a band around chosen board boxes (`trim`) and corner accents (`corners`), **app-defined presets only** | `ui/Frame.tsx` (`FrameOverlay`) on board boxes, student cards, the top bar, the dock, dialogs; app.css for other cards |
 | `ambient` | A silent snowfall or falling leaves on one canvas between the scene and the content | `themes/Ambient.tsx` (`ThemeAmbient`) |
-| `sets` | Choose and recolour built-in sets: the achievement frame, the avatar families shown first, whose mascot to borrow | `achievements/icons.tsx`, the avatar picker, `themes/custom.tsx` |
+| `sets` | Choose and recolour built-in sets: the achievement frame, the avatar families shown first, whose mascot to borrow (a borrowed picture mascot is not recoloured, D-S52b) | `achievements/icons.tsx`, the avatar picker, `themes/custom.tsx` |
 
 The presets and their default colour tokens (generated from `src/shared/themePackage/engine.ts`):
 
@@ -831,7 +831,7 @@ cues from a function in `sequences.ts` too, so reduced motion is handled in one 
 change it, run `validateThemePackage`, import it on Admin → Themes.
 
 **New built-in theme** — `npm run new:theme -- <key>`, then edit `tokens.ts` (colours: keep contrast),
-`art.tsx` (mascot poses, illustrations; only `tok('…')` colours), `index.ts` (motion, `makeSoundPack`
+`art.tsx` (illustrations; only `tok('…')` colours; the mascot is pictures, D-S52a), `index.ts` (motion, `makeSoundPack`
 options, celebration colours). Run `npm run check` and `npx playwright test e2e/catalog.spec.ts`.
 Open `/dev/catalog`: every pose, illustration, sound button and "Play the celebration".
 

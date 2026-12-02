@@ -3,6 +3,7 @@
  * by <Mascot> and as an SVG <image> inside illustrations; a package's own SVG mascot art still wins.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import sharp from 'sharp';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -17,10 +18,14 @@ const oceanPackage = () => JSON.parse(readFileSync(join(import.meta.dirname, '..
 const DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
 
 describe('picture mascots', () => {
-  it('ship 15 WebP files, 512 px wide, all small', () => {
+  it('ship 15 transparent WebP files, 512 x 512, all small', async () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
     expect(files).toHaveLength(15);
-    for (const f of files) expect(statSync(join(DIR, f)).size, f).toBeLessThan(60_000);
+    for (const f of files) {
+      expect(statSync(join(DIR, f)).size, f).toBeLessThan(60_000);
+      const meta = await sharp(join(DIR, f)).metadata();
+      expect([meta.format, meta.width, meta.height, meta.hasAlpha], f).toEqual(['webp', 512, 512, true]);
+    }
   });
 
   it('the three built-in mascot themes have a picture for each pose and no two poses share a file', () => {
@@ -52,7 +57,7 @@ describe('picture mascots', () => {
   it('illustrations draw the picture as an SVG <image> in the same 100x100 box', () => {
     const html = renderToStaticMarkup(createElement(ThemeIllustration, { name: 'lockScreen', theme: 'animals' }));
     expect(html).toContain('<image');
-    expect(html).toContain(THEMES.animals.mascotPictures!.sleepy.replace(/toContain(THEMES.animals.mascotPictures!.sleepy)/g, '&amp;'));
+    expect(html).toContain(THEMES.animals.mascotPictures!.sleepy);
   });
 
   it('a package with its own SVG mascot art keeps drawing it; one without borrows the picture of its base or mascotFrom', () => {

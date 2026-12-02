@@ -58,7 +58,7 @@ describe.each(THEME_LIST.map((d) => [d.key, d] as const))('theme %s', (_key, def
     expect(contrast(def.colors.text, def.colors.bg)).toBeGreaterThanOrEqual(AAA);
   });
 
-  it('fills every illustration and mascot pose with token-coloured SVG; poses are distinct', () => {
+  it('fills every illustration with token-coloured SVG and every mascot pose with its own picture or token-coloured SVG', () => {
     for (const name of ILLUSTRATIONS) {
       const html = svg(createElement(def.illustrations[name]));
       expect(html.length, name).toBeGreaterThan(30);
