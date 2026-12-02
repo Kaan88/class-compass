@@ -313,8 +313,13 @@ it('S45 item 5: a zip bomb is stopped by counting while unpacking: an oversized 
   // More entries than a zip may hold: refused as a whole before any entry is read.
   const many = await zipOf(Array.from({ length: CHARACTER_BATCH.zipMaxEntries + 1 }, (_, i): [string, string] => [`n${i}.txt`, 'x']));
   expect(brief(await batch([['many.zip', many]]))).toEqual([['many.zip', 'ZIP_TOO_MANY_ENTRIES']]);
+  // Skipped entries (a Mac's resource forks) count only towards the directory's hard cap (S49, D-292).
+  const mac = await zipOf([...Array.from({ length: CHARACTER_BATCH.zipMaxEntries + 5 }, (_, i): [string, string] => [`__MACOSX/._n${i}.png`, 'x']), ['mac.png', png]]);
+  expect(brief(await batch([['mac.zip', mac]]))).toEqual([['mac.png', 'Mac']]);
+  const huge = await zipOf(Array.from({ length: CHARACTER_BATCH.zipMaxDirectoryEntries + 1 }, (_, i): [string, string] => [`__MACOSX/._n${i}.png`, 'x']));
+  expect(brief(await batch([['huge.zip', huge]]))).toEqual([['huge.zip', 'ZIP_TOO_MANY_ENTRIES']]);
 
-  expect(uploadedPictures()).toBe(4);
+  expect(uploadedPictures()).toBe(5);
   expect(await tempFiles()).toEqual([]);
 });
 

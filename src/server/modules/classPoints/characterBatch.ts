@@ -105,13 +105,13 @@ const closeZip = (zip: yauzl.ZipFile) => new Promise<void>((resolve) => {
 /** The entries that could be pictures, or why the whole zip is refused. Reads the directory only, one entry at a time. */
 function listZip(zip: yauzl.ZipFile): Promise<ZipEntry[] | Reason> {
   return new Promise((resolve) => {
-    if (zip.entryCount > LIMITS.zipMaxEntries) return resolve('ZIP_TOO_MANY_ENTRIES');
+    if (zip.entryCount > LIMITS.zipMaxDirectoryEntries) return resolve('ZIP_TOO_MANY_ENTRIES');
     const found: ZipEntry[] = [];
     let seen = 0;
     zip.on('error', () => resolve('ZIP_UNREADABLE'));
     zip.on('end', () => resolve(found.length ? found : 'ZIP_EMPTY'));
     zip.on('entry', (entry: yauzl.Entry) => {
-      if (++seen > LIMITS.zipMaxEntries) return resolve('ZIP_TOO_MANY_ENTRIES');
+      if (++seen > LIMITS.zipMaxDirectoryEntries) return resolve('ZIP_TOO_MANY_ENTRIES');
       if (entry.isEncrypted()) return resolve('ZIP_ENCRYPTED');
       const path = zipEntryName(entry.fileNameRaw, (entry.generalPurposeBitFlag & 0x800) !== 0);
       const segments = path.split(/[\\/]/u);
@@ -119,6 +119,8 @@ function listZip(zip: yauzl.ZipFile): Promise<ZipEntry[] | Reason> {
       const fileName = cleanFileName(base);
       // Folders, macOS resource forks, dot files and Windows thumbnails are not the teacher's pictures.
       const skip = base === '' || base.startsWith('.') || segments.includes('__MACOSX') || JUNK_NAMES.has(base.toLowerCase()) || !fileName;
+      // Only an entry that could be a picture counts towards the zip's limit (S49, D-292).
+      if (!skip && found.length >= LIMITS.zipMaxEntries) return resolve('ZIP_TOO_MANY_ENTRIES');
       if (!skip) found.push({ entry, fileName });
       zip.readEntry();
     });

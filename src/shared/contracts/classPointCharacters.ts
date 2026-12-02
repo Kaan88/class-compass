@@ -74,8 +74,13 @@ export const CHARACTER_BATCH = {
   maxBytes: 90 * MB,
   /** One zip as sent. */
   zipMaxBytes: 50 * MB,
-  /** Entries of one zip, folders and skipped files included. */
+  /**
+   * Entries of one zip that could be pictures (folders, `__MACOSX/`, dot files and system files are not counted, S49
+   * D-292), so a Mac zip of 150 pictures (about 300 entries with its resource forks) opens.
+   */
   zipMaxEntries: 200,
+  /** Every entry of one zip's directory, skipped ones included: a hard cap on the work of listing it (S49, D-292). */
+  zipMaxDirectoryEntries: 1000,
   /** Bytes unpacked from zips per request, counted while unpacking. */
   zipMaxInflatedBytes: 100 * MB,
   /** Requests a minute the route takes (its flood guard); the upload page paces its requests to stay under it (S46 review). */

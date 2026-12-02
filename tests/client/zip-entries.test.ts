@@ -122,11 +122,22 @@ describe('zipEntries (S46, D-244)', () => {
     expect(await zipEntries(new File([locked as BlobPart], 'locked.zip'))).toBe('ZIP_ENCRYPTED');
     const many = await zipFile(Array.from({ length: CHARACTER_BATCH.zipMaxEntries + 1 }, (_, i): [string, string] => [`n${i}.txt`, 'x']));
     expect(await zipEntries(many)).toBe('ZIP_TOO_MANY_ENTRIES');
+    // Skipped entries count only towards the directory's hard cap (S49, D-292).
+    const huge = await zipFile(Array.from({ length: CHARACTER_BATCH.zipMaxDirectoryEntries + 1 }, (_, i): [string, string] => [`__MACOSX/._n${i}.png`, 'x']));
+    expect(await zipEntries(huge)).toBe('ZIP_TOO_MANY_ENTRIES');
     expect(await zipEntries(await zipFile([['__MACOSX/._a.png', 'x'], ['.DS_Store', 'x']], { folders: ['pictures'] }))).toBe('ZIP_EMPTY');
     expect(await zipEntries(new File(['this is a text file with a zip name'], 'pictures.zip'))).toBe('ZIP_UNREADABLE');
     const cut = await bytesOf(await zipFile([['a.png', PNG]]));
     expect(await zipEntries(new File([cut.subarray(0, 40) as BlobPart], 'cut.zip'))).toBe('ZIP_UNREADABLE');
   });
+
+  it('a Mac zip of 150 pictures (with a resource fork beside each, over 200 entries in all) opens: only pictures count (S49, D-292)', async () => {
+    const pictures = Array.from({ length: 150 }, (_, i): [string, Uint8Array] => [`Dragon ${i}.png`, PNG]);
+    const forks = Array.from({ length: 150 }, (_, i): [string, string] => [`__MACOSX/._Dragon ${i}.png`, 'x']);
+    const out = (await zipEntries(await zipFile([...pictures, ...forks], { folders: ['__MACOSX'] }))) as ZipContents;
+    expect(out.files).toHaveLength(150);
+    expect(out.refused).toEqual([]);
+  }, 60_000);
 
   it('names with folders, traversal or a drive keep only their base name', async () => {
     const zip = await zipFile([['../../ox.png', PNG], ['/abs.png', PNG], ['C:\\Users\\Fictional\\drive_letter.png', PNG], ['a/../../up and over.png', PNG]]);

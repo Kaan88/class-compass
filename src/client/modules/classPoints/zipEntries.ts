@@ -3,8 +3,11 @@
  * their own names before anything is sent. No new dependency: the zip's directory is read with `Blob.slice` (no full
  * copy) and each entry is inflated with `DecompressionStream('deflate-raw')` (a stored entry is taken as it is).
  *
- * The same limits as the server's (`CHARACTER_BATCH`): at most 200 entries, at most 100 MB unpacked and 8 MB a picture,
- * counted while inflating whatever sizes the zip declares. An encrypted or a ZIP64 archive is refused as a whole.
+ * The limits of `CHARACTER_BATCH`, here for one zip: at most 200 entries that could be pictures among at most 1000
+ * directory entries (skipped ones count only towards the 1000, S49 D-292), at most 100 MB unpacked and 8 MB a picture,
+ * counted while inflating whatever sizes the zip declares. The server applies the same entry limits to each zip it
+ * opens, but its 100 MB unpacking budget is for the whole request, which may hold several zips; it opens a zip only
+ * when the browser could not. An encrypted or a ZIP64 archive is refused as a whole.
  * Folders, `__MACOSX/`, `.DS_Store`, `Thumbs.db`, `desktop.ini` and dot files are skipped without a word; only the base
  * name of an entry is kept (read as UTF-8 or as CP857, `zipEntryName`). Nothing is written anywhere: the pictures are
  * `File`s in memory, checked like chosen pictures.
@@ -109,7 +112,7 @@ export async function zipEntries(zip: File): Promise<ZipContents | ZipRefusal> {
     const end = await endRecord(zip);
     if (!end || end.offset + end.size > zip.size) return 'ZIP_UNREADABLE';
     if (end.zip64) return 'ZIP_UNREADABLE';
-    if (end.entries > CHARACTER_BATCH.zipMaxEntries) return 'ZIP_TOO_MANY_ENTRIES';
+    if (end.entries > CHARACTER_BATCH.zipMaxDirectoryEntries) return 'ZIP_TOO_MANY_ENTRIES';
     const dir = await bytes(zip.slice(end.offset, end.offset + end.size));
     const view = new DataView(dir.buffer, dir.byteOffset, dir.byteLength);
     type Entry = { name: string; method: number; compressed: number; local: number };
@@ -117,7 +120,7 @@ export async function zipEntries(zip: File): Promise<ZipContents | ZipRefusal> {
     let seen = 0;
     for (let p = 0; p + 46 <= dir.length; ) {
       if (view.getUint32(p, true) !== 0x02014b50) return 'ZIP_UNREADABLE';
-      if (++seen > CHARACTER_BATCH.zipMaxEntries) return 'ZIP_TOO_MANY_ENTRIES';
+      if (++seen > CHARACTER_BATCH.zipMaxDirectoryEntries) return 'ZIP_TOO_MANY_ENTRIES';
       const flags = view.getUint16(p + 8, true);
       const method = view.getUint16(p + 10, true);
       const compressed = view.getUint32(p + 20, true);
@@ -131,6 +134,8 @@ export async function zipEntries(zip: File): Promise<ZipContents | ZipRefusal> {
       const segments = path.split(/[\\/]/u);
       const base = segments.at(-1) ?? '';
       if (!base || base.startsWith('.') || segments.includes('__MACOSX') || JUNK.has(base.toLowerCase())) continue;
+      // Only an entry that could be a picture counts towards the zip's limit (S49, D-292).
+      if (entries.length >= CHARACTER_BATCH.zipMaxEntries) return 'ZIP_TOO_MANY_ENTRIES';
       entries.push({ name: base, method, compressed, local });
     }
     if (!entries.length) return 'ZIP_EMPTY';
