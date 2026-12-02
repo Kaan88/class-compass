@@ -48,6 +48,17 @@ describe('nameFromFileName (S46, D-244)', () => {
     ['Copy of tiger.png.png', 'Tiger'],
     ['tiger.avif.png', 'Tiger'],
     ['my.gifts.png', 'My gifts'],
+    // S49 (D-295): version and copy words only at the end; photo and image only with a number; only picture extensions go.
+    ['The_New_Moon.png', 'The New Moon'],
+    ['Son_Ejderha.png', 'Son Ejderha'],
+    ['Final_Boss.png', 'Final Boss'],
+    ['Final_Boss_v2_final.png', 'Final Boss'],
+    ['Photo booth cat.png', 'Photo booth cat'],
+    ['Image of a fox.png', 'Image of a fox'],
+    ['St.Bear', 'St Bear'],
+    ['St.Bear.png', 'St Bear'],
+    ['kopya_fox.png', 'Fox'],
+    ['owl.jfif', 'Owl'],
   ])('%s → %s', (file, name) => expect(nameFromFileName(file)).toBe(name));
 
   it.each([
@@ -62,6 +73,7 @@ describe('nameFromFileName (S46, D-244)', () => {
     'WhatsApp Image 2026-11-30.jpeg',
     'photo_2026.png',
     'image (3).png',
+    'Photo 12.jpg',
     'untitled.png',
     'download.png',
     'scan 4.png',

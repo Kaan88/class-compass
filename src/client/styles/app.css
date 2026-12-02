@@ -2343,9 +2343,10 @@ html:has(.cc-classroom) {
    its shape, so their arrival and their end move nothing. While a module keeps the corner (`data-corner`, whatever
    the totals), the name never reaches under it and the + button sits in the counter row only. */
 .cc-student-grid[data-corner] {
-  /* One line of a name high, so a name runs under the tag from its second line on. As wide as a star and two
-     digits at the tag's size (more digits get a smaller size, `data-digits`), never under 2.4rem. */
-  --cc-card-tag-w: max(2.4rem, calc(var(--cc-card-name, 1rem) * 2.25));
+  /* One line of a name high, so a name runs under the tag from its second line on. As wide as a star and the class's
+     longest total at the tag's size (`--cc-corner-digits`, at least two: the first point moves nothing; S49, D-296: the
+     corner grows with the class's largest total instead of the number shrinking), never under 2.4rem. */
+  --cc-card-tag-w: max(2.4rem, calc(var(--cc-card-name, 1rem) * (0.84 * (1.05 + 0.6 * var(--cc-corner-digits, 2)) + 0.34)));
   --cc-card-tag-h: calc(var(--cc-card-name, 1rem) * 1.12);
 }
 .cc-student-grid[data-corner] .cc-student-card {
@@ -2389,22 +2390,13 @@ html:has(.cc-classroom) {
   background: var(--cc-accent-soft);
   color: var(--cc-text);
   /* The class reads the total from the back of the room: near the name's size (the mockup's 16 px beside a 19 px
-     name), smaller only as the number gets longer, so it stays inside the reserved corner. */
+     name), at every length: the reserved corner is as wide as the class's longest total (S49, D-296). */
   font-size: calc(var(--cc-card-name, 1rem) * 0.84);
   font-weight: 850;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
   pointer-events: none;
-}
-.cc-student-card__tag[data-digits='3'] {
-  font-size: calc(var(--cc-card-name, 1rem) * 0.7);
-}
-.cc-student-card__tag[data-digits='4'] {
-  font-size: calc(var(--cc-card-name, 1rem) * 0.58);
-}
-.cc-student-card__tag[data-digits='5'] {
-  font-size: calc(var(--cc-card-name, 1rem) * 0.48);
 }
 .cc-student-card__tag svg {
   width: 0.95em;
@@ -9497,8 +9489,12 @@ html[data-cursor='off'] * {
 .cc-upload-send {
   align-items: flex-start;
 }
+/* Not ready yet (it still says what is missing when pressed): the secondary look in tokens whose contrast every theme
+   checks (text on surface-2), never a see-through primary, which fell under 4.5:1 (S49, D-297). */
 .cc-upload-send > .cc-btn[aria-disabled='true'] {
-  opacity: 0.75;
+  background: var(--cc-surface-2);
+  border-color: var(--cc-border-strong);
+  color: var(--cc-text);
 }
 .cc-upload-missing {
   font-weight: 700;
@@ -9545,6 +9541,10 @@ html[data-cursor='off'] * {
   height: 100%;
   touch-action: none;
   cursor: grab;
+}
+.cc-circle-adjust__nudge {
+  justify-content: center;
+  gap: 0.35rem;
 }
 .cc-range.cc-circle-adjust__range {
   min-height: var(--cc-touch);

@@ -152,14 +152,17 @@ export async function uploadPictureBatch(ctx: RequestContext, input: z.infer<typ
   let names: string[] = [];
   let fileParts = 0;
 
-  /** Consumes `tmp`. Counts every try, so one request re-encodes at most `maxPictures` pictures. */
+  /**
+   * Consumes `tmp`. Counts every try that is re-encoded, so one request re-encodes at most `maxPictures` pictures. A picture
+   * without a name is refused before it counts or spends the minute's budget (S49, D-293: a .zip of camera-named pictures).
+   */
   async function addPicture(tmp: string, fileName: string, given = '') {
     try {
       if (used.pictures >= LIMITS.maxPictures) return fail(fileName, 'BATCH_FULL');
-      used.pictures += 1;
-      if (!spendPicture(requireUser(ctx).id, ctx.now())) return fail(fileName, 'RATE_LIMITED');
       const name = given || nameFromFileName(fileName, locale);
       if (!name) return fail(fileName, 'NAME_REQUIRED');
+      used.pictures += 1;
+      if (!spendPicture(requireUser(ctx).id, ctx.now())) return fail(fileName, 'RATE_LIMITED');
       const picture = await storeBatchPicture(ctx, tmp, fileName, localized(name));
       results.push({ file: fileName, reason: null, picture });
     } catch (err) {

@@ -662,6 +662,11 @@ export function storableLayout(edited: ClassroomLayout, storedRaw: unknown, show
   // what is available, so it has dropped the parked key; the stored one still holds it (also for "all my classes").
   const kept = base.dock.filter((k) => BOX_CATALOGUE[k].parked && !isAvailable(k) && !placedKeys(out).includes(k));
   if (kept.length) out = { ...cloneLayout(out), dock: [...out.dock, ...kept] };
+  // A parked-kind box the board parked by itself (no room beside its partners, or the last resort for Today's goal, D-245) is not
+  // stored as parked: she did not take it off. Saving an unrelated edit leaves it unplaced, so the board places it again where
+  // there is room. A park she made (touched) or one already stored stays (S49, D-294).
+  const autoParked = out.dock.filter((k) => BOX_CATALOGUE[k].parked && isAvailable(k) && !touched.has(k) && !base.dock.includes(k));
+  if (autoParked.length) out = { ...cloneLayout(out), dock: out.dock.filter((k) => !autoParked.includes(k)) };
   return out;
 }
 

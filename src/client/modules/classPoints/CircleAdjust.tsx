@@ -5,12 +5,14 @@
  * was (S46 review). Without it a picture is centred
  * (the server's centre crop, which the round preview already shows). No brightness, turns or mirror: the teacher's
  * picture is not a photo of a child. The maths is the student editor's (`../../ui/pictureCrop.ts`).
+ * S49 (D-297): four buttons move the picture too, so a screen reader in browse mode (which keeps the arrow keys for itself)
+ * and a touch screen without dragging can move it.
  */
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AVATAR_PICTURE_EDGE } from '../../../shared/avatarPictures.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { IconCheck, IconX } from '../../ui/icons.tsx';
+import { IconCheck, IconDown, IconNext, IconPrev, IconUp, IconX } from '../../ui/icons.tsx';
 import { START, ZOOM_MAX, ZOOM_MIN, clampState, drawInto, keyMove, type EditState, type PictureSource } from '../../ui/pictureCrop.ts';
 
 /** Opens a chosen picture the way the browser shows it (turned by its camera data); null when it cannot be read here. */
@@ -58,12 +60,21 @@ export function CircleAdjust({ source, fileName, initial = START, onDone, onCanc
     drag.current = { ...d, x: e.clientX, y: e.clientY };
     update((s) => ({ ...s, x: s.x + dx, y: s.y + dy }));
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const m = keyMove(e.key, e.shiftKey);
-    if (!m) return;
-    e.preventDefault();
+  const move = (key: string, shift = false) => {
+    const m = keyMove(key, shift);
+    if (!m) return false;
     update((s) => ({ ...s, x: s.x + m.dx, y: s.y + m.dy }));
+    return true;
   };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (move(e.key, e.shiftKey)) e.preventDefault();
+  };
+  const nudges = [
+    { key: 'ArrowLeft', label: t('classPoints.upload.nudgeLeft'), Icon: IconPrev },
+    { key: 'ArrowRight', label: t('classPoints.upload.nudgeRight'), Icon: IconNext },
+    { key: 'ArrowUp', label: t('classPoints.upload.nudgeUp'), Icon: IconUp },
+    { key: 'ArrowDown', label: t('classPoints.upload.nudgeDown'), Icon: IconDown },
+  ] as const;
   return (
     <div
       className="cc-stack cc-circle-adjust"
@@ -96,6 +107,13 @@ export function CircleAdjust({ source, fileName, initial = START, onDone, onCanc
           onPointerCancel={() => (drag.current = null)}
           aria-hidden="true"
         />
+      </div>
+      <div className="cc-row cc-wrap cc-circle-adjust__nudge" role="group" aria-label={t('classPoints.upload.nudge')}>
+        {nudges.map(({ key, label, Icon }) => (
+          <Button key={key} size="small" aria-label={label} onPress={() => move(key)} data-testid={`circle-adjust-${key}`}>
+            <Icon />
+          </Button>
+        ))}
       </div>
       <div className="cc-field">
         <label htmlFor={`${id}-zoom`} className="cc-field__label">

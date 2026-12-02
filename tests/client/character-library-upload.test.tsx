@@ -45,20 +45,23 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
 let zipGate: Promise<void> | null = null;
 /** While set, what the zip reader answers instead of reading the zip (fifth review: refusals a real zip of 100 MB would give). */
 let zipAnswer: unknown = null;
+/** The unpacking budget each zip was opened with (S49, D-293). */
+const zipBudgets: Array<number | undefined> = [];
 vi.mock('../../src/client/modules/classPoints/zipEntries.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/client/modules/classPoints/zipEntries.ts')>();
   return {
     ...actual,
-    zipEntries: async (f: File) => {
+    zipEntries: async (f: File, maxBytes?: number) => {
+      zipBudgets.push(maxBytes);
       if (zipGate) await zipGate;
       if (zipAnswer) return zipAnswer;
-      return actual.zipEntries(f);
+      return actual.zipEntries(f, maxBytes);
     },
   };
 });
 
 const { CharacterLibrary } = await import('../../src/client/modules/classPoints/CharacterLibrary.tsx');
-const { clearPacingLog, missingLine, paceDelay, requestsOf } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
+const { clearPacingLog, missingLine, paceDelay, requestsOf, ZIP_MEMORY_BYTES } = await import('../../src/client/modules/classPoints/CharacterUpload.tsx');
 
 const created: string[] = [];
 const revoked: string[] = [];
@@ -133,7 +136,7 @@ it('CPT-20: thumbnails come at once, before the tick; names from usable file nam
   expect(screen.getAllByTestId('character-name-needed')).toHaveLength(1);
   expect(screen.getByTestId('character-name-needed').textContent).toBe(en['classPoints.upload.nameNeeded']);
   const reasons = screen.getAllByTestId('character-upload-reason').map((r) => r.textContent);
-  expect(reasons).toEqual([en['classPoints.upload.reason.tooBig'].replace('{size}', '12.4 MB'), en['classPoints.upload.reason.notPicture']]);
+  expect(reasons).toEqual([en['classPoints.upload.reason.tooBig'].replace('{size}', '12.4 MB').replace('{max}', '8 MB'), en['classPoints.upload.reason.notPicture']]);
   // A refused file has only Remove; the count leaves it out.
   const refused = items().filter((li) => li.hasAttribute('data-refused'));
   expect(refused).toHaveLength(2);
@@ -275,6 +278,35 @@ it('fifth review: the pacing log outlives the section: leaving the page and comi
   await waitFor(() => expect(uploads).toHaveLength(4));
 });
 
+it('S49 (D-293): pictures unpacked from .zip files are held up to a page-wide budget; a .zip past it says to add those first', async () => {
+  /** A picture of `mb` MB without allocating it (the size is all the page reads before sending). */
+  const sized = (name: string, mb: number) => {
+    const f = picture(name);
+    Object.defineProperty(f, 'size', { value: mb * 1024 * 1024 });
+    return f;
+  };
+  const MB_HELD = ZIP_MEMORY_BYTES / (1024 * 1024);
+  zipAnswer = { files: Array.from({ length: Math.floor((MB_HELD - 40) / 8) }, (_, i) => sized(`Owl_${i}.png`, 8)), refused: [] };
+  renderPage();
+  await choose([new File([new Uint8Array(4)], 'first.zip', { type: 'application/zip' })]);
+  await waitFor(() => expect(items().length).toBeGreaterThan(0));
+  // The next .zip may unpack only what is left of the page's budget.
+  zipAnswer = { files: [sized('Moth.png', 8)], refused: [{ name: 'Big_Moth.png', reason: 'BATCH_TOO_LARGE' }] };
+  await choose([new File([new Uint8Array(4)], 'second.zip', { type: 'application/zip' })]);
+  expect(zipBudgets.at(-1)).toBe(ZIP_MEMORY_BYTES - Math.floor((MB_HELD - 40) / 8) * 8 * 1024 * 1024);
+  const full = en['classPoints.upload.reason.zipMemory'].replace('{size}', '200 MB');
+  await waitFor(() => expect(screen.getAllByTestId('character-upload-reason').map((r) => r.textContent)).toEqual([en['classPoints.upload.reason.inZip'].replace('{zip}', 'second.zip').replace('{reason}', full)]));
+  // Filled up: a further .zip is not opened at all.
+  zipAnswer = { files: Array.from({ length: 5 }, (_, i) => sized(`Bat_${i}.png`, 8)), refused: [] };
+  await choose([new File([new Uint8Array(4)], 'third.zip', { type: 'application/zip' })]);
+  const opened = zipBudgets.length;
+  await choose([new File([new Uint8Array(4)], 'fourth.zip', { type: 'application/zip' })]);
+  expect(zipBudgets.length).toBe(opened);
+  expect(screen.getAllByTestId('character-upload-reason').at(-1)!.textContent).toBe(full);
+  // A file from a .zip is labelled with its own parameter, not as a reason.
+  expect(items()[0]!.textContent).toContain(en['classPoints.upload.fileInZip'].replace('{zip}', 'first.zip').replace('{file}', 'Owl_0.png'));
+});
+
 it('CPT-20: the page holds at most the per-minute budget of pictures and says so', async () => {
   renderPage();
   await choose(Array.from({ length: CHARACTER_PICTURES_PER_MINUTE + 3 }, (_, i) => picture(`owl ${i}.png`)));
@@ -285,7 +317,7 @@ it('CPT-20: the page holds at most the per-minute budget of pictures and says so
 it('review: the size of a picture that is too big is written the Turkish way on a Turkish page (12,4 MB)', async () => {
   renderPage('tr');
   await choose([picture('buyuk_resim.png', 12.4 * 1024 * 1024 + 1)]);
-  expect(screen.getByTestId('character-upload-reason').textContent).toBe(tr['classPoints.upload.reason.tooBig'].replace('{size}', '12,4 MB'));
+  expect(screen.getByTestId('character-upload-reason').textContent).toBe(tr['classPoints.upload.reason.tooBig'].replace('{size}', '12,4 MB').replace('{max}', '8 MB'));
 });
 
 it('review: pictures chosen while an upload runs stay in the list, and only the pictures sent are cleared', async () => {
@@ -736,5 +768,47 @@ it('D-243 (owner item 3): character and avatar pictures are circles everywhere; 
     const radii = rules.filter((r) => own.test(r.selector)).flatMap((r) => [...r.body.matchAll(/border-radius:\s*([^;]+);/gu)].map((m) => m[1]!.trim()));
     expect(radii.length, cls).toBeGreaterThan(0);
     for (const v of radii) expect(['50%', '999px'], `${cls}: ${v}`).toContain(v);
+  }
+});
+
+it('S49 (D-297): the picture moves with four buttons too (a screen reader in browse mode keeps the arrow keys for itself)', async () => {
+  const ctx = { clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), setTransform: vi.fn(), filter: 'none' };
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never);
+  HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback) {
+    cb(new Blob(['png'], { type: 'image/png' }));
+  };
+  try {
+    const { CircleAdjust } = await import('../../src/client/modules/classPoints/CircleAdjust.tsx');
+    const done = vi.fn();
+    render(
+      <I18nProvider locale="en">
+        <CircleAdjust source={{ width: 800, height: 400, draw: {} as CanvasImageSource }} fileName="Pebble_Bot.png" onDone={done} onCancel={() => undefined} />
+      </I18nProvider>,
+    );
+    const group = screen.getByRole('group', { name: en['classPoints.upload.nudge'] });
+    for (const k of ['nudgeLeft', 'nudgeRight', 'nudgeUp', 'nudgeDown'] as const) expect(within(group).getByRole('button', { name: en[`classPoints.upload.${k}`] })).toBeTruthy();
+    // A wide picture moves sideways: right twice, left once is one step right of the centre, the same as one arrow key.
+    fireEvent.click(within(group).getByRole('button', { name: en['classPoints.upload.nudgeRight'] }));
+    fireEvent.click(within(group).getByRole('button', { name: en['classPoints.upload.nudgeRight'] }));
+    fireEvent.click(within(group).getByRole('button', { name: en['classPoints.upload.nudgeLeft'] }));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('circle-adjust-done'));
+    });
+    const byButtons = done.mock.calls[0]![1] as { x: number };
+    cleanup();
+    const keys = vi.fn();
+    render(
+      <I18nProvider locale="en">
+        <CircleAdjust source={{ width: 800, height: 400, draw: {} as CanvasImageSource }} fileName="Pebble_Bot.png" onDone={keys} onCancel={() => undefined} />
+      </I18nProvider>,
+    );
+    fireEvent.keyDown(screen.getByTestId('circle-adjust-stage'), { key: 'ArrowRight' });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('circle-adjust-done'));
+    });
+    expect((keys.mock.calls[0]![1] as { x: number }).x).toBe(byButtons.x);
+    expect(byButtons.x).not.toBe(0);
+  } finally {
+    getContext.mockRestore();
   }
 });

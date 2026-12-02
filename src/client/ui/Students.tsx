@@ -409,7 +409,7 @@ export function StudentCard({
         ) : null}
       </div>
       {cornerTag ? (
-        <span className="cc-student-card__tag" role="img" aria-label={cornerTag.label} data-digits={cornerTag.value >= 100 ? Math.min(5, String(cornerTag.value).length) : undefined}>
+        <span className="cc-student-card__tag" role="img" aria-label={cornerTag.label}>
           <IconStar />
           {cornerTag.value}
         </span>
@@ -424,13 +424,27 @@ export function StudentCard({
   );
 }
 
+/** The digits the corner is kept for: the class's longest total, at least two (the first point moves nothing; S49, D-296). */
+export const cornerDigits = (values: Iterable<number>): number => {
+  let most = 2;
+  for (const v of values) most = Math.max(most, String(Math.max(0, Math.trunc(v))).length);
+  return most;
+};
+
 /**
  * Grid of student cards; switches to a compact density above 24 students (CRD-3). `corner` keeps every card's
- * top-right corner free for a `cornerTag` (S46, D-242), whatever the values, so the first point moves nothing.
+ * top-right corner free for a `cornerTag` (S46, D-242), whatever the values, so the first point moves nothing; it is as
+ * wide as `digits` digits (`cornerDigits` of the class's totals), so a long total keeps the tag's size (S49, D-296).
  */
-export function StudentGrid({ children, count, label, corner = false }: { children: React.ReactNode; count: number; label: string; corner?: boolean }) {
+export function StudentGrid({ children, count, label, corner = false, digits = 2 }: { children: React.ReactNode; count: number; label: string; corner?: boolean; digits?: number }) {
   return (
-    <section className="cc-student-grid" data-density={count > 24 ? 'compact' : 'regular'} data-corner={corner ? '' : undefined} aria-label={label}>
+    <section
+      className="cc-student-grid"
+      data-density={count > 24 ? 'compact' : 'regular'}
+      data-corner={corner ? '' : undefined}
+      style={corner ? ({ '--cc-corner-digits': String(digits) } as CSSProperties) : undefined}
+      aria-label={label}
+    >
       {children}
     </section>
   );

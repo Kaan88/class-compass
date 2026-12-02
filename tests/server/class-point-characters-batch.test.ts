@@ -384,6 +384,17 @@ it('S45 item 7 (CPT-12): the library tells the page whether uploads are switched
   expect((await ok(s.teacherA.get(LIB))).uploadsEnabled).toBe(false);
 });
 
+it('S49 (D-293): a picture without a usable name is refused before it spends the picture budget of the minute', async () => {
+  await media(true);
+  const png = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#459db2' } }).png().toBuffer();
+  // A zip of camera-named pictures: every one is NAME_REQUIRED and none is re-encoded or counted.
+  const camera = await zipOf(Array.from({ length: CHARACTER_BATCH.maxPictures }, (_, i): [string, Buffer] => [`IMG_${2000 + i}.png`, png]));
+  expect((await batch([['camera.zip', camera]])).every((r) => r.reason === 'NAME_REQUIRED')).toBe(true);
+  // The budget of 150 a minute is untouched: three full batches still go in.
+  const many = (n: number, tag: string): Part[] => Array.from({ length: n }, (_, i) => [`${tag} ${i}.png`, png] as Part);
+  for (const tag of ['one', 'two', 'three']) expect((await batch(many(CHARACTER_BATCH.maxPictures, tag))).every((r) => r.reason === null)).toBe(true);
+});
+
 it('review: the picture budget counts pictures, not requests: 150 a minute per account across batches and single uploads (D-236)', async () => {
   await media(true);
   const png = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#459db2' } }).png().toBuffer();

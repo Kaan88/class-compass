@@ -1,6 +1,6 @@
 # S47 Student page redesign: Simple and Full layouts (brief)
 
-Status: brief, 2026-12-02. S47a is built (settings, server checks, teacher panel, pin, stars; D-260 to D-265 and D-269 recorded; migration `drizzle/0049_s47_student_page.sql`, which is **deleted and generated again after the final rebase on `origin/main`**, AGENTS.md Stage workflow step 4). S47b is built (one frame, home goal card, goal list and one-goal screen, Full in the new design; D-266 to D-268 and D-270). S47c is built (the Simple layout; D-271 to D-273). S47d is built (Listen, the special pages, guides, pictures, the budget; D-274 to D-276). Three review rounds are fixed (D-277, D-278, D-279; the third also retook the guide screenshots of the student page). Open are the person and CI checks of section 9. The owner's decisions below are final; a builder works
+Status: brief, 2026-12-02. S47a is built (settings, server checks, teacher panel, pin, stars; D-260 to D-265 and D-269 recorded; migration `drizzle/0049_s47_student_page.sql`, which is **deleted and generated again after the final rebase on `origin/main`**, AGENTS.md Stage workflow step 4). S47b is built (one frame, home goal card, goal list and one-goal screen, Full in the new design; D-266 to D-268 and D-270). S47c is built (the Simple layout; D-271 to D-273). S47d is built (Listen, the special pages, guides, pictures, the budget; D-274 to D-276). Five review rounds are fixed (D-277 to D-281; the third also retook the guide screenshots of the student page), and the Fable review's findings in S49 (D-287, D-289, D-290 and the S49 brief). Open are the person and CI checks of section 9. The owner's decisions below are final; a builder works
 from this file, part by part, in the order of "Build parts". Decision numbers D-260 onward belong to
 S47 (the parallel stage S46, Class Points round 2, holds D-241 to D-259). All names in this file and in
 the mockup are fictional.
@@ -472,7 +472,8 @@ rejected request), Leave confirm and the left page, the loading page.
 
 Today (D-151, D-182, D-191): 346.7 kB gzip before the first render, entry 10.7 kB; the budget is
 460 kB / 26 kB (`scripts/student-budget.ts`). S47 aims to stay under **375 kB / 13 kB** without
-changing the budget:
+changing the budget. *Result (D-276):* 371.6 kB (the 375 kB aim met) with an entry of 16.9 kB, so the 13 kB entry aim was
+**missed**: the home path is eager on purpose (no loading frame on home); the budget itself was kept.
 
 - The home path (shell, top bar, home, the goal list and the one-goal screen, the face component)
   is eager; MyGoals stays eager as `tests/scripts/student-imports.test.ts` requires.

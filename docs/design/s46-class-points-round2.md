@@ -1,6 +1,6 @@
 # S46 Class Points round 2: stage brief
 
-Status: built (S46, 2026-12-01 to 12-02; reviewed five times, not deployed). Where the build differs from this brief, the
+Status: built (S46, 2026-12-01 to 12-02; reviewed seven times, then by Fable with the fixes in S49, not deployed). Where the build differs from this brief, the
 decisions say so: D-241 (level meter), D-242 (card total and "just got" band), D-243 (circles, chooser), D-244 (upload flow),
 D-245 (board layout; the timer row is `routine 5 | timer 4 | counters 3`, not the widths in 7.2 and 7.3). Source: the owner's feedback of 2026-12-01 on the test site,
 answered against the mockup page `docs/design/class-points-mockups/round2-cards-upload.html` (Option C

@@ -106,8 +106,11 @@ async function readEntry(data: Blob, method: number, budget: { left: number }): 
   return out;
 }
 
-/** The pictures of a zip (and the entries left out, with why), or why the whole zip cannot be opened. */
-export async function zipEntries(zip: File): Promise<ZipContents | ZipRefusal> {
+/**
+ * The pictures of a zip (and the entries left out, with why), or why the whole zip cannot be opened. `maxBytes` is the
+ * unpacking budget (the zip's limit, or less when the page holds other unpacked pictures, S49 D-293).
+ */
+export async function zipEntries(zip: File, maxBytes: number = CHARACTER_BATCH.zipMaxInflatedBytes): Promise<ZipContents | ZipRefusal> {
   try {
     const end = await endRecord(zip);
     if (!end || end.offset + end.size > zip.size) return 'ZIP_UNREADABLE';
@@ -140,7 +143,7 @@ export async function zipEntries(zip: File): Promise<ZipContents | ZipRefusal> {
     }
     if (!entries.length) return 'ZIP_EMPTY';
     const out: ZipContents = { files: [], refused: [] };
-    const budget = { left: CHARACTER_BATCH.zipMaxInflatedBytes };
+    const budget = { left: Math.min(maxBytes, CHARACTER_BATCH.zipMaxInflatedBytes) };
     for (const e of entries) {
       const head = await bytes(zip.slice(e.local, e.local + 30));
       const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);

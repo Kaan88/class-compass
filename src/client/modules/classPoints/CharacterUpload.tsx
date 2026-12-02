@@ -40,6 +40,12 @@
  * the page left) is released at once. The waiting line counts down (visible) and is said once per wait, in the singular for
  * one second. A .zip sent as it is says what to do with its pictures past the limit (split the .zip), not "the next group". A
  * HEIC picture says to save it as a JPG, not "not a picture".
+ *
+ * S49 (D-293): the pictures a .zip opened here are held in memory (chosen pictures are files on the device), so the page
+ * holds at most `ZIP_MEMORY_BYTES` of them at a time: a .zip opened past that brings no more pictures and says to add those
+ * first. Thumbnails are decoded off the main thread and only when they come into view (`decoding`, `loading`). The list is
+ * changed only through `commit`, which computes the next list first and then calls the setters (never a setter or a
+ * release inside a state updater, which React may run twice).
  */
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -81,6 +87,10 @@ export interface UploadItem {
 const PICTURE_TYPES = /^image\/(?:jpeg|png|webp)$/u;
 const PICTURE_NAMES = /\.(?:jpe?g|png|webp)$/iu;
 const MB = 1024 * 1024;
+/** Bytes of pictures from .zip files the page holds in memory at a time (S49, D-293): twice one zip's unpacking limit. */
+export const ZIP_MEMORY_BYTES = 2 * C.CHARACTER_BATCH.zipMaxInflatedBytes;
+/** Bytes of the listed pictures that live in memory (unpacked from a .zip here). */
+const heldBytes = (items: readonly UploadItem[]) => items.reduce((n, i) => n + (i.zipName && !i.refused ? i.file.size : 0), 0);
 /** Room for the multipart headers of a request (the server counts the files' bytes only, but a proxy counts the body). */
 const REQUEST_BYTES = C.CHARACTER_BATCH.maxBytes - MB;
 let seq = 0;
@@ -165,6 +175,12 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   const qc = useQueryClient();
   const uid = useId();
   const [items, setItems] = useState<UploadItem[]>([]);
+  /** The list as last committed: what the next change starts from, also in an async step that began before a render. */
+  const itemsNow = useRef<UploadItem[]>([]);
+  const commit = (next: UploadItem[]) => {
+    itemsNow.current = next;
+    setItems(next);
+  };
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tooMany, setTooMany] = useState(false);
@@ -244,7 +260,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     const picture = file.size > 0 && (PICTURE_TYPES.test(file.type) || (!file.type && PICTURE_NAMES.test(file.name)) || (file.type === 'application/octet-stream' && PICTURE_NAMES.test(file.name)));
     // A HEIC picture (an iPhone's, or a .zip of them) says what to do, as the server did before S46 (sixth review).
     const notPicture: Text = isHeic(file) ? { key: 'classPoints.character.batch.reason.IMAGE_HEIC' } : { key: 'classPoints.upload.reason.notPicture' };
-    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: formatBytes(file.size, locale) } } : picture ? null : notPicture;
+    const refused: Text | null = tooBig ? { key: 'classPoints.upload.reason.tooBig', values: { size: formatBytes(file.size, locale), max: formatBytes(UPLOAD_LIMITS.character_picture, locale) } } : picture ? null : notPicture;
     return { id: `u${(seq += 1)}`, file, kind: 'picture', url: picture && !tooBig ? makeUrl(file) : null, name: refused ? '' : nameFromFileName(file.name, nameLocale), ...(zipName ? { zipName } : {}), refused, adjusted: null, edit: null };
   };
   const refusedItem = (fileName: string, reason: Text): UploadItem => ({ id: `u${(seq += 1)}`, file: new File([], fileName), kind: 'picture', url: null, name: '', refused: reason, adjusted: null, edit: null });
@@ -262,47 +278,55 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
         if (!isZip(f)) next.push(pictureItem(f));
         else if (!canOpenZips()) next.push({ id: `u${(seq += 1)}`, file: f, kind: 'zip', url: null, name: '', refused: null, adjusted: null, edit: null });
         else {
-          const inside = await zipEntries(f);
+          // What is left of the page's memory for unpacked pictures (D-293): the list now plus what this choice opened so far.
+          const left = ZIP_MEMORY_BYTES - heldBytes(itemsNow.current) - heldBytes(next);
+          const memoryFull = { key: 'classPoints.upload.reason.zipMemory', values: { size: formatBytes(ZIP_MEMORY_BYTES, locale) } } as const;
+          if (left <= 0) {
+            next.push(refusedItem(f.name, memoryFull));
+            continue;
+          }
+          const inside = await zipEntries(f, Math.min(left, C.CHARACTER_BATCH.zipMaxInflatedBytes));
           // Advice that fits a .zip opened here: nothing of it is sent, so there is no "next group" (fifth review).
           if (inside === 'ZIP_UNREADABLE') next.push(refusedItem(f.name, { key: 'classPoints.upload.reason.zipUnreadable' }));
           else if (typeof inside === 'string') next.push(refusedItem(f.name, { key: `classPoints.character.batch.reason.${inside}` }));
           else {
             for (const p of inside.files) next.push(pictureItem(p, f.name));
-            const unpackLimit = t('classPoints.upload.reason.zipUnpackLimit', { size: formatBytes(C.CHARACTER_BATCH.zipMaxInflatedBytes, locale) });
-            for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: r.reason === 'BATCH_TOO_LARGE' ? unpackLimit : t(`classPoints.character.batch.reason.${r.reason}`) } }));
+            // A picture past the budget: the zip's own unpacking limit, or the page's memory when that was the smaller one.
+            const overBudget = left < C.CHARACTER_BATCH.zipMaxInflatedBytes ? t(memoryFull.key, memoryFull.values) : t('classPoints.upload.reason.zipUnpackLimit', { size: formatBytes(C.CHARACTER_BATCH.zipMaxInflatedBytes, locale) });
+            for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: r.reason === 'BATCH_TOO_LARGE' ? overBudget : t(`classPoints.character.batch.reason.${r.reason}`) } }));
           }
         }
       }
     } finally {
       if (opens) setOpening((n) => n - 1);
     }
-    setItems((cur) => {
-      const room = C.CHARACTER_PICTURES_PER_MINUTE - cur.filter((i) => !i.refused).length;
-      const kept: UploadItem[] = [];
-      let used = 0;
-      for (const it of next) {
-        if (it.refused || used < room) {
-          kept.push(it);
-          if (!it.refused) used += 1;
-        } else dropUrl(it.url);
-      }
-      setTooMany(kept.length < next.length);
-      return [...cur, ...kept];
-    });
+    const cur = itemsNow.current;
+    const room = C.CHARACTER_PICTURES_PER_MINUTE - cur.filter((i) => !i.refused).length;
+    const kept: UploadItem[] = [];
+    const dropped: UploadItem[] = [];
+    let used = 0;
+    for (const it of next) {
+      if (it.refused || used < room) {
+        kept.push(it);
+        if (!it.refused) used += 1;
+      } else dropped.push(it);
+    }
+    commit([...cur, ...kept]);
+    for (const it of dropped) dropUrl(it.url);
+    setTooMany(dropped.length > 0);
   }
 
-  const update = (id: string, patch: Partial<UploadItem>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const update = (id: string, patch: Partial<UploadItem>) => commit(itemsNow.current.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   /** Remove gives the focus to the next picture's Remove button, or the one before, or the file picker when none is left. */
   const remove = (id: string) => {
-    const at = items.findIndex((i) => i.id === id);
-    const next = items[at + 1] ?? items[at - 1];
+    const cur = itemsNow.current;
+    const at = cur.findIndex((i) => i.id === id);
+    const next = cur[at + 1] ?? cur[at - 1];
     focusAfter.current = next ? `${uid}-remove-${next.id}` : `${uid}-files`;
-    setItems((cur) => {
-      const it = cur.find((i) => i.id === id);
-      if (it) dropUrl(it.url);
-      if (adjusting?.id === id) adjust(null);
-      return cur.filter((i) => i.id !== id);
-    });
+    const it = cur[at];
+    commit(cur.filter((i) => i.id !== id));
+    if (it) dropUrl(it.url);
+    if (adjustingId.current === id) adjust(null);
   };
   const startAdjust = async (it: UploadItem) => {
     adjust({ id: it.id, source: undefined });
@@ -345,7 +369,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     const failed: Failure[] = [];
     const blobOf = (i: UploadItem) => (i.adjusted ? new File([i.adjusted], i.file.name, { type: 'image/png' }) : i.file);
     // Pictures chosen or dropped while this runs are not part of it: only these leave the list at the end.
-    const sent = items;
+    const sent = itemsNow.current;
     /**
      * Waits (saying so) until the request may go without passing the route's or the budget's minute. The request is logged
      * when its answer comes (`settled`): the server spends the budget while it reads and re-encodes each picture, which can
@@ -420,7 +444,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
     const keep = new Set(failed.flatMap((f) => (f.item ? [f.item.id] : [])));
     for (const i of sent) if (!keep.has(i.id)) dropUrl(i.url);
     const sentIds = new Set(sent.map((i) => i.id));
-    setItems((cur) => cur.filter((i) => !sentIds.has(i.id)));
+    commit(itemsNow.current.filter((i) => !sentIds.has(i.id)));
     setTicked(false);
     setTooMany(false);
     setBusy(false);
@@ -432,7 +456,7 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
   const retry = () => {
     if (!outcome) return;
     const back = outcome.failed.flatMap((f) => (f.item ? [f.item] : []));
-    setItems((cur) => [...cur, ...back]);
+    commit([...itemsNow.current, ...back]);
     setOutcome({ ...outcome, failed: outcome.failed.filter((f) => !f.item) });
   };
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -476,14 +500,14 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
               return (
                 <li key={it.id} className="cc-upload-item" data-refused={it.refused ? '' : undefined} data-adjusting={open ? '' : undefined} data-testid="character-upload-item">
                   {it.url ? (
-                    <img className="cc-character-art cc-upload-item__art" src={it.url} alt="" onError={() => !it.refused && !it.adjusted && update(it.id, { refused: { key: 'classPoints.upload.reason.notPicture' }, name: '' })} />
+                    <img className="cc-character-art cc-upload-item__art" src={it.url} alt="" decoding="async" loading="lazy" onError={() => !it.refused && !it.adjusted && update(it.id, { refused: { key: 'classPoints.upload.reason.notPicture' }, name: '' })} />
                   ) : (
                     <span className="cc-character-art cc-upload-item__art cc-upload-item__none" aria-hidden="true">
                       {it.kind === 'zip' ? <IconNote /> : <IconImage />}
                     </span>
                   )}
                   <p id={fileId} className="cc-upload-item__file">
-                    {it.zipName ? t('classPoints.upload.reason.inZip', { zip: it.zipName, reason: it.file.name }) : it.file.name}
+                    {it.zipName ? t('classPoints.upload.fileInZip', { zip: it.zipName, file: it.file.name }) : it.file.name}
                   </p>
                   {it.refused ? (
                     <p className="cc-row cc-upload-item__reason" data-testid="character-upload-reason">

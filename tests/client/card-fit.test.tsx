@@ -17,7 +17,7 @@ import { cardShapeOf, useCardsBelow } from '../../src/client/modules/lessons/boa
 import { FIT_START, FIT_STEPS, chooseFitStep, type FitMeasure } from '../../src/client/modules/lessons/board/cardFit.ts';
 import { lessonKey } from '../../src/client/modules/lessons/lessonClient.ts';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
-import { LINE_LEAVE_MS, StudentCard, StudentGrid, fitJustGotWords, placeJustGot, type StudentCardLine } from '../../src/client/ui/Students.tsx';
+import { LINE_LEAVE_MS, StudentCard, StudentGrid, cornerDigits, fitJustGotWords, placeJustGot, type StudentCardLine } from '../../src/client/ui/Students.tsx';
 import { act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { IconTrophy } from '../../src/client/ui/icons.tsx';
@@ -333,6 +333,30 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     // Animations only on a plus; never an ellipsis on the card.
     for (const m of css.matchAll(/([^{}]*\.cc-student-card__just-got[^{}]*)\{([^}]*)\}/gu)) if (/animation/u.test(m[2]!)) expect(m[1]).toContain("[data-sign='plus']");
     expect(css).not.toMatch(/\.cc-student-card[^{]*\{[^}]*text-overflow: ellipsis/u);
+  });
+});
+
+describe('S49 (D-296, CPT-10): the corner is as wide as the class’s longest total; the number keeps its size', () => {
+  it('counts the digits of the longest total, at least two', () => {
+    expect(cornerDigits([])).toBe(2);
+    expect(cornerDigits([0, 3, 7])).toBe(2);
+    expect(cornerDigits([5, 120, 99])).toBe(3);
+    expect(cornerDigits([12345, 4])).toBe(5);
+  });
+
+  it('the grid carries the digits; the style sheet sizes the corner by them and never shrinks the number', () => {
+    render(
+      <I18nProvider locale="en">
+        <StudentGrid count={1} label="Cards" corner digits={5}>
+          <span />
+        </StudentGrid>
+      </I18nProvider>,
+    );
+    const grid = screen.getByRole('region', { name: 'Cards' });
+    expect(grid.style.getPropertyValue('--cc-corner-digits')).toBe('5');
+    const css = readFileSync('src/client/styles/app.css', 'utf8');
+    expect(css).toContain('var(--cc-corner-digits, 2)');
+    expect(css).not.toContain("cc-student-card__tag[data-digits");
   });
 });
 

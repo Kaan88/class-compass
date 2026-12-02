@@ -483,6 +483,29 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(board.dock).toContain('classPointsBoard');
     });
 
+    it('a box the board parked by itself is not stored as removed when she saves another edit; a box she took off is (S49, D-294)', () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
+      const full = effectiveLayout(null, points);
+      full.rows[0]!.boxes = [{ key: 'routine', w: 5 }, { key: 'core.timer', w: 3 }, { key: 'groups', w: 4 }];
+      full.dock = full.dock.filter((k) => k !== 'groups');
+      const board = effectiveLayout(full, withGoal);
+      expect(board.dock).toContain('classPointsBoard'); // the last resort for Today's goal
+      // She moves another dock button only: the park is not stored.
+      const at = board.dock.indexOf('classPoints');
+      const edited = moveInDock(board, board.dock[at]!, at > 0 ? -1 : 1);
+      const stored = storableLayout(edited, full, board, withGoal, new Set<BoxKey>(['classPoints']));
+      expect(layoutIssues(stored)).toEqual([]);
+      expect(placedKeys(stored)).not.toContain('classPointsBoard');
+      // Read again it is a box the board still has to place (a new box, not one she took off): the same board as before the save,
+      // parked only while its partners' row has no room; the stored layout holds no park she did not make.
+      expect(effectiveLayout(stored, withGoal)).toEqual(edited);
+      // She took it off herself: that is stored, and it stays off.
+      const removed = toDock(effectiveLayout(null, points), 'classPointsBoard');
+      const mine = storableLayout(removed, null, effectiveLayout(null, points), points, new Set<BoxKey>(['classPointsBoard']));
+      expect(mine.dock).toContain('classPointsBoard');
+      expect(findBox(effectiveLayout(mine, points), 'classPointsBoard')).toBeNull();
+    });
+
     it('"Show as a box" for the parked box makes room the same way, without a new row (S46, D-245)', () => {
       const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
       // A layout saved in S45 with the goal on: the box auto-parked (stored in the dock), focus 3 | goal 4 | counters 5.

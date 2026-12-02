@@ -11,7 +11,7 @@ import { motionAllowed, useDisplay } from '../../../lib/display.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
 import { Button } from '../../../ui/Button.tsx';
 import { IconChevronDown, IconChevronUp } from '../../../ui/icons.tsx';
-import { StudentCard, StudentGrid } from '../../../ui/Students.tsx';
+import { cornerDigits, StudentCard, StudentGrid } from '../../../ui/Students.tsx';
 import { slotForBox, useStudentCardAddons, type ClassroomContext, type StudentCardExtras } from '../../registry.ts';
 import { LessonTimer } from '../LessonTimer.tsx';
 import { useLessonRoster } from '../lessonClient.ts';
@@ -93,8 +93,10 @@ function StudentsBox({ context, lesson }: { context: ClassroomContext; lesson: L
   // What changes a card's height (not a passing notice, a corner tag or a "just got" line, which are drawn over the card,
   // S46, D-242): the fit measures again when it changes.
   const corner = addons.some((a) => a.reservesCorner);
+  // The corner is as wide as the class's longest total (S49, D-296): it changes the name's room, so the fit measures again.
+  const digits = cornerDigits(students.map((s) => extras.get(s.id)?.cornerTag?.value ?? 0));
   const cardShape = students.map((s) => cardShapeOf(extras.get(s.id)!));
-  useCardFit(sectionRef, [gridOpen, students.length, cardShape.join('|'), addons.some((a) => a.header), corner]);
+  useCardFit(sectionRef, [gridOpen, students.length, cardShape.join('|'), addons.some((a) => a.header), corner, digits]);
   const showMore = () => {
     const scroller = sectionRef.current?.parentElement;
     scroller?.scrollBy({ top: Math.max(80, scroller.clientHeight * 0.8), behavior: motionAllowed(display) ? 'smooth' : 'auto' });
@@ -131,7 +133,7 @@ function StudentsBox({ context, lesson }: { context: ClassroomContext; lesson: L
       </div>
       {gridOpen ? (
         <div id="cc-student-grid" className="cc-students-box__grid">
-          <StudentGrid count={students.length} label={t('lesson.studentCards')} corner={corner}>
+          <StudentGrid count={students.length} label={t('lesson.studentCards')} corner={corner} digits={digits}>
             {students.map((s) => (
               <StudentCard key={s.id} student={s} {...extras.get(s.id)} onOpen={() => setCardFor(s.id)} />
             ))}
