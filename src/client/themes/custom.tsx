@@ -64,7 +64,7 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
   const art = packageArt(pkg);
   const mascot = art.mascot;
   // Without mascot art: the mascot of `sets.mascotFrom`, else the base theme's (S17a).
-  // S52 (D-S52a): the built-in mascots are pictures; a package's own SVG mascot art always wins.
+  // S52 (D-305): the built-in mascots are pictures; a package's own SVG mascot art always wins.
   const mascotSource = THEMES[pkg.sets?.mascotFrom ?? pkg.base];
   const Mascot = mascot ? ({ pose }: MascotProps) => <SvgTree nodes={mascot[pose]} /> : mascotSource.Mascot;
   const sceneTrees = art.scene;

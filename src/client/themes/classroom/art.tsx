@@ -7,7 +7,7 @@ import { Confetti, mascotSlot, Moon, Place, Scene, Sparkles, Stars, Sun, tok } f
 import type { IllustrationName } from '../types.ts';
 import { YILDIZ_PICTURES, pictureMascot } from '../mascots/index.tsx';
 
-/** The mascot as pictures (S52, D-S52a); `classroom/index.ts` also gives the `<img>` form to `<Mascot>`. */
+/** The mascot as pictures (S52, D-305); `classroom/index.ts` also gives the `<img>` form to `<Mascot>`. */
 export const ClassroomMascot = pictureMascot(YILDIZ_PICTURES);
 
 // The active theme's mascot in the illustrations (S17a, D-166); this theme's own where none is provided.

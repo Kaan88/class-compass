@@ -7,7 +7,7 @@ import { Confetti, mascotSlot, Moon, Place, Scene, Sparkles, Stars, Sun, tok } f
 import type { IllustrationName } from '../types.ts';
 import { COMPY_PICTURES, pictureMascot } from '../mascots/index.tsx';
 
-/** The mascot as pictures (S52, D-S52a); `explorer/index.ts` also gives the `<img>` form to `<Mascot>`. */
+/** The mascot as pictures (S52, D-305); `explorer/index.ts` also gives the `<img>` form to `<Mascot>`. */
 export const ExplorerMascot = pictureMascot(COMPY_PICTURES);
 
 // The active theme's mascot in the illustrations (S17a, D-166); Compy where none is provided.

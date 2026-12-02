@@ -43,7 +43,8 @@ type BundleLike = Record<string, ChunkLike | AssetLike>;
  */
 const MASCOT_DIR = fileURLToPath(new URL('../src/client/themes/mascots/', import.meta.url));
 const MASCOT_BASES = readdirSync(MASCOT_DIR).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -'.webp'.length));
-export const MASCOT_PICTURE = new RegExp('^assets/(?:' + MASCOT_BASES.join('|') + ')-[^/]+\\.webp$', 'u');
+const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+export const MASCOT_PICTURE = new RegExp('^assets/(?:' + MASCOT_BASES.map(escapeRegExp).join('|') + ')-[^/]+\\.webp$', 'u');
 
 /** Every script and style reachable from the entry chunk named `entry` (static and lazy imports). */
 export function precacheList(bundle: BundleLike, entry = 'main'): string[] {
@@ -64,7 +65,7 @@ export function precacheList(bundle: BundleLike, entry = 'main'): string[] {
     }
   };
   visit(start);
-  // S52 (D-S52a): the picture mascots (15 WebP, about 400 KB) are drawn on the classroom screen offline too
+  // S52 (D-305): the picture mascots (15 WebP, about 400 KB) are drawn on the classroom screen offline too
   // (celebration, lock screen, drumroll). All of them, not only the active theme: a class may change theme
   // while offline-capable, packages borrow any of them, and 400 KB once per build is small next to the scripts.
   for (const f of Object.values(bundle)) if (f.type === 'asset' && MASCOT_PICTURE.test(f.fileName)) files.add(f.fileName);

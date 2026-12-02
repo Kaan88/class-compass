@@ -135,7 +135,7 @@ export function Mascot({
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const Body = def.Mascot;
   if (def.mascotPictures) {
-    // S52 (D-S52a): a picture mascot is a plain <img>; the wrapper-free element takes the motion.
+    // S52 (D-305): a picture mascot is a plain <img>; the wrapper-free element takes the motion.
     return (
       <img
         className={['cc-mascot', anim.className].filter(Boolean).join(' ')}
@@ -173,7 +173,7 @@ export function Mascot({
 }
 
 /**
- * Fetches pictures of the theme's mascot once the browser is idle (S52, D-S52a), so the first
+ * Fetches pictures of the theme's mascot once the browser is idle (S52, D-305), so the first
  * celebration, drumroll or lock screen does not draw an empty box. `all` (the staff app: the lock
  * screen, drumroll and lessons draw other poses too) loads the five poses; `celebrate` (the student
  * page and the hall board, which draw only the celebration mascot) loads that one. Does nothing for SVG

@@ -67,7 +67,7 @@ the server writes it only when it differs from the stored key, so saving other f
 | Slot | Rules |
 |---|---|
 | `colors` | Every `COLOR_TOKENS` entry, hex `#rrggbb`; only `overlay`, `shadow-color` and `avatar-outline` (`TRANSLUCENT_COLOR_TOKENS`, in no contrast pair) may be `#rrggbbaa`. A translucent colour in a pair counts as 1:1. WCAG pairs from `shared/themePackage/contrast.ts` (AA body, AAA classroom text, 3:1 UI). Literals only in `base.ts` and `<theme>/tokens.ts` (or in a package). |
-| `Mascot` | Five poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all different. Built-in themes: five transparent WebP pictures (512×512) in `src/client/themes/mascots/`, set as `mascotPictures` plus a `Mascot` body drawing them as an SVG `<image>` (S52, D-S52a); the pictures keep their own colours and ignore `mascot-*`. A package brings SVG instead: 100×100, coloured with `var(--cc-mascot-*)`. |
+| `Mascot` | Five poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all different. Built-in themes: five transparent WebP pictures (512×512) in `src/client/themes/mascots/`, set as `mascotPictures` plus a `Mascot` body drawing them as an SVG `<image>` (S52, D-305); the pictures keep their own colours and ignore `mascot-*`. A package brings SVG instead: 100×100, coloured with `var(--cc-mascot-*)`. |
 | `illustrations` | 200×140, decorative. The lock screen art must not hint at the page behind it. |
 | `motion` | `celebrate`, `threshold`: a preset from `shared/themePackage/motion.ts`, played once; `reduced` is the shared fade. |
 | `sounds` | A full `ThemeSoundPack` (one cue per event below) or `null` (silent theme), checked by `soundPackProblems`. |
@@ -491,7 +491,7 @@ A theme can do more than recolour the app. Four optional fields (built-in themes
 | `scene` | 1–3 SVG layers of viewport-scale art fixed **behind** the app (a village, a meadow, a classroom wall) | `themes/Scene.tsx` (`ThemeScene`, mounted in the root layout) |
 | `frame` | Card silhouettes (`edge`), a band around chosen board boxes (`trim`) and corner accents (`corners`), **app-defined presets only** | `ui/Frame.tsx` (`FrameOverlay`) on board boxes, student cards, the top bar, the dock, dialogs; app.css for other cards |
 | `ambient` | A silent snowfall or falling leaves on one canvas between the scene and the content | `themes/Ambient.tsx` (`ThemeAmbient`) |
-| `sets` | Choose and recolour built-in sets: the achievement frame, the avatar families shown first, whose mascot to borrow (a borrowed picture mascot is not recoloured, D-S52b) | `achievements/icons.tsx`, the avatar picker, `themes/custom.tsx` |
+| `sets` | Choose and recolour built-in sets: the achievement frame, the avatar families shown first, whose mascot to borrow (a borrowed picture mascot is not recoloured, D-306) | `achievements/icons.tsx`, the avatar picker, `themes/custom.tsx` |
 
 The presets and their default colour tokens (generated from `src/shared/themePackage/engine.ts`):
 
@@ -604,7 +604,7 @@ The presets and their default colour tokens (generated from `src/shared/themePac
   base theme's).
 - **One mascot everywhere:** built-in illustrations draw the active theme's mascot (a mascot context
   in `themes/art.tsx`), so a package that keeps base illustrations shows its own mascot in them.
-- **Picture mascots (S52, D-S52a).** The built-in mascots (Compy, Fındık, Yıldız) are pictures, not SVG
+- **Picture mascots (S52, D-305).** The built-in mascots (Compy, Fındık, Yıldız) are pictures, not SVG
   code: `<Mascot>` draws a plain `<img>` (decorative `alt=""`, or the mascot name where it is labelled;
   explicit width and height; `lazy` for a grid below the fold), and illustrations draw the same file as
   an SVG `<image>` in the 100×100 box. A package that brings `art.mascot` (SVG, five poses) draws its
@@ -831,7 +831,7 @@ cues from a function in `sequences.ts` too, so reduced motion is handled in one 
 change it, run `validateThemePackage`, import it on Admin → Themes.
 
 **New built-in theme** — `npm run new:theme -- <key>`, then edit `tokens.ts` (colours: keep contrast),
-`art.tsx` (illustrations; only `tok('…')` colours; the mascot is pictures, D-S52a), `index.ts` (motion, `makeSoundPack`
+`art.tsx` (illustrations; only `tok('…')` colours; the mascot is pictures, D-305), `index.ts` (motion, `makeSoundPack`
 options, celebration colours). Run `npm run check` and `npx playwright test e2e/catalog.spec.ts`.
 Open `/dev/catalog`: every pose, illustration, sound button and "Play the celebration".
 

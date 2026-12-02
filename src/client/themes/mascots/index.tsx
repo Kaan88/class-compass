@@ -1,5 +1,5 @@
 /**
- * Picture mascots of the built-in themes (S52, D-S52a): one transparent WebP per pose, 512×512, in the
+ * Picture mascots of the built-in themes (S52, D-305): one transparent WebP per pose, 512×512, in the
  * same crop for all five poses of a mascot (`scripts/mascot-pictures.ts`). Vite hashes and serves them;
  * a file is fetched only when a pose is drawn. Original art (docs/ASSETS.md).
  */

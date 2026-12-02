@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Warming the mascot pictures (S52, D-S52a): the layer every app root mounts (`CelebrationLayer`) fetches
+ * Warming the mascot pictures (S52, D-305): the layer every app root mounts (`CelebrationLayer`) fetches
  * them when idle: all five poses in the staff app, only `celebrate` on the student page and the board.
  */
 import { readFileSync } from 'node:fs';

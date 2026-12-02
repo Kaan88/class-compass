@@ -1,5 +1,5 @@
 /**
- * Picture mascots of the built-in themes (S52, D-S52a): one transparent WebP per pose, drawn as an <img>
+ * Picture mascots of the built-in themes (S52, D-305): one transparent WebP per pose, drawn as an <img>
  * by <Mascot> and as an SVG <image> inside illustrations; a package's own SVG mascot art still wins.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';

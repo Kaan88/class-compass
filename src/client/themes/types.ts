@@ -143,7 +143,7 @@ export interface ThemeDefinition {
    */
   Mascot: ComponentType<MascotProps>;
   /**
-   * Set when `Mascot` is a picture (S52, D-S52a): `<Mascot>` then draws a plain `<img>` of the pose in
+   * Set when `Mascot` is a picture (S52, D-305): `<Mascot>` then draws a plain `<img>` of the pose in
    * HTML contexts. Unset for SVG mascot art, which `<Mascot>` draws inside an <svg>.
    */
   mascotPictures?: MascotPictures;
