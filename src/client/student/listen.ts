@@ -4,7 +4,9 @@
  *
  * What is read: inside the screen (`main`), the headings, paragraphs, labels, list items, links and
  * buttons, and anything marked `data-say`, in page order; a part inside another part is read with it,
- * not twice. Hidden parts (`hidden`, `aria-hidden`, `inert`, not drawn) are skipped, and so is what a
+ * not twice, except a button in a list item (Delete on a goal entry or a piece of work), which is read
+ * on its own after the item's words, so it never sounds like part of what was written (S47 fourth
+ * review, D-280). Hidden parts (`hidden`, `aria-hidden`, `inert`, not drawn) are skipped, and so is what a
  * screen marks `data-say="no"`. The words read are the visible ones plus the names written for screen
  * readers only (e.g. "7 points" beside the star on My points); icons are not read.
  * One utterance per part, so the outline follows the voice (its `start` event), not a guess of the time.
@@ -23,13 +25,17 @@ function hidden(el: Element): boolean {
   return typeof check === 'function' ? !check.call(el) : false;
 }
 
-/** The words of a part: its text without icons and without what is hidden from everyone. */
+/** A button in a list item is a part of its own, read after the item's words (D-280). */
+const ownPart = (el: Element, outer: Element) => el.tagName === 'BUTTON' && outer.tagName === 'LI';
+
+/** The words of a part: its text without icons, without what is hidden from everyone and without the parts of its own inside it. */
 export function wordsOf(el: Element): string {
   let out = '';
   const walk = (n: Node) => {
     if (n.nodeType === 3) out += n.textContent ?? '';
     else if (n instanceof Element) {
       if (n.getAttribute('aria-hidden') === 'true' || n.tagName.toLowerCase() === 'svg' || n.hasAttribute('hidden')) return;
+      if (n !== el && ownPart(n, el) && n.parentElement?.closest(PARTS) === el) return;
       if (n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement || n instanceof HTMLSelectElement) return;
       out += ' ';
       n.childNodes.forEach(walk);
@@ -46,7 +52,7 @@ export function partsOf(root: Element): { el: Element; text: string }[] {
   const out: { el: Element; text: string }[] = [];
   for (const el of all) {
     const outer = el.parentElement?.closest(PARTS);
-    if (outer && root.contains(outer)) continue;
+    if (outer && root.contains(outer) && !ownPart(el, outer)) continue;
     if (hidden(el)) continue;
     const text = wordsOf(el);
     if (text) out.push({ el, text });

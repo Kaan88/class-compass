@@ -140,6 +140,18 @@ describe('Listen (UX-3, UX-6, D-274)', () => {
     root.remove();
   });
 
+  it('a button in a list item (Delete) is read on its own after the item, never as part of its words (D-280)', () => {
+    const root = document.createElement('main');
+    root.innerHTML = `<ul><li><p>OK</p><span>Me · 2 Dec 2026</span><div><button><svg></svg>Delete</button></div></li>
+      <li class="cc-evidence"><span>Recording</span> <span>2 Dec 2026</span><button>Delete</button></li>
+      <li><button>Read more</button></li></ul>`;
+    document.body.append(root);
+    const parts = partsOf(root);
+    expect(parts.map((p) => p.text)).toEqual(['OK Me · 2 Dec 2026', 'Delete', 'Recording 2 Dec 2026', 'Delete', 'Read more']);
+    expect(parts.map((p) => p.el.tagName)).toEqual(['LI', 'BUTTON', 'LI', 'BUTTON', 'BUTTON']);
+    root.remove();
+  });
+
   it('the engine says one part at a time with an outline; stop cancels and clears it', () => {
     const { synth, said } = fakeSpeech([{ lang: 'tr-TR' }]);
     const root = document.createElement('main');
