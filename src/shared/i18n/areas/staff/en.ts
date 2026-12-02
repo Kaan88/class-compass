@@ -3939,6 +3939,7 @@ export const en = {
   'classPoints.upload.reason.inZip': 'Inside {zip}: {reason}',
   'classPoints.upload.fileInZip': 'Inside {zip}: {file}',
   'classPoints.upload.reason.zipMemory': 'Not opened: the pictures from .zip files on this page already come to {size}. Add those first, then choose this .zip again.',
+  'classPoints.upload.reason.zipMemoryPicture': 'Not added: the pictures from .zip files on this page come to {size}. Add those first, then choose this picture itself.',
   'classPoints.upload.reason.zipUnpackLimit': 'Not added: the pictures in this .zip come to more than {size} unpacked. Split the .zip into smaller ones, or choose the pictures themselves.',
   'classPoints.upload.reason.zipPictureLimit': 'Not tried: one .zip can bring at most {max} pictures. Split the .zip into smaller ones, or choose the pictures themselves.',
   'classPoints.upload.reason.zipUnreadable': 'This .zip file could not be opened. Choose the pictures themselves, or make the .zip again.',

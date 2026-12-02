@@ -3935,6 +3935,7 @@ export const tr = {
   'classPoints.upload.reason.inZip': '{zip} içinde: {reason}',
   'classPoints.upload.fileInZip': '{zip} içinde: {file}',
   'classPoints.upload.reason.zipMemory': 'Açılmadı: bu sayfadaki .zip dosyalarından gelen resimler zaten {size} tutuyor. Önce onları ekleyin, sonra bu .zip dosyasını yeniden seçin.',
+  'classPoints.upload.reason.zipMemoryPicture': 'Eklenmedi: bu sayfadaki .zip dosyalarından gelen resimler {size} tutuyor. Önce onları ekleyin, sonra bu resmi tek başına seçin.',
   'classPoints.upload.reason.zipUnpackLimit': 'Eklenmedi: bu .zip içindeki resimler açılınca {size} sınırını aşıyor. .zip dosyasını daha küçük parçalara bölün ya da resimleri tek tek seçin.',
   'classPoints.upload.reason.zipPictureLimit': 'Denenmedi: bir .zip dosyasıyla en fazla {max} resim eklenebilir. .zip dosyasını daha küçük parçalara bölün ya da resimleri tek tek seçin.',
   'classPoints.upload.reason.zipUnreadable': 'Bu .zip dosyası açılamadı. Resimleri tek tek seçin ya da .zip dosyasını yeniden oluşturun.',

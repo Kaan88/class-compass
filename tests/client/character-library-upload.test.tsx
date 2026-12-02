@@ -295,7 +295,8 @@ it('S49 (D-293): pictures unpacked from .zip files are held up to a page-wide bu
   await choose([new File([new Uint8Array(4)], 'second.zip', { type: 'application/zip' })]);
   expect(zipBudgets.at(-1)).toBe(ZIP_MEMORY_BYTES - Math.floor((MB_HELD - 40) / 8) * 8 * 1024 * 1024);
   const full = en['classPoints.upload.reason.zipMemory'].replace('{size}', '200 MB');
-  await waitFor(() => expect(screen.getAllByTestId('character-upload-reason').map((r) => r.textContent)).toEqual([en['classPoints.upload.reason.inZip'].replace('{zip}', 'second.zip').replace('{reason}', full)]));
+  const cut = en['classPoints.upload.reason.zipMemoryPicture'].replace('{size}', '200 MB');
+  await waitFor(() => expect(screen.getAllByTestId('character-upload-reason').map((r) => r.textContent)).toEqual([en['classPoints.upload.reason.inZip'].replace('{zip}', 'second.zip').replace('{reason}', cut)]));
   // Filled up: a further .zip is not opened at all.
   zipAnswer = { files: Array.from({ length: 5 }, (_, i) => sized(`Bat_${i}.png`, 8)), refused: [] };
   await choose([new File([new Uint8Array(4)], 'third.zip', { type: 'application/zip' })]);

@@ -292,7 +292,10 @@ export function CharacterUpload({ onAdded }: { onAdded: (pictureIds: string[]) =
           else {
             for (const p of inside.files) next.push(pictureItem(p, f.name));
             // A picture past the budget: the zip's own unpacking limit, or the page's memory when that was the smaller one.
-            const overBudget = left < C.CHARACTER_BATCH.zipMaxInflatedBytes ? t(memoryFull.key, memoryFull.values) : t('classPoints.upload.reason.zipUnpackLimit', { size: formatBytes(C.CHARACTER_BATCH.zipMaxInflatedBytes, locale) });
+            const overBudget =
+              left < C.CHARACTER_BATCH.zipMaxInflatedBytes
+                ? t('classPoints.upload.reason.zipMemoryPicture', memoryFull.values)
+                : t('classPoints.upload.reason.zipUnpackLimit', { size: formatBytes(C.CHARACTER_BATCH.zipMaxInflatedBytes, locale) });
             for (const r of inside.refused) next.push(refusedItem(r.name, { key: 'classPoints.upload.reason.inZip', values: { zip: f.name, reason: r.reason === 'BATCH_TOO_LARGE' ? overBudget : t(`classPoints.character.batch.reason.${r.reason}`) } }));
           }
         }
