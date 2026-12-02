@@ -148,6 +148,17 @@ export function splitWords(page: Page, selector: string): Promise<string[]> {
   }, selector);
 }
 
+/**
+ * The text size as the app sets it (`applyDisplay` in `src/client/lib/display.ts`): the scale variable and,
+ * from 150 %, `data-text="large"`, which lets a long word break anywhere on a phone (S48, D-286).
+ */
+export function setTextScale(page: Page, scale: number) {
+  return page.evaluate((s) => {
+    document.documentElement.style.setProperty('--cc-text-scale', String(s));
+    document.documentElement.dataset.text = s >= 1.5 ? 'large' : 'normal';
+  }, scale);
+}
+
 /** A word broken across two lines somewhere on the page (S48, D-286). */
 export interface WordBreak {
   /** The whole word as it is written, e.g. "achievements". */

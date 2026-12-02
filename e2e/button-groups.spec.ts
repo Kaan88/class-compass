@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (S23a, D-182).
 import '../tests/messages.ts';
-import { api, ensurePin, login, openDock, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, openDock, setTextScale, studentLinkUrl } from './helpers.ts';
 
 const WIDTHS = [375, 768, 1280] as const;
 const SCALES = [1, 2] as const;
@@ -69,14 +69,14 @@ async function checkAll(page: Page, selector: string, what: string) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     for (const scale of SCALES) {
-      await page.evaluate((s) => document.documentElement.style.setProperty('--cc-text-scale', String(s)), scale);
+      await setTextScale(page, scale);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const { found, problems } = await measure(page, selector);
       expect(found, `${what}: shown at ${width}px`).toBeGreaterThan(0);
       expect(problems, `${what} at ${width}px, text ${scale * 100} %`).toEqual([]);
     }
   }
-  await page.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '1'));
+  await setTextScale(page, 1);
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
@@ -332,9 +332,9 @@ test('no teacher menu page scrolls sideways at 375 px with 200 % text', async ({
         await expect(page.locator('main h1').first()).toBeVisible();
         await page.waitForLoadState('networkidle');
         const h1Size = () => page.locator('main h1').first().evaluate((h) => parseFloat(getComputedStyle(h).fontSize));
-        await page.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '1'));
+        await setTextScale(page, 1);
         const h1At1 = await h1Size();
-        await page.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '2'));
+        await setTextScale(page, 2);
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         // The page fits because long words wrap, not because headings stop growing (THM-6, WCAG 1.4.4).
         const h1At2 = await h1Size();

@@ -145,7 +145,7 @@ a {
 .cc-h1 {
   /* S48 (D-286): a little smaller on phones under 372 px, so a long Turkish word of a title
      ("görevlendirmeleri") fits on its own line at 320 px; 2rem from 372 px up, and it grows with the text size. */
-  font-size: clamp(1.6rem, 8.6vw, 2rem);
+  font-size: clamp(1.6rem, calc(8.6vw * var(--cc-text-scale, 1)), 2rem);
   font-weight: var(--cc-weight-display);
   margin: 0;
 }
@@ -5595,22 +5595,24 @@ html:has(.cc-classroom) {
   height: 2rem;
   color: var(--cc-on-strong);
 }
-/* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words take the tile's
-   width (the tile is a size container), between 1rem and the layout's size, so "achievements" and
+/* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words follow the
+   screen's width (a tile is about half of it), between 1rem and the layout's size, so "achievements" and
    "başarılarım" fit on a line of their own also in a phone's wider system font; a word breaks only when
    it still cannot fit, and never with a hyphen the browser adds ("My achieve- / ments" on phones with
    `hyphens: auto`, the owner's report). */
-.cc-student-tiles > li {
-  container-type: inline-size;
-}
 .cc-student-tiles .cc-student-tile {
   padding-inline: 0.4rem;
-  font-size: clamp(1rem, 11cqi, 1.1rem);
+  font-size: clamp(1rem, 5vw, 1.1rem);
 }
 .cc-student-tiles .cc-student-tile__label {
   hyphens: manual;
   overflow-wrap: break-word;
   text-wrap: balance;
+}
+/* At a large text size a long word cannot fit a phone's tile: it breaks inside the tile instead of
+   pushing out of it. */
+:root[data-text='large'] .cc-student-tiles .cc-student-tile__label {
+  overflow-wrap: anywhere;
 }
 .cc-student-tile__icon[data-tile='newGoal'] {
   background: var(--cc-counter-leaf);
@@ -5654,7 +5656,7 @@ html:has(.cc-classroom) {
    are in student/simple/simple.css, loaded with them. */
 .cc-student[data-layout='simple'] .cc-student-tiles .cc-student-tile {
   min-height: 9rem;
-  font-size: clamp(1rem, 11cqi, 1.25rem);
+  font-size: clamp(1rem, 5vw, 1.25rem);
 }
 .cc-student[data-layout='simple'] .cc-student-tile__icon:not(.cc-student-tile__icon--points) {
   width: 3.75rem;
@@ -8805,6 +8807,14 @@ html[data-cursor='off'] * {
   .cc-page:where(:not(.cc-student)) .cc-att-chip {
     overflow-wrap: break-word;
     min-width: 0;
+  }
+  /* At a large text size (150 % and up, `data-text="large"`, display.ts) a long word often cannot fit a
+     phone's line at all: there `anywhere` lets the row shrink instead of scrolling the page sideways. */
+  :root[data-text='large'] .cc-page:where(:not(.cc-student)) :is(.cc-btn, .cc-switch, .cc-field__label, .cc-field__hint, .cc-h1, .cc-h2, .cc-h3, summary, .cc-att-chip, .cc-off-hint, .cc-student-name),
+  :root[data-text='large'] .cc-table--stack tbody td,
+  :root[data-text='large'] .cc-topbar--compact .cc-topbar__title,
+  :root[data-text='large'] .cc-menu-tile {
+    overflow-wrap: anywhere;
   }
   .cc-page:where(:not(.cc-student)) .cc-btn {
     max-width: 100%;

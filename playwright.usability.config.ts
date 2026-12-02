@@ -8,7 +8,9 @@
  *
  * It builds the client, starts a throw-away server with the fictional demo school plus
  * `seed:demo-history` (E2E_DEMO_HISTORY=1, e2e/server.ts) and writes full-page PNGs to
- * usability-shots/<label>/ (git-ignored, never committed). Fictional data only.
+ * usability-shots/<label>/ (git-ignored, never committed). S48 (D-286): every picture is also checked for
+ * words broken in the middle (`wordBreaks`); the ones with any are listed in `_breaks.jsonl` there.
+ * Fictional data only.
  */
 import fs from 'node:fs';
 import path from 'node:path';

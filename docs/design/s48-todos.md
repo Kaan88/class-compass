@@ -1,6 +1,6 @@
 # S48 Three owner items: one account chooser, "by when" for goals, whole words on every screen (brief)
 
-Status: brief, 2026-12-02. The owner's three items below are decided; this file says how they are built.
+Status: built, 2026-12-02 (S48a D-282, D-283; S48b D-284, D-285; S48c D-286). No migration was needed. The owner's three items below are decided; this file says how they are built.
 Decision numbers D-282 onward belong to S48. A migration only if a part needs one (next free: 0050).
 All names in this file, in the tests and in the screenshots are fictional.
 
@@ -52,6 +52,25 @@ room (break only between words where a word fits: `overflow-wrap: break-word` in
 labels, `hyphens: manual`, `text-wrap: balance`, minimum widths), never by text under the floors or
 looser fit tests. A new e2e spec (`e2e/word-breaks.spec.ts`) fails on a mid-word break on the key
 screens in both languages at 320 and 375 px and at board width, so it does not come back.
+
+## Audit results (S48c, D-286)
+
+- **Before** (the crawl of 2026-12-02, 1,663 pictures: every page, state, width, language, the student
+  page in the three built-in themes): 61 pictures with words broken in the middle at 100 % text (448
+  breaks of 13 kinds: student names in Reports, buttons in Topics and Themes, the theme contrast table,
+  the theme engine facts, Remove in Super Speakers, guide headings, the refused-commands row, Listening in
+  Start lesson, a scorer name, the bell tile, a Turkish page title at 320 px, the theme previews' podium
+  and miniature student cards), and 35 more at 200 % text (542 breaks of 31 kinds). The student page
+  showed none in the test fonts, but its tiles and titles asked for `hyphens: auto`: with a phone's wider
+  system font that is "My achieve- / ments" at every phone width (reproduced with a wide font).
+- **After** (the same crawl; it was stopped for low memory on the machine after five of its nine parts:
+  auth and help, teacher, classroom, administration, student page, 1,591 pictures): 6 pictures with breaks
+  at 100 % text, all at 320 px in the administration Themes previews (the contrast table's result column,
+  the sample podium, the miniature student cards of the new-class preview): open, see ROADMAP. At 200 %
+  text in those parts: 2 (a 2rem heading word that cannot fit at 375 px). The Super Speakers, AI tools and
+  200 % parts were not re-run; `e2e/word-breaks.spec.ts` covers the scorer and hall board.
+- Student page with a wide font (Verdana) at 320 to 414 px: only "achievements" at 320 px in Full and
+  Simple still breaks (a 1rem word wider than the tile); Roboto, SF and Segoe fit.
 
 ## Build order
 

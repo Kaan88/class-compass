@@ -669,11 +669,15 @@ Brief: `docs/design/s47-student-page.md`; design: `docs/design/mockups/student-p
 
 ## S48 Three owner items: one account chooser, "by when" for goals, whole words (owner 2026-12-02)
 
-Brief: `docs/design/s48-todos.md`. Decisions D-282 onward. Not deployed.
+Brief: `docs/design/s48-todos.md`. Decisions D-282 to D-286. No migration. Not deployed.
 
-- [ ] S48a (D-282, D-283): same-email accounts get the account chooser on every sign-in path: one email for an address that several email-link accounts share, the chooser after its link or code; after a passkey, the passkey's account or a sign-in email for another account with that verified address
-- [ ] S48b (D-284, D-285): goals' "by when" date: shown on the child's goal card and goal screen (Simple and Full), set by the child on their own open goals, a calm "Soon" mark, the teacher's `goalDueSoon` notification three days ahead
-- [ ] S48c (D-286): fit audit of every screen (both languages, 320 / 375 px, tablet, board, the three built-in themes on the student page) with `wordBreaks`; mid-word breaks fixed; `e2e/word-breaks.spec.ts` keeps them out
+- [x] S48a (D-282, D-283): same-email accounts get the account chooser on every sign-in path: one email for an address that several email-link accounts share, the chooser after its link or code; after a passkey, the passkey's account or a sign-in email for another account with that verified address
+- [x] S48b (D-284, D-285): goals' "by when" date: shown on the child's goal card and goal screen (Simple and Full), set by the child on their own open goals, a calm "Soon" mark, the teacher's `goalDueSoon` notification three days ahead
+- [x] S48c (D-286): fit audit of every screen (both languages, 320 / 375 px, tablet, board, the three built-in themes on the student page) with `wordBreaks`; mid-word breaks fixed (no `hyphens: auto`, `break-word` where a word fits, tiles sized by their width); `e2e/word-breaks.spec.ts` keeps them out
+  - [ ] Administration → Themes previews at 320 px still break a few words (the contrast table's result column, the sample podium, the miniature student cards of the new-class preview)
+  - [ ] The post-fix crawl re-run for Super Speakers, AI tools and the 200 % text part (stopped for low memory)
+  - [ ] The home tiles and goal cards looked at on a real Android phone and an iPhone in English and Turkish (the owner's report came from a phone font): a person's check
+  - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
 
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
