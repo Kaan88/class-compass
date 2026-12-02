@@ -19,7 +19,7 @@ import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { HOME, navHref, navSearch, readNav, type NavApi, type StudentNav } from '../../src/client/student/nav.ts';
 import { chipText, SentenceStarters } from '../../src/client/student/SentenceStarters.tsx';
 import { preloadWritingScreens, screensOf, tilesOf } from '../../src/client/student/sections.tsx';
-import { FULL_VIEW } from '../../src/shared/studentPage.ts';
+import { defaultStudentPageSettings, effectivePage, FULL_VIEW } from '../../src/shared/studentPage.ts';
 import { GoalScreen, MyGoals } from '../../src/client/student/screens/MyGoals.tsx';
 import { HowIsItGoing } from '../../src/client/student/screens/HowIsItGoing.tsx';
 import { EvidenceAdder } from '../../src/client/modules/goals/EvidenceAdder.tsx';
@@ -545,6 +545,19 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
     const shown = await screen.findByTestId('celebration');
     expect(shown.textContent).toContain(newBadge('tr', 'Nazik yardımcı'));
     expect(document.documentElement.lang).toBe('tr');
+    await vi.waitFor(() => expect(seenCalls(fetch)).toBe(1));
+  });
+
+  it('a Simple page celebrates a new achievement the same way and reports it seen once (S47d)', async () => {
+    const all = { modules: { goals: true, classPoints: true, achievements: true, homework: true }, media: { photos: true, audio: true, video: true } };
+    const base = page(english);
+    const simple = { ...base, subjects: base.subjects.map((s) => ({ ...s, page: effectivePage(defaultStudentPageSettings('simple'), all) })) };
+    const fetch = serve([simple]);
+    vi.stubGlobal('fetch', fetch);
+    renderPage();
+    const shown = await screen.findByTestId('celebration');
+    expect(shown.textContent).toContain(newBadge('en', 'Kind helper'));
+    expect(screen.getByTestId('student-page').getAttribute('data-layout')).toBe('simple');
     await vi.waitFor(() => expect(seenCalls(fetch)).toBe(1));
   });
 

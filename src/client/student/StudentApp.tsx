@@ -15,6 +15,12 @@
  *   faces with Write why / Say why, the ways as big tiles, the achievements grid, the avatar without
  *   parts); after a save the well-done card "Great job, {name}!" shows in place of the screen the save
  *   returned to, and OK shows that screen. The avatar screen follows the layout of its subject.
+ * - S47d (D-274, D-275): Listen in the top bar reads the screen aloud with the device's voice (when the
+ *   teacher leaves it on and the device has a voice for the page's language; the engine is a lazy chunk).
+ *   The special pages share the frame: Loading while the link is exchanged and the page loads, "could
+ *   not open" with Try again, "link stopped", and "You left your page" after Leave, which asks first and
+ *   does not reload. A line on top says when there is no connection; a save that could not reach the
+ *   server keeps what the child typed and offers Try again in place (`SaveFailed.tsx`).
  * - Language: English by default; the EN/TR switch is remembered on this device only (localStorage).
  * - Theme: the student's class theme.
  * - A refused or revoked link (401) shows a friendly "this link no longer works" page (STU-3). A busy
@@ -22,7 +28,7 @@
  *   memory (never stored) so the student can retry without the link, which has left the address bar.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { studentPage, type StudentGoalsSection, type StudentPage } from '../../shared/contracts/goals.ts';
 import { exchangeStudentLink, leaveStudentSession } from '../../shared/contracts/links.ts';
 import { pickText, translate, type Locale } from '../../shared/i18n/index.ts';
@@ -31,14 +37,18 @@ import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Toaster } from '../ui/Feedback.tsx';
-import { IconBack, IconBook, IconCheck, IconNext, IconStar } from '../ui/icons.tsx';
+import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
+import { IconBack, IconBook, IconCheck, IconCloudOff, IconDoor, IconLink, IconNext, IconSound, IconStar } from '../ui/icons.tsx';
 import { Avatar } from '../ui/Students.tsx';
-import { ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
+import { ThemeBackdrop } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { useStudentNav, type NavApi, type Screen } from './nav.ts';
+import { couldNotReach, setSaveFailure } from './run.ts';
+import { SaveFailed } from './SaveFailed.tsx';
+import { useListenVoice } from './listenVoice.ts';
 import { NavLink } from './NavLink.tsx';
 import { DoneCard, homeOrder, preloadSimpleScreens, preloadWritingScreens, screensOf, tilesOf, type Tile } from './sections.tsx';
 import { GoalCard, NoGoals } from './screens/MyGoals.tsx';
@@ -108,7 +118,7 @@ function LanguageSwitch({ locale, onChange }: { locale: Locale; onChange: (l: Lo
  * elsewhere Back with its word and Help as a round button with its name; then EN | TR. Pills are
  * 46 px (the owner accepted it for the top bar; every main action is at least 56 px).
  */
-function TopBar({ place, onBack, onHelp, lang }: { place: 'home' | 'screen' | 'help' | 'none'; onBack: () => void; onHelp: () => void; lang: ReactNode }) {
+function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' | 'screen' | 'help' | 'none'; onBack: () => void; onHelp: () => void; lang: ReactNode; listen?: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="cc-student__bar">
@@ -132,22 +142,140 @@ function TopBar({ place, onBack, onHelp, lang }: { place: 'home' | 'screen' | 'h
           </Button>
         ) : null}
         {lang}
+        {listen}
       </span>
     </div>
   );
 }
 
-function LinkGone() {
+/**
+ * Listen (S47d, D-274): reads the screen aloud with the device's own voice; a second tap stops, and so
+ * does going to another screen (`stopKey`) or changing the language. Hidden where the device has no
+ * speech synthesis or no voice for the page's language. On home it carries its word; elsewhere it is
+ * round with its name, like Help. The reading engine is loaded on the first tap.
+ */
+function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
+  const { t, locale } = useI18n();
+  const has = useListenVoice(locale);
+  const [reading, setReading] = useState(false);
+  const stop = useRef<(() => void) | null>(null);
+  // Each start has its own number: a stop that comes before the engine has loaded cancels that start.
+  const run = useRef(0);
+  const halt = useCallback(() => {
+    run.current += 1;
+    stop.current?.();
+    stop.current = null;
+    setReading(false);
+  }, []);
+  useEffect(() => halt, [stopKey, locale, halt]);
+  if (!has) return null;
+  const press = () => {
+    if (reading) return halt();
+    const root = document.querySelector('[data-testid="student-page"]');
+    if (!root) return;
+    const mine = ++run.current;
+    setReading(true);
+    void import('./listen.ts')
+      .then((m) => {
+        if (run.current !== mine) return;
+        stop.current = m.startReading(root, locale, () => {
+          if (run.current !== mine) return;
+          stop.current = null;
+          setReading(false);
+        });
+      })
+      .catch(() => setReading(false));
+  };
+  return (
+    <Button
+      size="small"
+      variant={reading ? 'primary' : 'secondary'}
+      className={`cc-student__pill${round ? ' cc-student__pill--round' : ''}`}
+      aria-pressed={reading}
+      aria-label={round ? t('student.listen') : undefined}
+      onPress={press}
+      data-testid="student-listen"
+    >
+      <IconSound />
+      {round ? null : t('student.listen')}
+    </Button>
+  );
+}
+
+/** Whether the device says it is online (`navigator.onLine` and its events). */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return online;
+}
+
+/** The line on top of any screen while there is no connection (S47d, D-275): the page stays to look at. */
+function OfflineLine() {
   const { t } = useI18n();
   return (
-    <main className="cc-page cc-student" data-testid="student-link-gone">
-      <section className="cc-card cc-stack cc-student__gone">
-        <ThemeIllustration name="emptyState" width={160} />
-        <h1 className="cc-h1">{t('student.gone.title')}</h1>
-        <p>{t('student.gone.body')}</p>
+    <p className="cc-student__offline" role="status" data-testid="student-offline">
+      <IconCloudOff />
+      <span>{t('student.offline')}</span>
+    </p>
+  );
+}
+
+/**
+ * A page of its own in the student frame (S47d, D-275): loading aside, "link stopped", "could not open"
+ * and "You left your page" share one calm card with a big icon. The h1 takes the focus when `focus` is
+ * set (after Leave, the button that was pressed is gone).
+ */
+function SpecialPage({ testId, icon, title, body, alert = false, focus = false, children }: { testId: string; icon: ReactNode; title: string; body: string; alert?: boolean; focus?: boolean; children?: ReactNode }) {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focus) h1.current?.focus();
+  }, [focus]);
+  return (
+    <main className="cc-page cc-student cc-student__special" data-testid={testId}>
+      <section className="cc-card cc-stack cc-student__gone" role={alert ? 'alert' : undefined}>
+        <span className="cc-student__special-icon" aria-hidden="true">
+          {icon}
+        </span>
+        <h1 ref={h1} id={SCREEN_TITLE_ID} className="cc-h1" tabIndex={-1}>
+          {title}
+        </h1>
+        <p>{body}</p>
+        {children}
       </section>
     </main>
   );
+}
+
+/** Loading (S47d, D-275): while the link is exchanged and the page loads, instead of an empty screen. */
+function Loading() {
+  const { t } = useI18n();
+  return (
+    <main className="cc-page cc-student cc-student__special" data-testid="student-loading">
+      <p className="cc-muted cc-student__loading" role="status">
+        {t('common.loading')}
+      </p>
+    </main>
+  );
+}
+
+function LinkGone() {
+  const { t } = useI18n();
+  return <SpecialPage testId="student-link-gone" icon={<IconLink />} title={t('student.gone.title')} body={t('student.gone.body')} />;
+}
+
+/** After Leave (S47d, D-275): the device has forgotten the page; the card opens it again. No reload. */
+function LeftPage() {
+  const { t } = useI18n();
+  return <SpecialPage testId="student-left" icon={<IconDoor />} title={t('student.left.title')} body={t('student.left.body')} focus />;
 }
 
 /** A tile on home: a real link to its screen; the points total with its star, or "{n} to do", on it (S47). */
@@ -186,7 +314,7 @@ function SavedLine({ text }: { text: string | null }) {
   ) : null;
 }
 
-function Home({ page, subject, view, tiles, onSubject, go, saved }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null }) {
+function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null; onLeave: () => void }) {
   const { t, locale } = useI18n();
   const subjectId = subject?.subjectId ?? null;
   const goals = subject?.sections.find((s) => s.key === 'goals')?.data as StudentGoalsSection | undefined;
@@ -254,9 +382,20 @@ function Home({ page, subject, view, tiles, onSubject, go, saved }: { page: Stud
       ) : null}
       <footer className="cc-stack cc-student__foot">
         <p className="cc-muted">{t('student.privacy')}</p>
-        <Button size="small" variant="ghost" onPress={() => void call(leaveStudentSession, {}).finally(() => window.location.reload())}>
+        {/* Leave asks first (S47d, D-275): coming back needs the card. */}
+        <InlineConfirmButton
+          size="small"
+          variant="ghost"
+          destructive={false}
+          message={t('student.leaveAsk')}
+          confirmLabel={t('student.leaveYes')}
+          cancelLabel={t('student.leaveNo')}
+          onConfirm={onLeave}
+          data-testid="student-leave"
+        >
+          <IconDoor />
           {t('student.leave')}
-        </Button>
+        </InlineConfirmButton>
       </footer>
     </>
   );
@@ -280,8 +419,9 @@ function ScreenFrame({ title, subjectName, saved, children }: { title: string; s
   );
 }
 
-function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode }) {
+function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
   const { t, locale } = useI18n();
+  const online = useOnline();
   const q = useQuery({ queryKey: STUDENT_PAGE_KEY, queryFn: () => call(studentPage, {}) });
   useEffect(() => {
     // The class switches are applied before anything is celebrated (the celebration effect below runs after this one).
@@ -318,8 +458,28 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
     window.scrollTo?.(0, 0);
     document.getElementById(SCREEN_TITLE_ID)?.focus({ preventScroll: true });
   }, [screen, step, card]);
+  // A save that could not be done belongs to the screen it was tried on (D-275).
+  useEffect(() => setSaveFailure(null), [screen, step, card]);
+  useEffect(() => () => setSaveFailure(null), []);
   const help = () => nav.go({ screen: 'help', subject: nav.nav.subject });
-  const bar = (place: 'home' | 'screen' | 'help' | 'none') => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} />;
+  // Leave (D-275): the device forgets the session, then "You left your page". Only a request that got
+  // no answer keeps the child here, with Try again; any answer (also "this link no longer works") leaves.
+  const leave = async () => {
+    setSaveFailure(null);
+    try {
+      await call(leaveStudentSession, {});
+    } catch (err) {
+      if (couldNotReach(err)) {
+        setSaveFailure({ retry: () => void leave() });
+        return;
+      }
+    }
+    onLeft();
+  };
+  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${step}|${card ? 1 : 0}`} /> : null);
+  const bar = (place: 'home' | 'screen' | 'help' | 'none', listen = false) => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} listen={listenFor(listen, place !== 'home')} />;
+  // No connection (D-275): the device says so, or the last refresh of the page could not reach the server.
+  const offline = !online || q.error instanceof TypeError;
 
   // Only a refused link (401) takes the page away. A refetch that fails for another reason (the connection dropped, a busy server)
   // keeps the screen the child is on, with what they typed; a first load that fails offers "Try again" (FR2).
@@ -334,7 +494,7 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
     return (
       <>
         {bar('none')}
-        {q.error && !q.isFetching ? <TryAgain onRetry={() => void q.refetch()} /> : <p className="cc-page cc-muted">{t('common.loading')}</p>}
+        {q.error && !q.isFetching ? <TryAgain onRetry={() => void q.refetch()} /> : <Loading />}
       </>
     );
   const page = q.data;
@@ -394,6 +554,7 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
           saveSubject(id);
           nav.go({ screen: 'home', subject: id }, { replace: true });
         }}
+        onLeave={() => void leave()}
       />
     );
   }
@@ -401,8 +562,9 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
   if (nav.card !== null)
     return (
       <>
-        <TopBar place="screen" onBack={nav.closeCard} onHelp={help} lang={lang} />
+        <TopBar place="screen" onBack={nav.closeCard} onHelp={help} lang={lang} listen={listenFor(view.listen, true)} />
         <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen="done" data-layout={view.layout}>
+          {offline ? <OfflineLine /> : null}
           <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
             <DoneCard page={page} message={nav.card} titleId={SCREEN_TITLE_ID} onOk={nav.closeCard} />
           </Suspense>
@@ -411,9 +573,11 @@ function Page({ onLanguage, nav, lang }: { onLanguage: (l: ClassLanguage) => voi
     );
   return (
     <>
-      {bar(shown === 'home' ? 'home' : shown === 'help' ? 'help' : 'screen')}
+      {bar(shown === 'home' ? 'home' : shown === 'help' ? 'help' : 'screen', view.listen)}
       <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen={shown} data-layout={view.layout}>
+        {offline ? <OfflineLine /> : null}
         {content}
+        <SaveFailed />
       </main>
     </>
   );
@@ -434,21 +598,15 @@ export async function openLink(token: string): Promise<OpenResult> {
 function TryAgain({ onRetry }: { onRetry: () => void }) {
   const { t } = useI18n();
   return (
-    <main className="cc-page cc-student" data-testid="student-link-retry">
-      <section className="cc-card cc-stack cc-student__gone" role="alert">
-        <h1 className="cc-h1">{t('student.retry.title')}</h1>
-        <p>{t('student.retry.body')}</p>
-        <div>
-          <Button variant="primary" onPress={onRetry}>
-            {t('student.retry.button')}
-          </Button>
-        </div>
-      </section>
-    </main>
+    <SpecialPage testId="student-link-retry" icon={<IconCloudOff />} title={t('student.retry.title')} body={t('student.retry.body')} alert>
+      <Button variant="primary" size="big" className="cc-student-wide" onPress={onRetry}>
+        {t('student.retry.button')}
+      </Button>
+    </SpecialPage>
   );
 }
 
-type OpenState = OpenResult | 'opening' | 'none';
+type OpenState = OpenResult | 'opening' | 'none' | 'left';
 
 export function StudentApp({ token, open = openLink }: { token: string | null; open?: (token: string) => Promise<OpenResult> }) {
   const [state, setState] = useState<OpenState>(token ? 'opening' : 'none');
@@ -474,6 +632,13 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
     saveLocale(l);
   };
   const nav = useStudentNav();
+  const qc = useQueryClient();
+  // After Leave (D-275): nothing of the page stays in memory or in the address; no reload.
+  const onLeft = useCallback(() => {
+    qc.clear();
+    window.history.replaceState(null, '', window.location.pathname);
+    setState('left');
+  }, [qc]);
   const twoLanguages = !classLang || classLang.secondLanguageEnabled;
   const onLanguage = useCallback((l: ClassLanguage) => setClassLang((old) => (old && old.mainLanguage === l.mainLanguage && old.secondLanguageEnabled === l.secondLanguageEnabled ? old : l)), []);
   const lang = twoLanguages ? <LanguageSwitch locale={locale} onChange={change} /> : null;
@@ -482,7 +647,15 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
     <I18nProvider locale={locale}>
       <ThemeBackdrop />
       {state === 'opening' ? (
-        plainBar
+        <>
+          {plainBar}
+          <Loading />
+        </>
+      ) : state === 'left' ? (
+        <>
+          {plainBar}
+          <LeftPage />
+        </>
       ) : state === 'invalid' ? (
         <>
           {plainBar}
@@ -494,7 +667,7 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
           <TryAgain onRetry={retry} />
         </>
       ) : (
-        <Page onLanguage={onLanguage} nav={nav} lang={lang} />
+        <Page onLanguage={onLanguage} nav={nav} lang={lang} onLeft={onLeft} />
       )}
       <Toaster />
       {/* The student's own new achievements are celebrated on their page (S13c, D-122). */}

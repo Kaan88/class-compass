@@ -5303,6 +5303,79 @@ html:has(.cc-classroom) {
 .cc-student__foot p {
   margin: 0;
 }
+/* S47d (D-274, D-275): Listen while it reads, the offline line, a save that could not be done (kept in
+   view at the bottom, beside the Save that was pressed) and the special pages (loading, link stopped,
+   could not open, after Leave). */
+.cc-student__pill.cc-btn[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px var(--cc-focus);
+}
+.cc-student__offline {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: var(--cc-border-width) solid var(--cc-warning);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-warning-soft);
+  color: var(--cc-text);
+  font-weight: 700;
+}
+.cc-student__offline svg {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.cc-student__failed {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border: var(--cc-border-width-strong) solid var(--cc-danger);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface);
+  box-shadow: var(--cc-shadow);
+  color: var(--cc-text);
+}
+.cc-student__failed p {
+  margin: 0;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  font-weight: 700;
+}
+.cc-student__failed svg {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--cc-danger);
+}
+.cc-student__special .cc-student__gone {
+  gap: 0.75rem;
+}
+.cc-student__special .cc-h1 {
+  overflow-wrap: anywhere;
+}
+.cc-student__special-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 999px;
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent-text);
+}
+.cc-student__special-icon svg {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.cc-student__loading {
+  margin-top: 3rem;
+  text-align: center;
+  font-size: 1.125rem;
+}
 /* The goal card (home's goal and the cards in My goals): a link to the one-goal screen. */
 .cc-student-goallist {
   list-style: none;

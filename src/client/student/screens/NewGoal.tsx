@@ -161,6 +161,8 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
     try {
       const r = await run(
         () => call(G.studentCreateGoal, { subjectId, ...(choice === OWN ? { categoryId: categoryId!, text: text.trim() } : { presetId: choice! }), ...(list.length ? { practiceChoices: list } : {}) }),
+        undefined,
+        () => void save(),
       );
       if (r) finish({ screen: 'goals', subject: subjectId }, t('student.toast.goalAdded'));
     } finally {

@@ -138,7 +138,7 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish }: ScreenProps<S
     if (!r.send) return focusBox(box.current);
     setBusy(true);
     try {
-      const ok = await run(() => call(G.studentAddEntry, { goalId: goal!.id, kind: p.kind, body: body.trim(), ...(p.kind === 'self_assessment' ? { confidence: p.confidence } : {}) }));
+      const ok = await run(() => call(G.studentAddEntry, { goalId: goal!.id, kind: p.kind, body: body.trim(), ...(p.kind === 'self_assessment' ? { confidence: p.confidence } : {}) }), undefined, () => void save());
       // Back on the goal, which shows what was just said, with the "Saved" line (D-270).
       if (ok) finish({ screen: 'goal', subject: subjectId, goal: goal!.id }, t('student.toast.reflectionAdded'));
     } finally {

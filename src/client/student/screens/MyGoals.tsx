@@ -275,7 +275,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
     </Button>
   );
   const saved = async (id: string, send: () => Promise<unknown>) => {
-    const r = await run(send, t('student.toast.changed'));
+    const r = await run(send, t('student.toast.changed'), () => void saved(id, send));
     if (r) stopEditing(id);
     return Boolean(r);
   };

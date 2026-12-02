@@ -24,6 +24,7 @@ import { Alert } from '../../ui/Feedback.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconMic, IconPencil, IconPlus, IconTarget } from '../../ui/icons.tsx';
 import { Choice, focusBox, StepCount, useSaveCheck, useStudentRun } from '../common.tsx';
+import { setSaveFailure } from '../run.ts';
 import type { ScreenProps } from '../sections.tsx';
 import { faceWord, StudentFace } from '../StudentFace.tsx';
 import './simple.css';
@@ -129,7 +130,11 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
         if (rec) setSaved((s) => ({ ...s, recording: true }));
       }
       if (entry && rec) finish({ screen: 'goal', subject: subjectId, goal: goal!.id }, t('student.work.saved'), { card: true });
-      else setFailed(true);
+      else {
+        // Its own line and Try again (which sends only what is not saved yet) replace the shell's (D-275).
+        setSaveFailure(null);
+        setFailed(true);
+      }
     } finally {
       setBusy(false);
     }

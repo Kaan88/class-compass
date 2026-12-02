@@ -1,0 +1,6 @@
+/* Listen (S47d, D-274): the outline on the part being read. Lazy with the reading engine (budget D-151). */
+.cc-say {
+  outline: var(--cc-border-width-strong) solid var(--cc-focus);
+  outline-offset: 4px;
+  border-radius: var(--cc-radius-sm);
+}

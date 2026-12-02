@@ -113,7 +113,7 @@ export function SimpleNewGoal({ data, subjectId, nav, go, finish, view = FULL_VI
     }
     setBusy(true);
     try {
-      const r = await run(() => call(G.studentCreateGoal, { subjectId, ...(ownChosen ? { categoryId: categoryId!, text: text.trim() } : { presetId: choice! }) }));
+      const r = await run(() => call(G.studentCreateGoal, { subjectId, ...(ownChosen ? { categoryId: categoryId!, text: text.trim() } : { presetId: choice! }) }), undefined, () => void save());
       if (r) finish({ screen: 'goals', subject: subjectId }, t('student.toast.goalAdded'), { card: true });
     } finally {
       setBusy(false);

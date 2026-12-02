@@ -28,6 +28,9 @@ import { gzipSync } from 'node:zlib';
  * 21.3 → 10.2 kB (346.7 / 10.7 kB after the rebase on S26b and S27a–d; `tests/scripts/student-imports.test.ts` keeps it so). This counts what loads before
  * the first render; the page preloads the writing screens right after it, so a visit still transfers about
  * the same in total (366.6 kB, 374.3 kB with an imported theme's lazy chunk).
+ * S47 (D-276, 2026-12-02): the student page redesign (Simple and Full layouts, Listen, the special pages)
+ * measured 358.2 / 11.4 kB at its base and 368.6 / 16.3 kB after it; the budget is unchanged. The Simple
+ * screens, the well-done card and Listen's reading engine are lazy, each with its own stylesheet.
  */
 export const STUDENT_BUDGET = { total: 460_000, entry: 26_000 } as const;
 

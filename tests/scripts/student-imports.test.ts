@@ -24,6 +24,8 @@ describe('student page imports (S26c, D-191)', () => {
   it('loads the imported-theme code and the writing screens only when they are needed', () => {
     expect(eager).toContain('src/client/themes/customLoader.ts');
     expect(eager).toContain('src/client/student/screens/MyGoals.tsx');
+    expect(eager).toContain('src/client/student/listenVoice.ts');
+    expect(eager).toContain('src/client/student/SaveFailed.tsx');
     for (const f of [
       'src/client/themes/custom.tsx',
       'src/shared/themePackage/schema.ts',
@@ -37,6 +39,8 @@ describe('student page imports (S26c, D-191)', () => {
       'src/client/student/simple/HowIsItGoing.tsx',
       'src/client/student/simple/Achievements.tsx',
       'src/client/student/simple/DoneCard.tsx',
+      // Listen's reading engine (S47d, D-274): loaded on the first tap; the voice check is eager and small.
+      'src/client/student/listen.ts',
       'src/client/modules/goals/EvidenceAdder.tsx',
       'src/client/student/SentenceStarters.tsx',
       'src/client/student/common.tsx',

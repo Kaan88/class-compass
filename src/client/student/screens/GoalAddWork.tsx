@@ -41,7 +41,7 @@ export function GoalAddWork({ data, goal, subjectId, media, nav, go, onDone, vie
         upload={(kind, file, name, onProgress) => upload(G.studentUploadFile, { kind }, file, name, onProgress)}
         add={(input) => call(G.studentAddEvidence, { subjectId, ...input })}
         // The goal says "Your work is saved with this goal." when the child is back on it; no toast on top of it.
-        run={(fn) => run(fn)}
+        run={(fn, _success, retry) => run(fn, undefined, retry)}
         check={check}
         starters={({ kind, value, onChange, target }) => (
           <SentenceStarters starters={startersOf(data, kind, locale, goal.category.id)} value={value} onChange={onChange} target={target} />

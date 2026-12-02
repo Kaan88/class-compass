@@ -191,7 +191,8 @@ export function EvidenceAdder({
   upload: (kind: UploadKind, file: Blob, name: string, onProgress?: (fraction: number) => void) => Promise<{ id: string }>;
   add: (input: NewEvidence) => Promise<unknown>;
   /** Runs the save with the caller's toast and refresh; resolves to a falsy value on failure. */
-  run: (fn: () => Promise<unknown>, success: string) => Promise<unknown>;
+  /** `retry` (S47d, D-275): what Try again does on the student page when the server could not be reached. */
+  run: (fn: () => Promise<unknown>, success: string, retry?: () => void) => Promise<unknown>;
   /** Text hints when Save is pressed (the student page, D-123): the words or caption, and a link's address. */
   check?: EvidenceCheck;
   layout?: 'form' | 'steps';
@@ -416,7 +417,7 @@ export function EvidenceAdder({
           drop(it.key);
         }
         return true;
-      }, t(steps ? 'student.work.saved' : 'student.toast.evidenceAdded'));
+      }, t(steps ? 'student.work.saved' : 'student.toast.evidenceAdded'), () => void save());
       if (ok) {
         reset();
         if (steps) {

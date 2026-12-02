@@ -51,7 +51,7 @@ export function ShowMyWork({ data, subjectId, media, nav, go, finish, view = FUL
           upload={(kind, file, name, onProgress) => upload(G.studentUploadFile, { kind }, file, name, onProgress)}
           add={(input) => call(G.studentAddEvidence, { subjectId, ...input })}
           // The "Saved" line on the first step says it (D-270); no toast on top of it.
-          run={(fn) => run(fn)}
+          run={(fn, _success, retry) => run(fn, undefined, retry)}
           check={check}
           starters={({ kind, goalId, value, onChange, target }) => (
             <SentenceStarters starters={startersOf(data, kind, locale, live.find((g) => g.id === goalId)?.category.id ?? null)} value={value} onChange={onChange} target={target} />

@@ -1,0 +1,107 @@
+/**
+ * Listen (S47d, D-274): reads the screen aloud with the device's own voice, top to bottom, with an
+ * outline on the part being read. A lazy chunk, loaded on the first tap (budget D-151).
+ *
+ * What is read: inside the screen (`main`), the headings, paragraphs, labels, list items, links and
+ * buttons, and anything marked `data-say`, in page order; a part inside another part is read with it,
+ * not twice. Hidden parts (`hidden`, `aria-hidden`, `inert`, not drawn) are skipped, and so is what a
+ * screen marks `data-say="no"`. The words read are the visible ones plus the names written for screen
+ * readers only (e.g. "7 points" beside the star on My points); icons are not read.
+ * One utterance per part, so the outline follows the voice (its `start` event), not a guess of the time.
+ */
+import type { Locale } from '../../shared/i18n/index.ts';
+import { speechEngine, voiceFor } from './listenVoice.ts';
+import './listen.css';
+
+const PARTS = 'h1, h2, h3, p, legend, label, li, a, button, [data-say]';
+const MARK = 'cc-say';
+
+function hidden(el: Element): boolean {
+  if (el.closest('[hidden], [aria-hidden="true"], [inert], [data-say="no"]')) return true;
+  const check = (el as Element & { checkVisibility?: () => boolean }).checkVisibility;
+  return typeof check === 'function' ? !check.call(el) : false;
+}
+
+/** The words of a part: its text without icons and without what is hidden from everyone. */
+export function wordsOf(el: Element): string {
+  let out = '';
+  const walk = (n: Node) => {
+    if (n.nodeType === 3) out += n.textContent ?? '';
+    else if (n instanceof Element) {
+      if (n.getAttribute('aria-hidden') === 'true' || n.tagName.toLowerCase() === 'svg' || n.hasAttribute('hidden')) return;
+      if (n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement || n instanceof HTMLSelectElement) return;
+      out += ' ';
+      n.childNodes.forEach(walk);
+      out += ' ';
+    }
+  };
+  walk(el);
+  return out.replace(/\s+/gu, ' ').trim();
+}
+
+/** The parts of `root` to read, in page order, each with its words. */
+export function partsOf(root: Element): { el: Element; text: string }[] {
+  const all = Array.from(root.querySelectorAll(PARTS));
+  const out: { el: Element; text: string }[] = [];
+  for (const el of all) {
+    const outer = el.parentElement?.closest(PARTS);
+    if (outer && root.contains(outer)) continue;
+    if (hidden(el)) continue;
+    const text = wordsOf(el);
+    if (text) out.push({ el, text });
+  }
+  return out;
+}
+
+/**
+ * Start reading `root` aloud in `locale`. Returns `stop`, which also clears the outline; `onDone` runs
+ * once, when the reading ends or is stopped. Does nothing (and calls `onDone`) without a voice.
+ */
+export function startReading(root: Element, locale: Locale, onDone: () => void): () => void {
+  const synth = speechEngine();
+  const voice = synth ? voiceFor(synth.getVoices(), locale) : null;
+  const parts = partsOf(root);
+  let over = false;
+  let marked: Element | null = null;
+  const unmark = () => {
+    marked?.classList.remove(MARK);
+    marked = null;
+  };
+  const end = () => {
+    if (over) return;
+    over = true;
+    unmark();
+    onDone();
+  };
+  if (!synth || !voice || !parts.length) {
+    end();
+    return () => undefined;
+  }
+  const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  synth.cancel();
+  parts.forEach(({ el, text }, i) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.rate = 0.9;
+    u.onstart = () => {
+      if (over) return;
+      unmark();
+      marked = el;
+      el.classList.add(MARK);
+      try {
+        el.scrollIntoView?.({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+      } catch {
+        /* older engines */
+      }
+    };
+    if (i === parts.length - 1) u.onend = end;
+    u.onerror = end;
+    synth.speak(u);
+  });
+  return () => {
+    if (over) return;
+    synth.cancel();
+    end();
+  };
+}
