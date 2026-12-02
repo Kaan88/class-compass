@@ -3,9 +3,10 @@
  * name field) and on the server (a picture inside a .zip sent as it is, or a picture sent without a name). Not in
  * `classPoints.ts`, which the student page loads.
  *
- * The rule: the base name without its extension (and without picture extensions before it, "tiger.png.png"); nothing when it
- * starts like a camera, phone, app or screenshot name ("IMG_2041", "_DSC0042", "DSCF1234", "Screenshot 2026-11-30",
- * "WhatsApp Image …", "WIN_20261130_10_10_10_Pro", "FB_IMG_…", "ChatGPT Image …", two to five capitals and a number);
+ * The rule: the base name without its extension (and without picture extensions before it, "tiger.png.png",
+ * "tiger.png (1).png"); nothing when it starts like a camera, phone, app or screenshot name ("IMG_2041", "_DSC0042",
+ * "DSCF1234", "Screenshot 2026-11-30", "WhatsApp Image …", "WIN_20261130_10_10_10_Pro", "FB_IMG_…", "ChatGPT Image …", two
+ * to five capitals and a number);
  * "Copy of " before the name, "(1)", "(copy)" and "(kopya)" counters, pure numbers and the words v2, final, copy, kopya,
  * son, new, edit and edited are left out; usable only when at least two letters remain. Names whose words all start with a
  * capital keep their casing ("Pebble Bot"); others are lower case with a capital first letter ("Night owl"), with Turkish
@@ -36,8 +37,12 @@ const CAPITALS_AND_NUMBER = /^[A-Z]{2,5}[_-]?\d{3,}(?:[_-]\d+)*(?:[_-][A-Za-z]+)
  * "received_…" with a number, and the image makers' "ChatGPT Image …" and "Gemini_Generated_Image_…".
  */
 const APP_MADE = /^(?:fb[_-]img|(?:snapchat|received|signal)[_-]?\d|chatgpt[\s_-]+image|gemini[\s_-]+generated[\s_-]+image)/iu;
-/** Picture extensions left before the real one ("tiger.png.png", "owl.jpg.webp": Windows hides extensions, sixth review). */
-const INNER_EXTENSIONS = /(?:\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?))+$/iu;
+/**
+ * Picture extensions left before the real one ("tiger.png.png", "owl.jpg.webp": Windows hides extensions, sixth review),
+ * also with a copy or a counter after them ("tiger.png (1).png", "tiger.png - Copy.png", "tiger.png copy.png", seventh
+ * review): a picture extension right after a dot, ending at a separator, a bracket or the end ("my.gifts" keeps its word).
+ */
+const INNER_EXTENSIONS = /\.(?:png|jpe?g|gif|webp|avif|svg|heic|heif|bmp|tiff?)(?=[\s_.()-]|$)/giu;
 /** Words a copy or a version adds to a file name. */
 const NOISE = /^(?:v\d+|final|copy|kopya|son|new|edit|edited)$/iu;
 /** What a copy adds around a name: "Copy of " before it (Google Drive), "(copy)", "(kopya)" or "(1)" after it (S46 review). */

@@ -38,6 +38,16 @@ describe('nameFromFileName (S46, D-244)', () => {
     ['Win the cup.png', 'Win the cup'],
     ['Signal fox.png', 'Signal fox'],
     ['Received owl.png', 'Received owl'],
+    // Seventh review: an inner picture extension with a copy or a counter after it (a re-download, a Windows or macOS copy).
+    ['tiger.png (1).png', 'Tiger'],
+    ['tiger.png(1).png', 'Tiger'],
+    ['tiger.png - Copy.png', 'Tiger'],
+    ['tiger.png copy.png', 'Tiger'],
+    ['tiger.png.png.png', 'Tiger'],
+    ['tiger.PNG.png', 'Tiger'],
+    ['Copy of tiger.png.png', 'Tiger'],
+    ['tiger.avif.png', 'Tiger'],
+    ['my.gifts.png', 'My gifts'],
   ])('%s → %s', (file, name) => expect(nameFromFileName(file)).toBe(name));
 
   it.each([
@@ -86,6 +96,8 @@ describe('nameFromFileName (S46, D-244)', () => {
     '2041.png',
     'a.png',
     'v2_final (1).png',
+    'IMG_2041.jpg.jpg',
+    'IMG_2041.jpg (1).jpg',
   ])('%s gives no usable name', (file) => expect(nameFromFileName(file)).toBe(''));
 
   it('Turkish casing for Turkish (UX-5): ı becomes I, I becomes ı before the first letter is raised', () => {
