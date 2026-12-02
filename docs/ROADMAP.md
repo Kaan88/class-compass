@@ -635,8 +635,8 @@ What the owner decided after the round 2 mockups (`docs/design/class-points-mock
 
 - [x] Item 6 (D-245): Today's goal and the Class Points box together in the second row (focus | goal | box), the counters beside the timer (routine 5 | timer 4 | counters 3), the same in either order; a stored layout keeps its rows and row heights and gets the box in its second row (the widest box there gives the width; in a full row the counters move beside the timer and those rows get narrower boxes; with no room even then the box is parked: see D-245's open question); "Show as a box" without a new row wherever the counters can make room (with no room at all it adds a row of its own above the student cards, the teacher's own choice in the editor; the board never does) (`tests/domain/classroom-layout.test.ts`, `e2e/classroom-layout.spec.ts`)
   - [x] 40 children with the goal and Class Points on: floors kept at 1536×703 (20), 1536×864 (24) and 1440×787 (21) (`e2e/board-40.spec.ts`)
-  - [ ] 40 children with the goal and Class Points on at 1280×720: 16 whole cards, floor 18; the routine (5 of 12 columns) wraps its six stage chips onto two lines (D-200 asks for one line): **owner decision** (D-245; the floor is kept and that display is marked as failing in `e2e/board-40.spec.ts`)
-  - [x] Routine stage names and the Learning goal stage still fit with Class Points off (`e2e/lesson-goals.spec.ts` rerun); with Class Points and the goal on the chips take two lines (above)
+  - [x] 40 children with the goal and Class Points on at 1280×720: 16 whole cards (floor 18) with two lines of chips in S46 (D-245); fixed in S49 (D-291): the chips fit by the routine box's own width, one line of compact chips, the floor of 18 holds and `e2e/board-40.spec.ts` no longer marks the display as failing
+  - [x] Routine stage names and the Learning goal stage still fit with Class Points off (`e2e/lesson-goals.spec.ts` rerun); with Class Points and the goal on, one line of chips since S49 (above)
 - [x] Item 1 (D-241): the reminder level on every classroom card is a wordless meter (three squares, "!" at the top, the level word for screen readers only; no teacher screen or report shows a card's level, so the word is now shown nowhere: told to the owner)
 - [x] Item 2 (D-242): the Class Points total as a corner tag (nothing at 0) and the "just got" line over the counter row for 30 seconds; nothing on the card or the board moves; the + never covered; plus fades (not with reduced motion), minus without animation or sound
   - [ ] Read from the back of a real classroom on a real display, and the fade on the smartboard: a person's check
@@ -646,7 +646,7 @@ What the owner decided after the round 2 mockups (`docs/design/class-points-mock
 - [x] Item 5 (D-244): one upload flow for one picture, many or a .zip: round thumbnails at once, names from usable file names, "Name needed", "Adjust (optional)", "Remove", refused files with the reason, the big tick, "Add N pictures" with a line saying what is missing, "N pictures added" and "New"
   - [ ] A real zip and a batch of real pictures from a teacher's computer and phone: a person's check
 - [x] Docs: CONVENTIONS, EXTENDING, DECISIONS, REQUIREMENTS, guides EN/TR, guide screenshots of the board (`classroom`, `classroom-goal`) and the visual baseline (after looking at the diffs)
-- [ ] Review of S46 (Opus high)
+- [x] Review of S46 (Opus high; seven rounds), then the Fable review, fixed in S49
 
 ## S47 Student page redesign: Simple and Full layouts (owner 2026-12-01 and 2026-12-02)
 
@@ -688,6 +688,19 @@ Decision D-300. No migration. Not deployed; the run on test.sareteacher.com is t
   - [ ] Listen on the Simple page was not seen (the headless browser has no voice); a person's check on a device
 - [x] Fable review fixes (D-300 "Review fixes"): a calm bell (newest notification of each kind left new, about 15–25 with the due-soon reminders), the podium points spread within the scorer limit (tested Monday 07:00, Monday 09:40, Friday with a limit of 4), a required `--origin` that must be this site and never production, every check before the first write, warnings for what could not be shown, a new dated file per run in OPERATIONS with the school-wide effects listed, stronger tests (every table, old rows by content, secrets in four tables, an injected failure rolled back: `tests/server/seed-showcase-rollback.test.ts`)
   - [ ] The run on test.sareteacher.com and the visit itself (operator: switch passwords on if they are off, then the one-off container command)
+
+## S49 Fixes from the Fable review of S46, S47 and S48 (2026-12-02)
+
+Brief: `docs/design/s49-review-fixes.md`. Decisions D-287 to D-300. No migration. Not deployed.
+
+- [x] Before production: Listen speaks only with a voice on the device, never an online one (D-287); after a passkey the chooser names no other account, "Another account with this email address" sends the address's ordinary sign-in email (D-288); guides EN/TR
+- [x] Medium: the 1280×720 board with Today's goal and Class Points keeps one line of chips and the 40-children floor, `test.fail` removed (D-291); zip limits count pictures only, with a 1000-entry cap (D-292); stored student page settings read field by field, rule in CONVENTIONS and the AGENTS pitfalls (D-289); a Leave without an answer says "You have not left yet" and retries when online (D-290)
+- [x] S46 lows (D-293 to D-297): a page-wide memory budget for unpacked pictures and async thumbnails, no side effects in list updaters, the name before the picture budget, a board-made park not stored as removed, real words kept in names from file names, the corner sized by the longest total, nudge buttons and a readable not-ready Add button, docs
+- [x] S47 lows (D-287, D-298): the Listen engine loaded with the button and a start watchdog; avatar saves with Try again; Simple entries not reworded on the server; the well-done card's own history entry; no pin on a goal that is not open or hidden; a screen keeps its layout while the child types; the two-classes note; Turkish wording; brief corrections
+- [x] S48 lows (D-288, D-299): a shared link that survives its token row, a right code that uses up the whole mail, list audits, the limit documented; one read for due-soon reminders; a wider hyphenation lint; the 200 % text check in Turkish; reopening a goal with its day
+- [x] Main session findings (D-298, D-300): the by-when line keeps its clock and whole date; demo "by when" days from the demo's today; the corrected Turkish preset reaches existing schools at start-up
+- [ ] Listen on a real iPhone and a low-end Android phone (which voices report `localService`, the tap that speaks): a person's check (with S47d's)
+- [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
 
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
