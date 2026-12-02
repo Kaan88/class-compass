@@ -11,6 +11,7 @@ import { defaultAchievementId } from '../../src/shared/achievements.ts';
 import { defaultStudentPageSettings, FULL_DEFAULT_ORDER, type StudentPageSettings } from '../../src/shared/studentPage.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { multipart } from '../import-fixtures.ts';
+import { cmd, startLesson } from '../lesson-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
 
@@ -82,7 +83,8 @@ describe('settings per class+subject and their defaults (D-260, D-261)', () => {
     const ctx = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.ayse.id, classId: one.id, subjectId: s.english.id }));
     const p = await ok(panel(s.teacherA, ctx.id));
     expect(p.settings).toEqual(defaultStudentPageSettings('simple'));
-    expect(p.view).toMatchObject({ layout: 'simple', tiles: ['howIsItGoing', 'showMyWork', 'achievements', 'avatar'], newGoal: true, ownGoal: true, faces: 3, ways: [] });
+    // Camera and voice are the default ways, but the school has photos and voice off: no way, so no Show my work tile (S47 review).
+    expect(p.view).toMatchObject({ layout: 'simple', tiles: ['howIsItGoing', 'achievements', 'avatar'], newGoal: true, ownGoal: true, faces: 3, ways: [] });
   });
 
   it('only the teachers of the class+subject read and change it; co-teachers share one row; the change is audited', async () => {
@@ -122,6 +124,7 @@ describe('the Simple cap and tiles whose module is off (D-262)', () => {
   it('refuses a seventh tile; a module switched on later is clamped on read; a module-off tile keeps its switch', async () => {
     await change((x) => {
       x.layout = 'simple';
+      x.ways.text = true;
       x.simple.on.homework = true;
     });
     // My goals + How, Work, Achievements, Avatar, Homework = 6 (Class Points is off in the class+subject).
@@ -131,15 +134,66 @@ describe('the Simple cap and tiles whose module is off (D-262)', () => {
     const p = await ok(panel(s.teacherA, s.ctxA.id));
     expect(p.view.tiles).toEqual(['howIsItGoing', 'showMyWork', 'points', 'achievements', 'avatar']);
     expect(english(await ok(adaPhone.get('/api/student/page'))).sections.map((x: any) => x.key)).not.toContain('homework');
-    const r = await put(s.teacherA, s.ctxA.id, p.settings);
+    // Saving it unchanged is fine (the clamp serves five); bringing a tile in over the cap is not.
+    await ok(put(s.teacherA, s.ctxA.id, p.settings));
+    await change((x) => {
+      x.simple.on.homework = false;
+    });
+    const r = await put(s.teacherA, s.ctxA.id, { ...p.settings, simple: { ...p.settings.simple, on: { ...p.settings.simple.on, homework: true } } });
     expect(r.status).toBe(400);
     expect(reasonOf(r)).toBe('TOO_MANY_TILES');
-    // Achievements switched off as a module: its stored switch stays on, the tile is not available, Homework is back.
+    // Achievements switched off as a module: its stored switch stays on, the tile is not available, Homework fits again.
     await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/achievements`, { enabled: false }));
-    const q = await ok(panel(s.teacherA, s.ctxA.id));
+    const q = await change((x) => {
+      x.simple.on.homework = true;
+    });
     expect(q.settings.simple.on.achievements).toBe(true);
     expect(q.owned.modules.achievements).toBe('off');
     expect(q.view.tiles).toEqual(['howIsItGoing', 'showMyWork', 'points', 'avatar', 'homework']);
+  });
+
+  it('a Simple page a module pushed over the cap while Full keeps every other save working (S47 review)', async () => {
+    // In Simple with Class Points off: five tiles after My goals, allowed; then Full.
+    await change((x) => {
+      x.layout = 'simple';
+      x.ways.text = true;
+      x.simple.on.homework = true;
+    });
+    await change((x) => {
+      x.layout = 'full';
+    });
+    // Class Points comes on: Simple would now have six, which the Full panel cannot even show.
+    await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/classPoints`, { enabled: true }));
+    await change((x) => {
+      x.listen = false;
+    });
+    await change((x) => {
+      x.full.on.homework = false;
+    });
+    // Back to Simple too: the first five are served, the panel then shows the switches.
+    const back = await change((x) => {
+      x.layout = 'simple';
+    });
+    expect(back.view.tiles).toEqual(['howIsItGoing', 'showMyWork', 'points', 'achievements', 'avatar']);
+    // A way switched on that brings Show my work into the count over the cap is refused like a tile.
+    const noWay = await change((x) => {
+      x.ways.text = false;
+    });
+    expect(noWay.view.tiles).toEqual(['howIsItGoing', 'points', 'achievements', 'avatar', 'homework']);
+    const r = await put(s.teacherA, s.ctxA.id, { ...noWay.settings, ways: { ...noWay.settings.ways, text: true } });
+    expect(reasonOf(r)).toBe('TOO_MANY_TILES');
+  });
+
+  it('the panel counts a module as on when any co-teacher of the class+subject has it on, as the children do (S47 review)', async () => {
+    const ctx2 = await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.mehmet.id, classId: s.c3a.id, subjectId: s.english.id }));
+    await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/achievements`, { enabled: false }));
+    const p = await ok(panel(s.teacherA, s.ctxA.id));
+    expect(p.owned.modules.achievements).toBe('on');
+    expect(p.view.tiles).toContain('achievements');
+    await ok(s.teacherB.put(`/api/teacher/contexts/${ctx2.id}/modules/achievements`, { enabled: false }));
+    const q = await ok(panel(s.teacherA, s.ctxA.id));
+    expect(q.owned.modules.achievements).toBe('off');
+    expect(q.view.tiles).not.toContain('achievements');
   });
 
   it('a tile off leaves its section out, from every context of the subject (co-teaching)', async () => {
@@ -174,7 +228,20 @@ describe('off means off for the goals tiles (D-262, D-263, D-264)', () => {
       x.ownGoal = false;
     });
     expect(reasonOf(await adaPhone.post('/api/student/goals', { subjectId: s.english.id, categoryId: READING, text: 'I will read comics in English.' }))).toBe('OWN_GOAL_OFF');
-    await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: READ_WEEKLY }));
+    const ready = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: READ_WEEKLY }));
+    // A ready goal is not reworded into the child's own words either (S47 review); its status still changes.
+    const reword = await adaPhone.patch(`/api/student/goals/${ready.id}`, { text: 'I will read comics in English.' });
+    expect(reword.status).toBe(403);
+    expect(reasonOf(reword)).toBe('OWN_GOAL_OFF');
+    await ok(adaPhone.patch(`/api/student/goals/${ready.id}`, { practiceChoices: ['Read at bedtime.'] }));
+    // Full keeps rewording a goal the child has, even with New goal off (as before S47).
+    await change((x) => {
+      x.layout = 'full';
+    });
+    await ok(adaPhone.patch(`/api/student/goals/${ready.id}`, { text: 'I will read comics in English.' }));
+    await change((x) => {
+      x.layout = 'simple';
+    });
     await change((x) => {
       x.simple.on.newGoal = false;
     });
@@ -227,12 +294,13 @@ describe('off means off for the goals tiles (D-262, D-263, D-264)', () => {
     await change((x) => {
       x.layout = 'simple';
     });
-    // Simple's default ways: camera and voice; never a link or a document.
-    expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'link', url: 'https://example.org/story' }))).toBe('WAY_OFF');
-    expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'text', body: 'I read a story about a fox.' }))).toBe('WAY_OFF');
+    // Simple's default ways: camera and voice, both off for the school here: no way, so the tile is off (S47 review).
+    expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'text', body: 'I read a story about a fox.' }))).toBe('TILE_OFF');
     await change((x) => {
       x.ways.text = true;
     });
+    // Never a link or a document in Simple.
+    expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'link', url: 'https://example.org/story' }))).toBe('WAY_OFF');
     await ok(adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'text', body: 'I read a story about a fox.' }));
     // The tile off: text refused; a voice recording for a goal (Say why) is still taken while How is on and the school allows voice.
     await setMedia('media.evidenceAudio', true);
@@ -244,7 +312,16 @@ describe('off means off for the goals tiles (D-262, D-263, D-264)', () => {
     const m = multipart(mp3(), 'why.mp3', 'audio/mpeg');
     const file = await ok(adaPhone.req('POST', '/api/student/files?kind=audio', m.body, m.headers));
     expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'audio', fileId: file.id }))).toBe('TILE_OFF');
-    await ok(adaPhone.post('/api/student/evidence', { subjectId: s.english.id, goalId: goal.id, kind: 'audio', fileId: file.id }));
+    const why = await ok(adaPhone.post('/api/student/evidence', { subjectId: s.english.id, goalId: goal.id, kind: 'audio', fileId: file.id }));
+    // Changing work needs the tile too (S47 review); a Say why recording may still move to another goal.
+    const story = (await ok(adaPhone.get('/api/student/page'))).subjects[0].sections.find((x: any) => x.key === 'goals').data.evidence.find((e: any) => e.kind === 'text');
+    const edit = await adaPhone.patch(`/api/student/evidence/${story.id}`, { body: 'A story about a fox and a crow.' });
+    expect(edit.status).toBe(403);
+    expect(reasonOf(edit)).toBe('TILE_OFF');
+    expect(reasonOf(await adaPhone.patch(`/api/student/evidence/${story.id}`, { goalId: goal.id }))).toBe('TILE_OFF');
+    expect(reasonOf(await adaPhone.patch(`/api/student/evidence/${why.id}`, { body: 'Why I liked it' }))).toBe('TILE_OFF');
+    const other = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: READ_WEEKLY }));
+    expect((await ok(adaPhone.patch(`/api/student/evidence/${why.id}`, { goalId: other.id }))).goalId).toBe(other.id);
     // Without How is it going? there is no Say why either.
     await change((x) => {
       x.simple.on.howIsItGoing = false;
@@ -267,7 +344,28 @@ describe('points and avatar tiles (D-262)', () => {
     const r = await adaPhone.put(`/api/student/class-points/contexts/${s.ctxA.id}/character`, { pictureId: SOME_ID });
     expect(r.status).toBe(403);
     expect(reasonOf(r)).toBe('TILE_OFF');
-    await ok(adaPhone.post('/api/student/class-points/seen', { reachedIds: [SOME_ID] }));
+  });
+
+  it('My points off: a reward the child really reached is not marked seen', async () => {
+    await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/classPoints`, { enabled: true }));
+    const base = `/api/teacher/contexts/${s.ctxA.id}/class-points`;
+    await ok(s.teacherA.post(`${base}/steps`, { threshold: 2, kind: 'privilege', label: { en: 'Reward at 2', tr: 'Ödül 2' } }));
+    const great = ((await ok(s.teacherA.get(`${base}/rules`))).rules as Array<{ id: string; label: { en?: string } }>).find((x) => x.label.en === 'Great idea')!.id;
+    const lessonId = await startLesson(s.teacherA, s.ctxA.id, { othersPresent: true });
+    await cmd(s.teacherA, 'classPoints.give', { contextId: s.ctxA.id, lessonId, ruleId: great, studentIds: [ada.id] });
+    const reached = () => env.db.$client.prepare('select id, seen_at as seenAt from class_point_reached where student_id = ?').get(ada.id) as { id: string; seenAt: number | null };
+    expect(reached().seenAt).toBeNull();
+    await change((x) => {
+      x.full.on.points = false;
+    });
+    await ok(adaPhone.post('/api/student/class-points/seen', { reachedIds: [reached().id] }));
+    expect(reached().seenAt).toBeNull();
+    // With the tile on again the same request marks it.
+    await change((x) => {
+      x.full.on.points = true;
+    });
+    await ok(adaPhone.post('/api/student/class-points/seen', { reachedIds: [reached().id] }));
+    expect(reached().seenAt).not.toBeNull();
   });
 
   it('My avatar off in a subject refuses a change from it and a change that names no subject', async () => {

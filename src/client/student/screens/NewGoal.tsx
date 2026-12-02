@@ -16,7 +16,7 @@ import { Button } from '../../ui/Button.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconNext, IconPencil, IconPlus, IconX } from '../../ui/icons.tsx';
 import { TopicPicto } from '../../ui/pictos.tsx';
-import { Choice, focusBox, StepCount, startersOf, useSaveCheck, useStudentRun } from '../common.tsx';
+import { Choice, focusBox, StepCount, startersOf, useLatestSave, useSaveCheck, useStudentRun } from '../common.tsx';
 import { SentenceStarters } from '../SentenceStarters.tsx';
 import type { ScreenProps } from '../sections.tsx';
 
@@ -25,6 +25,8 @@ const OWN = '__own__';
 export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<StudentGoalsSection>) {
   const { t, locale } = useI18n();
   const run = useStudentRun();
+  // Try again does the Save of what is on the screen now (the child may have changed the words since).
+  const again = useLatestSave();
   const check = useSaveCheck(data);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [choice, setChoice] = useState<string | null>(null);
@@ -162,13 +164,14 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
       const r = await run(
         () => call(G.studentCreateGoal, { subjectId, ...(choice === OWN ? { categoryId: categoryId!, text: text.trim() } : { presetId: choice! }), ...(list.length ? { practiceChoices: list } : {}) }),
         undefined,
-        () => void save(),
+        again.retry,
       );
       if (r) finish({ screen: 'goals', subject: subjectId }, t('student.toast.goalAdded'));
     } finally {
       setBusy(false);
     }
   };
+  again.keep(save);
   const chosen = choice === OWN ? text.trim() : pickText(data.presets.find((p) => p.id === choice)?.text, locale);
   return (
     <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="3">

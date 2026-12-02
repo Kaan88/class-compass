@@ -12,7 +12,7 @@ import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 
 /** The save runner (S26c, D-191: in `run.ts`, so My goals loads it without the text checks). */
-export { useStudentRun } from './run.ts';
+export { useLatestSave, useStudentRun } from './run.ts';
 
 /** The page's starter texts of one text kind, in every language it has (for the "only a starter" check). */
 export const starterTexts = (data: StudentGoalsSection, kind: TextKind) => {

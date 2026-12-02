@@ -117,6 +117,38 @@ describe('Student page panel (D-260, D-262)', () => {
   });
 });
 
+describe('the panel and the Simple cap (S47 review)', () => {
+  const noMedia = () => ({ ...owned(), media: { photos: false, audio: false, video: false, documents: true, avatarPictures: false } });
+  const panelNoMedia = (settings: StudentPageSettings) => ({ ...panelOf(settings, noMedia()), view: effectivePage(settings, { modules: { goals: true, classPoints: true, achievements: true, homework: true }, media: { photos: false, audio: false, video: false } }) });
+
+  it('Show my work with no way the school allows: a note on its row, not counted; a way that brings it in over the cap is refused', async () => {
+    const s = defaultStudentPageSettings('simple');
+    s.simple.on.homework = true;
+    const puts = mount(panelNoMedia(s));
+    const panel = await screen.findByTestId('student-page-panel');
+    expect(within(panel).getByTestId('sp-no-ways').textContent).toBe(en['studentPage.noWays']);
+    // My goals + How, Points, Achievements, Avatar, Homework = 6 of 6 (Show my work does not count).
+    expect(within(panel).getByTestId('sp-tile-count').textContent).toBe('6 of 6 tiles');
+    await act(async () => fireEvent.click(within(panel).getByRole('switch', { name: en['studentPage.way.text'] })));
+    expect(within(panel).getByTestId('sp-limit').textContent).toBe(en['error.TOO_MANY_TILES']);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('in Full, a Simple set a module pushed over the cap does not block other changes', async () => {
+    const s = defaultStudentPageSettings('full');
+    s.simple.on.homework = true;
+    // Seven Simple tiles count with every module and the camera on; the panel only shows Full.
+    const puts = mount(panelOf(s));
+    const panel = await screen.findByTestId('student-page-panel');
+    await act(async () => fireEvent.click(within(panel).getByRole('switch', { name: en['studentPage.listen'] })));
+    expect(puts).toHaveLength(1);
+    expect(puts[0]!.listen).toBe(false);
+    await act(async () => fireEvent.click(within(panel).getByTestId('sp-layout-simple')));
+    expect(puts.at(-1)!.layout).toBe('simple');
+    expect(within(panel).getByTestId('sp-limit').textContent).toBe('');
+  });
+});
+
 describe('the student home follows the view (D-262)', () => {
   const goalsData = { goals: [], evidence: [], feedback: [], categories: [], presets: [], outcomes: DEFAULT_GOAL_OUTCOMES, canWrite: true, textLimits: { minGoalWords: 3, minGoalLetters: 12 }, starters: [], homeGoalId: null };
   const sections: StudentPageSection[] = [

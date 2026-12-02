@@ -33,7 +33,7 @@ import { evidenceDtos, evidenceOf, feedbackDtos, feedbackOf, goalDto, goalDtos, 
 import { categoryName, categoryNamesOf, categoryUsable, getCategory, getPreset, hiddenDefaultsOf, inScope, outcomesOf, presetUsable, studentChoices } from './library.ts';
 import { studentStarters } from './starters.ts';
 import { classLocales, studentPageLanguage } from '../../../shared/classLanguage.ts';
-import { FACE_VALUES, type SimpleWay, type StudentPageView } from '../../../shared/studentPage.ts';
+import { FACE_VALUES, mayRewordGoal, type SimpleWay, type StudentPageView } from '../../../shared/studentPage.ts';
 import { studentPageViewFor, tileOff, tileOn } from '../links/studentPageSettings.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -224,6 +224,8 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.studentUpdate
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
     const { goal, scope } = ownGoal(ctx, input.goalId);
     if (goal.authorType !== 'student') throw notYours();
+    // Simple with "Also in their own words" off: a ready goal is not reworded into free text (D-262).
+    if (input.text !== undefined && !mayRewordGoal(pageView(ctx, scope, goal.subjectId))) throw new AppError('FEATURE_DISABLED', 'Choose one of the ready goals', { reason: 'OWN_GOAL_OFF' });
     const target = textTarget(scope, goal.subjectId);
     if (input.text !== undefined) assertStudentText(ctx, target, input.text, 'goal');
     checkChoices(ctx, target, input.practiceChoices);
@@ -367,23 +369,29 @@ export function addEvidence(ctx: RequestContext, input: In<typeof C.studentAddEv
   }));
 }
 
-function ownEvidence(ctx: RequestContext, evidenceId: string): EvidenceRow {
+function ownEvidence(ctx: RequestContext, evidenceId: string): { e: EvidenceRow; scope: StudentScope } {
   const { studentId } = requireStudent(ctx);
   const e = ctx.db.select().from(evidence).where(eq(evidence.id, evidenceId)).get();
   if (!e || e.deletedAt !== null || e.hiddenAt !== null || e.studentId !== studentId) throw notFound('Evidence');
-  writableSubject(ctx, studentScope(ctx, studentId), e.subjectId);
+  const scope = studentScope(ctx, studentId);
+  writableSubject(ctx, scope, e.subjectId);
   if (e.authorType !== 'student') throw notYours();
-  return e;
+  return { e, scope };
 }
 
 export function updateEvidence(ctx: RequestContext, input: In<typeof C.studentUpdateEvidence>): Evidence {
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
-    const e = ownEvidence(ctx, input.evidenceId);
+    const { e, scope } = ownEvidence(ctx, input.evidenceId);
+    // Changing work needs Show my work on (D-262), as adding it does; a Say why recording may still move
+    // to another goal while How is it going? is on (Simple), but its words are not changed then.
+    const view = pageView(ctx, scope, e.subjectId);
+    const sayWhyMove = view.layout === 'simple' && e.kind === 'audio' && input.body === undefined && typeof input.goalId === 'string' && tileOn(view, 'howIsItGoing');
+    if (!tileOn(view, 'showMyWork') && !sayWhyMove) throw tileOff('showMyWork');
     const patch: Partial<EvidenceRow> = { updatedAt: ctx.now() };
     if (input.body !== undefined) {
       const body = input.body?.trim() || null;
       if (e.kind === 'text' && !body) throw invalid('Write something first', { reason: 'EVIDENCE_TEXT_REQUIRED' });
-      assertStudentText(ctx, textTarget(studentScope(ctx, e.studentId), e.subjectId), body, e.kind === 'text' ? 'evidenceText' : 'linkTitle');
+      assertStudentText(ctx, textTarget(scope, e.subjectId), body, e.kind === 'text' ? 'evidenceText' : 'linkTitle');
       patch.body = body;
     }
     if (input.goalId !== undefined) {
@@ -421,7 +429,7 @@ const isOwnLooseUpload = (ctx: RequestContext, studentId: string, f: FileRow) =>
 export async function deleteEvidence(ctx: RequestContext, evidenceId: string): Promise<void> {
   const { studentId } = requireStudent(ctx);
   const loose = tx(ctx.db, () => {
-    const e = ownEvidence(ctx, evidenceId);
+    const { e } = ownEvidence(ctx, evidenceId);
     ctx.db.update(evidence).set({ deletedAt: ctx.now(), updatedAt: ctx.now() }).where(eq(evidence.id, e.id)).run();
     audit(ctx.db, ctx.actor, { action: 'evidence.delete', entity: 'evidence', entityId: e.id, before: { kind: e.kind, fileId: e.fileId } }, ctx.now());
     const f = e.fileId ? ctx.db.select().from(files).where(eq(files.id, e.fileId)).get() : undefined;

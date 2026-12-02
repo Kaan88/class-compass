@@ -19,7 +19,7 @@ import {
   defaultStudentPageSettings,
   effectivePage,
   SIMPLE_MAX_TILES,
-  simpleTilesOn,
+  simpleCapRefuses,
   StudentPageSettings,
   TileSet,
   type PageAvailability,
@@ -131,9 +131,14 @@ function classSubjectContextIds(db: Db, classId: string, subjectId: string): str
     .map((r) => r.id);
 }
 
-function ownedOf(ctx: RequestContext, contextId: string, cls: ClassRow): StudentPageOwned {
-  const mine = moduleEnabledLookup(ctx.db, [contextId]);
-  const modules = Object.fromEntries(PAGE_MODULES.map((m) => [m, !isModuleAvailable(ctx.db, m) ? 'school' : mine(contextId, m) ? 'on' : 'off'])) as StudentPageOwned['modules'];
+/**
+ * What the panel shows besides the settings. A module counts as on when it is on in any active context
+ * of the class+subject, as the children's page and the cap count it (S47 review: the panel once used
+ * this teacher's context only, so a co-teacher's module took a Simple slot the panel had no switch for).
+ */
+function ownedOf(ctx: RequestContext, contextIds: readonly string[], cls: ClassRow): StudentPageOwned {
+  const on = moduleEnabledLookup(ctx.db, contextIds);
+  const modules = Object.fromEntries(PAGE_MODULES.map((m) => [m, !isModuleAvailable(ctx.db, m) ? 'school' : contextIds.some((id) => on(id, m)) ? 'on' : 'off'])) as StudentPageOwned['modules'];
   const media = getMediaPolicy(ctx.db);
   return {
     classId: cls.id,
@@ -150,8 +155,8 @@ export function getForTeacher(ctx: RequestContext, contextId: string) {
   const context = assertOwnsContext(ctx, contextId);
   const cls = getClass(ctx.db, context.classId);
   const settings = settingsFor(ctx.db, cls, context.subjectId);
-  const availability = availabilityOf(ctx.db, classSubjectContextIds(ctx.db, cls.id, context.subjectId));
-  return { settings, view: effectivePage(settings, availability), owned: ownedOf(ctx, context.id, cls) };
+  const contextIds = classSubjectContextIds(ctx.db, cls.id, context.subjectId);
+  return { settings, view: effectivePage(settings, availabilityOf(ctx.db, contextIds)), owned: ownedOf(ctx, contextIds, cls) };
 }
 
 export function setForTeacher(ctx: RequestContext, input: In<typeof C.setStudentPageSettings>) {
@@ -160,10 +165,13 @@ export function setForTeacher(ctx: RequestContext, input: In<typeof C.setStudent
     const cls = getClass(ctx.db, context.classId);
     assertClassWritable(ctx.db, cls);
     const next = input.settings;
-    // Simple shows six tiles at most, counting My goals; a tile whose module is off does not count (D-262).
-    const availability = availabilityOf(ctx.db, classSubjectContextIds(ctx.db, cls.id, context.subjectId));
-    if (simpleTilesOn(next, availability).length > SIMPLE_MAX_TILES - 1) throw invalid('Simple shows six tiles at most. Switch one off first.', { reason: 'TOO_MANY_TILES', max: SIMPLE_MAX_TILES });
     const before = settingsFor(ctx.db, cls, context.subjectId);
+    // Simple shows six tiles at most, counting My goals; a tile whose module is off does not count (D-262).
+    // Only a save that brings a tile into the count over the cap is refused, so a page a module pushed
+    // over it later can still be saved (the panel in Full cannot even show the Simple tiles).
+    const contextIds = classSubjectContextIds(ctx.db, cls.id, context.subjectId);
+    const availability = availabilityOf(ctx.db, contextIds);
+    if (simpleCapRefuses(before, next, availability)) throw invalid('Simple shows six tiles at most. Switch one off first.', { reason: 'TOO_MANY_TILES', max: SIMPLE_MAX_TILES });
     const now = ctx.now();
     const values = {
       classId: cls.id,
@@ -186,7 +194,7 @@ export function setForTeacher(ctx: RequestContext, input: In<typeof C.setStudent
     const changed = (Object.keys(next) as (keyof StudentPageSettings)[]).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(before[k]));
     audit(ctx.db, ctx.actor, { action: 'student_page.settings', entity: 'class', entityId: cls.id, before: { subjectId: context.subjectId, ...pick(before, changed) }, after: { subjectId: context.subjectId, contextId: context.id, ...pick(next, changed) } }, now);
     const settings = settingsFor(ctx.db, cls, context.subjectId);
-    return { settings, view: effectivePage(settings, availability), owned: ownedOf(ctx, context.id, cls) };
+    return { settings, view: effectivePage(settings, availability), owned: ownedOf(ctx, contextIds, cls) };
   });
 }
 

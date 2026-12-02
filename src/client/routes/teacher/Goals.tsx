@@ -130,7 +130,7 @@ function HideToggle({ kind, id, hidden }: { kind: 'goal' | 'entry' | 'evidence';
  * Pin to home (S47, D-265): the child sees this goal first on their page. Only an open goal the child can
  * see can be pinned; the pinned one says so in words with an icon (never colour alone).
  */
-function PinGoal({ goal, contextId, studentId }: { goal: Goal; contextId: string; studentId: string }) {
+export function PinGoal({ goal, contextId, studentId }: { goal: Goal; contextId: string; studentId: string }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const text = goalText(goal, locale);

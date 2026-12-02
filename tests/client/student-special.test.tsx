@@ -271,6 +271,37 @@ describe('Leave, the left page and loading (D-275)', () => {
   });
 });
 
+describe('home keeps every way in (S47 review)', () => {
+  it('no goal, but the teacher wrote: "From my teacher" leads to My goals with the feedback', async () => {
+    const base = page({}, []);
+    const goals = base.subjects[0]!.sections[0]!.data as StudentGoalsSection;
+    goals.feedback = [{ id: 'f1', goalId: null, body: 'Lovely reading this week.', teacherName: 'Ms Example', createdAt: 1, updatedAt: 1 }];
+    vi.stubGlobal('fetch', serving(base));
+    app();
+    await screen.findByTestId('student-no-goals');
+    expect(screen.queryByTestId('student-all-goals')).toBeNull();
+    const link = screen.getByTestId('student-teacher-feedback');
+    expect(link.textContent).toBe(en['student.goals.fromTeacher']);
+    fireEvent.click(link);
+    expect((await screen.findByTestId('student-feedback')).textContent).toContain('Lovely reading this week.');
+  });
+
+  it('no goal and no feedback: no link to an empty list', async () => {
+    vi.stubGlobal('fetch', serving(page({}, [])));
+    app();
+    await screen.findByTestId('student-no-goals');
+    expect(screen.queryByTestId('student-teacher-feedback')).toBeNull();
+    expect(screen.queryByTestId('student-all-goals')).toBeNull();
+  });
+
+  it('a child with no subject yet still has the My avatar tile', async () => {
+    vi.stubGlobal('fetch', serving({ ...page(), subjects: [] }));
+    app();
+    await screen.findByText(en['student.nothingYet']);
+    expect(screen.getByTestId('student-tile-avatar').textContent).toContain(en['student.tile.avatar']);
+  });
+});
+
 describe('offline and a save that could not be done (D-275)', () => {
   it('the offline line follows the device’s online and offline events', async () => {
     vi.stubGlobal('fetch', serving(page()));
@@ -287,16 +318,18 @@ describe('offline and a save that could not be done (D-275)', () => {
     expect(screen.queryByTestId('student-offline')).toBeNull();
   });
 
-  it('keeps the words and offers Try again in place; Try again saves and goes back to the goal', async () => {
+  it('keeps the words and offers Try again in place; Try again saves the words as they are now and goes back to the goal', async () => {
     await preloadWritingScreens();
     let reachable = false;
     let saved = 0;
+    let body = '';
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
         if (String(url).includes('/api/student/goals/g1/entries') && init?.method === 'POST') {
           if (!reachable) throw new TypeError('Failed to fetch');
           saved += 1;
+          body = JSON.parse(String(init.body)).body;
           return json(goal('g1'));
         }
         return json(page());
@@ -313,10 +346,13 @@ describe('offline and a save that could not be done (D-275)', () => {
     expect(failed.textContent).toContain(en['student.saveFailed']);
     expect((screen.getByLabelText(en['student.reflectionWords']) as HTMLTextAreaElement).value).toBe('It is going well because I read at night.');
     expect(saved).toBe(0);
+    // The child finishes the sentence before pressing Try again: the new words are what is saved (S47 review).
+    fireEvent.change(screen.getByLabelText(en['student.reflectionWords']), { target: { value: 'It is going well because I read at night with my sister.' } });
     reachable = true;
     await act(async () => fireEvent.click(within(failed).getByRole('button', { name: en['student.retry.button'] })));
     await waitFor(() => expect(screen.getByTestId('student-page').getAttribute('data-screen')).toBe('goal'));
     expect(saved).toBe(1);
+    expect(body).toBe('It is going well because I read at night with my sister.');
     expect(screen.queryByTestId('student-save-failed')).toBeNull();
     expect(screen.getByTestId('student-saved').textContent).toBe(en['student.toast.reflectionAdded']);
   });

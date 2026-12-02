@@ -37,7 +37,7 @@
  * words) and the camera app is offered only where the page cannot record video. With no way left it says
  * "Your teacher has not chosen a way yet." The preview before Save is the same as in Full.
  */
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ACCEPT_HINT, MAX_VIDEO_MS, UPLOAD_LIMITS, VIDEO_DURATION_GRACE_MS } from '../../../shared/contracts/files.ts';
 import * as G from '../../../shared/contracts/goals.ts';
 import type { EvidenceKind } from '../../../shared/contracts/goals.ts';
@@ -231,6 +231,8 @@ export function EvidenceAdder({
   const [missing, setMissing] = useState<string | null>(null);
   const words = useRef<HTMLTextAreaElement>(null);
   const nextKey = useRef(1);
+  const latestSave = useRef<() => Promise<void>>(async () => undefined);
+  const retry = useCallback(() => void latestSave.current(), []);
   const previews = useRef(new Set<string>());
   useEffect(
     () => () => {
@@ -417,7 +419,7 @@ export function EvidenceAdder({
           drop(it.key);
         }
         return true;
-      }, t(steps ? 'student.work.saved' : 'student.toast.evidenceAdded'), () => void save());
+      }, t(steps ? 'student.work.saved' : 'student.toast.evidenceAdded'), retry);
       if (ok) {
         reset();
         if (steps) {
@@ -432,6 +434,11 @@ export function EvidenceAdder({
       setBusy(false);
     }
   };
+
+  // Try again (the page's "could not be saved" bar) does the latest Save: finished files have left the
+  // list by then, so only what is still waiting is sent again (S47 review; the Save of the failed press
+  // still held every file and saved the first ones twice).
+  latestSave.current = save;
 
   const fileInput = (as: 'picture' | 'document' | 'voiceFile' | 'videoFile', label: string, accept: string, multiple: boolean) => {
     const Icon = MODE_ICON[as];

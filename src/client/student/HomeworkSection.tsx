@@ -3,14 +3,14 @@
  * S13 usability: only the open and most recent items are shown first (the server sends the newest due
  * date first); older ones wait behind "Show older homework". Each status chip has an icon and a tint by
  * its kind, and its text, so the status never depends on colour alone. Dates use full day and month
- * names ("Friday 9 October", "9 Ekim Cuma").
+ * names ("Friday 9 October", "9 Ekim Cuma"). No homework: the calm empty card (S47 review).
  */
 import { useState } from 'react';
 import type { StudentHomeworkSection } from '../../shared/contracts/goals.ts';
 import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
-import { IconAlert, IconCheck, IconClock, IconDot, IconMinus } from '../ui/icons.tsx';
+import { IconAlert, IconCheck, IconClipboardCheck, IconClock, IconDot, IconMinus } from '../ui/icons.tsx';
 
 const dayText = (date: string, locale: Locale) => formatDate(Date.parse(`${date}T12:00:00Z`), locale, 'UTC', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -58,7 +58,15 @@ export function HomeworkSection({ data, subjectId, titleId }: { data: StudentHom
           {t('student.myHomework')}
         </h3>
       )}
-      {data.assignments.length === 0 ? <p className="cc-muted">{t('student.noHomework')}</p> : null}
+      {data.assignments.length === 0 ? (
+        // The calm empty state of the other screens (S47 review): a card with a picture and the words.
+        <div className="cc-card cc-stack cc-student-empty" data-testid="student-no-homework">
+          <span className="cc-student-empty__pic">
+            <IconClipboardCheck />
+          </span>
+          <p className="cc-student-empty__words">{t('student.noHomework')}</p>
+        </div>
+      ) : null}
       <ul className="cc-stack">
         {shown.map((a) => {
           const kind = a.status?.kind ?? 'not_checked';

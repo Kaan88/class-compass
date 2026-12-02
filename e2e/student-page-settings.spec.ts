@@ -41,6 +41,8 @@ test('the Student page panel: layout, the six-tile limit in words, order from th
     const simple = structuredClone(original);
     simple.layout = 'simple';
     simple.simple.on = { newGoal: true, howIsItGoing: true, showMyWork: true, points: false, achievements: true, homework: true, avatar: true };
+    // Show my work counts only with a way to show work on and allowed: "Write it" needs no school switch.
+    simple.ways = { ...simple.ways, text: true };
     expect((await api(page, 'PUT', panelPath, { settings: simple })).status).toBe(200);
 
     await page.goto('/teacher/setup');

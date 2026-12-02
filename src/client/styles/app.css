@@ -5241,6 +5241,39 @@ html:has(.cc-classroom) {
   width: 2.875rem;
   padding: 0;
 }
+/* Home's worded pills turn round on a narrow phone (their word stays the name), so the bar keeps one
+   row: Help, EN | TR and Listen at the same place as on every other screen (S47 review). */
+.cc-student__bar {
+  container: cc-student-bar / inline-size;
+}
+@container cc-student-bar (max-width: 20.5rem) {
+  .cc-student__bar-end .cc-student__pill--word.cc-btn {
+    width: 2.875rem;
+    padding: 0;
+  }
+  .cc-student__bar-end .cc-student__pill--word .cc-student__pill-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@container cc-student-bar (max-width: 16.5rem) {
+  .cc-student__pill--word.cc-btn {
+    width: 2.875rem;
+    padding: 0;
+  }
+  .cc-student__pill--word .cc-student__pill-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
 .cc-student-lang {
   display: inline-flex;
   border: var(--cc-border-width) solid var(--cc-border-strong);

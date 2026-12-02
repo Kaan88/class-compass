@@ -13,13 +13,14 @@ import { useEffect, useRef, useState } from 'react';
 import * as G from '../../../shared/contracts/goals.ts';
 import type { StudentGoalsSection } from '../../../shared/contracts/goals.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
+import { FULL_VIEW } from '../../../shared/studentPage.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { CONFIDENCE_LEVELS, goalText } from '../../modules/goals/shared.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconBook, IconCheck, IconNote, IconPlus, IconTarget } from '../../ui/icons.tsx';
-import { Choice, focusBox, StepCount, startersOf, useSaveCheck, useStudentRun } from '../common.tsx';
+import { Choice, focusBox, StepCount, startersOf, useLatestSave, useSaveCheck, useStudentRun } from '../common.tsx';
 import { StudentFace } from '../StudentFace.tsx';
 import { SentenceStarters } from '../SentenceStarters.tsx';
 import type { ScreenProps } from '../sections.tsx';
@@ -29,9 +30,11 @@ const STARTER_KIND = { self_assessment: 'selfAssessment', reflection: 'reflectio
 const TEXT_KIND = { self_assessment: 'selfAssessment', reflection: 'reflection', note: 'note' } as const;
 export const faceKey = (n: number) => `student.how.face.${n}` as MessageKey;
 
-export function HowIsItGoing({ data, subjectId, nav, go, finish }: ScreenProps<StudentGoalsSection>) {
+export function HowIsItGoing({ data, subjectId, nav, go, finish, view = FULL_VIEW }: ScreenProps<StudentGoalsSection>) {
   const { t, locale } = useI18n();
   const run = useStudentRun();
+  // Try again does the Save of what is on the screen now (the child may have changed the words since).
+  const again = useLatestSave();
   const check = useSaveCheck(data);
   const [pick, setPick] = useState<Pick | null>(null);
   const [body, setBody] = useState('');
@@ -55,13 +58,18 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish }: ScreenProps<S
   if (!live.length)
     return (
       <div className="cc-card cc-stack">
-        <p>{t('student.how.needGoal')}</p>
-        <div>
-          <Button variant="primary" size="big" onPress={() => go({ screen: 'newGoal', subject: subjectId })}>
-            <IconPlus />
-            {t('student.tile.newGoal')}
-          </Button>
-        </div>
+        {/* New goal only while the child may add one (D-262); otherwise the teacher gives the goal. */}
+        <p>{t(view.newGoal ? 'student.how.needGoal' : 'student.goals.none')}</p>
+        {view.newGoal ? (
+          <div>
+            <Button variant="primary" size="big" onPress={() => go({ screen: 'newGoal', subject: subjectId })}>
+              <IconPlus />
+              {t('student.tile.newGoal')}
+            </Button>
+          </div>
+        ) : (
+          <p className="cc-muted">{t('student.goals.teacherWill')}</p>
+        )}
       </div>
     );
 
@@ -138,13 +146,14 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish }: ScreenProps<S
     if (!r.send) return focusBox(box.current);
     setBusy(true);
     try {
-      const ok = await run(() => call(G.studentAddEntry, { goalId: goal!.id, kind: p.kind, body: body.trim(), ...(p.kind === 'self_assessment' ? { confidence: p.confidence } : {}) }), undefined, () => void save());
+      const ok = await run(() => call(G.studentAddEntry, { goalId: goal!.id, kind: p.kind, body: body.trim(), ...(p.kind === 'self_assessment' ? { confidence: p.confidence } : {}) }), undefined, again.retry);
       // Back on the goal, which shows what was just said, with the "Saved" line (D-270).
       if (ok) finish({ screen: 'goal', subject: subjectId, goal: goal!.id }, t('student.toast.reflectionAdded'));
     } finally {
       setBusy(false);
     }
   };
+  again.keep(save);
   return (
     <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="3">
       {count(3)}

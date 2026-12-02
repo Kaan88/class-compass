@@ -1101,6 +1101,10 @@ test('student page', async ({ browser }) => {
       const ctx2D = await contextOf(tp, '2-D');
       const roster2D = (await api(tp, 'GET', `/api/classroom/contexts/${ctx2D.id}/roster`)).body.students as Array<{ id: string }>;
       const url2D = await studentLinkUrl(tp, ctx2D.classId, roster2D[2]!.id);
+      // Show my work is a tile only while a way to show work is on and allowed: "Write it" needs no media switch.
+      const panel2D = `/api/teacher/contexts/${ctx2D.id}/student-page`;
+      const settings2D = (await api(tp, 'GET', panel2D)).body.settings;
+      await api(tp, 'PUT', panel2D, { settings: { ...settings2D, ways: { ...settings2D.ways, text: true } } });
       try {
         for (const lang of ['en', 'tr'] as const) {
           await setClassLanguage(tp, ctx2D.classId, lang === 'tr' ? { mainLanguage: 'tr', secondLanguageEnabled: true } : { mainLanguage: 'en', secondLanguageEnabled: false });
@@ -1142,6 +1146,7 @@ test('student page', async ({ browser }) => {
           }
         }
       } finally {
+        await api(tp, 'PUT', panel2D, { settings: settings2D });
         await setClassLanguage(tp, ctx2D.classId, { mainLanguage: 'en', secondLanguageEnabled: false });
       }
     });

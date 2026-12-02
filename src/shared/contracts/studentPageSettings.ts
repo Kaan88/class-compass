@@ -8,7 +8,7 @@ import { STUDENT_LAYOUTS, StudentPageSettings, StudentPageView } from '../studen
 import { endpoint } from './define.ts';
 import { Id } from './school.ts';
 
-/** `on`: the module is on in this class+subject; `off`: the teacher's own switch is off; `school`: an administrator turned it off. */
+/** `on`: the module is on in a context of this class+subject (any co-teacher's counts, as for the children); `off`: off in all of them; `school`: an administrator turned it off. */
 export const PageModuleState = z.enum(['on', 'off', 'school']);
 export type PageModuleState = z.infer<typeof PageModuleState>;
 

@@ -1466,6 +1466,7 @@ export const en = {
   'studentPage.offMeansOff': 'Off means children cannot use it in this subject, not only that the tile is hidden. In class and in your teacher pages it keeps working.',
   'studentPage.moduleOff': '{name} is off in this class and subject, so the tile is not shown.',
   'studentPage.overLimit': 'Not shown: Simple shows six tiles at most.',
+  'studentPage.noWays': 'Not shown: no way to show work is on (Ways to show work, below).',
   'studentPage.options': 'Options',
   'studentPage.faces': 'Faces in How is it going?',
   'studentPage.facesHint': 'Three faces are saved as 1, 3 and 5, so reports keep one scale.',

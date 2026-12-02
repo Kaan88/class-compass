@@ -6,8 +6,10 @@
  * - New goal in two steps ("Tap a goal first.", "This is my goal"), then the well-done card and OK;
  * - How is it going?: three faces, "Tap a face first.", Write why, no Say why while the school has
  *   voice off, then the card and the goal with the face's word;
- * - Show my work: "Your teacher has not chosen a way yet." until the teacher offers Write it; then the
- *   way, the box, what is missing, Save my work, the card and home;
+ * - Show my work: no tile while no way to show work is on and allowed (the school has photos and voice
+ *   off), until the teacher offers Write it; then the way, the box, what is missing, Save my work, the
+ *   card and home;
+ * - three faces in one row on the phone, five faces with each word inside its button;
  * - My achievements and My avatar (no "Make my own", Surprise me);
  * - Turkish: "Bütün hedeflerim", "Hedefim bu", "Harikasın";
  * - axe and the h1 focus on every screen, no sideways scroll, also at 200 % text.
@@ -68,16 +70,11 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await expect(main).toHaveAttribute('data-layout', 'simple');
     await expect(p.getByRole('heading', { level: 1, name: `Hello, ${student.fullName}!` })).toBeVisible();
     const tiles = p.getByRole('navigation', { name: 'What do you want to do?' });
-    await expect(tiles.getByRole('link')).toHaveText(['How is it going?', 'Show my work', /My achievements/u, 'My avatar']);
+    // Show my work is not a tile while no way to show work is on and allowed (the school has photos and voice off).
+    await expect(tiles.getByRole('link')).toHaveText(['How is it going?', /My achievements/u, 'My avatar']);
     await expect(tiles.getByRole('link', { name: 'New goal' })).toHaveCount(0);
     expect(await seriousViolations(p)).toEqual([]);
     await fits(p, 'home');
-
-    // ---- Show my work with no way the school allows: one calm line.
-    await tiles.getByRole('link', { name: 'Show my work' }).click();
-    await screenOk(p, 'Show my work', 'show my work, no way');
-    await expect(p.getByTestId('evidence-no-ways')).toHaveText('Your teacher has not chosen a way yet.');
-    await p.getByTestId('student-back').click();
 
     // ---- New goal: two steps, the button says what is missing, the well-done card.
     await p.getByTestId('student-no-goals').getByRole('button', { name: 'Choose my first goal' }).click();
@@ -104,6 +101,8 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await screenOk(p, 'How is it going?', 'how is it going');
     const faces = p.getByRole('group', { name: 'How is it going?' }).getByRole('button');
     await expect(faces).toHaveText(['Not yet', 'OK', 'Great!']);
+    // One row on the phone: no face alone on a second row.
+    expect(new Set(await faces.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))).size).toBe(1);
     await p.getByTestId('simple-how-done').click();
     await expect(p.getByText('Tap a face first.')).toBeVisible();
     await p.getByTestId('how-face-5').click();
@@ -122,6 +121,23 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await expect(written.first()).toContainText('Great!');
     await expect(written.first()).toContainText('I read with my sister every night.');
     expect(await seriousViolations(p)).toEqual([]);
+
+    // ---- Five faces: each word stays inside its button.
+    expect((await api(page, 'PUT', panelPath, { settings: { ...original, faces: 5 } })).status).toBe(200);
+    await p.goto(`${new URL(url).origin}/s`);
+    await tiles.getByRole('link', { name: 'How is it going?' }).click();
+    const five = p.getByRole('group', { name: 'How is it going?' }).getByRole('button');
+    await expect(five).toHaveText(['Not yet', 'A little', 'OK', 'Good', 'Great!']);
+    const spill = await five.evaluateAll((els) =>
+      els.flatMap((b) => {
+        const range = document.createRange();
+        range.selectNodeContents(b.querySelector('.cc-student-choice__label')!);
+        const [w, box] = [range.getBoundingClientRect(), b.getBoundingClientRect()];
+        return w.left < box.left - 0.5 || w.right > box.right + 0.5 ? [b.textContent] : [];
+      }),
+    );
+    expect(spill).toEqual([]);
+    await fits(p, 'five faces');
 
     // ---- Show my work once the teacher offers "Write it": the box, what is missing, the card, home.
     const withText = structuredClone(original);

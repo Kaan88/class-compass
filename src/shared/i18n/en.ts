@@ -544,7 +544,7 @@ export const en = {
   'student.work.saved': 'Saved!',
   'student.work.mine': 'My work',
   'student.work.none': 'Nothing here yet.',
-  'student.work.noWays': 'Your teacher has not chosen a way yet.',
+  'student.work.noWays': 'There is no way to show your work here yet.',
   // S14d (D-152): sentence starters on the student page.
   'starters.addWords': 'Add your own words to finish the sentence.',
   'starters.title': 'Start with:',

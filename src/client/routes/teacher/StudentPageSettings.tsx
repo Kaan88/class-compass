@@ -16,7 +16,9 @@ import {
   SIMPLE_MAX_TILES,
   SIMPLE_WAYS,
   TILE_MODULE,
+  simpleCapRefuses,
   simpleTilesOn,
+  simpleWaysOn,
   wayAllowedBySchool,
   type SimpleWay,
   type StudentLayout,
@@ -77,6 +79,12 @@ function Panel({ contextId }: { contextId: string }) {
     media: { photos: owned.media.photos, audio: owned.media.audio, video: owned.media.video },
   };
   const save = async (next: StudentPageSettings) => {
+    // Simple shows six tiles at most, counting My goals: a change that brings a tile in over that is
+    // refused here as on the server (a way switched on can bring Show my work in too).
+    if (simpleCapRefuses(settings, next, availability)) {
+      setLimit(t('error.TOO_MANY_TILES'));
+      return;
+    }
     setLimit('');
     setBusy(true);
     const r = await run(() => call(P.setStudentPageSettings, { contextId, settings: next }), { success: t('save.saved') });
@@ -87,15 +95,9 @@ function Panel({ contextId }: { contextId: string }) {
   // Simple: New goal is the option "Children can add a goal", not a row.
   const rows = set.order.filter((k) => !(simple && k === 'newGoal'));
   const onCount = simple ? 1 + simpleTilesOn(settings, availability).length : null;
-  const toggleTile = (tile: StudentTile, on: boolean) => {
-    const next = withTiles({ on: { ...set.on, [tile]: on } });
-    // Simple shows six tiles at most, counting My goals (the server refuses a seventh too).
-    if (on && simple && 1 + simpleTilesOn(next, availability).length > SIMPLE_MAX_TILES) {
-      setLimit(t('error.TOO_MANY_TILES'));
-      return;
-    }
-    void save(next);
-  };
+  const toggleTile = (tile: StudentTile, on: boolean) => void save(withTiles({ on: { ...set.on, [tile]: on } }));
+  // Simple: Show my work is not given to children while no way to show work is on (S47 review).
+  const noWays = simple && simpleWaysOn(settings, availability).length === 0;
   const setAvatar = (patch: { locked?: boolean; uploads?: boolean }) =>
     void run(() => call(Av.setAvatarSettings, { classId: owned.classId, ...patch }), { success: t('save.saved'), invalidate: [panelKey(contextId)] });
   const disabled = !writable || busy;
@@ -142,7 +144,8 @@ function Panel({ contextId }: { contextId: string }) {
             const name = t(TILE_LABEL[tile]);
             const mod = TILE_MODULE[tile];
             const modState = mod ? owned.modules[mod] : 'on';
-            const over = modState === 'on' && set.on[tile] && !view.tiles.includes(tile) && simple;
+            const waysOff = tile === 'showMyWork' && noWays && modState === 'on' && set.on[tile];
+            const over = modState === 'on' && set.on[tile] && !view.tiles.includes(tile) && simple && !waysOff;
             return (
               <li key={tile} className="cc-row cc-sp-tile" data-tile={tile} data-testid="sp-tile">
                 <span className="cc-stack cc-sp-tile__name">
@@ -157,6 +160,11 @@ function Panel({ contextId }: { contextId: string }) {
                     </>
                   )}
                   {over ? <span className="cc-muted">{t('studentPage.overLimit')}</span> : null}
+                  {waysOff ? (
+                    <span className="cc-muted" data-testid="sp-no-ways">
+                      {t('studentPage.noWays')}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="cc-push-right cc-row">
                   <Button size="small" isDisabled={disabled || i === 0} onPress={() => void save(withTiles({ order: moveIn(set.order, tile, -1, rows) }))} aria-label={t('studentPage.moveUp', { name })} data-testid="sp-tile-up">

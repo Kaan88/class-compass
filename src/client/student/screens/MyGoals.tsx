@@ -18,12 +18,15 @@
  * A tile switched off (D-262) takes its action off this screen too (How is it going?, Show my work).
  * S47c (Simple, D-271): "Add my work" offers the teacher's ways as big tiles, and after it and after "I
  * did it!" the well-done card says so; OK shows the goal again. A Simple entry is deleted, not reworded.
+ * S47 review: Full's "I did it!" and every delete in the lists leave the "Saved" line here with the focus
+ * on the title; "Change my words" follows the switches the server checks (How is it going? for an
+ * entry; in Simple "Also in their own words" for the goal).
  */
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import * as G from '../../../shared/contracts/goals.ts';
 import type { Feedback, Goal, GoalEntry, StudentGoalsSection } from '../../../shared/contracts/goals.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
-import { FULL_VIEW } from '../../../shared/studentPage.ts';
+import { FULL_VIEW, mayRewordGoal } from '../../../shared/studentPage.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { calendarDateText, EvidenceView, FeedbackLine, goalText, OutcomeChip, whenText } from '../../modules/goals/shared.tsx';
@@ -222,7 +225,7 @@ function StudentEntry({ entry, actions }: { entry: GoalEntry; actions?: ReactNod
 
 type Written = { at: number; entry: GoalEntry; feedback?: undefined } | { at: number; feedback: Feedback; entry?: undefined };
 
-export function GoalScreen({ data, subjectId, media, nav, go, finish, back, showCard, view = FULL_VIEW }: ScreenProps<StudentGoalsSection>) {
+export function GoalScreen({ data, subjectId, media, nav, go, finish, back, showCard, titleId, view = FULL_VIEW }: ScreenProps<StudentGoalsSection>) {
   const { t, locale } = useI18n();
   const run = useStudentRun();
   const goal = data.goals.find((g) => g.id === nav.goal);
@@ -274,8 +277,8 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
       {t('student.edit.change')}
     </Button>
   );
-  const saved = async (id: string, send: () => Promise<unknown>) => {
-    const r = await run(send, t('student.toast.changed'), () => void saved(id, send));
+  const saved = async (id: string, send: () => Promise<unknown>, retry: () => void) => {
+    const r = await run(send, t('student.toast.changed'), retry);
     if (r) stopEditing(id);
     return Boolean(r);
   };
@@ -302,6 +305,18 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
 
   const mine = data.canWrite && goal.authorType === 'student';
   const live = goal.status !== 'archived';
+  /**
+   * After "I did it!" (Full) or a delete in the lists, the pressed button leaves the page: the "Saved"
+   * line says what happened on this screen (D-270, no toast over the goal's history) and the focus goes
+   * to the screen's title, not to the page body (S47 review).
+   */
+  const doneHere = (line: string) => {
+    finish({ screen: 'goal', subject: subjectId, goal: goal.id }, line);
+    document.getElementById(titleId)?.focus();
+  };
+  const runHere = async (send: () => Promise<unknown>, line: string) => {
+    if (await run(send)) doneHere(line);
+  };
   const work = data.evidence.filter((e) => e.goalId === goal.id);
   const latest = goal.assessments[0];
   // What was written about the goal, by the child and by the teacher, newest first.
@@ -321,15 +336,15 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
             starterKind={ENTRY_KINDS[e.kind]}
             categoryId={goal.category.id}
             maxLength={2000}
-            onSave={(body) => saved(e.id, () => call(G.studentUpdateEntry, { entryId: e.id, body }))}
+            onSave={(body, retry) => saved(e.id, () => call(G.studentUpdateEntry, { entryId: e.id, body }), retry)}
             onCancel={() => stopEditing(e.id)}
           />
         </Suspense>
       ) : (
         <div className="cc-row">
-          {/* A face-only entry has no words to change; Simple deletes, it does not reword (S47). */}
-          {e.body && view.layout === 'full' ? editButton(e.id) : null}
-          <InlineConfirmButton size="small" variant="ghost" {...confirm} onConfirm={() => void run(() => call(G.studentDeleteEntry, { entryId: e.id }), t('student.toast.deleted'))}>
+          {/* A face-only entry has no words to change; Simple deletes, it does not reword (S47); with How is it going? off, nothing is reworded (the server refuses it, D-262). */}
+          {e.body && view.layout === 'full' && howOn ? editButton(e.id) : null}
+          <InlineConfirmButton size="small" variant="ghost" {...confirm} onConfirm={() => void runHere(() => call(G.studentDeleteEntry, { entryId: e.id }), t('student.toast.deleted'))}>
             <IconTrash />
             {t('student.delete')}
           </InlineConfirmButton>
@@ -371,7 +386,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
               starterKind="goal"
               categoryId={goal.category.id}
               maxLength={500}
-              onSave={(text) => saved(goal.id, () => call(G.studentUpdateGoal, { goalId: goal.id, text }))}
+              onSave={(text, retry) => saved(goal.id, () => call(G.studentUpdateGoal, { goalId: goal.id, text }), retry)}
               onCancel={() => stopEditing(goal.id)}
             />
           </Suspense>
@@ -432,7 +447,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
                   onPress={() =>
                     void (simple
                       ? run(() => call(G.studentUpdateGoal, { goalId: goal.id, status: 'achieved' })).then((ok) => (ok ? showCard?.(t('student.toast.achieved')) : undefined))
-                      : run(() => call(G.studentUpdateGoal, { goalId: goal.id, status: 'achieved' }), t('student.toast.achieved')))
+                      : runHere(() => call(G.studentUpdateGoal, { goalId: goal.id, status: 'achieved' }), t('student.toast.achieved')))
                   }
                 >
                   <IconCheck />
@@ -476,7 +491,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
                         onConfirm={() => {
                           // The "saved with this goal" note would contradict the deleted work.
                           if (justAdded === goal.id) setJustAdded(null);
-                          void run(() => call(G.studentDeleteEvidence, { evidenceId: e.id }), t('student.toast.deleted'));
+                          void runHere(() => call(G.studentDeleteEvidence, { evidenceId: e.id }), t('student.toast.deleted'));
                         }}
                       >
                         <IconTrash />
@@ -498,7 +513,8 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
           </Button>
           {more ? (
             <div className="cc-card cc-stack cc-student-fold__body">
-              {live && editing !== goal.id ? editButton(goal.id) : null}
+              {/* Simple with "Also in their own words" off: a ready goal is not reworded (D-262, the server refuses it too). */}
+              {live && editing !== goal.id && mayRewordGoal(view) ? editButton(goal.id) : null}
               <InlineConfirmButton variant="ghost" {...confirm} onConfirm={() => void deleteGoal()}>
                 <IconTrash />
                 {t('student.deleteGoal')}

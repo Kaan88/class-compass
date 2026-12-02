@@ -73,6 +73,47 @@ describe('evidence from the Goals page (S20b, D-170)', () => {
     expect(screen.queryByRole('button', { name: en['evidence.mode.document'] })).toBeNull();
   });
 
+  it('Try again after a failed multi-file save sends only the files still waiting (S47 review)', async () => {
+    const sent: string[] = [];
+    let failOnce = true;
+    const upload = vi.fn(async (_k: UploadKind, _f: Blob, name: string) => {
+      // The connection drops at the second file, once.
+      if (name === 'page-2.pdf' && failOnce) {
+        failOnce = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return { id: `file-${name}` };
+    });
+    const add = vi.fn(async (i: NewEvidence) => {
+      sent.push(String(i.fileId));
+      return {};
+    });
+    let retry: (() => void) | undefined;
+    const run = async (fn: () => Promise<unknown>, _success: string, again?: () => void) => {
+      try {
+        return await fn();
+      } catch {
+        retry = again;
+        return undefined;
+      }
+    };
+    render(wrap(<EvidenceAdder idPrefix="t" goals={GOALS} media={{ photos: false, audio: false, documents: true, video: false }} upload={upload} add={add} run={run} />));
+    fireEvent.click(screen.getByRole('button', { name: en['evidence.mode.document'] }));
+    const docs = ['page-1.pdf', 'page-2.pdf', 'page-3.pdf'].map((n) => new File(['My reading log'], n, { type: 'application/pdf' }));
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText(en['evidence.chooseDocuments']), { target: { files: docs } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }));
+    });
+    expect(sent).toEqual(['file-page-1.pdf']);
+    expect(retry).toBeDefined();
+    await act(async () => retry!());
+    // The first file was saved once; Try again sent the second and the third only.
+    expect(sent).toEqual(['file-page-1.pdf', 'file-page-2.pdf', 'file-page-3.pdf']);
+    expect(upload.mock.calls.filter((c) => c[2] === 'page-1.pdf')).toHaveLength(1);
+  });
+
   it('the evidence list names the goal an item is for', () => {
     const item: Evidence = {
       id: 'e1',

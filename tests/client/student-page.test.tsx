@@ -271,6 +271,70 @@ describe('my goals (UX-3, D-151)', () => {
   });
 });
 
+describe('the one-goal screen follows the switches the server checks (S47 review)', () => {
+  const words = { id: 'e1', kind: 'reflection' as const, authorType: 'student' as const, body: 'I read with my sister.', confidence: null, createdAt: 3, updatedAt: 3 };
+  const show = (view: typeof FULL_VIEW) =>
+    render(wrap(<GoalScreen data={section('sub-en', { canWrite: true, goals: [goal('g-sub-en', 'sub-en', { entries: [words] })] })} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-sub-en' }} go={() => undefined} finish={() => undefined} titleId="t" view={view} />));
+  const change = () => screen.queryAllByRole('button', { name: en['student.edit.change'] });
+
+  it('an entry is reworded only while How is it going? is on; it can still be deleted', () => {
+    show(FULL_VIEW);
+    expect(change()).toHaveLength(1);
+    cleanup();
+    show({ ...FULL_VIEW, tiles: FULL_VIEW.tiles.filter((x) => x !== 'howIsItGoing') });
+    expect(change()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: en['student.delete'] })).toBeTruthy();
+  });
+
+  it('in Simple without "Also in their own words" the goal is not reworded; Full keeps it with New goal off', () => {
+    const simple = effectivePage({ ...defaultStudentPageSettings('simple'), ownGoal: false }, { modules: { goals: true, classPoints: false, achievements: true, homework: true }, media: { photos: true, audio: true, video: false } });
+    show(simple);
+    fireEvent.click(screen.getByTestId('student-goal-more'));
+    expect(change()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: en['student.deleteGoal'] })).toBeTruthy();
+    cleanup();
+    show({ ...FULL_VIEW, tiles: FULL_VIEW.tiles.filter((x) => x !== 'newGoal'), newGoal: false, ownGoal: false });
+    fireEvent.click(screen.getByTestId('student-goal-more'));
+    // The entry's and the goal's.
+    expect(change()).toHaveLength(2);
+  });
+
+  it('Full "I did it!" and a delete leave the Saved line on this screen with the focus on its title, no toast', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(goal('g-sub-en', 'sub-en', { status: 'achieved' })), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const finish = vi.fn();
+    render(
+      wrap(
+        <>
+          <h1 id="t" tabIndex={-1}>
+            My goal
+          </h1>
+          <GoalScreen data={section('sub-en', { canWrite: true, goals: [goal('g-sub-en', 'sub-en', { entries: [words] })] })} subjectId="sub-en" media={media} nav={{ ...HOME, screen: 'goal', goal: 'g-sub-en' }} go={() => undefined} finish={finish} titleId="t" />
+        </>,
+      ),
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: en['student.markAchieved'] })));
+    expect(finish).toHaveBeenCalledWith({ screen: 'goal', subject: 'sub-en', goal: 'g-sub-en' }, en['student.toast.achieved']);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'My goal' }));
+    expect(document.body.textContent).not.toContain(en['student.toast.achieved']);
+    fireEvent.click(screen.getByRole('button', { name: en['student.delete'] }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: en['student.confirm.yes'] })));
+    expect(finish).toHaveBeenLastCalledWith({ screen: 'goal', subject: 'sub-en', goal: 'g-sub-en' }, en['student.toast.deleted']);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'My goal' }));
+  });
+
+  it('How is it going? with no goal offers New goal only while the child may add one', () => {
+    const data = section('sub-en', { canWrite: true, goals: [] });
+    const show2 = (view: typeof FULL_VIEW) => render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} render={({ nav, go }) => <HowIsItGoing data={data} subjectId="sub-en" media={media} nav={nav} go={go} finish={(target) => go(target)} titleId="t" view={view} />} />));
+    show2(FULL_VIEW);
+    expect(screen.getByRole('button', { name: en['student.tile.newGoal'] })).toBeTruthy();
+    cleanup();
+    show2({ ...FULL_VIEW, tiles: FULL_VIEW.tiles.filter((x) => x !== 'newGoal'), newGoal: false, ownGoal: false });
+    expect(screen.queryByRole('button', { name: en['student.tile.newGoal'] })).toBeNull();
+    expect(screen.getByText(en['student.goals.teacherWill'])).toBeTruthy();
+    expect(screen.queryByText(en['student.how.needGoal'])).toBeNull();
+  });
+});
+
 describe('buttons never go dead on the student page (S47, D-267)', () => {
   it('the writing screens have no disabled button: what is missing is said instead', () => {
     for (const f of ['screens/MyGoals.tsx', 'screens/NewGoal.tsx', 'screens/HowIsItGoing.tsx', 'screens/ShowMyWork.tsx', 'screens/GoalAddWork.tsx', 'screens/EditWords.tsx', 'StudentApp.tsx', 'ClassPointsSection.tsx', 'AchievementsSection.tsx', 'HomeworkSection.tsx'])

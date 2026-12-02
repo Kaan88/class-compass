@@ -18,7 +18,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
 
 async function context3A(page: Page) {
-  const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; className: string; subjectName: { en: string } }>;
+  const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; subjectId: string; className: string; subjectName: { en: string } }>;
   return mine.find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
 }
 
@@ -59,6 +59,15 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
   try {
     await p.goto(url);
     await expect(p.getByTestId('student-page')).toBeVisible();
+    // This child starts with no goal in English: an earlier spec of the shared database (notifications)
+    // gave them one, so their own goals there are deleted first (they are the child's to delete, GOL-5).
+    const start = (await api(p, 'GET', '/api/student/page')).body;
+    const englishGoals = start.subjects.find((s: { subjectId: string }) => s.subjectId === ctx3A.subjectId)?.sections.find((x: { key: string }) => x.key === 'goals')?.data.goals as Array<{ id: string; authorType: string }> | undefined;
+    for (const g of englishGoals ?? []) {
+      expect(g.authorType, 'a goal the teacher set for this child would keep the no-goal checks from running').toBe('student');
+      expect((await api(p, 'DELETE', `/api/student/goals/${g.id}`)).status).toBe(200);
+    }
+    if (englishGoals?.length) await p.reload();
     // The token never stays in the address bar or history entry (STU-4).
     expect(p.url()).not.toContain('#');
     expect(new URL(p.url()).pathname).toBe('/s');
@@ -73,6 +82,8 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     // S47 (D-266): no My goals tile; a child with no goal sees one calm next step instead of the goal card.
     await expect(tiles.getByRole('link', { name: 'My goals' })).toHaveCount(0);
     await expect(p.getByTestId('student-no-goals').getByRole('button', { name: 'Choose my first goal' })).toBeVisible();
+    // No goal, but the teacher wrote: "From my teacher" leads to it from home.
+    await expect(p.getByTestId('student-teacher-feedback')).toHaveText('From my teacher');
     expect(await noSideScroll(p), 'horizontal scroll on home').toBeLessThanOrEqual(0);
     expect(await seriousViolations(p)).toEqual([]);
 

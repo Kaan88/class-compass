@@ -9,7 +9,7 @@
  * error toast, until a save works, Try again is pressed or the child goes to another screen. A refusal (the
  * server said why, e.g. a kind-words check) is not a failure of this kind: its toast says what to change.
  */
-import { useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../lib/api.ts';
 import { errorText } from '../lib/errors.ts';
@@ -52,6 +52,21 @@ export const useSaveFailure = () =>
     () => failure,
     () => null,
   );
+
+/**
+ * Try again with the form as it is now (S47 review): a form calls `keep(save)` on every render and
+ * passes `retry` to `run`. Try again then does the latest Save, which reads the words the child has
+ * typed since and only the files still waiting, never the Save of the render where it failed (that
+ * one still held files already saved, or words since changed).
+ */
+export function useLatestSave(): { keep: (save: () => unknown) => void; retry: () => void } {
+  const latest = useRef<() => unknown>(() => undefined);
+  const retry = useCallback(() => void latest.current(), []);
+  const keep = useCallback((save: () => unknown) => {
+    latest.current = save;
+  }, []);
+  return { keep, retry };
+}
 
 export type StudentRun = <T>(fn: () => Promise<T>, success?: string, retry?: () => void) => Promise<T | undefined>;
 

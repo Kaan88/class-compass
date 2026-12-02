@@ -117,6 +117,29 @@ describe('switches (D-014 media flag, class switch, lock)', () => {
   });
 });
 
+describe('the My avatar tile (S47, D-262)', () => {
+  it('sending a picture needs My avatar on: from that subject, and in every subject when none is named', async () => {
+    await openAll();
+    const panelUrl = `/api/teacher/contexts/${s.ctxA.id}/student-page`;
+    const settings = (await ok(s.teacherA.get(panelUrl))).settings;
+    await ok(s.teacherA.put(panelUrl, { settings: { ...settings, full: { ...settings.full, on: { ...settings.full.on, avatar: false } } } }));
+    const sendFrom = async (query: string) => {
+      const m = multipart(await drawing(), 'drawing.png', 'image/png');
+      return adaPhone.req('POST', `/api/student/avatar-picture${query}`, m.body, m.headers);
+    };
+    for (const query of [`?subjectId=${s.english.id}`, '']) {
+      const r = await sendFrom(query);
+      expect(r.status, query).toBe(403);
+      expect(r.body.error.details.reason).toBe('TILE_OFF');
+    }
+    expect(rows()).toEqual([]);
+    expect(quarantined()).toEqual([]);
+    await ok(s.teacherA.put(panelUrl, { settings }));
+    expect((await sendFrom(`?subjectId=${s.english.id}`)).status).toBe(200);
+    expect(rows().filter((x) => x.status === 'pending')).toHaveLength(1);
+  });
+});
+
 describe('sending (re-encode, one waiting picture, limits)', () => {
   it('re-encodes to a 512 px WebP without metadata, keeps it out of the uploads, and a new picture replaces the old', async () => {
     await openAll();

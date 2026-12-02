@@ -537,7 +537,7 @@ export const tr = {
   'student.work.saved': 'Kaydedildi!',
   'student.work.mine': 'Çalışmalarım',
   'student.work.none': 'Burada henüz bir şey yok.',
-  'student.work.noWays': 'Öğretmenin henüz bir yol seçmedi.',
+  'student.work.noWays': 'Burada çalışmanı göstermenin henüz bir yolu yok.',
   // S14d (D-152): öğrenci sayfasında cümle başlangıçları.
   'starters.addWords': 'Cümleyi bitirmek için kendi sözcüklerini ekle.',
   'starters.title': 'Şöyle başla:',

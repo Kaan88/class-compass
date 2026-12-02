@@ -133,9 +133,30 @@ export const wayAllowedBySchool = (way: SimpleWay, media: PageAvailability['medi
   return m === null || media[m];
 };
 
-/** Simple tiles that are on and available, in order (without newGoal): what counts toward the cap. */
-export function simpleTilesOn(settings: Pick<StudentPageSettings, 'simple'>, a: PageAvailability): StudentTile[] {
-  return settings.simple.order.filter((k) => k !== 'newGoal' && settings.simple.on[k] && tileAvailable(k, a));
+/** Simple's ways to show work that the teacher offers and the school allows, in order. */
+export const simpleWaysOn = (settings: Pick<StudentPageSettings, 'ways'>, a: PageAvailability): SimpleWay[] => SIMPLE_WAYS.filter((w) => settings.ways[w] && wayAllowedBySchool(w, a.media));
+
+/**
+ * Simple tiles that are on and available, in order (without newGoal): what counts toward the cap.
+ * Show my work counts as off while no way to show work is offered and allowed (S47 review): its screen
+ * would only say there is no way, so the child does not get the tile (nor Add my work on a goal).
+ */
+export function simpleTilesOn(settings: Pick<StudentPageSettings, 'simple' | 'ways'>, a: PageAvailability): StudentTile[] {
+  const noWay = simpleWaysOn(settings, a).length === 0;
+  return settings.simple.order.filter((k) => k !== 'newGoal' && settings.simple.on[k] && tileAvailable(k, a) && !(k === 'showMyWork' && noWay));
+}
+
+/**
+ * The Simple cap refuses a save only when it brings a tile into Simple's count while the count is over
+ * six with My goals (D-262, S47 review). A page that a module switched on later pushed over the cap
+ * (`effectivePage` serves the first five) can still be saved: Listen, the Full tiles, the layout, a
+ * tile switched off. Refusing those left a teacher in Full with no way to save anything.
+ */
+export function simpleCapRefuses(before: Pick<StudentPageSettings, 'simple' | 'ways'>, next: Pick<StudentPageSettings, 'simple' | 'ways'>, a: PageAvailability): boolean {
+  const now = simpleTilesOn(next, a);
+  if (now.length <= SIMPLE_MAX_TILES - 1) return false;
+  const was = simpleTilesOn(before, a);
+  return now.some((k) => !was.includes(k));
 }
 
 /**
@@ -156,10 +177,17 @@ export function effectivePage(settings: StudentPageSettings, a: PageAvailability
     newGoal,
     ownGoal: newGoal && settings.ownGoal,
     faces: settings.faces,
-    ways: SIMPLE_WAYS.filter((w) => settings.ways[w] && wayAllowedBySchool(w, a.media)),
+    ways: simpleWaysOn(settings, a),
     listen: settings.listen,
   };
 }
+
+/**
+ * The child may change the words of a goal they have (S47 review, D-262): in Simple only while "Also in
+ * their own words" is on, or a ready goal would become free text; in Full always, as before S47 (New
+ * goal switched off stops new goals, not rewording one the child already has).
+ */
+export const mayRewordGoal = (view: Pick<StudentPageView, 'layout' | 'ownGoal'>): boolean => view.layout === 'full' || view.ownGoal;
 
 /** Every tile on and today's order: the page a child gets when no view is sent (older fixtures, D-260). */
 export const FULL_VIEW: StudentPageView = { layout: 'full', tiles: [...FULL_DEFAULT_ORDER], newGoal: true, ownGoal: true, faces: 5, ways: null, listen: true };

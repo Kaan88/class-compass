@@ -116,16 +116,18 @@ function LanguageSwitch({ locale, onChange }: { locale: Locale; onChange: (l: Lo
 /**
  * The one top bar (S47, D-266), the same on every screen of both layouts: on home Help with its word;
  * elsewhere Back with its word and Help as a round button with its name; then EN | TR. Pills are
- * 46 px (the owner accepted it for the top bar; every main action is at least 56 px).
+ * 46 px (the owner accepted it for the top bar; every main action is at least 56 px). On a narrow phone
+ * home's Listen (and on the narrowest also Help) keeps its name but not its word, so the bar stays one
+ * row and its buttons stay where they are on every other screen (S47 review).
  */
 function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' | 'screen' | 'help' | 'none'; onBack: () => void; onHelp: () => void; lang: ReactNode; listen?: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="cc-student__bar">
       {place === 'home' ? (
-        <Button size="small" className="cc-student__pill" onPress={onHelp}>
+        <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onHelp}>
           <IconBook />
-          {t('help.link')}
+          <span className="cc-student__pill-word">{t('help.link')}</span>
         </Button>
       ) : place === 'screen' || place === 'help' ? (
         <Button size="small" className="cc-student__pill" onPress={onBack} data-testid="student-back">
@@ -190,14 +192,14 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
     <Button
       size="small"
       variant={reading ? 'primary' : 'secondary'}
-      className={`cc-student__pill${round ? ' cc-student__pill--round' : ''}`}
+      className={`cc-student__pill${round ? ' cc-student__pill--round' : ' cc-student__pill--word'}`}
       aria-pressed={reading}
       aria-label={round ? t('student.listen') : undefined}
       onPress={press}
       data-testid="student-listen"
     >
       <IconSound />
-      {round ? null : t('student.listen')}
+      {round ? null : <span className="cc-student__pill-word">{t('student.listen')}</span>}
     </Button>
   );
 }
@@ -365,6 +367,14 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
                 <IconNext />
               </NavLink>
             </p>
+          ) : goals.feedback.length ? (
+            // No goal, but the teacher wrote to the child: "From my teacher" lives on My goals (S47 review).
+            <p className="cc-student__all">
+              <NavLink to={{ screen: 'goals', subject: subjectId }} go={go} className="cc-student__all-link" testId="student-teacher-feedback">
+                {t('student.goals.fromTeacher')}
+                <IconNext />
+              </NavLink>
+            </p>
           ) : null}
         </>
       ) : null}
@@ -502,7 +512,8 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   const subject = page.subjects.find((s) => s.subjectId === nav.nav.subject) ?? page.subjects.find((s) => s.subjectId === remembered) ?? page.subjects[0] ?? null;
   // The subject's page view (S47, D-260): the teacher's tiles and order; a tile off is a feature off (D-262).
   const view = subject ? subject.page : FULL_VIEW;
-  const tiles = subject ? tilesOf(subject.sections, view) : [];
+  // No subject yet (no teaching context): My avatar is still a tile, as before S47 (S47 review).
+  const tiles = tilesOf(subject?.sections ?? [], view);
   const screens = subject ? screensOf(subject.sections, view) : [];
   const avatarOn = homeOrder(view).includes('avatar');
   const subjectName = subject && page.subjects.length > 1 ? pickText(subject.name, locale) : null;

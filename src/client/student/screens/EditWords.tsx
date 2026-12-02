@@ -12,7 +12,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconCheck } from '../../ui/icons.tsx';
-import { focusBox, startersOf, useSaveCheck } from '../common.tsx';
+import { focusBox, startersOf, useLatestSave, useSaveCheck } from '../common.tsx';
 import { SentenceStarters } from '../SentenceStarters.tsx';
 
 export interface EditWordsProps {
@@ -25,8 +25,8 @@ export interface EditWordsProps {
   starterKind: StarterKind;
   categoryId: string | null;
   maxLength: number;
-  /** Sends the new words; resolves true when they were saved. */
-  onSave: (text: string) => Promise<boolean>;
+  /** Sends the new words; resolves true when they were saved. `retry` is this editor's Save as it is when Try again is pressed. */
+  onSave: (text: string, retry: () => void) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -37,6 +37,7 @@ export default function EditWords({ data, initial, label, textKind, starterKind,
   const [hint, setHint] = useState<string>();
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const again = useLatestSave();
   const change = (v: string) => {
     setText(v);
     setHint(undefined);
@@ -55,11 +56,12 @@ export default function EditWords({ data, initial, label, textKind, starterKind,
     if (!r.send) return focusBox(box.current);
     setBusy(true);
     try {
-      if (!(await onSave(words))) focusBox(box.current);
+      if (!(await onSave(words, again.retry))) focusBox(box.current);
     } finally {
       setBusy(false);
     }
   };
+  again.keep(save);
   return (
     <div className="cc-stack cc-student-edit" data-testid="student-edit-words">
       <SentenceStarters starters={startersOf(data, starterKind, locale, categoryId)} value={text} onChange={change} target={box} />

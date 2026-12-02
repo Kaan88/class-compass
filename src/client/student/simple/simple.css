@@ -25,9 +25,11 @@
   flex: none;
   color: var(--cc-accent-strong);
 }
-/* Three faces get the room five share: bigger faces, one row (one under the other at large text). */
+/* Three faces get the room five share: bigger faces, one row down to a 320 px phone (one under the
+   other at large text). The track is small enough for three in a card at 320 px (S47 review: 5.5rem
+   put "Great!" alone on a second row at 375 and 390 px). */
 .cc-simple .cc-student-faces[data-count='3'] {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr));
   margin-inline: 0;
   gap: 0.5rem;
 }
@@ -38,6 +40,11 @@
 .cc-simple .cc-student-faces[data-count='3'] .cc-face {
   width: 3.75rem;
   height: 3.75rem;
+}
+/* Five faces share the row as in Full: their words keep Full's size, so each stays inside its button
+   (S47 review: Simple's bigger choice words spilled over the borders, "Henüz değil", "Harika!"). */
+.cc-simple .cc-student-faces[data-count='5'] .cc-student-choice {
+  font-size: 0.875rem;
 }
 .cc-simple__extras {
   gap: 0.5rem;
