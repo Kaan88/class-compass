@@ -36,6 +36,7 @@
     "check:language": "node scripts/language-check.ts",
     "docs:theming": "node scripts/theme-docs.ts",
     "docs:theme-examples": "node scripts/theme-examples.ts",
+    "gen:character-art": "node scripts/character-art.ts",
     "gen:word-lists": "node scripts/word-lists.ts"
   },
   "dependencies": {

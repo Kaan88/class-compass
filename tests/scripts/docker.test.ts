@@ -238,6 +238,10 @@ describe('Docker build context and image layout (S14i)', () => {
     expect(fromSource('src/server/db/client.ts', /MIGRATIONS_DIR = path\.resolve\([^,]+, '([^']+)'\)/u)).toBe('drizzle');
     expect(fromSource('src/server/ops/version.ts', /const ROOT = path\.resolve\([^,]+, '([^']+)'\)/u)).toBe('.');
     expect(fromSource('src/server/app.ts', /CLIENT_DIST = path\.resolve\([^,]+, '([^']+)'\)/u)).toBe('dist/client');
+    // The built-in Class Points character pictures (S51, D-302): served from the server's own folder, never public assets.
+    expect(fromSource('src/server/modules/classPoints/builtInArt.ts', /ART_DIR = path\.resolve\([^,]+, '([^']+)'\)/u)).toBe('src/server/modules/classPoints/art');
+    const characterArt = filesIn('src/server/modules/classPoints/art', '.webp');
+    expect(characterArt).toHaveLength(60);
 
     const runtimeFiles = [
       'package.json',
@@ -254,6 +258,7 @@ describe('Docker build context and image layout (S14i)', () => {
       // The theme example packages (S16b, D-164): MCP resources and export_theme of a built-in theme.
       ...filesIn('docs/examples', '.json'),
       ...filesIn('src/server', '.ts'),
+      ...characterArt,
       ...filesIn('src/shared', '.ts'),
       ...filesIn('src/domain', '.ts'),
     ];
