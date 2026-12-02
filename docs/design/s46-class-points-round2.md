@@ -1,6 +1,8 @@
 # S46 Class Points round 2: stage brief
 
-Status: brief, 2026-12-01. Nothing is built. Source: the owner's feedback of 2026-12-01 on the test site,
+Status: built (S46, 2026-12-01 to 12-02; reviewed five times, not deployed). Where the build differs from this brief, the
+decisions say so: D-241 (level meter), D-242 (card total and "just got" band), D-243 (circles, chooser), D-244 (upload flow),
+D-245 (board layout; the timer row is `routine 5 | timer 4 | counters 3`, not the widths in 7.2 and 7.3). Source: the owner's feedback of 2026-12-01 on the test site,
 answered against the mockup page `docs/design/class-points-mockups/round2-cards-upload.html` (Option C
 for the card). The owner's decisions below are final; this brief says how to build them. S46 is done
 before the student page redesign (S47). **Nothing is deployed** by this stage.
@@ -265,14 +267,14 @@ saves any edit, the auto-parked box is stored in `dock` and from then on reads a
 ### 7.2 Target
 
 - **Without Today's goal**: unchanged (D-234): row 1 `routine 8 | timer 4`, row 2 `focus 3 | counters 6 | classPointsBoard 3`.
-- **With Today's goal and Class Points** (default board): row 1 `routine 5 | timer 3 | counters 4` (the only split: their minimum widths are 5 + 3 + 4 = 12), row 2 `focus 3 | lessonGoal 6 | classPointsBoard 3`, row heights unchanged (h3, h1, students h7, dock h1), the student grid keeps its rows. The mockup's sketch (Part 4) leaves the routine out; with the routine on it is the row above.
+- **With Today's goal and Class Points** (default board): row 1 `routine 5 | timer 3 | counters 4` (the only split: their minimum widths are 5 + 3 + 4 = 12; *built as `routine 5 | timer 4 | counters 3`, with `counters.minW` 3 and `placeMinW` 4: at timer 3 the timer stacked, D-245*), row 2 `focus 3 | lessonGoal 6 | classPointsBoard 3`, row heights unchanged (h3, h1, students h7, dock h1), the student grid keeps its rows. The mockup's sketch (Part 4) leaves the routine out; with the routine on it is the row above.
 - The same result **whatever order** the two modules were switched on in.
 
 ### 7.3 Model changes (`src/shared/classroomLayout.ts`, no change to `BOX_KEYS` or the stored format)
 
 - `BoxSpec.nextTo` becomes an ordered list of candidates (`nextTo?: readonly { key; w }[]`), replacing `nextToFallback`. `lessonGoal`: `[{ focus, 4 }]`. `classPointsBoard`: `[{ lessonGoal, 3 }, { counters, 3 }, { focus, 3 }]`, so with the counters moved up the box never lands in the timer row.
 - A new catalogue field on the box that may give way, e.g. `counters: { …, movesTo: { after: 'core.timer' } }`: "when a box added beside its partners finds no room in this box's row, this box may move right after `after`, in that box's row, at its minimum width or more, taking width from that row (widest first); only if that row has the room; never a new row".
-- `rowWidths` generalised to a list of wanted row shapes, each applied only while the row holds exactly those boxes **and they were at default (or previously applied rowWidths) widths**; a teacher's own widths are kept and the widest box gives room (D-234's rule). Shapes: `{ focus 3, counters 6, classPointsBoard 3 }` (today), `{ focus 3, lessonGoal 6, classPointsBoard 3 }`, and on the timer row `{ routine 5, core.timer 3, counters 4 }`.
+- `rowWidths` generalised to a list of wanted row shapes, each applied only while the row holds exactly those boxes **and they were at default (or previously applied rowWidths) widths**; a teacher's own widths are kept and the widest box gives room (D-234's rule). Shapes: `{ focus 3, counters 6, classPointsBoard 3 }` (today), `{ focus 3, lessonGoal 6, classPointsBoard 3 }`, and on the timer row `{ routine 5, core.timer 3, counters 4 }` (*built as `{ routine 5, core.timer 4, counters 3 }`, D-245*).
 - `effectiveLayout`: the "goal wins" eviction (L414-429) is replaced by one **make-room** step used by every row box that is added beside its partners (`lessonGoal` and `classPointsBoard`): try beside the partners; if no room, on a clone move each box of the partner row that has `movesTo`, then try again; commit only if it fits. Only if that fails: `lessonGoal` still wins over a parked-kind box (D-188, the old eviction as the last resort), and `classPointsBoard` is parked (never a new row).
 - `migrateLayout` (L182-196) needs **no new reading**: a layout stored before Class Points was on has no `classPointsBoard` and gets it through `effectiveLayout`; a layout that holds it (in a row or parked) is the teacher's. Confirm with tests; add a reading only if a test shows a stored shape that cannot be told apart.
 - `src/domain/classroomLayout.ts` `fromDock` ("Show as a box", ~L127) uses the same make-room step instead of `addRowBox(next, key, 2)`, which today makes a new h2 row above the student grid. This is also the way back for a box auto-parked and saved in S45 (7.5).

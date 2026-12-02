@@ -63,7 +63,8 @@ export const uploadCharacter = endpoint({
  * most `CHARACTER_NAME_MAX` after trimming), index-aligned with the file parts in order (a .zip part takes an empty entry, and
  * a part with a name that turns out to be a zip is refused as `FILE_TYPE_NOT_ALLOWED`, so every named part has exactly one
  * result). An empty entry, or a picture without one, is named from its file name (`nameFromFileName`); a malformed field
- * refuses the request (`BAD_REQUEST`) before a file is read; a field after the first file part is ignored.
+ * refuses the request (`VALIDATION`, 400, with `details.reason` `BAD_NAMES`) before a file is read; a field after the first file
+ * part is ignored.
  */
 const MB = 1024 * 1024;
 export const CHARACTER_BATCH = {

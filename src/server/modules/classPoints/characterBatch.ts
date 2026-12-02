@@ -1,7 +1,8 @@
 /**
  * Several character pictures in one request (S45, D-236; the rules of D-223): multipart `file` parts, each a still picture or a .zip
  * of pictures. S46 (D-244): an optional text field `names` before the file parts gives the picture parts their names (a JSON
- * array, index-aligned with the picture parts in order; a zip part has none, its pictures are named from their file names);
+ * array, index-aligned with the file parts in order: a zip part takes an empty entry, its pictures are named from their file
+ * names, and a zip part given a name is refused as `FILE_TYPE_NOT_ALLOWED`);
  * an empty entry, or a picture without one, is named from its file name by the shared rule (`nameFromFileName`). This file only receives and unpacks bytes into temp files; every picture then takes the single
  * upload's path (`storeBatchPicture` → `ingestTemp`: sniffing, re-encoding, quota, audit), and one bad file never
  * stops the others.
