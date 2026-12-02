@@ -218,7 +218,9 @@ for (const lang of ['en', 'tr'] as const) {
         await tp.getByLabel(T('teacher.chooseClass'), { exact: true }).first().selectOption({ label: `${ctx2D.className} · ${subject(ctx2D)}` });
         await expect(tp.getByTestId('student-page-panel')).toHaveAttribute('data-layout', 'simple');
         await tp.waitForTimeout(300);
-        await shot(tp, lang, 'student-page-settings', { from: 'main h1' });
+        // To the end of the tiles card, so Show my work's "Not shown" note (D-277) is in the picture (S47 fifth review).
+        await expect(tp.getByTestId('sp-no-ways')).toBeVisible();
+        await shot(tp, lang, 'student-page-settings', { until: '[data-testid="sp-tiles"]' });
       }
 
       await tp.goto('/teacher/student-links');
