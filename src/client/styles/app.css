@@ -143,11 +143,16 @@ a {
   white-space: nowrap;
 }
 .cc-h1 {
-  /* S48 (D-286): a little smaller on phones under 372 px, so a long Turkish word of a title
-     ("görevlendirmeleri") fits on its own line at 320 px; 2rem from 372 px up, and it grows with the text size. */
-  font-size: clamp(1.6rem, calc(8.6vw * var(--cc-text-scale, 1)), 2rem);
+  font-size: 2rem;
   font-weight: var(--cc-weight-display);
   margin: 0;
+}
+/* S48 (D-286): a little smaller on the narrowest phones (under 22rem), so a long Turkish word of a title
+   ("görevlendirmeleri") fits on its own line at 320 px; it still grows with the text size. */
+@media (max-width: 22rem) {
+  .cc-h1 {
+    font-size: clamp(1.6rem, calc(8.6vw * var(--cc-text-scale, 1)), 2rem);
+  }
 }
 .cc-h2 {
   font-size: 1.4rem;
