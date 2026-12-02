@@ -117,9 +117,11 @@ Yalnızca cümle başı yetmez: **Cümleni bitir: ___ olan yere kendi sözcükle
 
 **Hedeflerim** önce üzerinde çalıştığın hedefleri gösterir; her birinin resmi, kimin koyduğu ve geçen sefer seçtiğin yüz yanındadır. Sonra **Başardığım hedefler**, sonra **Öğretmenimden** (öğretmeninin sana yazdıkları) gelir. Açmak için bir hedefe dokun.
 
-Bir hedefin kendi ekranı hedefi, nasıl çalıştığını, gözden geçirme gününü ve **Bu hedef için yazılanlar**'ı gösterir: yüzlerin, sözlerin ve öğretmeninin yazdıkları, en yenisi önce. Altında **Bu hedef için çalışmalarım** vardır.
+Bir hedefin kendi ekranı hedefi, nasıl çalıştığını, **Ne zamana kadar** gününü ve **Bu hedef için yazılanlar**'ı gösterir: yüzlerin, sözlerin ve öğretmeninin yazdıkları, en yenisi önce. Altında **Bu hedef için çalışmalarım** vardır.
 
 - **Nasıl gittiğini anlat** o hedef için **Nasıl gidiyor?** ekranını açar.
+- **Ne zamana kadar? Bir gün seç** (kendi yazdığın bir hedefte) **Bu hedefi ne zamana kadar yapacaksın?** diye sorar: **Bir hafta içinde**, **İki hafta içinde** ya da **Bir ay içinde**'ye dokun. Tam sayfada **Ya da bir gün seç** altında bir gün seçip **Bu günü kaydet**'e de basabilirsin. **Günü değiştir** ile sonra değiştirirsin, **Gün olmasın** ile kaldırırsın. Öğretmeninin verdiği bir hedefin gününü öğretmenin koyabilir.
+- Günden üç gün önce hedefinin kartında ve ekranında küçük bir zille **Yakında** yazar (o gün: **Bugün**). Öğretmenine de bir hatırlatma gider.
 - **Çalışmamı ekle** o hedefe çalışma ekler: **Çalışmamı göster**'deki seçeneklerin aynısı, yalnızca **Hangi hedef için?** sorusu yok. **Çalışmamı kaydet**'e basınca hedefine geri dönersin. **Çalışman bu hedefe eklendi.** yazısını ve çalışmanı **Bu hedef için çalışmalarım** altında görürsün. Kendi çalışmalarını orada da silebilirsin.
 - Hedefini başardığında **Başardım!**'a bas. Aferin!
 - Yazdığın bir şeyin altındaki **Sözlerimi değiştir** ile onu değiştirebilirsin. Hedefin kendisi için en alttaki **Değiştir ya da sil**'i aç: orada **Sözlerimi değiştir** ve **Hedefi sil** vardır. Sözlerini değiştir ve **Sözlerimi kaydet**'e bas (ya da **Vazgeç**). Yalnızca kendi yazdıklarını değiştirebilirsin.

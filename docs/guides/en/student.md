@@ -117,9 +117,11 @@ You see **Saved!** and the list of **My work**. You can delete your own work the
 
 **My goals** shows the goals you are working on first, each with its picture, who set it and the face you chose last time; then **Goals I did**; then **From my teacher** (what your teacher wrote to you). Tap a goal to open it.
 
-A goal's own screen shows the goal, how you practise, its review day, and **What was written about this goal**: your faces and words and what your teacher wrote, newest first. Under it is **My work for this goal**.
+A goal's own screen shows the goal, how you practise, its **By when** day, and **What was written about this goal**: your faces and words and what your teacher wrote, newest first. Under it is **My work for this goal**.
 
 - **Tell how it is going** opens **How is it going?** for that goal.
+- **By when? Choose a day** (on a goal you wrote yourself) asks **By when will you do it?**: tap **In a week**, **In two weeks** or **In a month**. On the full page you can also pick a day under **Or choose a day** and press **Save this day**. **Change the day** changes it later, and **No day** takes it away. Your teacher may set the day of a goal they gave you.
+- Three days before the day, your goal shows **Soon** with a little bell (on the day: **Today**), on its card and on its screen. Your teacher gets a reminder too.
 - **Add my work** adds work to that goal: the same choices as **Show my work**, without the question **Which goal is it for?** Press **Save my work** and you are back at your goal. You see **Your work is saved with this goal.** and your work under **My work for this goal**. You can delete your own work there too.
 - When you have done it, press **I did it!** Well done!
 - **Change my words** under something you wrote lets you change it. For the goal itself, open **Change or delete** at the bottom: there you find **Change my words** and **Delete goal**. Change the words and press **Save my words** (or **Cancel**). Only your own words can be changed.

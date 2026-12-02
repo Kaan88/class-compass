@@ -44,6 +44,7 @@ The list shows each account's status (**Active**, **Invite pending** until the i
 - **Clear PIN**: when someone forgot their PIN. They are signed out on every device and set a new PIN.
 - **New invite link** / **Revoke invite**.
 - **Deactivate** / **Reactivate**: a deactivated person cannot sign in; their records stay. You cannot deactivate yourself, and at least one active administrator must remain.
+- **One address, several accounts.** One person may have a teacher and an administrator account with the same address. Every way of signing in then asks **which one**, with one button per account showing its name and role: after Google or the school's sign-in server, after an email link or code (one email for all the accounts on that address; the email does not name them) and after a passkey (see **Passkeys**).
 - **Edit**: name, email, interface language. Changing the email revokes open invites, sign-in and reset links and the link to Google or the sign-in server; the new address counts as unproven until the person uses an invite or sign-in link sent to it. Use it when someone has lost their mailbox. People change their own address in **Profile and PIN** → **Email address** with a code sent to the new address, and so do you: in **Edit** your own row shows your address with **You change your own address in your profile, with a code sent to the new address.** A typo there could lock you out, above all while passwords are switched off.
 
 ### Passwords
@@ -78,6 +79,7 @@ Teachers and administrators can add **passkeys** under **Profile and PIN** → *
 - **Remove passkeys** (type the username to confirm) is for a lost or stolen device: every passkey of that account stops working and the person is signed out everywhere. They sign in another way and add new ones. For your own account, remove them one by one in your profile.
 - Nobody should add a passkey on the classroom computer; Profile holds the button back on a computer that has been used as a classroom display.
 - Passkeys need the site to have a name (a web address, not a bare IP address); an install reached by an IP address does not offer them.
+- **One address, several accounts.** A passkey belongs to one account and opens only that one. When the person's other accounts have the same confirmed address and sign in with email links, the sign-in page asks **which one** after the passkey, with the same buttons as for Google: the passkey's own account opens at once, another one says **We email you a sign-in link** and gets a sign-in email with a link and a code, which the person types on the same page.
 
 ### Sign in with Google
 
