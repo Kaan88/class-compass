@@ -623,6 +623,7 @@ export const tr = {
   'achievements.levelTop': '{stars} yıldız · en üst seviye',
   'avatar.title': 'Avatarım',
   'avatar.change': 'Avatarımı değiştir',
+  'avatar.classSees': 'Sınıfın seni bu resimle görür.',
   'avatar.how': 'Nasıl seçilir',
   'avatar.readyMade': 'Hazır',
   'avatar.makeOwn': 'Kendim yapayım',

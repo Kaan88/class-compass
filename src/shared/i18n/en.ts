@@ -630,6 +630,7 @@ export const en = {
   'achievements.levelTop': '{stars} stars · top level',
   'avatar.title': 'My avatar',
   'avatar.change': 'Change my avatar',
+  'avatar.classSees': 'Your class sees this picture of you.',
   'avatar.how': 'How to choose',
   'avatar.readyMade': 'Ready-made',
   'avatar.makeOwn': 'Make my own',

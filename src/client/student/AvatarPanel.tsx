@@ -226,19 +226,27 @@ export function AvatarPanel({
         ) : current ? (
           <AvatarArt spec={current} size={titleId ? 96 : 64} title={describeAvatar(current, locale)} />
         ) : null}
-        <div className="cc-stack">
+        {/* What the picture is for, then the one action under it (brief section 3, S47 fifth review). */}
+        <div className="cc-stack cc-avatar-panel__now">
           {titleId ? null : (
             <h2 id="my-avatar" className="cc-h2">
               {t('avatar.title')}
             </h2>
           )}
+          {info.picture.approvedUrl || current ? (
+            <p className="cc-muted" data-testid="avatar-class-sees">
+              {t('avatar.classSees')}
+            </p>
+          ) : null}
           {info.locked ? <p className="cc-muted">{t('avatar.lockedByTeacher')}</p> : null}
+          {!info.locked ? (
+            <span>
+              <Button onPress={() => setOpen((o) => !o)} aria-expanded={open} data-testid="avatar-change">
+                {open ? t('common.close') : t('avatar.change')}
+              </Button>
+            </span>
+          ) : null}
         </div>
-        {!info.locked ? (
-          <Button className="cc-push-right" onPress={() => setOpen((o) => !o)} aria-expanded={open} data-testid="avatar-change">
-            {open ? t('common.close') : t('avatar.change')}
-          </Button>
-        ) : null}
       </div>
       {onPicture ? <OwnPictureEntry info={info.picture} onPicture={onPicture} /> : null}
       {open && !info.locked ? (

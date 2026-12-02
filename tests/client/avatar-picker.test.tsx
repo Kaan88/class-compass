@@ -99,6 +99,17 @@ describe('the picker screen', () => {
     expect(inUse.getByTestId('avatar-saved-for-later').textContent).toContain(en['avatar.picture.savedForLater']);
   });
 
+  it('says the class sees the picture, with Change my avatar under it (S47 brief section 3, fifth review)', () => {
+    const { getByTestId } = mount();
+    const line = getByTestId('avatar-class-sees');
+    expect(line.textContent).toBe(en['avatar.classSees']);
+    expect(line.parentElement!.contains(getByTestId('avatar-change'))).toBe(true);
+    expect(line.compareDocumentPosition(getByTestId('avatar-change')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    const tr = mount('tr');
+    expect(tr.getByTestId('avatar-class-sees').textContent).toBe('Sınıfın seni bu resimle görür.');
+  });
+
   it('shows families with thumbnails and one family of ready-made avatars at a time', async () => {
     const { getByTestId, getAllByTestId } = mount();
     await act(async () => getByTestId('avatar-change').click());

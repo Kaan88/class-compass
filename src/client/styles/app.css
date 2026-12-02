@@ -7056,6 +7056,13 @@ li > .cc-admin-list {
 /* Picture picker (S17c, D-169): family buttons with a thumbnail, then one radio group per part of
    colour swatches or pictures. The chosen option has a frame and a tick (never colour alone), every
    option is at least --cc-touch, and the native radio keeps arrow keys and screen readers working. */
+/* My avatar: the picture, then what it is for and the one action under it (S47 fifth review). */
+.cc-avatar-panel__now {
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
 .cc-avatar-families {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
