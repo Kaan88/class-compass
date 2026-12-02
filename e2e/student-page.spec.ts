@@ -16,7 +16,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, studentLinkUrl, studentSizeProblems } from './helpers.ts';
+import { api, ensurePin, login, splitWords, studentLinkUrl, studentSizeProblems } from './helpers.ts';
 
 async function context3A(page: Page) {
   const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; subjectId: string; className: string; subjectName: { en: string } }>;
@@ -86,6 +86,10 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
     // No goal, but the teacher wrote: "From my teacher" leads to it from home.
     await expect(p.getByTestId('student-teacher-feedback')).toHaveText('From my teacher');
     expect(await noSideScroll(p), 'horizontal scroll on home').toBeLessThanOrEqual(0);
+    // A 320 px phone: no tile word broken over two lines ("achieve- / ments", S47 fifth review).
+    await p.setViewportSize({ width: 320, height: 812 });
+    expect(await splitWords(p, '.cc-student-tile__label')).toEqual([]);
+    await p.setViewportSize({ width: 375, height: 812 });
     expect(await seriousViolations(p)).toEqual([]);
     expect(await studentSizeProblems(p)).toEqual([]);
 
@@ -229,6 +233,14 @@ test('a student uses the home tiles and short steps on a phone, with sentence st
       await expect(title(p)).toHaveText(heading);
       await expect(title(p)).toBeFocused();
       expect(await noSideScroll(p), `horizontal scroll on ${heading}`).toBeLessThanOrEqual(0);
+      // 200 % text on a 375 and a 320 px phone: nothing scrolls sideways (the level line and "8 of 10" wrap, S47 fifth review).
+      await p.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '2'));
+      for (const width of [375, 320]) {
+        await p.setViewportSize({ width, height: 812 });
+        expect(await noSideScroll(p), `horizontal scroll on ${heading} at 200 % text, ${width} px`).toBeLessThanOrEqual(0);
+      }
+      await p.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '1'));
+      await p.setViewportSize({ width: 375, height: 812 });
       expect(await seriousViolations(p)).toEqual([]);
       expect(await studentSizeProblems(p)).toEqual([]);
       await p.getByTestId('student-back').click();

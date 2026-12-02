@@ -89,6 +89,23 @@ test('a child sees their own points, chooses a character at home and is celebrat
     await expect(last).toHaveAttribute('aria-pressed', 'true');
     await p.reload();
     await expect(p.getByTestId('student-points-options').getByRole('button', { pressed: true })).toContainText(name);
+    // The chosen tile's accent ring keeps room around the circle and "Chosen" (S47 fifth review).
+    const room = await p.getByTestId('student-points-options').getByRole('button', { pressed: true }).evaluate((b) => {
+      const box = b.getBoundingClientRect();
+      const kids = [...b.children].map((k) => k.getBoundingClientRect());
+      return Math.min(Math.min(...kids.map((k) => k.top)) - box.top - b.clientTop, box.bottom - b.clientTop - Math.max(...kids.map((k) => k.bottom)));
+    });
+    expect(room).toBeGreaterThanOrEqual(6);
+    // 200 % text on a 375 and a 320 px phone: no sideways scroll, and a reward's name keeps whole words, never a letter a line (S47 fifth review).
+    await p.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '2'));
+    for (const width of [375, 320]) {
+      await p.setViewportSize({ width, height: 812 });
+      expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width} px at 200 % text`).toBeLessThanOrEqual(0);
+      const narrowest = await p.locator('.cc-points__what > span').evaluateAll((els) => Math.min(...els.map((e) => e.getBoundingClientRect().width)));
+      expect(narrowest, `${width} px at 200 % text`).toBeGreaterThan(100);
+    }
+    await p.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '1'));
+    await p.setViewportSize({ width: 375, height: 812 });
 
     // The classroom card (teacher side) shows the same character.
     const card = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/students/${child.id}/card`)).body.items.find((i: { key: string }) => i.key === 'classPoints');

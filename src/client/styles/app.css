@@ -5650,8 +5650,15 @@ html:has(.cc-classroom) {
 }
 .cc-student-goal__row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  /* Side by side only where "Add my work" fits one line; on a phone one under the other (S47 fifth review). */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: 0.6rem;
+}
+.cc-student .cc-btn--big {
+  /* A big label on two lines splits evenly, and a little less side padding lets "Open the camera" fit one
+     line on a phone (S47 fifth review). */
+  padding-inline: 1.1rem;
+  text-wrap: balance;
 }
 .cc-student-goal__row .cc-btn--big {
   min-height: var(--cc-touch);
@@ -5714,7 +5721,8 @@ html:has(.cc-classroom) {
 }
 /* A 320 px phone (S47 review): five faces still in one row, read left to right ("Harika!" inside its
    button): the page's side gutter is half as wide (the top bar's too, so Back stays above the content),
-   the row takes more of the card's padding and the faces are a little smaller; the words keep 14 px.
+   the row takes more of the card's padding and the faces and their words are a little smaller (0.8rem,
+   14.4 px at the 18 px root), so "Harika!" stays inside its button's border, not on it (S47 fifth review).
    Three faces (Simple) have their own rule. At large text they may still wrap. */
 @media (max-width: 22.5rem) {
   .cc-student,
@@ -5729,6 +5737,17 @@ html:has(.cc-classroom) {
   .cc-student-faces:not([data-count='3']) .cc-face {
     width: 2.3rem;
     height: 2.3rem;
+  }
+  .cc-student-faces:not([data-count='3']) .cc-student-choice {
+    font-size: 0.8rem;
+  }
+  /* Home tiles (S47 fifth review): less side padding, and Simple's labels a little smaller, so "achievements"
+     stays one word on its line instead of "achieve- / ments". */
+  .cc-student-tiles .cc-student-tile {
+    padding-inline: 0.25rem;
+  }
+  .cc-student[data-layout='simple'] .cc-student-tiles .cc-student-tile {
+    font-size: 1.1rem;
   }
 }
 .cc-face {
@@ -7307,10 +7326,11 @@ li > .cc-admin-list {
 }
 .cc-badge__progress {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
-/* "4 of 5" / "4/5" stays on one line beside the bar. */
+/* "4 of 5" / "4/5" stays on one line beside the bar, or under it when there is no room (large text, S47 fifth review). */
 .cc-badge__count {
   white-space: nowrap;
   flex-shrink: 0;
@@ -7437,6 +7457,14 @@ li > .cc-admin-list {
 }
 .cc-level {
   flex-wrap: wrap;
+}
+/* The student page's level line (S47 fifth review): its words wrap at large text or on a narrow phone
+   instead of scrolling the page sideways; with more than one line the round ends become card corners. */
+.cc-student .cc-level {
+  white-space: normal;
+  overflow-wrap: break-word;
+  border-radius: var(--cc-radius);
+  max-width: 100%;
 }
 
 /* ------------------------------------------------------------------ Super Speakers (S12) */
@@ -9456,6 +9484,8 @@ html[data-cursor='off'] * {
 }
 .cc-points__big {
   display: flex;
+  /* At large text on a narrow phone the total goes under its star instead of past the card (S47 fifth review). */
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin: 0;
@@ -9507,6 +9537,8 @@ html[data-cursor='off'] * {
   flex: 1 1 auto;
   min-width: 0;
   min-height: var(--cc-touch);
+  /* Room above the circle and below "Chosen", so the chosen tile's accent ring never touches them (S47 fifth review). */
+  padding-block: 0.5rem;
   flex-direction: column;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -9560,10 +9592,11 @@ html[data-cursor='off'] * {
 .cc-points__ladder {
   display: grid;
   gap: 0.5rem;
+  container-type: inline-size;
 }
 .cc-points__rung {
   display: grid;
-  grid-template-columns: minmax(5rem, auto) 1fr;
+  grid-template-columns: minmax(5rem, auto) minmax(0, 1fr);
   align-items: center;
   gap: 0.25rem 0.75rem;
   padding: 0.5rem 0.75rem;
@@ -9597,4 +9630,12 @@ html[data-cursor='off'] * {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+}
+/* Little room for the words (large text, a narrow phone; em follows the text size): the threshold, the
+   reward and its state stack, so the reward's name keeps whole words instead of one letter a line (S47
+   fifth review). */
+@container (max-width: 15em) {
+  .cc-points__rung {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -62,6 +62,12 @@
 .cc-simple .cc-student-faces[data-count='5'] .cc-student-choice {
   font-size: 0.875rem;
 }
+/* On a 320 px phone a little smaller, as in Full, so "Harika!" stays inside its border (S47 fifth review). */
+@media (max-width: 22.5rem) {
+  .cc-simple .cc-student-faces[data-count='5'] .cc-student-choice {
+    font-size: 0.8rem;
+  }
+}
 .cc-simple__extras {
   gap: 0.5rem;
 }
@@ -173,11 +179,18 @@
   font: inherit;
   font-size: 1rem;
   text-align: center;
-  overflow-wrap: anywhere;
+  /* A name breaks between words; inside a word only when the word alone is wider than the badge (S47 fifth review). */
+  overflow-wrap: break-word;
   cursor: pointer;
 }
 .cc-simple-badge strong {
   font-size: 1.1rem;
+}
+/* A 320 px phone: the names a little smaller, so a long Turkish word ("düşünüyorum") stays whole (S47 fifth review). */
+@media (max-width: 22.5rem) {
+  .cc-simple-badge strong {
+    font-size: 1rem;
+  }
 }
 .cc-simple-badge[aria-expanded='true'] {
   border: var(--cc-border-width-strong) solid var(--cc-accent);

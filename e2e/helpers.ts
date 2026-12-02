@@ -115,6 +115,40 @@ export async function withVoices(ctx: BrowserContext) {
 }
 
 /**
+ * The words inside the matched elements that are broken across two lines (hyphenated or cut), e.g.
+ * "achieve- / ments" or "düşünüyoru / m" (S47 fifth review). Empty: every word sits whole on one line.
+ */
+export function splitWords(page: Page, selector: string): Promise<string[]> {
+  return page.evaluate((sel) => {
+    const out: string[] = [];
+    for (const el of document.querySelectorAll(sel)) {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const chars: { c: string; top: number | null }[] = [];
+      for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+        for (let i = 0; i < n.data.length; i++) {
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          const box = r.getClientRects()[0];
+          chars.push({ c: n.data[i]!, top: box ? Math.round(box.top) : null });
+        }
+        chars.push({ c: ' ', top: null });
+      }
+      let word: typeof chars = [];
+      for (const ch of [...chars, { c: ' ', top: null }]) {
+        if (!/\s/u.test(ch.c)) {
+          word.push(ch);
+          continue;
+        }
+        if (new Set(word.map((x) => x.top).filter((x) => x !== null)).size > 1) out.push(word.map((x) => x.c).join(''));
+        word = [];
+      }
+    }
+    return out;
+  }, selector);
+}
+
+/**
  * The student page's size floors (S47 review, D-268), measured on what the screen draws now: nothing a
  * child reads under 14 px; every main action (a button that is not small, a tile, a choice) at least
  * 56 px high; the top bar's small buttons at least 46 px. Returns what breaks them (empty: all good).

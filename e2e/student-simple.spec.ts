@@ -19,7 +19,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { api, ensurePin, login, studentLinkUrl, studentSizeProblems, withVoices } from './helpers.ts';
+import { api, ensurePin, login, splitWords, studentLinkUrl, studentSizeProblems, withVoices } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 
@@ -45,14 +45,16 @@ async function fits(p: Page, what: string) {
   }
   await p.evaluate(() => document.documentElement.style.setProperty('--cc-text-scale', '1'));
 }
-/** The faces' words that stick out of their buttons. */
+/** The faces' words that stick out of their buttons' padding box (onto or past the border, S47 fifth review). */
 const spilled = (faces: Locator) =>
   faces.evaluateAll((els) =>
     els.flatMap((b) => {
       const range = document.createRange();
       range.selectNodeContents(b.querySelector('.cc-student-choice__label')!);
       const [w, box] = [range.getBoundingClientRect(), b.getBoundingClientRect()];
-      return w.left < box.left - 0.5 || w.right > box.right + 0.5 ? [b.textContent] : [];
+      const left = box.left + b.clientLeft;
+      const right = left + b.clientWidth;
+      return w.left < left - 0.5 || w.right > right + 0.5 ? [b.textContent] : [];
     }),
   );
 /** How many rows these elements take. */
@@ -98,6 +100,10 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     await expect(tiles.getByRole('link')).toHaveText(['How is it going?', /My achievements/u, 'My avatar']);
     await expect(tiles.getByRole('link', { name: 'New goal' })).toHaveCount(0);
     expect(await seriousViolations(p)).toEqual([]);
+    // A 320 px phone: "My achievements" keeps its long word whole, not "achieve- / ments" (S47 fifth review).
+    await p.setViewportSize({ width: 320, height: 812 });
+    expect(await splitWords(p, '.cc-student-tile__label')).toEqual([]);
+    await p.setViewportSize({ width: 375, height: 812 });
     await fits(p, 'home');
 
     // ---- New goal: two steps, the button says what is missing, the well-done card.
@@ -190,6 +196,10 @@ test('Simple: big tiles, two-step New goal, three faces, the teacher’s ways an
     // ---- My achievements and My avatar.
     await tiles.getByRole('link', { name: /My achievements/u }).click();
     await screenOk(p, 'My achievements', 'achievements');
+    // Badge names break between words only, also on a 320 px phone (S47 fifth review).
+    await p.setViewportSize({ width: 320, height: 812 });
+    expect(await splitWords(p, '.cc-simple-badge strong')).toEqual([]);
+    await p.setViewportSize({ width: 375, height: 812 });
     await expect(p.getByTestId('student-achievements')).toHaveAttribute('data-layout', 'simple');
     await expect(p.getByTestId('student-badge-locked')).toHaveCount(2);
     await p.getByTestId('student-back').click();
