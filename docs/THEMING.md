@@ -67,7 +67,7 @@ the server writes it only when it differs from the stored key, so saving other f
 | Slot | Rules |
 |---|---|
 | `colors` | Every `COLOR_TOKENS` entry, hex `#rrggbb`; only `overlay`, `shadow-color` and `avatar-outline` (`TRANSLUCENT_COLOR_TOKENS`, in no contrast pair) may be `#rrggbbaa`. A translucent colour in a pair counts as 1:1. WCAG pairs from `shared/themePackage/contrast.ts` (AA body, AAA classroom text, 3:1 UI). Literals only in `base.ts` and `<theme>/tokens.ts` (or in a package). |
-| `Mascot` | 100×100 SVG, poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all different. Coloured with `var(--cc-mascot-*)`. |
+| `Mascot` | Five poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all different. Built-in themes: five transparent WebP pictures (512×512) in `src/client/themes/mascots/`, set as `mascotPictures` plus a `Mascot` body drawing them as an SVG `<image>` (S52, D-S52a); the pictures keep their own colours and ignore `mascot-*`. A package brings SVG instead: 100×100, coloured with `var(--cc-mascot-*)`. |
 | `illustrations` | 200×140, decorative. The lock screen art must not hint at the page behind it. |
 | `motion` | `celebrate`, `threshold`: a preset from `shared/themePackage/motion.ts`, played once; `reduced` is the shared fade. |
 | `sounds` | A full `ThemeSoundPack` (one cue per event below) or `null` (silent theme), checked by `soundPackProblems`. |
@@ -225,11 +225,11 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `deco-2` | Decoration and illustration colour 2. | – | `#c8642c` | `#ef8a3c` | `#ffd166` |
 | `deco-3` | Decoration and illustration colour 3. | – | `#cdbf9f` | `#7a35a6` | `#8b6fd6` |
 | `pattern` | Lines of the faint background pattern (drawn at patternOpacity). | – | `#8a6d3b` | `#5f9b45` | `#2f5bd3` |
-| `mascot-body` | Mascot body. | – | `#1f6f5c` | `#ef8a3c` | `#8b6fd6` |
-| `mascot-belly` | Mascot belly, eye whites and light parts. | – | `#fffaf0` | `#ffe6d1` | `#dfe7fb` |
-| `mascot-accent` | Mascot hat, compass, scarf and other accents. | – | `#c8642c` | `#5f9b45` | `#ffd166` |
-| `mascot-ink` | Mascot eyes, mouth and outlines. | – | `#14182b` | `#14182b` | `#14182b` |
-| `mascot-cheek` | Mascot cheeks (drawn translucent). | – | `#e2557a` | `#e2557a` | `#e2557a` |
+| `mascot-body` | Body of an SVG mascot (package art; the built-in picture mascots ignore it). | – | `#1f6f5c` | `#ef8a3c` | `#8b6fd6` |
+| `mascot-belly` | SVG mascot belly, eye whites and light parts (picture mascots ignore it). | – | `#fffaf0` | `#ffe6d1` | `#dfe7fb` |
+| `mascot-accent` | SVG mascot accents, and the sparkles in built-in illustrations. | – | `#c8642c` | `#5f9b45` | `#ffd166` |
+| `mascot-ink` | SVG mascot eyes, mouth and outlines (picture mascots ignore it). | – | `#14182b` | `#14182b` | `#14182b` |
+| `mascot-cheek` | SVG mascot cheeks (drawn translucent); also the pencil trim of the classroom frame. | – | `#e2557a` | `#e2557a` | `#e2557a` |
 | `art-sky` | Illustration sky. | – | `#e3efe9` | `#e6f2fb` | `#dcecfb` |
 | `art-ground` | Illustration ground. | – | `#e6d6b0` | `#cfe6c4` | `#e8e2f8` |
 | `art-light` | Illustration sun, lamp and highlights. | – | `#fff3cf` | `#fff4d6` | `#fff7d6` |
@@ -604,6 +604,19 @@ The presets and their default colour tokens (generated from `src/shared/themePac
   base theme's).
 - **One mascot everywhere:** built-in illustrations draw the active theme's mascot (a mascot context
   in `themes/art.tsx`), so a package that keeps base illustrations shows its own mascot in them.
+- **Picture mascots (S52, D-S52a).** The built-in mascots (Compy, Fındık, Yıldız) are pictures, not SVG
+  code: `<Mascot>` draws a plain `<img>` (decorative `alt=""`, or the mascot name where it is labelled;
+  explicit width and height; `lazy` for a grid below the fold), and illustrations draw the same file as
+  an SVG `<image>` in the 100×100 box. A package that brings `art.mascot` (SVG, five poses) draws its
+  SVG exactly as before. A package without mascot art gets the **picture** of `sets.mascotFrom`, else of
+  its base theme. **`mascot-*` colour tokens do not recolour a picture**: a package that only changed
+  `mascot-*` tokens to recolour the borrowed built-in mascot now shows the picture in its own colours;
+  to recolour a mascot, bring SVG mascot art (the `ocean` and `peppermint-snow-day` examples have
+  some). The tokens stay valid and still colour package SVG art, the sparkles and confetti of built-in
+  illustrations and the classroom frame's trim. The three built-in example files carry no mascot art
+  (a built-in's art stays with its theme), so AI tools find complete SVG mascot examples in `ocean`
+  and `peppermint-snow-day`. The pictures are original (docs/ASSETS.md); the crop and conversion are
+  `scripts/mascot-pictures.ts`.
 
 ### The built-in themes (S17b, D-168)
 

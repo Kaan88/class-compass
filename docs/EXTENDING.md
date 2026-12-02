@@ -242,7 +242,7 @@ registry line, the names in en and tr (Turkish marked TODO) and `tests/client/th
 | `tokens.ts` | `shape` | Radii, border widths, shadows (use `var(--cc-shadow-color)`). |
 | `tokens.ts` | `avatar` | Saturation and lightness for avatar circles (big, and small with 4.5:1 initials). |
 | `tokens.ts` | `icons` | Stroke width, linecap and linejoin of the line icons (the icon accent style). |
-| `art.tsx` | `Mascot` | Original SVG in a 100×100 box with the poses `idle`, `cheer`, `thinking`, `celebrate` and `sleepy`, all distinct (test-enforced). |
+| `art.tsx` | `Mascot` | Five poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all distinct (test-enforced). The built-in themes use pictures: `pictureMascot(PICTURES)` from `themes/mascots/index.tsx` plus `mascotPictures: PICTURES` in `index.ts` (S52, D-S52a; convert new art with `scripts/mascot-pictures.ts`). A scaffolded theme starts with the default theme's pictures; SVG in a 100×100 box (tokens only) still works. |
 | `art.tsx` | `Decoration`, `Pattern` (+ `patternSize`) | Corner decoration and background tile. Kept subtle by `decoOpacity` ≤ 0.6 and `patternOpacity` ≤ 0.15. |
 | `art.tsx` | `illustrations` | `lockScreen`, `emptyState`, `threshold`, `startLesson`, `endLesson`, `celebration`, each in a 200×140 box and decorative (`aria-hidden`). The lock screen art must not hint at the page behind it. |
 | `index.ts` | `motion` | `celebrate` and `threshold`. Each has `full` and `reduced` variants, plays once and lasts 150–1500 ms. `reduced` is opacity only (`FADE_IN`). No flashing: opacity changes direction at most once. |

@@ -16,7 +16,8 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 
 | Asset | Source | Licence |
 |---|---|---|
-| Mascots, illustrations, decorations, patterns, weather pictures | Original SVG drawn in code (`src/client/themes/*/art.tsx`, `src/client/modules/core/topBar.tsx`), coloured with theme tokens | Part of this code base |
+| Theme mascots Compy, Fındık and Yıldız (S52): 15 pictures, five poses each (`src/client/themes/mascots/*.webp`) | Original pictures generated for Class Compass on 2026-12-02 with OpenAI's image tool (GPT-6.2 Astra through the Codex CLI) from prompts only; no third-party characters, no reference pictures. Cropped and converted to 512×512 WebP by `scripts/mascot-pictures.ts`; the PNG sources are not kept in the repository | Made for Class Compass, part of this code base |
+| Illustrations, decorations, patterns, weather pictures | Original SVG drawn in code (`src/client/themes/*/art.tsx`, `src/client/modules/core/topBar.tsx`), coloured with theme tokens | Part of this code base |
 | UI icons | Original SVG paths in `src/client/ui/icons.tsx` | Part of this code base |
 | Badge icons (94) and tier frames (S13c) | Original SVG paths drawn for Class Compass (`src/client/achievements/icons.tsx`), stroked and filled with theme tokens. No third-party icon set (D-125) | Part of this code base |
 | Avatars: 120+ ready-made characters and the layered creator parts (S13c) | Original SVG shapes drawn in code (`src/client/avatars/AvatarArt.tsx`) from a catalogue (`src/shared/avatars.ts`), coloured with theme tokens. Not copied from or imitating South Park or any other show or game (D-125) | Part of this code base |

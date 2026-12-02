@@ -716,6 +716,22 @@ Decisions D-302 to D-304. Migration 0050 (`starter_key` on `class_point_characte
 - [ ] Turkish names: native check open (the owner's proposal is in `builtInArt.ts`)
 - [ ] Seen on the test site by the owner: the library with 60 pictures, the chooser with 24 starting pictures on the board and on the student page
 
+## S52 Picture mascots for the built-in themes (owner 2026-12-02)
+The three built-in mascots (Compy, Fındık, Yıldız) become pictures; custom-package SVG mascots keep working. Decisions D-S52a to D-S52c (numbers to be set when S52 is rebased after S51).
+- [x] 15 transparent WebP files (512×512, one shared crop per mascot so poses line up), `scripts/mascot-pictures.ts`, `src/client/themes/mascots/`; origin in `docs/ASSETS.md`
+- [x] `<Mascot>` draws an `<img>` (decorative, explicit size, optional lazy loading); illustrations draw the same file as an SVG `<image>`; package SVG mascot art still wins; a package without mascot art gets the picture of `mascotFrom` or its base
+- [x] The old SVG mascot components and their drawing helpers are removed; `mascot-*` tokens stay and no longer recolour the pictures (D-S52b)
+- [x] Tests: `tests/client/mascot-pictures.test.tsx`, `tests/client/themes.test.tsx`, `tests/client/theme-engine.test.tsx`
+- [ ] Owner confirms the `mascot-*` decision (D-S52b) and the look of each mascot on his devices
+- [ ] Check on real devices (phone, classroom screen, hall board), light and dark
+
+## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
+- [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
+- [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money
+- [ ] Bulletproof prompts and guides for LLMs: a fixed style guide per art slot, a reference picture so a theme's pictures match, hard bans, sound limits, a validator check-and-retry loop, tested on GPT, Claude and Gemini
+- [ ] Art path decided: converts every existing theme's art (the built-in themes and the imported packages and drafts on the servers; only one school uses themes today) to pictures, then removes the SVG-fragment art path completely (schema, validators, MCP and Assistant theme tools, docs, examples)
+- [ ] Sounds not decided: test LLM-written synthesised note cues (today's path) against generated audio files, then keep one or both
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high
