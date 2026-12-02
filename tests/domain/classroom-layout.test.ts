@@ -498,6 +498,24 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(rowsOf(back).slice(0, 2)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:3 lessonGoal:6 classPointsBoard:3']);
     });
 
+    it('"Show as a box" for the parked box where no room can be made: the teacher asked, so it gets a row of its own above the student cards (sixth review, D-245)', () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal', 'assistant']);
+      const hers = effectiveLayout(null, withGoal);
+      // Her timer row is full (routine 5 | timer 4 | assistant 3) and the counters stay in her second row.
+      hers.rows[0]!.boxes = [{ key: 'routine', w: 5 }, { key: 'core.timer', w: 4 }, { key: 'assistant', w: 3 }];
+      hers.rows[1]!.boxes = [{ key: 'focus', w: 3 }, { key: 'lessonGoal', w: 5 }, { key: 'counters', w: 4 }];
+      hers.dock = [...hers.dock.filter((k) => k !== 'assistant' && k !== 'classPointsBoard'), 'classPointsBoard'];
+      expect(layoutIssues(hers)).toEqual([]);
+      const shown = effectiveLayout(hers, withGoal);
+      expect(rowsOf(shown).slice(0, 2)).toEqual(rowsOf(hers).slice(0, 2));
+      expect(findBox(shown, 'classPointsBoard')).toBeNull(); // parked by the board: never a new row by itself
+      const back = fromDock(shown, 'classPointsBoard');
+      expect(layoutIssues(back)).toEqual([]);
+      expect(rowsOf(back).slice(0, 3)).toEqual([...rowsOf(hers).slice(0, 2), 'classPointsBoard:12']);
+      const studentsH = (l: ClassroomLayout) => l.rows.find((r) => r.boxes[0]!.key === 'core.students')!.h;
+      expect(studentsH(back)).toBe(studentsH(shown) - 1);
+    });
+
     it('"Show as a box" for the counters docked from beside the timer brings them back there, never a new row (S46, D-245, review)', () => {
       const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
       const board = effectiveLayout(null, withGoal);
