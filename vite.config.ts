@@ -35,6 +35,8 @@ export default defineConfig({
     outDir: 'dist/client',
     emptyOutDir: true,
     sourcemap: true,
+    // S53 (D-309): the avatar layer pictures are always files (never base64 in a script), however small.
+    assetsInlineLimit: (file) => (/[\\/]avatars[\\/]layers[\\/]/u.test(file) ? false : undefined),
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),

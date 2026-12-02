@@ -136,7 +136,7 @@ export interface ContrastFailure {
 
 /**
  * Avatar faces (S17c, D-169; in the package validator since S21a, D-173): every eye and mouth is drawn
- * in `avatar-ink` on a thin `avatar-white` rim (`FEATURE_RIM` in `client/avatars/AvatarArt.tsx`), so a
+ * in `avatar-ink` on a thin `avatar-white` rim (before S53, D-312: the picture art draws its own faces; the rule stays as the package contract), so a
  * feature reads when the ink or its rim reaches 3:1 against the body under it, on every catalogue
  * colour and skin tone; and the ink must stand out from its own rim.
  */

@@ -49,6 +49,7 @@ const MaintenancePage = lazyRouteComponent(() => import('./routes/admin/Maintena
 const AdminReportsPage = lazyRouteComponent(() => import('./routes/admin/Maintenance.tsx'), 'AdminReportsPage');
 const CatalogPage = lazyRouteComponent(() => import('./dev/Catalog.tsx'), 'CatalogPage');
 const AvatarSheetPage = lazyRouteComponent(() => import('./dev/AvatarSheet.tsx'), 'AvatarSheetPage');
+const AvatarFixturesPage = lazyRouteComponent(() => import('./dev/AvatarFixtures.tsx'), 'AvatarFixturesPage');
 // User guides (Help): bundled Markdown, loaded only when opened.
 const HelpPage = lazyRouteComponent(() => import('./help/HelpPage.tsx'), 'HelpPage');
 
@@ -268,6 +269,8 @@ const aiConnectionReturnRoute = createRoute({
 const catalogRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dev/catalog', beforeLoad: requireSession, component: CatalogPage });
 /** Avatar review sheets (S17c, D-169): signed-in users only; catalogue keys only. */
 const avatarSheetRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dev/avatars', beforeLoad: requireSession, component: AvatarSheetPage });
+/** The picture fixture check (S53, D-313): `e2e/avatar-fixtures.spec.ts` draws the owner's 54 approved renders here. Signed-in users only; catalogue keys only. */
+const avatarFixturesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dev/avatar-fixtures', beforeLoad: requireSession, component: AvatarFixturesPage });
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -287,6 +290,7 @@ const routeTree = rootRoute.addChildren([
   aiConnectionReturnRoute,
   catalogRoute,
   avatarSheetRoute,
+  avatarFixturesRoute,
 ]);
 
 export const router = createRouter({

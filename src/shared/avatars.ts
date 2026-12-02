@@ -1,8 +1,8 @@
 /**
  * Avatar catalogue (S13c items 9 and 11, D-124, D-125): every part and colour a student can pick in
  * the character creator, the ready-made avatars, the unlocks, the stable generated default and the
- * accessible names. The art is original, drawn in our own flat, friendly style
- * (`src/client/avatars/`); nothing imitates an existing show's or game's characters, style or names.
+ * accessible names. The art is the owner's "elementary" picture set (S53, D-309: raster layers composed
+ * by `src/client/avatars/`); nothing imitates an existing show's or game's characters, style or names.
  *
  * A saved avatar is a small JSON spec of catalogue keys only (no free text, no pictures), validated
  * on the server against this catalogue (`AvatarSpec` in contracts/avatars.ts): unknown parts or
@@ -109,11 +109,37 @@ export const HAIR_COLOUR_NAMES: Named<HairColour> = {
   purple: { en: 'purple', tr: 'mor' },
 };
 
+/**
+ * Eye colours (S53, D-310). Every person and creature has one; a spec saved before S53 has none and
+ * shows `DEFAULT_EYE_COLOUR`, the approved look. The iris colours themselves live in the art manifest
+ * (`src/client/avatars/layers.json`); they are not theme tokens.
+ */
+export const EYE_COLOURS = ['brown', 'honey', 'hazel', 'green', 'blue', 'grey'] as const;
+export type EyeColour = (typeof EYE_COLOURS)[number];
+export const DEFAULT_EYE_COLOUR: EyeColour = 'honey';
+/** The iris colours as the creator's swatches show them (the art manifest's values; `tests/client/avatars-manifest.test.ts` compares). */
+export const EYE_COLOUR_SWATCH: Readonly<Record<EyeColour, string>> = { brown: '#915823', honey: '#CF8933', hazel: '#908134', green: '#489858', blue: '#377FC4', grey: '#8795A5' };
+export const EYE_COLOUR_NAMES: Named<EyeColour> = {
+  brown: { en: 'brown', tr: 'kahverengi' },
+  honey: { en: 'honey', tr: 'bal rengi' },
+  hazel: { en: 'hazel', tr: 'ela' },
+  green: { en: 'green', tr: 'yeşil' },
+  blue: { en: 'blue', tr: 'mavi' },
+  grey: { en: 'grey', tr: 'gri' },
+};
+
 // ---------------------------------------------------------------- person parts
+/**
+ * Hair options the creator offers. `hijab` and `headscarf` were removed on 2026-12-02 (owner decision, S53,
+ * D-311): `RETIRED_HAIR` keeps them valid when a stored or frozen avatar is read, and `normaliseAvatar`
+ * shows them as `long` hair. They are never offered and never produced by Randomise, the generated avatar
+ * or the ready-made set. (The rule "keys are never removed" of D-169 has this one exception.)
+ */
+export const RETIRED_HAIR = ['hijab', 'headscarf'] as const;
 export const PERSON_PARTS = {
   body: ['round', 'square', 'slim', 'broad'],
   face: ['round', 'oval', 'square', 'heart', 'long'],
-  hair: ['none', 'short', 'spiky', 'curly', 'afro', 'long', 'ponytail', 'bun', 'braids', 'bob', 'sidePart', 'wavy', 'buzz', 'twoBuns', 'hijab', 'headscarf'],
+  hair: ['none', 'short', 'spiky', 'curly', 'afro', 'long', 'ponytail', 'bun', 'braids', 'bob', 'sidePart', 'wavy', 'buzz', 'twoBuns'],
   eyes: ['dots', 'round', 'happy', 'wink', 'sparkle', 'sleepy', 'big', 'lashes'],
   brows: ['none', 'flat', 'raised', 'thick', 'curved'],
   mouth: ['smile', 'grin', 'laugh', 'small', 'tongue', 'calm', 'teeth', 'cat'],
@@ -126,6 +152,19 @@ export const PERSON_PARTS = {
   bg: ['circle', 'rings', 'stars', 'stripes', 'dots', 'waves', 'hills', 'sunburst'],
 } as const;
 export type PersonPart = keyof typeof PERSON_PARTS;
+/** Every hair key a stored spec may hold: the offered ones and the two retired ones (read as `long`). */
+export const ACCEPTED_HAIR = [...PERSON_PARTS.hair, ...RETIRED_HAIR] as const;
+export type HairKey = (typeof ACCEPTED_HAIR)[number];
+
+/**
+ * Accessories a species cannot wear (the art has no back mount for a backpack on them). Frozen and stored
+ * avatars may still hold one: it is not drawn and not named (`effectiveAccessory`), and the creator does
+ * not offer it. The same table is in the art manifest (`tests/client/avatars-manifest.test.ts` compares).
+ */
+const PACK_WEARERS = ['rex', 'spikes', 'longNeck', 'dragon', 'unicorn'];
+export function disallowedAccessories(species: string): readonly string[] {
+  return PACK_WEARERS.includes(species) ? [] : ['backpack'];
+}
 
 /** Creature families (item 9) as the other "character type" in the same creator (item 11). */
 export const CREATURE_FAMILIES = {
@@ -158,9 +197,11 @@ export interface PersonSpec {
   body: (typeof PERSON_PARTS.body)[number];
   skin: SkinTone;
   face: (typeof PERSON_PARTS.face)[number];
-  hair: (typeof PERSON_PARTS.hair)[number];
+  hair: HairKey;
   hairColor: HairColour;
   eyes: (typeof PERSON_PARTS.eyes)[number];
+  /** Absent in specs saved before S53: `honey` (D-310). */
+  eyeColor?: EyeColour;
   brows: (typeof PERSON_PARTS.brows)[number];
   mouth: (typeof PERSON_PARTS.mouth)[number];
   glasses: (typeof PERSON_PARTS.glasses)[number];
@@ -182,6 +223,7 @@ export interface CreatureSpec {
   species: string;
   color: AvatarColour;
   eyes: (typeof PERSON_PARTS.eyes)[number];
+  eyeColor?: EyeColour;
   mouth: (typeof PERSON_PARTS.mouth)[number];
   hat: (typeof PERSON_PARTS.hat)[number];
   accessory: (typeof PERSON_PARTS.accessory)[number];
@@ -193,7 +235,7 @@ export interface CreatureSpec {
 export type AvatarSpecValue = PersonSpec | CreatureSpec;
 
 // ---------------------------------------------------------------- names (accessible names, creator labels)
-export const PART_LABELS: Named<PersonPart | 'type' | 'family' | 'species' | 'skin' | 'hairColor' | 'topColor' | 'accentColor' | 'bgColor' | 'color'> = {
+export const PART_LABELS: Named<PersonPart | 'type' | 'family' | 'species' | 'skin' | 'hairColor' | 'eyeColor' | 'topColor' | 'accentColor' | 'bgColor' | 'color'> = {
   type: { en: 'Character type', tr: 'Karakter türü' },
   family: { en: 'Family', tr: 'Aile' },
   species: { en: 'Character', tr: 'Karakter' },
@@ -203,6 +245,7 @@ export const PART_LABELS: Named<PersonPart | 'type' | 'family' | 'species' | 'sk
   hair: { en: 'Hair', tr: 'Saç' },
   hairColor: { en: 'Hair colour', tr: 'Saç rengi' },
   eyes: { en: 'Eyes', tr: 'Gözler' },
+  eyeColor: { en: 'Eye colour', tr: 'Göz rengi' },
   brows: { en: 'Eyebrows', tr: 'Kaşlar' },
   mouth: { en: 'Mouth', tr: 'Ağız' },
   glasses: { en: 'Glasses', tr: 'Gözlük' },
@@ -245,8 +288,6 @@ export const OPTION_NAMES: Readonly<Record<string, LocalizedTextValue>> = {
   'hair.wavy': { en: 'wavy hair', tr: 'dalgalı saç' },
   'hair.buzz': { en: 'very short hair', tr: 'çok kısa saç' },
   'hair.twoBuns': { en: 'two buns', tr: 'iki topuz' },
-  'hair.hijab': { en: 'a hijab', tr: 'başörtüsü' },
-  'hair.headscarf': { en: 'a tied headscarf', tr: 'bağlı eşarp' },
   // eyes
   'eyes.dots': { en: 'dot eyes', tr: 'nokta gözler' },
   'eyes.round': { en: 'round eyes', tr: 'yuvarlak gözler' },
@@ -396,8 +437,32 @@ export function lockedPartsOf(spec: AvatarSpecValue): string[] {
 // The stable defaults (the generated avatar of a child who never chose one, the 120 ready-made
 // avatars) and their hash and random numbers are FROZEN in `avatarDefaults.ts` (S17c, D-169), so
 // this catalogue can grow without changing anybody's avatar. Keys here are only ever added, never
-// removed or renamed (CONVENTIONS "Avatars"; `tests/client/avatars-defaults.test.ts`).
-export { generatedAvatar, hashOf, READY_MADE, seededRandom } from './avatarDefaults.ts';
+// removed or renamed (CONVENTIONS "Avatars"; `tests/client/avatars-defaults.test.ts`), with the one
+// exception of the retired hair keys (D-311).
+import { generatedAvatar as frozenGeneratedAvatar, hashOf, READY_MADE as FROZEN_READY_MADE, seededRandom } from './avatarDefaults.ts';
+export { hashOf, seededRandom };
+
+/** The eye colour of a frozen default: its own stable hash, so the frozen draws and everything else stay as they were (S53, D-310). */
+const eyeColourOf = (seed: string): EyeColour => EYE_COLOURS[hashOf(`eyes:${seed}`) % EYE_COLOURS.length]!;
+/** The avatar shown before a student chooses one (frozen draws, D-169; the eye colour is derived separately, D-310). */
+export const generatedAvatar = (studentId: string): CreatureSpec => ({ ...frozenGeneratedAvatar(studentId), eyeColor: eyeColourOf(`avatar:${studentId}`) });
+/** The 120 ready-made avatars (frozen, D-169); each gains an eye colour from a separate stable hash (D-310). */
+export const READY_MADE: readonly CreatureSpec[] = FROZEN_READY_MADE.map((s, i) => ({ ...s, eyeColor: eyeColourOf(`${s.family}.${s.species}.${i % 4}`) }));
+
+/**
+ * A spec as it is read (S53, D-310, D-311): the retired hair keys become `long`, and an avatar saved
+ * before S53 gets the approved `honey` eyes. Returns the same object when nothing changes. Everything that
+ * draws or names an avatar goes through this; stored rows are not rewritten.
+ */
+export function normaliseAvatar<T extends AvatarSpecValue>(spec: T): T {
+  const retired = spec.type === 'person' && (RETIRED_HAIR as readonly string[]).includes(spec.hair);
+  if (!retired && spec.eyeColor) return spec;
+  return { ...spec, ...(retired ? { hair: 'long' } : {}), eyeColor: spec.eyeColor ?? DEFAULT_EYE_COLOUR };
+}
+
+/** The accessory that is really drawn and named: a species that cannot wear it has none. */
+export const effectiveAccessory = (spec: AvatarSpecValue): (typeof PERSON_PARTS.accessory)[number] =>
+  spec.type === 'creature' && disallowedAccessories(spec.species).includes(spec.accessory) ? 'none' : spec.accessory;
 
 const pick = <T,>(xs: readonly T[], rnd: () => number): T => xs[Math.floor(rnd() * xs.length)]!;
 const withoutLocked = <T extends string>(part: string, xs: readonly T[]) => xs.filter((x) => !(`${part}.${x}` in AVATAR_UNLOCKS));
@@ -436,6 +501,7 @@ function drawPerson(rnd: () => number): PersonSpec {
     pet: rnd() < 0.6 ? 'none' : pick(p.pet, rnd),
     bg: pick(withoutLocked('bg', p.bg), rnd),
     bgColor: pick(AVATAR_COLOURS, rnd),
+    eyeColor: pick(EYE_COLOURS, rnd),
   };
 }
 
@@ -449,19 +515,21 @@ export function randomCreature(rnd: () => number, family?: CreatureFamily): Crea
 function drawCreature(rnd: () => number, family?: CreatureFamily): CreatureSpec {
   const f = family ?? pick(CREATURE_FAMILY_KEYS, rnd);
   const c = CREATURE_PARTS;
+  const species = pick(CREATURE_FAMILIES[f], rnd);
   return {
     v: 1,
     type: 'creature',
     family: f,
-    species: pick(CREATURE_FAMILIES[f], rnd),
+    species,
     color: pick(AVATAR_COLOURS, rnd),
     eyes: pick(c.eyes, rnd),
     mouth: pick(c.mouth, rnd),
     hat: rnd() < 0.6 ? 'none' : pick(withoutLocked('hat', c.hat), rnd),
-    accessory: rnd() < 0.6 ? 'none' : pick(withoutLocked('accessory', c.accessory), rnd),
+    accessory: rnd() < 0.6 ? 'none' : pick(withoutLocked('accessory', c.accessory).filter((a) => !disallowedAccessories(species).includes(a)), rnd),
     accentColor: pick(AVATAR_COLOURS, rnd),
     bg: pick(withoutLocked('bg', c.bg), rnd),
     bgColor: pick(AVATAR_COLOURS, rnd),
+    eyeColor: pick(EYE_COLOURS, rnd),
   };
 }
 
@@ -512,8 +580,6 @@ export const TR_WITH: Readonly<Record<string, string>> = {
   'hair.wavy': 'dalgalı saçlı',
   'hair.buzz': 'çok kısa saçlı',
   'hair.twoBuns': 'iki topuzlu',
-  'hair.hijab': 'başörtülü',
-  'hair.headscarf': 'eşarplı',
   'top.tshirt': 'tişörtlü',
   'top.hoodie': 'kapüşonlu üstlü',
   'top.collar': 'yakalı gömlekli',
@@ -524,29 +590,35 @@ export const TR_WITH: Readonly<Record<string, string>> = {
   'top.tunic': 'tunikli',
 };
 
+/** Turkish "with …" forms of the eye colours ("Yeşil gözlü mavi kedi"). */
+const TR_EYES: Readonly<Record<EyeColour, string>> = { brown: 'kahverengi gözlü', honey: 'bal rengi gözlü', hazel: 'ela gözlü', green: 'yeşil gözlü', blue: 'mavi gözlü', grey: 'gri gözlü' };
+
 const capital = (s: string, locale: 'en' | 'tr') => (locale === 'en' ? s.charAt(0).toUpperCase() : s.charAt(0).toLocaleUpperCase('tr-TR')) + s.slice(1);
 /** "a, b ve c" */
 const listTr = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} ve ${xs[xs.length - 1]}` : (xs[0] ?? ''));
 
-/** Turkish: "Şapkalı ve atkılı mavi kedi", "Kısa saçlı, çok koyu tenli, tişörtlü ve atkılı kişi". */
+/** Turkish: "Yeşil gözlü ve şapkalı mavi kedi", "Kısa saçlı, çok koyu tenli, ela gözlü, tişörtlü ve atkılı kişi". */
 function describeTr(spec: AvatarSpecValue): string {
   const withs = (keys: string[]) => keys.map((k) => TR_WITH[k] ?? '').filter(Boolean);
-  const extras = [`hat.${spec.hat}`, `accessory.${spec.accessory}`, ...(spec.type === 'person' ? [`glasses.${spec.glasses}`, `pet.${spec.pet}`] : [])];
+  const eyes = TR_EYES[spec.eyeColor ?? DEFAULT_EYE_COLOUR];
+  const extras = [`hat.${spec.hat}`, `accessory.${effectiveAccessory(spec)}`, ...(spec.type === 'person' ? [`glasses.${spec.glasses}`, `pet.${spec.pet}`] : [])];
   if (spec.type === 'creature') {
     const tail = `${COLOUR_NAMES[spec.color].tr} ${nameOf(`species.${spec.species}`, 'tr')}`;
-    const lead = listTr(withs(extras));
-    return capital(lead ? `${lead} ${tail}` : tail, 'tr');
+    return capital(`${listTr([eyes, ...withs(extras)])} ${tail}`, 'tr');
   }
-  const adjectives = [...withs([`hair.${spec.hair}`]), `${SKIN_NAMES[spec.skin].tr}li`, ...withs([`top.${spec.top}`, ...extras])];
+  const adjectives = [...withs([`hair.${spec.hair}`]), `${SKIN_NAMES[spec.skin].tr}li`, eyes, ...withs([`top.${spec.top}`, ...extras])];
   return capital(`${listTr(adjectives)} kişi`, 'tr');
 }
 
-/** "Blue robot with a cap" style accessible name, in the page language (natural Turkish, S17c). */
-export function describeAvatar(spec: AvatarSpecValue, locale: 'en' | 'tr'): string {
+/** "Blue robot with a cap" style accessible name, in the page language (natural Turkish, S17c; eye colour S53). */
+export function describeAvatar(value: AvatarSpecValue, locale: 'en' | 'tr'): string {
+  const spec = normaliseAvatar(value);
   if (locale === 'tr') return describeTr(spec);
+  const eyes = `${EYE_COLOUR_NAMES[spec.eyeColor ?? DEFAULT_EYE_COLOUR].en} eyes`;
   const extras: string[] = [];
   if (spec.hat !== 'none') extras.push(nameOf(`hat.${spec.hat}`, locale));
-  if (spec.accessory !== 'none') extras.push(nameOf(`accessory.${spec.accessory}`, locale));
+  const accessory = effectiveAccessory(spec);
+  if (accessory !== 'none') extras.push(nameOf(`accessory.${accessory}`, locale));
   if (spec.type === 'person') {
     if (spec.glasses !== 'none') extras.push(nameOf(`glasses.${spec.glasses}`, locale));
     if (spec.pet !== 'none') extras.push(nameOf(`pet.${spec.pet}`, locale));
@@ -554,8 +626,8 @@ export function describeAvatar(spec: AvatarSpecValue, locale: 'en' | 'tr'): stri
   const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : (xs[0] ?? ''));
   if (spec.type === 'creature') {
     const head = capital(`${COLOUR_NAMES[spec.color].en} ${nameOf(`species.${spec.species}`, 'en')}`, 'en');
-    return extras.length ? `${head} with ${list(extras)}` : head;
+    return `${head} with ${list([eyes, ...extras])}`;
   }
-  const parts = [nameOf(`hair.${spec.hair}`, 'en'), SKIN_NAMES[spec.skin].en ?? '', nameOf(`top.${spec.top}`, 'en'), ...extras].filter((x): x is string => Boolean(x));
+  const parts = [nameOf(`hair.${spec.hair}`, 'en'), SKIN_NAMES[spec.skin].en ?? '', eyes, nameOf(`top.${spec.top}`, 'en'), ...extras].filter((x): x is string => Boolean(x));
   return `Person with ${list(parts)}`;
 }

@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { PICTURE_STATES, REFUSAL_REASONS } from '../avatarPictures.ts';
 import { pii } from '../pii.ts';
-import { AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_FAMILY_KEYS, CREATURE_PARTS, HAIR_COLOURS, PERSON_PARTS, SKIN_TONES, type AvatarSpecValue, type CreatureFamily } from '../avatars.ts';
+import { ACCEPTED_HAIR, AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_FAMILY_KEYS, CREATURE_PARTS, EYE_COLOURS, HAIR_COLOURS, PERSON_PARTS, SKIN_TONES, type AvatarSpecValue, type CreatureFamily } from '../avatars.ts';
 import { Ok, endpoint } from './define.ts';
 import { Id } from './school.ts';
 
@@ -19,9 +19,12 @@ export const PersonSpec = z
     body: z.enum(PERSON_PARTS.body),
     skin: z.enum(SKIN_TONES),
     face: z.enum(PERSON_PARTS.face),
-    hair: z.enum(PERSON_PARTS.hair),
+    // The retired hair keys stay valid on read and are shown as long hair (S53, D-311).
+    hair: z.enum(ACCEPTED_HAIR),
     hairColor: z.enum(HAIR_COLOURS),
     eyes: z.enum(PERSON_PARTS.eyes),
+    // Absent in specs saved before S53: shown as honey (D-310).
+    eyeColor: z.enum(EYE_COLOURS).optional(),
     brows: z.enum(PERSON_PARTS.brows),
     mouth: z.enum(PERSON_PARTS.mouth),
     glasses: z.enum(PERSON_PARTS.glasses),
@@ -45,6 +48,7 @@ export const CreatureSpec = z
     species: z.string().max(40),
     color: Colour,
     eyes: z.enum(CREATURE_PARTS.eyes),
+    eyeColor: z.enum(EYE_COLOURS).optional(),
     mouth: z.enum(CREATURE_PARTS.mouth),
     hat: z.enum(CREATURE_PARTS.hat),
     accessory: z.enum(CREATURE_PARTS.accessory),

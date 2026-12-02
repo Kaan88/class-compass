@@ -46,6 +46,15 @@ const MASCOT_BASES = readdirSync(MASCOT_DIR).filter((f) => f.endsWith('.webp')).
 const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 export const MASCOT_PICTURE = new RegExp('^assets/(?:' + MASCOT_BASES.map(escapeRegExp).join('|') + ')-[^/]+\\.webp$', 'u');
 
+/**
+ * Hashed built avatar layer pictures (S53, D-309): built from `src/client/avatars/layers/`, like the mascots.
+ * All 229 (about 2.2 MB once per build) are precached: the classroom board draws every child's avatar, a part
+ * a child picks later may be any of them, and a layer missing offline would leave a hole in an avatar.
+ */
+const AVATAR_DIR = fileURLToPath(new URL('../src/client/avatars/layers/', import.meta.url));
+const AVATAR_BASES = readdirSync(AVATAR_DIR).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -'.webp'.length));
+export const AVATAR_LAYER = new RegExp('^assets/(?:' + AVATAR_BASES.map(escapeRegExp).join('|') + ')-[^/]+\\.webp$', 'u');
+
 /** Every script and style reachable from the entry chunk named `entry` (static and lazy imports). */
 export function precacheList(bundle: BundleLike, entry = 'main'): string[] {
   const chunks = new Map<string, ChunkLike>();
@@ -69,6 +78,8 @@ export function precacheList(bundle: BundleLike, entry = 'main'): string[] {
   // (celebration, lock screen, drumroll). All of them, not only the active theme: a class may change theme
   // while offline-capable, packages borrow any of them, and 400 KB once per build is small next to the scripts.
   for (const f of Object.values(bundle)) if (f.type === 'asset' && MASCOT_PICTURE.test(f.fileName)) files.add(f.fileName);
+  // S53 (D-309): and the avatar layer pictures.
+  for (const f of Object.values(bundle)) if (f.type === 'asset' && AVATAR_LAYER.test(f.fileName)) files.add(f.fileName);
   return [...files].filter((f) => !f.endsWith('.map')).sort().map((f) => `/${f}`);
 }
 

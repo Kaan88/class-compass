@@ -7119,8 +7119,8 @@ li > .cc-admin-list {
   overflow: hidden;
 }
 /* The art always fills its circle, also inside buttons and tiles whose icon rules size every svg
-   (e.g. `.cc-btn svg`), which shrank small avatars to a dot. */
-.cc-avatar.cc-avatar--art > svg.cc-avatar-art {
+   (e.g. `.cc-btn svg`), which shrank small avatars to a dot (the art is a canvas since S53). */
+.cc-avatar.cc-avatar--art > canvas.cc-avatar-art {
   width: 100%;
   height: 100%;
 }
@@ -7193,7 +7193,7 @@ li > .cc-admin-list {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.cc-avatar-family > svg {
+.cc-avatar-family > canvas {
   width: 2.75rem;
   height: 2.75rem;
   flex: none;
@@ -7227,6 +7227,21 @@ li > .cc-admin-list {
 .cc-avatar-options--swatches {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cc-touch)), 1fr));
 }
+/* Eye colours (S53): the colour and its name under it, so the choice is not by colour alone. */
+.cc-avatar-options--named {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.75rem), 1fr));
+}
+.cc-avatar-options--named .cc-avatar-opt {
+  max-width: 5.5rem;
+}
+.cc-avatar-opt__name {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: break-word;
+}
 .cc-avatar-unlocks {
   margin: 0;
   padding-left: 1.1rem;
@@ -7252,7 +7267,7 @@ li > .cc-admin-list {
   border-radius: 50%;
   background: var(--cc-surface);
 }
-.cc-avatar-opt__pic > svg {
+.cc-avatar-opt__pic > canvas {
   display: block;
   width: 100%;
   height: 100%;

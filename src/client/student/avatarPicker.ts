@@ -10,11 +10,13 @@ import {
   CREATURE_FAMILIES,
   CREATURE_FAMILY_KEYS,
   CREATURE_PARTS,
+  EYE_COLOURS,
   HAIR_COLOURS,
   PERSON_PARTS,
   READY_MADE,
   SKIN_TONES,
   coloursClash,
+  disallowedAccessories,
   type AvatarColour,
   type AvatarSpecValue,
   type CreatureFamily,
@@ -22,8 +24,8 @@ import {
 } from '../../shared/avatars.ts';
 import { orderByFamilies, orderFamilies } from '../../shared/themePackage/engine.ts';
 
-/** How a part is chosen: a colour swatch, a picture of the avatar, or a close-up of the face. */
-export type PartKind = 'colour' | 'skin' | 'hair' | 'picture' | 'face';
+/** How a part is chosen: a colour swatch (eye colours also show their name, S53), a picture of the avatar, or a close-up of the face. */
+export type PartKind = 'colour' | 'skin' | 'hair' | 'eye' | 'picture' | 'face';
 export interface PickerPart {
   key: string;
   kind: PartKind;
@@ -33,12 +35,15 @@ export interface PickerPart {
 const FACE_PARTS = new Set(['eyes', 'mouth', 'brows', 'glasses', 'cheeks']);
 const part = (key: string, options: readonly string[]): PickerPart => ({ key, options, kind: FACE_PARTS.has(key) ? 'face' : 'picture' });
 const colour = (key: string): PickerPart => ({ key, kind: 'colour', options: AVATAR_COLOURS });
+const eyeColour: PickerPart = { key: 'eyeColor', kind: 'eye', options: EYE_COLOURS };
 
 /** The parts of the creator after the family and character (creatures) or for a person, in screen order. */
 export function pickerParts(spec: AvatarSpecValue): PickerPart[] {
   if (spec.type === 'creature') {
     const c = CREATURE_PARTS;
-    return [colour('color'), part('eyes', c.eyes), part('mouth', c.mouth), part('hat', c.hat), part('accessory', c.accessory), colour('accentColor'), part('bg', c.bg), colour('bgColor')];
+    // A species the art has no mount for (a backpack on a cat) is not offered the accessory (S53).
+    const accessories = c.accessory.filter((a) => !disallowedAccessories(spec.species).includes(a));
+    return [colour('color'), part('eyes', c.eyes), eyeColour, part('mouth', c.mouth), part('hat', c.hat), part('accessory', accessories), colour('accentColor'), part('bg', c.bg), colour('bgColor')];
   }
   const p = PERSON_PARTS;
   return [
@@ -47,6 +52,7 @@ export function pickerParts(spec: AvatarSpecValue): PickerPart[] {
     part('hair', p.hair),
     { key: 'hairColor', kind: 'hair', options: HAIR_COLOURS },
     part('eyes', p.eyes),
+    eyeColour,
     part('brows', p.brows),
     part('mouth', p.mouth),
     part('cheeks', p.cheeks),

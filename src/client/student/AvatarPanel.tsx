@@ -23,7 +23,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AVATAR_UNLOCKS, COLOUR_NAMES, CREATURE_FAMILIES, HAIR_COLOUR_NAMES, OPTION_NAMES, PART_LABELS, SKIN_NAMES, describeAvatar, randomCreature, randomPerson, type AvatarSpecValue, type CreatureFamily } from '../../shared/avatars.ts';
+import { AVATAR_UNLOCKS, COLOUR_NAMES, CREATURE_FAMILIES, EYE_COLOUR_NAMES, EYE_COLOUR_SWATCH, HAIR_COLOUR_NAMES, OPTION_NAMES, PART_LABELS, SKIN_NAMES, describeAvatar, normaliseAvatar, randomCreature, randomPerson, type AvatarSpecValue, type CreatureFamily } from '../../shared/avatars.ts';
 import { DEFAULT_ACHIEVEMENTS } from '../../shared/achievements.ts';
 import { studentSetAvatar, type StudentAvatarInfo } from '../../shared/contracts/avatars.ts';
 import { pickText } from '../../shared/i18n/index.ts';
@@ -45,11 +45,12 @@ const optionName = (p: PickerPart, o: string, locale: Locale): string => {
   if (p.kind === 'colour') return COLOUR_NAMES[o as keyof typeof COLOUR_NAMES]?.[locale] ?? o;
   if (p.kind === 'skin') return SKIN_NAMES[o as keyof typeof SKIN_NAMES]?.[locale] ?? o;
   if (p.kind === 'hair') return HAIR_COLOUR_NAMES[o as keyof typeof HAIR_COLOUR_NAMES]?.[locale] ?? o;
+  if (p.kind === 'eye') return EYE_COLOUR_NAMES[o as keyof typeof EYE_COLOUR_NAMES]?.[locale] ?? o;
   return OPTION_NAMES[`${p.key}.${o}`]?.[locale] ?? o;
 };
 /** The swatch's avatar colour token (every one exists in every theme: `avatars-badges.test.tsx`). */
 const token = (t: string) => `var(--cc-${t})`;
-const swatchColour = (p: PickerPart, o: string) => token(p.kind === 'skin' ? `avatar-skin-${o.replace('skin', '')}` : p.kind === 'hair' ? `avatar-hair-${o}` : `avatar-${o}`);
+const swatchColour = (p: PickerPart, o: string) => (p.kind === 'eye' ? EYE_COLOUR_SWATCH[o as keyof typeof EYE_COLOUR_SWATCH] : token(p.kind === 'skin' ? `avatar-skin-${o.replace('skin', '')}` : p.kind === 'hair' ? `avatar-hair-${o}` : `avatar-${o}`));
 
 const badgeName = (key: string, locale: Locale) => {
   const d = DEFAULT_ACHIEVEMENTS.find((x) => x.key === key);
@@ -76,12 +77,12 @@ function FamilyTabs({ families, value, onChange, idPrefix }: { families: readonl
 function PartChoice({ part, draft, onChoose, isLocked, unlockOf, onSurprise }: { part: PickerPart; draft: AvatarSpecValue; onChoose: (v: string) => void; isLocked: (p: string, o: string) => boolean; unlockOf: (p: string, o: string) => string | undefined; onSurprise: () => void }) {
   const { t, locale } = useI18n();
   const label = partLabel(part.key, locale);
-  const value = (draft as unknown as Record<string, string>)[part.key];
+  const value = (normaliseAvatar(draft) as unknown as Record<string, string>)[part.key];
   const locked = part.options.filter((o) => unlockOf(part.key, o));
   return (
     <fieldset className="cc-avatar-part" data-testid={`avatar-part-${part.key}`}>
       <legend className="cc-avatar-part__legend">{label}</legend>
-      <div className={`cc-avatar-options cc-avatar-options--${part.kind === 'picture' || part.kind === 'face' ? 'pictures' : 'swatches'}`}>
+      <div className={`cc-avatar-options cc-avatar-options--${part.kind === 'picture' || part.kind === 'face' ? 'pictures' : 'swatches'}${part.kind === 'eye' ? ' cc-avatar-options--named' : ''}`}>
         {part.options.map((o) => {
           const name = optionName(part, o, locale);
           const off = isLocked(part.key, o);
@@ -100,6 +101,12 @@ function PartChoice({ part, draft, onChoose, isLocked, unlockOf, onSurprise }: {
                   </span>
                 ) : null}
               </span>
+              {/* Eye colours are named on screen (S53); the radio's own name is read once. */}
+              {part.kind === 'eye' ? (
+                <span className="cc-avatar-opt__name" aria-hidden="true">
+                  {name}
+                </span>
+              ) : null}
               <span className="cc-visually-hidden">{name}</span>
             </label>
           );
@@ -170,7 +177,7 @@ export function AvatarPanel({
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'ready' | 'make'>('ready');
-  const [draft, setDraft] = useState<AvatarSpecValue>(info.spec ?? info.generated);
+  const [draft, setDraft] = useState<AvatarSpecValue>(normaliseAvatar(info.spec ?? info.generated));
   const [history, setHistory] = useState<AvatarSpecValue[]>([]);
   /** Undo pressed with nothing to undo says so (D-267). */
   const [nothingToUndo, setNothingToUndo] = useState(false);
