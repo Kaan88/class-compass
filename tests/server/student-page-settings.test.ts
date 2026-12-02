@@ -111,6 +111,28 @@ describe('settings per class+subject and their defaults (STU-2, D-260, D-261)', 
     expect((await s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/student-page`, { settings: faces })).status).toBe(400);
   });
 
+  it('a stored row of an older shape keeps every switch it has: a new tile is added with its default, an unknown key dropped, a damaged field alone takes the default (S49, D-289)', async () => {
+    await change((x) => {
+      x.full.on.homework = false;
+      x.full.on.achievements = false;
+      x.listen = false;
+    });
+    // As if the row had been saved before the avatar tile existed, with a key a later version removed, and a damaged ways field.
+    const older = { order: ['homework', 'newGoal', 'howIsItGoing', 'showMyWork', 'points', 'achievements', 'gone'], on: { newGoal: true, howIsItGoing: true, showMyWork: true, points: true, achievements: false, homework: false, gone: true } };
+    env.db.$client.prepare('update student_page_settings set full_json = ?, ways_json = ? where class_id = ?').run(JSON.stringify(older), JSON.stringify({ camera: 'yes' }), s.c3a.id);
+    const settings = (await ok(panel(s.teacherA, s.ctxA.id))).settings as StudentPageSettings;
+    expect(settings.full.order).toEqual(['homework', 'newGoal', 'howIsItGoing', 'showMyWork', 'points', 'achievements', 'avatar']);
+    expect(settings.full.on).toEqual({ newGoal: true, howIsItGoing: true, showMyWork: true, points: true, achievements: false, homework: false, avatar: true });
+    // The other fields are kept; only the damaged one takes the default.
+    expect(settings.listen).toBe(false);
+    expect(settings.ways).toEqual(defaultStudentPageSettings('full').ways);
+    // The child's page keeps the tiles the teacher switched off off.
+    const view = english(await ok(adaPhone.get('/api/student/page'))).page;
+    expect(view.tiles).not.toContain('homework');
+    expect(view.tiles).not.toContain('achievements');
+    expect(view.listen).toBe(false);
+  });
+
   it('an archived class or year is read-only', async () => {
     await ok(s.admin.post(`/api/admin/classes/${s.c3a.id}/archive`));
     expect((await ok(panel(s.teacherA, s.ctxA.id))).owned.classWritable).toBe(false);

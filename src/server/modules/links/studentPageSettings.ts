@@ -20,6 +20,7 @@ import {
   effectivePage,
   SIMPLE_MAX_TILES,
   simpleCapRefuses,
+  STUDENT_TILES,
   StudentPageSettings,
   TileSet,
   type PageAvailability,
@@ -40,21 +41,46 @@ type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 
 const PAGE_MODULES = ['goals', 'classPoints', 'achievements', 'homework'] as const satisfies readonly ContextModule[];
 
-/** The stored settings of a class+subject, or the defaults with the class's start layout. A damaged row reads as the defaults. */
+/**
+ * One layout's stored tiles, made whole (S49, D-289): the known tiles in the stored order, each once; a
+ * tile the row does not know yet (added to `STUDENT_TILES` after the row was saved) is appended with
+ * the default's switch; an unknown key is dropped. A switch that is not a boolean takes the default's.
+ * So adding a tile never turns back on a tile a teacher switched off.
+ */
+export function normaliseTileSet(raw: unknown, fallback: TileSet): TileSet {
+  const stored = raw && typeof raw === 'object' ? (raw as { order?: unknown; on?: unknown }) : {};
+  const known = new Set<string>(STUDENT_TILES);
+  const order: StudentTile[] = [];
+  if (Array.isArray(stored.order)) for (const k of stored.order) if (typeof k === 'string' && known.has(k) && !order.includes(k as StudentTile)) order.push(k as StudentTile);
+  for (const k of fallback.order) if (!order.includes(k)) order.push(k);
+  const on = stored.on && typeof stored.on === 'object' ? (stored.on as Record<string, unknown>) : {};
+  const flags = Object.fromEntries(STUDENT_TILES.map((k) => [k, typeof on[k] === 'boolean' ? on[k] : fallback.on[k]])) as TileSet['on'];
+  return { order, on: flags };
+}
+
+/** A stored row read field by field (D-289): a field that does not parse takes the default's value, the others are kept. */
+export function normaliseSettings(row: { layout: unknown; simpleJson: unknown; fullJson: unknown; faces: unknown; ownGoal: unknown; waysJson: unknown; listen: unknown }, fallback: StudentPageSettings): StudentPageSettings {
+  const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+  const ways = row.waysJson && typeof row.waysJson === 'object' ? (row.waysJson as Record<string, unknown>) : {};
+  return {
+    layout: row.layout === 'simple' || row.layout === 'full' ? row.layout : fallback.layout,
+    simple: normaliseTileSet(row.simpleJson, fallback.simple),
+    full: normaliseTileSet(row.fullJson, fallback.full),
+    faces: row.faces === 3 || row.faces === 5 ? row.faces : fallback.faces,
+    ownGoal: bool(row.ownGoal, fallback.ownGoal),
+    ways: { camera: bool(ways.camera, fallback.ways.camera), voice: bool(ways.voice, fallback.ways.voice), text: bool(ways.text, fallback.ways.text), video: bool(ways.video, fallback.ways.video) },
+    listen: bool(row.listen, fallback.listen),
+  };
+}
+
+/**
+ * The stored settings of a class+subject, or the defaults with the class's start layout. A row of an
+ * older shape or with a damaged field is normalised, never thrown away (S49, D-289).
+ */
 export function settingsFor(db: Db, cls: ClassRow, subjectId: string): StudentPageSettings {
   const row = db.select().from(studentPageSettings).where(and(eq(studentPageSettings.classId, cls.id), eq(studentPageSettings.subjectId, subjectId))).get();
   const fallback = defaultStudentPageSettings(cls.studentPageStartLayout);
-  if (!row) return fallback;
-  const parsed = StudentPageSettings.safeParse({
-    layout: row.layout,
-    simple: TileSet.safeParse(row.simpleJson).data ?? fallback.simple,
-    full: TileSet.safeParse(row.fullJson).data ?? fallback.full,
-    faces: row.faces,
-    ownGoal: row.ownGoal,
-    ways: row.waysJson,
-    listen: row.listen,
-  });
-  return parsed.success ? parsed.data : fallback;
+  return row ? normaliseSettings(row, fallback) : fallback;
 }
 
 function mediaOf(db: Db): PageAvailability['media'] {
