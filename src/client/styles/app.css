@@ -5733,13 +5733,15 @@ html:has(.cc-classroom) {
   padding-inline: 1.1rem;
   text-wrap: balance;
 }
-/* A big button never runs past the screen: at a large text size on a phone ("İlk hedefimi seç" at 200 % on 320 px) its
-   longest word breaks where it cannot fit, as titles do there (D-286; S49, D-299). */
+/* A big button never runs past the screen: at a large text size on a phone ("İlk hedefimi seç" at 200 % on 320 px) it is
+   at most as wide as its box and its words wrap there, whole; a word breaks only when it cannot fit a line of its own
+   (`break-word`, not `anywhere`, which would let the button shrink in a row and split a word that could wrap; D-286; S49,
+   D-299). */
 .cc-student .cc-btn--big {
   max-width: 100%;
 }
 :root[data-text='large'] .cc-student .cc-btn--big {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .cc-student-goal__row .cc-btn--big {
   min-height: var(--cc-touch);
