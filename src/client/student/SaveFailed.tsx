@@ -3,7 +3,8 @@
  * while a save could not reach the server (`run.ts`). The screen under it keeps what the child typed,
  * chose or recorded; Try again does the screen's own Save again. It sits at the bottom of the screen,
  * in view beside the Save button the child just pressed, and is announced (role alert); no error toast
- * is shown with it (one at the bottom of the screen would cover it).
+ * is shown with it (one at the bottom of the screen would cover it). A Leave that could not reach the
+ * server says so in its own words: the child has not left yet (S49, D-290).
  */
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -18,7 +19,7 @@ export function SaveFailed() {
     <div className="cc-student__failed" role="alert" data-testid="student-save-failed">
       <p className="cc-row">
         <IconCloudOff />
-        <span>{t('student.saveFailed')}</span>
+        <span>{t(failure.leave ? 'student.leaveFailed' : 'student.saveFailed')}</span>
       </p>
       <Button
         variant="primary"

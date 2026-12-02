@@ -23,6 +23,8 @@ const PARTS = 'h1, h2, h3, p, legend, label, li, a, button, .cc-field__hint, .cc
 /** What is never read as part of a list item's words: a button, and a block of its own (Delete's question, "Change my words"). */
 const APART = 'button, [role="group"], fieldset, form, [data-say-apart]';
 const MARK = 'cc-say';
+/** How long the first part may take to start before the reading is given up (the watchdog). */
+export const LISTEN_START_WAIT_MS = 5000;
 
 function hidden(el: Element): boolean {
   if (el.closest('[hidden], [aria-hidden="true"], [inert], [data-say="no"]')) return true;
@@ -86,9 +88,11 @@ export function startReading(root: Element, locale: Locale, onDone: () => void):
     marked?.classList.remove(MARK);
     marked = null;
   };
+  let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   const end = () => {
     if (over) return;
     over = true;
+    if (watchdogTimer !== null) clearTimeout(watchdogTimer);
     unmark();
     onDone();
   };
@@ -96,6 +100,15 @@ export function startReading(root: Element, locale: Locale, onDone: () => void):
     end();
     return () => undefined;
   }
+  // A watchdog: an engine that takes the words but never starts (iOS Safari when speak() came too late
+  // after the tap, a voice that went away) would leave the button pressed with nothing heard. Without a
+  // first `start` in time the reading ends, so the next tap starts again (S49, D-287).
+  let started = false;
+  watchdogTimer = setTimeout(() => {
+    if (started || over) return;
+    synth.cancel();
+    end();
+  }, LISTEN_START_WAIT_MS);
   // The class's Movement switch and the device's reduced motion, as everywhere else (S47 review).
   const calm = !motionAllowed(getDisplay());
   synth.cancel();
@@ -106,6 +119,7 @@ export function startReading(root: Element, locale: Locale, onDone: () => void):
     u.rate = 0.9;
     u.onstart = () => {
       if (over) return;
+      started = true;
       unmark();
       marked = el;
       el.classList.add(MARK);

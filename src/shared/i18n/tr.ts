@@ -527,6 +527,7 @@ export const tr = {
   'student.done.teacherSees': 'Öğretmenin görebilir.',
   'student.done.ok': 'Tamam',
   'student.saveFailed': 'Şu anda kaydedilemedi. Hiçbir şey kaybolmadı. Yeniden dene.',
+  'student.leaveFailed': 'Henüz çıkmadın. İnternet bağlantısını kontrol et, sonra yeniden dene.',
   'student.newGoal.pick': 'Bir hedef seç',
   'student.newGoal.own': 'Kendi sözlerimle',
   'student.newGoal.practice': 'Nasıl çalışacaksın?',

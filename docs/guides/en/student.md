@@ -14,7 +14,7 @@ Hello! Your teacher gave you a **card with a QR code**. It opens **your own page
 
 **Keep your card private.** Your link is only for you. Anyone who has it can see your page and add things to it. If you lose your card, or someone else has seen it, tell your teacher. They can stop the old link and give you a new card.
 
-On a shared computer or tablet, press **Leave this page on this device** at the bottom of the home screen when you are done. The page asks first: **Leave this page? You need your card to open it again.** Press **Yes, leave**, and the page says **You left your page**. To open it again, scan your card.
+On a shared computer or tablet, press **Leave this page on this device** at the bottom of the home screen when you are done. The page asks first: **Leave this page? You need your card to open it again.** Press **Yes, leave**, and the page says **You left your page**. To open it again, scan your card. If the device has no connection just then, the page says **You have not left yet. Check the internet connection, then try again.**: you are still on your page. Tap **Try again**; the page also tries again by itself when the connection is back.
 
 **Help** is at the top of your page. If your class uses two languages, you can switch between **EN** (English) and **TR** (Türkçe) there too. **Listen** is there too, if your teacher left it on: see [Listen](#listen-and-when-something-goes-wrong). On every other screen the top of the page has **Back**, the round **Help** button, the language switch and the round **Listen** button, always in the same place.
 
@@ -53,7 +53,7 @@ Your teacher can give your class a **simple page**, with bigger tiles, fewer wor
 
 ## Listen, and when something goes wrong
 
-**Listen** reads the screen to you. Tap it, and your phone or tablet reads the screen from top to bottom; a frame shows the part it is reading. Tap **Listen** again to stop. It also stops when you go to another screen. Listen uses the voice of your phone or tablet, in the language of your page. If the device has no voice for that language, the button is not there. Your teacher can switch Listen off.
+**Listen** reads the screen to you. Tap it, and your phone or tablet reads the screen from top to bottom; a frame shows the part it is reading. Tap **Listen** again to stop. It also stops when you go to another screen. Listen uses the voice of your phone or tablet, in the language of your page. If the device has no voice of its own for that language, the button is not there. Your teacher can switch Listen off.
 
 - **No connection.** A line at the top says **No connection. You can still look at your page. Saving works again when you are online.**
 - **Could not save.** If something could not be saved, nothing you wrote is lost: the page says **This could not be saved now. Nothing is lost. Try again.** Tap **Try again** when you are online again.
@@ -211,7 +211,7 @@ What Class Compass does with your child's page, in plain words:
 - **AI tools.** The school can let teachers use an AI assistant (for example Claude Code) with Class Compass; it is off unless the school's administrator switches it on. By default the assistant is not given your child's name or anything your child wrote: students appear as "Student 1", "Student 2" and so on, and names and student numbers in teachers' notes are replaced as far as the app can recognise them (a misspelt name or a nickname is not recognised, so teachers are asked not to write names into text they use with AI tools). Only if the school decides so, after its KVKK contact has agreed, can names and your child's texts be shared with the AI service a teacher uses; the school then tells you. Photos, voice recordings, files and private teacher notes are never shared.
 - **Kind words check.** When a word is refused, the text is not stored; only the number of attempts is counted. A teacher can choose to see that number.
 - **Your rights.** You can ask the school for a copy of the data about your child or for its deletion (KVKK). The school's administrator can prepare an export of one student's data and can delete a student's records permanently once the student is deactivated; backups made before that keep the data until they expire.
-- **Listen.** The Listen button uses the speech voice built into your child's phone, tablet or computer. Class Compass sends nothing for it. When the device has a voice of its own, the page always uses it, even if an online voice is also there. Only a device with no voice of its own speaks through an online voice of the device maker (for example Google or Apple), as it does for any app that reads aloud. The teacher can switch Listen off for the class.
+- **Listen.** The Listen button uses only a speech voice that runs on your child's phone, tablet or computer itself. Class Compass sends nothing for it, and the page never uses an online voice of the device maker (for example Google or Apple), because such a voice would send the words it reads to the maker's speech service. A device that has only online voices for the page's language shows no Listen button. The teacher can switch Listen off for the class.
 - **The page is not public.** It is not shown to search engines, and the page does not send its address to other websites.
 
 If you have questions, please contact the class teacher or the school administration.

@@ -534,6 +534,7 @@ export const en = {
   'student.done.teacherSees': 'Your teacher can see it.',
   'student.done.ok': 'OK',
   'student.saveFailed': 'This could not be saved now. Nothing is lost. Try again.',
+  'student.leaveFailed': 'You have not left yet. Check the internet connection, then try again.',
   'student.newGoal.pick': 'Choose a goal',
   'student.newGoal.own': 'My own words',
   'student.newGoal.practice': 'How will you practise?',

@@ -46,7 +46,7 @@ import { CelebrationLayer } from '../themes/Celebration.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { useStudentNav, type NavApi, type Screen } from './nav.ts';
-import { couldNotReach, setSaveFailure } from './run.ts';
+import { couldNotReach, setSaveFailure, useSaveFailure } from './run.ts';
 import { SaveFailed } from './SaveFailed.tsx';
 import { useListenVoice } from './listenVoice.ts';
 import { NavLink } from './NavLink.tsx';
@@ -151,11 +151,28 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
   );
 }
 
+/** Listen's reading engine (`listen.ts`), a lazy chunk: loaded once the button is shown, kept for the next taps. */
+type StartReading = (root: Element, locale: Locale, onDone: () => void) => () => void;
+let readingEngine: StartReading | null = null;
+let readingEngineLoad: Promise<StartReading> | null = null;
+function loadReadingEngine(): Promise<StartReading> {
+  readingEngineLoad ??= import('./listen.ts').then(
+    (m) => (readingEngine = m.startReading),
+    (e: unknown) => {
+      readingEngineLoad = null; // a failed load is tried again on the next tap
+      throw e;
+    },
+  );
+  return readingEngineLoad;
+}
+
 /**
  * Listen (S47d, D-274): reads the screen aloud with the device's own voice; a second tap stops, and so
  * does going to another screen, subject or goal (`stopKey`) or changing the language. Hidden where the device has no
- * speech synthesis or no voice for the page's language. On home it carries its word; elsewhere it is
- * round with its name, like Help. The reading engine is loaded on the first tap.
+ * speech synthesis or no voice of its own for the page's language (D-287). On home it carries its word; elsewhere it is
+ * round with its name, like Help. The reading engine is loaded as soon as the button is shown, so the
+ * tap itself calls speak() (iOS Safari speaks only from inside a tap; S49, D-287); a tap before it has
+ * loaded waits for it.
  */
 function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
   const { t, locale } = useI18n();
@@ -171,6 +188,9 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
     setReading(false);
   }, []);
   useEffect(() => halt, [stopKey, locale, halt]);
+  useEffect(() => {
+    if (has) void loadReadingEngine().catch(() => undefined);
+  }, [has]);
   if (!has) return null;
   const press = () => {
     if (reading) return halt();
@@ -178,15 +198,17 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
     if (!root) return;
     const mine = ++run.current;
     setReading(true);
-    void import('./listen.ts')
-      .then((m) => {
+    const begin = (startReading: StartReading) => {
+      if (run.current !== mine) return;
+      stop.current = startReading(root, locale, () => {
         if (run.current !== mine) return;
-        stop.current = m.startReading(root, locale, () => {
-          if (run.current !== mine) return;
-          stop.current = null;
-          setReading(false);
-        });
-      })
+        stop.current = null;
+        setReading(false);
+      });
+    };
+    if (readingEngine) return begin(readingEngine);
+    void loadReadingEngine()
+      .then(begin)
       .catch(() => setReading(false));
   };
   return (
@@ -475,19 +497,30 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   useEffect(() => () => setSaveFailure(null), []);
   const help = () => nav.go({ screen: 'help', subject: nav.nav.subject });
   // Leave (D-275): the device forgets the session, then "You left your page". Only a request that got
-  // no answer keeps the child here, with Try again; any answer (also "this link no longer works") leaves.
+  // no answer keeps the child here, with "You have not left yet." and Try again (S49, D-290: the
+  // session cookie is still on the device, so "You left" would not be true); any answer (also "this
+  // link no longer works") leaves. Leave is tried again by itself when the device is back online.
   const leave = async () => {
     setSaveFailure(null);
     try {
       await call(leaveStudentSession, {});
     } catch (err) {
       if (couldNotReach(err)) {
-        setSaveFailure({ retry: () => void leave() });
+        setSaveFailure({ retry: () => void leave(), leave: true });
         return;
       }
     }
     onLeft();
   };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  const leaveWaiting = useSaveFailure()?.leave === true;
+  useEffect(() => {
+    if (!leaveWaiting) return;
+    const again = () => void leaveRef.current();
+    window.addEventListener('online', again);
+    return () => window.removeEventListener('online', again);
+  }, [leaveWaiting]);
   const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}`} /> : null);
   const bar = (place: 'home' | 'screen' | 'help' | 'none', listen = false) => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} listen={listenFor(listen, place !== 'home')} />;
   // No connection (D-275): the device says so, or the last refresh of the page could not reach the server.

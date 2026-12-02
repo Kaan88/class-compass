@@ -19,7 +19,7 @@ import { defaultStudentPageSettings, effectivePage, type StudentPageSettings } f
 import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
 import { StudentApp, type OpenResult } from '../../src/client/student/StudentApp.tsx';
 import { preloadWritingScreens } from '../../src/client/student/sections.tsx';
-import { partsOf, startReading } from '../../src/client/student/listen.ts';
+import { LISTEN_START_WAIT_MS, partsOf, startReading } from '../../src/client/student/listen.ts';
 import { voiceFor } from '../../src/client/student/listenVoice.ts';
 import { setSaveFailure } from '../../src/client/student/run.ts';
 import { clearAllToasts } from '../../src/client/lib/toast.ts';
@@ -115,7 +115,7 @@ function fakeSpeech(voices: { lang: string; localService?: boolean; name?: strin
 }
 
 describe('Listen (UX-3, UX-6, D-274)', () => {
-  it('picks a voice of the page language: device voices before any online voice, then Turkish tr-*, English en-GB first', () => {
+  it('picks a device voice of the page language, never an online one: Turkish tr-*, English en-GB first (D-287)', () => {
     const v = (lang: string, localService = true) => ({ lang, localService });
     expect(voiceFor([v('en-US'), v('tr-TR')], 'tr')?.lang).toBe('tr-TR');
     expect(voiceFor([v('en-US'), v('en-GB', false), v('en-GB')], 'en')).toEqual(v('en-GB'));
@@ -125,7 +125,9 @@ describe('Listen (UX-3, UX-6, D-274)', () => {
     expect(voiceFor([v('en-GB', false), v('en-US')], 'en')).toEqual(v('en-US'));
     expect(voiceFor([v('en-GB', false), v('en-AU')], 'en')).toEqual(v('en-AU'));
     expect(voiceFor([v('tr-TR', false), v('tr-TR')], 'tr')).toEqual(v('tr-TR'));
-    expect(voiceFor([v('en-US', false), v('en-GB', false)], 'en')).toEqual(v('en-GB', false));
+    // Only online voices: no voice at all, so the button is not drawn (S49, D-287).
+    expect(voiceFor([v('en-US', false), v('en-GB', false)], 'en')).toBeNull();
+    expect(voiceFor([v('tr-TR', false)], 'tr')).toBeNull();
     expect(voiceFor([v('en-US')], 'tr')).toBeNull();
   });
 
@@ -207,6 +209,49 @@ describe('Listen (UX-3, UX-6, D-274)', () => {
     root.remove();
   });
 
+  it('a reading whose first part never starts ends by itself, so the button is not left pressed (S49, D-287)', () => {
+    vi.useFakeTimers();
+    try {
+      const { synth, said } = fakeSpeech([{ lang: 'en-GB' }]);
+      const root = document.createElement('main');
+      root.innerHTML = '<h1>Hello</h1><p>Class</p>';
+      document.body.append(root);
+      const done = vi.fn();
+      startReading(root, 'en', done);
+      vi.advanceTimersByTime(LISTEN_START_WAIT_MS - 1);
+      expect(done).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(synth.cancel).toHaveBeenCalled();
+      // A reading that started is never cut off by the watchdog.
+      said.length = 0;
+      const done2 = vi.fn();
+      startReading(root, 'en', done2);
+      said[0]!.onstart?.(new Event('start') as SpeechSynthesisEvent);
+      vi.advanceTimersByTime(LISTEN_START_WAIT_MS * 3);
+      expect(done2).not.toHaveBeenCalled();
+      said[1]!.onend?.(new Event('end') as SpeechSynthesisEvent);
+      expect(done2).toHaveBeenCalledTimes(1);
+      root.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('once the button is shown the engine is loaded, so the tap itself speaks (iOS Safari, S49, D-287)', async () => {
+    const { said } = fakeSpeech([{ lang: 'en-GB' }]);
+    vi.stubGlobal('fetch', serving(page()));
+    app();
+    const listen = await screen.findByRole('button', { name: en['student.listen'] });
+    await act(async () => {
+      await import('../../src/client/student/listen.ts');
+      await Promise.resolve();
+    });
+    fireEvent.click(listen);
+    expect(said.length).toBeGreaterThan(0);
+    expect(said[0]!.text).toBe('Hello, Deniz Örnek!');
+  });
+
   it('the top bar button reads the screen and a second tap stops; hidden when the teacher switched it off', async () => {
     const { synth, said } = fakeSpeech([{ lang: 'en-GB' }]);
     vi.stubGlobal('fetch', serving(page()));
@@ -267,6 +312,12 @@ describe('Listen (UX-3, UX-6, D-274)', () => {
 
   it('hidden without speech synthesis, or without a voice for the page language', async () => {
     vi.stubGlobal('fetch', serving(page()));
+    app();
+    await screen.findByRole('heading', { level: 1, name: 'Hello, Deniz Örnek!' });
+    expect(screen.queryByTestId('student-listen')).toBeNull();
+    cleanup();
+    // Only an online voice of the device maker: never used, so no button (S49, D-287).
+    fakeSpeech([{ lang: 'en-GB', localService: false }, { lang: 'en-US', localService: false }]);
     app();
     await screen.findByRole('heading', { level: 1, name: 'Hello, Deniz Örnek!' });
     expect(screen.queryByTestId('student-listen')).toBeNull();
@@ -332,10 +383,37 @@ describe('Leave, the left page and loading (UX-10, STU-1, D-275)', () => {
     await act(async () => fireEvent.click(within(screen.getByTestId('inline-confirm')).getByRole('button', { name: en['student.leaveYes'] })));
     const failed = await screen.findByTestId('student-save-failed');
     expect(failed.getAttribute('role')).toBe('alert');
+    // Its own words: the child has not left yet (not "could not be saved", S49, D-290).
+    expect(failed.textContent).toContain(en['student.leaveFailed']);
+    expect(failed.textContent).not.toContain(en['student.saveFailed']);
     expect(screen.getByTestId('student-page')).toBeTruthy();
     online = true;
     await act(async () => fireEvent.click(within(failed).getByRole('button', { name: en['student.retry.button'] })));
     expect(await screen.findByTestId('student-left')).toBeTruthy();
+  });
+
+  it('a Leave that could not reach the server is tried again by itself when the device is back online (S49, D-290)', async () => {
+    let online = false;
+    let ended = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/student/session/end')) {
+          if (!online) throw new TypeError('Failed to fetch');
+          ended += 1;
+          return json({ ok: true });
+        }
+        return json(page());
+      }),
+    );
+    app();
+    fireEvent.click(await screen.findByTestId('student-leave'));
+    await act(async () => fireEvent.click(within(screen.getByTestId('inline-confirm')).getByRole('button', { name: en['student.leaveYes'] })));
+    await screen.findByTestId('student-save-failed');
+    online = true;
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(await screen.findByTestId('student-left')).toBeTruthy();
+    expect(ended).toBe(1);
   });
 
   it('shows Loading while the link is exchanged, then the page', async () => {

@@ -27,6 +27,8 @@ export function couldNotReach(err: unknown): boolean {
 export interface SaveFailure {
   /** Does the save again (a form's own Save, so what follows a save, e.g. going back, follows too). */
   retry: () => void;
+  /** Leave could not reach the server: its own line, "You have not left yet." (S49, D-290). */
+  leave?: boolean;
 }
 
 let failure: SaveFailure | null = null;
