@@ -1,7 +1,7 @@
 /** D-223: one owner for the four character tables, the library policy and classroom choices. */
 import { createHash } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { and, count, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
@@ -21,7 +21,7 @@ import { assertTileOn } from '../links/studentPageSettings.ts';
 import { assertModuleEnabled, isModuleAvailable, isModuleEnabled } from '../school/modules.ts';
 import { assertOwnsContext, getClass, isClassWritable, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
-import { DEMO_REWARD_CHARACTER, STARTER_CHARACTERS, starterRaster } from './starterArt.ts';
+import { BUILT_IN_PICTURES, DEMO_REWARD_GROUP, STAGED_CHARACTERS, STARTING_CHARACTERS, builtInArt, stageKey } from './builtInArt.ts';
 import { MODULE } from './access.ts';
 import { assertPictureBudget } from './pictureBudget.ts';
 import { earnedPictureIds } from './steps.ts';
@@ -46,37 +46,58 @@ function assertRemoveConfirmed(confirm: string) {
   if (lowerTr(confirm.trim()) !== lowerTr(C.REMOVE_CHARACTER_CONFIRM)) throw invalid('Type REMOVE to confirm', { reason: 'CONFIRMATION_MISMATCH' });
 }
 
-/** Idempotent defaults per account. Archived and removed rows prevent the stock art coming back. */
+const BUILT_IN_KEYS = BUILT_IN_PICTURES.map((p) => p.key);
+
+/**
+ * Idempotent built-in pictures per account (S51, D-303): the starting singles, and every staged character as a group
+ * row with its stage pictures (not starting, linked to no reward step). A row that exists in any state (archived,
+ * removed, edited, detached from a deleted group) is never touched or made again, so nothing a teacher put away comes
+ * back. A staged character arrives whole, once: when its group or any of its stage pictures is already there, the
+ * teacher has had it. Existing libraries get what is new to them the next time this runs.
+ */
 export function ensureCharacterStarters(ctx: RequestContext, ownerId: string): void {
-  const keys = STARTER_CHARACTERS.map((item) => item.key);
-  const seen = ctx.db.select({ n: count() }).from(classPointPictures).where(and(eq(classPointPictures.ownerUserId, ownerId), inArray(classPointPictures.starterKey, keys))).get()?.n;
-  if (seen === keys.length) return;
+  const seen = ctx.db.select({ n: count() }).from(classPointPictures).where(and(eq(classPointPictures.ownerUserId, ownerId), inArray(classPointPictures.starterKey, BUILT_IN_KEYS))).get()?.n;
+  if (seen === BUILT_IN_KEYS.length) return;
   tx(ctx.db, () => {
     let made = 0;
-    for (const item of STARTER_CHARACTERS) {
+    let groups = 0;
+    for (const item of STARTING_CHARACTERS) {
       made += ctx.db.insert(classPointPictures)
         .values({ id: newId(), ownerUserId: ownerId, starterKey: item.key, nameJson: item.name, starting: true })
         .onConflictDoNothing({ target: [classPointPictures.ownerUserId, classPointPictures.starterKey] }).run().changes;
     }
-    if (made) audit(ctx.db, ctx.actor, { action: 'classPoints.character_starters', entity: ENTITY, entityId: null, after: { ownerId, count: made } }, ctx.now());
+    const pictureKeys = new Set(ctx.db.select({ key: classPointPictures.starterKey }).from(classPointPictures)
+      .where(and(eq(classPointPictures.ownerUserId, ownerId), isNotNull(classPointPictures.starterKey))).all().map((r) => r.key));
+    const groupKeys = new Set(ctx.db.select({ key: classPointCharacters.starterKey }).from(classPointCharacters)
+      .where(and(eq(classPointCharacters.ownerUserId, ownerId), isNotNull(classPointCharacters.starterKey))).all().map((r) => r.key));
+    for (const group of STAGED_CHARACTERS) {
+      const keys = group.stages.map((_, i) => stageKey(group.key, i + 1));
+      if (groupKeys.has(group.key) || keys.some((key) => pictureKeys.has(key))) continue;
+      const characterId = newId();
+      ctx.db.insert(classPointCharacters).values({ id: characterId, ownerUserId: ownerId, nameJson: group.name, starterKey: group.key }).run();
+      ctx.db.insert(classPointPictures).values(group.stages.map((name, i) => ({
+        id: newId(), ownerUserId: ownerId, starterKey: keys[i]!, nameJson: name, characterId, stage: i + 1, starting: false,
+      }))).run();
+      made += keys.length;
+      groups += 1;
+    }
+    if (made) audit(ctx.db, ctx.actor, { action: 'classPoints.character_starters', entity: ENTITY, entityId: null, after: { ownerId, count: made, groups } }, ctx.now());
   });
 }
 
-/** Demo history only: an original that must be earned, not a fourth default starting choice. */
-export function ensureDemoRewardPicture(ctx: RequestContext): string {
+/**
+ * Demo history and showcase only: the live stages of the demo's staged character, in stage order, which their
+ * character steps open one after another (S51: an earned picture, never a starting choice).
+ */
+export function demoRewardPictures(ctx: RequestContext): string[] {
   assertLibraryAvailable(ctx.db);
   const ownerUserId = requireUser(ctx).id;
-  return tx(ctx.db, () => {
-    const { key, name } = DEMO_REWARD_CHARACTER;
-    const inserted = ctx.db.insert(classPointPictures).values({ id: newId(), ownerUserId, starterKey: key, nameJson: name, starting: false })
-      .onConflictDoNothing({ target: [classPointPictures.ownerUserId, classPointPictures.starterKey] }).returning({ id: classPointPictures.id }).get();
-    if (inserted) {
-      auditPicture(ctx, 'starters', inserted.id, { ownerId: ownerUserId, count: 1 });
-      return inserted.id;
-    }
-    return ctx.db.select({ id: classPointPictures.id }).from(classPointPictures)
-      .where(and(eq(classPointPictures.ownerUserId, ownerUserId), eq(classPointPictures.starterKey, key))).get()!.id;
-  });
+  ensureCharacterStarters(ctx, ownerUserId);
+  const group = STAGED_CHARACTERS.find((g) => g.key === DEMO_REWARD_GROUP)!;
+  const keys = group.stages.map((_, i) => stageKey(group.key, i + 1));
+  const rows = ctx.db.select({ id: classPointPictures.id, key: classPointPictures.starterKey }).from(classPointPictures)
+    .where(and(libraryWhere(ownerUserId), isNull(classPointPictures.archivedAt), inArray(classPointPictures.starterKey, keys))).all();
+  return keys.flatMap((key) => rows.filter((r) => r.key === key).map((r) => r.id));
 }
 
 function getPicture(db: Db, pictureId: string, ownerId?: string): Picture {
@@ -416,15 +437,15 @@ async function serve(ctx: RequestContext, req: FastifyRequest, reply: FastifyRep
     if (!f || f.deletedAt !== null || f.kind !== 'character_picture' || f.uploadedByType !== 'user' || f.uploadedById !== picture.ownerUserId || f.ownerStudentId !== null) throw missing();
     return sendFile(ctx, req, reply, f);
   }
-  const raster = picture.starterKey && starterRaster(picture.starterKey);
-  if (!raster) throw missing();
+  const art = picture.starterKey && builtInArt(picture.starterKey);
+  if (!art) throw missing();
   return reply.type('image/webp').headers({
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "sandbox; default-src 'none'",
     'Content-Disposition': 'inline; filename="character.webp"',
     'Cross-Origin-Resource-Policy': 'same-origin',
-  }).send(await raster);
+  }).send(await art);
 }
 
 export function teacherImage(ctx: RequestContext, input: z.infer<typeof C.teacherCharacterImage.input>, req: FastifyRequest, reply: FastifyReply) {

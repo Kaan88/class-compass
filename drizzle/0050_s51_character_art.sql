@@ -1,0 +1,2 @@
+ALTER TABLE `class_point_characters` ADD `starter_key` text;--> statement-breakpoint
+CREATE UNIQUE INDEX `class_point_characters_starter_idx` ON `class_point_characters` (`owner_user_id`,`starter_key`);

@@ -104,7 +104,7 @@ it('S45 item 5 (CPT-12): several pictures in one request are each stored like a 
   expect(((await ok(s.teacherA.get(LIB))).pictures as Array<{ id: string; name: unknown }>).find((p) => p.id === owl.id)!.name).toEqual({ en: 'Night Owl' });
   expect(await tempFiles()).toEqual([]);
   // The other teacher's library is untouched; the endpoint is not an AI tool.
-  expect((await ok(s.teacherB.get(LIB))).pictures).toHaveLength(3);
+  expect((await ok(s.teacherB.get(LIB))).pictures).toHaveLength(60); // only the built-in pictures (S51)
   expect(registeredEndpoints.find((e) => e.path === BATCH)).toMatchObject({ method: 'POST', access: 'teacher' });
   expect(registeredEndpoints.find((e) => e.path === BATCH)!.mcp).toBeUndefined();
 });

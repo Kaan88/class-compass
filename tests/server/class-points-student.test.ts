@@ -70,7 +70,7 @@ describe('the section on the student page (CPT-13)', () => {
     await section();
     expect(starters()).toEqual([{ actor_type: 'user' }]);
     expect(data).toMatchObject({ contextId: s.ctxA.id, total: 0, canChoose: true, character: null, steps: [], privileges: [], fresh: [] });
-    expect(data.options).toHaveLength(3); // the original starting set (D-223)
+    expect(data.options).toHaveLength(24); // the built-in starting set (D-223, S51)
     expect(await section(cemPhone)).toBeUndefined(); // the other class+subject has it off
     await enable(s.ctxA.id, false);
     expect(await section()).toBeUndefined();

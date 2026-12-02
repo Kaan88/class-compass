@@ -84,11 +84,11 @@ describe('seed:demo-history', () => {
     expect(rows(`goal_entries where kind = 'self_assessment'`)).toBeGreaterThan(0);
     expect(rows(`evidence where kind = 'link'`)).toBeGreaterThan(0);
 
-    // CPT-12: Moon Moth is original demo art, earned rather than part of the starting set.
+    // CPT-12, S51 (D-304): the character steps open the first and second stage of a built-in staged character, earned rather than starting.
     expect(env.db.$client.prepare(`select s.threshold, p.starting, p.starter_key from class_point_steps s
       join class_point_step_pictures l on l.step_id = s.id join class_point_pictures p on p.id = l.picture_id
       where s.kind = 'character' order by s.threshold`).all()).toEqual([
-      { threshold: 6, starting: 0, starter_key: 'moon-moth' }, { threshold: 25, starting: 0, starter_key: 'moon-moth' },
+      { threshold: 6, starting: 0, starter_key: 'ember-dragon-1' }, { threshold: 25, starting: 0, starter_key: 'ember-dragon-2' },
     ]);
     expect(rows(`class_point_reached where kind_snapshot = 'character' and picture_ids_snapshot_json is not null`)).toBeGreaterThan(0);
 
@@ -179,8 +179,11 @@ describe('seed:demo-history', () => {
     expect(rows('(select context_id, seq from class_point_events group by context_id, seq having count(*) > 1)')).toBe(0);
     expect(rows(`audit_events where action = 'classPoints.reset'`)).toBe(1);
     expect(rows(`audit_events where action = 'classPoints.undo'`)).toBe(1);
-    // CPT-12: the fictional 3-A board has choices from the original starting set, no uploads.
-    expect(rows('class_point_pictures where starter_key is not null and starting = 1')).toBe(3);
+    // CPT-12: the fictional 3-A board has choices from the built-in starting set (24 singles and 12 characters in 3 stages, S51), no uploads.
+    expect(rows('class_point_pictures where starter_key is not null and starting = 1')).toBe(24);
+    expect(rows('class_point_pictures where starter_key is not null and starting = 0 and character_id is not null')).toBe(36);
+    expect(rows('class_point_characters where starter_key is not null')).toBe(12);
+    expect(rows('class_point_pictures where file_id is not null')).toBe(0);
     expect(rows('class_point_choices')).toBe(3);
     // S38b (CPT-4, CPT-11): the demo ladder, children who reached it by gives, one privilege planned and ticked off.
     expect(rows('class_point_steps where archived_at is null')).toBe(3);

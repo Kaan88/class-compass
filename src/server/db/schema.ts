@@ -2465,8 +2465,10 @@ export const classPointCharacters = sqliteTable(
     id: text('id').primaryKey(),
     ownerUserId: text('owner_user_id').notNull().references(() => users.id),
     nameJson: text('name_json', { mode: 'json' }).$type<{ en?: string; tr?: string }>().notNull(),
+    /** S51 (D-303): a built-in staged character's key (`builtInArt.ts`); null for a group the teacher made. */
+    starterKey: text('starter_key'),
   },
-  (t) => [index('class_point_characters_owner_idx').on(t.ownerUserId)],
+  (t) => [index('class_point_characters_owner_idx').on(t.ownerUserId), uniqueIndex('class_point_characters_starter_idx').on(t.ownerUserId, t.starterKey)],
 );
 
 export const classPointPictures = sqliteTable(

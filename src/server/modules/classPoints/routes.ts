@@ -22,7 +22,7 @@ export const classPointsLessonState: LessonStateContributor = {
 export function registerClassPointsRoutes(app: FastifyInstance, deps: AppDeps) {
   // The starter rules follow the class language (D-172): untouched names get a language switched on later.
   onClassLanguageChanged(svc.completeStarterLabels);
-  // The teacher's three starting pictures exist from the day Class Points is switched on, so a child's first visit already has something to choose (D-223).
+  // The teacher's built-in pictures (the starting set and the staged characters, S51) exist from the day Class Points is switched on, so a child's first visit already has something to choose (D-223).
   onContextModuleEnabled((ctx, context, module) => { if (module === 'classPoints') ensureCharacterStarters(ctx, context.teacherId); });
   route(app, deps, C.classroomClassPoints, (ctx, input) => svc.classroomView(ctx, input.contextId, input.lessonId));
   route(app, deps, C.listPointRules, (ctx, input) => svc.listRules(ctx, input.contextId));

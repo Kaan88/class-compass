@@ -351,6 +351,13 @@
       "when": 1796180473699,
       "tag": "0049_s47_student_page",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1796228267350,
+      "tag": "0050_s51_character_art",
+      "breakpoints": true
     }
   ]
 }

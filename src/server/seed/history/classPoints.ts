@@ -8,9 +8,9 @@
  * "Great idea" to everyone in the room, and about one lesson in four a minus point to one child
  * (given in class through the outbox command, no sound, no animation). One give is taken back with Undo
  * right away (a mis-tap), and one child's points are reset from the teacher area late in the history.
- * In the first lesson, a few children pick different original starting characters on the board.
+ * In the first lesson, three children pick different starting characters on the board.
  * S38b adds the reward ladder of that class (a character step, a privilege "Sit next to a friend" and a second
- * character step), which children reach through the gives above (the module writes the rows), one privilege
+ * character step; S51: the character steps open the first and second stage of a built-in staged character), which children reach through the gives above (the module writes the rows), one privilege
  * the teacher plans for a day and, a lesson later, ticks off as done; the others stay on her owed list.
  * Fictional children only; every number comes from the deterministic generator.
  */
@@ -20,7 +20,7 @@ import { createPointStep, listPrivileges, setPrivilegeState } from '../../../sha
 import { setContextModule as setContextModuleEp } from '../../../shared/contracts/school.ts';
 import * as svc from '../../modules/classPoints/service.ts';
 import * as stepsSvc from '../../modules/classPoints/steps.ts';
-import { classroomOptions, ensureDemoRewardPicture } from '../../modules/classPoints/characters.ts';
+import { classroomOptions, demoRewardPictures } from '../../modules/classPoints/characters.ts';
 import { setContextModule } from '../../modules/school/service.ts';
 import type { ContextPlan, HistoryGenerator, HistoryRun, LessonRun } from './types.ts';
 
@@ -57,11 +57,11 @@ export const classPointsGenerator: HistoryGenerator = {
       if (!isDemoClass(plan)) continue;
       h.call(setContextModuleEp, setContextModule, plan.ctx, { contextId: plan.context.id, module: 'classPoints', enabled: true });
       h.count(KEY, 'class+subjects switched on');
-      const rewardPictureId = ensureDemoRewardPicture(plan.ctx);
+      const stages = demoRewardPictures(plan.ctx);
+      let characterSteps = 0;
       for (const step of DEMO_STEPS) {
-        h.call(createPointStep, (ctx, input) => stepsSvc.createStep(ctx, input), plan.ctx, {
-          contextId: plan.context.id, ...step, ...(step.kind === 'character' ? { pictureIds: [rewardPictureId] } : {}),
-        });
+        const pictureIds = step.kind === 'character' ? [stages[Math.min(characterSteps++, stages.length - 1)]!] : undefined;
+        h.call(createPointStep, (ctx, input) => stepsSvc.createStep(ctx, input), plan.ctx, { contextId: plan.context.id, ...step, ...(pictureIds ? { pictureIds } : {}) });
         h.count(KEY, 'reward steps');
       }
     }
@@ -73,7 +73,7 @@ export const classPointsGenerator: HistoryGenerator = {
     if (lesson.index === 0 && isDemoClass(plan) && here.length) {
       h.during(lesson, 0.12);
       const { options } = h.call(classroomCharacterOptions, classroomOptions, plan.ctx, { ...ref, studentId: here[0]! });
-      for (const [i, studentId] of here.slice(0, options.length).entries()) {
+      for (const [i, studentId] of here.slice(0, Math.min(3, options.length)).entries()) {
         h.command(plan.ctx, 'classPoints.chooseCharacter', { ...ref, studentId, pictureId: options[i]!.id });
         h.count(KEY, 'starting characters chosen');
       }

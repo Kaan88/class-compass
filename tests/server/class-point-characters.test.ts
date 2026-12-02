@@ -380,11 +380,12 @@ it('CPT-12 / ACC-10: only the owner can rename or remove a stage group; removing
   expect((await s.teacherB.req('DELETE', url, { confirm: 'REMOVE' })).status).toBe(404);
   expect((await s.teacherA.req('DELETE', url, { confirm: 'no' })).status).toBe(400);
   expect(await ok(s.teacherA.patch(url, { name }))).toEqual({ id: group.id, name });
-  expect((await ok(s.teacherA.get(LIB))).groups).toEqual([{ id: group.id, name }]);
+  expect((await ok(s.teacherA.get(LIB))).groups).toContainEqual({ id: group.id, name });
   await ok(s.teacherA.req('DELETE', url, { confirm: 'REMOVE' }));
   const library = await ok(s.teacherA.get(LIB));
-  expect(library.groups).toEqual([]);
-  for (const p of library.pictures) expect(p).toMatchObject({ characterId: null, stage: null });
+  expect(library.groups.map((g: { id: string }) => g.id)).not.toContain(group.id);
+  expect(library.groups).toHaveLength(12); // the built-in staged characters (S51) are not touched
+  for (const p of library.pictures.filter((x: { id: string }) => [one.id, two.id].includes(x.id))) expect(p).toMatchObject({ characterId: null, stage: null });
   expect(library.pictures.find((p: { id: string }) => p.id === two.id)).toMatchObject({ archived: true });
   expect(pointsItem(await card(s.ctxA.id))).toEqual({ total: 0, character: one, next: null, rewards: [] });
   expect((await raw(s.teacherA, classroomImage(s.ctxA.id, one.id))).statusCode).toBe(200);
@@ -398,7 +399,7 @@ it('CPT-7 / CPT-12: starters and groups are per teacher; choices, avatar replace
   const firstLesson = await run();
   const secondLesson = await run(otherSubject.id);
   const starterOptions = (await ok(options(s.ctxA.id, firstLesson))).options as Array<{ id: string; name: { en: string } }>;
-  expect(starterOptions).toHaveLength(3);
+  expect(starterOptions).toHaveLength(24); // the built-in starting set (S51, D-303)
   expect((await raw(s.teacherA, preview(starterOptions[0]!.id))).headers['content-type']).toBe('image/webp');
   expect((await ok(options(otherSubject.id, secondLesson))).options).toEqual(starterOptions);
   const foreign = (await ok(s.teacherB.get(LIB))).pictures[0].id;

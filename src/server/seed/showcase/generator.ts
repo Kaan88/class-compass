@@ -40,7 +40,7 @@ import type { StudentPageSettings, StudentTile } from '../../../shared/studentPa
 import { displayLinks, goals, notifications, pointEvents } from '../../db/schema.ts';
 import type { RequestContext } from '../../lib/context.ts';
 import * as achievements from '../../modules/achievements/service.ts';
-import { classroomOptions, ensureDemoRewardPicture } from '../../modules/classPoints/characters.ts';
+import { classroomOptions, demoRewardPictures } from '../../modules/classPoints/characters.ts';
 import * as steps from '../../modules/classPoints/steps.ts';
 import * as goalStudent from '../../modules/goals/student.ts';
 import * as goalTeacher from '../../modules/goals/teacher.ts';
@@ -396,9 +396,14 @@ export const makeShowcaseGenerator = (warn: (message: string) => void): HistoryG
         if (isModuleEnabled(h.deps.db, plan.context.id, module)) h.count(KEY, `${module} switched on`);
       }
       if (!isModuleEnabled(h.deps.db, plan.context.id, 'classPoints')) continue;
-      const picture = ensureDemoRewardPicture(plan.ctx);
+      // S51: the character steps open the stages of a built-in staged character in order (none left: no character step).
+      const stages = demoRewardPictures(plan.ctx);
+      if (!stages.length) warn(`${plan.cls.name}: the demo character's stages were archived or removed, so the ladder has no character step`);
+      let characterSteps = 0;
       for (const step of ladderOf(plan)) {
-        h.call(createPointStep, (ctx, input) => steps.createStep(ctx, input), plan.ctx, { contextId: plan.context.id, ...step, ...(step.kind === 'character' ? { pictureIds: [picture] } : {}) });
+        if (step.kind === 'character' && !stages.length) continue;
+        const pictureIds = step.kind === 'character' ? [stages[Math.min(characterSteps++, stages.length - 1)]!] : undefined;
+        h.call(createPointStep, (ctx, input) => steps.createStep(ctx, input), plan.ctx, { contextId: plan.context.id, ...step, ...(pictureIds ? { pictureIds } : {}) });
         h.count(KEY, 'reward steps');
       }
     }
