@@ -143,7 +143,9 @@ a {
   white-space: nowrap;
 }
 .cc-h1 {
-  font-size: 2rem;
+  /* S48 (D-286): a little smaller on phones under 372 px, so a long Turkish word of a title
+     ("görevlendirmeleri") fits on its own line at 320 px; 2rem from 372 px up, and it grows with the text size. */
+  font-size: clamp(1.6rem, 8.6vw, 2rem);
   font-weight: var(--cc-weight-display);
   margin: 0;
 }
@@ -234,7 +236,7 @@ a {
     gap: 0.25rem;
   }
   .cc-topbar--compact .cc-topbar__title {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .cc-topbar--compact .cc-topbar__actions > .cc-btn {
     padding-inline: 0.5rem;
@@ -266,9 +268,11 @@ a {
   align-items: center;
   gap: 1rem;
   min-width: 0;
-  /* "anywhere" (not break-word) also lowers the tile's min-content width, so a long word at 200 %
-     text on a phone breaks instead of pushing the tile off the screen. */
-  overflow-wrap: anywhere;
+  /* S48 (D-286): words break only where one cannot fit on a line of its own. The tile itself can still
+     shrink (min-width: 0, a grid track of min(100%, 16rem)), so a long word at 200 % text on a phone
+     breaks inside it instead of pushing it off the screen; "anywhere" broke "Notification / s" beside
+     its count on a 1280 px display although the word had room. */
+  overflow-wrap: break-word;
   min-height: 6rem;
   padding: 1rem 1.25rem;
   border-radius: var(--cc-radius);
@@ -509,6 +513,12 @@ a {
   /* Long unbroken text (an email address, a code) wraps inside the box instead of overflowing it. */
   overflow-wrap: anywhere;
 }
+/* An alert row with buttons (refused commands, S48 D-286): the words take the row's room and keep at
+   least 12rem; the buttons go under them on a phone instead of squeezing them a few letters wide. */
+.cc-alert__text {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
 /* S45 (D-233): a calm note for a feature somebody else switched off (a lock and words, never a danger colour). */
 .cc-off-hint {
   display: flex;
@@ -520,7 +530,11 @@ a {
   border: var(--cc-border-width) dashed var(--cc-border-strong);
   background: var(--cc-surface-2);
   color: var(--cc-text);
-  overflow-wrap: anywhere;
+  /* S48 (D-286): words break only where one cannot fit on a line of its own. */
+  overflow-wrap: break-word;
+}
+.cc-off-hint > span {
+  min-width: 0;
 }
 .cc-off-hint svg {
   flex: none;
@@ -1312,7 +1326,8 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
     align-items: center;
     border-top: 0;
     padding: max(0.1rem, calc(var(--cc-area-cell-y) - 0.25rem)) var(--cc-area-cell-x);
-    overflow-wrap: anywhere;
+    /* S48 (D-286): whole words in the value column ("Passes" was "Pass / es" at 320 px). */
+    overflow-wrap: break-word;
   }
   .cc-table--stack tbody td::before {
     content: attr(data-label);
@@ -2120,6 +2135,14 @@ html[data-frame-cards='torn'] .cc-card:not(.cc-lesson-box .cc-card)::before {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* S48 (D-286): on a phone the value goes under its name, so a word like "None" is not cut into
+   "No / ne" in a column a few letters wide (the value may be a long key: it still breaks anywhere). */
+@media (max-width: 40rem) {
+  .cc-theme-engine__fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
 }
 .cc-theme-engine__layers {
   margin: 0;
@@ -4909,7 +4932,8 @@ html:has(.cc-classroom) {
   min-width: 0;
   justify-content: flex-start;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* S48 (D-286): "Listening" stays whole beside the chosen tick (it was "Listenin / g" at 1920 px). */
+  overflow-wrap: break-word;
   text-align: start;
 }
 .cc-topic-choice[aria-pressed='true'],
@@ -5138,11 +5162,13 @@ html:has(.cc-classroom) {
 .cc-student__who .cc-h1 {
   scroll-margin-top: 1rem;
 }
-/* A long word ("achievements", "başarılarım") at large text on a phone breaks instead of scrolling sideways (S47c). */
+/* A long word ("achievements", "başarılarım") at large text on a phone breaks instead of scrolling sideways
+   (S47c), but only when it cannot fit on a line of its own, and never with a hyphen the browser adds: on
+   phones `hyphens: auto` split "My achieve- / ments" although the word had a line of its own (S48, D-286). */
 .cc-student__title,
 .cc-student .cc-h2 {
-  overflow-wrap: anywhere;
-  hyphens: auto;
+  overflow-wrap: break-word;
+  hyphens: manual;
 }
 .cc-student__title:focus-visible,
 .cc-student__who .cc-h1:focus-visible {
@@ -5569,13 +5595,22 @@ html:has(.cc-classroom) {
   height: 2rem;
   color: var(--cc-on-strong);
 }
-/* Two tiles side by side on a phone: a long word ("achievements") is hyphenated, not cut anywhere. */
+/* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words take the tile's
+   width (the tile is a size container), between 1rem and the layout's size, so "achievements" and
+   "başarılarım" fit on a line of their own also in a phone's wider system font; a word breaks only when
+   it still cannot fit, and never with a hyphen the browser adds ("My achieve- / ments" on phones with
+   `hyphens: auto`, the owner's report). */
+.cc-student-tiles > li {
+  container-type: inline-size;
+}
 .cc-student-tiles .cc-student-tile {
   padding-inline: 0.4rem;
-  font-size: 1.1rem;
+  font-size: clamp(1rem, 11cqi, 1.1rem);
 }
 .cc-student-tiles .cc-student-tile__label {
-  hyphens: auto;
+  hyphens: manual;
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 .cc-student-tile__icon[data-tile='newGoal'] {
   background: var(--cc-counter-leaf);
@@ -5619,7 +5654,7 @@ html:has(.cc-classroom) {
    are in student/simple/simple.css, loaded with them. */
 .cc-student[data-layout='simple'] .cc-student-tiles .cc-student-tile {
   min-height: 9rem;
-  font-size: 1.25rem;
+  font-size: clamp(1rem, 11cqi, 1.25rem);
 }
 .cc-student[data-layout='simple'] .cc-student-tile__icon:not(.cc-student-tile__icon--points) {
   width: 3.75rem;
@@ -5768,13 +5803,10 @@ html:has(.cc-classroom) {
   .cc-student-faces:not([data-count='3']) .cc-student-choice {
     font-size: 0.8rem;
   }
-  /* Home tiles (S47 fifth review): less side padding, and Simple's labels a little smaller, so "achievements"
-     stays one word on its line instead of "achieve- / ments". */
+  /* Home tiles (S47 fifth review): less side padding, so "achievements" has the tile's width (the label's
+     size follows the tile since S48, above). */
   .cc-student-tiles .cc-student-tile {
     padding-inline: 0.25rem;
-  }
-  .cc-student[data-layout='simple'] .cc-student-tiles .cc-student-tile {
-    font-size: 1.1rem;
   }
 }
 .cc-face {
@@ -6661,7 +6693,8 @@ li > .cc-admin-list {
   text-decoration: underline;
   text-decoration-style: dotted;
   text-underline-offset: 0.2em;
-  overflow-wrap: anywhere;
+  /* S48 (D-286): a name breaks between its words; a table column keeps room for its longest word. */
+  overflow-wrap: break-word;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -7581,9 +7614,10 @@ li > .cc-admin-list {
   min-width: 0;
 }
 .cc-scorer__name {
-  font-size: 1.2rem;
+  /* S48 (D-286): beside the big +1 on a 320 px phone a name keeps its words ("William / s" before). */
+  font-size: clamp(1rem, 5vw, 1.2rem);
   font-weight: 700;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .cc-scorer__hint {
   color: var(--cc-accent-strong);
@@ -8340,7 +8374,8 @@ html[data-cursor='off'] * {
   font-variant-numeric: tabular-nums;
 }
 .cc-bell-tile__label {
-  min-width: 0;
+  /* Its longest word keeps its width beside the count (S48, D-286); the count gives way first. */
+  min-width: auto;
 }
 /* A teacher page's count on its menu tile and nav link (S24, D-184: pictures to check). */
 .cc-page-badge {
@@ -8747,7 +8782,10 @@ html[data-cursor='off'] * {
    shrink, card padding follows the screen width, and wide tables scroll inside their own box
    (.cc-table-wrap). The student page keeps its own S14d phone sizes (not .cc-student).
    e2e/button-groups.spec.ts checks every page of the teacher menu at 375 px with 200 % text, in
-   English and Turkish. */
+   English and Turkish. S48 (D-286): a word breaks only where it cannot fit on a line of its own
+   (`break-word`, not `anywhere`): `anywhere` also let a table column or a row squeeze a button or a
+   heading narrower than its longest word, so "Vocabulary" became "Vocabula / ry" at 375 px although
+   the word had room. */
 @media (max-width: 40rem) {
   .cc-page:where(:not(.cc-student)) {
     overflow-wrap: break-word;
@@ -8765,7 +8803,7 @@ html[data-cursor='off'] * {
   .cc-page:where(:not(.cc-student)) .cc-h3,
   .cc-page:where(:not(.cc-student)) summary,
   .cc-page:where(:not(.cc-student)) .cc-att-chip {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     min-width: 0;
   }
   .cc-page:where(:not(.cc-student)) .cc-btn {

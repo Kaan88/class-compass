@@ -148,6 +148,110 @@ export function splitWords(page: Page, selector: string): Promise<string[]> {
   }, selector);
 }
 
+/** A word broken across two lines somewhere on the page (S48, D-286). */
+export interface WordBreak {
+  /** The whole word as it is written, e.g. "achievements". */
+  word: string;
+  /** Its parts as the screen draws them, line by line, e.g. ["achieve", "ments"]. */
+  parts: string[];
+  /** A short path to the element (tag.class > tag.class) and its text (at most 80 characters). */
+  where: string;
+  text: string;
+  /** The wrapping styles of the element that holds the text: overflow-wrap / word-break / hyphens. */
+  wrap: string;
+  /** The outermost ancestor with the same overflow-wrap (where it is set, since it is inherited). */
+  wrapFrom: string;
+}
+
+/**
+ * Every normal word on the page that the screen breaks in the middle, with or without a hyphen (S48,
+ * D-286): "achieve- / ments", "düşünüyoru / m", a single letter alone on a line. A word here is a run
+ * of letters (and digits, apostrophes) between spaces, hyphens, slashes and dashes, the places where a
+ * line may break anyway. Left out: what is not drawn (hidden, zero size, `aria-hidden` art), form
+ * fields, words of more than 24 characters and tokens with `@`, `.`, `:` or `_` inside (addresses,
+ * links, file names), which may break where nothing else fits. It reads what the screen draws now: call
+ * it after the page has settled. `root` limits it to one element (default: the whole document).
+ */
+export function wordBreaks(page: Page, root = 'body'): Promise<WordBreak[]> {
+  return page.evaluate((rootSel) => {
+    const out: WordBreak[] = [];
+    const base = document.querySelector(rootSel);
+    if (!base) return out;
+    const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'svg', 'SVG', 'CODE', 'PRE']);
+    const pathOf = (el: Element) => {
+      const bits: string[] = [];
+      for (let e: Element | null = el, i = 0; e && e !== document.body && i < 4; e = e.parentElement, i++) {
+        const cls = [...e.classList].filter((c) => c.startsWith('cc-')).slice(0, 2).join('.');
+        const tid = e.getAttribute('data-testid');
+        bits.unshift(`${e.tagName.toLowerCase()}${cls ? `.${cls}` : ''}${tid ? `[${tid}]` : ''}`);
+      }
+      return bits.join(' > ');
+    };
+    const walk = document.createTreeWalker(base, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const el = n.parentElement;
+        if (!el || !n.textContent?.trim()) return NodeFilter.FILTER_REJECT;
+        if (el.closest('[aria-hidden="true"]')) return NodeFilter.FILTER_REJECT;
+        for (let e: Element | null = el; e; e = e.parentElement) if (SKIP.has(e.tagName)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+      const whole = document.createRange();
+      whole.selectNodeContents(n);
+      // One line box only: no word of this text can be broken.
+      if (whole.getClientRects().length < 2) continue;
+      const el = n.parentElement!;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden') continue;
+      const data = n.data;
+      const mids: Array<number | null> = [];
+      for (let i = 0; i < data.length; i++) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + 1);
+        const box = r.getClientRects()[0];
+        mids.push(box && box.width > 0 ? box.top + box.height / 2 : null);
+      }
+      const re = /[^\s\-/–—]+/gu;
+      const inWord = /[\p{L}\p{N}'’]/u;
+      const SOFT_HYPHEN = String.fromCharCode(0xad);
+      for (let m = re.exec(data); m; m = re.exec(data)) {
+        const word = m[0];
+        const letters = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+        if (letters.length < 2 || word.length > 24 || /[@.:_]/u.test(letters) || !/\p{L}/u.test(letters)) continue;
+        const parts: string[] = [];
+        let line: number | null = null;
+        let cur = '';
+        for (let i = m.index; i < m.index + word.length; i++) {
+          const mid = mids[i];
+          // A new line: this character's middle is clearly below the last one's. It counts only between two
+          // letters or digits (a line may break before "(" or after a quote mark), and never at a soft hyphen
+          // the text itself offers.
+          if (mid !== null && mid !== undefined) {
+            if (line !== null && mid - line > 4) {
+              const before = cur.at(-1) ?? '';
+              if (inWord.test(before) && inWord.test(data[i]!) && !before.includes(SOFT_HYPHEN)) {
+                parts.push(cur);
+                cur = '';
+              }
+            }
+            line = mid;
+          }
+          cur += data[i];
+        }
+        parts.push(cur);
+        if (parts.length > 1) {
+          let from: Element = el;
+          while (from.parentElement && getComputedStyle(from.parentElement).overflowWrap === style.overflowWrap) from = from.parentElement;
+          out.push({ word, parts, where: pathOf(el), text: data.trim().replace(/\s+/gu, ' ').slice(0, 80), wrap: `${style.overflowWrap}/${style.wordBreak}/${style.hyphens}`, wrapFrom: pathOf(from) });
+        }
+      }
+    }
+    return out;
+  }, root);
+}
+
 /**
  * The student page's size floors (S47 review, D-268), measured on what the screen draws now: nothing a
  * child reads under 14 px; every main action (a button that is not small, a tile, a choice) at least

@@ -163,7 +163,8 @@ export function NeedsAttentionTray({ items, onRetry, onDismiss }: { items: Atten
       <ul className="cc-stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {items.map((i) => (
           <li key={i.id} className="cc-row cc-alert cc-alert--danger">
-            <div style={{ flex: 1 }}>
+            {/* S48 (D-286): the words keep at least 12rem before the buttons go under them. */}
+            <div className="cc-alert__text">
               <div>{i.title}</div>
               <div className="cc-muted">{i.detail}</div>
             </div>

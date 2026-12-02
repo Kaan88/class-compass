@@ -211,3 +211,14 @@ describe('file pickers (owner feedback 2026-11-11)', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('whole words (S48, D-286)', () => {
+  // `hyphens: auto` lets a phone's browser split a word that has a line of its own ("My achieve- /
+  // ments", the owner's report). A word breaks only where it cannot fit (`overflow-wrap: break-word`).
+  it('no stylesheet asks the browser to hyphenate', () => {
+    const offenders = walk(CLIENT)
+      .filter((f) => f.endsWith('.css'))
+      .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/^\s*hyphens:\s*auto\b/gmu)].map(() => rel(f)));
+    expect(offenders).toEqual([]);
+  });
+});

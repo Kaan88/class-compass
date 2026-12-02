@@ -22,12 +22,14 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
 import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LABEL = process.env.USABILITY_LABEL ?? 'before';
 const OUT = path.join(ROOT, 'usability-shots', LABEL);
 const MISSED = path.join(OUT, '_missed.txt');
+/** Words the screen broke in the middle (S48, D-286): one JSON line per picture with any, read by the fit audit. */
+const BREAKS = path.join(OUT, '_breaks.jsonl');
 fs.mkdirSync(OUT, { recursive: true });
 
 // ---------------------------------------------------------------- devices
@@ -41,6 +43,8 @@ interface Device {
 }
 const DEV = {
   phone: { name: 'phone-375x812', width: 375, height: 812, scale: 2, mobile: true },
+  // The narrowest phone the app supports (S48 fit audit, D-286).
+  phone320: { name: 'phone-320x700', width: 320, height: 700, scale: 2, mobile: true },
   tablet: { name: 'tablet-768x1024', width: 768, height: 1024, scale: 1, mobile: false },
   laptop: { name: 'laptop-1366x768', width: 1366, height: 768, scale: 1, mobile: false },
   desktop: { name: 'desktop-1920x1080', width: 1920, height: 1080, scale: 1, mobile: false },
@@ -57,6 +61,8 @@ const OFFICE_RUNS: Array<[Device, Locale]> = [
   [DEV.desktop, 'en'],
   [DEV.desktop, 'tr'],
   [DEV.phone, 'tr'],
+  [DEV.phone320, 'en'],
+  [DEV.phone320, 'tr'],
 ];
 
 async function newPage(browser: Browser, dev: Device, lang: Locale, extra: Parameters<Browser['newContext']>[0] = {}): Promise<{ context: BrowserContext; page: Page }> {
@@ -152,6 +158,9 @@ async function shot(page: Page, s: ShotSpec) {
   await settle(page);
   const theme = s.theme ?? ((await page.evaluate(() => document.documentElement.dataset.theme ?? '').catch(() => '')) || 'default');
   const file = `${[s.area, ...[s.page, s.state, s.dev.name, s.lang, theme].map(slug)].join('__')}.png`;
+  const broken = await wordBreaks(page).catch(() => []);
+  if (broken.length) fs.appendFileSync(BREAKS, `${JSON.stringify({ file, url: page.url(), broken })}
+`);
   if (s.element) {
     await s.element.screenshot({ path: path.join(OUT, file), animations: s.animations ?? 'disabled', caret: 'hide', timeout: 90_000 });
     return;
@@ -1087,6 +1096,8 @@ test('student page', async ({ browser }) => {
     [DEV.desktop, 'en', DEFAULT_THEME],
     [DEV.phone, 'tr', DEFAULT_THEME],
     [DEV.desktop, 'tr', DEFAULT_THEME],
+    [DEV.phone320, 'en', DEFAULT_THEME],
+    [DEV.phone320, 'tr', DEFAULT_THEME],
   ];
   try {
     await setMedia(true);
@@ -1106,9 +1117,13 @@ test('student page', async ({ browser }) => {
       const settings2D = (await api(tp, 'GET', panel2D)).body.settings;
       await api(tp, 'PUT', panel2D, { settings: { ...settings2D, ways: { ...settings2D.ways, text: true } } });
       try {
-        for (const lang of ['en', 'tr'] as const) {
+        for (const [lang, dev] of [
+          ['en', DEV.phone],
+          ['tr', DEV.phone],
+          ['en', DEV.phone320],
+          ['tr', DEV.phone320],
+        ] as const) {
           await setClassLanguage(tp, ctx2D.classId, lang === 'tr' ? { mainLanguage: 'tr', secondLanguageEnabled: true } : { mainLanguage: 'en', secondLanguageEnabled: false });
-          const dev = DEV.phone;
           const { context, page } = await newPage(browser, dev, lang);
           const S = (pg: string, state: string) => shot(page, { area: 'student', page: `simple-${pg}`, state, dev, lang });
           try {
@@ -1403,6 +1418,7 @@ test('super speakers scorer and board', async ({ browser }) => {
       [DEV.desktop, 'en'],
       [DEV.phone, 'tr'],
       [DEV.desktop, 'tr'],
+      [DEV.phone320, 'tr'],
     ] as Array<[Device, Locale]>) {
       const where = `${dev.name} ${lang}`;
       await step(`scorer ${where}`, async () => {

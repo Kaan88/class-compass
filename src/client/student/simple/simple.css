@@ -142,7 +142,9 @@
   background: var(--cc-counter-teal);
 }
 .cc-simple-way .cc-student-tile__label {
-  hyphens: auto;
+  /* S48 (D-286): whole words, never a hyphen the browser adds. */
+  hyphens: manual;
+  overflow-wrap: break-word;
 }
 /* My achievements: a grid of big pictures; a tap opens what the achievement is for. */
 .cc-simple-badges {
