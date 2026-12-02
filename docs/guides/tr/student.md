@@ -87,7 +87,7 @@ Yalnızca cümle başı yetmez: **Cümleni bitir: ___ olan yere kendi sözcükle
 ![Nasıl gidiyor? Beş yüz](../img/tr/student-how.png)
 
 1. Hedefini seç (yalnızca birden fazla hedefin varsa; tek hedefin varsa sayfa doğrudan yüzlere geçer).
-2. 1'den 5'e kadar nasıl gittiğini söylemek için bir yüze dokun: **Henüz değil**, **Biraz**, **Fena değil**, **İyi** ya da **Harika!** Bu bir not değildir; yalnızca senin ve öğretmeninin nasıl hissettiğini görmesine yardım eder. İstersen **Nedenini anlat** kutusuna birkaç söz yaz.
+2. 1'den 5'e kadar nasıl gittiğini söylemek için bir yüze dokun: **Henüz değil**, **Biraz**, **Fena değil**, **İyi** ya da **Harika!** Bu bir not değildir; yalnızca senin ve öğretmeninin nasıl hissettiğini görmesine yardım eder. Sonra **Nedenini anlat** kutusuna birkaç söz yaz: bu sayfada yüzün yanında sözlerin de gerekir (basit sayfada yalnızca yüz yeter).
 3. Ya da başka bir şey yaz: **Öğrendiğim bir şey** ya da **Kendime not** (hatırlamak istediğin bir şey).
 4. **Kaydet**'e bas. O hedefe dönersin ve az önce yazdığını **Eklendi!** satırıyla görürsün.
 

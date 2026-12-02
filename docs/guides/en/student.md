@@ -87,7 +87,7 @@ A starter alone is not enough: if you see **Finish your sentence: write your own
 ![How is it going? Five faces](../img/en/student-how.png)
 
 1. Choose the goal (only when you have more than one goal; with one goal the page goes straight to the faces).
-2. Tap a face to say how it is going, from 1 to 5: **Not yet**, **A little**, **OK**, **Good** or **Great!** This is not a mark. It just helps you and your teacher see how you feel. **Tell us why** in a few words if you want.
+2. Tap a face to say how it is going, from 1 to 5: **Not yet**, **A little**, **OK**, **Good** or **Great!** This is not a mark. It just helps you and your teacher see how you feel. Then write a few words under **Tell us why**: a face needs them on this page (the simple page takes a face alone).
 3. Or write something else: **Something I learned**, or a **Note to myself** (something you want to remember).
 4. Press **Save**. You land on that goal and see what you just said, with **Added!**
 

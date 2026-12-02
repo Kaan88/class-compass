@@ -2,7 +2,7 @@
 
 1. **Scan your card.** The QR code on your card opens your own page. Keep your card safe and do not share it.
 2. **Add a goal.** Tap **New goal** → choose what you want to get better at → choose a goal or write **My own words** → **How will you practise?** → **Save my goal**.
-3. **Say how it is going.** Tap **How is it going?** → choose your goal (if you have more than one) → tap a face, or write **Something I learned** or a **Note to myself** → **Save**.
+3. **Say how it is going.** Tap **How is it going?** → choose your goal (if you have more than one) → tap a face and write a few words under **Tell us why**, or write **Something I learned** or a **Note to myself** → **Save**.
 4. **Show what you did.** Tap **Show my work** → write something, add a link or a document → **Save my work**.
 5. **See your points.** If your class uses Class Points, tap **My points** to see your total and choose your character.
 6. **Make your avatar.** Tap **My avatar** → **Change my avatar** → pick → **Save my avatar**.

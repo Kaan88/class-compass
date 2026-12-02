@@ -502,7 +502,8 @@ changing the budget:
 ## 9. Open after S47 (person checks, not build work)
 
 Build work still open at the end of S47: none. The guide screenshots of the student page (`student-page`,
-`student-simple`, `student-simple-how`) were retaken in the third review (D-279); retake them again with
+`student-simple`, `student-simple-how`) were retaken in the third review (D-279), and the Student page panel
+(`student-page-settings`) in the fourth review (D-280); retake them again with
 `npm run docs:screenshots` after any later change to a student screen they show.
 
 - Listen with Turkish and English voices on a low-end Android phone and an iPhone.
