@@ -80,10 +80,25 @@ const openerOf = (state: unknown): Opener | null => {
   const { screen, goal } = o as { screen?: unknown; goal?: unknown };
   return typeof screen === 'string' && (SCREENS as readonly string[]).includes(screen) ? { screen: screen as Screen, goal: typeof goal === 'string' ? goal : null } : null;
 };
+/**
+ * The depth of the first entry of the screen's steps (S47, fourth review): `finish` counts the entries
+ * the steps really have, not the step number, because a screen can open at a later step (How is it
+ * going? from one goal opens at the faces, step 2) or turn step 1 into step 2 in place (one goal).
+ * Entries written before this was kept count as if the steps began at step 1.
+ */
+const startOf = (state: unknown, depth: number, step: number) => {
+  const s = state && typeof state === 'object' ? (state as { ccStart?: unknown }).ccStart : undefined;
+  return typeof s === 'number' && Number.isInteger(s) && s >= 0 && s <= depth ? s : depth - step + 1;
+};
 /** The history state of one of our entries. */
-const entryState = (depth: number, opener: Opener | null) => (opener ? { ccStudent: depth, ccOpener: opener } : { ccStudent: depth });
+const entryState = (depth: number, opener: Opener | null, start: number) => (opener ? { ccStudent: depth, ccOpener: opener, ccStart: start } : { ccStudent: depth, ccStart: start });
 /** One screen: a step of it is the same place, another screen or another goal is not. */
 const samePlace = (a: { screen: Screen; goal: string | null }, b: { screen: Screen; goal: string | null }) => a.screen === b.screen && a.goal === b.goal;
+/**
+ * A further step of the same screen: the one-goal screen is one place per goal; How is it going? keeps
+ * its steps together while the goal is chosen at step 1 (no goal yet, then the goal).
+ */
+const sameSteps = (a: { screen: Screen; goal: string | null }, b: { screen: Screen; goal: string | null }) => a.screen === b.screen && (a.screen !== 'goal' || a.goal === b.goal);
 
 export interface NavApi {
   nav: StudentNav;
@@ -127,12 +142,15 @@ export function useStudentNav(): NavApi {
   const pendingCard = useRef<string | null>(null);
   useEffect(() => {
     // Mark the entry the page opened on, so Back knows where our own history starts.
-    if (depthOf(window.history.state) === 0) window.history.replaceState(entryState(0, openerOf(window.history.state)), '', navHref(readNav(window.location.search)));
+    if (depthOf(window.history.state) === 0) window.history.replaceState(entryState(0, openerOf(window.history.state), 0), '', navHref(readNav(window.location.search)));
     const onPop = () => {
       const target = pending.current;
       pending.current = null;
       // The entry keeps where it was opened from: the place behind it did not change.
-      if (target) window.history.replaceState(entryState(depthOf(window.history.state), openerOf(window.history.state)), '', navHref(target));
+      if (target) {
+        const depth = depthOf(window.history.state);
+        window.history.replaceState(entryState(depth, openerOf(window.history.state), startOf(window.history.state, depth, readNav(window.location.search).step)), '', navHref(target));
+      }
       // The phone's own Back carries no line: the line belongs to the screen it was said on.
       setSaved(pendingSaved.current);
       pendingSaved.current = null;
@@ -147,11 +165,13 @@ export function useStudentNav(): NavApi {
     const target: StudentNav = { subject: null, goal: null, step: 1, ...next };
     const depth = depthOf(window.history.state);
     const here = readNav(window.location.search);
-    // A further step of the same screen keeps the place its first step was opened from; a new place
-    // was opened from here.
-    const opener = opts.replace || samePlace(here, target) ? openerOf(window.history.state) : { screen: here.screen, goal: here.goal };
-    if (opts.replace) window.history.replaceState(entryState(depth, opener), '', navHref(target));
-    else window.history.pushState(entryState(depth + 1, opener), '', navHref(target));
+    // A further step of the same screen keeps the place its first step was opened from, and where its
+    // steps began; a new place was opened from here and begins with its new entry.
+    const further = opts.replace || sameSteps(here, target);
+    const opener = further ? openerOf(window.history.state) : { screen: here.screen, goal: here.goal };
+    const start = further ? startOf(window.history.state, depth, here.step) : depth + 1;
+    if (opts.replace) window.history.replaceState(entryState(depth, opener, start), '', navHref(target));
+    else window.history.pushState(entryState(depth + 1, opener, start), '', navHref(target));
     // A step change inside one screen (a redirect with `replace`) keeps the line; a new place drops it.
     if (!opts.replace) {
       setSaved(null);
@@ -167,7 +187,7 @@ export function useStudentNav(): NavApi {
     } else {
       const here = readNav(window.location.search);
       const target: StudentNav = { ...HOME, subject: here.subject };
-      window.history.replaceState(entryState(0, null), '', navHref(target));
+      window.history.replaceState(entryState(0, null, 0), '', navHref(target));
       setSaved(line ?? null);
       setNav(target);
     }
@@ -178,11 +198,15 @@ export function useStudentNav(): NavApi {
     // Our own entries behind this one that belong to the finished steps (never past the page's first
     // entry); back home, or back to the very screen the steps were opened from (New goal from My
     // goals, D-279), the entry they were opened from too, so Back never shows the same screen twice.
+    // The steps' own entries are counted from where they began, not from the step number: How is it
+    // going? from one goal begins at step 2 (S47, fourth review).
     const opener = openerOf(window.history.state);
     const leaveOpener = target.screen === 'home' || (opener !== null && samePlace(opener, target));
-    const steps = Math.min(readNav(window.location.search).step - (leaveOpener ? 0 : 1), depthOf(window.history.state));
+    const depth = depthOf(window.history.state);
+    const start = startOf(window.history.state, depth, readNav(window.location.search).step);
+    const steps = Math.min(depth - start + 1 - (leaveOpener ? 0 : 1), depth);
     if (steps <= 0) {
-      window.history.replaceState(entryState(depthOf(window.history.state), opener), '', navHref(target));
+      window.history.replaceState(entryState(depth, opener, start), '', navHref(target));
       setSaved(asCard ? null : (line ?? null));
       setCard(asCard ? (line ?? null) : null);
       setNav(target);

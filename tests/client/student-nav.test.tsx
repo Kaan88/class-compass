@@ -72,4 +72,62 @@ describe('finish leaves the steps behind (UX-2, D-279)', () => {
     act(() => result.current.back());
     await popTo(result, 'goals');
   });
+
+  // Fourth review: How is it going? from one goal opens at the faces (step 2), so finish counts the
+  // steps' own entries, not the step number; it used to go one entry too far and lose My goals.
+  it('How is it going? from one goal (starts at step 2) returns to that goal, and Back then goes to My goals', async () => {
+    window.history.replaceState(null, '', '/s');
+    const { result } = renderHook(() => useStudentNav());
+    act(() => result.current.go({ screen: 'goals', subject: 'sub-en' }));
+    act(() => result.current.go({ screen: 'goal', subject: 'sub-en', goal: 'g1' }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g1', step: 2 }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g1', step: 3 }));
+    act(() => result.current.finish({ screen: 'goal', subject: 'sub-en', goal: 'g1' }, 'Saved'));
+    await waitFor(() => expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g1', step: 1 }));
+    expect(result.current.saved).toBe('Saved');
+    act(() => result.current.back());
+    await popTo(result, 'goals');
+    act(() => result.current.back());
+    await popTo(result, 'home');
+  });
+
+  it('Simple: How is it going? from one goal (one step) shows the card on that goal, and Back goes to My goals', async () => {
+    window.history.replaceState(null, '', '/s');
+    const { result } = renderHook(() => useStudentNav());
+    act(() => result.current.go({ screen: 'goals', subject: 'sub-en' }));
+    act(() => result.current.go({ screen: 'goal', subject: 'sub-en', goal: 'g1' }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g1', step: 2 }));
+    act(() => result.current.finish({ screen: 'goal', subject: 'sub-en', goal: 'g1' }, 'Great job!', { card: true }));
+    await waitFor(() => expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g1' }));
+    expect(result.current.card).toBe('Great job!');
+    act(() => result.current.back());
+    await popTo(result, 'goals');
+  });
+
+  it('How is it going? from home with one goal (step 1 turned into step 2 in place) keeps home behind the goal', async () => {
+    window.history.replaceState(null, '', '/s');
+    const { result } = renderHook(() => useStudentNav());
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en' }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g1', step: 2 }, { replace: true }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g1', step: 3 }));
+    act(() => result.current.finish({ screen: 'goal', subject: 'sub-en', goal: 'g1' }, 'Saved'));
+    await waitFor(() => expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g1' }));
+    expect(window.history.state).toMatchObject({ ccStudent: 1 });
+    act(() => result.current.back());
+    await popTo(result, 'home');
+  });
+
+  it('How is it going? with a goal chosen at step 1 leaves all three steps behind', async () => {
+    window.history.replaceState(null, '', '/s');
+    const { result } = renderHook(() => useStudentNav());
+    act(() => result.current.go({ screen: 'goals', subject: 'sub-en' }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en' }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g2', step: 2 }));
+    act(() => result.current.go({ screen: 'howIsItGoing', subject: 'sub-en', goal: 'g2', step: 3 }));
+    act(() => result.current.finish({ screen: 'goal', subject: 'sub-en', goal: 'g2' }, 'Saved'));
+    await waitFor(() => expect(result.current.nav).toMatchObject({ screen: 'goal', goal: 'g2' }));
+    expect(window.history.state).toMatchObject({ ccStudent: 2 });
+    act(() => result.current.back());
+    await popTo(result, 'goals');
+  });
 });
