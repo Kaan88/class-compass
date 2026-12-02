@@ -84,7 +84,7 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
-      # Pixel-diff baseline of 17 screens against e2e/visual-baselines/linux/ (D-206); runs even when
+      # Pixel-diff baseline of 19 screens against e2e/visual-baselines/linux/ (D-206); runs even when
       # a spec failed, but not with a specs subset.
       - run: npm run test:visual
         if: ${{ !cancelled() && github.event.inputs.specs == '' }}

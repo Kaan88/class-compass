@@ -45,7 +45,7 @@ Kutucukların çoğu birkaç kısa adım açar. Üstteki **Adım 1 / 3** ve çiz
 - Ana ekranda hedefinin altında en fazla beş büyük kutucuk vardır. **Yeni hedef**, **Hedeflerim** içindeki bir düğmedir (öğretmenin hedef eklemene izin veriyorsa).
 - **Yeni hedef** iki adımdır: neyde daha iyi olmak istediğini seç, sonra bir hedefe dokun ve **Hedefim bu** düğmesine bas. Öğretmenin izin veriyorsa hedefini **Kendi sözlerimle** de yazabilirsin.
 - **Nasıl gidiyor?**: bir yüze dokun (üç ya da beş yüz olur, öğretmenin seçer). Bu kadarı yeter. İstersen **Nedenini yaz** düğmesine dokunup birkaç sözcük yaz ya da **Nedenini söyle** düğmesine dokunup sesini kaydet (yalnızca okulun ses kaydına izin veriyorsa). Sonra **Tamam** düğmesine dokun.
-- **Çalışmamı göster**: öğretmeninin seçtiği yollardan birine dokun, örneğin **Fotoğraf çek**, **Söyle**, **Yaz** ya da **Videoya çek**. **Çalışmamı kaydet** düğmesine basmadan önce çalışmanı görür ya da dinlersin. Henüz seçilecek bir yol yoksa sayfada **Öğretmenin henüz bir yol seçmedi.** yazar.
+- **Çalışmamı göster**: öğretmeninin seçtiği yollardan birine dokun, örneğin **Fotoğraf çek**, **Söyle**, **Yaz** ya da **Videoya çek**. **Çalışmamı kaydet** düğmesine basmadan önce çalışmanı görür ya da dinlersin. Henüz çalışmanı göstermenin bir yolu yoksa bu kutucuk sayfanda görünmez.
   ![Basit sayfada Nasıl gidiyor?: üç yüz](../img/tr/student-simple-how.png)
 - Kaydettikten sonra bir kartta adınla birlikte **Harikasın** yazar. Geri dönmek için **Tamam** düğmesine dokun.
 - **Başarılarım** başarılarını büyük resimlerle gösterir. Ne için verildiğini görmek için birine dokun. Altında kazanabileceğin sıradaki iki başarı vardır.

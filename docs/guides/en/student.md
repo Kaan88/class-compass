@@ -45,7 +45,7 @@ Your teacher can give your class a **simple page**, with bigger tiles, fewer wor
 - Home has at most five big tiles under your goal. **New goal** is a button inside **My goals** (if your teacher lets you add goals).
 - **New goal** has two steps: choose what you want to get better at, then tap a goal and **This is my goal**. If your teacher allows it, you can also write the goal in **My own words**.
 - **How is it going?**: tap a face (three or five faces, your teacher chooses). That is enough. If you want, tap **Write why** and write a few words, or **Say why** and record your voice (only when your school allows voice recordings). Then tap **Done**.
-- **Show my work**: tap one of the ways your teacher chose, for example **Take a picture**, **Say it**, **Write it** or **Film it**. You see or hear your work before **Save my work**. If there is no way to choose yet, the page says **Your teacher has not chosen a way yet.**
+- **Show my work**: tap one of the ways your teacher chose, for example **Take a picture**, **Say it**, **Write it** or **Film it**. You see or hear your work before **Save my work**. If there is no way to show work yet, the tile is not on your page.
   ![How is it going? on the simple page: three faces](../img/en/student-simple-how.png)
 - After you save, a card says **Great job** with your name. Tap **OK** to go back.
 - **My achievements** shows your achievements as big pictures. Tap one to see what it is for. Under them are the next two achievements you can earn.

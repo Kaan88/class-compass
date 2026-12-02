@@ -659,6 +659,8 @@ Brief: `docs/design/s47-student-page.md`; design: `docs/design/mockups/student-p
   - [ ] Listen tried on a low-end Android phone and an iPhone with Turkish and English voices: a person's check
   - [ ] Simple tried with a few first and second graders, and the Turkish words read in place (Sare)
   - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
+- [x] S47 review fixes (D-277): Try again sends what is on the screen now and only the files still waiting; the Simple cap refuses only a change that brings a tile in (no lockout from Full); Show my work counts as off in Simple without a way; server gates for rewording a goal (Simple, own words off) and changing work (Show my work off); the panel counts co-teachers' modules; home links "From my teacher" without a goal and keeps My avatar without a subject; Full's "I did it!" and deletes leave the Saved line with the focus on the title; three Simple faces in one row, five with their words inside; one-row top bar on a 375 px phone; the calm homework card; tests for the points seen gate, the avatar picture tile, Pin to home; Windows visual baseline (`student-page-en/tr`, `student-page-simple-en/tr`) redone
+  - [ ] Guide screenshots of the student page (`student-page`, `student-simple`) redone with `npm run docs:screenshots`: they still show the worded Listen on a phone and Simple's Show my work tile without a way
 
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
