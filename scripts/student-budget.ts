@@ -30,7 +30,8 @@ import { gzipSync } from 'node:zlib';
  * the same in total (366.6 kB, 374.3 kB with an imported theme's lazy chunk).
  * S47 (D-276, 2026-12-02): the student page redesign (Simple and Full layouts, Listen, the special pages)
  * measured 358.2 / 11.4 kB at its base and 368.6 / 16.3 kB after S47d, 369.2 / 16.6 kB after the two
- * review rounds (D-277, D-278); the budget is unchanged. The Simple
+ * review rounds (D-277, D-278), 371.3 / 16.8 kB after the rebase on S46 and 371.6 / 16.9 kB after the
+ * fifth review (D-281); the budget is unchanged. The Simple
  * screens, the well-done card and Listen's reading engine are lazy, each with its own stylesheet.
  */
 export const STUDENT_BUDGET = { total: 460_000, entry: 26_000 } as const;
