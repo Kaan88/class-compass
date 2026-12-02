@@ -2465,11 +2465,13 @@ html:has(.cc-classroom) {
     opacity: 0;
   }
 }
-/* A card without a counter row (counters off): the tag's twin in the card's bottom-right corner instead, as wide as the
-   tag and over the same reserved column (and the card's padding), so it never reaches the name's column (S46 review: a
+/* A card without a count (counters off): the tag's twin in the card's bottom-right corner instead, as wide as the
+   tag and over the same reserved column (and the card's padding), so it never reaches the name's column nor the row's Late
+   chip or marks, which stay in the counter row's columns (fifth review: keyed on the count, not on an empty row, so a Late
+   child or a group mark no longer got a band over the whole row with the chip over its value). (S46 review: a
    wider pill covered the end of a long name's last line for 30 s). It shows the signed value only, at the tag's size (the
    sign carries plus or minus, with the dashed border for a minus; the icon and the words are in its accessible name). */
-.cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got {
+.cc-student-card:not(:has(> .cc-student-card__meta > .cc-student-card__count)) > .cc-student-card__just-got {
   grid-area: auto;
   inset: auto;
   inset-block-end: 0;
@@ -2484,7 +2486,7 @@ html:has(.cc-classroom) {
   font-size: calc(var(--cc-card-name, 1rem) * 0.84);
   line-height: 1;
 }
-.cc-student-card:is(:has(> .cc-student-card__meta:empty), :not(:has(> .cc-student-card__meta))) > .cc-student-card__just-got :is(svg, .cc-student-card__just-got-words) {
+.cc-student-card:not(:has(> .cc-student-card__meta > .cc-student-card__count)) > .cc-student-card__just-got :is(svg, .cc-student-card__just-got-words) {
   display: none;
 }
 .cc-classroom-bar {

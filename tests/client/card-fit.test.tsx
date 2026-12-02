@@ -290,6 +290,18 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     const none = cardWith([]);
     placeJustGot(none);
     expect(offsets(none)).toEqual(['', '', '', '']);
+    // Fifth review: no count but a Late chip or a mark in the row (counters off): the corner twin too, never a band over the whole
+    // row under the chip. The style sheet keys the twin on the count, not on an empty row.
+    for (const items of [[el('cc-att-chip', rect(0, 10, 40, 20))], [el('cc-student-card__mark', rect(0, 12, 25, 16))]]) {
+      const b = cardWith(items);
+      placeJustGot(b);
+      expect(offsets(b)).toEqual(['', '', '', '']);
+      expect(b.hasAttribute('data-compact')).toBe(false);
+    }
+    const twin = '.cc-student-card:not(:has(> .cc-student-card__meta > .cc-student-card__count)) > .cc-student-card__just-got';
+    expect(sheet).toContain(`${twin} {\n  grid-area: auto;\n  inset: auto;`);
+    expect(sheet).toContain(`${twin} :is(svg, .cc-student-card__just-got-words) {\n  display: none;`);
+    expect(sheet).not.toMatch(/__meta:empty\), :not\(:has\(> \.cc-student-card__meta\)\)\) > \.cc-student-card__just-got/u);
   });
 
   it('the style sheet: taps pass through the line, it covers the counter row only (left of the + button), and only a plus animates', () => {

@@ -174,8 +174,9 @@ const BAND_COVERS = ['cc-student-card__count', 'cc-student-card__week', 'cc-leve
  * too little room, it tries in turn: the same place with the signed value only (`data-compact`: no icon, no words, little
  * padding; the sign and the minus band's dashed border still tell plus from minus, the accessible name has all); covering the
  * marks too (never the chip or the notice), with the icon, then compact; and as the last resort the whole row, compact, under
- * the chip (which is drawn over a band). A card without a count (the corner twin, D-242) keeps the style sheet's place. Only
- * the band's own offsets and size change: nothing moves.
+ * the chip (which is drawn over a band). A card without a count, whatever else its row holds (a Late chip, a group mark), has
+ * the corner twin (D-242; the style sheet keys it on the count) and keeps the style sheet's place. Only the band's own offsets
+ * and size change: nothing moves.
  */
 export function placeJustGot(band: HTMLElement): void {
   const s = band.style;

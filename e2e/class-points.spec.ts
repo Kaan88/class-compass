@@ -587,7 +587,7 @@ test('S46 fourth review (D-242): on the card of a Late child the "just got" band
   }
 });
 
-for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with the counters off the "just got" line is the tag's twin in the bottom corner: never over a name, the tag or outside the card, and "+10" fits (${className}, 1280×720)`, async ({ page, browser }) => {
+for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with the counters off the "just got" line is the tag's twin in the bottom corner, also on a Late child's card (fifth review): never over a name, the tag, the Late chip or outside the card, and "+10" fits (${className}, 1280×720)`, async ({ page, browser }) => {
   test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
   test.setTimeout(120_000);
   await login(page, 'english');
@@ -599,7 +599,8 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
   const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
   const switched = ['counters', 'achievements', 'grouping', 'classPoints'];
   for (const m of switched) await setModule(page, ctx.id, m, m === 'classPoints');
-  await startLesson(page, ctx.id);
+  // Two Late children: their counter row holds the chip and no count (fifth review: the band covered that whole row, the chip over its value).
+  await startLesson(page, ctx.id, [roster[1]!.id, roster[5]!.id]);
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
   const d = await context.newPage();
   try {
@@ -610,6 +611,7 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
     await expect(d.locator('.cc-student-grid')).toHaveAttribute('data-corner', '');
     await expect(d.locator('.cc-student-card').first()).toBeVisible();
     await expect(d.locator('.cc-student-card__count')).toHaveCount(0);
+    await expect(d.locator('.cc-att-chip[data-status="late"]')).toHaveCount(2);
     await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
     const before = await boardBoxes(d);
     const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
@@ -628,14 +630,19 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
         if (!band) return [`${who}: no line`];
         band.querySelector('.cc-student-card__just-got-value')!.textContent = '+10';
         const out: string[] = [];
-        if (card.querySelector('.cc-student-card__meta')?.childElementCount) out.push(`${who}: the counter row is not empty`);
+        const chip = card.querySelector('.cc-att-chip');
+        if (!chip && card.querySelector('.cc-student-card__meta')?.childElementCount) out.push(`${who}: the counter row is not empty`);
         if (band.scrollWidth > band.clientWidth + 1) out.push(`${who}: "+10" does not fit the line`);
         const b = band.getBoundingClientRect();
         const c = card.getBoundingClientRect();
+        // The twin: in the card's bottom-right corner (inside its border), a small pill, on every card (with or without a chip).
+        const edge = Number.parseFloat(getComputedStyle(card).borderRightWidth) + 1;
+        if (c.right - b.right > edge || c.bottom - b.bottom > edge || b.width > c.width / 2) out.push(`${who}: the line is not the corner twin (${Math.round(c.right - b.right)}, ${Math.round(c.bottom - b.bottom)}, ${Math.round(b.width)} of ${Math.round(c.width)} px)`);
         if (b.left < c.left - 0.5 || b.right > c.right + 0.5 || b.top < c.top - 0.5 || b.bottom > c.bottom + 0.5) out.push(`${who}: the line is outside the card`);
         const hits = (r: DOMRect) => Math.min(r.right, b.right) - Math.max(r.left, b.left) > 0.5 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 0.5;
         const tag = card.querySelector(':scope > .cc-student-card__tag');
         if (tag && hits(tag.getBoundingClientRect())) out.push(`${who}: the line overlaps the tag`);
+        if (chip && hits(chip.getBoundingClientRect())) out.push(`${who}: the line overlaps the Late chip`);
         for (const name of card.querySelectorAll('.cc-student-card__name-text')) {
           const range = document.createRange();
           range.selectNodeContents(name);
