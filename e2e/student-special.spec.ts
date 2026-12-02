@@ -1,5 +1,5 @@
 /**
- * The student page's special states and Listen (S47d, D-274, D-275) on a phone at 375×812, on 3-A
+ * The student page's special states and Listen (S47d, D-274, D-275; UX-2, UX-6, UX-10, UX-11) on a phone at 375×812, on 3-A
  * English. Fictional demo data only; the goal made here is deleted before the child leaves.
  * - Listen with a stand-in device voice (headless Chromium has none): the first part (the h1) is
  *   outlined while it is read, a second tap stops and clears the outline; axe while reading;

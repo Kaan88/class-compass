@@ -51,7 +51,7 @@ function show(g: Goal) {
   return invalidate;
 }
 
-describe('Pin to home on the teacher Goals page (D-265)', () => {
+describe('Pin to home on the teacher Goals page (GOL-2, D-265)', () => {
   it('an open goal offers "Pin to home", which pins it for that child and refreshes the goals', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);

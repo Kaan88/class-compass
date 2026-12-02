@@ -49,7 +49,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { clearErrorToasts } from '../../lib/toast.ts';
 import { formatBytes, jpegName, looksLikeImage, prepareImage, preparePicture } from '../../lib/images.ts';
 import { Button } from '../../ui/Button.tsx';
-import { Alert } from '../../ui/Feedback.tsx';
+import { Alert, MissingLine, useMissing } from '../../ui/Feedback.tsx';
 import { Select, TextArea, TextField } from '../../ui/Fields.tsx';
 import { IconCamera, IconFile, IconFilm, IconImage, IconLink, IconMic, IconNote, IconPlus, IconSound, IconTrash, IconVideo } from '../../ui/icons.tsx';
 import { StepCount } from '../../ui/StepCount.tsx';
@@ -230,7 +230,7 @@ export function EvidenceAdder({
   const [progress, setProgress] = useState<{ name: string; video: boolean; percent: number } | null>(null);
   const [hints, setHints] = useState<{ body?: string; url?: string }>({});
   /** What a Save pressed too early said (cleared once something is added). */
-  const [missing, setMissing] = useState<string | null>(null);
+  const [missing, setMissing] = useMissing();
   const words = useRef<HTMLTextAreaElement>(null);
   const voice = useRef<VoiceControl>(null);
   const nextKey = useRef(1);
@@ -709,7 +709,7 @@ export function EvidenceAdder({
           <progress className="cc-progress" max={100} value={progress.percent} aria-label={t('evidence.sendingProgress')} />
         </div>
       ) : null}
-      {missing ? <Alert kind="warning">{missing}</Alert> : null}
+      <MissingLine missing={missing} />
       <div>
         <Button variant="primary" size={steps ? 'big' : 'md'} className={simple ? 'cc-student-wide' : ''} aria-busy={busy || undefined} onPress={() => void save()}>
           <IconPlus />

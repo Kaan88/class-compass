@@ -2,7 +2,7 @@
  * Feedback components: Toaster/UndoToast (UX-9), SaveStateBadge (UX-10), NeedsAttentionTray (UX-11),
  * EmptyState.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '../lib/i18n.tsx';
 import type { OutboxOp } from '../lib/outbox.ts';
 import { isRetryable, saveStateOf, type SaveState } from '../lib/outbox.ts';
@@ -208,6 +208,38 @@ export function EmptyState({ title, body, action, mascot = true }: { title: stri
       <h2 className="cc-h2">{title}</h2>
       {body ? <div className="cc-muted">{body}</div> : null}
       {action}
+    </div>
+  );
+}
+
+/** What a button pressed too early said (S47, D-267), with a count so saying it again is announced again. */
+export interface Missing {
+  text: string;
+  n: number;
+}
+
+/** State for `MissingLine`: `say(text)` shows (and announces) the line, also the same line again; `say(null)` clears it. */
+export function useMissing(): [Missing | null, (text: string | null) => void] {
+  const [missing, setMissing] = useState<Missing | null>(null);
+  const say = useCallback((text: string | null) => setMissing((m) => (text === null ? null : { text, n: (m?.n ?? 0) + 1 })), []);
+  return [missing, say];
+}
+
+/**
+ * "Say what is missing" (S47, D-267; S47 review): a warning line in a live region that is always on the
+ * page (hidden while empty), so a screen reader announces the line when it appears. A region inserted
+ * already holding its text is not reliably announced, and focus stays on the pressed button. The text
+ * is keyed by its count, so pressing again announces it again.
+ */
+export function MissingLine({ missing }: { missing: Missing | null }) {
+  return (
+    <div className={missing ? 'cc-alert cc-alert--warning' : 'cc-visually-hidden'} role="status" aria-atomic="true" data-testid="missing-line">
+      {missing ? (
+        <>
+          <IconAlert />
+          <div key={missing.n}>{missing.text}</div>
+        </>
+      ) : null}
     </div>
   );
 }

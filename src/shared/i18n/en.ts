@@ -507,6 +507,8 @@ export const en = {
   'student.simple.writeWhy': 'Write why',
   'student.simple.sayWhy': 'Say why',
   'student.simple.done': 'Done',
+  'student.simple.faceSaved': 'Your face is saved.',
+  'student.simple.faceSavedSound': 'Your face is saved. Only your recording is still waiting.',
   'student.done.title': 'Great job, {name}!',
   'student.done.teacherSees': 'Your teacher can see it.',
   'student.done.ok': 'OK',

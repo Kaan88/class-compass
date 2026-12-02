@@ -23,6 +23,7 @@ import { partsOf, startReading } from '../../src/client/student/listen.ts';
 import { voiceFor } from '../../src/client/student/listenVoice.ts';
 import { setSaveFailure } from '../../src/client/student/run.ts';
 import { clearAllToasts } from '../../src/client/lib/toast.ts';
+import { setDisplay } from '../../src/client/lib/display.ts';
 import { en, tr } from '../messages.ts';
 
 afterEach(() => {
@@ -113,12 +114,18 @@ function fakeSpeech(voices: { lang: string; localService?: boolean; name?: strin
   return { synth, said };
 }
 
-describe('Listen (D-274)', () => {
-  it('picks a voice of the page language: Turkish tr-*, English en-GB first, device voices first', () => {
+describe('Listen (UX-3, UX-6, D-274)', () => {
+  it('picks a voice of the page language: device voices before any online voice, then Turkish tr-*, English en-GB first', () => {
     const v = (lang: string, localService = true) => ({ lang, localService });
     expect(voiceFor([v('en-US'), v('tr-TR')], 'tr')?.lang).toBe('tr-TR');
     expect(voiceFor([v('en-US'), v('en-GB', false), v('en-GB')], 'en')).toEqual(v('en-GB'));
     expect(voiceFor([v('en_AU')], 'en')?.lang).toBe('en_AU');
+    // Any voice on the device beats an online one, whatever the dialect (Chrome on Windows: Google UK
+    // English online beside Microsoft Zira en-US on the device), so the screen's words stay on it.
+    expect(voiceFor([v('en-GB', false), v('en-US')], 'en')).toEqual(v('en-US'));
+    expect(voiceFor([v('en-GB', false), v('en-AU')], 'en')).toEqual(v('en-AU'));
+    expect(voiceFor([v('tr-TR', false), v('tr-TR')], 'tr')).toEqual(v('tr-TR'));
+    expect(voiceFor([v('en-US', false), v('en-GB', false)], 'en')).toEqual(v('en-GB', false));
     expect(voiceFor([v('en-US')], 'tr')).toBeNull();
   });
 
@@ -174,6 +181,44 @@ describe('Listen (D-274)', () => {
     expect(screen.queryByTestId('student-listen')).toBeNull();
   });
 
+  it('a subject switch on home stops the reading, as another screen does (S47 review)', async () => {
+    const { synth, said } = fakeSpeech([{ lang: 'en-GB' }]);
+    const p = page();
+    const maths = { ...p.subjects[0]!, subjectId: 'sub-ma', name: { en: 'Maths', tr: 'Matematik' } };
+    vi.stubGlobal('fetch', serving({ ...p, subjects: [p.subjects[0]!, maths] }));
+    app();
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: en['student.listen'] })));
+    await waitFor(() => expect(said.length).toBeGreaterThan(0));
+    synth.cancel.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Maths' })));
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(screen.getByTestId('student-listen').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('scrolls to the part being read without movement while the class has Movement off (S47 review)', () => {
+    fakeSpeech([{ lang: 'en-GB' }]);
+    const root = document.createElement('main');
+    root.innerHTML = '<h1>Hello</h1>';
+    document.body.append(root);
+    const h1 = root.querySelector('h1')!;
+    const scroll = vi.fn();
+    h1.scrollIntoView = scroll;
+    try {
+      for (const classAnimations of [false, true]) {
+        setDisplay({ classAnimations });
+        const said: { onstart?: ((e: Event) => void) | null }[] = [];
+        (window.speechSynthesis.speak as unknown as ReturnType<typeof vi.fn>).mockImplementation((u: { onstart?: ((e: Event) => void) | null }) => said.push(u));
+        const stop = startReading(root, 'en', () => undefined);
+        said[0]!.onstart?.(new Event('start'));
+        stop();
+      }
+      expect(scroll.mock.calls.map((c) => (c[0] as ScrollIntoViewOptions).behavior)).toEqual(['auto', 'smooth']);
+    } finally {
+      setDisplay({ classAnimations: true });
+      root.remove();
+    }
+  });
+
   it('hidden without speech synthesis, or without a voice for the page language', async () => {
     vi.stubGlobal('fetch', serving(page()));
     app();
@@ -190,7 +235,7 @@ describe('Listen (D-274)', () => {
   });
 });
 
-describe('Leave, the left page and loading (D-275)', () => {
+describe('Leave, the left page and loading (UX-10, STU-1, D-275)', () => {
   it('Leave asks first; No stays; Yes shows "You left your page" without a reload, its title focused', async () => {
     let ended = 0;
     vi.stubGlobal(
@@ -271,7 +316,7 @@ describe('Leave, the left page and loading (D-275)', () => {
   });
 });
 
-describe('home keeps every way in (S47 review)', () => {
+describe('home keeps every way in (STU-2, S47 review)', () => {
   it('no goal, but the teacher wrote: "From my teacher" leads to My goals with the feedback', async () => {
     const base = page({}, []);
     const goals = base.subjects[0]!.sections[0]!.data as StudentGoalsSection;
@@ -302,7 +347,7 @@ describe('home keeps every way in (S47 review)', () => {
   });
 });
 
-describe('offline and a save that could not be done (D-275)', () => {
+describe('offline and a save that could not be done (UX-10, UX-11, D-275)', () => {
   it('the offline line follows the device’s online and offline events', async () => {
     vi.stubGlobal('fetch', serving(page()));
     app();

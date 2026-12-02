@@ -5329,6 +5329,13 @@ html:has(.cc-classroom) {
   height: 1.2rem;
   flex: none;
 }
+/* The last face and its words stay on one line; the words wrap beside the face (S47 review). */
+.cc-student__kicker--face {
+  flex-wrap: nowrap;
+}
+.cc-student__kicker--face > span {
+  min-width: 0;
+}
 .cc-student-wide.cc-btn {
   width: 100%;
   white-space: normal;

@@ -1,5 +1,6 @@
 /**
- * The Simple layout of the student page (S47c, D-271 to D-273) on a phone at 375×812, on the demo's
+ * The Simple layout of the student page (S47c, D-271 to D-273; STU-1, STU-2, GOL-2, GOL-4, UX-2, UX-3,
+ * UX-6) on a phone at 375×812, on the demo's
  * class 2-D, which starts Simple as a new grade-2 class does (D-261). Fictional demo data only. 2-D's
  * English settings and its class language are put back in `finally`.
  * - home: big tiles in the teacher's order, no New goal tile, one calm next step without a goal;

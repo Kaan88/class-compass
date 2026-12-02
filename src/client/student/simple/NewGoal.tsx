@@ -15,7 +15,7 @@ import { FULL_VIEW } from '../../../shared/studentPage.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { Alert } from '../../ui/Feedback.tsx';
+import { MissingLine, useMissing } from '../../ui/Feedback.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconPencil } from '../../ui/icons.tsx';
 import { TopicPicto } from '../../ui/pictos.tsx';
@@ -44,7 +44,7 @@ export function SimpleNewGoal({ data, subjectId, nav, go, finish, view = FULL_VI
   const [text, setText] = useState('');
   const [hint, setHint] = useState<string>();
   /** What "This is my goal" said when nothing was chosen yet. */
-  const [missing, setMissing] = useState<string | null>(null);
+  const [missing, setMissing] = useMissing();
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const own = view.ownGoal;
@@ -173,7 +173,7 @@ export function SimpleNewGoal({ data, subjectId, nav, go, finish, view = FULL_VI
           <TextArea label={t('student.myGoalWords')} rows={3} value={text} onChange={(v) => (setText(v), setHint(undefined))} maxLength={500} errorMessage={hint} inputRef={box} />
         </div>
       ) : null}
-      {missing ? <Alert kind="warning">{missing}</Alert> : null}
+      <MissingLine missing={missing} />
       <Button variant="primary" size="big" className="cc-student-wide" aria-busy={busy || undefined} onPress={() => void save()}>
         <IconCheck />
         {t('student.simple.thisIsMyGoal')}

@@ -500,6 +500,8 @@ export const tr = {
   'student.simple.writeWhy': 'Nedenini yaz',
   'student.simple.sayWhy': 'Nedenini söyle',
   'student.simple.done': 'Tamam',
+  'student.simple.faceSaved': 'Yüzün kaydedildi.',
+  'student.simple.faceSavedSound': 'Yüzün kaydedildi. Yalnızca ses kaydın bekliyor.',
   'student.done.title': 'Harikasın, {name}!',
   'student.done.teacherSees': 'Öğretmenin görebilir.',
   'student.done.ok': 'Tamam',

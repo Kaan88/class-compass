@@ -484,6 +484,21 @@ describe('school-year rollover (DAT-1, DAT-2)', () => {
     expect(audit.n).toBe(1);
   });
 
+  it('a class the rollover makes starts its student page by its new grade: grade 1 to 2 Simple, grade 2 to 3 Full (D-261, STU-2)', async () => {
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { grade: 1 }));
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3b.id}`, { grade: 2 }));
+    const body = { fromYearId: s.year.id, name: '2027–2028', startsOn: '2027-09-01', endsOn: '2028-06-30', copyClasses: true, copyAssignments: false, promote: false, archiveOld: false };
+    const r = await ok(s.admin.post('/api/admin/rollover/apply', { ...body, confirm: '2026–2027' }));
+    expect(r).toMatchObject({ classesCreated: 2 });
+    const made = env.db.$client
+      .prepare('select c.grade, c.student_page_start_layout as layout from classes c join school_years y on y.id = c.school_year_id where y.name = ? order by c.grade')
+      .all('2027–2028') as Array<{ grade: number; layout: string }>;
+    expect(made).toEqual([
+      { grade: 2, layout: 'simple' },
+      { grade: 3, layout: 'full' },
+    ]);
+  });
+
   it('leaves out a class that ends with the year (graduating) and uses the names typed in the preview', async () => {
     const kid = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Ece Deniz Kaya' });
     const body = { fromYearId: s.year.id, name: '2027–2028', startsOn: '2027-09-01', endsOn: '2028-06-30', copyClasses: true, copyAssignments: true, promote: true, archiveOld: true, excludeClassIds: [s.c3b.id], classNames: { [s.c3a.id]: '4-Owls' } };

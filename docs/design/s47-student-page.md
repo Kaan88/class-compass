@@ -1,6 +1,6 @@
 # S47 Student page redesign: Simple and Full layouts (brief)
 
-Status: brief, 2026-12-02. S47a is built (settings, server checks, teacher panel, pin, stars; D-260 to D-265 and D-269 recorded; migration `drizzle/0049_s47_student_page.sql`, which is **deleted and generated again after the final rebase on `origin/main`**, AGENTS.md Stage workflow step 4). S47b is built (one frame, home goal card, goal list and one-goal screen, Full in the new design; D-266 to D-268 and D-270). S47c is built (the Simple layout; D-271 to D-273). S47d is built (Listen, the special pages, guides, pictures, the budget; D-274 to D-276); open are the person checks of section 9. The owner's decisions below are final; a builder works
+Status: brief, 2026-12-02. S47a is built (settings, server checks, teacher panel, pin, stars; D-260 to D-265 and D-269 recorded; migration `drizzle/0049_s47_student_page.sql`, which is **deleted and generated again after the final rebase on `origin/main`**, AGENTS.md Stage workflow step 4). S47b is built (one frame, home goal card, goal list and one-goal screen, Full in the new design; D-266 to D-268 and D-270). S47c is built (the Simple layout; D-271 to D-273). S47d is built (Listen, the special pages, guides, pictures, the budget; D-274 to D-276). Three review rounds are fixed (D-277, D-278, D-279; the third also retook the guide screenshots of the student page). Open are the person and CI checks of section 9. The owner's decisions below are final; a builder works
 from this file, part by part, in the order of "Build parts". Decision numbers D-260 onward belong to
 S47 (the parallel stage S46, Class Points round 2, holds D-241 to D-259). All names in this file and in
 the mockup are fictional.
@@ -500,6 +500,10 @@ changing the budget:
 6. **The budget**: watch it per part, not at the end.
 
 ## 9. Open after S47 (person checks, not build work)
+
+Build work still open at the end of S47: none. The guide screenshots of the student page (`student-page`,
+`student-simple`, `student-simple-how`) were retaken in the third review (D-279); retake them again with
+`npm run docs:screenshots` after any later change to a student screen they show.
 
 - Listen with Turkish and English voices on a low-end Android phone and an iPhone.
 - Simple tried with a few first and second graders (Sare).

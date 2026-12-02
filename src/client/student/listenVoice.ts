@@ -20,14 +20,18 @@ export function speechEngine(): SpeechSynthesis | null {
 
 /**
  * The voice for the page's language: Turkish `tr-*`; English en-GB, then en-US, then any `en-*`.
- * Voices on the device itself first (they also work offline). Null when the device has none.
+ * Voices on the device itself always first, whatever their dialect (they send nothing anywhere and also
+ * work offline); an online voice only when the device has no voice of its own. Null when it has none.
  */
 export function voiceFor<V extends VoiceLike>(voices: readonly V[], locale: Locale): V | null {
   const mine = voices.filter((v) => {
     const lang = v.lang.toLowerCase().replace('_', '-');
     return lang === locale || lang.startsWith(`${locale}-`);
   });
-  const rank = (v: V) => (locale === 'en' ? (/^en[-_]gb/iu.test(v.lang) ? 0 : /^en[-_]us/iu.test(v.lang) ? 1 : 2) : 0) * 2 + (v.localService ? 0 : 1);
+  // Where the voice runs comes before the dialect: an online voice sends the words it reads (a child's
+  // name, goal, entries) to a speech service, so any voice on the device wins over any online one.
+  const dialect = (v: V) => (locale === 'en' ? (/^en[-_]gb/iu.test(v.lang) ? 0 : /^en[-_]us/iu.test(v.lang) ? 1 : 2) : 0);
+  const rank = (v: V) => (v.localService ? 0 : 3) + dialect(v);
   return [...mine].sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 

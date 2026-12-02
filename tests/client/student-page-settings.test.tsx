@@ -72,7 +72,7 @@ function mount(panel: ReturnType<typeof panelOf>) {
   return puts;
 }
 
-describe('Student page panel (D-260, D-262)', () => {
+describe('Student page panel (UX-3, D-260, D-262)', () => {
   it('Simple: six tiles at most, said in words; a module that is off is a note, not a switch', async () => {
     const s = defaultStudentPageSettings('simple');
     const puts = mount(panelOf(s, owned({ homework: 'on' })));
@@ -117,7 +117,7 @@ describe('Student page panel (D-260, D-262)', () => {
   });
 });
 
-describe('the panel and the Simple cap (S47 review)', () => {
+describe('the panel and the Simple cap (UX-6, S47 review)', () => {
   const noMedia = () => ({ ...owned(), media: { photos: false, audio: false, video: false, documents: true, avatarPictures: false } });
   const panelNoMedia = (settings: StudentPageSettings) => ({ ...panelOf(settings, noMedia()), view: effectivePage(settings, { modules: { goals: true, classPoints: true, achievements: true, homework: true }, media: { photos: false, audio: false, video: false } }) });
 
@@ -149,7 +149,7 @@ describe('the panel and the Simple cap (S47 review)', () => {
   });
 });
 
-describe('the student home follows the view (D-262)', () => {
+describe('the student home follows the view (STU-5, D-262)', () => {
   const goalsData = { goals: [], evidence: [], feedback: [], categories: [], presets: [], outcomes: DEFAULT_GOAL_OUTCOMES, canWrite: true, textLimits: { minGoalWords: 3, minGoalLetters: 12 }, starters: [], homeGoalId: null };
   const sections: StudentPageSection[] = [
     { key: 'goals', data: goalsData },

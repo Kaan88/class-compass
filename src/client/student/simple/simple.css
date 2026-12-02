@@ -25,6 +25,22 @@
   flex: none;
   color: var(--cc-accent-strong);
 }
+/* The face once it is saved (only a recording may still wait): shown, not offered again (S47 review). */
+.cc-simple__savedface {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+}
+.cc-simple__savedface .cc-face {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+}
+.cc-simple__savedface > span {
+  min-width: 0;
+  gap: 0.15rem;
+}
 /* Three faces get the room five share: bigger faces, one row down to a 320 px phone (one under the
    other at large text). The track is small enough for three in a card at 320 px (S47 review: 5.5rem
    put "Great!" alone on a second row at 375 and 390 px). */

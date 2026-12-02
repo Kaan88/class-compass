@@ -8,8 +8,9 @@
  * - "Done" needs only a face; pressed without one it says "Tap a face first." (D-267). With "Say why"
  *   open, Done stops a recording still running and keeps it (S47 review: a child often taps Done while
  *   still talking); with nothing recorded it says "Record something first."
- * - The face (with any words) is saved first, then the recording. Once the face is saved the extras are
- *   put away and the recording waiting is kept apart from them, so Try again sends just that recording,
+ * - The face (with any words) is saved first, then the recording. Once the face is saved the faces and
+ *   the extras are put away (the saved face shows with "Your face is saved", never faces that do nothing
+ *   when tapped) and the recording waiting is kept apart from them, so Try again sends just that recording,
  *   nothing twice and nothing new unseen (S47 review). "Could not be saved" and Try again appear only
  *   when the server could not be reached; a refusal says why in its toast (D-275); a refused recording
  *   is let go, so Done then finishes with the face.
@@ -25,7 +26,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { goalText } from '../../modules/goals/shared.tsx';
 import { VoiceRecorder, type VoiceControl } from '../../modules/goals/VoiceRecorder.tsx';
 import { Button } from '../../ui/Button.tsx';
-import { Alert } from '../../ui/Feedback.tsx';
+import { Alert, MissingLine, useMissing } from '../../ui/Feedback.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconMic, IconPencil, IconPlus, IconTarget } from '../../ui/icons.tsx';
 import { Choice, focusBox, StepCount, useSaveCheck, useStudentRun } from '../common.tsx';
@@ -46,7 +47,7 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
   const [hint, setHint] = useState<string>();
   const [recording, setRecording] = useState<Blob | null>(null);
   /** What Done said when no face was chosen. */
-  const [missing, setMissing] = useState<string | null>(null);
+  const [missing, setMissing] = useMissing();
   /**
    * Null until the face is saved; then the recording still to send (null when none or once it is
    * sent). Kept apart from the extras, which are put away then, so Try again sends exactly this.
@@ -77,13 +78,16 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
         <span className="cc-student-empty__pic">
           <IconTarget />
         </span>
-        <p className="cc-student-empty__words">{t('student.how.needGoal')}</p>
+        {/* New goal only while the child may add one (D-262); otherwise the teacher gives the goal (as Full). */}
+        <p className="cc-student-empty__words">{t(view.newGoal ? 'student.how.needGoal' : 'student.goals.none')}</p>
         {view.newGoal ? (
           <Button variant="primary" size="big" onPress={() => go({ screen: 'newGoal', subject: subjectId })}>
             <IconPlus />
             {t('student.tile.newGoal')}
           </Button>
-        ) : null}
+        ) : (
+          <p className="cc-muted">{t('student.goals.teacherWill')}</p>
+        )}
       </div>
     );
 
@@ -184,31 +188,42 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
       <h2 id="how-q" className="cc-h2">
         {t('student.how.what')}
       </h2>
-      <div className="cc-student-faces" role="group" aria-label={t('student.how.what')} data-count={values.length}>
-        {values.map((n) => (
-          <Choice
-            key={n}
-            icon={
-              <>
-                {face === n ? (
-                  <span className="cc-student-tick" aria-hidden="true">
-                    <IconCheck />
-                  </span>
-                ) : null}
-                <StudentFace value={n} />
-              </>
-            }
-            label={t(faceWord(n))}
-            selected={face === n}
-            onPress={() => {
-              if (saved) return;
-              setFace(n);
-              setMissing(null);
-            }}
-            testId={`how-face-${n}`}
-          />
-        ))}
-      </div>
+      {saved && face !== null ? (
+        // The face is saved (only a recording may still wait): it shows as saved, not as faces that
+        // look tappable and do nothing (D-267, S47 review).
+        <p className="cc-row cc-simple__savedface" data-testid="how-face-saved">
+          <StudentFace value={face} />
+          <span className="cc-stack">
+            <strong>{t(faceWord(face))}</strong>
+            <span>{t(saved.sound ? 'student.simple.faceSavedSound' : 'student.simple.faceSaved')}</span>
+          </span>
+        </p>
+      ) : (
+        <div className="cc-student-faces" role="group" aria-label={t('student.how.what')} data-count={values.length}>
+          {values.map((n) => (
+            <Choice
+              key={n}
+              icon={
+                <>
+                  {face === n ? (
+                    <span className="cc-student-tick" aria-hidden="true">
+                      <IconCheck />
+                    </span>
+                  ) : null}
+                  <StudentFace value={n} />
+                </>
+              }
+              label={t(faceWord(n))}
+              selected={face === n}
+              onPress={() => {
+                setFace(n);
+                setMissing(null);
+              }}
+              testId={`how-face-${n}`}
+            />
+          ))}
+        </div>
+      )}
       {face !== null && !saved ? (
         <div className="cc-stack cc-simple__extras">
           <p className="cc-muted">{t('student.simple.tellMore')}</p>
@@ -239,7 +254,7 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
           ) : null}
         </div>
       ) : null}
-      {missing ? <Alert kind="warning">{missing}</Alert> : null}
+      <MissingLine missing={missing} />
       {failed ? <Alert kind="warning">{t('student.saveFailed')}</Alert> : null}
       <Button variant="primary" size="big" className="cc-student-wide" aria-busy={busy || undefined} onPress={() => void save()} data-testid="simple-how-done">
         <IconCheck />

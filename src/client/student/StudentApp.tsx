@@ -153,7 +153,7 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
 
 /**
  * Listen (S47d, D-274): reads the screen aloud with the device's own voice; a second tap stops, and so
- * does going to another screen (`stopKey`) or changing the language. Hidden where the device has no
+ * does going to another screen, subject or goal (`stopKey`) or changing the language. Hidden where the device has no
  * speech synthesis or no voice for the page's language. On home it carries its word; elsewhere it is
  * round with its name, like Help. The reading engine is loaded on the first tap.
  */
@@ -487,7 +487,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     }
     onLeft();
   };
-  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${step}|${card ? 1 : 0}`} /> : null);
+  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}`} /> : null);
   const bar = (place: 'home' | 'screen' | 'help' | 'none', listen = false) => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} listen={listenFor(listen, place !== 'home')} />;
   // No connection (D-275): the device says so, or the last refresh of the page could not reach the server.
   const offline = !online || q.error instanceof TypeError;

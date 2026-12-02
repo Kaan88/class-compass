@@ -99,9 +99,10 @@ export function GoalCard({ goal, data, subjectId, go, hero = false }: { goal: Go
             {goal.status === 'achieved' ? t('student.goals.doneTag') : t('goals.status.archived')}
           </span>
         ) : face !== null ? (
-          <span className="cc-student__kicker">
+          <span className="cc-student__kicker cc-student__kicker--face">
             <StudentFace value={face} className="cc-face--sm" />
-            {t('student.goals.lastTime', { face: t(faceWord(face)) })}
+            {/* Its own item that may wrap beside the face, so the face never stands alone on a line. */}
+            <span>{t('student.goals.lastTime', { face: t(faceWord(face)) })}</span>
           </span>
         ) : null}
       </span>

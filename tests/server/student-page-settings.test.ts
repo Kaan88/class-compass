@@ -57,7 +57,7 @@ afterEach(async () => {
   await fsp.rm(root, { recursive: true, force: true });
 });
 
-describe('settings per class+subject and their defaults (D-260, D-261)', () => {
+describe('settings per class+subject and their defaults (STU-2, D-260, D-261)', () => {
   it('an existing class is Full with every tile on, in today\'s order; the page carries the view', async () => {
     const p = await ok(panel(s.teacherA, s.ctxA.id));
     expect(p.settings).toEqual(defaultStudentPageSettings('full'));
@@ -120,7 +120,7 @@ describe('settings per class+subject and their defaults (D-260, D-261)', () => {
   });
 });
 
-describe('the Simple cap and tiles whose module is off (D-262)', () => {
+describe('the Simple cap and tiles whose module is off (STU-5, D-262)', () => {
   it('refuses a seventh tile; a module switched on later is clamped on read; a module-off tile keeps its switch', async () => {
     await change((x) => {
       x.layout = 'simple';
@@ -215,7 +215,7 @@ describe('the Simple cap and tiles whose module is off (D-262)', () => {
   });
 });
 
-describe('off means off for the goals tiles (D-262, D-263, D-264)', () => {
+describe('off means off for the goals tiles (STU-5, GOL-2, GOL-4, STU-8, D-262, D-263, D-264)', () => {
   it('New goal off refuses a goal; Simple without own words takes ready goals only', async () => {
     await change((x) => {
       x.full.on.newGoal = false;
@@ -378,7 +378,7 @@ describe('off means off for the goals tiles (D-262, D-263, D-264)', () => {
   });
 });
 
-describe('points and avatar tiles (D-262)', () => {
+describe('points and avatar tiles (STU-5, D-262)', () => {
   it('My points off: the section is not built and choosing a character is refused', async () => {
     await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/classPoints`, { enabled: true }));
     expect(english(await ok(adaPhone.get('/api/student/page'))).sections.map((x: any) => x.key)).toContain('classPoints');
@@ -428,7 +428,7 @@ describe('points and avatar tiles (D-262)', () => {
   });
 });
 
-describe('the goal on home (D-265)', () => {
+describe('the goal on home (STU-2, GOL-2, D-265)', () => {
   it('the newest open goal unless a teacher pinned one; one pin per student and subject; closed goals fall back', async () => {
     const first = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: READ_WEEKLY }));
     env.clock.advance(60_000);

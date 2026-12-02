@@ -10,6 +10,7 @@
  * One utterance per part, so the outline follows the voice (its `start` event), not a guess of the time.
  */
 import type { Locale } from '../../shared/i18n/index.ts';
+import { getDisplay, motionAllowed } from '../lib/display.ts';
 import { speechEngine, voiceFor } from './listenVoice.ts';
 import './listen.css';
 
@@ -77,7 +78,8 @@ export function startReading(root: Element, locale: Locale, onDone: () => void):
     end();
     return () => undefined;
   }
-  const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The class's Movement switch and the device's reduced motion, as everywhere else (S47 review).
+  const calm = !motionAllowed(getDisplay());
   synth.cancel();
   parts.forEach(({ el, text }, i) => {
     const u = new SpeechSynthesisUtterance(text);

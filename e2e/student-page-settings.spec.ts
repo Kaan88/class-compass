@@ -1,5 +1,5 @@
 /**
- * The teacher's Student page panel (S47, D-260 to D-262) on a phone at 375×812. Fictional demo data only.
+ * The teacher's Student page panel (S47, D-260 to D-262; STU-5 off means off, UX-6) on a phone at 375×812. Fictional demo data only.
  * 3-A English's settings and its Class Points switch are put back in `finally`, so later specs see a Full
  * page with every tile, as before.
  * - the panel opens from Class setup, has no serious axe finding and no sideways scroll;

@@ -124,7 +124,7 @@ function Harness({ show, start, done }: { show: (p: { nav: StudentNav; go: NavAp
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-describe('Simple home (D-271, D-273)', () => {
+describe('Simple home (UX-2, UX-6, D-271, D-273)', () => {
   it('shows at most five tiles after My goals, in the teacher’s order; New goal is a button inside My goals, never a tile', () => {
     const order = ['avatar', 'achievements', 'homework', 'points', 'showMyWork', 'howIsItGoing', 'newGoal'] as const;
     const settings = defaultStudentPageSettings('simple');
@@ -145,7 +145,7 @@ describe('Simple home (D-271, D-273)', () => {
   });
 });
 
-describe('Simple New goal (D-271)', () => {
+describe('Simple New goal (GOL-2, UX-3, D-271)', () => {
   it('two steps; "This is my goal" says "Tap a goal first." before a choice; a ready goal ends on the well-done card', async () => {
     const calls: Array<[string, RequestInit | undefined]> = [];
     vi.stubGlobal(
@@ -185,9 +185,36 @@ describe('Simple New goal (D-271)', () => {
   });
 });
 
-describe('Simple How is it going? (D-263, D-264, D-271)', () => {
+describe('Simple How is it going? (GOL-2, GOL-3, GOL-4, UX-6, UX-10, UX-11, D-263, D-264, D-271)', () => {
   const mount = (view: StudentPageView, m = media, done?: (...a: unknown[]) => void) =>
     render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} done={done} show={(p) => <SimpleHowIsItGoing data={section()} subjectId="sub-en" media={m} titleId="t" view={view} {...p} />} />));
+
+  it('no goal yet: New goal while children may add one, otherwise "Your teacher will give you a goal." (D-262, S47 review)', () => {
+    const none = section({ goals: [], homeGoalId: null });
+    render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} show={(p) => <SimpleHowIsItGoing data={none} subjectId="sub-en" media={media} titleId="t" view={simpleView()} {...p} />} />));
+    expect(screen.getByText(en['student.how.needGoal'])).toBeTruthy();
+    expect(screen.getByRole('button', { name: en['student.tile.newGoal'] })).toBeTruthy();
+    cleanup();
+    render(wrap(<Harness start={{ ...HOME, screen: 'howIsItGoing' }} show={(p) => <SimpleHowIsItGoing data={none} subjectId="sub-en" media={media} titleId="t" view={{ ...simpleView(), newGoal: false }} {...p} />} />, 'tr'));
+    expect(screen.queryByText(tr['student.how.needGoal'])).toBeNull();
+    expect(screen.queryByRole('button', { name: tr['student.tile.newGoal'] })).toBeNull();
+    expect(screen.getByText(tr['student.goals.none'])).toBeTruthy();
+    expect(screen.getByText(tr['student.goals.teacherWill'])).toBeTruthy();
+  });
+
+  it('"Tap a face first." is said in a live region that is always on the page, and again on a second press (S47 review)', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    mount(simpleView());
+    const line = screen.getByTestId('missing-line');
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.textContent).toBe('');
+    fireEvent.click(screen.getByTestId('simple-how-done'));
+    expect(screen.getByTestId('missing-line')).toBe(line);
+    const first = within(line).getByText(en['student.missing.face']);
+    fireEvent.click(screen.getByTestId('simple-how-done'));
+    // A new text node: the region announces it again.
+    expect(within(line).getByText(en['student.missing.face'])).not.toBe(first);
+  });
 
   it('three faces are 1, 3 and 5; five faces are 1 to 5; each with its word', () => {
     mount(simpleView({ faces: 3 }));
@@ -249,6 +276,10 @@ describe('Simple How is it going? (D-263, D-264, D-271)', () => {
     // The face is saved: the extras are put away, so nothing can change what Try again sends (S47 review).
     expect(screen.queryByRole('button', { name: en['student.simple.sayWhy'] })).toBeNull();
     expect(screen.queryByRole('button', { name: en['student.simple.writeWhy'] })).toBeNull();
+    // The faces show as saved, not as buttons that do nothing when tapped (D-267, S47 review).
+    expect(screen.queryByTestId('how-face-1')).toBeNull();
+    expect(screen.getByTestId('how-face-saved').textContent).toContain(en['student.simple.faceSavedSound']);
+    expect(screen.getByTestId('how-face-saved').textContent).toContain(en['student.how.face.3']);
     uploadFails = false;
     await act(async () => fireEvent.click(again));
     await waitFor(() => expect(done).toHaveBeenCalled());
@@ -302,7 +333,7 @@ describe('Simple How is it going? (D-263, D-264, D-271)', () => {
   });
 });
 
-describe('Simple Show my work (D-271)', () => {
+describe('Simple Show my work (GOL-4, D-271)', () => {
   const props = { media: { photos: false, audio: true, documents: true, video: false }, idPrefix: 'w', upload: vi.fn(), add: vi.fn(), run: vi.fn(), layout: 'steps' as const, simple: true };
 
   it('only the teacher’s ways the school allows, as big tiles with short words; none left says so', () => {
@@ -362,7 +393,7 @@ describe('Simple Show my work (D-271)', () => {
   });
 });
 
-describe('the well-done card (D-271)', () => {
+describe('the well-done card (UX-10, D-271)', () => {
   const simplePage = (goals: Goal[]) => ({
     student: { fullName: 'Deniz Örnek', initials: 'DÖ', avatarHue: 120 },
     className: '2-Demo',
@@ -410,7 +441,7 @@ describe('the well-done card (D-271)', () => {
   });
 });
 
-describe('Simple My achievements (D-273)', () => {
+describe('Simple My achievements (STU-2, D-273)', () => {
   const badge = (id: string, isNew = false) => ({ id, awardId: `a-${id}`, key: id, name: { en: `Badge ${id}` }, description: { en: `For ${id}` }, icon: 'star', tier: 'bronze' as const, category: 'teacher' as const, awardedAt: Date.UTC(2026, 10, 20), by: 'Ms Example', isNew });
   const locked = (id: string, current: number) => ({ id, key: id, name: { en: `Next ${id}` }, description: { en: `Do ${id}` }, icon: 'star', tier: 'silver' as const, category: 'goals' as const, progress: { current, target: 5 } });
 
@@ -435,7 +466,7 @@ describe('Simple My achievements (D-273)', () => {
   });
 });
 
-describe('Simple My avatar (D-272)', () => {
+describe('Simple My avatar (STU-2, D-272)', () => {
   const info = { spec: READY_MADE[0]!, generated: READY_MADE[0]!, locked: false, fallback: 'generated' as const, earned: [], picture: { state: 'open' as const, approvedUrl: null, pending: null, refused: null } };
   it('ready-made avatars and Surprise me, no "Make my own"; the own picture stays (with approval)', async () => {
     render(wrap(<AvatarPanel info={info} name="Ada" mode="simple" onPicture={() => {}} />));
