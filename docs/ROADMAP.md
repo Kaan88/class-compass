@@ -667,6 +667,14 @@ Brief: `docs/design/s47-student-page.md`; design: `docs/design/mockups/student-p
 - [x] S47 fourth review fixes (D-280): How is it going? from one goal returns to that goal and Back then goes to My goals (`finish` counts the steps' own entries, `ccStart`); progress bars drawn in the theme (accent-strong on accent-soft) instead of the browser's green on grey; Listen reads Delete in a list item on its own; the guides say Full needs a few words with a face
 - [x] S47 fifth review fixes (D-281 and notes in D-262, D-274, D-277, D-280): home and My goals offer one next step when no goal is open; Listen reads Delete's question and Change my words apart from the entry; My avatar says the class sees the picture; whole words at 320 px (badges, home tiles), faces inside their borders, room around the chosen character, balanced big buttons; the level line, "8 of 10" and the reward rows wrap at 200 % text; server gates: Simple changes the words of work only with Write it, a Say why move needs school voice, practice lines count as own words, the character image checks My points; the Student page panel picture shows the "Not shown" note; budget 371.3 / 16.8 kB after the rebase on S46, 371.6 / 16.9 kB after these fixes
 
+## S48 Three owner items: one account chooser, "by when" for goals, whole words (owner 2026-12-02)
+
+Brief: `docs/design/s48-todos.md`. Decisions D-282 onward. Not deployed.
+
+- [ ] S48a (D-282, D-283): same-email accounts get the account chooser on every sign-in path: one email for an address that several email-link accounts share, the chooser after its link or code; after a passkey, the passkey's account or a sign-in email for another account with that verified address
+- [ ] S48b (D-284, D-285): goals' "by when" date: shown on the child's goal card and goal screen (Simple and Full), set by the child on their own open goals, a calm "Soon" mark, the teacher's `goalDueSoon` notification three days ahead
+- [ ] S48c (D-286): fit audit of every screen (both languages, 320 / 375 px, tablet, board, the three built-in themes on the student page) with `wordBreaks`; mid-word breaks fixed; `e2e/word-breaks.spec.ts` keeps them out
+
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.
 - [x] Fable-model audit of the whole difference since production `4a770f2` (8 lenses, 3 skeptics per finding, a completeness pass) and an ultrareview of `src/server`: 26 distinct findings, none critical or high
