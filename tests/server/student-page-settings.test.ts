@@ -326,10 +326,55 @@ describe('off means off for the goals tiles (D-262, D-263, D-264)', () => {
     await change((x) => {
       x.simple.on.howIsItGoing = false;
     });
+    expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, goalId: goal.id, kind: 'audio', fileId: file.id }))).toBe('TILE_OFF');
+    // ... and no upload either: the file could not become work anywhere on the page (S47 review).
     const m2 = multipart(mp3(), 'why2.mp3', 'audio/mpeg');
-    const file2 = await ok(adaPhone.req('POST', '/api/student/files?kind=audio', m2.body, m2.headers));
-    expect(reasonOf(await adaPhone.post('/api/student/evidence', { subjectId: s.english.id, goalId: goal.id, kind: 'audio', fileId: file2.id }))).toBe('TILE_OFF');
+    const refused = await adaPhone.req('POST', '/api/student/files?kind=audio', m2.body, m2.headers);
+    expect(refused.status).toBe(403);
+    expect(reasonOf(refused)).toBe('TILE_OFF');
     await setMedia('media.evidenceAudio', false);
+  });
+
+  it('an upload needs a subject whose page could take it: Show my work on, in Simple a way of its kind, or Say why (S47 review)', async () => {
+    await setMedia('media.evidenceAudio', true);
+    try {
+      const send = (kind: 'audio' | 'document') => {
+        const m = kind === 'audio' ? multipart(mp3(), 'my story.mp3', 'audio/mpeg') : multipart(Buffer.from('My story.'), 'my story.txt', 'text/plain');
+        return adaPhone.req('POST', `/api/student/files?kind=${kind}`, m.body, m.headers);
+      };
+      // Full with Show my work on: any kind the school allows.
+      await ok(send('audio'));
+      await ok(send('document'));
+      // Full with Show my work off: refused before anything is stored.
+      await change((x) => {
+        x.full.on.showMyWork = false;
+      });
+      const off = await send('audio');
+      expect(off.status).toBe(403);
+      expect(reasonOf(off)).toBe('TILE_OFF');
+      // Simple with Show my work on: only the kinds of its ways (never a document; voice only while its way is on).
+      await change((x) => {
+        x.layout = 'simple';
+        x.simple.on.showMyWork = true;
+        x.simple.on.howIsItGoing = false;
+        x.ways = { camera: true, voice: false, text: true, video: false };
+      });
+      expect(reasonOf(await send('document'))).toBe('TILE_OFF');
+      expect(reasonOf(await send('audio'))).toBe('TILE_OFF');
+      await change((x) => {
+        x.ways.voice = true;
+      });
+      await ok(send('audio'));
+      // Say why: a voice recording while How is it going? is on and the school allows voice, Show my work off.
+      await change((x) => {
+        x.ways.voice = false;
+        x.simple.on.showMyWork = false;
+        x.simple.on.howIsItGoing = true;
+      });
+      await ok(send('audio'));
+    } finally {
+      await setMedia('media.evidenceAudio', false);
+    }
   });
 });
 

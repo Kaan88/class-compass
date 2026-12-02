@@ -34,7 +34,7 @@ import { categoryName, categoryNamesOf, categoryUsable, getCategory, getPreset, 
 import { studentStarters } from './starters.ts';
 import { classLocales, studentPageLanguage } from '../../../shared/classLanguage.ts';
 import { FACE_VALUES, mayRewordGoal, type SimpleWay, type StudentPageView } from '../../../shared/studentPage.ts';
-import { studentPageViewFor, tileOff, tileOn } from '../links/studentPageSettings.ts';
+import { studentPageViewFor, studentPageViews, tileOff, tileOn } from '../links/studentPageSettings.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 
@@ -134,6 +134,19 @@ function assertEvidenceFits(view: StudentPageView, kind: EvidenceRow['kind'], fi
   const way = wayOf(kind, fileKind);
   if (sayWhy || (way !== null && view.ways!.includes(way))) return;
   throw new AppError('FEATURE_DISABLED', 'This way to show work is switched off on your page', { reason: 'WAY_OFF', way });
+}
+
+/**
+ * Could an upload of this kind become work on this page (S47 review, D-262, D-264)? The same rule as
+ * `assertEvidenceFits` without a goal: Show my work on (in Simple a way of the file's kind), or in
+ * Simple a voice recording for Say why while How is it going? is on and the school allows voice.
+ */
+function uploadFits(view: StudentPageView, kind: In<typeof C.studentUploadFile>['kind'], schoolAudio: boolean): boolean {
+  if (view.layout === 'simple' && kind === 'audio' && tileOn(view, 'howIsItGoing') && schoolAudio) return true;
+  if (!tileOn(view, 'showMyWork')) return false;
+  if (view.layout !== 'simple') return true;
+  const way = kind === 'audio' ? wayOf('audio', null) : wayOf('file', kind);
+  return way !== null && view.ways!.includes(way);
 }
 
 /** The student's own live goal (404 for anyone else's), with a subject they may write in. */
@@ -452,14 +465,24 @@ async function removeLooseUploads(ctx: RequestContext, studentId: string): Promi
 }
 
 /**
- * Student upload (STU-8): media flag first (before the body is read), then the usual pipeline with the
- * student as owner. The client attaches the file at once (`addEvidence`).
+ * Student upload (STU-8): media flag first (before the body is read), then the page's tiles (S47), then
+ * the usual pipeline with the student as owner. The client attaches the file at once (`addEvidence`).
  */
 export async function uploadEvidenceFile(ctx: RequestContext, req: FastifyRequest, kind: In<typeof C.studentUploadFile>['kind']) {
   const { studentId } = requireStudent(ctx);
   assertMediaAllowed(ctx.db, kind, 'evidence');
   const scope = studentScope(ctx, studentId);
-  if (!scope.contexts.some((c) => canWriteIn(ctx, c))) throw new AppError('FEATURE_DISABLED', 'Evidence cannot be added now', { reason: 'GOALS_READ_ONLY' });
+  const writable = scope.contexts.filter((c) => canWriteIn(ctx, c));
+  if (!writable.length) throw new AppError('FEATURE_DISABLED', 'Evidence cannot be added now', { reason: 'GOALS_READ_ONLY' });
+  // A tile switched off is off (S47 review, D-262): the upload names no subject yet, so it is taken when a
+  // subject the child may write in could attach it (`addEvidence` checks the one it goes to again).
+  const views = studentPageViews(ctx, scope);
+  const schoolAudio = getMediaPolicy(ctx.db).evidenceAudio;
+  const fits = (c: ScopeContext) => {
+    const page = views.get(c.subject.id);
+    return page !== undefined && uploadFits(page.view, kind, schoolAudio);
+  };
+  if (!writable.some(fits)) throw tileOff('showMyWork');
   // Uploads never attached (a failed save, or someone with the link filling the space) do not keep
   // the student's quota full: they are removed before the quota is checked again.
   await removeLooseUploads(ctx, studentId);
