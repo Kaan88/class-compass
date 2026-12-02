@@ -31,6 +31,13 @@ describe('nameFromFileName (S46, D-244)', () => {
     ['Sam the cat.png', 'Sam the cat'],
     ['Panorama owl.png', 'Panorama owl'],
     ['Owl 2026.png', 'Owl'],
+    // Sixth review: picture extensions before the real one (Windows hides extensions), and app words that are names.
+    ['tiger.png.png', 'Tiger'],
+    ['owl.jpg.webp', 'Owl'],
+    ['Pebble Bot.png.png', 'Pebble Bot'],
+    ['Win the cup.png', 'Win the cup'],
+    ['Signal fox.png', 'Signal fox'],
+    ['Received owl.png', 'Received owl'],
   ])('%s → %s', (file, name) => expect(nameFromFileName(file)).toBe(name));
 
   it.each([
@@ -67,6 +74,15 @@ describe('nameFromFileName (S46, D-244)', () => {
     'MVI_0001.jpg',
     'PANO_20261130_101010.jpg',
     'ABCD0001.jpg',
+    // Sixth review: the Windows Camera app, other apps, and pictures made with AI image tools.
+    'WIN_20261130_10_10_10_Pro.jpg',
+    'FB_IMG_1701234567890.jpg',
+    'Snapchat-1234567890.jpg',
+    'received_1234567890.jpeg',
+    'Signal-2026-11-30-101010.jpg',
+    'ChatGPT Image 30 Kas 2026 10_10_10.png',
+    'ChatGPT Image Nov 30, 2026, 10_10_10 AM.png',
+    'Gemini_Generated_Image_abc123def456.png',
     '2041.png',
     'a.png',
     'v2_final (1).png',

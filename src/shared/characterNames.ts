@@ -3,8 +3,9 @@
  * name field) and on the server (a picture inside a .zip sent as it is, or a picture sent without a name). Not in
  * `classPoints.ts`, which the student page loads.
  *
- * The rule: the base name without its extension; nothing when it starts like a camera, phone or screenshot name
- * ("IMG_2041", "_DSC0042", "DSCF1234", "Screenshot 2026-11-30", "WhatsApp Image …", two to five capitals and a number);
+ * The rule: the base name without its extension (and without picture extensions before it, "tiger.png.png"); nothing when it
+ * starts like a camera, phone, app or screenshot name ("IMG_2041", "_DSC0042", "DSCF1234", "Screenshot 2026-11-30",
+ * "WhatsApp Image …", "WIN_20261130_10_10_10_Pro", "FB_IMG_…", "ChatGPT Image …", two to five capitals and a number);
  * "Copy of " before the name, "(1)", "(copy)" and "(kopya)" counters, pure numbers and the words v2, final, copy, kopya,
  * son, new, edit and edited are left out; usable only when at least two letters remain. Names whose words all start with a
  * capital keep their casing ("Pebble Bot"); others are lower case with a capital first letter ("Night owl"), with Turkish
@@ -24,9 +25,19 @@ const CAMERA_WORDS = new Set(['img', 'dsc', 'pxl', 'dcim', 'mvimg', 'vid', 'scre
  */
 const CAMERA_PREFIX = /^(?:img|dsc[fn]?|pxl|vid|mvimg|dcim|cimg|gopr|screenshot|whatsapp|photo|image|untitled|download|scan)[\d_-]/iu;
 /** Camera prefixes that are also words or names, only with a number of three digits or more after them ("SAM_0001", "DJI_0001"; "Sam the cat" is a name). */
-const CAMERA_NUMBERED = /^(?:sam|dji|mvi|pano)[_-]?\d{3}/iu;
-/** Any other camera-made name: two to five capitals and a number of three digits or more, nothing else ("ABCD0001", "PANO_20261130_101010"). */
-const CAPITALS_AND_NUMBER = /^[A-Z]{2,5}[_-]?\d{3,}(?:[_-]\d+)*$/u;
+const CAMERA_NUMBERED = /^(?:sam|dji|mvi|pano|win)[_-]?\d{3}/iu;
+/**
+ * Any other camera-made name: two to five capitals and a number of three digits or more, then at most one word of letters
+ * ("ABCD0001", "PANO_20261130_101010", the Windows Camera app's "WIN_20261130_10_10_10_Pro", sixth review).
+ */
+const CAPITALS_AND_NUMBER = /^[A-Z]{2,5}[_-]?\d{3,}(?:[_-]\d+)*(?:[_-][A-Za-z]+)?$/u;
+/**
+ * Names apps give saved or made pictures (sixth review): Facebook's "FB_IMG_…", Snapchat's, Signal's and a phone's
+ * "received_…" with a number, and the image makers' "ChatGPT Image …" and "Gemini_Generated_Image_…".
+ */
+const APP_MADE = /^(?:fb[_-]img|(?:snapchat|received|signal)[_-]?\d|chatgpt[\s_-]+image|gemini[\s_-]+generated[\s_-]+image)/iu;
+/** Picture extensions left before the real one ("tiger.png.png", "owl.jpg.webp": Windows hides extensions, sixth review). */
+const INNER_EXTENSIONS = /(?:\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?))+$/iu;
 /** Words a copy or a version adds to a file name. */
 const NOISE = /^(?:v\d+|final|copy|kopya|son|new|edit|edited)$/iu;
 /** What a copy adds around a name: "Copy of " before it (Google Drive), "(copy)", "(kopya)" or "(1)" after it (S46 review). */
@@ -35,13 +46,13 @@ const COUNTER = /\((?:\d+|copy|kopya)\)/giu;
 
 export function nameFromFileName(fileName: string, locale: 'en' | 'tr' = 'en'): string {
   const base = fileName.split(/[/\\]/u).pop() ?? '';
-  const stem = base.replace(/\.[\p{L}\d]{1,5}$/u, '');
+  const stem = base.replace(/\.[\p{L}\d]{1,5}$/u, '').replace(INNER_EXTENSIONS, '');
   if (/[\p{Cc}\uFFFD]/u.test(stem)) return '';
   const words0 = stem.split(/[\s_.-]+/u).filter(Boolean);
   const first = (words0[0] ?? '').toLowerCase();
   // Tested without the separators a name may start with ("_DSC0042", Adobe RGB on Nikon and Sony cameras).
   const lead = stem.replace(/^[\s_.-]+/u, '');
-  if (CAMERA_WORDS.has(first) || CAMERA_PREFIX.test(lead) || CAMERA_NUMBERED.test(lead) || CAPITALS_AND_NUMBER.test(lead) || (first === 'screen' && (words0[1] ?? '').toLowerCase() === 'shot')) return '';
+  if (CAMERA_WORDS.has(first) || CAMERA_PREFIX.test(lead) || CAMERA_NUMBERED.test(lead) || CAPITALS_AND_NUMBER.test(lead) || APP_MADE.test(lead) || (first === 'screen' && (words0[1] ?? '').toLowerCase() === 'shot')) return '';
   const words = stem
     .replace(COPY_OF, ' ')
     .replace(COUNTER, ' ')
