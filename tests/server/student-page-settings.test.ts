@@ -233,7 +233,13 @@ describe('off means off for the goals tiles (STU-5, GOL-2, GOL-4, STU-8, D-262, 
     const reword = await adaPhone.patch(`/api/student/goals/${ready.id}`, { text: 'I will read comics in English.' });
     expect(reword.status).toBe(403);
     expect(reasonOf(reword)).toBe('OWN_GOAL_OFF');
-    await ok(adaPhone.patch(`/api/student/goals/${ready.id}`, { practiceChoices: ['Read at bedtime.'] }));
+    // Practice lines are the child's own words too (S47 fifth review): not added to a ready goal, nor sent with a new one; taking them away and the status stay.
+    const lines = await adaPhone.patch(`/api/student/goals/${ready.id}`, { practiceChoices: ['Read at bedtime.'] });
+    expect(lines.status).toBe(403);
+    expect(reasonOf(lines)).toBe('OWN_GOAL_OFF');
+    expect(reasonOf(await adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: READ_WEEKLY, practiceChoices: ['Read at bedtime.'] }))).toBe('OWN_GOAL_OFF');
+    await ok(adaPhone.patch(`/api/student/goals/${ready.id}`, { practiceChoices: [] }));
+    expect((await ok(adaPhone.patch(`/api/student/goals/${ready.id}`, { status: 'achieved' }))).status).toBe('achieved');
     // Full keeps rewording a goal the child has, even with New goal off (as before S47).
     await change((x) => {
       x.layout = 'full';
@@ -304,6 +310,15 @@ describe('off means off for the goals tiles (STU-5, GOL-2, GOL-4, STU-8, D-262, 
     await ok(adaPhone.post('/api/student/evidence', { subjectId: s.english.id, kind: 'text', body: 'I read a story about a fox.' }));
     // The tile off: text refused; a voice recording for a goal (Say why) is still taken while How is on and the school allows voice.
     await setMedia('media.evidenceAudio', true);
+    // Simple has no caption box: with Write it off (voice on), the words of work are not changed either (S47 fifth review).
+    const written = (await ok(adaPhone.get('/api/student/page'))).subjects[0].sections.find((x: any) => x.key === 'goals').data.evidence.find((e: any) => e.kind === 'text');
+    await change((x) => {
+      x.ways.text = false;
+    });
+    expect(reasonOf(await adaPhone.patch(`/api/student/evidence/${written.id}`, { body: 'A story about a fox and a crow.' }))).toBe('WAY_OFF');
+    await change((x) => {
+      x.ways.text = true;
+    });
     await change((x) => {
       x.simple.on.showMyWork = false;
       x.ways.voice = false;
@@ -322,6 +337,10 @@ describe('off means off for the goals tiles (STU-5, GOL-2, GOL-4, STU-8, D-262, 
     expect(reasonOf(await adaPhone.patch(`/api/student/evidence/${why.id}`, { body: 'Why I liked it' }))).toBe('TILE_OFF');
     const other = await ok(adaPhone.post('/api/student/goals', { subjectId: s.english.id, presetId: READ_WEEKLY }));
     expect((await ok(adaPhone.patch(`/api/student/evidence/${why.id}`, { goalId: other.id }))).goalId).toBe(other.id);
+    // ... but not while the school has voice off, as adding one (S47 fifth review).
+    await setMedia('media.evidenceAudio', false);
+    expect(reasonOf(await adaPhone.patch(`/api/student/evidence/${why.id}`, { goalId: goal.id }))).toBe('TILE_OFF');
+    await setMedia('media.evidenceAudio', true);
     // Without How is it going? there is no Say why either.
     await change((x) => {
       x.simple.on.howIsItGoing = false;
@@ -382,9 +401,15 @@ describe('points and avatar tiles (STU-5, D-262)', () => {
   it('My points off: the section is not built and choosing a character is refused', async () => {
     await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/classPoints`, { enabled: true }));
     expect(english(await ok(adaPhone.get('/api/student/page'))).sections.map((x: any) => x.key)).toContain('classPoints');
+    const image = `/api/student/class-points/contexts/${s.ctxA.id}/characters/pictures/${SOME_ID}/image`;
+    expect((await adaPhone.get(image)).status).toBe(404);
     await change((x) => {
       x.full.on.points = false;
     });
+    // The character pictures are served only for My points (S47 fifth review).
+    const img = await adaPhone.get(image);
+    expect(img.status).toBe(403);
+    expect(reasonOf(img)).toBe('TILE_OFF');
     expect(english(await ok(adaPhone.get('/api/student/page'))).sections.map((x: any) => x.key)).not.toContain('classPoints');
     const r = await adaPhone.put(`/api/student/class-points/contexts/${s.ctxA.id}/character`, { pictureId: SOME_ID });
     expect(r.status).toBe(403);

@@ -451,8 +451,11 @@ export function classroomImage(ctx: RequestContext, input: z.infer<typeof C.clas
 
 export function studentImage(ctx: RequestContext, input: z.infer<typeof C.studentCharacterImage.input>, req: FastifyRequest, reply: FastifyReply) {
   const { studentId } = requireStudent(ctx);
-  const target = studentScope(ctx, studentId).contexts.find((r) => r.context.id === input.contextId);
+  const scope = studentScope(ctx, studentId);
+  const target = scope.contexts.find((r) => r.context.id === input.contextId);
   if (!target || !isModuleEnabled(ctx.db, target.context.id, MODULE)) throw missing();
+  // Only My points shows these pictures: with its tile off for the subject, none is served (D-262, S47 fifth review).
+  assertTileOn(ctx, scope, target.subject.id, 'points');
   const { context } = target;
   const picture = getPicture(ctx.db, input.pictureId, context.teacherId);
   // A class that can no longer be written, or whose teacher was deactivated, still shows the child's CURRENT character, read-only: nothing else is served (S38d).

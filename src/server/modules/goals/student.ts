@@ -189,6 +189,8 @@ export function createGoal(ctx: RequestContext, input: In<typeof C.studentCreate
     const view = pageView(ctx, scope, input.subjectId);
     if (!view.newGoal) throw new AppError('FEATURE_DISABLED', 'Adding a goal is switched off on your page', { reason: 'NEW_GOAL_OFF' });
     if (!view.ownGoal && (input.text?.trim() || !input.presetId)) throw new AppError('FEATURE_DISABLED', 'Choose one of the ready goals', { reason: 'OWN_GOAL_OFF' });
+    // Practice lines are the child's own words too: not with own words off (S47 fifth review, D-277).
+    if (!view.ownGoal && input.practiceChoices?.length) throw new AppError('FEATURE_DISABLED', 'Choose one of the ready goals', { reason: 'OWN_GOAL_OFF' });
     const teacherIds = teacherIdsFor(scope, input.subjectId);
     const hidden = hiddenDefaultsOf(ctx.db, [sc.context.teacherId]);
     const preset = input.presetId ? getPreset(ctx.db, input.presetId) : undefined;
@@ -238,7 +240,9 @@ export function updateGoal(ctx: RequestContext, input: In<typeof C.studentUpdate
     const { goal, scope } = ownGoal(ctx, input.goalId);
     if (goal.authorType !== 'student') throw notYours();
     // Simple with "Also in their own words" off: a ready goal is not reworded into free text (D-262).
-    if (input.text !== undefined && !mayRewordGoal(pageView(ctx, scope, goal.subjectId))) throw new AppError('FEATURE_DISABLED', 'Choose one of the ready goals', { reason: 'OWN_GOAL_OFF' });
+    // Nor are practice lines, the child's own words too, added to it (S47 fifth review); taking them away stays possible.
+    const ownWords = input.text !== undefined || Boolean(input.practiceChoices?.length);
+    if (ownWords && !mayRewordGoal(pageView(ctx, scope, goal.subjectId))) throw new AppError('FEATURE_DISABLED', 'Choose one of the ready goals', { reason: 'OWN_GOAL_OFF' });
     const target = textTarget(scope, goal.subjectId);
     if (input.text !== undefined) assertStudentText(ctx, target, input.text, 'goal');
     checkChoices(ctx, target, input.practiceChoices);
@@ -396,10 +400,13 @@ export function updateEvidence(ctx: RequestContext, input: In<typeof C.studentUp
   return recordBlockedAttempts(ctx, () => tx(ctx.db, () => {
     const { e, scope } = ownEvidence(ctx, input.evidenceId);
     // Changing work needs Show my work on (D-262), as adding it does; a Say why recording may still move
-    // to another goal while How is it going? is on (Simple), but its words are not changed then.
+    // to another goal while How is it going? is on (Simple) and the school allows voice, as adding one
+    // does, but its words are not changed then (S47 fifth review).
     const view = pageView(ctx, scope, e.subjectId);
-    const sayWhyMove = view.layout === 'simple' && e.kind === 'audio' && input.body === undefined && typeof input.goalId === 'string' && tileOn(view, 'howIsItGoing');
+    const sayWhyMove = view.layout === 'simple' && e.kind === 'audio' && input.body === undefined && typeof input.goalId === 'string' && tileOn(view, 'howIsItGoing') && getMediaPolicy(ctx.db).evidenceAudio;
     if (!tileOn(view, 'showMyWork') && !sayWhyMove) throw tileOff('showMyWork');
+    // Simple has no caption box: words are changed only while "Write it" is a way the teacher offers (D-264, S47 fifth review).
+    if (input.body !== undefined && view.layout === 'simple' && !view.ways!.includes('text')) throw new AppError('FEATURE_DISABLED', 'This way to show work is switched off on your page', { reason: 'WAY_OFF', way: 'text' });
     const patch: Partial<EvidenceRow> = { updatedAt: ctx.now() };
     if (input.body !== undefined) {
       const body = input.body?.trim() || null;
