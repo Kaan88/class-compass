@@ -43,6 +43,19 @@ async function startLesson(page: Page, contextId: string, late: readonly string[
   expect(r.body.results[0].ok).toBe(true);
 }
 
+/**
+ * Lesson-start attendance is the day's attendance (ACC-8): Late children stay Late in every later lesson of the class
+ * today, also in later specs that share the server. Put them back (no daily mark) while the lesson still runs.
+ */
+async function clearDaily(page: Page, contextId: string, studentIds: readonly string[]) {
+  const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
+  const lessonId = active.find((l) => l.contextId === contextId)?.lessonId;
+  if (!lessonId) return;
+  const commands = studentIds.map((studentId) => ({ opId: randomUUID(), type: 'attendance.setDaily', contextId, lessonId, payload: { contextId, lessonId, studentId, status: null } }));
+  const r = await api(page, 'POST', '/api/commands', { commands });
+  expect(r.body.results.every((x: { ok: boolean }) => x.ok), JSON.stringify(r.body.results)).toBe(true);
+}
+
 /** The board's own dock button, also on a phone where the dock folds behind "More". */
 async function openGiveScreen(page: Page, testId = 'dock-classPoints') {
   const button = page.getByTestId(testId);
@@ -593,6 +606,7 @@ test('S46 fourth review (D-242): on the card of a Late child the "just got" band
     await expect.poll(lateCards, { timeout: 3_000 }).toEqual([]);
   } finally {
     await context.close();
+    await clearDaily(page, ctx.id, late.map((s) => s.id));
     await endActiveLessons(page);
     for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'counters')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
   }
@@ -611,7 +625,8 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
   const switched = ['counters', 'achievements', 'grouping', 'classPoints'];
   for (const m of switched) await setModule(page, ctx.id, m, m === 'classPoints');
   // Two Late children: their counter row holds the chip and no count (fifth review: the band covered that whole row, the chip over its value).
-  await startLesson(page, ctx.id, [roster[1]!.id, roster[5]!.id]);
+  const late = [roster[1]!.id, roster[5]!.id];
+  await startLesson(page, ctx.id, late);
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
   const d = await context.newPage();
   try {
@@ -666,6 +681,7 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
     expectSameBoxes(before, await boardBoxes(d), 'cards while the lines show');
   } finally {
     await context.close();
+    await clearDaily(page, ctx.id, late);
     await endActiveLessons(page);
     for (const m of original.filter((x) => switched.includes(x.module))) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
   }
