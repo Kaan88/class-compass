@@ -43,16 +43,17 @@ export const PasskeyChoiceContext = createContext<((accounts: AccountChoice[]) =
 function usePasskeyFinished() {
   const signedIn = useSignedIn();
   const choose = useContext(PasskeyChoiceContext);
-  return async (r: z.infer<typeof Auth.ProviderSignInResult>) => {
+  return async (r: z.infer<typeof Auth.PasskeySignInResult>) => {
     if (!('choose' in r)) return signedIn(r);
     if (choose) choose(r.choose);
   };
 }
 
 /**
- * The accounts a passkey sign-in listed (D-283): the passkey's own account signs in; another one gets a
- * sign-in email, and its code is typed here. A list that is gone (`PASSKEY_SIGNIN_FAILED`) ends with
- * `onGone`, back to the sign-in form.
+ * The choice after a passkey (D-283, D-288): the passkey's own account signs in; "Another account with
+ * this email address" sends the address's sign-in email, whose code is typed here and whose answer lists
+ * the accounts (the passkey names no other account). A choice that is gone (`PASSKEY_SIGNIN_FAILED`)
+ * ends with `onGone`, back to the sign-in form.
  */
 export function PasskeyChooser({ accounts, onGone }: { accounts: AccountChoice[]; onGone: (error: string) => void }) {
   const { t } = useI18n();
@@ -70,6 +71,11 @@ export function PasskeyChooser({ accounts, onGone }: { accounts: AccountChoice[]
       accounts={accounts}
       pick={async (a) => {
         const r = await call(Auth.choosePasskeyAccount, { userId: a.id });
+        if ('requestId' in r) setRequestId(r.requestId);
+        else await signedIn(r);
+      }}
+      other={async () => {
+        const r = await call(Auth.choosePasskeyAccount, { otherAccounts: true });
         if ('requestId' in r) setRequestId(r.requestId);
         else await signedIn(r);
       }}

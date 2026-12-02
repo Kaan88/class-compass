@@ -20,11 +20,14 @@
  * - Every account may have passkeys, administrators too: a passkey is stronger than a password, so
  *   the rule that administrators keep a password (D-108) does not stand in its way.
  *
- * - Several accounts with one address (S48, D-283): a passkey proves only its own account. When other
- *   active email-link accounts carry the same verified address, the sign-in answers the account chooser
- *   instead of a session (`{ choose }`, a sealed 5-minute cookie): the passkey's own account signs in at
- *   once; another account is opened only by its own proof, a sign-in email for it to that address
- *   (`choosePasskeyAccount` answers the request id for the code).
+ * - Several accounts with one address (S48, D-283; S49, D-288): a passkey proves only its own account,
+ *   not the mailbox. When other active email-link accounts carry the same verified address, the sign-in
+ *   answers a choice instead of a session (`{ choose: [own account], otherAccounts: true }`, a sealed
+ *   5-minute cookie): the passkey's own account signs in at once; "Another account on this address"
+ *   sends the ordinary sign-in email of that address (D-282, which names nobody), and only its link or
+ *   code shows the accounts (`choosePasskeyAccount` answers the request id for the code). The other
+ *   accounts are never named after a passkey: the address may have been verified long ago, and the
+ *   mailbox may since belong to someone else.
  *
  * The site's name for passkeys (`rpID`) is the host of PUBLIC_ORIGIN. WebAuthn does not work for an
  * IP address, so an install reached by one offers no passkeys (`passkeysEnabled`).
@@ -41,8 +44,8 @@ import type { Actor, AppDeps, SessionRow, UserRow } from '../../lib/context.ts';
 import { newId, openSecret, sealSecret } from '../../lib/crypto.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
-import { accountUnavailable, emailLinkEnabled, sendSignInEmailFor } from './emailSignIn.ts';
-import { CHOICE_TTL_MS, MAX_CHOICES, type Choice, type SignedIn } from './providerSignIn.ts';
+import { accountUnavailable, emailLinkEnabled, mailSignInFor } from './emailSignIn.ts';
+import { CHOICE_TTL_MS, type Choice, type SignedIn } from './providerSignIn.ts';
 import { actorFor, createSession, isFreshEmailSession, isUserSessionLive, SESSION_ABSOLUTE_MS } from './service.ts';
 
 // One cookie per step (S44, D-232): the sign-in page starts sign-ins in the background (autofill), and a
@@ -263,8 +266,11 @@ export async function startSignIn(deps: AppDeps) {
   return { options, cookie: seal(deps, { kind: 'signin', challenge: options.challenge, userId: null, sessionId: null, epoch: 0, exp: deps.now() + PASSKEY_CHALLENGE_TTL_MS }) };
 }
 
-/** A finished passkey sign-in (S48, D-283): signed in, or the accounts to choose from with the sealed list. */
-export type PasskeySignInResult = { kind: 'signed_in'; signedIn: SignedIn } | { kind: 'choose'; choose: Array<Choice & { byEmail: boolean }>; cookie: string };
+/**
+ * A finished passkey sign-in (S48, D-283; S49, D-288): signed in, or the choice between the passkey's own
+ * account and "another account on this address" (never named), with the sealed choice.
+ */
+export type PasskeySignInResult = { kind: 'signed_in'; signedIn: SignedIn } | { kind: 'choose'; choose: [Choice]; otherAccounts: true; cookie: string };
 
 const CHOICE_PURPOSE = 'passkey-choice';
 const CHOICE_AAD = 'choice';
@@ -273,25 +279,27 @@ interface PendingPasskeyChoice {
   /** The account the passkey proved, and the passkey (it must still be there with that owner). */
   proven: string;
   passkeyId: string;
-  /** The proven account's verified address (lower case) and the listed accounts' ids. */
+  /** The proven account's verified address (lower case). */
   email: string;
-  ids: string[];
   exp: number;
 }
 
 /**
- * The other accounts a person who just proved `owner` with a passkey may be offered (D-283): only while
- * the owner's address is verified and email links work, the active email-link accounts with that same
- * address (any case). They are opened only by a sign-in email, never by this passkey.
+ * Does a person who just proved `owner` with a passkey get "Another account on this address" (D-283,
+ * D-288)? Only while the owner's address is verified and email links work, and another active email-link
+ * account carries that same address (any case). Those accounts are opened only by the address's sign-in
+ * email, never by this passkey, and are not named before its link or code.
  */
-function sameAddressAccounts(deps: AppDeps, owner: UserRow): UserRow[] {
+function hasSameAddressAccounts(deps: AppDeps, owner: UserRow): boolean {
   const email = owner.email?.toLowerCase();
-  if (!email || owner.emailVerifiedAt === null || !emailLinkEnabled(deps)) return [];
-  return deps.db
-    .select()
-    .from(users)
-    .where(and(ne(users.id, owner.id), isNull(users.disabledAt), eq(users.signInMethod, 'email_link'), sql`lower(${users.email}) = ${email}`))
-    .all();
+  if (!email || owner.emailVerifiedAt === null || !emailLinkEnabled(deps)) return false;
+  return Boolean(
+    deps.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(ne(users.id, owner.id), isNull(users.disabledAt), eq(users.signInMethod, 'email_link'), sql`lower(${users.email}) = ${email}`))
+      .get(),
+  );
 }
 
 function signInWithPasskey(deps: AppDeps, user: UserRow, now: number): SignedIn {
@@ -341,14 +349,15 @@ export async function finishSignIn(deps: AppDeps, cookie: string | undefined, re
     if (moved !== 1) throw signInFailed();
     const user = deps.db.select().from(users).where(eq(users.id, row.userId)).get();
     if (!user || user.disabledAt) throw signInFailed();
-    // Other accounts on the same verified address (D-283): the person chooses; nothing is signed in yet.
-    const others = sameAddressAccounts(deps, user);
-    if (!others.length || others.length + 1 > MAX_CHOICES) return { kind: 'signed_in' as const, signedIn: signInWithPasskey(deps, user, now) };
-    const listed = [user, ...others].sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
-    const pending: PendingPasskeyChoice = { p: 'passkey', proven: user.id, passkeyId: row.id, email: user.email!.toLowerCase(), ids: listed.map((u) => u.id), exp: now + CHOICE_TTL_MS };
+    // Other accounts on the same verified address (D-283, D-288): the person chooses; nothing is signed in
+    // yet, and the other accounts are not named.
+    if (!hasSameAddressAccounts(deps, user)) return { kind: 'signed_in' as const, signedIn: signInWithPasskey(deps, user, now) };
+    const pending: PendingPasskeyChoice = { p: 'passkey', proven: user.id, passkeyId: row.id, email: user.email!.toLowerCase(), exp: now + CHOICE_TTL_MS };
+    audit(deps.db, actorFor(user), { action: 'auth.account_choice', entity: 'user', entityId: user.id, after: { method: 'passkey', passkeyId: row.id } }, now);
     return {
       kind: 'choose' as const,
-      choose: listed.map((u) => ({ id: u.id, displayName: u.displayName, role: u.role, byEmail: u.id !== user.id })),
+      choose: [{ id: user.id, displayName: user.displayName, role: user.role }] as [Choice],
+      otherAccounts: true as const,
       cookie: sealSecret(deps.config.SECRET_PEPPER, CHOICE_PURPOSE, CHOICE_AAD, JSON.stringify(pending)),
     };
   });
@@ -360,44 +369,46 @@ function openChoice(deps: AppDeps, cookie: string | undefined): PendingPasskeyCh
   try {
     const p = JSON.parse(raw) as Partial<PendingPasskeyChoice>;
     if (p.p !== 'passkey' || typeof p.proven !== 'string' || typeof p.passkeyId !== 'string' || typeof p.email !== 'string' || typeof p.exp !== 'number') return null;
-    if (!Array.isArray(p.ids) || !p.ids.every((id) => typeof id === 'string')) return null;
     return p as PendingPasskeyChoice;
   } catch {
     return null;
   }
 }
 
+/** What the person chose after a passkey: the passkey's own account, or another account on its address. */
+export type PasskeyPick = { userId: string } | { otherAccounts: true };
+
 /**
- * The person chose an account from the list a passkey sign-in answered (D-283). A missing, tampered or
- * expired list, or an id that was not on it, answers like a failed passkey (`spent()` clears a list that
+ * The person chose after a passkey sign-in (D-283, D-288). A missing, tampered or expired choice, or an id
+ * that is not the passkey's own account, answers like a failed passkey (`spent()` clears a choice that
  * cannot work). The passkey's own account signs in if it is still active and the passkey is still its
- * own. Another account gets a sign-in email (its own proof) while the passkey's account still has that
- * verified address and the chosen one is still an active email-link account with it; the answer is the
- * request id for the code typed on this device. Otherwise the list stays for another choice.
+ * own. "Another account on this address" sends the address's ordinary sign-in email (D-282: one mail
+ * that names nobody; its link or code lists the accounts) while the passkey's account is still active
+ * with its passkey and that verified address; the answer is the request id for the code typed on this
+ * device. Otherwise the choice stays for another try.
  */
-export function choosePasskeyAccount(deps: AppDeps, cookie: string | undefined, userId: string, spent: () => void): { kind: 'signed_in'; signedIn: SignedIn } | { kind: 'emailed'; requestId: string } {
+export function choosePasskeyAccount(deps: AppDeps, cookie: string | undefined, pick: PasskeyPick, spent: () => void): { kind: 'signed_in'; signedIn: SignedIn } | { kind: 'emailed'; requestId: string } {
   const pending = openChoice(deps, cookie);
   const now = deps.now();
   if (!pending || pending.exp < now) {
     spent();
     throw signInFailed();
   }
-  if (!pending.ids.includes(userId)) throw signInFailed();
-  const owner = deps.db.select().from(users).where(eq(users.id, pending.proven)).get();
-  const ownerOk = Boolean(owner && owner.disabledAt === null && deps.db.select({ id: passkeys.id }).from(passkeys).where(and(eq(passkeys.id, pending.passkeyId), eq(passkeys.userId, pending.proven))).get());
-  if (userId === pending.proven) {
+  if ('userId' in pick) {
+    if (pick.userId !== pending.proven) throw signInFailed();
     return tx(deps.db, () => {
-      const again = deps.db.select().from(users).where(eq(users.id, userId)).get();
-      const keyThere = deps.db.select({ id: passkeys.id }).from(passkeys).where(and(eq(passkeys.id, pending.passkeyId), eq(passkeys.userId, userId))).get();
+      const again = deps.db.select().from(users).where(eq(users.id, pick.userId)).get();
+      const keyThere = deps.db.select({ id: passkeys.id }).from(passkeys).where(and(eq(passkeys.id, pending.passkeyId), eq(passkeys.userId, pick.userId))).get();
       if (!again || again.disabledAt !== null || !keyThere) throw accountUnavailable();
       return { kind: 'signed_in' as const, signedIn: signInWithPasskey(deps, again, deps.now()) };
     });
   }
-  const chosen = deps.db.select().from(users).where(eq(users.id, userId)).get();
-  const sameAddress = (u: UserRow | undefined) => u?.email?.toLowerCase() === pending.email;
-  if (!ownerOk || owner!.emailVerifiedAt === null || !sameAddress(owner) || !emailLinkEnabled(deps)) throw accountUnavailable();
-  if (!chosen || chosen.disabledAt !== null || chosen.signInMethod !== 'email_link' || !sameAddress(chosen)) throw accountUnavailable();
-  const requestId = sendSignInEmailFor(deps, chosen);
-  if (requestId === null) throw new AppError('RATE_LIMITED', 'Too many emails. Try again later.');
-  return { kind: 'emailed', requestId };
+  const owner = deps.db.select().from(users).where(eq(users.id, pending.proven)).get();
+  const keyThere = deps.db.select({ id: passkeys.id }).from(passkeys).where(and(eq(passkeys.id, pending.passkeyId), eq(passkeys.userId, pending.proven))).get();
+  if (!owner || owner.disabledAt !== null || !keyThere || owner.emailVerifiedAt === null || owner.email?.toLowerCase() !== pending.email || !emailLinkEnabled(deps)) throw accountUnavailable();
+  const mail = mailSignInFor(deps, pending.email);
+  if (!mail.matched) throw accountUnavailable();
+  if (!mail.mailed) throw new AppError('RATE_LIMITED', 'Too many emails. Try again later.');
+  audit(deps.db, actorFor(owner), { action: 'auth.passkey_choice_email', entity: 'user', entityId: owner.id, after: { passkeyId: pending.passkeyId } }, now);
+  return { kind: 'emailed', requestId: mail.requestId };
 }

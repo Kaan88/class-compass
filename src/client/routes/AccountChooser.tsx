@@ -2,8 +2,10 @@
  * S36 (D-216): after Google or the operator's sign-in server proved an address that belongs to more
  * than one account the person may be (one person's teacher and administrator accounts, D-108), the
  * return page asks which one. S48: the same screen after an email link or code (D-282) and after a
- * passkey (D-283; an account marked `byEmail` says under its role that a sign-in email opens it). One big button per account with its name and its role in words; pressing
- * one signs that account in (the proof is in a short-lived cookie the server set with the list).
+ * passkey (D-283), which lists only its own account and, through `other`, "Another account with this
+ * email address" with "We email you a sign-in link" under it (S49, D-288: a passkey names no other
+ * account). One big button per account with its name and its role in words; pressing one signs that
+ * account in (the proof is in a short-lived cookie the server set with the list).
  *
  * When the list appears in place of "Loading…" the question takes the focus, so a screen reader reads
  * it and Tab goes on to the buttons. An error that leaves the cookie (a rate limit, the network, an
@@ -28,6 +30,7 @@ export function AccountChooser({
   accounts,
   endpoint,
   pick,
+  other,
   failedReason,
   onFailed,
 }: {
@@ -36,6 +39,8 @@ export function AccountChooser({
   endpoint?: typeof Auth.chooseGoogleAccount | typeof Auth.chooseSsoAccount | typeof Auth.chooseEmailAccount;
   /** Instead of `endpoint`: what a press does (the passkey list, whose answer may be a sign-in email). */
   pick?: (account: AccountChoice) => Promise<void>;
+  /** After a passkey (D-288): the last button, "Another account with this email address", and what it does. */
+  other?: () => Promise<void>;
   /** The reason that means the list's cookie is gone (`GOOGLE_SIGNIN_FAILED`, `SSO_SIGNIN_FAILED`, `SIGNIN_LINK_INVALID`, `PASSKEY_SIGNIN_FAILED`). */
   failedReason: string;
   onFailed: (err: unknown) => void;
@@ -47,6 +52,17 @@ export function AccountChooser({
   const prompt = useRef<HTMLParagraphElement>(null);
   // After React has drawn the list: the question takes the focus from the "Loading…" that was there.
   useEffect(() => prompt.current?.focus(), []);
+  const run = async (press: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await press();
+    } catch (err) {
+      setBusy(false);
+      if (reasonOf(err) === failedReason) onFailed(err);
+      else setError(errorText(t, err));
+    }
+  };
   return (
     <div className="cc-stack" role="group" aria-labelledby="cc-account-chooser" data-testid="account-chooser">
       <p id="cc-account-chooser" ref={prompt} tabIndex={-1}>
@@ -61,27 +77,21 @@ export function AccountChooser({
             size="big"
             className="cc-account-choice"
             // Read as "name, role": the two lines would otherwise run together.
-            aria-label={a.byEmail ? t('signin.chooseAccount.optionByEmail', { name: a.displayName, role }) : t('signin.chooseAccount.option', { name: a.displayName, role })}
+            aria-label={t('signin.chooseAccount.option', { name: a.displayName, role })}
             isDisabled={busy}
-            onPress={async () => {
-              setBusy(true);
-              setError(null);
-              try {
-                if (pick) await pick(a);
-                else if (endpoint) await signedIn(await call(endpoint, { userId: a.id }));
-              } catch (err) {
-                setBusy(false);
-                if (reasonOf(err) === failedReason) onFailed(err);
-                else setError(errorText(t, err));
-              }
-            }}
+            onPress={() => run(async () => (pick ? pick(a) : endpoint ? signedIn(await call(endpoint, { userId: a.id })) : undefined))}
           >
             <span className="cc-account-choice__name">{a.displayName}</span>
             <span className="cc-account-choice__role">{role}</span>
-            {a.byEmail ? <span className="cc-account-choice__how">{t('signin.chooseAccount.byEmail')}</span> : null}
           </Button>
         );
       })}
+      {other ? (
+        <Button size="big" className="cc-account-choice" aria-label={t('signin.chooseAccount.otherOption')} isDisabled={busy} onPress={() => run(other)} data-testid="account-choice-other">
+          <span className="cc-account-choice__name">{t('signin.chooseAccount.other')}</span>
+          <span className="cc-account-choice__how">{t('signin.chooseAccount.byEmail')}</span>
+        </Button>
+      ) : null}
     </div>
   );
 }

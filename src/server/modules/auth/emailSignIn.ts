@@ -310,12 +310,6 @@ function sendSignInEmail(deps: AppDeps, user: UserRow): string {
   return requestId;
 }
 
-/** A sign-in email (link and code) for one account, bound to a new request id; null at the account's limit. */
-export function sendSignInEmailFor(deps: AppDeps, user: UserRow): string | null {
-  const requestId = randomToken();
-  return issueSignIn(deps, user, requestId, requestId, 'signin');
-}
-
 /**
  * S48 (D-282): one mail for the accounts that share an address. One link and one code; each account
  * gets its own row (its own limit, wrong-code count and "only the newest works"), all bound to the same
@@ -323,7 +317,7 @@ export function sendSignInEmailFor(deps: AppDeps, user: UserRow): string | null 
  * value derived from it that is never mailed, so the link finds them only through that row. An account
  * at its limit is left out; nobody left, no mail. The mail names nobody when it serves several.
  */
-function issueSharedSignIn(deps: AppDeps, accounts: UserRow[], requestId: string): void {
+function issueSharedSignIn(deps: AppDeps, accounts: UserRow[], requestId: string): number {
   const now = deps.now();
   const token = randomToken();
   const code = newCode();
@@ -334,32 +328,43 @@ function issueSharedSignIn(deps: AppDeps, accounts: UserRow[], requestId: string
     return kept;
   });
   const first = got[0];
-  if (!first) return;
+  if (!first) return 0;
   const link = `${origin(deps)}/signin-link#token=${token}`;
   const body = got.length === 1 ? translate(first.locale, 'email.signin.body', { name: first.displayName, link, code }) : translate(first.locale, 'email.signin.bodyChoose', { link, code });
   sendQuietly(deps, first.email!, translate(first.locale, 'email.signin.subject'), body);
+  return got.length;
 }
 
 /**
- * Always returns a fresh request id; an email is sent only to an active email-link account with this
- * address. Administrators are email-link accounts only after the school switched passwords off (D-207).
- * Several accounts with the address (D-108): one mail, and the person chooses the account after the
- * link or the code (S48, D-282); more than `MAX_CHOICES`: one mail per account, as before.
+ * The sign-in email(s) for an address (lower case), bound to a new request id: `matched` active
+ * email-link accounts carry the address, `mailed` of them got a row (an account at its limit of three
+ * mails in 15 minutes is left out of this mail, S49 D-288). Several accounts (D-108): one mail, and the
+ * person chooses the account after the link or the code (S48, D-282); more than `MAX_CHOICES`: one mail
+ * per account, as before.
  */
-export function requestEmailLink(deps: AppDeps, emailInput: string): { requestId: string } {
+export function mailSignInFor(deps: AppDeps, email: string): { requestId: string; matched: number; mailed: number } {
   const requestId = randomToken();
-  if (!emailLinkEnabled(deps)) return { requestId };
-  const email = emailInput.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+$/u.test(email)) return { requestId };
   const matches = deps.db
     .select()
     .from(users)
     .where(and(sql`lower(${users.email}) = ${email}`, isNull(users.disabledAt), eq(users.signInMethod, 'email_link')))
     .orderBy(users.displayName, users.id)
     .all();
-  if (matches.length > MAX_CHOICES) for (const u of matches) issueSignIn(deps, u, requestId, requestId, 'signin');
-  else if (matches.length) issueSharedSignIn(deps, matches, requestId);
-  return { requestId };
+  let mailed = 0;
+  if (matches.length > MAX_CHOICES) for (const u of matches) mailed += issueSignIn(deps, u, requestId, requestId, 'signin') === null ? 0 : 1;
+  else if (matches.length) mailed = issueSharedSignIn(deps, matches, requestId);
+  return { requestId, matched: matches.length, mailed };
+}
+
+/**
+ * Always returns a fresh request id; an email is sent only to an active email-link account with this
+ * address. Administrators are email-link accounts only after the school switched passwords off (D-207).
+ */
+export function requestEmailLink(deps: AppDeps, emailInput: string): { requestId: string } {
+  if (!emailLinkEnabled(deps)) return { requestId: randomToken() };
+  const email = emailInput.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+$/u.test(email)) return { requestId: randomToken() };
+  return { requestId: mailSignInFor(deps, email).requestId };
 }
 
 const signInInvalid = () => new AppError('UNAUTHENTICATED', 'This sign-in link or code is not valid any more', { reason: 'SIGNIN_LINK_INVALID' });
@@ -409,6 +414,8 @@ function finishEmailSignIn(deps: AppDeps, rows: ReadonlyArray<typeof oneTimeToke
   const live = accounts.filter((u) => emailCandidate(u, email ?? '')).sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
   if (!live.length || !email) throw signInInvalid();
   if (live.length === 1) return { kind: 'signed_in', signedIn: signInByEmail(deps, live[0]!) };
+  // Who was offered the list, for the audit log (S49, D-288): one line per listed account.
+  for (const u of live) audit(deps.db, SYSTEM, { action: 'auth.account_choice', entity: 'user', entityId: u.id, after: { method: 'email_link', accounts: live.length } }, now);
   const pending: PendingEmailChoice = { p: 'email', email, ids: live.map((u) => u.id), exp: now + CHOICE_TTL_MS };
   return {
     kind: 'choose',
@@ -417,14 +424,32 @@ function finishEmailSignIn(deps: AppDeps, rows: ReadonlyArray<typeof oneTimeToke
   };
 }
 
+/**
+ * The rows a mailed link opens. The link's token is held by the first account's row; the mail is all the
+ * active rows with that row's request and code (D-282). That row is found even after it stopped working
+ * on its own (its account was deactivated, moved to another address or got a newer mail of its own), so
+ * the link still serves the mail's other accounts (S49, D-288); when every row is used (the mail was
+ * finished, or a newer shared mail replaced it) nothing is left.
+ */
 export function completeEmailLink(deps: AppDeps, token: string): EmailSignInResult {
   return tx(deps.db, () => {
     const now = deps.now();
-    const row = activeToken(deps.db, 'email_signin', eq(oneTimeTokens.tokenHash, tokenHash(deps.config.SECRET_PEPPER, token)), now);
-    if (!row) throw signInInvalid();
-    // The other accounts of the same mail: the same request and the same code (D-282).
-    const mail = row.bindingHash ? activeTokens(deps.db, 'email_signin', eq(oneTimeTokens.bindingHash, row.bindingHash), now).all() : [];
-    return finishEmailSignIn(deps, [row, ...mail.filter((r) => r.id !== row.id && r.codeHash === row.codeHash)]);
+    const holder = deps.db
+      .select()
+      .from(oneTimeTokens)
+      .where(and(eq(oneTimeTokens.kind, 'email_signin'), eq(oneTimeTokens.tokenHash, tokenHash(deps.config.SECRET_PEPPER, token)), gt(oneTimeTokens.expiresAt, now)))
+      .get();
+    if (!holder) throw signInInvalid();
+    const rows =
+      holder.bindingHash && holder.codeHash
+        ? activeTokens(deps.db, 'email_signin', eq(oneTimeTokens.bindingHash, holder.bindingHash), now)
+            .all()
+            .filter((r) => r.codeHash === holder.codeHash)
+        : holder.usedAt === null && holder.revokedAt === null
+          ? [holder]
+          : [];
+    if (!rows.length) throw signInInvalid();
+    return finishEmailSignIn(deps, rows);
   });
 }
 
@@ -499,7 +524,15 @@ export function completeEmailCode(deps: AppDeps, requestId: string, code: string
   // transaction before the error is thrown.
   const checked = tx(deps.db, () => {
     const c = checkCode(deps, 'email_signin', requestId, code);
-    return c.row ? { ok: true as const, result: finishEmailSignIn(deps, c.matches) } : { ok: false as const, attemptsLeft: c.attemptsLeft ?? 0, locked: 'locked' in c && c.locked === true };
+    if (!c.row) return { ok: false as const, attemptsLeft: c.attemptsLeft ?? 0, locked: 'locked' in c && c.locked === true };
+    // The mailbox is proven: every row of that mail is used up, also the row of an account whose code path
+    // is locked (it is not signed in by the code, and its link must not stay open either; S49, D-288).
+    deps.db
+      .update(oneTimeTokens)
+      .set({ usedAt: deps.now() })
+      .where(and(eq(oneTimeTokens.kind, 'email_signin'), eq(oneTimeTokens.bindingHash, c.row.bindingHash!), eq(oneTimeTokens.codeHash, c.row.codeHash!), isNull(oneTimeTokens.usedAt)))
+      .run();
+    return { ok: true as const, result: finishEmailSignIn(deps, c.matches) };
   });
   if (!checked.ok) {
     const err = new AppError('UNAUTHENTICATED', 'Wrong or expired code', { reason: 'SIGNIN_CODE_INVALID', attemptsLeft: checked.attemptsLeft });

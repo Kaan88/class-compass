@@ -6,7 +6,7 @@
  * shows the usual error with the way back. Fictional names only.
  */
 import 'fake-indexeddb/auto';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -187,26 +187,26 @@ describe('the same chooser after an email link or code (S48, D-282)', () => {
   });
 });
 
-describe('the chooser after a passkey (S48, D-283)', () => {
-  const listed = [
-    { id: 'u-admin', displayName: 'Deniz Yıldız', role: 'admin', byEmail: true },
-    { id: 'u-teacher', displayName: 'Deniz Yıldız', role: 'teacher', byEmail: false },
-  ];
-  it.each(['en', 'tr'] as const)('says in words which account opens by a sign-in email (%s); choosing it shows the code form', async (locale) => {
+describe('the chooser after a passkey (S48, D-283; S49, D-288)', () => {
+  const own = [{ id: 'u-teacher', displayName: 'Deniz Yıldız', role: 'teacher' }];
+  it.each(['en', 'tr'] as const)('names only the passkey own account; "another account" says a sign-in email opens it (%s) and shows the code form', async (locale) => {
     const m = locale === 'en' ? en : tr;
     const { PasskeyChooser } = await import('../../src/client/routes/Passkeys.tsx');
-    const sent: string[] = [];
-    vi.stubGlobal('fetch', async (url: string) => {
-      sent.push(url);
+    const sent: { url: string; body: unknown }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init?.body ?? '{}')) });
       return new Response(JSON.stringify({ requestId: 'fictional-request-0000000000000' }), { status: 200, headers: { 'content-type': 'application/json' } });
     });
-    show(<PasskeyChooser accounts={listed as never} onGone={() => undefined} />, locale);
-    const byEmail = screen.getByRole('button', { name: m['signin.chooseAccount.optionByEmail'].replace('{name}', 'Deniz Yıldız').replace('{role}', m['role.admin']) });
-    expect(byEmail.textContent).toContain(m['signin.chooseAccount.byEmail']);
+    show(<PasskeyChooser accounts={own as never} onGone={() => undefined} />, locale);
+    const chooser = screen.getByTestId('account-chooser');
+    expect(within(chooser).getAllByRole('button')).toHaveLength(2);
     expect(screen.getByRole('button', { name: `Deniz Yıldız, ${m['role.teacher']}` }).textContent).not.toContain(m['signin.chooseAccount.byEmail']);
-    fireEvent.click(byEmail);
+    const other = screen.getByRole('button', { name: m['signin.chooseAccount.otherOption'] });
+    expect(other.textContent).toContain(m['signin.chooseAccount.other']);
+    expect(other.textContent).toContain(m['signin.chooseAccount.byEmail']);
+    fireEvent.click(other);
     await waitFor(() => expect(screen.getByText(m['signin.chooseAccount.emailSent'])).toBeTruthy());
     expect(screen.getByLabelText(m['signin.code'])).toBeTruthy();
-    expect(sent).toEqual(['/api/auth/passkeys/signin/choose']);
+    expect(sent).toEqual([{ url: '/api/auth/passkeys/signin/choose', body: { otherAccounts: true } }]);
   });
 });

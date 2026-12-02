@@ -171,22 +171,17 @@ export const completePasswordReset = endpoint({
  * signed in; the page lets the person choose. Only the name and the role of each account: no login
  * name, no address.
  */
-export const ChooseAccount = z.object({
-  choose: z
-    .array(
-      z.object({
-        id: z.string(),
-        displayName: z.string(),
-        role: z.enum(['admin', 'teacher']),
-        /** After a passkey (S48, D-283): this account is opened by a sign-in email, not by the passkey. */
-        byEmail: z.boolean().optional(),
-      }),
-    )
-    .min(2)
-    .max(10),
-});
-/** A finished provider, email-link or passkey sign-in: signed in, or the accounts to choose from (D-216, S48 D-282, D-283). */
+const AccountChoiceItem = z.object({ id: z.string(), displayName: z.string(), role: z.enum(['admin', 'teacher']) });
+export const ChooseAccount = z.object({ choose: z.array(AccountChoiceItem).min(2).max(10) });
+/** A finished provider or email-link sign-in: signed in, or the accounts to choose from (D-216, S48 D-282). */
 export const ProviderSignInResult = z.union([ChooseAccount, Me]);
+/**
+ * After a passkey whose account shares its verified address with other email-link accounts (S48 D-283,
+ * S49 D-288): the passkey's own account, and "another account on this address" (never named: a passkey
+ * does not prove the mailbox; the address's sign-in email does, and its link or code lists them).
+ */
+export const PasskeyChoice = z.object({ choose: z.array(AccountChoiceItem).length(1), otherAccounts: z.literal(true) });
+export const PasskeySignInResult = z.union([PasskeyChoice, Me]);
 /** The account chosen from the list; the proof comes from the short-lived cookie the list set. */
 const ChooseInput = z.object({ userId: z.string().min(1).max(100) });
 
@@ -398,17 +393,18 @@ export const dismissPasskeyOffer = endpoint({ method: 'POST', path: '/api/auth/p
 
 /** Signing in with a passkey: no username; the browser offers the passkeys it holds for this site. */
 export const startPasskeySignIn = endpoint({ method: 'POST', path: '/api/auth/passkeys/signin/start', access: 'public', input: Empty, output: z.object({ options: WebAuthnJson }) });
-/** Signed in; or, when other email-link accounts carry the passkey account's verified address (S48, D-283), the list to choose from. */
-export const finishPasskeySignIn = endpoint({ method: 'POST', path: '/api/auth/passkeys/signin/finish', access: 'public', input: z.object({ response: WebAuthnJson }), output: ProviderSignInResult });
+/** Signed in; or, when other email-link accounts carry the passkey account's verified address (S48 D-283, S49 D-288), the choice. */
+export const finishPasskeySignIn = endpoint({ method: 'POST', path: '/api/auth/passkeys/signin/finish', access: 'public', input: z.object({ response: WebAuthnJson }), output: PasskeySignInResult });
 /**
- * One of the accounts a passkey sign-in listed (D-283): the passkey's own account is signed in; another
- * account gets a sign-in email and the answer is the request id for its code (typed on this device).
+ * The choice after a passkey (D-283, D-288): the passkey's own account (`userId`) is signed in;
+ * `otherAccounts` sends the address's ordinary sign-in email (D-282) and the answer is the request id
+ * for its code (typed on this device), whose answer lists the accounts.
  */
 export const choosePasskeyAccount = endpoint({
   method: 'POST',
   path: '/api/auth/passkeys/signin/choose',
   access: 'public',
-  input: ChooseInput,
+  input: z.union([ChooseInput, z.object({ otherAccounts: z.literal(true) })]),
   output: z.union([Me, z.object({ requestId: z.string() })]),
 });
 

@@ -174,6 +174,35 @@ describe('one email for accounts that share an address (S48, D-282)', () => {
     void teacher;
   });
 
+  it('the link still serves the other accounts after the account holding its token stopped working on its own (S49, D-288)', async () => {
+    const { mailer, teacher, admin } = await school();
+    // The first account (by name) holds the link's token: the teacher. It is deactivated after the mail.
+    const { mail } = await request(mailer);
+    env.db.update(users).set({ disabledAt: env.clock.now() }).where(eq(users.id, teacher.id)).run();
+    env.db.$client.prepare("update one_time_tokens set used_at = ? where user_id = ? and kind = 'email_signin'").run(env.clock.now(), teacher.id);
+    const c = new Client(env);
+    expect((await ok(c.post('/api/auth/email-link/complete', { token: tokenFrom(mail.text) }))).id).toBe(admin.id);
+    // Once the mail is used, its link opens nothing.
+    expect(reason(await new Client(env).post('/api/auth/email-link/complete', { token: tokenFrom(mail.text) }))).toBe('SIGNIN_LINK_INVALID');
+  });
+
+  it('a right code uses up the whole mail, also the row of an account whose code path is locked, so its link is dead too (S49, D-288)', async () => {
+    const { mailer, teacher, admin } = await school();
+    const { c, requestId, mail } = await request(mailer);
+    // The administrator's code path is locked (too many wrong codes elsewhere): the code opens only the teacher.
+    env.db.$client.prepare('insert into auth_attempts (key, failures, locked_until, updated_at) values (?, 10, ?, ?)').run(`emailcode:user:${admin.id}`, env.clock.now() + 3_600_000, env.clock.now());
+    expect((await ok(c.post('/api/auth/email-link/code', { requestId, code: codeFrom(mail.text) }))).id).toBe(teacher.id);
+    expect(count("select count(*) n from one_time_tokens where kind = 'email_signin' and used_at is null")).toBe(0);
+    expect(reason(await new Client(env).post('/api/auth/email-link/complete', { token: tokenFrom(mail.text) }))).toBe('SIGNIN_LINK_INVALID');
+  });
+
+  it('the list is in the audit log: one line for each account it offered (S49, D-288)', async () => {
+    const { mailer, teacher, admin } = await school();
+    const { mail } = await request(mailer);
+    await ok(new Client(env).post('/api/auth/email-link/complete', { token: tokenFrom(mail.text) }));
+    for (const id of [teacher.id, admin.id]) expect(count("select count(*) n from audit_events where action = 'auth.account_choice' and entity_id = ? and after_json like '%email_link%'", id)).toBe(1);
+  });
+
   it('the choice is counted with the email-link failures when it is refused (D-231)', async () => {
     const { mailer } = await school();
     await request(mailer);

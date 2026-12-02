@@ -166,8 +166,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     setSessionCookie(deps, reply, r.token, svc.SESSION_ABSOLUTE_MS);
     return svc.toMe(ctx.db, r.user, r.session, ctx.now());
   };
-  // Google, the sign-in server, an email link or code or a passkey proved the person: signed in, or several accounts to choose from (D-216, D-282, D-283).
-  const providerFinished = (ctx: RequestContext, reply: FastifyReply, r: ProviderResult | email.EmailSignInResult | passkey.PasskeySignInResult, choiceCookie: string, cookieOptions: { path: string; httpOnly: boolean; secure: boolean; sameSite: 'lax' | 'strict' }) => {
+  // Google, the sign-in server or an email link or code proved the person: signed in, or several accounts to choose from (D-216, D-282).
+  const providerFinished = (ctx: RequestContext, reply: FastifyReply, r: ProviderResult | email.EmailSignInResult, choiceCookie: string, cookieOptions: { path: string; httpOnly: boolean; secure: boolean; sameSite: 'lax' | 'strict' }) => {
     if (r.kind === 'signed_in') return signedIn(ctx, reply, r.signedIn);
     reply.setCookie(choiceCookie, r.cookie, { ...cookieOptions, maxAge: Math.floor(CHOICE_TTL_MS / 1000) });
     return { choose: r.choose };
@@ -408,7 +408,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     C.finishPasskeySignIn,
     counted('passkey', async (ctx, input, { req, reply }) => {
       reply.clearCookie(passkey.PASSKEY_SIGNIN_COOKIE, passkeyCookie);
-      return providerFinished(ctx, reply, await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_SIGNIN_COOKIE], input.response), passkey.PASSKEY_CHOICE_COOKIE, passkeyChoiceCookie);
+      const r = await passkey.finishSignIn(ctx, req.cookies?.[passkey.PASSKEY_SIGNIN_COOKIE], input.response);
+      if (r.kind === 'signed_in') return signedIn(ctx, reply, r.signedIn);
+      // The passkey's own account and "another account on this address" (D-283, D-288).
+      reply.setCookie(passkey.PASSKEY_CHOICE_COOKIE, r.cookie, { ...passkeyChoiceCookie, maxAge: Math.floor(CHOICE_TTL_MS / 1000) });
+      return { choose: r.choose, otherAccounts: r.otherAccounts };
     }),
     passkeyLimit,
   );
@@ -418,7 +422,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     C.choosePasskeyAccount,
     counted('passkey', (ctx, input, { req, reply }) => {
       const spent = () => reply.clearCookie(passkey.PASSKEY_CHOICE_COOKIE, passkeyChoiceCookie);
-      const r = passkey.choosePasskeyAccount(ctx, req.cookies?.[passkey.PASSKEY_CHOICE_COOKIE], input.userId, spent);
+      const r = passkey.choosePasskeyAccount(ctx, req.cookies?.[passkey.PASSKEY_CHOICE_COOKIE], input, spent);
       if (r.kind === 'emailed') return { requestId: r.requestId };
       spent();
       return signedIn(ctx, reply, r.signedIn);

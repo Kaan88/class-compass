@@ -604,32 +604,49 @@ describe('a passkey when other accounts share its address (S48, D-283)', () => {
     return { s, mailer, office, device };
   }
 
-  it('answers the list instead of a session: the passkey account signs in at once, the other one only by its own sign-in email', async () => {
+  it('answers a choice that names no other account: the passkey account signs in at once, "another account" gets the address sign-in email (ACC-2, ACC-3, D-288)', async () => {
     const { s, mailer, office, device } = await twoAccounts();
     const { c, r } = await passkeySignIn(device);
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({
-      choose: [
-        { id: office.id, displayName: 'Ayşe Office', role: 'admin', byEmail: true },
-        { id: s.ayse.id, displayName: s.ayse.displayName, role: 'teacher', byEmail: false },
-      ],
-    });
+    // Only the passkey's own account is named; the others are "another account on this address".
+    expect(r.body).toEqual({ choose: [{ id: s.ayse.id, displayName: s.ayse.displayName, role: 'teacher' }], otherAccounts: true });
+    expect(JSON.stringify(r.body)).not.toContain('Office');
+    expect(audits('auth.account_choice')).toBe(1);
     expect((await c.get('/api/auth/me')).status).toBe(401);
-    // Another account: no session, a sign-in mail for that account only, and the request id for its code.
-    const emailed = await ok(c.post('/api/auth/passkeys/signin/choose', { userId: office.id }));
+    // Another account by its id is not on the choice.
+    expect(reason(await c.post('/api/auth/passkeys/signin/choose', { userId: office.id }))).toBe('PASSKEY_SIGNIN_FAILED');
+    // Another account: no session, the address's ordinary sign-in email (it names nobody), and the request id for its code.
+    const emailed = await ok(c.post('/api/auth/passkeys/signin/choose', { otherAccounts: true }));
     expect(Object.keys(emailed)).toEqual(['requestId']);
+    expect(audits('auth.passkey_choice_email')).toBe(1);
     expect((await c.get('/api/auth/me')).status).toBe(401);
     expect(mailer.sent).toHaveLength(1);
     expect(mailer.sent[0]!.to).toBe(ADDRESS);
+    // Only the office account signs in by email (Ayşe's teacher account uses a password): the mail is the
+    // ordinary one for one account, sent to its own mailbox, and the code opens it.
     expect(mailer.sent[0]!.text).toContain('Hello Ayşe Office,');
     const me = await ok(c.post('/api/auth/email-link/code', { requestId: emailed.requestId, code: codeFrom(mailer.sent[0]!.text) }));
     expect(me).toMatchObject({ id: office.id, role: 'admin' });
-    // The passkey's own account from a new list.
+    // The passkey's own account from a new choice.
     const again = await passkeySignIn(device);
     const own = await ok(again.c.post('/api/auth/passkeys/signin/choose', { userId: s.ayse.id }));
     expect(own.id).toBe(s.ayse.id);
     expect(count("select count(*) n from sessions where user_id = ? and auth_method = 'passkey'", s.ayse.id)).toBe(1);
     expect(again.c.cookies.has('cc_passkey_choice')).toBe(false);
+  });
+
+  it('with two other accounts on the address the sign-in email lists them only after its code (D-282, D-288)', async () => {
+    const { s, mailer, office, device } = await twoAccounts();
+    const second = (await ok(s.admin.post('/api/admin/users', { login: 'ayse.second', displayName: 'Ayşe Second', role: 'teacher', email: ADDRESS, setup: 'temporary_password' }))).user as { id: string };
+    env.db.update(users).set({ signInMethod: 'email_link', passwordHash: '', mustChangePassword: false }).where(eq(users.id, second.id)).run();
+    mailer.sent.length = 0;
+    const { c, r } = await passkeySignIn(device);
+    expect(r.body.choose).toHaveLength(1);
+    const emailed = await ok(c.post('/api/auth/passkeys/signin/choose', { otherAccounts: true }));
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0]!.text).not.toMatch(/Ayşe (Office|Second)/u);
+    const list = await ok(c.post('/api/auth/email-link/code', { requestId: emailed.requestId, code: codeFrom(mailer.sent[0]!.text) }));
+    expect(list.choose.map((a: { id: string }) => a.id).sort()).toEqual([office.id, second.id].sort());
   });
 
   it('signs in at once while the address is not verified, or the other account is not an email-link account', async () => {
@@ -644,10 +661,14 @@ describe('a passkey when other accounts share its address (S48, D-283)', () => {
   it('checks again at the choice: a removed passkey, a changed address, an id not on the list, a tampered list', async () => {
     const { s, office, device } = await twoAccounts();
     const { c } = await passkeySignIn(device);
-    // The passkey's account's address changed meanwhile: the other account is not offered by email any more.
+    // The passkey's account's address changed meanwhile: the other accounts are not offered by email any more.
     env.db.update(users).set({ email: 'ayse.new@school.example' }).where(eq(users.id, s.ayse.id)).run();
-    expect(reason(await c.post('/api/auth/passkeys/signin/choose', { userId: office.id }))).toBe('SIGNIN_ACCOUNT_UNAVAILABLE');
+    expect(reason(await c.post('/api/auth/passkeys/signin/choose', { otherAccounts: true }))).toBe('SIGNIN_ACCOUNT_UNAVAILABLE');
     env.db.update(users).set({ email: ADDRESS }).where(eq(users.id, s.ayse.id)).run();
+    // The other account left the address meanwhile: nobody to mail.
+    env.db.update(users).set({ email: 'office@school.example' }).where(eq(users.id, office.id)).run();
+    expect(reason(await c.post('/api/auth/passkeys/signin/choose', { otherAccounts: true }))).toBe('SIGNIN_ACCOUNT_UNAVAILABLE');
+    env.db.update(users).set({ email: ADDRESS }).where(eq(users.id, office.id)).run();
     // The passkey was removed meanwhile: its own account does not open.
     const key = env.db.select().from(passkeys).where(eq(passkeys.userId, s.ayse.id)).get()!;
     env.db.delete(passkeys).where(eq(passkeys.id, key.id)).run();
