@@ -19,6 +19,7 @@
     "db:migrate": "node --env-file-if-exists=.env src/server/cli.ts migrate",
     "seed:demo": "node --env-file-if-exists=.env src/server/cli.ts seed:demo",
     "seed:demo-history": "node --env-file-if-exists=.env src/server/cli.ts seed:demo-history",
+    "seed:showcase": "node --env-file-if-exists=.env src/server/cli.ts seed:showcase",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

@@ -77,8 +77,11 @@ export interface HistoryResult {
 const isoWeekday = (date: string) => (weekdayOf(date) === 0 ? 7 : weekdayOf(date));
 const countRows = (deps: AppDeps, table: typeof lessons | typeof homeworkAssignments | typeof goals) => deps.db.select({ n: sql<number>`count(*)` }).from(table).get()?.n ?? 0;
 
-/** Refuses (SeedRefused) unless this is the untouched demo school; returns its accounts and year. */
-function checkDemoSchool(deps: AppDeps) {
+/**
+ * Refuses (SeedRefused) unless this is the demo school (its name, the demo accounts and classes, a
+ * school year that is not archived); returns its classes, accounts and year. Also used by seed:showcase.
+ */
+export function assertDemoSchool(deps: AppDeps) {
   const settings = getSchoolSettings(deps.db);
   if (settings.schoolName !== DEMO_SCHOOL_NAME) throw new SeedRefused(`This is not the demo school (school name "${settings.schoolName ?? ''}"). Run seed:demo on an empty database first.`);
   const accounts = deps.db.select().from(users).where(inArray(users.login, [DEMO_LOGINS.admin, ...DEMO_LOGINS.teachers])).all();
@@ -90,13 +93,19 @@ function checkDemoSchool(deps: AppDeps) {
   if (found.length < DEMO_CLASSES.length) throw new SeedRefused('The demo classes (3-A, 3-B, 4-C, 2-D) are missing or archived. Run seed:demo on an empty database first.');
   const year = deps.db.select().from(schoolYears).where(eq(schoolYears.id, found[0]!.schoolYearId)).get();
   if (!year || year.archivedAt) throw new SeedRefused('The demo school year is archived.');
+  return { year, classIds: new Set(found.map((c) => c.id)), admin: accounts.find((u) => u.login === DEMO_LOGINS.admin)! };
+}
+
+/** Refuses (SeedRefused) unless this is the untouched demo school, without any history yet. */
+function checkDemoSchool(deps: AppDeps) {
+  const demo = assertDemoSchool(deps);
   const existing = { lessons: countRows(deps, lessons), homework: countRows(deps, homeworkAssignments), goals: countRows(deps, goals) };
   if (existing.lessons || existing.homework || existing.goals) {
     throw new SeedRefused(
       `The demo school already has history (${existing.lessons} lessons, ${existing.homework} homework, ${existing.goals} goals). seed:demo-history runs once, on a fresh demo school: start again with an empty database and seed:demo.`,
     );
   }
-  return { year, classIds: new Set(found.map((c) => c.id)), admin: accounts.find((u) => u.login === DEMO_LOGINS.admin)! };
+  return demo;
 }
 
 /** School days of the history: `weeks` full weeks before this one plus this week's days before today. */
@@ -128,6 +137,35 @@ export function seedDemoHistory(deps: AppDeps, opts: HistoryOptions = {}): Histo
   ensureAchievementDefaults(deps.db, deps.now());
   installModules();
   const { year, classIds, admin } = checkDemoSchool(deps);
+  return runHistory(deps, { year, classIds, admin, weeks: weeksWanted, started });
+}
+
+/** What `runHistory` fills: the classes (every active teacher's class+subjects in them), who acts as `h.admin`, how far back. */
+export interface HistoryRunOptions {
+  year: typeof schoolYears.$inferSelect;
+  classIds: ReadonlySet<string>;
+  admin: UserRow;
+  /** Full school weeks before the current one. */
+  weeks: number;
+  /** The generators to run (default `HISTORY_GENERATORS`). */
+  generators?: readonly HistoryGenerator[];
+  /** Seed of the deterministic randomness (default the demo history's). */
+  seed?: number;
+  /** The audit action of the whole run (default 'demo.seed_history'). */
+  auditAction?: string;
+  started?: number;
+}
+
+/**
+ * The history engine: a weekly timetable for the class+subjects of `classIds`, then every past school
+ * day in order with the generators' hooks, in one transaction. seed:demo-history runs it on the demo
+ * classes; seed:showcase (S50) on the classes it adds, with its own generator list.
+ */
+export function runHistory(deps: AppDeps, o: HistoryRunOptions): HistoryResult {
+  const started = o.started ?? Date.now();
+  const { year, classIds, admin } = o;
+  const weeksWanted = o.weeks;
+  const generatorList = o.generators ?? HISTORY_GENERATORS;
   const settings = getSchoolSettings(deps.db);
   const tz = settings.timezone;
   const realNow = deps.now();
@@ -144,7 +182,7 @@ export function seedDemoHistory(deps: AppDeps, opts: HistoryOptions = {}): Histo
   // ---------------------------------------------------------------- the run (clock, randomness, helpers)
   let clock = realNow;
   const now = () => clock;
-  const rand = mulberry32(20261108);
+  const rand = mulberry32(o.seed ?? 20261108);
   const counts: Record<string, Record<string, number>> = {};
   const memos = new Map<string, unknown>();
   const at = (date: string, hhmm: string) => {
@@ -247,9 +285,9 @@ export function seedDemoHistory(deps: AppDeps, opts: HistoryOptions = {}): Histo
   /** Class+subject hooks: core, an enabled context module, or a school-wide module that is on. */
   const enabled = (g: HistoryGenerator, contextId: string) =>
     g.module === null || (isContextModule(g.module) ? isModuleEnabled(deps.db, contextId, g.module) : isSchoolModule(g.module) && isModuleAvailable(deps.db, g.module));
-  const generatorsFor = (contextId: string) => HISTORY_GENERATORS.filter((g) => enabled(g, contextId));
+  const generatorsFor = (contextId: string) => generatorList.filter((g) => enabled(g, contextId));
   /** School-level hooks: every generator whose module is in this build (a school-wide one switches itself on). */
-  const schoolGenerators = HISTORY_GENERATORS.filter((g) => g.module === null || isSchoolModule(g.module) || (isContextModule(g.module) && isModuleAvailable(deps.db, g.module)));
+  const schoolGenerators = generatorList.filter((g) => g.module === null || isSchoolModule(g.module) || (isContextModule(g.module) && isModuleAvailable(deps.db, g.module)));
 
   return tx(deps.db, () => {
     if (addHolidays) {
@@ -378,7 +416,7 @@ export function seedDemoHistory(deps: AppDeps, opts: HistoryOptions = {}): Histo
     for (const g of schoolGenerators) g.finish?.(h);
     // A forgotten last lesson cannot happen (the last one always ends), so nothing is left running.
     clock = realNow;
-    audit(deps.db, { type: 'system', id: null }, { action: 'demo.seed_history', entity: 'school', after: { from: h.from, to: h.to, lessons: lessonCount } }, realNow);
+    audit(deps.db, { type: 'system', id: null }, { action: o.auditAction ?? 'demo.seed_history', entity: 'school', after: { from: h.from, to: h.to, lessons: lessonCount } }, realNow);
     return {
       from: h.from,
       to: h.to,

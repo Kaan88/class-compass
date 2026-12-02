@@ -7,6 +7,7 @@
  *   node src/server/cli.ts seed:demo [--force-demo]      fictional demo school (never in production)
  *     CC_DEMO_PASSWORD=<pw> (NODE_ENV=test only) gives every demo account that password — for E2E tests
  *   node src/server/cli.ts seed:demo-history [--weeks 9]   fictional past weeks for the demo school (after seed:demo; test VM only)
+ *   node src/server/cli.ts seed:showcase [--weeks 5]   the ODTÜ administrator and teacher with their classes on the demo school (test site only, S50)
  *   node src/server/cli.ts backup:create [--trigger timer]   local backup (DB + uploads + manifest) + retention; never migrates
  *   node src/server/cli.ts backup:list
  *   node src/server/cli.ts backup:verify [<file>|latest]
@@ -33,6 +34,7 @@ import { offsiteBackup, offsiteCheck, offsiteInit, offsiteProblems, offsiteSnaps
 import { appVersion, hasAppTables, levelText, migrationLevel } from './ops/version.ts';
 import { SeedRefused, seedDemo } from './seed/demo.ts';
 import { seedDemoHistory } from './seed/history.ts';
+import { seedShowcase } from './seed/showcase.ts';
 
 const PASSWORDS_OFF = 'Passwords are switched off at this school (Admin -> Accounts). On the server, run signin:allow-passwords first.';
 
@@ -157,6 +159,29 @@ switch (cmd) {
     }
     break;
   }
+  case 'seed:showcase': {
+    await migrate();
+    try {
+      const r = await seedShowcase({ db: db(), config, now: Date.now }, values.weeks === undefined ? {} : { weeks: Number(values.weeks) });
+      if (r.status === 'exists') {
+        console.log(`The showcase accounts exist already (${r.logins.join(', ')}); nothing was changed. A lost password: admin:reset-password --login <login>.`);
+        break;
+      }
+      const h = r.history;
+      console.log(`Showcase created (fictional data): ${r.classes.map((c) => `${c.name} (${c.students} students; ${c.subjects.join(', ')})`).join(', ')}.`);
+      console.log(`History ${h.from} to ${h.to}: ${h.weeks} weeks, ${h.schoolDays} school days, ${h.lessons} lessons in ${h.contexts} classes and subjects, in ${(h.elapsedMs / 1000).toFixed(1)} s.`);
+      for (const [key, what] of Object.entries(h.counts)) console.log(`  ${key}: ${Object.entries(what).map(([k, n]) => `${n} ${k}`).join(', ')}`);
+      // Link tokens are secrets (D-128): never printed; the administrator copies them in the app.
+      console.log('');
+      console.log('Showcase accounts (password sign-in). These passwords and the PIN are shown ONCE; store them now:');
+      for (const a of r.accounts) console.log(`  ${a.role.padEnd(7)} ${a.login.padEnd(28)} ${a.password}`);
+      console.log(`  teacher PIN (classroom mode): ${r.teacherPin}`);
+    } catch (err) {
+      if (!(err instanceof SeedRefused)) throw err;
+      fail(err.message);
+    }
+    break;
+  }
   case 'backup:create': {
     // Never migrates: a backup job (sidecar, timer) may run another image version than the app and
     // must not change the schema of a database the app owns. The database is backed up as it is.
@@ -271,7 +296,7 @@ switch (cmd) {
     break;
   default:
     fail(
-      'Commands: migrate | admin:create | admin:reset-password | signin:allow-passwords | seed:demo [--force-demo] | seed:demo-history [--weeks 9] | backup:create | backup:list | backup:verify [file] | backup:restore <file> [--force] | backup:offsite [file] | backup:offsite-init | backup:offsite-check [--read-data-subset 5%] | backup:offsite-snapshots | version',
+      'Commands: migrate | admin:create | admin:reset-password | signin:allow-passwords | seed:demo [--force-demo] | seed:demo-history [--weeks 9] | seed:showcase [--weeks 5] | backup:create | backup:list | backup:verify [file] | backup:restore <file> [--force] | backup:offsite [file] | backup:offsite-init | backup:offsite-check [--read-data-subset 5%] | backup:offsite-snapshots | version',
     );
 }
 (opened as Db | null)?.$client.close();
