@@ -153,7 +153,7 @@ export const LINE_LEAVE_MS = 450;
  */
 export function fitJustGotWords(band: HTMLElement): void {
   const words = band.querySelector<HTMLElement>('.cc-student-card__just-got-words');
-  if (!words) return;
+  if (!words || band.hasAttribute('data-compact')) return;
   band.setAttribute('data-words', '');
   const b = band.getBoundingClientRect();
   const w = words.getBoundingClientRect();
@@ -167,42 +167,59 @@ export function fitJustGotWords(band: HTMLElement): void {
 const BAND_COVERS = ['cc-student-card__count', 'cc-student-card__week', 'cc-level-meter'];
 
 /**
- * S46 third review (D-242): narrows the band from the whole counter row to the count, its period and the level meter, so
- * nothing else in the row is hidden for 30 seconds: an attendance chip before the count (Late), a module's marks after it, and
- * the counters' double-tap notice on its own line ("Already counted – tap again to add another") stay visible. It stops at the
- * nearest such item on each side and above or below the count's line; where that leaves too little room for the sign and the
- * value (a tight card, its marks right after the count), it covers what follows the count too, then what leads. A card without
- * a count (the corner twin, D-242) keeps the style sheet's place. Only the band's own offsets change: nothing moves.
+ * S46 third review, fourth review (D-242): narrows the band from the whole counter row to the count, its period and the meter,
+ * so nothing else in the row is hidden for 30 seconds: the attendance chip (Late, which follows the count, the meter and the
+ * marks), a module's marks and the counters' double-tap notice on its own line ("Already counted – tap again to add another")
+ * stay visible. The band stops at the nearest such item on each side and above or below the count's line. Where that leaves
+ * too little room, it tries in turn: the same place with the signed value only (`data-compact`: no icon, no words, little
+ * padding; the sign and the minus band's dashed border still tell plus from minus, the accessible name has all); covering the
+ * marks too (never the chip or the notice), with the icon, then compact; and as the last resort the whole row, compact, under
+ * the chip (which is drawn over a band). A card without a count (the corner twin, D-242) keeps the style sheet's place. Only
+ * the band's own offsets and size change: nothing moves.
  */
 export function placeJustGot(band: HTMLElement): void {
   const s = band.style;
   for (const side of ['top', 'right', 'bottom', 'left'] as const) s.removeProperty(side);
+  band.removeAttribute('data-compact');
   const meta = band.parentElement?.querySelector<HTMLElement>(':scope > .cc-student-card__meta');
   const count = meta?.querySelector<HTMLElement>(':scope > .cc-student-card__count');
   if (!meta || !count) return;
   const b = band.getBoundingClientRect();
   const c = count.getBoundingClientRect();
   if (!b.width || !c.width) return;
-  let { top, right, bottom, left } = b;
-  for (const el of meta.children) {
-    if (BAND_COVERS.some((k) => el.classList.contains(k))) continue;
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
-    if (r.bottom <= c.top + 0.5) top = Math.max(top, r.bottom);
-    else if (r.top >= c.bottom - 0.5) bottom = Math.min(bottom, r.top);
-    else if (r.right <= c.left + 0.5) left = Math.max(left, r.right);
-    else if (r.left >= c.right - 0.5) right = Math.min(right, r.left);
-  }
-  const apply = (l: number, r: number) => {
-    s.top = `${top - b.top}px`;
-    s.bottom = `${b.bottom - bottom}px`;
-    s.left = `${l - b.left}px`;
-    s.right = `${b.right - r}px`;
+  /** The band's edges when it stops at the row's items that `keep` keeps visible. */
+  const edges = (keep: (el: Element) => boolean) => {
+    let { top, right, bottom, left } = b;
+    for (const el of meta.children) {
+      if (BAND_COVERS.some((k) => el.classList.contains(k)) || !keep(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (r.bottom <= c.top + 0.5) top = Math.max(top, r.bottom);
+      else if (r.top >= c.bottom - 0.5) bottom = Math.min(bottom, r.top);
+      else if (r.right <= c.left + 0.5) left = Math.max(left, r.right);
+      else if (r.left >= c.right - 0.5) right = Math.min(right, r.left);
+    }
+    return { top, right, bottom, left };
   };
-  const tooNarrow = () => band.scrollWidth > band.clientWidth + 1;
-  apply(left, right);
-  if (tooNarrow()) apply(left, b.right);
-  if (tooNarrow()) apply(b.left, b.right);
+  const near = edges(() => true);
+  const overMarks = edges((el) => !el.classList.contains('cc-student-card__mark'));
+  const whole = { top: b.top, right: b.right, bottom: b.bottom, left: b.left };
+  const steps = [
+    [near, false],
+    [near, true],
+    [overMarks, false],
+    [overMarks, true],
+    [whole, true],
+  ] as const;
+  for (const [e, compact] of steps) {
+    s.top = `${e.top - b.top}px`;
+    s.bottom = `${b.bottom - e.bottom}px`;
+    s.left = `${e.left - b.left}px`;
+    s.right = `${b.right - e.right}px`;
+    if (compact) band.setAttribute('data-compact', '');
+    else band.removeAttribute('data-compact');
+    if (band.scrollWidth <= band.clientWidth + 1) return;
+  }
 }
 
 /** Places the band (`placeJustGot`, measured without its words), then shows the words where they fit (`fitJustGotWords`). */
@@ -334,6 +351,18 @@ export function StudentCard({
 }) {
   const { t } = useI18n();
   const away = absent || (attendance !== undefined && isAway(attendance));
+  const counted = !away && weeklyCount !== undefined;
+  // The attendance chip leads a card without a count (Absent); beside a count (Late) it follows the count, the meter and the
+  // marks, so it never stands between the count and the meter, where the "just got" band goes (S46 review, D-242).
+  const status =
+    attendance !== undefined && attendance !== 'present' && attendance !== 'not_recorded' ? (
+      <AttendanceChip status={attendance} />
+    ) : absent ? (
+      <span className="cc-chip">
+        <IconUserOff />
+        {t('card.absent')}
+      </span>
+    ) : null;
   return (
     <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName}>
       {/* Theme frame (S17a, D-166): the edge only, decorative and outside the card's content. */}
@@ -347,15 +376,8 @@ export function StudentCard({
         <div className="cc-student-card__name">{student.fullName}</div>
       )}
       <div className="cc-student-card__meta">
-        {attendance !== undefined && attendance !== 'present' && attendance !== 'not_recorded' ? (
-          <AttendanceChip status={attendance} />
-        ) : absent ? (
-          <span className="cc-chip">
-            <IconUserOff />
-            {t('card.absent')}
-          </span>
-        ) : null}
-        {!away && weeklyCount !== undefined ? (
+        {counted ? null : status}
+        {counted ? (
           <>
             <span className="cc-student-card__count" role="img" aria-label={countLabel ?? t('card.weeklyCount', { count: weeklyCount })} data-testid="student-count">
               {weeklyCount}
@@ -372,6 +394,7 @@ export function StudentCard({
             {value}
           </span>
         ))}
+        {counted ? status : null}
         {notice ? (
           <span className="cc-student-card__notice" role="status">
             {notice}

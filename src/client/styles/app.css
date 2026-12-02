@@ -2378,8 +2378,8 @@ html:has(.cc-classroom) {
   flex: none;
 }
 /* The band over the counter row: its containing block is the `meta` grid area, left of the + button in every layout,
-   and taps pass through it. `placeJustGot` narrows it to the count, its period and the meter (inline offsets), so an
-   attendance chip, marks and the double-tap notice in the row stay visible (third review). A plus is a success band, a minus a
+   and taps pass through it. `placeJustGot` narrows it to the count, its period and the meter (offsets), so the
+   attendance chip (Late), marks and the double-tap notice in the row stay visible (third and fourth review). A plus is a success band, a minus a
    dashed danger band (an icon and the sign too, never colour alone). No `role="status"` per card: the Class
    Points box announces. */
 .cc-student-card__just-got {
@@ -2431,6 +2431,23 @@ html:has(.cc-classroom) {
 }
 .cc-student-card__just-got[data-words] .cc-student-card__just-got-words {
   display: block;
+}
+/* Room for the signed value only (a Late chip or a mark close beside a short count, `placeJustGot`): no icon, no words and
+   little padding. The sign and the minus band's dashed border still tell plus from minus (never colour alone); the icon and
+   the words are in the accessible name (S46 review). */
+.cc-student-card__just-got[data-compact] {
+  justify-content: center;
+  padding-inline: 0.15em;
+}
+.cc-student-card__just-got[data-compact] > svg,
+.cc-student-card__just-got[data-compact] .cc-student-card__just-got-words {
+  display: none;
+}
+/* While a band shows, the attendance chip (Late) is drawn over it: on a card with no room at all the band reaches under the
+   chip as the last resort, never over it (S46 review). */
+.cc-student-card:has(> .cc-student-card__just-got) > .cc-student-card__meta > .cc-att-chip {
+  position: relative;
+  z-index: 3;
 }
 /* A plus fades in and out (opacity only; not with reduced motion or the class's animations off, where the
    line simply appears and goes). A minus never animates (D-220). */
@@ -3394,7 +3411,7 @@ html:has(.cc-classroom) {
    accessible name is unchanged) and come right after the count, so they share its line; the level chip
    (or a notice) takes the next line when the line is full. The DOM order, and so the reading order,
    stays count, level, marks. On a card with a count, every other chip (the level, a notice, and an
-   attendance chip such as Late, which comes before the count in the DOM) goes after the marks, so
+   attendance chip such as Late, which follows the marks in the DOM since S46) goes after the marks, so
    the count and the marks lead the first line (S25a review). The additional Class Points mark can
    wrap. A card without a count (away) keeps its order: its attendance chip leads. */
 .cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card__mark {

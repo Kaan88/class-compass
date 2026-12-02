@@ -136,6 +136,21 @@ export const ROW_SHAPES: readonly Readonly<Partial<Record<BoxKey, number>>>[] = 
 /** The narrowest the board makes a box by itself (`placeMinW`, else `minW`). */
 const placeMin = (k: BoxKey) => BOX_CATALOGUE[k].placeMinW ?? BOX_CATALOGUE[k].minW;
 
+/**
+ * S46 review (D-245): `placeMin` for the boxes of one row. A box that gave way (`movesTo`) and stands in the row of its `after`
+ * box is at its `minW` there (the counters 3 beside the timer), and that `after` box is never made narrower than `afterMinW`
+ * (the timer keeps 4), whatever box the board adds to the row (the routine shown again beside timer and counters).
+ */
+function rowPlaceMin(row: LayoutRow): (k: BoxKey) => number {
+  const keys = row.boxes.map((b) => b.key);
+  return (k) => {
+    const move = BOX_CATALOGUE[k].movesTo;
+    if (move && keys.includes(move.after)) return BOX_CATALOGUE[k].minW;
+    const giver = keys.find((x) => BOX_CATALOGUE[x].movesTo?.after === k);
+    return giver ? Math.max(placeMin(k), BOX_CATALOGUE[giver].movesTo!.afterMinW ?? 0) : placeMin(k);
+  };
+}
+
 export const LayoutBox = z.object({ key: z.enum(BOX_KEYS), w: z.number().int().min(1).max(LAYOUT_COLUMNS) }).strict();
 export const LayoutRow = z.object({ h: z.number().int().min(1).max(LAYOUT_ROWS), boxes: z.array(LayoutBox).min(1).max(MAX_BOXES_PER_ROW) }).strict();
 /** Shape only; `layoutIssues` checks the sums, sizes and placements. */
@@ -393,14 +408,14 @@ export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyB
     const firstPartner = row.boxes.findIndex((b) => c.partners.includes(b.key));
     const index = c.after ? row.boxes.findIndex((b) => b.key === c.after) + 1 : c.index === 0 ? firstPartner : row.boxes.length;
     const before = (beforeRows[ri] ?? row).boxes.map((b) => ({ key: b.key, w: b.w }));
-    if (!insertIntoRow(l, ri, index, key, c.w)) continue;
+    if (!insertIntoRow(l, ri, index, key, c.w, rowPlaceMin(row))) continue;
     applyRowShape(row, before);
     return true;
   }
   const si = studentsRowIndex(l);
   if (onlyBesidePartners) return false;
   if (insertNewRow(l, si >= 0 ? si : 0, key, d?.h ?? preferredH)) return true;
-  for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, placeMin(key))) return true;
+  for (let ri = 0; ri < l.rows.length; ri += 1) if (insertIntoRow(l, ri, l.rows[ri]!.boxes.length, key, placeMin(key), rowPlaceMin(l.rows[ri]!))) return true;
   return false;
 }
 
@@ -484,7 +499,7 @@ function takePlaceInRow(l: ClassroomLayout, old: BoxKey, key: BoxKey): boolean {
   row.boxes[bi] = { key, w: was.w };
   if (was.w < min) {
     const snapshot = row.boxes.map((b) => b.w);
-    if (!takeWidth(row, min - was.w, bi)) {
+    if (!takeWidth(row, min - was.w, bi, rowPlaceMin(row))) {
       row.boxes[bi] = was;
       snapshot.forEach((w, i) => (row.boxes[i]!.w = w));
       return false;
@@ -528,6 +543,9 @@ export function effectiveLayout(storedRaw: unknown, available: ReadonlySet<BoxKe
     if (s.defaultPlace === 'row') {
       // Beside its partners, the boxes that may give way moving first (D-245), so no row changes height.
       if (addBesidePartners(l, k)) continue;
+      // Else right after its `movesTo` box (the counters beside the timer, D-245), before anything is parked or a row is added: the
+      // counters switched on again under focus | goal | Class Points box go beside the timer and leave that row as it is (S46 review).
+      if (addAfterMovesTo(l, k)) continue;
       if (!s.parked) {
         // The last resort before a new row: a parked-kind box (the Class Points box) in the rows is parked so this one fits
         // (Today's goal wins, D-188: the student grid keeps its height).

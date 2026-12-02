@@ -37,8 +37,9 @@ async function setModule(page: Page, contextId: string, module: string, enabled:
   expect((await api(page, 'PUT', `/api/teacher/contexts/${contextId}/modules/${module}`, { enabled, config: cur?.config ?? null })).status).toBe(200);
 }
 
-async function startLesson(page: Page, contextId: string) {
-  const r = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId, othersPresent: true, attendance: [] } }] });
+async function startLesson(page: Page, contextId: string, late: readonly string[] = []) {
+  const attendance = late.map((studentId) => ({ studentId, status: 'late' as const }));
+  const r = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId, othersPresent: true, attendance } }] });
   expect(r.body.results[0].ok).toBe(true);
 }
 
@@ -520,6 +521,69 @@ test('S45 items 1-4: Class Points alone: the "Give points" button and the box ar
     await endActiveLessons(page);
     await api(page, 'DELETE', '/api/teacher/classroom-layout', { contextId: ctx.id, applyTo: 'class' });
     for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'achievements')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
+  }
+});
+
+test('S46 fourth review (D-242): on the card of a Late child the "just got" band and the Late chip are both seen, apart, at 1920×1080 and 1280×720 (3-A)', async ({ page, browser }) => {
+  test.skip(test.info().project.name === 'mobile', 'checked once, on the display project');
+  test.setTimeout(120_000);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const original = await modulesOf(page, ctx.id);
+  const roster = (await api(page, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+  const late = [roster[1]!, roster[5]!];
+  await setModule(page, ctx.id, 'counters', true);
+  await setModule(page, ctx.id, 'classPoints', true);
+  await startLesson(page, ctx.id, late.map((s) => s.id));
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true });
+  const d = await context.newPage();
+  try {
+    await login(d, 'english');
+    await enterBoard(d);
+    await expect(d.locator('.cc-att-chip[data-status="late"]')).toHaveCount(late.length);
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    const before = await boardBoxes(d);
+    const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
+    const lessonId = active.find((l) => l.contextId === ctx.id)!.lessonId;
+    const rules = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/class-points/rules`)).body.rules as Array<{ id: string; value: number }>;
+    const plus = rules.find((r) => r.value > 0)!;
+    const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: plus.id, ruleValue: plus.value, studentIds: roster.map((s) => s.id) } }] });
+    expect(given.body.results[0].ok, JSON.stringify(given.body.results[0])).toBe(true);
+    await expect(d.locator('.cc-student-card > .cc-student-card__just-got')).toHaveCount(roster.length);
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    /** On every Late card: the band and the chip apart, the signed value seen whole in the band, the band beside the + button. */
+    const lateCards = () =>
+      d.locator('.cc-student-card').evaluateAll((cards) =>
+        cards.flatMap((card) => {
+          const chipEl = card.querySelector('.cc-att-chip[data-status="late"]');
+          if (!chipEl) return [];
+          const who = card.getAttribute('aria-label');
+          const bandEl = card.querySelector<HTMLElement>(':scope > .cc-student-card__just-got');
+          if (!bandEl) return [`${who}: no band`];
+          const [band, chip] = [bandEl.getBoundingClientRect(), chipEl.getBoundingClientRect()];
+          const hits = (r: DOMRect) => Math.min(r.right, band.right) - Math.max(r.left, band.left) > 0.5 && Math.min(r.bottom, band.bottom) - Math.max(r.top, band.top) > 0.5;
+          const out: string[] = [];
+          if (!band.width || !chip.width) out.push(`${who}: the band or the chip is not drawn`);
+          if (hits(chip)) out.push(`${who}: the band ${Math.round(band.left)}-${Math.round(band.right)} covers the chip ${Math.round(chip.left)}-${Math.round(chip.right)}`);
+          const add = card.querySelector('.cc-student-card__add');
+          if (add && hits(add.getBoundingClientRect())) out.push(`${who}: the band covers the + button`);
+          if (bandEl.scrollWidth > bandEl.clientWidth + 1) out.push(`${who}: the value does not fit the band`);
+          const value = bandEl.querySelector('.cc-student-card__just-got-value')!.getBoundingClientRect();
+          if (value.left < band.left - 0.5 || value.right > band.right + 0.5) out.push(`${who}: the value is outside the band`);
+          return out;
+        }),
+      );
+    await expect.poll(lateCards, { timeout: 3_000 }).toEqual([]);
+    expectSameBoxes(before, await boardBoxes(d), 'cards and + buttons while the bands show');
+    await d.setViewportSize({ width: 1280, height: 720 });
+    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await expect.poll(lateCards, { timeout: 3_000 }).toEqual([]);
+  } finally {
+    await context.close();
+    await endActiveLessons(page);
+    for (const m of original.filter((x) => x.module === 'classPoints' || x.module === 'counters')) await api(page, 'PUT', `/api/teacher/contexts/${ctx.id}/modules/${m.module}`, { enabled: m.enabled, config: m.config });
   }
 });
 

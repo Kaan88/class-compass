@@ -208,7 +208,7 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     expect(css).not.toMatch(/\.cc-student-card__just-got-words[^{]*\{[^}]*overflow-wrap: anywhere/u);
   });
 
-  it('third review (D-242): the band covers the count, its period and the meter only; a chip before, marks after and the double-tap notice stay visible', () => {
+  it('third and fourth review (D-242): the band covers the count, its period and the meter only; the Late chip, marks and the double-tap notice stay visible', () => {
     const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
     const el = (cls: string, r: DOMRect | null) => {
       const e = document.createElement('span');
@@ -216,8 +216,8 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
       e.getBoundingClientRect = () => r ?? rect(0, 0, 0, 0);
       return e;
     };
-    /** A card whose counter row (its `meta` grid area 200 × 60) holds `items`; the band needs `need` px for its sign and value. */
-    const cardWith = (items: HTMLElement[], need = 40) => {
+    /** A card whose counter row (its `meta` grid area 200 × 60) holds `items`; the band needs `need` px for its icon, sign and value, `small` px compact. */
+    const cardWith = (items: HTMLElement[], need = 40, small = 25) => {
       const card = document.createElement('article');
       const meta = document.createElement('div');
       meta.className = 'cc-student-card__meta';
@@ -225,7 +225,7 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
       const band = el('cc-student-card__just-got', rect(0, 0, 200, 60));
       const px = (v: string) => Number.parseFloat(v || '0');
       Object.defineProperty(band, 'clientWidth', { configurable: true, get: () => 200 - px(band.style.left) - px(band.style.right) });
-      Object.defineProperty(band, 'scrollWidth', { configurable: true, get: () => Math.max(need, 200 - px(band.style.left) - px(band.style.right)) });
+      Object.defineProperty(band, 'scrollWidth', { configurable: true, get: () => Math.max(band.hasAttribute('data-compact') ? small : need, 200 - px(band.style.left) - px(band.style.right)) });
       card.append(meta, band);
       return band;
     };
@@ -245,10 +245,47 @@ describe('S46 (D-242, CPT-10): the corner tag and the "just got" line are drawn 
     const plain = cardWith([el('cc-student-card__count', rect(0, 5, 20, 30)), el('cc-level-meter', rect(25, 12, 30, 16))]);
     placeJustGot(plain);
     expect(offsets(plain)).toEqual(['0px', '0px', '0px', '0px']);
-    // A tight card: its marks right after the count leave too little room for "+10", so the band covers them too.
-    const tight = cardWith([el('cc-student-card__count', rect(0, 5, 20, 30)), el('cc-student-card__mark', rect(24, 12, 25, 16)), el('cc-level-meter', rect(0, 38, 30, 16))]);
+    // A tight card: its marks right after the count leave too little room for "+10", even compact, so the band covers them too.
+    const tight = cardWith([el('cc-student-card__count', rect(0, 5, 20, 30)), el('cc-student-card__mark', rect(24, 12, 25, 16)), el('cc-level-meter', rect(0, 38, 30, 16))], 40, 30);
     placeJustGot(tight);
     expect(offsets(tight)).toEqual(['0px', '0px', '0px', '0px']);
+    expect(tight.hasAttribute('data-compact')).toBe(false);
+    // Fourth review: a Late card. The chip follows the count, the meter and the marks (a notice on its own line under them).
+    const late = (chipLeft: number, mark = false, small = 25) =>
+      cardWith(
+        [
+          el('cc-student-card__count', rect(0, 5, 20, 30)),
+          el('cc-level-meter', rect(0, 38, 30, 16)),
+          ...(mark ? [el('cc-student-card__mark', rect(24, 12, 25, 16))] : []),
+          el('cc-att-chip', rect(chipLeft, 10, 60, 20)),
+          el('cc-student-card__notice', rect(0, 56, 150, 4)),
+        ],
+        40,
+        small,
+      );
+    // Room for the icon and "+1" before the chip.
+    const roomy = late(60);
+    placeJustGot(roomy);
+    expect(offsets(roomy)).toEqual(['0px', '140px', '4px', '0px']);
+    expect(roomy.hasAttribute('data-compact')).toBe(false);
+    // Room for the signed value only (the 1920 × 1080 board's 45 px beside Late): compact, the chip still visible.
+    const narrow = late(32);
+    placeJustGot(narrow);
+    expect(offsets(narrow)).toEqual(['0px', '168px', '4px', '0px']);
+    expect(narrow.hasAttribute('data-compact')).toBe(true);
+    // A mark right after the count and the chip after it (a snug card), too little room even compact: the band covers the mark, never the chip.
+    const marked = late(52, true, 30);
+    placeJustGot(marked);
+    expect(offsets(marked)).toEqual(['0px', '148px', '4px', '0px']);
+    expect(marked.hasAttribute('data-compact')).toBe(false);
+    // The chip right after the count with no room at all (21 px, 25 needed): the whole row as the last resort, compact; the chip is drawn over it.
+    const full = late(21);
+    placeJustGot(full);
+    expect(offsets(full)).toEqual(['0px', '0px', '0px', '0px']);
+    expect(full.hasAttribute('data-compact')).toBe(true);
+    const sheet = readFileSync('src/client/styles/app.css', 'utf8');
+    expect(sheet).toMatch(/\.cc-student-card:has\(> \.cc-student-card__just-got\) > \.cc-student-card__meta > \.cc-att-chip \{\s*position: relative;\s*z-index: 3;/u);
+    expect(sheet).toMatch(/\.cc-student-card__just-got\[data-compact\] > svg,\s*\.cc-student-card__just-got\[data-compact\] \.cc-student-card__just-got-words \{\s*display: none;/u);
     // No count (counters off): the style sheet's place (the corner twin), no offsets.
     const none = cardWith([]);
     placeJustGot(none);

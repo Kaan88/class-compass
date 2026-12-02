@@ -16,8 +16,11 @@ import { lowerTr, upperTr } from './text/turkish.ts';
 
 /** First words of a camera, phone or screenshot file name (case-insensitive). */
 const CAMERA_WORDS = new Set(['img', 'dsc', 'pxl', 'dcim', 'mvimg', 'vid', 'screenshot', 'whatsapp', 'photo', 'image', 'untitled', 'download', 'scan']);
-/** Camera prefixes that are followed directly by a number or a separator ("IMG2041", "DSC_0042"). */
-const CAMERA_PREFIX = /^(?:img|dsc|pxl|vid|mvimg|dcim)[\d_-]/iu;
+/**
+ * Those first words followed directly by a number or a separator ("IMG2041", "DSC_0042", "image001", "Scan0001",
+ * "Screenshot2026"); "Imagine" and "Photographer owl" stay names (S46 review).
+ */
+const CAMERA_PREFIX = /^(?:img|dsc|pxl|vid|mvimg|dcim|screenshot|whatsapp|photo|image|untitled|download|scan)[\d_-]/iu;
 /** Words a copy or a version adds to a file name. */
 const NOISE = /^(?:v\d+|final|copy|kopya|son|new|edit|edited)$/iu;
 
