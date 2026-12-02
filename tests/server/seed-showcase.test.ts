@@ -270,6 +270,15 @@ describe('seed:showcase', () => {
     expect(counts()).toEqual(before);
     await env.app.close();
 
+    // The production site since 2026-12-03 (D-308).
+    env = await makeEnv({ PUBLIC_ORIGIN: 'https://class-compass.org' });
+    await seedDemo(env.deps);
+    before = counts();
+    await expect(seedShowcase(env.deps, { origin: 'class-compass.org' })).rejects.toThrow(/production site/u);
+    await expect(seedShowcase(env.deps, { origin: 'https://www.class-compass.org/' })).rejects.toThrow(/production site/u);
+    expect(counts()).toEqual(before);
+    await env.app.close();
+
     env = await makeEnv();
     await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(/not the demo school/);
     await seedDemo(env.deps);

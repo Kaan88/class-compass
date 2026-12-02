@@ -59,8 +59,11 @@ export const SHOWCASE_CLASSES = [
 export const PASSWORDS_OFF_REFUSAL =
   'Passwords are switched off at this school (Admin -> Accounts -> "Nobody signs in with a password"), so the showcase passwords could not be used. Switch passwords back on first (Admin -> Accounts, or on the server: signin:allow-passwords), then run seed:showcase again.';
 
-/** Hosts the showcase never runs on, whatever the database says (the production site, D-300). */
-export const PRODUCTION_HOSTS: readonly string[] = ['sareteacher.com', 'www.sareteacher.com'];
+/**
+ * Hosts the showcase never runs on, whatever the database says (the production site, D-300). Production
+ * moved to class-compass.org on 2026-12-03 (D-308); the old names stay listed while they redirect there.
+ */
+export const PRODUCTION_HOSTS: readonly string[] = ['class-compass.org', 'www.class-compass.org', 'sareteacher.com', 'www.sareteacher.com'];
 
 export interface ShowcaseOptions {
   /** Full school weeks of history before this one (1–12, default 5). */
