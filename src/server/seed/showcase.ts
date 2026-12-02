@@ -7,9 +7,11 @@
  * first sign-in: Class Points, the board with Today's goal and the points box, the student page layouts,
  * "by when" days, Super Speakers this week, notifications and reports.
  *
- * - Refuses with NODE_ENV=production, on a school that is not the demo school (`assertDemoSchool`, the
+ * - Refuses with NODE_ENV=production, without `--origin <host>` equal to PUBLIC_ORIGIN's host or with a
+ *   production host (`PRODUCTION_HOSTS`), on a school that is not the demo school (`assertDemoSchool`, the
  *   check seed:demo-history uses), while the school has passwords switched off (S30, D-207: the printed
  *   passwords could not be used; the operator decides), and when only some of what it makes exists.
+ *   Every check runs before the first write.
  * - Runs once: when both accounts exist it reports that and changes nothing.
  * - Passwords (random, 18 bytes) and the teacher's PIN (6 random digits) are returned to the caller to
  *   print once; only their hashes are stored. Nothing else is printed or logged about them.
@@ -24,7 +26,7 @@ import crypto from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { createClass as createClassEp, assignTeachingContext as assignEp } from '../../shared/contracts/school.ts';
 import { tx } from '../db/client.ts';
-import { classes, students, subjects, users } from '../db/schema.ts';
+import { classes, schoolSettings, students, subjects, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import type { Actor, AppDeps, RequestContext, UserRow } from '../lib/context.ts';
 import { hashPassword, hashPin, randomToken } from '../lib/crypto.ts';
@@ -40,7 +42,7 @@ import { createStudentInClass } from '../modules/students/service.ts';
 import { demoNames, mulberry32, SeedRefused } from './demo.ts';
 import { assertDemoSchool, runHistory, type HistoryResult } from './history.ts';
 import { HISTORY_GENERATORS } from './history/generators.ts';
-import { SHOWCASE_KEY, showcaseGenerator } from './showcase/generator.ts';
+import { makeShowcaseGenerator, SHOWCASE_KEY } from './showcase/generator.ts';
 
 export const SHOWCASE_ACCOUNTS = [
   { login: 'odtu-yonetici@demo.example', displayName: 'ODTÜ Yönetici', role: 'admin' as const },
@@ -57,9 +59,18 @@ export const SHOWCASE_CLASSES = [
 export const PASSWORDS_OFF_REFUSAL =
   'Passwords are switched off at this school (Admin -> Accounts -> "Nobody signs in with a password"), so the showcase passwords could not be used. Switch passwords back on first (Admin -> Accounts, or on the server: signin:allow-passwords), then run seed:showcase again.';
 
+/** Hosts the showcase never runs on, whatever the database says (the production site, D-300). */
+export const PRODUCTION_HOSTS: readonly string[] = ['sareteacher.com', 'www.sareteacher.com'];
+
 export interface ShowcaseOptions {
   /** Full school weeks of history before this one (1–12, default 5). */
   weeks?: number;
+  /**
+   * Required: the host the operator means (e.g. test.sareteacher.com). It must be PUBLIC_ORIGIN's host
+   * and never a production host: a second guard beside the demo-school check, because the documented
+   * one-off command overrides NODE_ENV (D-300).
+   */
+  origin: string;
 }
 
 export interface ShowcaseAccount {
@@ -73,6 +84,8 @@ export type ShowcaseResult =
   | { status: 'exists'; logins: string[] }
   | {
       status: 'created';
+      /** What the run could not show (no school hours this week yet, a podium that is not full). */
+      warnings: string[];
       accounts: ShowcaseAccount[];
       teacherPin: string;
       classes: Array<{ name: string; students: number; subjects: string[] }>;
@@ -91,13 +104,23 @@ function randomPin(): string {
   }
 }
 
-export async function seedShowcase(deps: AppDeps, opts: ShowcaseOptions = {}): Promise<ShowcaseResult> {
+/** The host of PUBLIC_ORIGIN and the school's name, for the operator to see before anything is written. */
+export function showcaseTarget(deps: AppDeps): { host: string; schoolName: string | null } {
+  const row = deps.db.select({ name: schoolSettings.schoolName }).from(schoolSettings).where(eq(schoolSettings.id, 1)).get();
+  return { host: new URL(deps.config.origins.main).host.toLowerCase(), schoolName: row?.name ?? null };
+}
+
+export async function seedShowcase(deps: AppDeps, opts: ShowcaseOptions): Promise<ShowcaseResult> {
+  // Every check comes before the first write; nothing is written outside the one transaction below.
   if (deps.config.isProd) throw new SeedRefused('Refusing to seed the showcase when NODE_ENV=production.');
   const weeks = opts.weeks ?? 5;
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new SeedRefused('--weeks must be a whole number from 1 to 12.');
-  ensureSchoolDefaults(deps);
-  ensureGoalDefaults(deps.db, deps.now());
-  ensureAchievementDefaults(deps.db, deps.now());
+  const target = showcaseTarget(deps);
+  const asked = (opts.origin ?? '').trim().toLowerCase().replace(/^https?:\/\//u, '').replace(/\/+$/u, '');
+  if (!asked) throw new SeedRefused(`--origin <host> is required: the host of this site (PUBLIC_ORIGIN here is ${target.host}).`);
+  if (PRODUCTION_HOSTS.includes(asked.replace(/:\d+$/u, ''))) throw new SeedRefused(`${asked} is the production site: the showcase runs on the test site only. Nothing was changed.`);
+  if (asked !== target.host) throw new SeedRefused(`--origin ${asked} is not this site: PUBLIC_ORIGIN here is ${target.host}. Nothing was changed.`);
+  if (target.schoolName === null) throw new SeedRefused('This is not the demo school (no school yet). Run seed:demo on an empty database first.');
   installModules();
   const demo = assertDemoSchool(deps);
 
@@ -128,7 +151,12 @@ export async function seedShowcase(deps: AppDeps, opts: ShowcaseOptions = {}): P
   const realNow = deps.now();
   const fixed: AppDeps = { ...deps, now: () => realNow };
 
+  const warnings: string[] = [];
   return tx(deps.db, () => {
+    // What the app writes at start-up, in case this database never ran the app (normally nothing to do).
+    ensureSchoolDefaults(deps);
+    ensureGoalDefaults(deps.db, realNow);
+    ensureAchievementDefaults(deps.db, realNow);
     const rows: UserRow[] = SHOWCASE_ACCOUNTS.map((a, i) =>
       insertUser(deps.db, { login: a.login, displayName: a.displayName, role: a.role, email: a.login, locale: 'tr' }, hashes[i]!, SYSTEM, realNow),
     );
@@ -157,11 +185,12 @@ export async function seedShowcase(deps: AppDeps, opts: ShowcaseOptions = {}): P
     // The school-wide Super Speakers generator of the demo history stays out: the showcase makes its own link and points.
     const generators = HISTORY_GENERATORS.filter((g) => g.module !== 'superSpeakers');
     const at = generators.findIndex((g) => g.key === 'classPoints');
-    const list = [...generators.slice(0, at), showcaseGenerator, ...generators.slice(at)];
+    const list = [...generators.slice(0, at), makeShowcaseGenerator((m) => warnings.push(m)), ...generators.slice(at)];
     const history = runHistory(fixed, { year: demo.year, classIds, admin, weeks, generators: list, seed: 20261202, auditAction: 'demo.seed_showcase' });
     if (!history.counts[SHOWCASE_KEY]) throw new Error('seed:showcase: the showcase generator did nothing');
     return {
       status: 'created',
+      warnings,
       accounts: SHOWCASE_ACCOUNTS.map((a, i) => ({ login: rows[i]!.login, displayName: a.displayName, role: a.role, password: passwords[i]! })),
       teacherPin,
       classes: made,

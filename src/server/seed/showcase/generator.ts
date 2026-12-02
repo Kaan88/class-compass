@@ -14,12 +14,15 @@
  *   lessons one child a day arrives late (the register's `late`).
  * - afterLesson: the teacher works through the privileges (one planned at a time, ticked off a lesson
  *   later); those reached in the last lessons are still waiting at the end.
- * - endOfSchoolWeek: the teacher reads her notifications at the end of each past week (this week's stay new).
+ * - endOfSchoolWeek: the teacher reads her notifications at the end of each past week.
  * - endOfSchoolWeek / finish: Super Speakers points to ODTÜ children every school day, and this week
- *   enough of them to put three ODTÜ children on the podium.
+ *   enough of them, spread over this week's school hours within the scorer limit, to put three ODTÜ
+ *   children on the podium (which pushes the demo children off it).
  * - finish (today, before the run's "now"): the student page settings (one class Simple with Listen,
  *   the others Full, tiles reordered in one, the avatar tile off in Mathematics), "by when" days relative
- *   to today (three Soon in each class+subject, some later) and a pinned goal on a child's home.
+ *   to today (three Soon in each class+subject, some later), a pinned goal on a child's home, and a
+ *   quiet bell (only the newest notification of each kind left new, BELL_KEEP).
+ * - Warnings (no school hours this week yet, a podium that is not full) go to `warn`, not into the data.
  */
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { weekStartOf, weekStartOfDate } from '../../../domain/counters.ts';
@@ -34,7 +37,7 @@ import { markNotificationsRead } from '../../../shared/contracts/notifications.t
 import { createDisplayLink, createScorerLink } from '../../../shared/contracts/superSpeakers.ts';
 import { CONTEXT_MODULES, SCHOOL_MODULES } from '../../../shared/modules.ts';
 import type { StudentPageSettings, StudentTile } from '../../../shared/studentPage.ts';
-import { displayLinks, goals, pointEvents } from '../../db/schema.ts';
+import { displayLinks, goals, notifications, pointEvents } from '../../db/schema.ts';
 import type { RequestContext } from '../../lib/context.ts';
 import * as achievements from '../../modules/achievements/service.ts';
 import { classroomOptions, ensureDemoRewardPicture } from '../../modules/classPoints/characters.ts';
@@ -123,10 +126,12 @@ function setupSpeakers(h: HistoryRun): void {
   stateOf(h).speakers = { scorer, ids, keen: h.shuffle(ids).slice(0, 3) };
 }
 
-function award(h: HistoryRun, s: Speakers, studentId: string, at: number): void {
+/** One point at `at`. The scorer link's own limit (D-129) is respected, never forced: a refused point is counted, not given. */
+function award(h: HistoryRun, s: Speakers, studentId: string, at: number): boolean {
   h.setTime(at);
-  h.command(s.scorer, 'points.award', { studentId });
-  h.count(KEY, 'Super Speakers points');
+  const r = h.command(s.scorer, 'points.award', { studentId }, ['SCORER_RATE_LIMIT']);
+  h.count(KEY, r.ok ? 'Super Speakers points' : 'Super Speakers points left out (scorer limit)');
+  return r.ok;
 }
 
 const instants = (h: HistoryRun, n: number, from: number, to: number) => Array.from({ length: n }, () => from + Math.floor(h.rand() * (to - from))).sort((a, b) => a - b);
@@ -253,23 +258,57 @@ function byWhenAndPins(h: HistoryRun): void {
   }
 }
 
-function speakersThisWeek(h: HistoryRun): void {
+/**
+ * `n` instants spread evenly over the windows (each [from, to], ascending), as if over one line of their
+ * total length, so no ten minutes hold more than their share.
+ */
+function spread(windows: ReadonlyArray<readonly [number, number]>, n: number): number[] {
+  const total = windows.reduce((t, [a, b]) => t + (b - a), 0);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let pos = ((i + 0.5) / n) * total;
+    for (const [a, b] of windows) {
+      if (pos <= b - a) {
+        out.push(a + Math.floor(pos));
+        break;
+      }
+      pos -= b - a;
+    }
+  }
+  return out;
+}
+
+/** At most this many extra points make the ODTÜ podium (the rest of the school keeps its week). */
+const MAX_PODIUM_EXTRA = 60;
+
+/**
+ * This week's Super Speakers points: a few for ODTÜ children, then enough for three of them to be first,
+ * second and third. All of them are spread over this week's school hours before the run (this week's
+ * past school days and earlier today, up to an hour ago), at most half the scorer link's limit in any
+ * window of its length, and never more than MAX_PODIUM_EXTRA extra points; a point the limit still
+ * refuses is left out. Says so when the week has no school hours yet or the podium is not full.
+ */
+function speakersThisWeek(h: HistoryRun, warn: (message: string) => void): void {
   const s = stateOf(h).speakers;
   if (!s || !s.ids.length) return;
   const db = h.deps.db;
-  const weekStart = weekStartOf(h.realNow, h.tz, getSettings(db).weekStartsOn);
+  const settings = getSettings(db);
+  const weekStart = weekStartOf(h.realNow, h.tz, settings.weekStartsOn);
   const latest = h.realNow - 60 * 60_000;
-  const thisWeekDays = h.weeks.flatMap((w) => w.days).filter((d) => d >= weekStart);
-  const lastDay = thisWeekDays[thisWeekDays.length - 1];
-  // In school hours: earlier today when school has started, else after school on this week's latest school day.
-  let from: number;
-  let to: number;
-  if (h.schoolDay(h.today) && h.at(h.today, '08:35') < latest) [from, to] = [h.at(h.today, '08:30'), Math.min(latest, h.at(h.today, '15:30'))];
-  else if (lastDay) [from, to] = [h.at(lastDay, '15:31'), h.at(lastDay, '15:59')];
-  else return;
-  if (to - from < 60_000) return;
-  for (const at of instants(h, h.int(6, 10), from, to)) award(h, s, h.pick(s.ids), at);
-  // Three ODTÜ children first, second and third on this week's board.
+  const windows: Array<readonly [number, number]> = h.weeks
+    .flatMap((w) => w.days)
+    .filter((d) => d >= weekStart && d < h.today)
+    .map((d) => [h.at(d, '08:35'), h.at(d, '15:30')] as const);
+  if (h.schoolDay(h.today) && h.at(h.today, '08:35') < latest) windows.push([h.at(h.today, '08:30'), Math.min(latest, h.at(h.today, '15:30'))]);
+  const usable = windows.filter(([a, b]) => b - a >= 60_000);
+  if (!usable.length) {
+    warn('This week has no school hours before the run yet (Monday before about 09:35, or a holiday): this week\'s Super Speakers board stays empty. Run seed:showcase later in the week for a podium.');
+    return;
+  }
+  const windowMs = settings.rateLimitWindowMinutes * 60_000;
+  const length = usable.reduce((t, [a, b]) => t + (b - a), 0);
+  const capacity = Math.max(1, Math.floor((length / windowMs) * Math.max(1, Math.floor(settings.rateLimitMax / 2))));
+  const plain = Array.from({ length: Math.min(capacity, h.int(6, 10)) }, () => h.pick(s.ids));
   const totals = new Map(
     db
       .select({ id: pointEvents.studentId, n: sql<number>`count(*)` })
@@ -279,16 +318,53 @@ function speakersThisWeek(h: HistoryRun): void {
       .all()
       .map((r) => [r.id, r.n]),
   );
+  for (const id of plain) totals.set(id, (totals.get(id) ?? 0) + 1);
   const top = Math.max(0, ...[...totals].filter(([id]) => !s.keen.includes(id)).map(([, n]) => n));
-  const extra = s.keen.flatMap((id, i) => Array.from({ length: Math.max(0, top + 3 - i - (totals.get(id) ?? 0)) }, () => id));
-  const times = instants(h, extra.length, from, to);
-  extra.forEach((id, i) => award(h, s, id, times[i]!));
+  const extra = s.keen
+    .flatMap((id, i) => Array.from({ length: Math.max(0, top + 3 - i - (totals.get(id) ?? 0)) }, () => id))
+    .slice(0, Math.max(0, Math.min(MAX_PODIUM_EXTRA, capacity - plain.length)));
+  const who = h.shuffle([...plain, ...extra]);
+  spread(usable, who.length).forEach((at, i) => award(h, s, who[i]!, at));
   h.setTime(latest);
-  stateOf(h).podium = buildBoard(db, h.now()).places.length;
-  h.count(KEY, 'podium places this week', stateOf(h).podium);
+  const board = buildBoard(db, h.now());
+  stateOf(h).podium = board.places.length;
+  h.count(KEY, 'podium places this week', board.places.length);
+  if (board.places.length < 3) warn(`This week's Super Speakers podium has ${board.places.length} of 3 places (few school hours before the run, or the scorer limit).`);
 }
 
-export const showcaseGenerator: HistoryGenerator = {
+/** Notifications the teacher keeps new in her bell: the newest of each kind, about ten in all (the due-soon reminders come on top). */
+export const BELL_KEEP = 10;
+
+/**
+ * The bell at the first sign-in: the teacher has read everything except the newest notification of each
+ * kind (then the next newest, up to BELL_KEEP), through her own "mark read" endpoint. A whole week of
+ * automatic badges and goal notices unread would open the bell at "99+".
+ */
+function quietBell(h: HistoryRun): void {
+  const ctx = h.plans[0]?.ctx;
+  if (!ctx?.user) return;
+  const unread = h.deps.db
+    .select({ id: notifications.id, category: notifications.category, updatedAt: notifications.updatedAt })
+    .from(notifications)
+    .where(and(eq(notifications.userId, ctx.user.id), isNull(notifications.readAt)))
+    .all()
+    .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id));
+  const keep = new Set<string>();
+  const kinds = new Set<string>();
+  for (const n of unread) {
+    if (keep.size >= BELL_KEEP || kinds.has(n.category)) continue;
+    kinds.add(n.category);
+    keep.add(n.id);
+  }
+  for (const n of unread) if (keep.size < BELL_KEEP) keep.add(n.id);
+  const read = unread.filter((n) => !keep.has(n.id)).map((n) => n.id);
+  h.setTime(h.realNow - 2 * 60_000);
+  for (let i = 0; i < read.length; i += 500) h.call(markNotificationsRead, markRead, ctx, { ids: read.slice(i, i + 500) });
+  h.count(KEY, 'notifications left new in the bell', keep.size);
+}
+
+/** The showcase generator; `warn` collects what the run could not show (printed by the CLI). */
+export const makeShowcaseGenerator = (warn: (message: string) => void): HistoryGenerator => ({
   key: KEY,
   module: null,
   setupSchool(h) {
@@ -358,9 +434,13 @@ export const showcaseGenerator: HistoryGenerator = {
     for (const day of week.days) for (const at of instants(h, h.int(3, 7), h.at(day, '08:35'), h.at(day, '15:30'))) award(h, s, h.pick(s.ids), at);
   },
   finish(h) {
-    speakersThisWeek(h);
+    if (!h.weeks.flatMap((w) => w.days).some((d) => d >= weekStartOfDate(h.today, getSettings(h.deps.db).weekStartsOn))) {
+      warn('This week has no past school day yet: this week\'s lessons, late arrivals and gives start with the first lesson the school gives.');
+    }
+    speakersThisWeek(h, warn);
     privilegesToday(h);
     studentPages(h);
     byWhenAndPins(h);
+    quietBell(h);
   },
-};
+});

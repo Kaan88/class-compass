@@ -1,19 +1,20 @@
 /**
  * The ODTÜ showcase (seed:showcase, S50, D-300, OPS-5): two password accounts and three ODTÜ classes on the
  * demo school, filled through the demo history engine so the newer features show at the first sign-in.
- * A throw-away in-memory database with the demo seed and a short demo history; the clock is a Wednesday
- * afternoon, so "this week" has past school days. Fictional data only.
+ * Throw-away in-memory databases with the demo seed (and, for the main case, a short demo history).
+ * Fictional data only. The roll-back of a run that fails part-way is in seed-showcase-rollback.test.ts.
  */
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { addDaysIso } from '../../src/shared/byWhen.ts';
-import { schoolSettings, users } from '../../src/server/db/schema.ts';
+import { pointEvents, schoolSettings, superSpeakersSettings, users } from '../../src/server/db/schema.ts';
 import { notifyGoalsDueSoon } from '../../src/server/modules/notifications/goalsDueSoon.ts';
 import { isModuleAvailable, isModuleEnabled } from '../../src/server/modules/school/modules.ts';
-import { buildBoard } from '../../src/server/modules/superSpeakers/service.ts';
+import { buildBoard, ensureSettings } from '../../src/server/modules/superSpeakers/service.ts';
 import { SeedRefused, seedDemo } from '../../src/server/seed/demo.ts';
 import { seedDemoHistory } from '../../src/server/seed/history.ts';
 import { PASSWORDS_OFF_REFUSAL, SHOWCASE_ACCOUNTS, SHOWCASE_CLASSES, seedShowcase } from '../../src/server/seed/showcase.ts';
+import { BELL_KEEP } from '../../src/server/seed/showcase/generator.ts';
 import { Client, makeEnv, seedUser, type TestEnv } from '../helpers.ts';
 import { ok } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
@@ -21,29 +22,38 @@ import { linkUrl, openLink } from '../student-helpers.ts';
 let env: TestEnv;
 afterEach(async () => env?.app.close());
 
+const at = (iso: string) => Date.parse(`${iso}+03:00`); // Istanbul local time
 /** Wednesday 2026-12-02 14:00 Istanbul: Monday and Tuesday of this week are history. */
-const WEDNESDAY = Date.UTC(2026, 11, 2, 11, 0, 0);
+const WEDNESDAY = at('2026-12-02T14:00:00');
 const TODAY = '2026-12-02';
 const all = (q: string, ...args: unknown[]) => env.db.$client.prepare(q).all(...args) as Array<Record<string, any>>;
 const one = (q: string, ...args: unknown[]) => env.db.$client.prepare(q).get(...args) as Record<string, any>;
-const rows = (table: string) => one(`select count(*) as n from ${table}`).n as number;
-const TABLES = ['users', 'classes', 'students', 'teaching_contexts', 'lessons', 'goals', 'class_point_events', 'point_events', 'scorer_links', 'notifications', 'student_page_settings', 'audit_events'];
+const origin = () => new URL(env.config.origins.main).host;
+const tables = () => all(`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '%drizzle%' order by name`).map((r) => r.name as string);
+/** Row count of every table: "nothing was written" means none of them changed. */
+const counts = () => Object.fromEntries(tables().map((t) => [t, one(`select count(*) n from "${t}"`).n as number]));
+/** Every row of these tables by key, to show that the rows that were there are still the same. */
+const KEPT = ['users', 'classes', 'students', 'enrolments', 'teaching_contexts', 'lessons', 'goals', 'homework_assignments', 'class_point_events', 'class_point_reached', 'point_events', 'notifications', 'student_page_settings'];
+const byKey = (t: string) => new Map(all(`select * from "${t}"`).map((r) => [String(r.id ?? `${r.class_id}:${r.subject_id}`), JSON.stringify(r)]));
 
-async function demoSchool() {
+async function demoSchool(now: number, history: boolean) {
   env = await makeEnv();
-  env.clock.t = WEDNESDAY;
+  env.clock.t = now;
   await seedDemo(env.deps, { fixedPassword: 'demo-showcase-password' });
-  seedDemoHistory(env.deps, { weeks: 2 });
+  if (history) seedDemoHistory(env.deps, { weeks: 2 });
 }
 
 describe('seed:showcase', () => {
-  it('adds the ODTÜ administrator and teacher with classes that show every newer feature, once', async () => {
-    await demoSchool();
-    const before: Record<string, number> = Object.fromEntries(TABLES.map((t) => [t, rows(t)]));
-    const r = await seedShowcase(env.deps);
+  it('adds the ODTÜ administrator and teacher with classes that show every newer feature, once, leaving the demo rows as they were', async () => {
+    await demoSchool(WEDNESDAY, true);
+    const before = counts();
+    const kept = Object.fromEntries(KEPT.map((t) => [t, byKey(t)]));
+    const r = await seedShowcase(env.deps, { origin: origin() });
     if (r.status !== 'created') throw new Error('expected a new showcase');
+    expect(r.warnings).toEqual([]);
 
-    // Two accounts in Turkish; strong one-time passwords that sign in; the teacher's PIN unlocks.
+    // Two accounts in Turkish with strong random passwords (no change asked at the first sign-in, on purpose)
+    // that sign in; the teacher's PIN unlocks.
     expect(r.accounts.map((a) => [a.login, a.displayName, a.role])).toEqual([
       ['odtu-yonetici@demo.example', 'ODTÜ Yönetici', 'admin'],
       ['odtu-ogretmen@demo.example', 'ODTÜ Öğretmen', 'teacher'],
@@ -59,15 +69,26 @@ describe('seed:showcase', () => {
     const teacher = new Client(env);
     expect((await teacher.login(r.accounts[1]!.login, r.accounts[1]!.password)).status).toBe(200);
     expect((await teacher.post('/api/auth/pin/unlock', { pin: r.teacherPin })).status).toBe(200);
-    // Nothing secret is stored or audited in clear.
-    const audit = JSON.stringify(all('select * from audit_events'));
-    for (const secret of [...r.accounts.map((a) => a.password), `"${r.teacherPin}"`]) expect(audit).not.toContain(secret);
+    // The passwords and the PIN are nowhere in clear: not in the accounts, the audit log, the command log or the notifications.
+    for (const t of ['users', 'audit_events', 'command_log', 'notifications']) {
+      const rowsOf = all(`select * from "${t}"`);
+      const text = JSON.stringify(rowsOf);
+      for (const a of r.accounts) expect(text, t).not.toContain(a.password);
+      expect(rowsOf.flatMap((row) => Object.values(row)).some((v) => v === r.teacherPin || v === Number(r.teacherPin)), t).toBe(false);
+      expect(text, t).not.toMatch(new RegExp(`"${r.teacherPin}"|:${r.teacherPin}[,}]`, 'u'));
+    }
+
+    // The rows that were there before are unchanged (inserts only, apart from the school-wide effects in D-300).
+    for (const t of KEPT) {
+      const now = byKey(t);
+      for (const [id, row] of kept[t]!) expect(now.get(id), `${t} ${id}`).toBe(row);
+    }
 
     // The teacher's classes: three new ODTÜ classes with fictional children, four class+subjects.
     expect(r.classes.map((c) => c.name)).toEqual(SHOWCASE_CLASSES.map((c) => c.name));
     const contexts = (await ok(teacher.get('/api/teacher/contexts'))).contexts as Array<{ id: string; classId: string; className: string; subjectName: { en: string } }>;
     expect(contexts.map((c) => `${c.className} ${c.subjectName.en}`).sort()).toEqual(['ODTÜ 2-A English', 'ODTÜ 3-A English', 'ODTÜ 3-A Mathematics', 'ODTÜ 4-A English']);
-    expect(rows('students') - before.students!).toBe(16 + 20 + 22);
+    expect(counts().students! - before.students!).toBe(16 + 20 + 22);
     expect(r.history.contexts).toBe(4);
     expect(r.history.lessons).toBeGreaterThan(30);
     const ids = contexts.map((c) => c.id);
@@ -97,17 +118,22 @@ describe('seed:showcase', () => {
     expect((await page('ODTÜ 4-A', 'English')).full.order.slice(0, 2)).toEqual(['points', 'homework']);
 
     // "By when" days relative to today: three Soon per class+subject, more later; one pinned goal per class+subject.
-    const soon = all(`select g.id, g.review_on d from goals g where g.status = 'active' and g.deleted_at is null and g.review_on between ? and ? and g.student_id in (select student_id from enrolments where class_id in (${classIds.map(() => '?').join(',')}))`, addDaysIso(TODAY, 1), addDaysIso(TODAY, 3), ...classIds);
+    const soon = all(`select g.id from goals g where g.status = 'active' and g.deleted_at is null and g.review_on between ? and ? and g.student_id in (select student_id from enrolments where class_id in (${classIds.map(() => '?').join(',')}))`, addDaysIso(TODAY, 1), addDaysIso(TODAY, 3), ...classIds);
     expect(soon.length).toBe(12);
     expect(one(`select count(*) n from goals where pinned_at is not null and status = 'active'`).n).toBe(4);
-    // The teacher's reminders come with the notification tick (every five minutes in the app).
-    notifyGoalsDueSoon(env.deps);
+
+    // A calm bell: before the reminders, only the newest notification of each kind is new (a week of badges was "99+").
     const teacherId = accounts.find((u) => u.role === 'teacher')!.id;
-    expect(one(`select count(*) n from notifications where user_id = ? and category = 'goalDueSoon'`, teacherId).n).toBe(12);
-    // The bell: this week's notifications are new, older ones were read at the end of their week.
-    const bell = await ok(teacher.get('/api/teacher/notifications/count'));
-    expect(bell.unread).toBeGreaterThan(10);
-    expect(one(`select count(*) n from notifications where user_id = ? and read_at is not null`, teacherId).n).toBeGreaterThan(10);
+    const unread = () => one(`select count(*) n from notifications where user_id = ? and read_at is null`, teacherId).n as number;
+    expect(unread()).toBeGreaterThanOrEqual(5);
+    expect(unread()).toBeLessThanOrEqual(BELL_KEEP);
+    expect(one(`select count(*) n from notifications where user_id = ? and read_at is not null`, teacherId).n).toBeGreaterThan(50);
+    // The reminders come with the notification tick (every five minutes in the app): about 15–25 new in all.
+    notifyGoalsDueSoon(env.deps);
+    expect(one(`select count(*) n from notifications where user_id = ? and category = 'goalDueSoon' and read_at is null`, teacherId).n).toBe(12);
+    const bell = (await ok(teacher.get('/api/teacher/notifications/count'))).unread as number;
+    expect(bell).toBeGreaterThanOrEqual(15);
+    expect(bell).toBeLessThanOrEqual(25);
 
     // The pinned child's page: the pinned goal on home with its Soon day, in the Simple layout.
     const pinned = one(`select g.student_id s, g.id g, g.review_on d from goals g join enrolments e on e.student_id = g.student_id join classes c on c.id = e.class_id where g.pinned_at is not null and c.name = 'ODTÜ 2-A'`);
@@ -129,39 +155,84 @@ describe('seed:showcase', () => {
     const list = JSON.stringify(await ok(admin.get('/api/admin/users')));
     for (const a of SHOWCASE_ACCOUNTS) expect(list).toContain(a.login);
 
-    // A second run reports the accounts and changes nothing.
-    const after: Record<string, number> = Object.fromEntries(TABLES.map((t) => [t, rows(t)]));
+    // A second run reports the accounts and writes nothing anywhere.
+    const after = counts();
     expect(after.users! - before.users!).toBe(2);
-    const again = await seedShowcase(env.deps);
+    const again = await seedShowcase(env.deps, { origin: origin() });
     expect(again).toEqual({ status: 'exists', logins: ['odtu-ogretmen@demo.example', 'odtu-yonetici@demo.example'] });
-    expect(Object.fromEntries(TABLES.map((t) => [t, rows(t)]))).toEqual(after);
+    expect(counts()).toEqual(after);
   }, 240_000);
 
-  it('refuses in production, outside the demo school, while passwords are off, and when only part of it exists', async () => {
+  it('never trips the scorer limit and says what it could not show: Monday 07:00, Monday 09:40, Friday with a small limit', async () => {
+    // Monday before school: no school hours this week yet, so no podium; the run still completes.
+    await demoSchool(at('2026-11-30T07:00:00'), false);
+    let r = await seedShowcase(env.deps, { origin: origin(), weeks: 1 });
+    if (r.status !== 'created') throw new Error('expected a new showcase');
+    expect(r.warnings.join('\n')).toMatch(/no past school day/u);
+    expect(r.warnings.join('\n')).toMatch(/no school hours before the run/u);
+    expect(buildBoard(env.db, env.clock.now()).places.length).toBe(0);
+    await env.app.close();
+
+    // Monday 09:40: only 08:30–08:40 today; the podium is made inside that window, within the limit.
+    await demoSchool(at('2026-11-30T09:40:00'), false);
+    r = await seedShowcase(env.deps, { origin: origin(), weeks: 1 });
+    if (r.status !== 'created') throw new Error('expected a new showcase');
+    expect(r.warnings.join('\n')).not.toMatch(/podium/u);
+    expect(buildBoard(env.db, env.clock.now()).places.length).toBe(3);
+    await env.app.close();
+
+    // Friday afternoon with an administrator's small scorer limit (4 points in 10 minutes): no refusal stops the run.
+    await demoSchool(at('2026-12-04T16:00:00'), false);
+    ensureSettings(env.db, env.clock.now());
+    env.db.update(superSpeakersSettings).set({ rateLimitMax: 4 }).run();
+    r = await seedShowcase(env.deps, { origin: origin(), weeks: 1 });
+    if (r.status !== 'created') throw new Error('expected a new showcase');
+    const link = one(`select id from scorer_links where label = 'ODTÜ puanlayıcı'`).id as string;
+    const times = env.db.select({ t: pointEvents.occurredAt }).from(pointEvents).where(eq(pointEvents.scorerLinkId, link)).all().map((x) => x.t);
+    expect(times.length).toBeGreaterThan(10);
+    for (const t of times) {
+      const n = env.db.select({ n: sql<number>`count(*)` }).from(pointEvents).where(and(eq(pointEvents.scorerLinkId, link), gte(pointEvents.occurredAt, t - 10 * 60_000), lte(pointEvents.occurredAt, t))).get()!.n;
+      expect(n).toBeLessThanOrEqual(4);
+    }
+    expect(buildBoard(env.db, env.clock.now()).places.length).toBe(3);
+  }, 240_000);
+
+  it('refuses in production, without this site as --origin, on the production host, outside the demo school, while passwords are off, and when only part of it exists; nothing is written', async () => {
     env = await makeEnv({ NODE_ENV: 'production', isProd: true });
-    await expect(seedShowcase(env.deps)).rejects.toThrow(/NODE_ENV=production/);
+    await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(/NODE_ENV=production/);
+    await env.app.close();
+
+    env = await makeEnv({ PUBLIC_ORIGIN: 'https://sareteacher.com' });
+    await seedDemo(env.deps);
+    let before = counts();
+    await expect(seedShowcase(env.deps, { origin: 'sareteacher.com' })).rejects.toThrow(/production site/u);
+    await expect(seedShowcase(env.deps, { origin: 'https://www.sareteacher.com/' })).rejects.toThrow(/production site/u);
+    expect(counts()).toEqual(before);
     await env.app.close();
 
     env = await makeEnv();
-    await expect(seedShowcase(env.deps)).rejects.toThrow(/not the demo school/);
+    await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(/not the demo school/);
     await seedDemo(env.deps);
+    before = counts();
+    await expect(seedShowcase(env.deps, { origin: '' })).rejects.toThrow(/--origin <host> is required/u);
+    await expect(seedShowcase(env.deps, { origin: 'test.sareteacher.com' })).rejects.toThrow(/is not this site/u);
     env.db.update(schoolSettings).set({ schoolName: 'Real School' }).run();
-    await expect(seedShowcase(env.deps)).rejects.toThrow(/not the demo school/);
+    await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(/not the demo school/);
     env.db.update(schoolSettings).set({ schoolName: 'Demo Primary School' }).run();
+    expect(counts()).toEqual(before);
 
     // Passwords switched off (S30, D-207): the operator switches them back on first; nothing is written.
-    const audits = rows('audit_events');
     env.db.update(schoolSettings).set({ passwordsOff: true }).run();
-    await expect(seedShowcase(env.deps)).rejects.toThrow(SeedRefused);
-    await expect(seedShowcase(env.deps)).rejects.toThrow(PASSWORDS_OFF_REFUSAL);
-    expect(rows('audit_events')).toBe(audits);
+    await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(SeedRefused);
+    await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(PASSWORDS_OFF_REFUSAL);
+    expect(counts()).toEqual(before);
     env.db.update(schoolSettings).set({ passwordsOff: false }).run();
 
     // One of the two accounts made by hand: refused, nothing changed.
     await seedUser(env, 'teacher', 'odtu-ogretmen@demo.example');
-    const withOne = rows('audit_events');
-    await expect(seedShowcase(env.deps)).rejects.toThrow(/Only part of the showcase exists/);
+    const withOne = counts();
+    await expect(seedShowcase(env.deps, { origin: origin() })).rejects.toThrow(/Only part of the showcase exists/);
     expect(env.db.select({ n: sql<number>`count(*)` }).from(users).where(eq(users.login, 'odtu-yonetici@demo.example')).get()!.n).toBe(0);
-    expect(rows('audit_events')).toBe(withOne);
+    expect(counts()).toEqual(withOne);
   });
 });
