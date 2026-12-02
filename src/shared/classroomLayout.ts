@@ -371,18 +371,60 @@ function defaultPlacement(key: BoxKey, near?: { key: BoxKey; w: number }) {
   return { ri, index, w: row.boxes[index]!.w, h: row.h, partners: row.boxes.filter((b) => b.key !== key).map((b) => b.key), after: null };
 }
 
-/** The places a box may be added beside, in order: its partners from the default layout, else its `nextTo` boxes. */
-function placements(key: BoxKey) {
+/** The boxes whose `nextTo` names this box: they go right after it when they are added. */
+const followersOf = (key: BoxKey) => BOX_KEYS.filter((k) => BOX_CATALOGUE[k].nextTo?.some((n) => n.key === key));
+
+/**
+ * S46 review (D-245): a box that gave way stands in the row of its `movesTo.after` box (the counters beside the timer). It is then
+ * nobody's partner: a box added beside it would land in the timer row, not in the row it left.
+ */
+function gaveWay(l: ClassroomLayout, k: BoxKey): boolean {
+  const move = BOX_CATALOGUE[k].movesTo;
+  return !!move && l.rows.some((r) => r.boxes.some((b) => b.key === k) && r.boxes.some((b) => b.key === move.after));
+}
+
+/**
+ * The places a box may be added beside in `l`, in order: its partners from the default layout, else its `nextTo` boxes. A partner
+ * that gave way does not count (S46 review). A first box of a default row (today's focus) goes before the boxes that follow it
+ * (`followers`, whose `nextTo` names it), and beside them when none of its partners is still in its row: before today's goal and
+ * the Class Points box once the counters moved beside the timer. Any other box goes before its followers in its partners' row
+ * (the counters between the focus and the Class Points box).
+ */
+function placements(l: ClassroomLayout, key: BoxKey) {
   const inDefault = DEFAULT_LAYOUT.rows.some((r) => r.boxes.some((b) => b.key === key));
   const all = inDefault ? [defaultPlacement(key)] : (BOX_CATALOGUE[key].nextTo ?? []).map((n) => defaultPlacement(key, n));
-  return all.filter((c): c is NonNullable<typeof c> => c !== null);
+  const onBoard = (k: BoxKey) => l.rows.some((r) => r.boxes.some((b) => b.key === k));
+  const followers = followersOf(key).filter(onBoard);
+  return all
+    .filter((c): c is NonNullable<typeof c> => c !== null)
+    .map((c) => {
+      const own = c.partners.filter((k) => onBoard(k) && !gaveWay(l, k));
+      const byFollowers = inDefault && !own.length && followers.length > 0 && c.index === 0;
+      return { ...c, partners: byFollowers ? followers : own, followers, byFollowers };
+    });
 }
 
 type Widths = readonly { key: BoxKey; w: number }[];
 const defaultWidth = (k: BoxKey) => DEFAULT_LAYOUT.rows.flatMap((r) => r.boxes).find((b) => b.key === k)?.w;
 const shapeHolds = (boxes: Widths, shape: Partial<Record<BoxKey, number>>) => boxes.length === Object.keys(shape).length && boxes.every((b) => shape[b.key] !== undefined);
-/** Widths the board gives a row by itself: every box at its default-board width, or exactly one of the `ROW_SHAPES`. */
-const automaticWidths = (boxes: Widths) => boxes.every((b) => defaultWidth(b.key) === b.w) || ROW_SHAPES.some((s) => shapeHolds(boxes, s) && boxes.every((b) => s[b.key] === b.w));
+/**
+ * One of the `ROW_SHAPES` with one box taken off the board the way `removeFromRows` does it (its width to its left neighbour, the
+ * first box's to its right one): focus 3 | goal 6 | box 3 without the focus is goal 9 | box 3 (S46 review). Adding that box back
+ * gives the shape again, so a round trip through the dock changes nothing.
+ */
+const shapeLessOne = (boxes: Widths, shape: Partial<Record<BoxKey, number>>) => {
+  const keys = Object.keys(shape) as BoxKey[];
+  if (boxes.length !== keys.length - 1) return false;
+  return keys.some((gone, at) => {
+    const rest = keys.filter((k) => k !== gone);
+    const widths = rest.map((k) => shape[k]!);
+    widths[Math.max(0, at - 1)]! += shape[gone]!;
+    return boxes.every((b) => rest.includes(b.key) && widths[rest.indexOf(b.key)] === b.w);
+  });
+};
+/** Widths the board gives a row by itself: every box at its default-board width, exactly one of the `ROW_SHAPES`, or one of them less a box. */
+const automaticWidths = (boxes: Widths) =>
+  boxes.every((b) => defaultWidth(b.key) === b.w) || ROW_SHAPES.some((s) => (shapeHolds(boxes, s) && boxes.every((b) => s[b.key] === b.w)) || shapeLessOne(boxes, s));
 
 /** A row that held automatic widths `before` a box was added gets the `ROW_SHAPES` widths for its boxes now (a teacher's own widths are kept). */
 function applyRowShape(row: LayoutRow, before: Widths) {
@@ -398,15 +440,17 @@ function applyRowShape(row: LayoutRow, before: Widths) {
  * Returns false when it fits nowhere.
  */
 export function addRowBox(l: ClassroomLayout, key: BoxKey, preferredH = 1, onlyBesidePartners = false, beforeRows: readonly LayoutRow[] = l.rows): boolean {
-  const candidates = placements(key);
+  const candidates = placements(l, key);
   const d = candidates[0];
   for (const c of candidates) {
     const ri = l.rows.findIndex((r) => r.boxes.some((b) => c.partners.includes(b.key)));
     if (ri < 0) continue;
     const row = l.rows[ri]!;
-    // Same side of its partners as in the default layout (or right after its `nextTo` box).
-    const firstPartner = row.boxes.findIndex((b) => c.partners.includes(b.key));
-    const index = c.after ? row.boxes.findIndex((b) => b.key === c.after) + 1 : c.index === 0 ? firstPartner : row.boxes.length;
+    // Same side of its partners as in the default layout (or right after its `nextTo` box), and before the boxes that follow it
+    // (the counters back between the focus and the Class Points box, S46 review).
+    const firstPartner = row.boxes.findIndex((b) => c.partners.includes(b.key) || (c.index === 0 && c.followers.includes(b.key)));
+    const follower = row.boxes.findIndex((b, i) => i > firstPartner && c.followers.includes(b.key));
+    const index = c.after ? row.boxes.findIndex((b) => b.key === c.after) + 1 : c.index === 0 ? firstPartner : follower >= 0 ? follower : row.boxes.length;
     const before = (beforeRows[ri] ?? row).boxes.map((b) => ({ key: b.key, w: b.w }));
     if (!insertIntoRow(l, ri, index, key, c.w, rowPlaceMin(row))) continue;
     applyRowShape(row, before);
@@ -469,7 +513,7 @@ function insertAfter(l: ClassroomLayout, key: BoxKey, move: { after: BoxKey; aft
  */
 export function addBesidePartners(l: ClassroomLayout, key: BoxKey): boolean {
   if (addRowBox(l, key, 1, true)) return true;
-  const first = placements(key).find((c) => l.rows.some((r) => r.boxes.some((b) => c.partners.includes(b.key))));
+  const first = placements(l, key).find((c) => l.rows.some((r) => r.boxes.some((b) => c.partners.includes(b.key))));
   if (!first) return false;
   const ri = l.rows.findIndex((r) => r.boxes.some((b) => first.partners.includes(b.key)));
   const movers = l.rows[ri]!.boxes.map((b) => b.key).filter((k) => BOX_CATALOGUE[k].movesTo && !first.partners.includes(k));

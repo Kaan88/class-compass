@@ -562,6 +562,62 @@ describe('edit operations (pointer and keyboard)', () => {
       expect(later.rows.map((r) => r.h)).toEqual(stored.rows.map((r) => r.h));
     });
 
+    it('"Show as a box" for Today\'s focus on the goal + Class Points board puts it back before the goal: no new row, never the timer row (S46 review, D-245)', () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
+      for (const avail of [withGoal, new Set<BoxKey>([...withGoal].filter((k) => k !== 'routine'))]) {
+        const board = effectiveLayout(null, avail);
+        expect(rowsOf(board)[1]).toBe('focus:3 lessonGoal:6 classPointsBoard:3');
+        const docked = toDock(board, 'focus');
+        expect(rowsOf(docked)[1]).toBe('lessonGoal:9 classPointsBoard:3');
+        const back = fromDock(docked, 'focus');
+        expect(layoutIssues(back)).toEqual([]);
+        expect(back).toEqual({ ...board, dock: back.dock });
+        expect(back.rows.map((r) => r.h)).toEqual(board.rows.map((r) => r.h));
+        // The focus module off and on again over the stored board: the same.
+        const off = effectiveLayout(board, new Set<BoxKey>([...avail].filter((k) => k !== 'focus')));
+        expect(rowsOf(effectiveLayout(off, avail))).toEqual(rowsOf(board));
+      }
+    });
+
+    it('the Class Points box shown again (or switched on again) never goes into the timer row beside the counters that gave way; the routine on later parks nothing (S46 review, D-245)', () => {
+      const withGoal = new Set<BoxKey>([...points, 'lessonGoal']);
+      const noRoutine = new Set<BoxKey>([...withGoal].filter((k) => k !== 'routine'));
+      const noGoal = (s: ReadonlySet<BoxKey>) => new Set<BoxKey>([...s].filter((k) => k !== 'lessonGoal'));
+      const noPoints = (s: ReadonlySet<BoxKey>) => new Set<BoxKey>([...s].filter((k) => k !== 'classPoints' && k !== 'classPointsBoard'));
+      // The routine off: timer 8 | counters 4, then the goal off.
+      const goalOff = effectiveLayout(effectiveLayout(null, noRoutine), noGoal(noRoutine));
+      expect(rowsOf(goalOff).slice(0, 2)).toEqual(['core.timer:8 counters:4', 'focus:9 classPointsBoard:3']);
+      // "Show as a box" after she took the box off.
+      const shown = fromDock(toDock(goalOff, 'classPointsBoard'), 'classPointsBoard');
+      expect(layoutIssues(shown)).toEqual([]);
+      expect(rowsOf(shown)).toEqual(rowsOf(goalOff));
+      // Class Points off and on again over the stored board.
+      const again = effectiveLayout(effectiveLayout(goalOff, noPoints(noGoal(noRoutine))), noGoal(noRoutine));
+      expect(rowsOf(again)).toEqual(rowsOf(goalOff));
+      // The routine on again: the box stays on the board.
+      for (const l of [shown, again]) {
+        const routineOn = effectiveLayout(l, noGoal(withGoal));
+        expect(layoutIssues(routineOn)).toEqual([]);
+        expect(rowsOf(routineOn).slice(0, 2)).toEqual(['routine:5 core.timer:4 counters:3', 'focus:9 classPointsBoard:3']);
+        expect(routineOn.dock).not.toContain('classPointsBoard');
+      }
+      // The routine docked by the teacher (timer 9 | counters 3), the goal off, the box taken off and shown again: beside the focus.
+      const routineDocked = effectiveLayout(toDock(effectiveLayout(null, withGoal), 'routine'), noGoal(withGoal));
+      expect(rowsOf(routineDocked).slice(0, 2)).toEqual(['core.timer:9 counters:3', 'focus:9 classPointsBoard:3']);
+      expect(rowsOf(fromDock(toDock(routineDocked, 'classPointsBoard'), 'classPointsBoard'))).toEqual(rowsOf(routineDocked));
+    });
+
+    it('the counters come back between the focus and the Class Points box, as on a fresh board (S46 review, D-234 / D-245 order)', () => {
+      const fresh = effectiveLayout(null, points);
+      const target = 'focus:3 counters:6 classPointsBoard:3';
+      expect(rowsOf(fresh)[1]).toBe(target);
+      const off = effectiveLayout(fresh, new Set<BoxKey>([...points].filter((k) => k !== 'counters')));
+      expect(rowsOf(off)[1]).toBe('focus:9 classPointsBoard:3');
+      expect(effectiveLayout(off, points)).toEqual(fresh);
+      const docked = toDock(fresh, 'counters');
+      expect(rowsOf(fromDock(docked, 'counters'))).toEqual(rowsOf(fresh));
+    });
+
     it('ROW_SHAPES are valid rows (12 columns, minimum widths) and the catalogue names its candidates in order', () => {
       for (const shape of ROW_SHAPES) {
         const entries = Object.entries(shape) as [BoxKey, number][];
