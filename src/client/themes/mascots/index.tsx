@@ -1,5 +1,5 @@
 /**
- * Picture mascots of the built-in themes (S52, D-S52a): one transparent WebP per pose, 512×512, in the
+ * Picture mascots of the built-in themes (S52, D-S52a): one transparent WebP per pose, 512Ã—512, in the
  * same crop for all five poses of a mascot (`scripts/mascot-pictures.ts`). Vite hashes and serves them;
  * a file is fetched only when a pose is drawn. Original art (docs/ASSETS.md).
  */
@@ -32,7 +32,7 @@ export const YILDIZ_PICTURES: MascotPictures = { idle: yildizIdle, cheer: yildiz
 export const MASCOT_PICTURE_SIZE = 512;
 
 /**
- * The mascot body for an illustration (a `<g>` in the 100×100 box every mascot is drawn in): the
+ * The mascot body for an illustration (a `<g>` in the 100Ã—100 box every mascot is drawn in): the
  * picture as an SVG `<image>`, so illustrations and `<Mascot>` keep one component type per theme.
  */
 export function pictureMascot(pictures: MascotPictures): ComponentType<MascotProps> {
