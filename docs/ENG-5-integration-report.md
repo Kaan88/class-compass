@@ -122,6 +122,8 @@ by one: for each deploy they state only "healthy", with the backup and migration
 | 2026-12-03 | `d61466c` (avatar write saved corrected instead of refused, from `d313e3e`) | test, then **production** at class-compass.org | none | healthy, 51 of 51 migrations, no error lines on both; verified backup first; full check (4,025 tests) green before the push |
 | 2026-12-03 | `ec17ec6` (S54 lesson emails and the HTML email layout, from `d61466c`) | test | `0051` (pre-migration snapshot taken) | healthy, 52 of 52 migrations, no error lines; backup first; four sample emails sent over the test stack's SMTP to the owner for a real-client check (result pending) |
 | 2026-12-03 | `09572bf` (S55 backpacks, sign-in return D-318, PIN continue D-319, from `ec17ec6`) | test | none | healthy, 52 of 52 migrations, no error lines; backup first; full check (4,110 tests) green before the push |
+| 2026-12-03 | `74067ee` (security patch bumps cross-spawn, minimatch, glob; from `09572bf`) | test | none | healthy, 52 of 52 migrations, no error lines; backup first; full check (4,110 tests) and build green before the push |
+| 2026-12-03 | `74067ee` (S54 emails + migration 0051, S55, D-318, D-319, security bumps; from `d61466c`) | production | 0051 | owner's word, after hours (19:59); verified backup first; healthy, 52 of 52 migrations, no error lines; earlier the same evening both sites were stopped and restarted on the owner's order |
 
 So every migration from the baseline to `0033` has been applied on a deployed copy holding weeks of
 fictional history, on top of the snapshot the app takes first. A **rollback** (OPERATIONS section 5)
