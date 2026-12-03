@@ -85,7 +85,7 @@ export function QueuedStartCard({ context, opId, onStarted }: { context: Classro
 
   const canCancel = !status.online && !status.sending;
   return (
-    <section className="cc-card cc-stack cc-queued-start" data-testid="queued-start" aria-labelledby="cc-queued-start-title">
+    <section className="cc-card cc-stack cc-queued-start" data-testid="queued-start" aria-labelledby="cc-queued-start-title" data-cc-solid="">
       <h2 id="cc-queued-start-title" className="cc-h2 cc-row">
         {status.online ? <IconSync /> : <IconCloudOff />}
         {t('lesson.queued.title', { cls: label })}
@@ -167,7 +167,7 @@ export function StartLessonFlow({
   const StepView = step?.Component;
 
   return (
-    <section className="cc-card cc-stack" aria-labelledby="cc-start-title" data-testid="start-lesson">
+    <section className="cc-card cc-stack" aria-labelledby="cc-start-title" data-testid="start-lesson" data-cc-solid="">
       <div className="cc-flow-head">
         <ThemeIllustration name="startLesson" width={150} />
         <h2 id="cc-start-title" className="cc-h1">

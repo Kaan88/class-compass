@@ -7,10 +7,11 @@
  * spec refuses a path inside it; sheets are never committed). Mockups come from `CC_MOCKUP_DIR`
  * (default: Documents/class-compass-art/theme-spike under the home folder).
  *
- * The content matches the mockups' (S56a review): the spike shot them on the demo school WITH its demo
- * history (routines, stars on the cards, dock and box labels), so this server seeds it too
- * (E2E_DEMO_HISTORY=1), at the spike's moment (E2E_FIXED_NOW, also the browser's clock) with fixed
- * demo ids (CC_TEST_ID_SEED); all three are honoured only under NODE_ENV=test.
+ * The content follows the mockups' (S56a review): the spike shot them on the demo school WITH its demo
+ * history (routines, dock and box labels), so this server seeds it too (E2E_DEMO_HISTORY=1), at the
+ * mockups' clock (E2E_FIXED_NOW, also the browser's clock) with fixed demo ids (CC_TEST_ID_SEED); all
+ * three are honoured only under NODE_ENV=test. Stars on the cards and the quote cannot be reproduced
+ * (the spike's database and seed were not kept); each sheet's caption names them (review.spec.ts).
  *
  *   CC_REVIEW_DIR=<folder> npm run theme:review                    (every screen that can be shot)
  *   CC_REVIEW_DIR=<folder> npm run theme:review -- -g deepsea-board-calm
@@ -19,8 +20,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import base from './playwright.config.ts';
 
-// The moment the spike's round 3 and 4 shots were taken (2026-12-03, 03:30 in Istanbul).
-process.env.E2E_FIXED_NOW ??= '2026-12-03T00:30:00.000Z';
+// The mockups' clock (round 3 and 4 shots read 03:48 and 03:49 in Istanbul on 2026-12-03).
+process.env.E2E_FIXED_NOW ??= '2026-12-03T00:49:00.000Z';
 const port = Number(process.env.E2E_PORT);
 
 export default defineConfig({

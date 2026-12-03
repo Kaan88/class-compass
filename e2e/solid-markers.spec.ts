@@ -5,8 +5,9 @@
  * outside marked boxes and the composite check compares the pixels inside them. An unmarked card is free
  * space to the engine: a sprite or the mascot could land on it (the brief's negative references).
  *
- * Screens: the classroom board of 3-A during a lesson and two of its dock panels, End lesson and the lesson summary, the classroom
- * without classes, the lock screen; the student page in the Full layout (home, my goals, one goal, new
+ * Screens: the classroom of 3-A before a lesson, every step of Start lesson (opened on the screen), the
+ * board during the lesson, the classroom student card, the timer keypad, the Display popover, two dock
+ * panels, End lesson and the lesson summary, the classroom without classes, the lock screen; the student page in the Full layout (home, my goals, one goal, new
  * goal, how is it going, show my work, class points, achievements, homework, avatar, avatar picture,
  * help) and in the Simple layout (class 2-D); the hall board. Fictional demo data only; Super Speakers'
  * switch is put back and the board link revoked in `finally`.
@@ -15,6 +16,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
 import { api, closeDock, ensurePin, login, openDock, studentLinkUrl } from './helpers.ts';
+
+/** The dock panels the classroom test opens (their modules are switched on for it). */
+const DOCK_PANELS = ['classPoints', 'secret'] as const;
 
 type Ctx = { id: string; classId: string; className: string; subjectId: string; subjectName: { en: string } };
 
@@ -56,8 +60,14 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
   await ensurePin(page);
   const c3A = ((await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
   await endActiveLessons(page);
+  // The two dock panels below need their modules on for 3-A (Class Points is off in the demo seed);
+  // a module switched on here is switched off again in `finally`.
+  const modulesPath = (m: string) => `/api/teacher/contexts/${c3A.id}/modules/${m}`;
+  const modules = (await api(page, 'GET', `/api/teacher/contexts/${c3A.id}/modules`)).body.modules as Array<{ module: string; enabled: boolean; config: unknown }>;
+  const switchedOn = modules.filter((m) => DOCK_PANELS.includes(m.module as (typeof DOCK_PANELS)[number]) && !m.enabled);
   const display = await browser.newContext({ viewport: { width: 1536, height: 703 }, deviceScaleFactor: 1.25, hasTouch: true, reducedMotion: 'reduce' });
   try {
+    for (const m of switchedOn) expect((await api(page, 'PUT', modulesPath(m.module), { enabled: true, config: m.config ?? null })).status, `${m.module} on for 3-A`).toBe(200);
     const d = await display.newPage();
     await login(d, 'english');
     // Before a lesson: the class list, then the class's own screen.
@@ -66,16 +76,49 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await d.getByRole('button', { name: /^3-A · English/u }).first().click();
     await expect(d.getByTestId('no-lesson')).toBeVisible();
     await expectAllSolid(d, 'classroom before the lesson');
-    // The board during a lesson.
-    const started = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: c3A.id, payload: { contextId: c3A.id, othersPresent: true, attendance: [] } }] });
-    expect(started.body.results[0].ok).toBe(true);
-    await d.reload();
+    // Start lesson through the screen: every step of the flow (attendance, assistant, topic, routine).
+    await d.getByRole('button', { name: 'Start lesson', exact: true }).click();
+    const start = d.getByTestId('start-lesson');
+    await expect(start).toBeVisible();
+    const next = start.getByRole('button', { name: 'Next', exact: true });
+    for (let step = 1; await next.isVisible(); step++) {
+      expect(step, 'Start lesson has at most 8 steps').toBeLessThanOrEqual(8);
+      await expectAllSolid(d, `Start lesson, step ${step}`);
+      await next.click();
+    }
+    await expectAllSolid(d, 'Start lesson, last step');
+    await start.getByRole('button', { name: 'Begin lesson', exact: true }).click();
+    // The board during the lesson.
     await expect(d.getByTestId('lesson-dashboard')).toBeVisible();
     await expect(d.locator('.cc-student-card').first()).toBeVisible();
     await expectAllSolid(d, 'classroom board');
-    // A dock panel full screen (a dialog over the board: its title and close button too).
-    for (const panel of ['classPoints', 'secret'] as const) {
-      if (!(await d.getByTestId(`dock-${panel}`).isVisible())) continue;
+    const settled = () => d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    // The classroom student card (a dialog over the board: its items, not only its title).
+    await d.locator('.cc-student-card').first().getByTestId('student-card-name').click();
+    const card = d.getByTestId('classroom-student-card');
+    await expect(card).toBeVisible();
+    await settled();
+    await expectAllSolid(d, 'classroom student card');
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    // The timer keypad (a dialog).
+    await d.getByTestId('timer').getByRole('button', { name: 'Set time' }).click();
+    const keypad = d.getByTestId('timer-keypad');
+    await expect(keypad).toBeVisible();
+    await settled();
+    await expectAllSolid(d, 'timer keypad');
+    await d.keyboard.press('Escape');
+    await expect(keypad).toHaveCount(0);
+    // The Display popover of the top bar (rendered outside the bar).
+    await d.getByTestId('classroom-settings').click();
+    await expect(d.getByTestId('classroom-settings-popover')).toBeVisible();
+    await settled();
+    await expectAllSolid(d, 'Display popover');
+    await d.keyboard.press('Escape');
+    await expect(d.getByTestId('classroom-settings-popover')).toHaveCount(0);
+    // Two dock panels full screen (a dialog over the board); a missing button fails here.
+    for (const panel of DOCK_PANELS) {
+      await expect(d.getByTestId(`dock-${panel}`), `the ${panel} dock button`).toBeVisible();
       await openDock(d, panel);
       await expectAllSolid(d, `dock panel ${panel}`);
       await closeDock(d, panel);
@@ -99,6 +142,7 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await expectAllSolid(d, 'lock screen');
   } finally {
     await endActiveLessons(page);
+    for (const m of switchedOn) await api(page, 'PUT', modulesPath(m.module), { enabled: false, config: m.config ?? null });
     await display.close();
   }
 });

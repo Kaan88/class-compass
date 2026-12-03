@@ -233,7 +233,7 @@ export function ClassroomTopBar({
             {t('classroom.displaySettings')}
           </Button>
           <Popover placement="bottom end" className="cc-popover" data-testid="classroom-settings-popover">
-            <Dialog className="cc-popover__body" aria-label={t('classroom.displaySettings')}>
+            <Dialog className="cc-popover__body" aria-label={t('classroom.displaySettings')} data-cc-solid="">
               {langs.length > 1 ? (
                 <div className="cc-stack cc-popover__group">
                   <span className="cc-field__label" id="cc-settings-lang">

@@ -31,7 +31,7 @@ export const en = {
 
 export const tr: Record<keyof typeof en, string> = {
   'theming.level': 'Süsleme düzeyi',
-  'theming.level.calm': 'Sade',
+  'theming.level.calm': 'Sakin',
   'theming.level.calm.hint': 'Renkler ve hafif bir desen. Düz kartlar: panoda sahne ve maskot yok.',
   'theming.level.balanced': 'Dengeli',
   'theming.level.balanced.hint': 'Kenarlarda sahne, köşe resimli yumuşak çerçeveler, kutlamalarda ve boş ekranlarda maskot ve öğrenci sayfasında sahneden bir şerit eklenir.',
@@ -48,7 +48,7 @@ export const tr: Record<keyof typeof en, string> = {
   'theming.slot.cornerAccent': 'Köşe resmi',
   'theming.slot.ambient': 'Süzülen resimler',
   'theming.slot.celebration': 'Kutlama resimleri',
-  'theming.slot.empty': 'Boş: sade çizilir',
+  'theming.slot.empty': 'Boş: resimsiz çizilir',
 };
 
 export const themingMessages = { en, tr };

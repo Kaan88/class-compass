@@ -11,9 +11,14 @@
  * `/__review-art/` are served here from `CC_MOCKUP_DIR`. A theme key that is not registered yet (before
  * S56g) is shown on the Explorer key with the fixture's values.
  *
- * The server runs with the demo history at the spike's moment with fixed ids (playwright.review.config.ts),
- * so the routine, the stars on the cards and the labels are the mockups' content; the server's test
- * clock is pinned again before each screen and the browser runs at the same fixed moment.
+ * The server runs with the demo history at the mockups' clock (03:49 in Istanbul) with fixed ids
+ * (playwright.review.config.ts), and every lesson starts with the whole class present, so the routine,
+ * the labels, the attendance line and the clock are the mockups' content; the server's test clock is
+ * pinned again before each screen and the browser runs at the same fixed moment. Known differences that
+ * the tool cannot reproduce (the spike's database is gone and its seed was never recorded) are named in
+ * every sheet's caption: the star totals and counts on the cards and the quote of the day (chosen from
+ * the class id). They are content, not layout: the "same place" checks of S56b–d compare boxes, not
+ * these numbers and words.
  *
  * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. A sheet shot on
  * a host key (a theme not registered yet, before S56g) says so in its caption: the picker card then
@@ -74,10 +79,18 @@ async function endActiveLessons(page: Page) {
   }
 }
 
-/** Starts a lesson of 3-A English and sets the English reminders counter to `value` (class taps only). */
+/**
+ * Starts a lesson of 3-A English with every child present and sets the English reminders counter to
+ * `value` (class taps only). The attendance is sent child by child: the demo history has a day record
+ * for the fixed date (a sick week can fall on it), which `othersPresent` alone would keep, while the
+ * mockups show the whole class present ("19 Present", no Absent chip).
+ */
 async function prepareLesson(teacher: Page, ctx: Ctx, value: number) {
   await endActiveLessons(teacher);
-  const started = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx.id, payload: { contextId: ctx.id, othersPresent: true, attendance: [] } }] });
+  const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${ctx.id}/roster`)).body.students as Array<{ id: string }>;
+  expect(roster.length).toBeGreaterThan(0);
+  const attendance = roster.map((st) => ({ studentId: st.id, status: 'present' as const }));
+  const started = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx.id, payload: { contextId: ctx.id, othersPresent: true, attendance } }] });
   expect(started.body.results[0].ok).toBe(true);
   const lessonId = started.body.results[0].result.lessonId as string;
   const counters = (await api(teacher, 'GET', `/api/teacher/contexts/${ctx.id}/counters`)).body.counters as Array<{ id: string; kind: string }>;
@@ -117,6 +130,15 @@ async function settle(page: Page) {
   await page.waitForTimeout(400);
 }
 
+/**
+ * Content the tool cannot make the same as the mockups' (the spike's database and seed are gone), per
+ * screen kind that shows it; written into the sheet's caption so nobody reads it as a layout difference.
+ */
+const KNOWN_DIFFERENCES: Partial<Record<ReviewScreen['kind'], string>> = {
+  board: 'star totals and counts on the cards, the quote of the day',
+  closeup: 'star totals and counts on the cards',
+};
+
 /** Writes `<id>-actual.png` and `<id>-sheet.png` (mockup | actual, same height, a caption bar on top). */
 async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: string) {
   fs.writeFileSync(path.join(dir, `${s.id}-actual.png`), actual);
@@ -126,10 +148,14 @@ async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: st
   const refs = s.refs.map((r) => ({ r, file: artFile(r) }));
   const left = refs.find((x) => x.file);
   const mock = left ? await sharp(left.file!).resize(w, h, { fit: 'contain', background: '#ffffff' }).png().toBuffer() : await sharp({ create: { width: w, height: h, channels: 3, background: '#eeeeee' } }).png().toBuffer();
-  const bar = 64;
   const esc = (t: string) => t.replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | shown on the ${host} key until S56g registers ${s.theme} (labels read ${host})` : ''}`;
-  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${bar}"><rect width="100%" height="100%" fill="#1d2033"/><text x="16" y="40" font-family="Segoe UI, sans-serif" font-size="24" fill="#ffffff">${esc(caption)}</text></svg>`);
+  const known = KNOWN_DIFFERENCES[s.kind];
+  const second = known ? `Known content differences (not layout; the spike's database and seed were not kept): ${known}` : '';
+  const bar = second ? 100 : 64;
+  const svg = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${bar}"><rect width="100%" height="100%" fill="#1d2033"/><text x="16" y="40" font-family="Segoe UI, sans-serif" font-size="24" fill="#ffffff">${esc(caption)}</text>${second ? `<text x="16" y="78" font-family="Segoe UI, sans-serif" font-size="22" fill="#ffd98a">${esc(second)}</text>` : ''}</svg>`,
+  );
   const sheet = await sharp({ create: { width: w * 2, height: h + bar, channels: 3, background: '#ffffff' } })
     .composite([
       { input: svg, top: 0, left: 0 },

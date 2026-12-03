@@ -1,10 +1,12 @@
 /**
  * Solid markers in the source (S56a review, D-320; THM-7): a card (`cc-card`) on the student page, in
- * End lesson or in the evidence form carries `data-cc-solid` in its own opening tag, so a card added
- * later cannot be free space to the placement engine (S56c). `NavLink` and `Button` mark themselves.
- * The rendered screens are checked by `e2e/solid-markers.spec.ts` (every visible text and control
- * inside a solid box); this test also covers the states that spec does not reach (read-only, refused
- * pictures, offline). Source scan only; no data.
+ * Start or End lesson or in the evidence form carries `data-cc-solid` in its own opening tag, so a card
+ * added later cannot be free space to the placement engine (S56c). `NavLink` and `Button` mark
+ * themselves. Every react-aria `Dialog` (the surface of every `Modal` and of the top bar's popover)
+ * carries it too, so a dialog's body is solid, not only its title. The rendered screens are checked by
+ * `e2e/solid-markers.spec.ts` (every visible text and control inside a solid box); this test also covers
+ * the states and dialogs that spec does not reach (read-only, refused pictures, offline, a waiting start,
+ * the step celebration). Source scan only; no data.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -65,12 +67,25 @@ describe('solid markers on cards (S56a review, D-320)', () => {
     expect(unmarkedCards('<div className={steps ? \'cc-card a\' : \'cc-card\'}>x</div>')).toHaveLength(1);
   });
 
-  it('every card of the student page, End lesson and the evidence form is marked', () => {
-    const scanned = [...files('src/client/student'), 'src/client/modules/lessons/EndLesson.tsx', 'src/client/modules/goals/EvidenceAdder.tsx', 'src/client/ui/Feedback.tsx'];
+  it('every card of the student page, Start and End lesson and the evidence form is marked', () => {
+    const scanned = [...files('src/client/student'), 'src/client/modules/lessons/StartLesson.tsx', 'src/client/modules/lessons/EndLesson.tsx', 'src/client/modules/goals/EvidenceAdder.tsx', 'src/client/ui/Feedback.tsx'];
     expect(scanned.filter((f) => /[\\/]simple[\\/]/u.test(f)).length).toBeGreaterThanOrEqual(4);
     // The scan sees the cards (a parsing slip would find none and pass).
     expect(scanned.reduce((n, f) => n + cardTags(readFileSync(join(ROOT, f), 'utf8')).length, 0)).toBeGreaterThanOrEqual(50);
     const problems = scanned.flatMap((f) => unmarkedCards(readFileSync(join(ROOT, f), 'utf8')).map((t) => `${f}: ${t}`));
     expect(problems).toEqual([]);
+  });
+
+  it('every dialog and popover surface is marked, so the body of every classroom dialog is solid', () => {
+    // The react-aria Dialog is the surface of every Modal (student card, timer keypad, step celebration,
+    // topics, dock panels) and of the top bar's Display popover; its title alone would leave the body free.
+    const surfaces = files('src/client').flatMap((f) => {
+      const src = readFileSync(join(ROOT, f), 'utf8');
+      if (!/import \{[^}]*\bDialog\b[^}]*\} from 'react-aria-components'/u.test(src)) return [];
+      return [...src.matchAll(/<Dialog(?=[\s>])/gu)].map((m) => ({ f, tag: openingTag(src, m.index)! }));
+    });
+    expect(surfaces.map((x) => x.f).some((f) => f.endsWith('Dialog.tsx'))).toBe(true);
+    expect(surfaces.map((x) => x.f).some((f) => f.endsWith('ClassroomTopBar.tsx'))).toBe(true);
+    expect(surfaces.filter((x) => !x.tag.includes(SOLID_ATTRIBUTE)).map((x) => `${x.f}: ${x.tag.replace(/\s+/gu, ' ')}`)).toEqual([]);
   });
 });

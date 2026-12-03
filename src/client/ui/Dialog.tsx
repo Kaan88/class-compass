@@ -38,7 +38,7 @@ export function Modal({
 }) {
   const { t } = useI18n();
   const heading = (
-    <Heading slot="title" className="cc-h2" data-cc-solid="">
+    <Heading slot="title" className="cc-h2">
       {title}
     </Heading>
   );
@@ -47,7 +47,7 @@ export function Modal({
       <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId}>
         {/* Theme frame (S17a, D-166), drawn inside the dialog's top edge; not on full-screen views. */}
         {size === 'normal' || size === 'wide' ? <FrameOverlay surface="dialogs" /> : null}
-        <Dialog className="cc-dialog" role={role}>
+        <Dialog className="cc-dialog" role={role} data-cc-solid="">
           {closeButton ? (
             <div className="cc-dialog__head">
               {heading}
