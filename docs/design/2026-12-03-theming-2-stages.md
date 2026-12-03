@@ -695,6 +695,8 @@ and are precached sensibly.
 
 **Deploy.** Test site after review; production with the next production deploy on the owner's word.
 
+**Done (S56h build, 2026-12-03).** Built as scoped, no migration (mail is queued in memory and sent after the write, D-351). New requirement THM-13 (THM-7 to THM-12 stay with their stages). Helper names for S59, S61 and S62b: `notifyThemeApproval(ctx, { themeKey, waitingSince, actorUserId })` and `notifyThemeDecision(ctx, { themeKey, proposerId, actorUserId, decisionId })` in `src/server/modules/notifications/themeEmails.ts`; the dispatch re-checks that the theme is still a `draft`, which S59 widens for pending revisions. Small changes outside the hot files: `lib/audit.ts` (returns the row id), `lib/notify.ts` (`recipientUserId`), `router.tsx` and `routes/admin/Themes.tsx` (`?draft=<key>` opens the preview). Review and ROADMAP box open.
+
 ### S56i Email preferences page and one-click unsubscribe (owner 2026-12-03)
 
 **Goal.** The owner: "since these emailing stuff is getting to be many, have page to subscribe and unsubscribe from these, for both teacher and admin". One place where a teacher or an administrator sees every email the app may send them and switches each optional one on or off. Every optional email can also be stopped from the email itself.
