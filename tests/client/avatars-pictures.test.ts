@@ -19,6 +19,7 @@ import {
   EYE_COLOUR_SWATCH,
   HAIR_COLOURS,
   PERSON_PARTS,
+  READY_MADE,
   RETIRED_HAIR,
   SKIN_TONES,
   coloursClash,
@@ -123,6 +124,78 @@ describe('the spec: eye colour and the retired hair (D-310, D-311)', () => {
   });
 });
 
+describe('a backpack that is not drawn is never named (S53 review M3, D-312)', () => {
+  const drawn = (spec: PersonSpec | CreatureSpec) => ops(spec).some((o) => o.f === 'accessory-backpack');
+  it('for every ready-made avatar and 3,000 generated ones the name says backpack exactly when the picture shows one', () => {
+    let readyLost = 0;
+    let generatedLost = 0;
+    const all: CreatureSpec[] = [...READY_MADE, ...Array.from({ length: 3000 }, (_, i) => generatedAvatar(`pupil-${i}`))];
+    all.forEach((spec, i) => {
+      const shows = drawn(spec);
+      expect(describeAvatar(spec, 'en').includes('backpack'), JSON.stringify(spec)).toBe(shows);
+      expect(describeAvatar(spec, 'tr').includes('sırt çantalı'), JSON.stringify(spec)).toBe(shows);
+      expect(shows, JSON.stringify(spec)).toBe(spec.accessory === 'backpack' && !disallowedAccessories(spec.species).includes('backpack'));
+      if (spec.accessory === 'backpack' && !shows) {
+        if (i < READY_MADE.length) readyLost++;
+        else generatedLost++;
+      }
+    });
+    // The numbers D-312 states: 6 of the 120 ready-made avatars; about one generated avatar in 19.
+    expect(readyLost).toBe(6);
+    expect(generatedLost / 3000).toBeGreaterThan(0.03);
+    expect(generatedLost / 3000).toBeLessThan(0.08);
+  });
+});
+
+describe('face colours per skin tone and eye colour, at plan level (S53 review L1)', () => {
+  // The pixel fixtures cannot see a wrong iris, lip or brow colour on their own: these parts are a fraction of a percent of the picture.
+  const SKINS = SKIN_TONES.map((skin, i) => [skin, i + 1] as const);
+  const roleOf = (f: string) => MANIFEST.layers.find((l) => l.f === f)!.tint;
+
+  it('every person feature and lip layer (eyes, brows, mouths) is tinted with the colours of the skin tone, on all 12 skins', () => {
+    for (const [skin, tone] of SKINS) {
+      const want = featureAndLip(tone);
+      const plan = planOf(stateOf(person({ skin, eyes: 'happy', brows: 'thick', mouth: 'grin', cheeks: 'freckles' })));
+      const roles = plan.ops.map((o) => [o.f, roleOf(o.f), o.tint] as const);
+      for (const [f, role, tint] of roles) {
+        if (role === 'feature') expect(tint, `${skin} ${f}`).toBe(want.feature);
+        if (role === 'lip') expect(tint, `${skin} ${f}`).toBe(want.lip);
+      }
+      expect(roles.some(([, role]) => role === 'feature'), skin).toBe(true);
+      expect(roles.some(([, role]) => role === 'lip'), skin).toBe(true);
+    }
+    for (const eyes of PERSON_PARTS.eyes) for (const brows of PERSON_PARTS.brows) for (const mouth of PERSON_PARTS.mouth) {
+      const plan = planOf(stateOf(person({ skin: 'skin12', eyes, brows, mouth })));
+      const want = featureAndLip(12);
+      for (const o of plan.ops) {
+        if (roleOf(o.f) === 'feature') expect(o.tint, `${eyes} ${brows} ${mouth} ${o.f}`).toBe(want.feature);
+        if (roleOf(o.f) === 'lip') expect(o.tint, `${eyes} ${brows} ${mouth} ${o.f}`).toBe(want.lip);
+      }
+    }
+  });
+
+  it('the iris of every eye colour on every skin is irisColour(eye, skin); a creature gets the plain colour', () => {
+    for (const eyeColor of EYE_COLOURS) {
+      for (const [skin, tone] of SKINS) {
+        const irises = planOf(stateOf(person({ skin, eyeColor }))).ops.filter((o) => roleOf(o.f) === 'iris');
+        expect(irises.length, `${eyeColor} ${skin}`).toBeGreaterThan(0);
+        for (const o of irises) expect(o.tint, `${eyeColor} ${skin} ${o.f}`).toBe(irisColour(eyeColor, tone));
+      }
+      for (const o of planOf(stateOf(creature({ eyeColor }))).ops.filter((x) => roleOf(x.f) === 'iris')) expect(o.tint, eyeColor).toBe(MANIFEST.palette.iris[eyeColor]);
+    }
+  });
+
+  it('the iris lift is at most 62 steps a channel, which only the face box of the pixel check can see (the iris is under 1 % of the picture)', () => {
+    // Its whole-picture share limit (0.4 %) is above the iris's own area; the face box counts a pixel off by more than 24 (e2e/avatar-fixtures.spec.ts).
+    for (const eye of ['brown', 'hazel'] as const)
+      for (const tone of [10, 11, 12]) {
+        const a = irisColour(eye, null);
+        const b = irisColour(eye, tone);
+        expect(Math.max(...[1, 3, 5].map((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16))))).toBeLessThanOrEqual(62);
+      }
+  });
+});
+
 describe('accessible names with the eye colour (D-310)', () => {
   it('names the eye colour in English and Turkish, after the skin or hair and before the clothes', () => {
     const p = person({ eyeColor: 'hazel', hat: 'cap', skin: 'skin12' });
@@ -207,7 +280,7 @@ describe('colour rules (the art manifest, D-309)', () => {
     expect(ops(person({ hat: 'crown' })).filter((o) => o.f.startsWith('hat-crown')).every((o) => o.tint === null)).toBe(true);
   });
 
-  it('colours the body by the clothes or creature colour; mane and beak follow the manifest overrides', () => {
+  it('colours the body by the clothes or creature colour; mane follows the manifest override; mouths take the light or dark creature feature colours by body colour', () => {
     expect(tintOf(person({ topColor: 'purple' }), 'top-tshirt')).toBe(MANIFEST_PALETTE.colour('purple'));
     expect(tintOf(creature({ family: 'mythical', species: 'unicorn', color: 'pink' }), 'creature-unicorn-mane')).toBe(MANIFEST_PALETTE.colour('purple'));
     expect(tintOf(creature({ family: 'mythical', species: 'unicorn', color: 'blue' }), 'creature-unicorn-mane')).toBe(MANIFEST_PALETTE.colour('pink'));
