@@ -827,8 +827,9 @@ cues from a function in `sequences.ts` too, so reduced motion is handled in one 
 
 ## National flags (S63a, D-349)
 
-The app ships real flags for national days, drawn from the official geometry and rendered as cloth. A flag
-is **never generated** by an image model, and a generated theme picture never contains a flag (THM-12).
+The app ships real flags that a theme package may place (S63b), drawn from the official geometry and
+rendered as cloth. There is no national-day feature: no picture appears by date. A flag is **never
+generated** by an image model, and a generated theme picture never contains a flag (THM-12).
 Today the app has the Turkish flag only; other countries' flags come only if the owner asks.
 
 - **Where the pictures come from.** `npm run gen:flag-pictures` (`scripts/flag-pictures.ts`) draws the flat
@@ -837,9 +838,11 @@ Today the app has the Turkish flag only; other countries' flags come only if the
   further towards the fly, the star's circumscribed circle of 0.25 G starting 1/3 G from the inner circle,
   sleeve 1/30 G, flag red `#E30A17`. It then renders the cloth by a fixed procedure: a gentle wave that
   moves each column of the flag up or down as a whole (at most 3.5 % of the flag's height, so nothing is
-  stretched or squeezed), fold shading and highlight bands that only darken or lighten (no hue shift), and
-  for the `pole` look a neutral grey pole with a finial and the white sleeve. The result is committed as
-  lossless WebP in `src/client/themes/flags/`; the flat master itself is never shipped.
+  stretched or squeezed), fold shading and highlight bands that only darken or lighten (no hue shift; the
+  folds fall so the star stays in the light and the emblem's white takes half the fold shadow, so the
+  crescent and the star read as one white), and for the `pole` look a neutral grey pole with a finial and
+  the white sleeve. The result is committed as lossless WebP in `src/client/themes/flags/`; the flat master
+  itself is never shipped.
 - **Looks and sizes.** `wave` (the cloth alone, for a band or an ornament) and `pole` (on a pole), each with
   a flag field 96, 192 or 384 device pixels tall (`FLAG_PICTURES` and `flagPicture()` in
   `src/client/themes/flags/index.ts`; sizes and byte limits in `catalogue.ts`). Pick the smallest size whose
@@ -847,11 +850,12 @@ Today the app has the Turkish flag only; other countries' flags come only if the
 - **Where an app flag may appear.** Only where a theme package places it (S63b: the top band, a celebration
   ornament, or beside the scene), in a free zone measured like every other decoration: upright, never under
   text, controls or focus rings, never as an ambient sprite. Nothing in the app shows a flag before S63b.
-- **Usage rules** (D-349 lists them with their source; every caller keeps them): show the picture whole and
-  at its own aspect (no crop, no stretch, no `object-fit: cover`); never tint, filter, recolour, fade,
-  mirror, rotate or animate it; draw or write nothing over it; never use it as a floor, a strip along the
-  bottom edge that other things stand on, a background pattern or anything that is stepped or sat on; never
-  on clothing, covers or advertising. A flag carries meaning, so it gets a translated `alt` (not
+- **Usage rules** (the builder's reading of Law 2893 and the Turkish Flag Regulation, pending a person's
+  check against the regulation's text, which must happen before S63b lets a package place a flag; D-349;
+  every caller keeps them): show the picture whole and at its own aspect (no crop, no stretch, no
+  `object-fit: cover`); never tint, filter, recolour, fade, mirror, rotate or animate it; draw or write
+  nothing over it; never use it as a floor, a strip along the bottom edge that other things stand on, a
+  background pattern or anything that is stepped or sat on; never on clothing, covers or advertising. A flag carries meaning, so it gets a translated `alt` (not
   `aria-hidden`).
 - **No extra ban machinery.** Themes are previewed and can be rejected before they reach a class screen;
   that is the gate (owner decision 9 of the Theming 2 brief).

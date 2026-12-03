@@ -14,16 +14,19 @@
  * (docs/ASSETS.md). Rerunnable: it overwrites the files. Options:
  *   --out <dir>      write the pictures somewhere else (the test uses it)
  *   --review <dir>   also write review sheets (flat master beside the cloth looks, and the flags on the
- *                    Explorer and Strawberry Milk mockups at 1536×703). The folder must be outside the
- *                    repository; the mockup root comes from CC_MOCKUP_DIR.
+ *                    Explorer and Strawberry Milk mockups at 1536×703 CSS px and 1.25 DPR, drawn by
+ *                    Chromium as `<img>` with the file `flagPicture()` would serve). The folder must be
+ *                    outside the repository and outside the main checkout.
+ *   --mockups <dir>  the mockup root for `--review` (or CC_MOCKUP_DIR); required with `--review`.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import {
   FLAG_HEIGHTS, FLAG_KEYS, FLAG_LOOKS, FLAG_MAX_BYTES, FLAG_POLE, FLAG_SLEEVE, FLAG_WAVE_AMPLITUDE,
-  flagBox, flagFileName, flagPictureSize,
+  flagBox, flagFileName, flagHeightFor, flagPictureSize,
   type FlagHeight, type FlagKey, type FlagLook,
 } from '../src/client/themes/flags/catalogue.ts';
 
@@ -131,9 +134,18 @@ export const CLOTH = {
    * cloth itself moves each column as a whole, so no part of the flag is stretched or squeezed.
    */
   slant: 0.12,
-  phase: 0.6,
+  /**
+   * Where the folds fall: chosen so the star sits wholly on the lit side of a fold (no fold shadow on any
+   * part of it in either look) and the crescent only in a soft one, so both white parts read as one white.
+   */
+  phase: 2.7,
   /** Strongest darkening of a fold facing away from the light (multiplies the colour). */
   dark: 0.3,
+  /**
+   * The emblem's white takes this share of the fold shadow: at full strength a fold turned white into a
+   * mid grey at classroom sizes and the star read as recoloured (S63a review).
+   */
+  whiteFold: 0.5,
   /** Strongest lightening of a fold facing the light (mixes towards white). */
   light: 0.22,
   /** A narrow highlight band on each crest (mixes towards white). */
@@ -218,7 +230,7 @@ export function renderFlagRaw(key: FlagKey, look: FlagLook, height: FlagHeight):
         const c = flagColourAt(g, u, v);
         if (c) {
           const l = clothLight(look, u, v, g.length);
-          add(X, Y, shade(c === 'red' ? TR_FLAG_RED : FLAG_WHITE, l.dark, l.light));
+          add(X, Y, c === 'red' ? shade(TR_FLAG_RED, l.dark, l.light) : shade(FLAG_WHITE, l.dark * CLOTH.whiteFold, l.light));
           continue;
         }
       }
@@ -282,10 +294,43 @@ async function label(text: string, width: number, colour: string): Promise<Buffe
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-async function writeReviewSheets(dir: string): Promise<string[]> {
+/** Folders a review sheet may never be written into: this checkout and, from a worktree, the main checkout. */
+export function repositoryRoots(): string[] {
+  const roots = [ROOT];
+  try {
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).trim();
+    roots.push(path.dirname(path.resolve(common)));
+  } catch {
+    // No git (an unpacked copy): the checkout itself is the only root.
+  }
+  return roots;
+}
+
+/** Resolves the review folder; throws if it lies inside the repository or the main checkout (sheets are never committed). */
+export function reviewFolder(dir: string, roots = repositoryRoots()): string {
   const resolved = path.resolve(dir);
-  const rel = path.relative(ROOT, resolved);
-  if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error('The review folder must be outside the repository');
+  for (const root of roots) {
+    const rel = path.relative(root, resolved);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error(`The review folder must be outside the repository and the main checkout (${root})`);
+  }
+  return resolved;
+}
+
+/** The classroom reference of the Theming 2 brief (section 6.1): 1536×703 CSS px at 1.25 DPR. */
+const REVIEW_VIEWPORT = { width: 1536, height: 703, dpr: 1.25 } as const;
+
+/** A flag placed on a mockup: the picture's top-left corner and the flag field's height, in CSS px. */
+interface Spot { look: FlagLook; left: number; top: number; flagCss: number }
+
+/** The `<img>` a page would draw for this spot at `dpr`: the file `flagPicture()` serves, at its CSS size. */
+function spotImage(spot: Spot, dpr: number): { height: FlagHeight; width: number; cssWidth: number; cssHeight: number } {
+  const height = flagHeightFor(Math.ceil(spot.flagCss * dpr));
+  const size = flagPictureSize('tr', spot.look, height);
+  return { height, width: size.width, cssWidth: (size.width * spot.flagCss) / height, cssHeight: (size.height * spot.flagCss) / height };
+}
+
+async function writeReviewSheets(dir: string, mockups: string): Promise<string[]> {
+  const resolved = reviewFolder(dir);
   await mkdir(resolved, { recursive: true });
   const written: string[] = [];
 
@@ -316,43 +361,57 @@ async function writeReviewSheets(dir: string): Promise<string[]> {
   await sharp({ create: { width: 2000, height: y, channels: 4, background: '#ffffff' } }).composite(cells).png().toFile(sheet1);
   written.push(sheet1);
 
-  // 2. The flags on the Explorer and Strawberry Milk mockups at 1536×703 (CSS px), each in a zone that is
-  //    free on that mockup (the top bar's gap, the scene's bottom-left corner beside the dock). Where a flag
-  //    really goes is S63b's placement (free zones only, measured); these spots only show the cloth look at
-  //    the size a classroom screen draws it.
-  const mockups = process.env.CC_MOCKUP_DIR ?? 'C:/Users/kaank/Documents/class-compass-art/theme-spike';
-  const boards = [
-    { name: 'explorer', file: 'shots3/explorer-pictures-classroom-full.png', wave: { left: 612, top: 9, height: 54 }, pole: { left: 34, top: 588, height: 112 } },
-    { name: 'strawberry-milk', file: 'strawberry/_board-preview.png', wave: { left: 1100, top: 14, height: 60 }, pole: { left: 24, top: 596, height: 104 } },
+  // 2. The flags on the Explorer and Strawberry Milk mockups, drawn by Chromium at the brief's classroom
+  //    reference (1536×703 CSS px, 1.25 DPR, files 1920×879) as `<img>` elements with the stored file
+  //    `flagPicture()` picks for that size, so the browser scales them as the app would. Each spot is free
+  //    on its mockup (the top bar's gap, the scene's bottom-left corner beside the dock); where a flag really
+  //    goes is S63b's placement (free zones only, measured). Close-ups: the same spots at 2 DPR.
+  const boards: Array<{ name: string; file: string; spots: Spot[] }> = [
+    { name: 'explorer', file: 'shots3/explorer-pictures-classroom-full.png', spots: [{ look: 'wave', left: 612, top: 9, flagCss: 48 }, { look: 'pole', left: 34, top: 588, flagCss: 48 }] },
+    { name: 'strawberry-milk', file: 'strawberry/_board-preview.png', spots: [{ look: 'wave', left: 1100, top: 14, flagCss: 53 }, { look: 'pole', left: 24, top: 596, flagCss: 45 }] },
   ];
-  for (const b of boards) {
-    const src = path.join(mockups, b.file);
-    if (!existsSync(src)) {
-      console.warn(`mockup missing: ${src}`);
-      continue;
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch();
+  try {
+    for (const b of boards) {
+      const src = path.join(mockups, b.file);
+      if (!existsSync(src)) {
+        console.warn(`mockup missing: ${src}`);
+        continue;
+      }
+      const dataUrl = (bytes: Buffer, type: string) => `data:${type};base64,${bytes.toString('base64')}`;
+      const mockup = dataUrl(readFileSync(src), 'image/png');
+      const page = async (dpr: number) => {
+        const imgs: string[] = [];
+        for (const spot of b.spots) {
+          const im = spotImage(spot, dpr);
+          const file = dataUrl(await renderFlag('tr', spot.look, im.height), 'image/webp');
+          imgs.push(`<img alt="" src="${file}" width="${im.width}" style="position:absolute;left:${spot.left}px;top:${spot.top}px;width:${im.cssWidth}px;height:${im.cssHeight}px">`);
+        }
+        return `<!doctype html><html><body style="margin:0;overflow:hidden"><img alt="" src="${mockup}" style="position:absolute;left:0;top:0;width:${REVIEW_VIEWPORT.width}px;height:${REVIEW_VIEWPORT.height}px">${imgs.join('')}</body></html>`;
+      };
+      const ctx = await browser.newContext({ viewport: { width: REVIEW_VIEWPORT.width, height: REVIEW_VIEWPORT.height }, deviceScaleFactor: REVIEW_VIEWPORT.dpr });
+      const p = await ctx.newPage();
+      await p.setContent(await page(REVIEW_VIEWPORT.dpr), { waitUntil: 'load' });
+      const out = path.join(resolved, `flags-in-${b.name}-1536x703@1.25.png`);
+      await p.screenshot({ path: out });
+      written.push(out);
+      await ctx.close();
+      // Close-ups at 2 DPR (the brief's close-up scale): the browser again picks and scales the file.
+      const ctx2 = await browser.newContext({ viewport: { width: REVIEW_VIEWPORT.width, height: REVIEW_VIEWPORT.height }, deviceScaleFactor: 2 });
+      const p2 = await ctx2.newPage();
+      await p2.setContent(await page(2), { waitUntil: 'load' });
+      for (const spot of b.spots) {
+        const im = spotImage(spot, 2);
+        const clip = { x: Math.max(0, spot.left - 12), y: Math.max(0, spot.top - 8), width: Math.ceil(im.cssWidth) + 24, height: Math.min(REVIEW_VIEWPORT.height - Math.max(0, spot.top - 8), Math.ceil(im.cssHeight) + 16) };
+        const close = path.join(resolved, `flags-in-${b.name}-${spot.look}-closeup@2.png`);
+        await p2.screenshot({ path: close, clip });
+        written.push(close);
+      }
+      await ctx2.close();
     }
-    const base = await sharp(src).resize(1536, 703).png().toBuffer();
-    const wave = await sharp(await renderFlag('tr', 'wave', 192)).resize({ height: b.wave.height }).png().toBuffer();
-    const pole = await sharp(await renderFlag('tr', 'pole', 192)).resize({ height: b.pole.height }).png().toBuffer();
-    const board = await sharp(base).composite([
-      { input: wave, left: b.wave.left, top: b.wave.top },
-      { input: pole, left: b.pole.left, top: b.pole.top },
-    ]).png().toBuffer();
-    const out = path.join(resolved, `flags-in-${b.name}-1536x703.png`);
-    await sharp(board).toFile(out);
-    written.push(out);
-    // The same two spots at 3× (what a person sees up close on the projector).
-    const zoom = async (r: { left: number; top: number; height: number }, w: number) =>
-      sharp(board).extract({ left: Math.max(0, r.left - 12), top: Math.max(0, r.top - 8), width: w, height: Math.min(703 - Math.max(0, r.top - 8), r.height + 16) }).resize({ width: w * 3, kernel: 'nearest' }).png().toBuffer();
-    const zw = await zoom(b.wave, 110);
-    const zp = await zoom(b.pole, 110);
-    const zwMeta = await sharp(zw).metadata();
-    const zpMeta = await sharp(zp).metadata();
-    const closeup = path.join(resolved, `flags-in-${b.name}-closeup-3x.png`);
-    await sharp({ create: { width: zwMeta.width + zpMeta.width + 24, height: Math.max(zwMeta.height, zpMeta.height), channels: 4, background: '#ffffff' } })
-      .composite([{ input: zw, left: 0, top: 0 }, { input: zp, left: zwMeta.width + 24, top: 0 }])
-      .png().toFile(closeup);
-    written.push(closeup);
+  } finally {
+    await browser.close();
   }
   return written;
 }
@@ -364,9 +423,12 @@ if (import.meta.main) {
     return i >= 0 ? args[i + 1] : undefined;
   };
   const out = arg('--out');
+  const review = arg('--review');
+  const mockups = arg('--mockups') ?? process.env.CC_MOCKUP_DIR;
+  // Check the review options before anything is written.
+  if (review && !mockups) throw new Error('--review needs the mockup root: pass --mockups <dir> or set CC_MOCKUP_DIR');
+  if (review) reviewFolder(review);
   const written = await writeFlagPictures(out ? path.resolve(out) : FLAG_DIR);
   for (const w of written) console.log(`${w.file} ${(w.bytes / 1024).toFixed(1)} KB`);
-  const review = arg('--review');
-  if (review) for (const f of await writeReviewSheets(review)) console.log(`review: ${f}`);
+  if (review && mockups) for (const f of await writeReviewSheets(review, mockups)) console.log(`review: ${f}`);
 }
-

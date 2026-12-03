@@ -64,6 +64,11 @@ export function flagPictureSize(key: FlagKey, look: FlagLook, height: FlagHeight
   return { width: Math.round((b.right - b.left) * height), height: Math.round((b.bottom - b.top) * height) };
 }
 
+/** The smallest stored flag height that is at least `flagPx` device pixels (the largest if none is). */
+export function flagHeightFor(flagPx: number): FlagHeight {
+  return FLAG_HEIGHTS.find((h) => h >= flagPx) ?? FLAG_HEIGHTS[FLAG_HEIGHTS.length - 1]!;
+}
+
 export function flagFileName(key: FlagKey, look: FlagLook, height: FlagHeight): string {
   return `${key}-${look}-${height}.webp`;
 }

@@ -14,7 +14,7 @@ import trWave384 from './tr-wave-384.webp';
 import trPole96 from './tr-pole-96.webp';
 import trPole192 from './tr-pole-192.webp';
 import trPole384 from './tr-pole-384.webp';
-import { FLAG_HEIGHTS, flagPictureSize, type FlagHeight, type FlagKey, type FlagLook } from './catalogue.ts';
+import { flagHeightFor, flagPictureSize, type FlagHeight, type FlagKey, type FlagLook } from './catalogue.ts';
 
 export { FLAG_HEIGHTS, FLAG_KEYS, FLAG_LOOKS, type FlagHeight, type FlagKey, type FlagLook } from './catalogue.ts';
 
@@ -32,7 +32,5 @@ export const FLAG_PICTURES: Readonly<Record<FlagKey, Readonly<Record<FlagLook, R
 
 /** The smallest stored picture whose flag is at least `flagPx` device pixels tall (the largest if none is). */
 export function flagPicture(key: FlagKey, look: FlagLook, flagPx: number): FlagPicture {
-  const sizes = FLAG_PICTURES[key][look];
-  const height = FLAG_HEIGHTS.find((h) => h >= flagPx) ?? FLAG_HEIGHTS[FLAG_HEIGHTS.length - 1]!;
-  return sizes[height];
+  return FLAG_PICTURES[key][look][flagHeightFor(flagPx)];
 }

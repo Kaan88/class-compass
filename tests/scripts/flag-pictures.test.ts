@@ -5,15 +5,17 @@
  * few percent, and every stored file stays inside its byte limit.
  */
 import { readdirSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
-  FLAG_DIR, TR_FLAG_RED, TR_FLAG_TABLE, clothAmplitude, clothOffset, clothSource, flagColourAt, renderFlag, shade,
-  turkishFlagGeometry, turkishFlagSvg,
+  CLOTH, FLAG_DIR, TR_FLAG_RED, TR_FLAG_TABLE, clothAmplitude, clothLight, clothOffset, clothSource, flagColourAt,
+  renderFlag, repositoryRoots, reviewFolder, shade, turkishFlagGeometry, turkishFlagSvg,
 } from '../../scripts/flag-pictures.ts';
 import {
-  FLAG_HEIGHTS, FLAG_KEYS, FLAG_LOOKS, FLAG_MAX_BYTES, FLAG_WAVE_AMPLITUDE, flagBox, flagFileName, flagPictureSize,
+  FLAG_HEIGHTS, FLAG_KEYS, FLAG_LOOKS, FLAG_MAX_BYTES, FLAG_WAVE_AMPLITUDE, flagBox, flagFileName, flagHeightFor,
+  flagPictureSize,
 } from '../../src/client/themes/flags/catalogue.ts';
 import { FLAG_PICTURES, flagPicture } from '../../src/client/themes/flags/index.ts';
 
@@ -180,7 +182,6 @@ describe('THM-12 stored flag pictures', () => {
             if (Math.max(...px) - Math.min(...px) >= 24) lums.push((px[0]! + px[1]! + px[2]!) / 3);
           }
         }
-        if (l === 'pole' && u < 0.05) continue;
         // Never stretched: the column is as tall as the flag (±2 px of anti-aliasing).
         expect(Math.abs(bottom - top + 1 - h), `${file} u=${u.toFixed(2)}`).toBeLessThanOrEqual(2);
         tops.push(top);
@@ -195,11 +196,60 @@ describe('THM-12 stored flag pictures', () => {
     }
   });
 
-  it('the files are what the script draws today (no hand edits)', async () => {
-    for (const look of FLAG_LOOKS) {
-      const file = path.join(FLAG_DIR, flagFileName('tr', look, 96));
+  it('places the emblem as the law does, through the wave: crescent at the hoist, star towards the fly, never mirrored', async () => {
+    const g = turkishFlagGeometry(1);
+    // Points of the flat flag (u, v in G) and the colour the stored picture must show there.
+    const points: Array<[string, number, number, 'red' | 'white']> = [
+      ['crescent body', 0.27, 0.5, 'white'],
+      ['star centre', g.star.cx, 0.5, 'white'],
+      ['inner circle centre', 0.5625, 0.5, 'red'],
+      ['hoist field', 0.1, 0.5, 'red'],
+      ['fly', 1.4, 0.5, 'red'],
+      // Where a mirrored flag would have its crescent and its star.
+      ['mirrored crescent', g.length - 0.27, 0.5, 'red'],
+      ['mirrored star', g.length - g.star.cx, 0.5, 'red'],
+    ];
+    for (const { k, l, h, file } of expected) {
+      const { data, width } = await decode(path.join(FLAG_DIR, file));
+      const box = flagBox(k, l);
+      for (const [name, u, v, colour] of points) {
+        // The picture shows the flat point (u, v) at height v + offset in column u (the inverse of clothSource).
+        const x = Math.floor((u - box.left) * h);
+        const y = Math.floor((v + clothOffset(l, u, g.length) - box.top) * h);
+        const i = (y * width + x) * 4;
+        const px = [data[i]!, data[i + 1]!, data[i + 2]!];
+        const chroma = Math.max(...px) - Math.min(...px);
+        expect(data[i + 3], `${file} ${name}`).toBe(255);
+        if (colour === 'white') {
+          expect(chroma, `${file} ${name}: ${px.join(',')}`).toBeLessThan(4);
+          expect(Math.min(...px), `${file} ${name}: ${px.join(',')}`).toBeGreaterThanOrEqual(230);
+        } else {
+          expect(chroma, `${file} ${name}: ${px.join(',')}`).toBeGreaterThan(100);
+          expect(hueGap(hue(px), RED_HUE), `${file} ${name}: ${px.join(',')}`).toBeLessThan(2);
+        }
+      }
+    }
+  });
+
+  it('the emblem reads as one white: no fold shadow on the star, only a soft one on the crescent', () => {
+    const g = turkishFlagGeometry(1);
+    for (const look of FLAG_LOOKS)
+      for (let u = 0; u <= g.length; u += 0.004)
+        for (let v = 0; v <= 1; v += 0.004) {
+          if (flagColourAt(g, u, v) !== 'white') continue;
+          const { dark } = clothLight(look, u, v, g.length);
+          const grey = shade([255, 255, 255], dark * CLOTH.whiteFold, 0)[0];
+          // The star (towards the fly) gets no fold shadow at all, only the bottom edge's fall.
+          if (u > 0.7) expect(dark - CLOTH.fall * v, `${look} star ${u.toFixed(3)},${v.toFixed(3)}`).toBeLessThan(1e-9);
+          expect(grey, `${look} ${u.toFixed(3)},${v.toFixed(3)}`).toBeGreaterThanOrEqual(225);
+        }
+  });
+
+  it('the files are what the script draws today (no hand edits), at every size', { timeout: 120_000 }, async () => {
+    for (const { k, l, h, file: name } of expected) {
+      const file = path.join(FLAG_DIR, name);
       const committed = await decode(file);
-      const fresh = await sharp(await renderFlag('tr', look, 96)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const fresh = await sharp(await renderFlag(k, l, h)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       expect([fresh.info.width, fresh.info.height]).toEqual([committed.width, committed.height]);
       let diff = 0;
       for (let i = 0; i < committed.data.length; i++) diff += Math.abs(committed.data[i]! - fresh.data[i]!);
@@ -216,5 +266,23 @@ describe('THM-12 stored flag pictures', () => {
     expect(flagPicture('tr', 'wave', 60)).toBe(FLAG_PICTURES.tr.wave[96]);
     expect(flagPicture('tr', 'wave', 150)).toBe(FLAG_PICTURES.tr.wave[192]);
     expect(flagPicture('tr', 'pole', 1000)).toBe(FLAG_PICTURES.tr.pole[384]);
+    expect([flagHeightFor(60), flagHeightFor(96), flagHeightFor(97), flagHeightFor(384), flagHeightFor(500)]).toEqual([96, 96, 192, 384, 384]);
+  });
+});
+
+describe('THM-12 review sheets stay out of the repository', () => {
+  it('refuses a review folder inside the checkout or the main checkout, and accepts one outside', () => {
+    const roots = repositoryRoots();
+    expect(roots[0]).toBe(path.resolve(FLAG_DIR, '..', '..', '..', '..'));
+    for (const root of roots) {
+      expect(() => reviewFolder(path.join(root, 'review'))).toThrow(/outside the repository/u);
+      expect(() => reviewFolder(root)).toThrow(/outside the repository/u);
+    }
+    // A worktree under .claude/worktrees/ of a main checkout: the main checkout is refused too.
+    const main = path.resolve(os.tmpdir(), 'cc-main');
+    const worktree = path.join(main, '.claude', 'worktrees', 'stage');
+    expect(() => reviewFolder(path.join(main, 'sheets'), [worktree, main])).toThrow(/outside the repository/u);
+    expect(reviewFolder(path.join(os.tmpdir(), 'cc-review-S63a'), [worktree, main])).toBe(path.join(os.tmpdir(), 'cc-review-S63a'));
+    expect(reviewFolder(path.join(os.tmpdir(), 'cc-review-S63a'))).toBe(path.join(os.tmpdir(), 'cc-review-S63a'));
   });
 });
