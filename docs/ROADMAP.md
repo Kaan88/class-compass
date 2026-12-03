@@ -795,7 +795,7 @@ Decision D-344; THM-9; migration `0053_s60_picture_connection` (seven added colu
 
 ## S56h Theme approval emails (owner 2026-12-03)
 
-Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief). A short section of its own until the Theming 2 section is on main.
+Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief); no migration. A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
 
 - [x] Administrators: the notice `themeApproval` and one email per waiting draft (shared layout, the administrator's language, theme and teacher names only, one button to the draft), with the switch "Email me when a theme waits for approval" (default on) on Admin → Notifications
 - [x] The emailed link opens the draft's preview on Admin → Themes with focus on its heading and the draft's Enable and Delete; signed out, sign-in returns there (D-318)
@@ -804,7 +804,8 @@ Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief)
 - [x] Server, client and end-to-end tests with fake mail, EN and TR
 - [x] Mail is sent after the write with one attempt, logged as `theme_email_failed` when it fails; no job table, so a restart between the write and the send loses that email (the notice stays)
 - [ ] The owner accepts this in-memory dispatch against the brief's "dispatched after the commit as D-315 does", or a small job table like `lesson_auto_end_emails` (claim before send, recovery on the tick; migration at the final rebase) replaces it
-- [ ] Review of the stage
+- [x] Claude reviews of the stage (correctness, UI and accessibility gate); the lows fixed, the dispatch question above left to the owner
+- [ ] Fable review
 - [ ] Check both emails in real Gmail, Apple Mail and Outlook inboxes in English and Turkish
 
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
