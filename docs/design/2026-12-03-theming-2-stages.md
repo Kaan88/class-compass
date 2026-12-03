@@ -952,6 +952,8 @@ Ships dark.
 
 **Deploy.** May reach production before it is used: dark, toggle off. Test site first; production on the owner's word with a backup.
 
+**Done (2026-12-03, branch `s60-picture-connection`, not yet reviewed or merged).** `generateImage` with picture adapters for OpenAI's Images API, OpenRouter and Gemini/Imagen; the `vision` mark in the chat test and "Test pictures" (`image`, `imageReference`); the picture settings, `assertMayGenerate`, `reservePictures` and the three budgets; Admin → AI tools → Theme pictures with its `OffHint`; D-344, THM-9, guides. The migration (seven added columns, no table rebuilt) is generated at the final rebase; until then the server tests that touch these tables need a local, uncommitted `npm run db:generate` (the branch was checked that way: `npm run check`, `npm run build`, e2e `ai-connections`, `ai-connect`, `ai-tools`, `assistant-chat`, `assistant-theme-drafts`). Open: a monthly money ceiling (needs real prices), the review, the test-site check with a real provider key and a fixed test spend.
+
 ---
 
 ### S61 Generation pipeline, slot grid, preview and reject
