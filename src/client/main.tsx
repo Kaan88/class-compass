@@ -7,6 +7,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { onAuthProblem } from './lib/api.ts';
 import { setDisplay } from './lib/display.ts';
 import { getOutbox } from './lib/outbox-client.ts';
+import { clearPinDestination, isPlainTeacherMenu } from './lib/menuFirst.ts';
 import { registerAppWorker } from './lib/appWorker.ts';
 import { installOfflineClassroom } from './lib/offlineClassroom.ts';
 import { installClientModules } from './modules/registry.ts';
@@ -41,6 +42,12 @@ onAuthProblem((code) => {
   const loc = router.state.location;
   if (!PUBLIC_PATHS.includes(loc.pathname)) void router.navigate({ to: '/login', search: { next: loc.href } });
 });
+
+// The only navigation that carries a PIN destination forward is the one to the plain teacher menu.
+router.subscribe('onBeforeNavigate', ({ hrefChanged, toLocation }) => {
+  if (hrefChanged && !isPlainTeacherMenu(toLocation.href)) clearPinDestination();
+});
+window.addEventListener('pagehide', clearPinDestination);
 
 // Restored from the back/forward cache: never trust what is on screen, re-run the guards (PIN-8).
 window.addEventListener('pageshow', (e) => {

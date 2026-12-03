@@ -2,6 +2,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query';
 import * as Auth from '../../shared/contracts/auth.ts';
 import { ApiError, call } from './api.ts';
 import { markClassroomDevice } from './classroomDevice.ts';
+import { clearPinDestination } from './menuFirst.ts';
 import { purgeSensitive, queryClient } from './queryClient.ts';
 import { clearSignInNext } from './signInNext.ts';
 import { clearAllToasts, clearSensitiveToasts } from './toast.ts';
@@ -91,6 +92,7 @@ export const isLocked = (me: Me | null) => me !== null && me.classroomMode && !m
 export function markLocked(qc: QueryClient = queryClient) {
   purgeSensitive(qc);
   clearSensitiveToasts(); // e.g. "Student added: <name>" must not stay over the lock screen (PIN-3)
+  if (!isLocked(qc.getQueryData<Me | null>(ME_KEY) ?? null)) clearPinDestination();
   qc.setQueryData<Me | null>(ME_KEY, (m) => (m ? { ...m, pinUnlocked: false, pinUnlockedUntil: null } : m));
 }
 
@@ -105,6 +107,7 @@ export async function lockNow(qc: QueryClient = queryClient) {
 
 /** Enter (or re-enter) classroom mode: relocks the teacher area on this device (PIN-6). */
 export async function enterClassroom(qc: QueryClient = queryClient) {
+  clearPinDestination();
   purgeSensitive(qc);
   clearSensitiveToasts();
   await call(Auth.enterClassroom, {});
@@ -126,6 +129,7 @@ export async function enterClassroom(qc: QueryClient = queryClient) {
 const accountScoped = (key: readonly unknown[]) => key[0] !== ME_KEY[0] && key[0] !== 'public';
 
 export function resetSignedOut(qc: QueryClient = queryClient) {
+  clearPinDestination();
   void qc.cancelQueries({ predicate: (q) => accountScoped(q.queryKey) });
   qc.removeQueries({ predicate: (q) => accountScoped(q.queryKey) });
   qc.getMutationCache().clear();
@@ -133,6 +137,7 @@ export function resetSignedOut(qc: QueryClient = queryClient) {
 }
 
 export async function signOut(qc: QueryClient = queryClient) {
+  clearPinDestination();
   clearSignInNext();
   try {
     await call(Auth.logout, {});

@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../lib/i18n.tsx';
 import { usePinUnlock } from '../lib/pinUnlock.ts';
 import { createIdleTimer, CLIENT_IDLE_LOCK_MS } from '../lib/idle.ts';
-import { setMenuFirst, useMenuFirstPending } from '../lib/menuFirst.ts';
+import { clearPinDestination, isPlainTeacherMenu, offerPinDestination, rememberPinDestination, setMenuFirst, useMenuFirstPending } from '../lib/menuFirst.ts';
 import { purgeSensitive } from '../lib/queryClient.ts';
 import { isLocked, lockNow, useMe } from '../lib/session.ts';
 import { clearSensitiveToasts } from '../lib/toast.ts';
@@ -36,7 +36,10 @@ export function LockScreen({ stay = false }: { stay?: boolean }) {
     },
     onRefused: () => setMenuFirst(false),
     onUnlocked: async () => {
-      if (!stay) await navigate({ to: '/teacher' });
+      if (!stay) {
+        offerPinDestination();
+        await navigate({ to: '/teacher', search: {}, hash: '' });
+      }
       await router.invalidate();
     },
   });
@@ -112,30 +115,41 @@ export function SensitiveGate({ children }: { children: ReactNode }) {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The pending URL changes before the outlet does. Keep the gate closed until the menu has resolved.
+  const href = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).href });
+  const goingToMenu = useRouterState({ select: (s) => isPlainTeacherMenu(s.location.href) });
+  const onMenu = goingToMenu && isPlainTeacherMenu(href);
   const menuFirst = useMenuFirstPending();
   const locked = isLocked(me);
+  const classroomTeacher = me?.classroomMode && me.role === 'teacher';
   // PIN-4 in every tab: if this gate has shown the lock screen and the session is now unlocked (for
   // example the PIN was typed in another tab and `me` was refetched on focus), go to the teacher menu
   // first instead of revealing the deep-linked page. The ref survives re-renders of this gate.
   const sawLocked = useRef(false);
-  if (locked) sawLocked.current = true;
-  const mustShowMenuFirst = !locked && sawLocked.current && pathname !== '/teacher';
+  const lastLocation = useRef<{ href: string; locked: boolean } | null>(null);
+  const mustShowMenuFirst = !locked && sawLocked.current && !onMenu;
   useLayoutEffect(() => {
+    const previous = lastLocation.current;
+    lastLocation.current = { href, locked };
     if (locked) {
+      sawLocked.current = true;
+      if (classroomTeacher && previous?.href !== href) rememberPinDestination(href);
+      else if (!classroomTeacher || !previous?.locked) clearPinDestination(); // relock on a page that was already open
       // Whatever made us locked (refetch, other tab, server expiry): nothing sensitive may remain.
       purgeSensitive(qc);
       clearSensitiveToasts();
       return;
     }
+    if (!classroomTeacher) clearPinDestination();
     if (!sawLocked.current) return;
-    if (pathname === '/teacher') sawLocked.current = false;
-    else void navigate({ to: '/teacher' });
-  }, [locked, pathname, qc, navigate]);
+    if (classroomTeacher) offerPinDestination();
+    if (onMenu) sawLocked.current = false;
+    else if (!goingToMenu) void navigate({ to: '/teacher', search: {}, hash: '' });
+  }, [locked, href, goingToMenu, onMenu, classroomTeacher, qc, navigate]);
   if (!me) return null;
   // Lock first, before any role check (D-020): every sensitive URL looks the same while locked.
   if (locked) return <LockScreen />;
-  if ((menuFirst || mustShowMenuFirst) && pathname !== '/teacher') return <LockScreen />;
+  if ((menuFirst || mustShowMenuFirst) && !onMenu) return <LockScreen />;
   return (
     <>
       {me.classroomMode ? (

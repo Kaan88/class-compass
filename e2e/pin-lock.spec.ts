@@ -81,6 +81,7 @@ test('Lock button and a 423 swap straight to the lock screen', async ({ page }) 
   await page.getByLabel('Enter your PIN').fill(PIN);
   await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page.getByTestId('teacher-menu')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Continue/u })).toHaveCount(0);
 
   await page.getByTestId('display-banner').getByRole('button', { name: 'Lock' }).click();
   await expectLockedAndClean(page);
@@ -116,6 +117,55 @@ test('Lock button and a 423 swap straight to the lock screen', async ({ page }) 
   await api(page, 'POST', '/api/auth/lock', {});
   await toggle.click();
   await expectLockedAndClean(page);
+});
+
+test('PIN-4 (S54): the menu offers the notifications settings link before loading it', async ({ page }) => {
+  await login(page, 'english');
+  await ensurePin(page);
+  await page.goto('/classroom');
+  await expect(page.getByTestId('classroom-shell')).toBeVisible();
+
+  const settings = '/teacher/notifications?tab=settings';
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/teacher/notification-settings' || pathname === '/api/teacher/notifications') requests.push(pathname);
+  });
+  await page.goto(settings);
+  await expectLockedAndClean(page);
+  await expect(page.getByRole('button', { name: 'Continue to Notifications' })).toHaveCount(0);
+
+  await page.getByLabel('Enter your PIN').fill(PIN);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page).toHaveURL('/teacher');
+  const menu = page.getByTestId('teacher-menu');
+  const button = menu.getByRole('button', { name: 'Continue to Notifications' });
+  await expect(button).toBeVisible();
+  await expect(page.getByTestId('notifications-page')).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+
+  await button.focus();
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(settings);
+  await expect(page.getByRole('tab', { name: 'Settings', selected: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What to show under the bell' })).toBeVisible();
+  await page.getByRole('link', { name: 'Menu', exact: true }).click();
+  await expect(menu).toBeVisible();
+  await expect(button).toHaveCount(0);
+
+  // Going somewhere else from the menu discards the offered link too.
+  await page.goto('/classroom');
+  await expect(page.getByTestId('classroom-shell')).toBeVisible();
+  await page.goto(settings);
+  await page.getByLabel('Enter your PIN').fill(PIN);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(button).toBeVisible();
+  await menu.getByRole('link', { name: 'Profile and PIN' }).click();
+  await expect(page.getByTestId('profile-page')).toBeVisible();
+  await page.getByRole('link', { name: 'Menu', exact: true }).click();
+  await expect(menu).toBeVisible();
+  await expect(button).toHaveCount(0);
 });
 
 /** In classroom mode on this device: unlock from the teacher area and open the profile (sensitive). */
@@ -171,6 +221,8 @@ test('PIN-8 restore handler (S20a): a pageshow with persisted re-runs the guards
   await page.goto('/classroom');
   await expect(page.getByTestId('classroom-shell')).toBeVisible();
   await unlockToProfile(page);
+  // Wait for the late Profile query so its own 423 cannot trigger the lock before pageshow.
+  await expect(page.getByTestId('email-change')).toBeVisible();
   expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
   await expect(page.getByTestId('profile-page')).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));

@@ -7,12 +7,12 @@ import { call } from '../../lib/api.ts';
 import { useAreaDensity } from '../../lib/areaDensity.ts';
 import { errorText } from '../../lib/errors.ts';
 import { useI18n } from '../../lib/i18n.tsx';
-import { setMenuFirst } from '../../lib/menuFirst.ts';
+import { setMenuFirst, takePinDestination, usePinDestination } from '../../lib/menuFirst.ts';
 import { freshMe, ME_KEY, signOut, useMe, type Me } from '../../lib/session.ts';
 import { Button, BigButton, buttonClass } from '../../ui/Button.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, TextField } from '../../ui/Fields.tsx';
-import { pageAvailable, setupPages, todayPages } from '../../modules/registry.ts';
+import { allTeacherPages, pageAvailable, setupPages, todayPages } from '../../modules/registry.ts';
 import type { TeacherPage, TeacherPageSearch } from '../../modules/types.ts';
 import { Bell } from '../../modules/notifications/Bell.tsx';
 import { IconBoard, IconSliders } from '../../ui/icons.tsx';
@@ -208,6 +208,27 @@ function TeacherNav() {
   );
 }
 
+function PinContinueButton({ page }: { page: string | undefined }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const requested = allTeacherPages().find((p) => p.path === page);
+  let label = t('teacher.continueAfterPin');
+  if (page === undefined) label = t('teacher.continueToEndLesson');
+  else if (requested?.key === NOTIFICATIONS_PAGE) label = t('teacher.continueToNotifications');
+  else if (requested) label = t('teacher.continueToPage', { page: t(requested.labelKey) });
+  return (
+    <BigButton
+      variant="primary"
+      onPress={() => {
+        const href = takePinDestination();
+        if (href) void navigate({ href });
+      }}
+    >
+      {label}
+    </BigButton>
+  );
+}
+
 /**
  * The first thing shown after unlocking (PIN-4; S14e3, D-156): Open classroom, the "Today" tiles
  * (the notifications tile carries the unread count), one Class setup tile, then a small row with
@@ -223,21 +244,30 @@ export function TeacherMenu() {
   const shown = useMediaFilter();
   // S37 (D-218): `?fillIn=<lessonId>` fills in End Lesson for a lesson that ended by itself, here.
   const fillIn = (useSearch({ strict: false }) as { fillIn?: string }).fillIn;
+  const destination = usePinDestination();
+  const continuation = me?.classroomMode && !fillIn ? destination : null;
   useEffect(() => setMenuFirst(false), []);
   if (!me) return null;
+  const notices = <LessonNotices fillIn={fillIn} onCloseFillIn={() => void navigate({ to: '/teacher', search: {} })} />;
+  const welcome = <p className="cc-muted" style={{ margin: 0 }}>{t('home.welcome', { name: me.displayName })}</p>;
   return (
     <main className="cc-page cc-stack" data-testid="teacher-menu">
-      {/* S37 (D-218): a lesson still running, or one that ended by itself, comes first. */}
-      <LessonNotices fillIn={fillIn} onCloseFillIn={() => void navigate({ to: '/teacher', search: {} })} />
+      {/* S37 (D-218): lesson notices come first on a normal menu visit. */}
+      {continuation ? null : notices}
       <div className="cc-row">
         <Mascot size={80} />
         <div>
           <h1 className="cc-h1">{t('teacher.menuTitle')}</h1>
-          <p className="cc-muted" style={{ margin: 0 }}>
-            {t('home.welcome', { name: me.displayName })}
-          </p>
+          {continuation ? null : welcome}
         </div>
       </div>
+      {continuation ? (
+        <>
+          <PinContinueButton page={continuation.page} />
+          {welcome}
+          {notices}
+        </>
+      ) : null}
       <BigButton variant="primary" onPress={() => void navigate({ to: '/classroom' })}>
         <IconBoard />
         {me.classroomMode ? t('teacher.backToClassroom') : t('teacher.openClassroom')}

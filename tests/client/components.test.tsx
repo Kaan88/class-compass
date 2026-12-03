@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me } from '../../src/client/lib/session.ts';
+import { clearPinDestination } from '../../src/client/lib/menuFirst.ts';
 import { ME_KEY } from '../../src/client/lib/session.ts';
 import { STYLE_ELEMENT_ID, installThemeStyles, themeTokens } from '../../src/client/themes/css.ts';
 import { THEMES, ThemeProvider, useTheme } from '../../src/client/themes/index.tsx';
@@ -23,10 +24,13 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   useNavigate: () => () => Promise.resolve(),
   useRouter: () => ({ invalidate: () => Promise.resolve() }),
-  useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: path.current } }),
+  useRouterState: ({ select }: { select: (s: { location: { href: string } }) => unknown }) => select({ location: { href: path.current } }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearPinDestination();
+});
 
 describe('ThemeProvider', () => {
   beforeEach(() => {
