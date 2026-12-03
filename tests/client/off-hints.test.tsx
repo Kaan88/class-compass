@@ -178,14 +178,15 @@ describe('S60 (THM-9): Admin → AI tools → Theme pictures ships dark with a n
     pictures: { ...pictures, monthImages: 0 },
   });
 
-  it('no tested picture connection: a note says what is missing and who can set it up', async () => {
+  it('no tested picture connection: a calm note says what is missing, without "an administrator can turn it on" (the reader is that administrator)', async () => {
     const C = await import('../../src/shared/contracts/aiConnections.ts');
     answers[key(C.aiConnectionsAdmin)] = admin({ ready: false, reason: 'notTested' });
     wrap(<AiConnectionsAdminSection />);
     const hint = await screen.findByTestId('ai-pictures-off-hint');
     expect(hint.getAttribute('role')).toBe('note');
+    expect(hint.className).toBe('cc-off-hint');
     expect(hint.textContent).toContain('the picture model has not passed Test pictures');
-    expect(hint.textContent).toContain(en['offHint.who.adminAi']);
+    expect(hint.textContent).not.toContain(en['offHint.who.adminAi']);
   });
 });
 

@@ -130,7 +130,7 @@ describe('OpenAI-compatible addresses', () => {
     expect(t).toMatchObject({ ok: true, text: true, tools: true });
     const after = (await okBody(s.admin.get('/api/admin/ai-connections'))).connections.find((c: any) => c.id === v.id);
     expect(after.models).toEqual([
-      // S60: the chat test also shows the model a red square (`vision`); the picture marks come from Test pictures only.
+      // S60: the chat test also shows the model a square of a random colour (`vision`); the picture marks come from Test pictures only.
       { name: 'local-small', testedAt: env.clock.now(), text: true, tools: true, vision: true, imageTestedAt: null, image: null, imageReference: null },
       { name: 'local-large', testedAt: null, text: null, tools: null, vision: null, imageTestedAt: null, image: null, imageReference: null },
     ]);

@@ -55,8 +55,8 @@ const KNOWN_CODES = new Set([
   'context_length_exceeded', 'string_above_max_length', 'array_above_max_length', 'invalid_value', 'invalid_type', 'invalid_prompt',
   'missing_required_parameter', 'unsupported_value', 'unsupported_parameter', 'integer_below_min_value', 'integer_above_max_value',
   'empty_array', 'invalid_request_error', 'invalid_function_parameters', 'tool_use_failed', 'rate_limit_exceeded', 'insufficient_quota',
-  // Picture requests (S60): a safety refusal and an unsupported size or format.
-  'moderation_blocked', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
+  // Picture requests (S60): a safety refusal (OpenRouter's moderation: `moderation_flagged`) and an unsupported size or format.
+  'moderation_blocked', 'moderation_flagged', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
 ]);
 const typeOf = (v: unknown): string | null => (typeof v === 'string' && KNOWN_TYPES.has(v) ? v : null);
 const codeOf = (v: unknown): string | null => {

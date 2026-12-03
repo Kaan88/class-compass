@@ -35,7 +35,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { ME_KEY } = await import('../../src/client/lib/session.ts');
-const { AiConnectionsAdminSection, OwnAiConnectionsSection, AiConnectionReturnPage, testResultText, pictureTestText } = await import('../../src/client/routes/AiConnections.tsx');
+const { AiConnectionsAdminSection, OwnAiConnectionsSection, AiConnectionReturnPage, testResultText, pictureTestText, modelMark } = await import('../../src/client/routes/AiConnections.tsx');
 const { translate } = await import('../../src/shared/i18n/index.ts');
 
 const FAKE_KEY = 'sk-fake-client-test-S19A';
@@ -244,7 +244,7 @@ describe('words', () => {
 
 describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
   it('a school connection that makes pictures has Test pictures and its picture mark; usage counts pictures', async () => {
-    answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, ms: 5 };
+    answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, pictureLimit: null, ms: 5 };
     wrap(<AiConnectionsAdminSection />);
     const section = await screen.findByTestId('ai-connections');
     expect((await within(section).findAllByText('(makes pictures)')).length).toBe(1);
@@ -270,6 +270,9 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     const hint = await screen.findByTestId('ai-pictures-off-hint');
     expect(hint.getAttribute('role')).toBe('note');
     expect(hint.textContent).toContain('choose a picture connection and model below');
+    // The reader is the administrator: no "an administrator can turn it on".
+    expect(hint.textContent).not.toContain('An administrator');
+    expect(hint.querySelector('svg')).not.toBeNull();
     cleanup();
     answers['GET /api/admin/ai-connections'] = adminData({ settings: settings({ pictureConnectionId: 'c1', pictureModel: 'local-small' }), pictures: { ready: true, reason: null, monthImages: 3 } });
     wrap(<AiConnectionsAdminSection />);
@@ -287,9 +290,20 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     expect(calls.filter((c) => c.method === 'PUT').pop()!.input).toEqual({ pictureConnectionId: 'c1', pictureModel: 'local-small' });
     fireEvent.click(within(part).getByRole('switch', { name: /Teachers may make theme pictures/u }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').pop()!.input).toEqual({ teacherPicturesAllowed: true }));
+    const puts = () => calls.filter((c) => c.method === 'PUT').length;
+    const before = puts();
+    const invalid = 'Pictures a month is a whole number from 1 to 10,000; pictures a day and per theme from 1 to 1,000.';
     fireEvent.change(within(part).getByLabelText('Pictures per theme'), { target: { value: '0' } });
     fireEvent.click(within(part).getByRole('button', { name: 'Save picture limits' }));
-    expect(await within(part).findByText('Each picture limit is a whole number above 0.')).toBeTruthy();
+    expect(await within(part).findByText(invalid)).toBeTruthy();
+    // Over the contract's cap: named on the page, never sent (the server would only refuse it).
+    fireEvent.change(within(part).getByLabelText('Pictures per theme'), { target: { value: '40' } });
+    fireEvent.change(within(part).getByLabelText('Pictures a day per person'), { target: { value: '2000' } });
+    fireEvent.click(within(part).getByRole('button', { name: 'Save picture limits' }));
+    expect(await within(part).findByText(invalid)).toBeTruthy();
+    expect(puts()).toBe(before);
+    expect(within(part).getByText('From 1 to 1,000.')).toBeTruthy();
+    fireEvent.change(within(part).getByLabelText('Pictures a day per person'), { target: { value: '20' } });
     fireEvent.change(within(part).getByLabelText('Pictures per theme'), { target: { value: '40' } });
     fireEvent.click(within(part).getByRole('button', { name: 'Save picture limits' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').pop()!.input).toEqual({ pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 40 }));
@@ -298,8 +312,24 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
   it('picture test results in words, in English and Turkish', () => {
     const en = (k: string, v?: Record<string, string | number>) => translate('en', k, v);
     const tr = (k: string, v?: Record<string, string | number>) => translate('tr', k, v);
-    expect(pictureTestText(en as never, 'm', { ok: true, image: true, imageReference: false, failure: 'PROVIDER_ERROR', httpStatus: 400, ms: 1 })).toBe('m: makes pictures, but not from a reference picture. The provider answered with an error.');
-    expect(pictureTestText(en as never, 'm', { ok: false, image: false, imageReference: false, failure: 'BLOCKED', httpStatus: 400, ms: 1 })).toContain('m: the picture test failed. The provider blocked');
-    expect(pictureTestText(tr as never, 'm', { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, ms: 1 })).toBe('m: resim yapabiliyor, örnek bir resimden de.');
+    const r = { ok: true, image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: null, ms: 1 } as const;
+    expect(pictureTestText(en as never, 'm', { ...r, failure: 'PROVIDER_ERROR', httpStatus: 400 })).toBe('m: makes pictures, but not from a reference picture. The provider answered with an error.');
+    expect(pictureTestText(en as never, 'm', { ...r, ok: false, image: false, failure: 'BLOCKED', httpStatus: 400 })).toContain('m: the picture test failed. The provider blocked');
+    expect(pictureTestText(tr as never, 'm', { ...r, imageReference: true })).toBe('m: resim yapabiliyor, örnek bir resimden de.');
+    // A picture budget stopped the test: which limit, never the token budget's words.
+    const month = pictureTestText(en as never, 'm', { ...r, ok: false, image: false, pictureLimit: 'month' });
+    expect(month).toBe('m: Test pictures sent nothing. This month’s pictures on this connection are used up. Raise “Pictures a month” under Theme pictures to test again.');
+    const day = pictureTestText(en as never, 'm', { ...r, pictureLimit: 'day' });
+    expect(day).toBe('m: makes pictures; a picture from a reference was not tried. You have made today’s pictures. Raise “Pictures a day per person” under Theme pictures, or test again tomorrow.');
+    for (const text of [month, day]) expect(text).not.toContain(translate('en', 'aiConn.failure.OVER_BUDGET'));
+    expect(pictureTestText(tr as never, 'm', { ...r, pictureLimit: 'day' })).toContain('Bugünkü resim hakkınızı kullandınız.');
+  });
+
+  it('a model mark is one sentence per language (S60: whole keys, natural Turkish)', () => {
+    const tr = (k: string, v?: Record<string, string | number>) => translate('tr', k, v);
+    const m = { name: 'm', testedAt: 1, text: true, tools: true, vision: true, imageTestedAt: null, image: null, imageReference: null };
+    expect(modelMark(tr as never, m)).toBe('araçlarla denendi, resimleri anlayabiliyor');
+    expect(modelMark(tr as never, { ...m, tools: false })).toBe('yalnızca metin, araçlar çalışmadı; resimleri anlayabiliyor');
+    expect(modelMark(tr as never, { ...m, vision: false })).toBe('araçlarla denendi');
   });
 });

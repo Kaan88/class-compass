@@ -13,7 +13,17 @@ import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import '../../shared/i18n/areas/aiConnections.ts';
-import { KEY_TYPES, OAUTH_TYPES, PERSONAL_CONNECTION_TYPES, PICTURE_TYPES, SECRET_REQUIRED, type AiConnectionType } from '../../shared/aiConnections.ts';
+import {
+  AI_PICTURES_BUILD_MAX,
+  AI_PICTURES_DAILY_MAX,
+  AI_PICTURES_MONTHLY_MAX,
+  KEY_TYPES,
+  OAUTH_TYPES,
+  PERSONAL_CONNECTION_TYPES,
+  PICTURE_TYPES,
+  SECRET_REQUIRED,
+  type AiConnectionType,
+} from '../../shared/aiConnections.ts';
 import * as C from '../../shared/contracts/aiConnections.ts';
 import { call } from '../lib/api.ts';
 import { errorText } from '../lib/errors.ts';
@@ -26,7 +36,7 @@ import { Alert } from '../ui/Feedback.tsx';
 import { OffHint } from '../ui/OffHint.tsx';
 import { Select, TextArea, TextField, Toggle } from '../ui/Fields.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
-import { IconPlus } from '../ui/icons.tsx';
+import { IconLock, IconPlus } from '../ui/icons.tsx';
 import { DataTable } from '../ui/Layout.tsx';
 import { ConsentGate } from './Lock.tsx';
 
@@ -43,19 +53,19 @@ const API = {
 
 const fmtNumber = (locale: string, n: number) => new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-GB').format(n);
 
-/** A whole number above 0, or null for an empty field; undefined when the text is not valid. */
-function limitOf(text: string): number | null | undefined {
+/** A whole number above 0 (and at most `max`), or null for an empty field; undefined when the text is not valid. */
+function limitOf(text: string, max = Number.MAX_SAFE_INTEGER): number | null | undefined {
   const s = text.trim().replace(/[\s.,]/gu, '');
   if (!s) return null;
-  if (!/^\d+$/u.test(s) || Number(s) < 1) return undefined;
+  if (!/^\d+$/u.test(s) || Number(s) < 1 || Number(s) > max) return undefined;
   return Number(s);
 }
 
-function modelMark(t: T, m: C.AiModelView): string {
+/** What "Test" last found for a model; whole sentences per language (S60: with or without "reads pictures"). */
+export function modelMark(t: T, m: C.AiModelView): string {
   if (m.testedAt === null) return t('aiConn.model.untested');
-  const seen = m.vision ? t('aiConn.model.vision') : '';
-  if (m.tools) return `${t('aiConn.model.toolsOk')}${seen}`;
-  if (m.text) return `${t('aiConn.model.textOnly')}${seen}`;
+  if (m.tools) return t(m.vision ? 'aiConn.model.toolsOkVision' : 'aiConn.model.toolsOk');
+  if (m.text) return t(m.vision ? 'aiConn.model.textOnlyVision' : 'aiConn.model.textOnly');
   return t('aiConn.model.failed');
 }
 
@@ -69,6 +79,11 @@ export function pictureMark(t: T, m: C.AiModelView): string {
 
 /** The picture test's result in words (S60). */
 export function pictureTestText(t: T, model: string, r: C.AiPictureTestResult): string {
+  // A picture budget stopped a request before it was sent: say which one, not a failure of the connection.
+  if (r.pictureLimit) {
+    const reason = t(`aiConn.pictureLimit.${r.pictureLimit}` as const);
+    return r.image ? t('aiConn.pictureTestReferenceNotTried', { model, reason }) : t('aiConn.pictureTestNotRun', { model, reason });
+  }
   const reason = r.failure ? t(`aiConn.failure.${r.failure}` as const) : '';
   if (r.image && r.imageReference) return t('aiConn.pictureTestOk', { model });
   if (r.image) return t('aiConn.pictureTestNoReference', { model, reason });
@@ -416,6 +431,8 @@ function DefaultSettings({ data }: { data: C.AiConnectionsAdmin }) {
 }
 
 const PICTURE_LIMITS = ['pictureMonthlyLimit', 'pictureDailyLimit', 'pictureBuildLimit'] as const;
+/** The contract's upper bounds, checked here too so the form names the range instead of a generic error. */
+const PICTURE_LIMIT_MAX: Record<(typeof PICTURE_LIMITS)[number], number> = { pictureMonthlyLimit: AI_PICTURES_MONTHLY_MAX, pictureDailyLimit: AI_PICTURES_DAILY_MAX, pictureBuildLimit: AI_PICTURES_BUILD_MAX };
 
 /**
  * Admin → AI tools → Assistant connections → Theme pictures (S60, D-344, THM-9): the school's picture
@@ -447,9 +464,12 @@ export function PictureSettings({ data }: { data: C.AiConnectionsAdmin }) {
           {t('aiConn.pictures.ready', { name: chosen.name, model: s.pictureModel })}
         </p>
       ) : (
-        <OffHint who="adminAi" testId="ai-pictures-off-hint">
-          {t(`aiConn.pictures.off.${data.pictures.reason ?? 'noConnection'}` as const)}
-        </OffHint>
+        // The administrator owns these settings, so this is not an `OffHint` ("an administrator can turn it
+        // on"): the same calm look, and the sentence says what to do here.
+        <p className="cc-off-hint" role="note" data-testid="ai-pictures-off-hint">
+          <IconLock />
+          <span>{t(`aiConn.pictures.off.${data.pictures.reason ?? 'noConnection'}` as const)}</span>
+        </p>
       )}
       <Select
         label={t('aiConn.pictures.connection')}
@@ -468,15 +488,15 @@ export function PictureSettings({ data }: { data: C.AiConnectionsAdmin }) {
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
-          const parsed = PICTURE_LIMITS.map((k) => limitOf(limits[k]));
-          if (parsed.some((v) => v === null || v === undefined)) return setError(t('aiConn.pictures.limitInvalid'));
+          const parsed = PICTURE_LIMITS.map((k) => limitOf(limits[k], PICTURE_LIMIT_MAX[k]));
+          if (parsed.some((v) => v === null || v === undefined)) return setError(t('aiConn.pictures.limitInvalid', { month: n(AI_PICTURES_MONTHLY_MAX), other: n(AI_PICTURES_DAILY_MAX) }));
           const [pictureMonthlyLimit, pictureDailyLimit, pictureBuildLimit] = parsed as number[];
           void save({ pictureMonthlyLimit, pictureDailyLimit, pictureBuildLimit });
         }}
       >
-        <TextField label={t('aiConn.pictures.monthly')} description={t('aiConn.pictures.monthlyHint')} inputMode="numeric" value={limits.pictureMonthlyLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureMonthlyLimit: v }))} />
-        <TextField label={t('aiConn.pictures.daily')} inputMode="numeric" value={limits.pictureDailyLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureDailyLimit: v }))} />
-        <TextField label={t('aiConn.pictures.build')} description={t('aiConn.pictures.buildHint')} inputMode="numeric" value={limits.pictureBuildLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureBuildLimit: v }))} />
+        <TextField label={t('aiConn.pictures.monthly')} description={t('aiConn.pictures.monthlyHint', { max: n(AI_PICTURES_MONTHLY_MAX) })} inputMode="numeric" value={limits.pictureMonthlyLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureMonthlyLimit: v }))} />
+        <TextField label={t('aiConn.pictures.daily')} description={t('aiConn.pictures.dailyHint', { max: n(AI_PICTURES_DAILY_MAX) })} inputMode="numeric" value={limits.pictureDailyLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureDailyLimit: v }))} />
+        <TextField label={t('aiConn.pictures.build')} description={t('aiConn.pictures.buildHint', { max: n(AI_PICTURES_BUILD_MAX) })} inputMode="numeric" value={limits.pictureBuildLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureBuildLimit: v }))} />
         {error ? <Alert>{error}</Alert> : null}
         <div>
           <Button type="submit">{t('aiConn.pictures.saveLimits')}</Button>

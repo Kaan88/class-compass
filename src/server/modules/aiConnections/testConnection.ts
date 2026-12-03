@@ -15,16 +15,18 @@
  * page waiting (review of the 2026-11-12 audit fixes).
  *
  * S60 (D-344): once text works, a third tiny request (in parallel with the tool request, so the test
- * stays under a proxy's 100 s) shows the model a generated red square and asks for its colour: the
- * `vision` mark. "Test pictures" (`testPictures`, school connections that make pictures only) asks for
+ * stays under a proxy's 100 s) shows the model a generated square of a random colour (never red, the
+ * usual guess) and asks for its colour in one word: the `vision` mark. "Test pictures" (`testPictures`, school connections that make pictures only) asks for
  * a plain red circle on white, then for the same circle in blue from that picture as a reference: the
  * `image` and `imageReference` marks. Both pictures count against the picture budgets; neither holds
- * school data.
+ * school data. A used-up picture budget is reported as which limit (`pictureLimit`), not as a failure
+ * of the connection, and a reference request it stopped leaves the earlier `imageReference` mark.
  */
+import crypto from 'node:crypto';
 import sharp from 'sharp';
 import type { z } from 'zod';
 import { AI_TEST_TOOL, AI_TEST_WORD, type AiFailure } from '../../../shared/aiConnections.ts';
-import type { AiPictureTestResult, AiTestResult } from '../../../shared/contracts/aiConnections.ts';
+import type { AiPictureTestResult, AiTestResult, PictureLimit } from '../../../shared/contracts/aiConnections.ts';
 import { tx } from '../../db/client.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, invalid } from '../../lib/errors.ts';
@@ -67,23 +69,59 @@ async function collect(gen: AsyncGenerator<ChatEvent>, record: (usage: { inputTo
   return { text, calls, stop };
 }
 
-/** The vision probe's question and the words that count as the right answer (the square is red). */
+/** The vision probe's question. */
 const VISION_QUESTION = 'What colour is the square in this picture? Answer with one word.';
-const VISION_ANSWER = /\b(red|crimson|scarlet)\b|kırmızı/iu;
+/**
+ * The colours the probe picks from at random, each with the words that count as naming it (English and
+ * Turkish). Red is left out on purpose: it is the most common guess of a model that never saw the picture
+ * (a server that drops picture parts), and a random colour makes a lucky guess unlikely.
+ */
+export const VISION_COLOURS = {
+  green: { rgb: { r: 24, g: 160, b: 60 }, words: ['green', 'yeşil'] },
+  blue: { rgb: { r: 24, g: 70, b: 214 }, words: ['blue', 'mavi'] },
+  yellow: { rgb: { r: 240, g: 210, b: 20 }, words: ['yellow', 'sarı'] },
+  purple: { rgb: { r: 130, g: 40, b: 180 }, words: ['purple', 'violet', 'mor'] },
+} as const;
+export type VisionColour = keyof typeof VISION_COLOURS;
+const COLOUR_WORDS = new Set<string>(['red', 'kırmızı', 'orange', 'turuncu', 'pink', 'pembe', 'black', 'siyah', 'white', 'beyaz', 'grey', 'gray', 'gri', 'brown', 'kahverengi', ...Object.values(VISION_COLOURS).flatMap((c) => c.words)]);
+/** The longest answer (in words) that still counts: the question asks for one word ("Blue.", "It's blue"). */
+const VISION_MAX_WORDS = 3;
 
-let testSquare: Promise<ImageInput> | null = null;
-/** A 64 × 64 red square, made once (a picture with no school data in it). */
-export const redSquare = (): Promise<ImageInput> =>
-  (testSquare ??= sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 214, g: 24, b: 24 } } })
-    .png()
-    .toBuffer()
-    .then((bytes) => ({ mimeType: 'image/png' as const, bytes })));
+/**
+ * Whether a reply names `colour` and nothing else: a short answer (at most `VISION_MAX_WORDS` words, so
+ * "I can't see it, but if it is blue…" does not count) with the colour's word and no other colour word.
+ */
+export function namesColour(reply: string, colour: VisionColour): boolean {
+  const own = new Set<string>(VISION_COLOURS[colour].words);
+  // Lower-cased both ways: "SARI" is "sarı" in Turkish, "VIOLET" is "violet" in English.
+  return (['en', 'tr'] as const).some((locale) => {
+    const words = reply.toLocaleLowerCase(locale).match(/\p{L}+/gu) ?? [];
+    if (!words.length || words.length > VISION_MAX_WORDS) return false;
+    return words.some((w) => own.has(w)) && !words.some((w) => COLOUR_WORDS.has(w) && !own.has(w));
+  });
+}
 
-/** Asks the model the colour of the red square; true when it says red. Any failure is false (a model without picture input refuses the request). */
+const squares = new Map<VisionColour, Promise<ImageInput>>();
+/** A 64 × 64 square of one colour, made once per colour (a picture with no school data in it). */
+export function colourSquare(colour: VisionColour): Promise<ImageInput> {
+  let p = squares.get(colour);
+  if (!p) {
+    p = sharp({ create: { width: 64, height: 64, channels: 3, background: VISION_COLOURS[colour].rgb } })
+      .png()
+      .toBuffer()
+      .then((bytes) => ({ mimeType: 'image/png' as const, bytes }));
+    squares.set(colour, p);
+  }
+  return p;
+}
+
+/** Asks the model the colour of a square of a random colour; true when it names that colour. Any failure is false (a model without picture input refuses the request). */
 async function probeVision(ctx: RequestContext, row: ConnectionRow, model: string, timeoutMs: number, record: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<boolean> {
+  const names = Object.keys(VISION_COLOURS) as VisionColour[];
+  const colour = names[crypto.randomInt(names.length)]!;
   try {
-    const r = await collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: VISION_QUESTION, images: [await redSquare()] }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
-    return VISION_ANSWER.test(r.text);
+    const r = await collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: VISION_QUESTION, images: [await colourSquare(colour)] }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
+    return namesColour(r.text, colour);
   } catch {
     return false;
   }
@@ -174,25 +212,24 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
   if (row.ownerUserId !== null || !makesPictures(row.type)) throw invalid('This kind of connection makes no pictures', { reason: 'AI_PICTURES_NOT_FOR_TYPE' });
   if (!row.modelsJson.some((m) => m.name === model)) throw invalid('Not one of the connection’s models', { reason: 'AI_MODEL_NOT_ALLOWED' });
   const started = performance.now();
-  const done = (r: Omit<z.infer<typeof AiPictureTestResult>, 'ms' | 'ok'>) => ({ ...r, ok: r.image, ms: Math.round(performance.now() - started) });
+  const done = (r: Omit<z.infer<typeof AiPictureTestResult>, 'ms' | 'ok' | 'pictureLimit'> & { pictureLimit?: PictureLimit | null }) => ({ ...r, pictureLimit: r.pictureLimit ?? null, ok: r.image, ms: Math.round(performance.now() - started) });
   const status = statusOf(ctx, row);
   if (status === 'notAvailable') return done({ image: false, imageReference: false, failure: 'NOT_AVAILABLE', httpStatus: null });
   if (status === 'needsKey') return done({ image: false, imageReference: false, failure: 'NEEDS_KEY', httpStatus: null });
   if (status === 'paused') return done({ image: false, imageReference: false, failure: 'PAUSED', httpStatus: null });
   if (status === 'overBudget') return done({ image: false, imageReference: false, failure: 'OVER_BUDGET', httpStatus: null });
   const timeoutMs = ctx.aiTestTimeoutMs ?? TEST_IMAGE_TIMEOUT_MS;
-  /** Counts one picture, or says the picture budget is used up (nothing is sent then). */
-  const reserve = (): boolean => {
+  /** Counts one picture (the local day it was counted on), or says which picture budget is used up (nothing is sent then). */
+  const reserve = (): { day: string } | { limit: PictureLimit } => {
     try {
-      tx(ctx.db, () => reservePicturesOn(ctx, connectionSettings(ctx.db), row.id, user.id, 1));
-      return true;
+      return { day: tx(ctx.db, () => reservePicturesOn(ctx, connectionSettings(ctx.db), row.id, user.id, 1)) };
     } catch (e) {
-      if (e instanceof AppError && e.code === 'RATE_LIMITED') return false;
+      if (e instanceof AppError && e.code === 'RATE_LIMITED') return { limit: (e.details as { reason?: string } | undefined)?.reason === 'AI_PICTURES_DAY_LIMIT' ? 'day' : 'month' };
       throw e;
     }
   };
   /** One picture request; the failure (if any) is logged as codes and its reservation given back when nothing was charged. */
-  const attempt = async (step: PictureTestFailure['step'], prompt: string, references: ImageInput[]): Promise<GeneratedImage | AiCallError> => {
+  const attempt = async (step: PictureTestFailure['step'], day: string, prompt: string, references: ImageInput[]): Promise<GeneratedImage | AiCallError> => {
     const t0 = performance.now();
     try {
       const img = await generateImage(ctx, { connection: row, model, prompt, shape: 'square', quality: 'low', references, timeoutMs });
@@ -201,23 +238,26 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
       throw new AiCallError('BAD_RESPONSE', null, true, 'NOT_AN_IMAGE');
     } catch (e) {
       if (!(e instanceof AiCallError)) throw e;
-      if (!mayHaveCharged(e)) refundPictures(ctx, row.id, user.id, 1);
+      if (!mayHaveCharged(e)) refundPictures(ctx, row.id, user.id, day, 1);
       log?.({ step, failure: e.failure, detail: e.detail, providerHint: e.providerHint, httpStatus: e.httpStatus, connectionType: row.type, model, elapsedMs: Math.round(performance.now() - t0) });
       return e;
     }
   };
-  if (!reserve()) return done({ image: false, imageReference: false, failure: 'OVER_BUDGET', httpStatus: null });
-  const first = await attempt('image', TEST_IMAGE_PROMPT, []);
+  const r1 = reserve();
+  if ('limit' in r1) return done({ image: false, imageReference: false, failure: null, httpStatus: null, pictureLimit: r1.limit });
+  const first = await attempt('image', r1.day, TEST_IMAGE_PROMPT, []);
   if (first instanceof AiCallError) {
     recordImageTest(ctx.db, row, model, { image: false, imageReference: false }, ctx.now());
     return done({ image: false, imageReference: false, failure: first.failure, httpStatus: first.httpStatus });
   }
   // The second picture uses the first as its reference: no other picture is ever sent by the test.
-  if (!reserve()) {
-    recordImageTest(ctx.db, row, model, { image: true, imageReference: false }, ctx.now());
-    return done({ image: true, imageReference: false, failure: 'OVER_BUDGET', httpStatus: null });
+  // A budget that stops the reference request says nothing about the model: the earlier mark stays.
+  const r2 = reserve();
+  if ('limit' in r2) {
+    recordImageTest(ctx.db, row, model, { image: true }, ctx.now());
+    return done({ image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: r2.limit });
   }
-  const second = await attempt('reference', TEST_REFERENCE_PROMPT, [{ mimeType: first.mimeType, bytes: first.bytes }]);
+  const second = await attempt('reference', r2.day, TEST_REFERENCE_PROMPT, [{ mimeType: first.mimeType, bytes: first.bytes }]);
   const imageReference = !(second instanceof AiCallError);
   recordImageTest(ctx.db, row, model, { image: true, imageReference }, ctx.now());
   // A model that takes no reference pictures at all (Imagen) is not a failure of the connection: nothing was sent.

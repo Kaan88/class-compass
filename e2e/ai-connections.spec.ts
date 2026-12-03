@@ -46,7 +46,7 @@ test('Admin → AI tools → Assistant connections: add a local OpenAI-compatibl
 
     await section.getByRole('button', { name: 'Test fake-tools-model' }).click();
     await expect(section.getByTestId('ai-conn-test-result')).toHaveText('fake-tools-model: text works and tools work.');
-    // The fake saw our key in the header; the page and the API never show it. Three requests: text, tools and (S60) the red square.
+    // The fake saw our key in the header; the page and the API never show it. Three requests: text, tools and (S60) the coloured square.
     expect(fake.requests.filter((r) => r.path === '/v1/chat/completions')).toHaveLength(3);
     expect(await page.evaluate(() => document.body.innerHTML)).not.toContain(FAKE_KEYS.compatible);
     const listed = await api(page, 'GET', '/api/admin/ai-connections');

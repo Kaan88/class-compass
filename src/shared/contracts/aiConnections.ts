@@ -190,8 +190,11 @@ export const AiPictureTestResult = z.object({
   imageReference: z.boolean(),
   failure: AiFailureSchema.nullable(),
   httpStatus: z.number().int().nullable(),
+  /** A picture budget stopped the test before a request (nothing was sent for it): the month on the connection or the administrator's day. */
+  pictureLimit: z.enum(['month', 'day']).nullable(),
   ms: z.number().int(),
 });
+export type PictureLimit = 'month' | 'day';
 export type AiPictureTestResult = z.infer<typeof AiPictureTestResult>;
 
 const ConnId = z.object({ connectionId: Id });

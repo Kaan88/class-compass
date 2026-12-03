@@ -101,8 +101,7 @@ const monthTokens = (deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string) =>
   return u.monthInputTokens + u.monthOutputTokens;
 };
 
-function bump(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, add: { messages?: number; inputTokens?: number; outputTokens?: number; images?: number }) {
-  const day = today(deps);
+function bump(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, add: { messages?: number; inputTokens?: number; outputTokens?: number; images?: number }, day = today(deps)) {
   const m = add.messages ?? 0;
   const i = Math.max(0, Math.round(add.inputTokens ?? 0));
   const o = Math.max(0, Math.round(add.outputTokens ?? 0));
@@ -323,6 +322,15 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
     patch.secretSource = null;
     changed.keyRemoved = true;
   }
+  // The picture marks (S60) are the permission to make theme pictures (D-344): a new address or a new key
+  // may reach another server or account, so its models must pass Test pictures again.
+  if (addressChanged || input.apiKey !== undefined) {
+    const models = patch.modelsJson ?? row.modelsJson;
+    if (models.some((m) => m.imageTestedAt != null || m.image != null || m.imageReference != null)) {
+      patch.modelsJson = models.map((m) => ({ ...m, imageTestedAt: null, image: null, imageReference: null }));
+      changed.pictureMarksCleared = true;
+    }
+  }
   if (input.monthlyTokenBudget !== undefined) changed.monthlyTokenBudget = patch.monthlyTokenBudget = input.monthlyTokenBudget;
   if (input.dailyMessageLimit !== undefined) changed.dailyMessageLimit = patch.dailyMessageLimit = input.dailyMessageLimit;
   if (input.enabled !== undefined && input.enabled !== row.enabled) changed.enabled = patch.enabled = input.enabled;
@@ -451,11 +459,15 @@ export function recordTest(db: Db, row: ConnectionRow, model: string, result: { 
 }
 
 // ---------------------------------------------------------------- theme pictures (S60, D-344, THM-9)
-/** Stores what the picture test found for one model (`image`, `imageReference`), with its own time. */
-export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference: boolean }, now: number) {
+/**
+ * Stores what the picture test found for one model (`image`, `imageReference`), with its own time. An
+ * `imageReference` left out keeps the earlier mark (the reference request was never sent, e.g. the
+ * picture budget stopped it: that says nothing about the model).
+ */
+export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference?: boolean }, now: number) {
   const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
   if (!fresh) return;
-  const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, imageTestedAt: now, image: result.image, imageReference: result.imageReference } : m));
+  const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, imageTestedAt: now, image: result.image, imageReference: result.imageReference ?? m.imageReference ?? null } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
 }
 
@@ -518,14 +530,17 @@ export interface PictureBuild {
 
 /**
  * Checks the picture budgets and counts `count` pictures, in the caller's transaction: the month's
- * pictures on the connection, the account's pictures today, and (when given) the build's.
+ * pictures on the connection, the account's pictures today, and (when given) the build's. Returns the
+ * local day the pictures were counted on (give them back on that day: `refundPictures`).
  */
-export function reservePicturesOn(deps: Pick<AppDeps, 'db' | 'now'>, s: z.infer<typeof C.AiConnectionSettings>, connectionId: string, userId: string, count: number, build?: PictureBuild) {
+export function reservePicturesOn(deps: Pick<AppDeps, 'db' | 'now'>, s: z.infer<typeof C.AiConnectionSettings>, connectionId: string, userId: string, count: number, build?: PictureBuild): string {
   if (!Number.isInteger(count) || count < 1) throw invalid('Reserve at least one picture', { reason: 'AI_PICTURES_COUNT' });
   if (monthImagesOn(deps, connectionId) + count > s.pictureMonthlyLimit) throw new AppError('RATE_LIMITED', 'The month’s pictures are used up', { reason: 'AI_PICTURES_MONTH_LIMIT', limit: s.pictureMonthlyLimit });
   if (todayImagesOf(deps, userId) + count > s.pictureDailyLimit) throw new AppError('RATE_LIMITED', 'Today’s pictures are used up', { reason: 'AI_PICTURES_DAY_LIMIT', limit: s.pictureDailyLimit });
   if (build && build.used() + count > s.pictureBuildLimit) throw new AppError('RATE_LIMITED', 'This theme’s pictures are used up', { reason: 'AI_PICTURES_BUILD_LIMIT', limit: s.pictureBuildLimit });
-  bump(deps, connectionId, userId, { images: count });
+  const day = today(deps);
+  bump(deps, connectionId, userId, { images: count }, day);
+  return day;
 }
 
 /**
@@ -534,18 +549,22 @@ export function reservePicturesOn(deps: Pick<AppDeps, 'db' | 'now'>, s: z.infer<
  * money stays counted, also when it failed ("cost uncertain"); give it back with `refundPictures` only
  * when `mayHaveCharged` says nothing was charged.
  */
-export function reservePictures(ctx: RequestContext, opts: { count?: number; build?: PictureBuild } = {}): { row: ConnectionRow; model: string } {
+export function reservePictures(ctx: RequestContext, opts: { count?: number; build?: PictureBuild } = {}): { row: ConnectionRow; model: string; day: string } {
   const user = requireUser(ctx);
   return tx(ctx.db, () => {
     const used = assertMayGenerate(ctx);
-    reservePicturesOn(ctx, connectionSettings(ctx.db), used.row.id, user.id, opts.count ?? 1, opts.build);
-    return used;
+    const day = reservePicturesOn(ctx, connectionSettings(ctx.db), used.row.id, user.id, opts.count ?? 1, opts.build);
+    return { ...used, day };
   });
 }
 
-/** Gives reserved pictures back (a call that never reached the provider, or one it refused with an HTTP status). */
-export function refundPictures(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, count = 1) {
-  bump(deps, connectionId, userId, { images: -Math.abs(count) });
+/**
+ * Gives reserved pictures back (a call that never reached the provider, or one it refused with an HTTP
+ * status), on the local `day` they were counted on (`reservePictures` returns it): a call reserved before
+ * midnight and refused after it must not lower the next day's count.
+ */
+export function refundPictures(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, day: string, count = 1) {
+  bump(deps, connectionId, userId, { images: -Math.abs(count) }, day);
 }
 
 /**

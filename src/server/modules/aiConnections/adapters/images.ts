@@ -93,6 +93,29 @@ export async function openAiImageFailure(res: AiHttpResponse): Promise<AiCallErr
   return err;
 }
 
+/**
+ * The error of a refused OpenRouter picture request. OpenRouter refuses a prompt its moderation flagged
+ * with 403 and the reasons in `error.metadata` (`reasons`, `flagged_input`): that is `BLOCKED` with the
+ * status (so the reservation is given back), not a refused key. Only the presence of that metadata is
+ * read; `flagged_input` holds the prompt text and its reasons are free text, so neither is kept (D-229).
+ * Every other answer is read like an OpenAI one (`openAiImageFailure`).
+ */
+export async function openRouterImageFailure(res: AiHttpResponse): Promise<AiCallError> {
+  if (res.status !== 403) return openAiImageFailure(res);
+  let e: any = null;
+  try {
+    const d = JSON.parse(await readText(res, 64 * 1024));
+    e = d?.error && typeof d.error === 'object' ? d.error : null;
+  } catch {
+    /* an unreadable body: the status alone */
+  }
+  const meta = e?.metadata && typeof e.metadata === 'object' ? e.metadata : null;
+  if (!meta || !(Array.isArray(meta.reasons) || 'flagged_input' in meta)) return statusError(res.status);
+  const err = new AiCallError('BLOCKED', res.status);
+  err.providerHint = refusalHint({ type: 'error', code: 'moderation_flagged', message: '' });
+  return err;
+}
+
 const extOf = (i: ImageInput) => (i.mimeType === 'image/png' ? 'png' : i.mimeType === 'image/webp' ? 'webp' : 'jpg');
 
 /** A multipart/form-data body: text fields, then the files. */
@@ -158,7 +181,7 @@ export const openRouterImageAdapter: ImageAdapter = async (req) => {
     image: true,
     totalTimeoutMs: req.timeoutMs,
   });
-  if (res.status < 200 || res.status >= 300) throw await openAiImageFailure(res);
+  if (res.status < 200 || res.status >= 300) throw await openRouterImageFailure(res);
   const d = await readImageJson(res);
   if (d?.error) {
     const err = new AiCallError(Number(d.error.code) === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR');

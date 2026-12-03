@@ -4,8 +4,9 @@
  * and OpenRouter's key exchange, records every request, and never reaches a real provider. Keys are
  * fake (`FAKE_KEYS`). With tools in the request it calls the first tool; without, it answers text.
  *
- * S60 (D-344): a chat request that carries a picture is answered "Red." (the test picture is a red
- * square), unless its model is in `noVisionModels`; the picture endpoints (OpenAI's Images API
+ * S60 (D-344): a chat request that carries a picture is answered with the colour of that picture
+ * ("Blue."; the vision probe's square has a random colour), unless its model is in `noVisionModels`
+ * (refused) or `guessingModels` (answers "Red." without looking, like a server that drops pictures); the picture endpoints (OpenAI's Images API
  * `images/generations` and multipart `images/edits`, OpenRouter's chat completions with `modalities`,
  * Gemini's `generateContent` and Imagen's `predict`) answer one inline PNG. A prompt with `BLOCK-ME`
  * is refused like a safety filter would, with a fictional name in the provider's sentence that must
@@ -32,10 +33,36 @@ export interface Recorded {
   body: any;
   /** The bytes as sent (a multipart picture request is not text). */
   raw: Buffer;
+  /** The colour of the picture a chat request carried (S60), as the fake names it ("Blue"). */
+  seen?: string;
+}
+
+/** The colours the fake can name, nearest first (S60's vision probe). */
+const NAMED_COLOURS: Array<[string, [number, number, number]]> = [
+  ['Red', [220, 20, 20]],
+  ['Green', [20, 160, 40]],
+  ['Blue', [20, 40, 220]],
+  ['Yellow', [245, 215, 20]],
+  ['Purple', [130, 30, 170]],
+];
+
+/** The colour of the first picture in a chat request (OpenAI data URL, Anthropic base64 source, Gemini inline data). */
+async function pictureColour(body: any): Promise<string> {
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+  const parts = [...list(body?.messages).flatMap((m: any) => list(m?.content)), ...list(body?.contents).flatMap((c: any) => list(c?.parts))];
+  const b64 = parts
+    .map((p: any) => (p?.type === 'image_url' ? String(p.image_url?.url ?? '').replace(/^data:[^,]*,/u, '') : p?.type === 'image' ? p.source?.data : p?.inlineData?.data))
+    .find((x: unknown) => typeof x === 'string' && x.length > 0);
+  if (!b64) return 'Nothing';
+  const px = await sharp(Buffer.from(b64, 'base64')).removeAlpha().raw().toBuffer();
+  const dist = (c: [number, number, number]) => (c[0] - px[0]!) ** 2 + (c[1] - px[1]!) ** 2 + (c[2] - px[2]!) ** 2;
+  return NAMED_COLOURS.reduce((a, b) => (dist(b[1]) < dist(a[1]) ? b : a))[0];
 }
 
 /** The word in a picture prompt that makes the fake refuse it like a safety filter. */
 export const FAKE_BLOCK_WORD = 'BLOCK-ME';
+/** The word in a picture prompt that OpenRouter's moderation flags: 403 with the reasons and the flagged prompt in `error.metadata`. */
+export const FAKE_MODERATE_WORD = 'MODERATE-ME';
 /** A fictional name the fake puts in its refusal sentences: it must never reach a log, a response or a stored row. */
 export const FAKE_REFUSAL_NAME = 'Elif Kayaoğlu';
 
@@ -121,6 +148,8 @@ export class FakeProvider {
   override: ((r: Recorded, res: http.ServerResponse) => boolean) | null = null;
   /** Models that refuse a chat request with a picture (a model without picture input). */
   noVisionModels: string[] = ['text-only-model'];
+  /** Models that take a picture but answer "Red." without looking (a server that drops picture parts). */
+  guessingModels: string[] = ['guessing-model'];
   /** Picture models that answer a URL instead of the picture (it must never be fetched). */
   urlOnlyModels: string[] = ['url-only-model'];
   /** Picture models that answer text only (no picture). */
@@ -146,8 +175,13 @@ export class FakeProvider {
         }
         const r: Recorded = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body, raw: bytes };
         this.requests.push(r);
-        if (this.override?.(r, res)) return;
-        this.answer(r, res);
+        const go = () => {
+          if (this.override?.(r, res)) return;
+          this.answer(r, res);
+        };
+        // A chat request with a picture (S60's vision probe): look at the picture first.
+        if (hasPicture(body) && !body?.tools) void pictureColour(body).then((c) => ((r.seen = c), go()), () => go());
+        else go();
       });
     });
   }
@@ -176,15 +210,19 @@ export class FakeProvider {
       );
     };
     const bearer = String(r.headers.authorization ?? '').replace(/^Bearer /u, '');
-    // A chat request with a picture (the vision probe, S60): "Red." unless the model takes no pictures.
+    // A chat request with a picture (the vision probe, S60): its colour, unless the model takes no pictures.
     const sees = hasPicture(r.body) && !r.body?.tools;
     const refuseVision = () => {
       res.writeHead(400, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ error: { message: 'image input is not supported by this model', type: 'invalid_request_error' } }));
     };
     const visionModel = String(r.body?.model ?? /models\/([^/:]+):/u.exec(r.path)?.[1] ?? '');
+    const visionReply = (): [string, string] => {
+      const word = this.guessingModels.includes(visionModel) ? 'Red' : (r.seen ?? 'Nothing');
+      return [word.slice(0, 2), `${word.slice(2)}.`];
+    };
     if (sees && this.noVisionModels.includes(visionModel)) return refuseVision();
-    if (r.path === '/v1/messages') return r.headers['x-api-key'] === FAKE_KEYS.anthropic ? anthropicStream(res, r.body, sees ? ['Re', 'd.'] : undefined) : deny();
+    if (r.path === '/v1/messages') return r.headers['x-api-key'] === FAKE_KEYS.anthropic ? anthropicStream(res, r.body, sees ? visionReply() : undefined) : deny();
     if (r.path.endsWith('/images/generations') || r.path.endsWith('/images/edits')) {
       if (!(Object.values(FAKE_KEYS) as string[]).includes(bearer)) return deny();
       return this.openAiImages(r, res);
@@ -197,9 +235,9 @@ export class FakeProvider {
         res.writeHead(400, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ error: { message: 'tools are not supported by this model', type: 'invalid_request_error' } }));
       }
-      return openAiStream(res, r.body, sees ? { reply: ['Re', 'd.'] } : {});
+      return openAiStream(res, r.body, sees ? { reply: visionReply() } : {});
     }
-    if (/^\/v1beta\/models\/[^/:]+:streamGenerateContent\?alt=sse$/u.test(r.path)) return r.headers['x-goog-api-key'] === FAKE_KEYS.gemini ? geminiStream(res, r.body, sees ? ['Re', 'd.'] : undefined) : geminiDeny();
+    if (/^\/v1beta\/models\/[^/:]+:streamGenerateContent\?alt=sse$/u.test(r.path)) return r.headers['x-goog-api-key'] === FAKE_KEYS.gemini ? geminiStream(res, r.body, sees ? visionReply() : undefined) : geminiDeny();
     if (/^\/v1beta\/models\/[^/:]+:(generateContent|predict)$/u.test(r.path)) return r.headers['x-goog-api-key'] === FAKE_KEYS.gemini ? this.geminiImages(r, res) : geminiDeny();
     if (r.path.endsWith('/auth/keys')) {
       const ok = r.body?.code === this.acceptCode && r.body?.code_challenge_method === 'S256' && this.expectChallenge === crypto.createHash('sha256').update(String(r.body?.code_verifier ?? '')).digest('base64url');
@@ -230,6 +268,10 @@ export class FakeProvider {
   /** OpenRouter's image models (S60): chat completions with `modalities`, the picture as a data URL. */
   openRouterImages(r: Recorded, res: http.ServerResponse) {
     const prompt = String(r.body?.messages?.[0]?.content?.find?.((p: any) => p?.type === 'text')?.text ?? '');
+    if (prompt.includes(FAKE_MODERATE_WORD)) {
+      res.writeHead(403, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 403, message: `${String(r.body?.model)} requires moderation on OpenRouter. Your input was flagged for "violence".`, metadata: { reasons: ['violence'], flagged_input: `${prompt} with ${FAKE_REFUSAL_NAME}`, provider_name: 'Fake', model_slug: String(r.body?.model) } } }));
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     if (prompt.includes(FAKE_BLOCK_WORD)) return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'content_filter' }] }));
     if (this.textOnlyPictureModels.includes(String(r.body?.model))) return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'I cannot draw.' }, finish_reason: 'stop' }] }));

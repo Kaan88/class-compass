@@ -7,16 +7,18 @@
  * the AI tools switch); and the picture budgets counted in the limit transaction. Switches are restored
  * in `finally`. Fictional data only.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { aiConnections, auditEvents, users } from '../../src/server/db/schema.ts';
+import { aiConnections, aiConnectionUsage, auditEvents, users } from '../../src/server/db/schema.ts';
 import type { RequestContext } from '../../src/server/lib/context.ts';
 import { AppError } from '../../src/server/lib/errors.ts';
 import type { ImageInput } from '../../src/server/modules/aiConnections/adapters/types.ts';
 import { AiCallError } from '../../src/server/modules/aiConnections/http.ts';
 import { generateImage, type ConnectionRow } from '../../src/server/modules/aiConnections/provider.ts';
-import { assertMayGenerate, mayHaveCharged, recordImageTest, refundPictures, reservePictures, usageOf } from '../../src/server/modules/aiConnections/service.ts';
-import { FAKE_BLOCK_WORD, FAKE_KEYS, FAKE_REFUSAL_NAME, FakeProvider } from '../ai-fake.ts';
+import { assertMayGenerate, connectionSettings, mayHaveCharged, recordImageTest, refundPictures, reservePictures, reservePicturesOn, usageOf } from '../../src/server/modules/aiConnections/service.ts';
+import { namesColour, testPictures } from '../../src/server/modules/aiConnections/testConnection.ts';
+import { FAKE_BLOCK_WORD, FAKE_KEYS, FAKE_MODERATE_WORD, FAKE_REFUSAL_NAME, FakeProvider } from '../ai-fake.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { setAi } from '../mcp-helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
@@ -167,6 +169,27 @@ describe('THM-9: generateImage per wire format (inline pictures only)', () => {
     expect(await errOf(generateImage(env.deps, { connection: gemini, model: 'gemini-picture', prompt: FAKE_BLOCK_WORD }))).toMatchObject({ failure: 'BLOCKED' });
     expect(await errOf(generateImage(env.deps, { connection: gemini, model: 'imagen-fake', prompt: FAKE_BLOCK_WORD }))).toMatchObject({ failure: 'BLOCKED' });
   });
+
+  it('OpenRouter’s moderation refuses with 403 and reasons in error.metadata: BLOCKED with the status (given back), not a refused key; the flagged prompt is never kept', async () => {
+    const router = rowOf(await school('openrouter', ['vendor/picture-model']));
+    const e = await errOf(generateImage(env.deps, { connection: router, model: 'vendor/picture-model', prompt: `A ${FAKE_MODERATE_WORD} tree` }));
+    expect(e).toMatchObject({ failure: 'BLOCKED', httpStatus: 403 });
+    expect(mayHaveCharged(e)).toBe(false);
+    expect(e.providerHint).toBe('error moderation_flagged OTHER');
+    expect(JSON.stringify({ hint: e.providerHint, detail: e.detail, message: e.message })).not.toMatch(/Elif|Kayao|tree|violence/u);
+    // A 403 without moderation metadata is still the key's refusal.
+    fake.override = (r, res) => {
+      if (!r.path.endsWith('/chat/completions')) return false;
+      res.writeHead(403, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 403, message: 'Key disabled' } }));
+      return true;
+    };
+    try {
+      expect(await errOf(generateImage(env.deps, { connection: router, model: 'vendor/picture-model', prompt: 'A plain square' }))).toMatchObject({ failure: 'KEY_REJECTED', httpStatus: 403 });
+    } finally {
+      fake.override = null;
+    }
+  });
 });
 
 describe('THM-9: the vision mark of the chat test', () => {
@@ -187,6 +210,32 @@ describe('THM-9: the vision mark of the chat test', () => {
       expect.objectContaining({ name: 'fake-model', vision: true, image: null, imageTestedAt: null }),
       expect.objectContaining({ name: 'text-only-model', vision: false }),
     ]);
+  });
+
+  it('the probe square has a random colour (never red) and only a short answer naming that colour counts: a model that guesses is not marked', async () => {
+    const id = await school('openai', ['fake-model', 'guessing-model']);
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const before = fake.requests.length;
+      expect(await ok(s.admin.post(`/api/admin/ai-connections/${id}/test`, { model: 'fake-model' }))).toMatchObject({ ok: true, vision: true });
+      const probe = fake.requests.slice(before).find((r) => Array.isArray(r.body?.messages?.[1]?.content))!;
+      seen.add(probe.seen!);
+    }
+    expect(seen.has('Red')).toBe(false);
+    expect([...seen].every((c) => ['Green', 'Blue', 'Yellow', 'Purple'].includes(c))).toBe(true);
+    // A server that drops the picture lets the model guess "Red.": no vision mark.
+    expect(await ok(s.admin.post(`/api/admin/ai-connections/${id}/test`, { model: 'guessing-model' }))).toMatchObject({ ok: true, vision: false });
+    // The square really is that colour (its first pixel).
+    const probe = fake.requests.filter((r) => Array.isArray(r.body?.messages?.[1]?.content)).pop()!;
+    const px = await sharp(Buffer.from(String(probe.body.messages[1].content[1].image_url.url).split(',')[1]!, 'base64')).raw().toBuffer();
+    expect(px[0]! > 200 && px[1]! < 60 && px[2]! < 60).toBe(false);
+  });
+
+  it('namesColour: one short answer with the colour, in English or Turkish; hedges, other colours and long answers do not count', () => {
+    for (const yes of ['Blue', 'blue.', '**Blue**', 'It is blue', 'Mavi.', 'MAVİ']) expect(namesColour(yes, 'blue'), yes).toBe(true);
+    expect(namesColour('SARI', 'yellow')).toBe(true);
+    expect(namesColour('Violet', 'purple')).toBe(true);
+    for (const no of ['Red', 'Red.', 'Blue or green', 'I cannot see the picture, but if it is blue then blue', '', 'Kırmızı']) expect(namesColour(no, 'blue'), no).toBe(false);
   });
 
   it('Anthropic and Gemini get the picture in their own formats', async () => {
@@ -247,6 +296,74 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
     expect(JSON.parse(line).aiPictureTestFailure).toMatchObject({ step: 'image', failure: 'BLOCKED', providerHint: 'image_generation_user_error moderation_blocked OTHER', httpStatus: 400, connectionType: 'openai', model: 'gpt-image-1' });
     expect(logs.join('\n')).not.toContain(FAKE_REFUSAL_NAME);
     expect(logs.join('\n')).not.toContain('red circle');
+  });
+
+  // These call `testPictures` directly: the route allows 10 picture tests per 15 minutes per address.
+  it('OpenRouter’s moderation refusal in Test pictures: BLOCKED (not "the provider refused the key") and not counted', async () => {
+    const id = await school('openrouter', ['vendor/picture-model']);
+    fake.override = (r, res) => {
+      if (!r.path.endsWith('/chat/completions') || !Array.isArray(r.body?.modalities)) return false;
+      r.body.messages[0].content[0].text = `${FAKE_MODERATE_WORD} ${r.body.messages[0].content[0].text}`;
+      fake.answer(r, res);
+      return true;
+    };
+    try {
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'vendor/picture-model')).toMatchObject({ ok: false, image: false, failure: 'BLOCKED', httpStatus: 403, pictureLimit: null });
+    } finally {
+      fake.override = null;
+    }
+    expect((await ok(s.admin.get('/api/admin/ai-connections'))).connections.find((x: any) => x.id === id).usage.monthImages).toBe(0);
+  });
+
+  it('a used-up picture budget: Test pictures names the limit, sends nothing more, and keeps the earlier reference mark', async () => {
+    const id = await school('openai', ['gpt-image-1']);
+    const marks = async () => (await ok(s.admin.get('/api/admin/ai-connections'))).connections.find((x: any) => x.id === id).models[0];
+    expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ imageReference: true, pictureLimit: null });
+    const sent = () => fake.requests.filter((r) => r.path.endsWith('/images/generations') || r.path.endsWith('/images/edits')).length;
+    try {
+      // Room for one more picture this month on the connection: the reference request is not sent.
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 3, pictureDailyLimit: 1000 }));
+      let before = sent();
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: true, image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: 'month' });
+      expect(sent()).toBe(before + 1);
+      expect(await marks()).toMatchObject({ image: true, imageReference: true });
+      // No room at all: nothing is sent, and the marks stay.
+      before = sent();
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, image: false, failure: null, pictureLimit: 'month' });
+      expect(sent()).toBe(before);
+      expect(await marks()).toMatchObject({ image: true, imageReference: true });
+      // The administrator's own day: named as the day's limit.
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 1 }));
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, failure: null, pictureLimit: 'day' });
+      expect(sent()).toBe(before);
+    } finally {
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+    }
+  });
+
+  it('a new address or a new key clears the picture marks: the model must pass Test pictures again (THM-9)', async () => {
+    const id = await school('openaiCompatible', ['gpt-image-1']);
+    recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: id }));
+    try {
+      const admin = ctxOf(s.adminUser.id);
+      expect(assertMayGenerate(admin)).toMatchObject({ row: { id }, model: 'gpt-image-1' });
+      // A new name keeps them.
+      await ok(s.admin.patch(`/api/admin/ai-connections/${id}`, { name: 'Renamed pictures' }));
+      expect(assertMayGenerate(admin)).toMatchObject({ row: { id } });
+      // Another address with a key in the same request: ready, but not tested.
+      await ok(s.admin.patch(`/api/admin/ai-connections/${id}`, { baseUrl: `${base}/v2`, apiKey: FAKE_KEYS.compatible }));
+      expect(() => assertMayGenerate(admin)).toThrow(expect.objectContaining({ details: { reason: 'AI_PICTURES_NOT_TESTED' } }));
+      expect(rowOf(id).modelsJson[0]).toMatchObject({ image: null, imageReference: null, imageTestedAt: null });
+      // The same for a new key on its own.
+      recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
+      await ok(s.admin.patch(`/api/admin/ai-connections/${id}`, { apiKey: FAKE_KEYS.compatible }));
+      expect(() => assertMayGenerate(admin)).toThrow(expect.objectContaining({ details: { reason: 'AI_PICTURES_NOT_TESTED' } }));
+      const audit = env.db.select().from(auditEvents).where(eq(auditEvents.entityId, id)).all().filter((a) => a.action === 'ai_connection.update');
+      expect(audit.filter((a) => String(a.afterJson).includes('pictureMarksCleared'))).toHaveLength(2);
+    } finally {
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null }));
+    }
   });
 
   it('D-229: a name in any quoting style (or none) in a refusal never reaches the error the log is made from', async () => {
@@ -409,14 +526,14 @@ describe('THM-9: picture budgets, counted in the limit transaction', () => {
       // The build budget: the build's own count is read inside the same transaction.
       expect(() => reservePictures(admin, { count: 2, build: { used: () => 3 } })).toThrow(expect.objectContaining({ details: { reason: 'AI_PICTURES_BUILD_LIMIT', limit: 4 } }));
       reservePictures(admin, { count: 1, build: { used: () => 3 } });
-      reservePictures(admin, { count: 2 });
+      const { day } = reservePictures(admin, { count: 2 });
       expect(monthImages()).toBe(6);
       expect(() => reservePictures(admin)).toThrow(expect.objectContaining({ details: { reason: 'AI_PICTURES_MONTH_LIMIT', limit: 6 } }));
       expect(monthImages()).toBe(6);
       // Given back when nothing was charged; never below zero.
-      refundPictures(env.deps, id, s.adminUser.id, 1);
+      refundPictures(env.deps, id, s.adminUser.id, day, 1);
       expect(monthImages()).toBe(5);
-      refundPictures(env.deps, id, s.mehmet.id, 5);
+      refundPictures(env.deps, id, s.mehmet.id, day, 5);
       expect(monthImages()).toBe(5);
       // A teacher refused by the switch counts nothing.
       await ok(s.admin.put('/api/admin/ai-connection-settings', { teacherPicturesAllowed: false }));
@@ -434,6 +551,17 @@ describe('THM-9: picture budgets, counted in the limit transaction', () => {
       await s.admin.login('root.admin');
       await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
     }
+  });
+
+  it('a refund goes to the day the picture was counted on, also when it comes after midnight', async () => {
+    const cid = await school('openai', ['gpt-image-1']);
+    const rows = () => env.db.select().from(aiConnectionUsage).where(and(eq(aiConnectionUsage.connectionId, cid), eq(aiConnectionUsage.userId, s.ayse.id))).all();
+    const day = reservePicturesOn(env.deps, connectionSettings(env.db), cid, s.ayse.id, 2);
+    expect(rows()).toEqual([expect.objectContaining({ localDate: day, images: 2 })]);
+    // The provider refuses the call a day later: the earlier day gets the picture back, the new day is untouched.
+    const tomorrow = { db: env.db, now: () => env.clock.now() + 24 * 60 * 60 * 1000 };
+    refundPictures(tomorrow, cid, s.ayse.id, day, 1);
+    expect(rows()).toEqual([expect.objectContaining({ localDate: day, images: 1 })]);
   });
 
   it('a failed call stays counted when it may have cost money', () => {
