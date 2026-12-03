@@ -762,41 +762,59 @@ Decision D-317.
 - [x] All 38 Windows visual comparisons passed against the existing baselines
 - [ ] Linux visual comparison in CI when the change reaches main
 
-## S63a Flag pictures (Theming 2, 2026-12-03)
+## Theming 2: picture themes (owner 2026-12-02 and 2026-12-03)
 
-Decision D-349; THM-12. A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
+The owner's decisions, the stages, their order and hot files are in the brief
+[`docs/design/2026-12-03-theming-2-stages.md`](design/2026-12-03-theming-2-stages.md) (decisions D-320 to D-352,
+requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Football, Arena, Pop stage, Strawberry Milk)
+replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
+device or the owner's look stays open until a person did it.
 
-- [x] The Turkish flag from the official geometry with a cloth look (`wave` and `pole`, flag heights 96, 192 and 384), rendered at build time by `scripts/flag-pictures.ts` as lossless WebP files in `src/client/themes/flags/`, with tests that the files match the script
-- [ ] A person has read the Turkish Flag Regulation and confirmed or corrected D-349: the usage rules, the red #E30A17, and the two geometry readings (E measured between the circles' hoist-side points; L = 1.5 G without the sleeve M). Blocks S63b
-- [ ] The owner's verdict on the flag review sheets
-- [ ] Flags checked on the classroom projector
+**S56a Picture theme model (foundation)** (D-320, D-322, D-323; THM-7)
+- [x] Slot table (`shared/themePackage/slots.ts`: kinds, stored sizes, byte limits, levels, budgets) and the v2 frame vocabulary (`frame.ts`: edges incl. `scallop`, trims incl. `candyStripe`, corner accent, limits, strict schema)
+- [x] `ThemeDefinition` gains `level`, `pictures` and `outline` beside the v1 `frame`; the interim rule (a definition without `pictures` draws exactly as before)
+- [x] Derived-only tokens `band` and `celebration-scrim` (dark shade of the theme's own `bg`), shape tokens `radiusButton` and `radiusStudent`, contrast-checked for every built-in and example
+- [x] Accent hue rule (50° in OKLCH against danger and warning) with the six palettes as fixtures; Strawberry Milk's accent and danger pair chosen (option (a), D-322)
+- [ ] The owner confirms Strawberry Milk's accent and danger pair from the candidates in D-322 (before S57f)
+- [x] Renderer branches (`Mascot`, `ThemeIllustration`, `ThemeBackdrop`, scene) and the trusted picture emitter `pictureVars` with its allow-list
+- [x] `useDecoLevel()`, `DecoLevelScope`, `simpleLook` and `data-deco` in the display state
+- [x] `data-cc-solid` markers and `SOLID_SELECTOR` on the classroom, student page and hall board components with text or controls
+- [x] `areas/theming.ts`, `styles/themes/{base,frame,placement,surfaces}.css`, the `acceptance.ts` model and its data-driven test
+- [x] Theme review tool (`npm run theme:review`, `e2e/review/`, sheets outside the repo, test-only `testHooks` signal) with the smoke sheet of the Deep Sea Calm fixture
+- [ ] `e2e/theme-builtins.spec.ts` reads the acceptance files (when S56g and S57 add them)
+- [ ] Linux visual comparison in CI when the change reaches main
 
-## S56f Simple look (Theming 2, 2026-12-03)
+**S56g Keys and skeletons** (D-321)
+- [ ] Five new keys registered as hidden skeletons with full validated palettes; built-in wins over a stored package of the same key
+- [ ] `THEME_KEYS` loops in tests and e2e updated; examples, schema and THEMING tables regenerated
+- [ ] OPERATIONS: the production hotfix procedure for the freeze
 
-Decision D-330; brief `docs/design/2026-12-03-theming-2-stages.md` → S56f. S56a moves these boxes into its Theming 2 section.
+**S56b Frame engine** (D-324, D-325)
+- [ ] Outline geometry (`domain/themeOutline.ts`) with `scallop`; trims incl. `candyStripe`; corner accent
+- [ ] Layering: clip on a background layer, shadow on a sibling, box owns the surface, inner cards transparent; dialogs clipped; floating dock
+- [ ] Visual gate: stage close-ups and edge presets match; Strawberry Milk's card options matched or improved
 
+**S56c Placement engine** (D-326, D-327; THM-8)
+- [ ] Top band only in the measured free zone; celebrations in the largest free rectangle or the ≤ 1.5 s moment with `celebration-scrim`, on the board, the student page and the hall board
+- [ ] Picture ambient (Full and full motion only); composite check of text and control boxes
+- [ ] Visual gate: celebration moment, free rectangle, band and phone; negatives absent
+
+**S56d Picture surfaces** (D-328)
+- [ ] Counter pieces at Full, surface texture, student strip and idle mascot, app-sized illustration slots, hall board backdrop, print and forced colours
+- [ ] Student home picture budget measured in e2e (≤ 200 KB, celebration pictures lazy)
+- [ ] Visual gate: the level shots and the student phones
+
+**S56e Art pipeline and precache** (D-329)
+- [ ] `scripts/theme-pictures.ts` with per-slot quality; byte-limit tests; no inlining; precache policy
+- [ ] By-eye check of every tile and texture at 1:1, written into the stage notes
+
+**S56f Simple look** (D-330; THM-7; migration 0052)
 - [x] `classes.simple_look` (an added column, default off) in the Display page and the admin class editor, audited as `class.display`, copied by the year rollover, in `list_my_classes` and `list_classes`
 - [x] The classroom and the student page get `data-deco="simple"` (the student page follows the quietest class); the switch shows only for picture themes until S58a
 - [ ] A Full theme draws as Calm with Simple look on (e2e) and the visual gate against `A/shots4/deepsea-level-calm.png`: wait for S56a's `useDecoLevel` and S57b
 
-## S60 Picture connection and the admin toggle (Theming 2, 2026-12-03)
-
-Decision D-344; THM-9; migration `0053_s60_picture_connection` (seven added columns). A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). Ships dark: the toggle is off and no screen makes pictures yet. S56a moves these boxes into the Theming 2 section when it lands.
-
-- [x] `generateImage` beside `streamChat` for OpenAI's Images API, OpenRouter and Gemini/Imagen (inline bytes only, a 16 MB cap, refusals as `BLOCKED`, D-229 logging), with fake image endpoints in `tests/ai-fake.ts`
-- [x] "Test pictures" stores the `image` and `imageReference` marks and the chat test the `vision` mark in `modelsJson`
-- [x] The school's picture connection and model, "Teachers may make theme pictures" (off by default) and the picture limits per month, account and day, and build, in Admin → AI tools, audited; `ai_connection_usage.images`
-- [x] One check `assertMayGenerate` (admins whenever the picture connection passed its test; teachers only with the toggle on; never a teacher's own connection; the MCP switch makes no difference), with a table test of every combination; `reservePictures` counts the budgets in the limit transaction
-- [x] D-344, THM-9, ARCHITECTURE, CONVENTIONS, the admin and teacher guides in EN and TR
-- [ ] The `OffHint` for teachers while the toggle is off (moves to S61 / S62b: no teacher screen makes pictures yet)
-- [ ] The review's open lows (`docs/design/fable-review-backlog.md`): picture marks after an OpenRouter sign-in or a key change during Test pictures, Imagen's 400 safety refusal, the Test pictures blocked text, the vision probe's word cap
-- [ ] A monthly money ceiling (needs real prices)
-- [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
-
-## S56h Theme approval emails (owner 2026-12-03)
-
-Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief); no migration. A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
-
+**S56h Theme approval emails** (D-351; THM-13, a provisional number; no migration)
+A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`).
 - [x] Administrators: the notice `themeApproval` and one email per waiting draft (shared layout, the administrator's language, theme and teacher names only, one button to the draft), with a switch (default on): since S56i it is "A theme waits for approval" on the Emails page, and the S56h endpoint `/api/admin/notification-settings` is gone
 - [x] The emailed link opens the draft's preview on Admin → Themes with focus on its heading and the draft's Enable and Delete; signed out, sign-in returns there (D-318)
 - [x] The teacher: the personal notice `themeDecided` under "Your themes" and an email (its own switch, default on) when an administrator enables or deletes their draft; nothing for an administrator's own draft
@@ -808,10 +826,8 @@ Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief)
 - [ ] Fable review
 - [ ] Check both emails in real Gmail, Apple Mail and Outlook inboxes in English and Turkish
 
-## S56i Email preferences (Theming 2, 2026-12-03)
-
-Decision D-352, requirement THM-14 (provisional number, see the Theming 2 brief); no migration. A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
-
+**S56i Email preferences** (D-352; THM-14, a provisional number; no migration)
+A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`).
 - [x] One registry `EMAIL_KINDS` of every email the app sends (required account mail, optional kinds with a per-account switch and default); every sender of an optional kind asks `mayEmail` (the notification sink `mayQueueEmail`), and only `server/lib/emails.ts` reads and writes the switches (source-scan tests)
 - [x] The Emails page for teachers (`/teacher/emails`) and administrators (`/admin/emails`): the optional emails with switches that save at once, the daily email's hour and names switch, the always-sent emails with the reason, the `OffHint`s with a link to where they are fixed; linked from Profile, the notification settings and Admin → Notifications, which no longer carry email switches
 - [x] Stored choices kept: the older switches stay in `notifications.settings`, the new ones in `emails.settings`; the older notification settings request still works and writes through the registry
@@ -821,6 +837,74 @@ Decision D-352, requirement THM-14 (provisional number, see the Theming 2 brief)
 - [ ] The edge lets the one-click POST through: `/api/email/stop` exempt from the country rule and an Access Bypass on the test site and production (OPERATIONS → "Email choices and the stop link"), done with the first deploy that contains S56i and checked from abroad
 - [ ] A person checks the one-click button and the footer link in real Gmail and Outlook inboxes (and Apple Mail), English and Turkish
 - [ ] Fable review
+
+**S57a–f The six built-ins** (D-331 to D-336)
+- [ ] S57a Explorer as a picture theme (Compy moves into the folder)
+- [ ] S57b Deep Sea
+- [ ] S57c Football (3 px softWave or straight: both in the sheet for the owner)
+- [ ] S57d Arena
+- [ ] S57e Pop stage (stronger student strip)
+- [ ] S57f Strawberry Milk (scallop, candyStripe, star; the D-322 accent and danger pair)
+- [ ] New lock screen, threshold and start lesson illustrations for each theme (today the theme's own mascot pose stands in)
+- [ ] The owner signs off each theme's first hall board render (one box per theme in the theme's stage)
+- [ ] The owner sees all six on the test site, at each level and with Simple look, before S58a starts ("matches or improves")
+
+**S58a Purge and SVG removal** (D-337 to D-339)
+- [ ] Purge migration (classes, hall board, packages, Assistant chat drafts) with one conditional audit row; offline cache dropped
+- [ ] `DEFAULT_THEME = 'explorer'`; recolour package schema; SVG path and v1 frames deleted; seeds; all baselines regenerated after looking at each diff
+
+**S58b Switchover** (D-340, D-341) — Release 1
+- [ ] THEMING.md rewritten with the slice contract; AI theme tools on recolour packages; guides EN/TR
+- [ ] Switchover on the test site
+- [ ] Switchover on production (owner's word, outside school hours, backup and package dump first)
+- [ ] Linux visual baseline through the CI `visual_update` workflow after the push
+
+**S59 Format v2 and storage** (D-342, D-343)
+- [ ] Bundles and `.cctheme`, `theme_assets`, revisions and publish, the picture route, worker cache; built-ins re-expressed with no visible change; backup drill
+
+**S60 Picture connection and the admin toggle** (D-344; THM-9; migration `0053_s60_picture_connection`, seven added columns)
+A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). Ships dark: the toggle is off and no screen makes pictures yet.
+- [x] `generateImage` beside `streamChat` for OpenAI's Images API, OpenRouter and Gemini/Imagen (inline bytes only, a 16 MB cap, refusals as `BLOCKED`, D-229 logging), with fake image endpoints in `tests/ai-fake.ts`
+- [x] "Test pictures" stores the `image` and `imageReference` marks and the chat test the `vision` mark in `modelsJson`
+- [x] The school's picture connection and model, "Teachers may make theme pictures" (off by default) and the picture limits per month, account and day, and build, in Admin → AI tools, audited; `ai_connection_usage.images`
+- [x] One check `assertMayGenerate` (admins whenever the picture connection passed its test; teachers only with the toggle on; never a teacher's own connection; the MCP switch makes no difference), with a table test of every combination; `reservePictures` counts the budgets in the limit transaction
+- [x] D-344, THM-9, ARCHITECTURE, CONVENTIONS, the admin and teacher guides in EN and TR
+- [ ] The `OffHint` for teachers while the toggle is off (moves to S61 / S62b: no teacher screen makes pictures yet)
+- [ ] The review's open lows (`docs/design/fable-review-backlog.md`): picture marks after an OpenRouter sign-in or a key change during Test pictures, Imagen's 400 safety refusal, the Test pictures blocked text, the vision probe's word cap
+- [ ] A monthly money ceiling (needs real prices)
+- [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
+
+**S61 Generation pipeline** (D-345, D-346; THM-10)
+- [ ] Jobs and paid-call idempotency, post-processing, "nothing identifying leaves", slot grid with preview, reject and publish
+
+**S62a AI tools on v2 and picture visibility** (D-347; THM-11)
+- [ ] MCP and Assistant theme tools on v2; built-in and generated pictures visible, uploaded ones never
+
+**S62b Generation tools and the vision reviewer** (D-348)
+- [ ] Build and generation tools, image parts in chat, the enum-only reviewer; prompt templates evaluated on GPT, Claude and Gemini
+
+**S63a Flag pictures** (D-349; THM-12)
+A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`).
+- [x] The Turkish flag from the official geometry with a cloth look (`wave` and `pole`, flag heights 96, 192 and 384), rendered at build time by `scripts/flag-pictures.ts` as lossless WebP files in `src/client/themes/flags/`, with tests that the files match the script
+- [ ] A person has read the Turkish Flag Regulation and confirmed or corrected D-349: the usage rules, the red #E30A17, and the two geometry readings (E measured between the circles' hoist-side points; L = 1.5 G without the sleeve M). Blocks S63b
+- [ ] The owner's verdict on the flag review sheets
+- [ ] Flags checked on the classroom projector
+
+**S63b Flags in packages**
+- [ ] A package may place an app flag in free zones only
+
+**S64 Sound test** (D-350)
+- [ ] Test protocol and pass rule written before listening; blind listening with at least five adults on classroom speakers and a phone
+- [ ] Build only the winner
+
+**Real devices (open until a person does them; brief section 10)**
+- [ ] Classroom PC and touch panel at 1536×703 and 1536×864 from the back row; the 1440×787 laptop
+- [ ] Strawberry Milk's scallop on the real projector
+- [ ] A low-end Android phone and an iPhone: strip, idle mascot, picture budget, load time
+- [ ] The hall screen: backdrop and celebration
+- [ ] Wake from sleep and an offline cold start with a picture theme; a device holding an old key and package from before the switchover
+- [ ] Turkish theme and mascot names checked by a native speaker
+- [ ] Fable's review row for each stage
 
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)

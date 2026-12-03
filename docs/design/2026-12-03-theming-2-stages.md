@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; nothing built. Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a built (waiting for review; see its Done note). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -465,6 +465,8 @@ key** (S56g does) and changes nothing a teacher sees.
 - **D-323** Decoration levels, per-slot gating, `useDecoLevel`, `DecoLevelScope`, the test-only level override.
 
 **Deploy.** Test site after review; nothing visible changes. Production may take it (main stays deployable, section 5.2).
+
+**Done (S56a, 2026-12-03, waiting for review).** Built as scoped, with these choices: the hue threshold is **50°** and Strawberry Milk's pair is candidate D (accent #b52488 / #911c6d, danger #ab3516 / #892407; the candidates and the reasons are in D-322, the sheet in the S56a review folder); the derived-only pairs are tested for every built-in and example but not yet enforced by the package validator (with the hue rule at S58a); `e2e/theme-builtins.spec.ts` does not read `acceptance.ts` yet (no theme folder has one before S56g); the review tool shoots board and close-up screens only, the other kinds are listed with the stage that brings them.
 
 ---
 
