@@ -23,6 +23,14 @@ afterEach(cleanup);
 const cat: CreatureSpec = { v: 1, type: 'creature', family: 'animals', species: 'bunny', color: 'blue', eyes: 'dots', mouth: 'smile', hat: 'cap', accessory: 'scarf', accentColor: 'red', bg: 'circle', bgColor: 'yellow' };
 
 describe('picker logic', () => {
+  it('switching to a species with no back mount clears a hidden backpack; one with a mount keeps it (S53 review)', () => {
+    const rex: CreatureSpec = { ...cat, family: 'dinosaurs', species: 'rex', accessory: 'backpack' };
+    expect(setPart(rex, 'species', 'bunny')).toMatchObject({ species: 'bunny', accessory: 'none' });
+    expect(setPart(rex, 'family', 'animals')).toMatchObject({ accessory: 'none' });
+    expect(setPart(rex, 'species', 'dragon')).toMatchObject({ species: 'dragon', accessory: 'backpack' });
+    expect(setPart({ ...rex, species: 'bunny', family: 'animals' }, 'color', 'red')).toMatchObject({ accessory: 'none' });
+  });
+
   it('groups all 120 ready-made avatars by family in the theme order; nothing is hidden', () => {
     const groups = readyMadeGroups(['sea', 'robots']);
     expect(groups.map((g) => g.family).slice(0, 2)).toEqual(['sea', 'robots']);

@@ -17,6 +17,7 @@ import {
   SKIN_TONES,
   coloursClash,
   disallowedAccessories,
+  storableAvatar,
   type AvatarColour,
   type AvatarSpecValue,
   type CreatureFamily,
@@ -86,15 +87,17 @@ export function setPart(spec: AvatarSpecValue, key: string, value: string): Avat
   if (spec.type === 'creature' && key === 'family') {
     const family = value as CreatureFamily;
     const species = CREATURE_FAMILIES[family] as readonly string[];
-    if (species.includes(spec.species)) return { ...spec, family };
+    if (species.includes(spec.species)) return storableAvatar({ ...spec, family });
     const old = CREATURE_FAMILIES[spec.family] as readonly string[];
-    return { ...spec, family, species: species[Math.max(0, old.indexOf(spec.species))] ?? species[0]! };
+    return storableAvatar({ ...spec, family, species: species[Math.max(0, old.indexOf(spec.species))] ?? species[0]! });
   }
   if (spec.type === 'creature' && key === 'species') {
     const family = CREATURE_FAMILY_KEYS.find((f) => (CREATURE_FAMILIES[f] as readonly string[]).includes(value)) ?? spec.family;
-    return { ...spec, family, species: value };
+    return storableAvatar({ ...spec, family, species: value });
   }
-  return { ...spec, [key]: value } as AvatarSpecValue;
+  const next = { ...spec, [key]: value } as AvatarSpecValue;
+  // Never keep a hidden accessory the new character cannot wear (the picker does not offer it any more).
+  return storableAvatar(next);
 }
 
 const BODY_OF: Readonly<Record<string, string>> = { color: 'bgColor', topColor: 'bgColor', bgColor: '', accentColor: '' };

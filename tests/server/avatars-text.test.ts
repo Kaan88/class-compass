@@ -2,7 +2,7 @@
  * Student avatars (S13c items 9–11, D-124) and student text checks (item 12, D-123). Fictional data only.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { READY_MADE, lockedPartsOf, randomPerson, seededRandom, type PersonSpec } from '../../src/shared/avatars.ts';
+import { READY_MADE, effectiveAccessory, lockedPartsOf, randomPerson, seededRandom, storableAvatar, type PersonSpec } from '../../src/shared/avatars.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { multipart } from '../import-fixtures.ts';
@@ -18,7 +18,7 @@ let adaPhone: Client;
 let boraPhone: Client;
 
 const auditCount = (action: string) => (env.db.$client.prepare('select count(*) as n from audit_events where action = ?').get(action) as { n: number }).n;
-const plainPerson = (): PersonSpec => ({ ...randomPerson(seededRandom(7)), hat: 'cap', accessory: 'scarf', bg: 'circle', glasses: 'round', hair: 'hijab' });
+const plainPerson = (): PersonSpec => ({ ...randomPerson(seededRandom(7)), hat: 'cap', accessory: 'scarf', bg: 'circle', glasses: 'round', hair: 'long' });
 const goalsOf = (page: any) => page.subjects.find((x: any) => x.name.en === 'English')?.sections.find((x: any) => x.key === 'goals')?.data;
 const addGoal = (phone: Client, text: string) => phone.post('/api/student/goals', { subjectId: s.english.id, categoryId: READING, text });
 
@@ -51,6 +51,20 @@ describe('avatars (items 9–11)', () => {
     expect((await adaPhone.put('/api/student/avatar', { spec: { ...own, svg: '<script>' } })).status).toBe(400);
     expect((await adaPhone.put('/api/student/avatar', { spec: { ...ready, family: 'robots', species: 'unicorn' } })).status).toBe(400);
     expect(auditCount('avatar.set')).toBe(2);
+  });
+
+  it('a write takes only what the creator offers: retired hair and a backpack on a species with no back mount are refused (S53 review); stored values still read', async () => {
+    const own = plainPerson();
+    for (const hair of ['hijab', 'headscarf']) expect((await adaPhone.put('/api/student/avatar', { spec: { ...own, hair } })).status, hair).toBe(400);
+    const packed = READY_MADE.find((r) => lockedPartsOf(r).length === 0 && r.accessory === 'backpack' && effectiveAccessory(r) === 'none')!;
+    expect(packed).toBeDefined();
+    expect((await adaPhone.put('/api/student/avatar', { spec: packed })).status).toBe(400);
+    // The same avatar without the hidden backpack (what the creator and the client send) is saved.
+    expect((await ok(adaPhone.put('/api/student/avatar', { spec: storableAvatar(packed) }))).spec).toEqual({ ...packed, accessory: 'none' });
+    // A row stored before the rule (retired hair, an old backpack) is still read and returned as it is.
+    env.db.$client.prepare('update students set avatar_json = ? where id = ?').run(JSON.stringify({ ...own, hair: 'hijab' }), bora.id);
+    expect((await ok(boraPhone.get('/api/student/page'))).avatar.spec.hair).toBe('hijab');
+    expect(auditCount('avatar.set')).toBe(1);
   });
 
   it('parts unlock with badges; teachers lock changes and reset an avatar (audited)', async () => {

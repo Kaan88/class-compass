@@ -5,7 +5,7 @@
  * others keep the generated avatar (the class fallback). Every spec goes through the real save, which
  * validates it against the catalogue (`AvatarSpec`) and checks the unlocks.
  */
-import { AVATAR_UNLOCKS, READY_MADE, lockedPartsOf, randomCreature, randomPerson, type AvatarSpecValue } from '../../../shared/avatars.ts';
+import { AVATAR_UNLOCKS, READY_MADE, lockedPartsOf, randomCreature, randomPerson, storableAvatar, type AvatarSpecValue } from '../../../shared/avatars.ts';
 import { studentSetAvatar } from '../../../shared/contracts/avatars.ts';
 import { earnedDefaultKeys, setOwnAvatar } from '../../modules/avatars/service.ts';
 import type { HistoryGenerator, HistoryRun, HistoryWeek } from './types.ts';
@@ -60,7 +60,7 @@ export const avatarsGenerator: HistoryGenerator = {
       if (!c.done && c.week === week.index) {
         c.done = true;
         eveningOf(h, week);
-        const spec = c.kind === 'ready-made' ? h.pick(READY_MADE) : creatorSpec(h, []);
+        const spec = c.kind === 'ready-made' ? storableAvatar(h.pick(READY_MADE)) : creatorSpec(h, []);
         h.call(studentSetAvatar, setOwnAvatar, h.student(s.id), { spec });
         h.count(KEY, c.kind === 'ready-made' ? 'ready-made avatars chosen' : 'avatars built in the creator');
       } else if (c.done && c.changeWeek === week.index) {

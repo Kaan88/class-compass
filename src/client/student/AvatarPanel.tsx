@@ -23,7 +23,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AVATAR_UNLOCKS, COLOUR_NAMES, CREATURE_FAMILIES, EYE_COLOUR_NAMES, EYE_COLOUR_SWATCH, HAIR_COLOUR_NAMES, OPTION_NAMES, PART_LABELS, SKIN_NAMES, describeAvatar, normaliseAvatar, randomCreature, randomPerson, type AvatarSpecValue, type CreatureFamily } from '../../shared/avatars.ts';
+import { AVATAR_UNLOCKS, COLOUR_NAMES, CREATURE_FAMILIES, EYE_COLOUR_NAMES, EYE_COLOUR_SWATCH, HAIR_COLOUR_NAMES, OPTION_NAMES, PART_LABELS, SKIN_NAMES, describeAvatar, normaliseAvatar, randomCreature, randomPerson, storableAvatar, type AvatarSpecValue, type CreatureFamily } from '../../shared/avatars.ts';
 import { DEFAULT_ACHIEVEMENTS } from '../../shared/achievements.ts';
 import { studentSetAvatar, type StudentAvatarInfo } from '../../shared/contracts/avatars.ts';
 import { pickText } from '../../shared/i18n/index.ts';
@@ -196,7 +196,7 @@ export function AvatarPanel({
     if (next.type === 'creature') setMakeFamily(next.family);
   };
   const save = useMutation({
-    mutationFn: (spec: AvatarSpecValue) => call(studentSetAvatar, { spec, subjectId }),
+    mutationFn: (spec: AvatarSpecValue) => call(studentSetAvatar, { spec: storableAvatar(spec), subjectId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
       // While their own picture is in use the saved avatar is not shown yet: say so (review fix).

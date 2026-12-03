@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { PICTURE_STATES, REFUSAL_REASONS } from '../avatarPictures.ts';
 import { pii } from '../pii.ts';
-import { ACCEPTED_HAIR, AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_FAMILY_KEYS, CREATURE_PARTS, EYE_COLOURS, HAIR_COLOURS, PERSON_PARTS, SKIN_TONES, type AvatarSpecValue, type CreatureFamily } from '../avatars.ts';
+import { ACCEPTED_HAIR, AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_FAMILY_KEYS, CREATURE_PARTS, EYE_COLOURS, HAIR_COLOURS, PERSON_PARTS, SKIN_TONES, storableAvatar, type AvatarSpecValue, type CreatureFamily } from '../avatars.ts';
 import { Ok, endpoint } from './define.ts';
 import { Id } from './school.ts';
 
@@ -61,6 +61,12 @@ export const CreatureSpec = z
 
 export const AvatarSpec = z.union([PersonSpec, CreatureSpec]) as unknown as z.ZodType<AvatarSpecValue>;
 export type AvatarSpec = AvatarSpecValue;
+/**
+ * What a write accepts (S53 review): the creator's options only. A retired hair key or an accessory the species
+ * cannot wear is read from stored rows (the output keeps `AvatarSpec`), but never written; `storableAvatar`
+ * turns a frozen ready-made avatar into what may be saved.
+ */
+export const WritableAvatarSpec = AvatarSpec.refine((s) => storableAvatar(s) === s, { message: 'Retired hair or an accessory this character cannot wear' });
 
 export const AVATAR_FALLBACKS = ['generated', 'initials'] as const;
 export const AvatarFallback = z.enum(AVATAR_FALLBACKS);
@@ -123,7 +129,7 @@ export const studentSetAvatar = endpoint({
   path: '/api/student/avatar',
   access: 'student',
   /** `subjectId` (S47, D-262): the subject page the child changes it from; its My avatar tile must be on. */
-  input: z.object({ spec: AvatarSpec, subjectId: Id.optional() }),
+  input: z.object({ spec: WritableAvatarSpec, subjectId: Id.optional() }),
   output: StudentAvatarInfo,
 });
 

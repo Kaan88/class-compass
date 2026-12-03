@@ -117,7 +117,7 @@ export const HAIR_COLOUR_NAMES: Named<HairColour> = {
 export const EYE_COLOURS = ['brown', 'honey', 'hazel', 'green', 'blue', 'grey'] as const;
 export type EyeColour = (typeof EYE_COLOURS)[number];
 export const DEFAULT_EYE_COLOUR: EyeColour = 'honey';
-/** The iris colours as the creator's swatches show them (the art manifest's values; `tests/client/avatars-manifest.test.ts` compares). */
+/** The iris colours as the creator's swatches show them (the art manifest's values; `tests/client/avatars-pictures.test.ts` compares). */
 export const EYE_COLOUR_SWATCH: Readonly<Record<EyeColour, string>> = { brown: '#915823', honey: '#CF8933', hazel: '#908134', green: '#489858', blue: '#377FC4', grey: '#8795A5' };
 export const EYE_COLOUR_NAMES: Named<EyeColour> = {
   brown: { en: 'brown', tr: 'kahverengi' },
@@ -159,7 +159,7 @@ export type HairKey = (typeof ACCEPTED_HAIR)[number];
 /**
  * Accessories a species cannot wear (the art has no back mount for a backpack on them). Frozen and stored
  * avatars may still hold one: it is not drawn and not named (`effectiveAccessory`), and the creator does
- * not offer it. The same table is in the art manifest (`tests/client/avatars-manifest.test.ts` compares).
+ * not offer it. The same table is in the art manifest (`tests/client/avatars-pictures.test.ts` compares).
  */
 const PACK_WEARERS = ['rex', 'spikes', 'longNeck', 'dragon', 'unicorn'];
 export function disallowedAccessories(species: string): readonly string[] {
@@ -463,6 +463,17 @@ export function normaliseAvatar<T extends AvatarSpecValue>(spec: T): T {
 /** The accessory that is really drawn and named: a species that cannot wear it has none. */
 export const effectiveAccessory = (spec: AvatarSpecValue): (typeof PERSON_PARTS.accessory)[number] =>
   spec.type === 'creature' && disallowedAccessories(spec.species).includes(spec.accessory) ? 'none' : spec.accessory;
+
+/**
+ * A spec as it is written (S53 review): what the creator would offer. A retired hair key becomes `long` and an
+ * accessory the species cannot wear becomes `none`; a frozen ready-made avatar with a backpack on a species with
+ * no back mount is saved without it. `studentSetAvatar` refuses what this would change, so every sender uses it.
+ */
+export function storableAvatar<T extends AvatarSpecValue>(spec: T): T {
+  const hair = spec.type === 'person' && (RETIRED_HAIR as readonly string[]).includes(spec.hair) ? { hair: 'long' } : {};
+  const accessory = effectiveAccessory(spec) === spec.accessory ? {} : { accessory: 'none' };
+  return Object.keys(hair).length || Object.keys(accessory).length ? ({ ...spec, ...hair, ...accessory } as T) : spec;
+}
 
 const pick = <T,>(xs: readonly T[], rnd: () => number): T => xs[Math.floor(rnd() * xs.length)]!;
 const withoutLocked = <T extends string>(part: string, xs: readonly T[]) => xs.filter((x) => !(`${part}.${x}` in AVATAR_UNLOCKS));

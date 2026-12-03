@@ -45,6 +45,13 @@ describe('frozen avatar defaults (D-169)', () => {
     expect(new Set(READY_MADE.map((s) => s.eyeColor)).size).toBe(EYE_COLOURS.length); // the six colours all occur
   });
 
+  it('the eye colours of the frozen defaults are pinned (the eyes:<seed> hash, D-310): 20 generated ids and the 120 ready-made avatars', () => {
+    const expected = ['green', 'hazel', 'grey', 'hazel', 'blue', 'brown', 'honey', 'hazel', 'blue', 'honey', 'honey', 'hazel', 'grey', 'brown', 'hazel', 'hazel', 'hazel', 'grey', 'blue', 'grey'];
+    expect(golden.generated.map(([id]) => generatedAvatar(id).eyeColor)).toEqual(expected);
+    const code: Record<string, string> = { brown: 'b', honey: 'h', hazel: 'z', green: 'g', blue: 'u', grey: 'y' };
+    expect(READY_MADE.map((x) => code[x.eyeColor!]).join('')).toBe('zhbyugbyzhbyybguzhugugzhzhugbyzhhzguguhzhzguhzybugbybyugzhugbyugguhzybhzzhbyguhzbyugbyughzybguhzbyughzguhzybhzguybguhzyb');
+  });
+
   it('every frozen default is still a valid spec (the catalogue only grows)', () => {
     for (const spec of [...golden.readyMade, ...golden.generated.map(([, s]) => s)]) expect(AvatarSpec.safeParse(spec).success, JSON.stringify(spec)).toBe(true);
   });
