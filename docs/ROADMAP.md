@@ -779,6 +779,20 @@ Decision D-330; brief `docs/design/2026-12-03-theming-2-stages.md` → S56f. S56
 - [x] The classroom and the student page get `data-deco="simple"` (the student page follows the quietest class); the switch shows only for picture themes until S58a
 - [ ] A Full theme draws as Calm with Simple look on (e2e) and the visual gate against `A/shots4/deepsea-level-calm.png`: wait for S56a's `useDecoLevel` and S57b
 
+## S60 Picture connection and the admin toggle (Theming 2, 2026-12-03)
+
+Decision D-344; THM-9; migration `0053_s60_picture_connection` (seven added columns). A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). Ships dark: the toggle is off and no screen makes pictures yet. S56a moves these boxes into the Theming 2 section when it lands.
+
+- [x] `generateImage` beside `streamChat` for OpenAI's Images API, OpenRouter and Gemini/Imagen (inline bytes only, a 16 MB cap, refusals as `BLOCKED`, D-229 logging), with fake image endpoints in `tests/ai-fake.ts`
+- [x] "Test pictures" stores the `image` and `imageReference` marks and the chat test the `vision` mark in `modelsJson`
+- [x] The school's picture connection and model, "Teachers may make theme pictures" (off by default) and the picture limits per month, account and day, and build, in Admin → AI tools, audited; `ai_connection_usage.images`
+- [x] One check `assertMayGenerate` (admins whenever the picture connection passed its test; teachers only with the toggle on; never a teacher's own connection; the MCP switch makes no difference), with a table test of every combination; `reservePictures` counts the budgets in the limit transaction
+- [x] D-344, THM-9, ARCHITECTURE, CONVENTIONS, the admin and teacher guides in EN and TR
+- [ ] The `OffHint` for teachers while the toggle is off (moves to S61 / S62b: no teacher screen makes pictures yet)
+- [ ] The review's open lows (`docs/design/fable-review-backlog.md`): picture marks after an OpenRouter sign-in or a key change during Test pictures, Imagen's 400 safety refusal, the Test pictures blocked text, the vision probe's word cap
+- [ ] A monthly money ceiling (needs real prices)
+- [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
+
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
 - [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money
