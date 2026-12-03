@@ -38,7 +38,7 @@ import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Toaster } from '../ui/Feedback.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
-import { IconBack, IconBook, IconCheck, IconCloudOff, IconDoor, IconLink, IconNext, IconSound, IconStar } from '../ui/icons.tsx';
+import { IconBack, IconCheck, IconCloudOff, IconDoor, IconHelp, IconLink, IconNext, IconSound, IconStar } from '../ui/icons.tsx';
 import { Avatar } from '../ui/Students.tsx';
 import { ThemeBackdrop } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
@@ -126,7 +126,7 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
     <div className="cc-student__bar">
       {place === 'home' ? (
         <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onHelp}>
-          <IconBook />
+          <IconHelp />
           <span className="cc-student__pill-word">{t('help.link')}</span>
         </Button>
       ) : place === 'screen' || place === 'help' ? (
@@ -141,7 +141,7 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
       <span className="cc-student__bar-end">
         {place === 'screen' ? (
           <Button size="small" className="cc-student__pill cc-student__pill--round" aria-label={t('help.link')} onPress={onHelp}>
-            <IconBook />
+            <IconHelp />
           </Button>
         ) : null}
         {lang}

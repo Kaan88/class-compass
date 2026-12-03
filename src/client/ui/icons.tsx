@@ -110,6 +110,14 @@ export const IconBook = () => (
     <path d="M4 5v16" />
   </Icon>
 );
+/** Help: a question mark in a circle (the student page's Help button; the book means a book). */
+export const IconHelp = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5" />
+    <path d="M12 17.5h.01" />
+  </Icon>
+);
 export const IconCalendar = () => (
   <Icon>
     <rect x="3" y="5" width="18" height="16" rx="2" />
