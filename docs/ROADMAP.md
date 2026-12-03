@@ -770,6 +770,8 @@ requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Footba
 replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
 device or the owner's look stays open until a person did it.
 
+**Status 2026-12-04 (work paused on the owner's word).** On main: wave 0 (S56a, S56f with migration 0052, S60 with migration 0053, S63a) and S56h, S56i, each built, reviewed by two Claude reviewers and fixed. Not yet on the test site or production (both still on `74067ee`). Wave 1 had just started when work was paused: S56g and S56e were stopped before they changed anything (their worktrees are clean); S56b, S56c and S56d start after S56g is on main. Next: S56g and S56e, then S56b to S56d, a test site deploy, then wave 2 (S57a to S57f).
+
 **S56a Picture theme model (foundation)** (D-320, D-322, D-323; THM-7)
 - [x] Slot table (`shared/themePackage/slots.ts`: kinds, stored sizes, byte limits, levels, budgets) and the v2 frame vocabulary (`frame.ts`: edges incl. `scallop`, trims incl. `candyStripe`, corner accent, limits, strict schema)
 - [x] `ThemeDefinition` gains `level`, `pictures` and `outline` beside the v1 `frame`; the interim rule (a definition without `pictures` draws exactly as before)
