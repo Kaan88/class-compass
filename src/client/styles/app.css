@@ -330,7 +330,8 @@ a {
   min-height: var(--cc-touch);
   min-width: var(--cc-touch);
   padding: 0 1.1rem;
-  border-radius: var(--cc-radius-sm);
+  /* The theme's button shape (S56a, D-322): radiusButton, or radiusSm when the theme sets none. */
+  border-radius: var(--cc-radius-button);
   border: var(--cc-border-width) solid var(--cc-border-strong);
   background: var(--cc-surface);
   color: var(--cc-text);
@@ -381,7 +382,7 @@ a {
   min-height: var(--cc-touch-big);
   padding: 0 1.75rem;
   font-size: 1.3rem;
-  border-radius: var(--cc-radius);
+  border-radius: var(--cc-radius-button-big);
 }
 .cc-btn--small {
   min-height: 2.75rem;
@@ -893,7 +894,8 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   column-gap: 0.75rem;
   row-gap: 0.25rem;
   padding: 0.7rem 0.8rem;
-  border-radius: var(--cc-radius);
+  /* The theme's student card shape (S56a, D-322): radiusStudent, or radius when the theme sets none. */
+  border-radius: var(--cc-radius-student);
   border: var(--cc-border-width) solid var(--cc-border);
   background: var(--cc-surface);
   min-height: 5.5rem;

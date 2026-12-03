@@ -58,6 +58,8 @@ export function themeTokens(def: ThemeDefinition): Array<[string, string]> {
     // S56a (D-322): the derived-only colours and the button and student card radii.
     ...Object.entries(derivedOnlyColors(def.colors, def.derivedTokens)).map(([k, v]): [string, string] => [`--cc-${k}`, v]),
     ['--cc-radius-button', s.radiusButton ?? 'var(--cc-radius-sm)'],
+    // A big button keeps today's larger corner unless the theme gives buttons their own shape (a pill stays a pill).
+    ['--cc-radius-button-big', s.radiusButton ?? 'var(--cc-radius)'],
     ['--cc-radius-student', s.radiusStudent ?? 'var(--cc-radius)'],
   ];
 }

@@ -152,7 +152,7 @@ export function AchievementsSection({ data, subjectId, titleId }: { data: Studen
   // New badges always stay in view, even when there are more than EARNED_FIRST.
   const earned = showEarned ? data.earned : data.earned.filter((b, i) => i < EARNED_FIRST || b.isNew);
   return (
-    <section className="cc-stack" aria-labelledby={titleId ?? `badges-${subjectId}`} data-testid="student-achievements">
+    <section className="cc-stack" aria-labelledby={titleId ?? `badges-${subjectId}`} data-testid="student-achievements" data-cc-solid="">
       {titleId ? null : (
         <h3 id={`badges-${subjectId}`} className="cc-h2">
           {t('achievements.myBadges')}

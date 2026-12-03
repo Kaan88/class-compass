@@ -54,10 +54,10 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish, view = FULL_VIE
   /** The step as the child counts it: without "Which goal?" the faces are step 1 of 2. */
   const count = (n: number) => <StepCount step={ask ? n : n - 1} total={ask ? 3 : 2} />;
 
-  if (!data.canWrite) return <p className="cc-card cc-muted">{t('student.readOnly')}</p>;
+  if (!data.canWrite) return <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p>;
   if (!live.length)
     return (
-      <div className="cc-card cc-stack">
+      <div className="cc-card cc-stack" data-cc-solid="">
         {/* New goal only while the child may add one (D-262); otherwise the teacher gives the goal. */}
         <p>{t(view.newGoal ? 'student.how.needGoal' : 'student.goals.none')}</p>
         {view.newGoal ? (
@@ -75,7 +75,7 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish, view = FULL_VIE
 
   if (step === 1)
     return (
-      <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="1">
+      <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="1" data-cc-solid="">
         {count(1)}
         <h2 id="how-q" className="cc-h2">
           {t('student.whichGoal')}
@@ -95,7 +95,7 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish, view = FULL_VIE
   };
   if (step === 2)
     return (
-      <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="2">
+      <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="2" data-cc-solid="">
         {count(2)}
         <p className="cc-goal__text">{goalText(goal!, locale)}</p>
         <h2 id="how-q" className="cc-h2">
@@ -155,7 +155,7 @@ export function HowIsItGoing({ data, subjectId, nav, go, finish, view = FULL_VIE
   };
   again.keep(save);
   return (
-    <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="3">
+    <section className="cc-card cc-stack" aria-labelledby="how-q" data-step="3" data-cc-solid="">
       {count(3)}
       <p className="cc-goal__text">{goalText(goal!, locale)}</p>
       <p className="cc-row cc-student-picked">

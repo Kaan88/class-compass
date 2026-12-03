@@ -11,8 +11,13 @@
  * `/__review-art/` are served here from `CC_MOCKUP_DIR`. A theme key that is not registered yet (before
  * S56g) is shown on the Explorer key with the fixture's values.
  *
- * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. Fictional data
- * only; the class theme is put back at the end.
+ * The server runs with the demo history at the spike's moment with fixed ids (playwright.review.config.ts),
+ * so the routine, the stars on the cards and the labels are the mockups' content; the server's test
+ * clock is pinned again before each screen and the browser runs at the same fixed moment.
+ *
+ * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. A sheet shot on
+ * a host key (a theme not registered yet, before S56g) says so in its caption: the picker card then
+ * reads "Explorer". Fictional data only; the class theme is put back at the end.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,6 +33,13 @@ import { SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const MOCKUPS = path.resolve(process.env.CC_MOCKUP_DIR ?? path.join(os.homedir(), 'Documents', 'class-compass-art', 'theme-spike'));
 const REPO_MASCOTS = path.join(REPO, 'src', 'client', 'themes', 'mascots');
+const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
+const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
+
+/** The server's test clock back at the fixed moment (it moves on with real time between screens). */
+function pinServerClock() {
+  if (Number.isFinite(FIXED_NOW)) fs.writeFileSync(CLOCK_FILE, String(FIXED_NOW - Date.now()));
+}
 
 /** The sheet folder: required, and never inside the repository (sheets are never committed). */
 function reviewDir(): string {
@@ -80,6 +92,7 @@ async function prepareLesson(teacher: Page, ctx: Ctx, value: number) {
 /** A display context whose boot response carries the review hooks and which serves the review art. */
 async function reviewPage(browser: Browser, s: ReviewScreen, host: string, patch: ReviewPatchJson | undefined) {
   const ctx = await browser.newContext({ viewport: { width: s.viewport.width, height: s.viewport.height }, deviceScaleFactor: s.viewport.scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  if (Number.isFinite(FIXED_NOW)) await ctx.clock.setFixedTime(FIXED_NOW);
   const review = { level: s.level, patches: patch ? { [host]: patch } : {} };
   await ctx.route('**/api/auth/me', async (route) => {
     const res = await route.fetch();
@@ -105,7 +118,7 @@ async function settle(page: Page) {
 }
 
 /** Writes `<id>-actual.png` and `<id>-sheet.png` (mockup | actual, same height, a caption bar on top). */
-async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer) {
+async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: string) {
   fs.writeFileSync(path.join(dir, `${s.id}-actual.png`), actual);
   const meta = await sharp(actual).metadata();
   const w = meta.width!;
@@ -115,7 +128,7 @@ async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer) {
   const mock = left ? await sharp(left.file!).resize(w, h, { fit: 'contain', background: '#ffffff' }).png().toBuffer() : await sharp({ create: { width: w, height: h, channels: 3, background: '#eeeeee' } }).png().toBuffer();
   const bar = 64;
   const esc = (t: string) => t.replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}`;
+  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | shown on the ${host} key until S56g registers ${s.theme} (labels read ${host})` : ''}`;
   const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${bar}"><rect width="100%" height="100%" fill="#1d2033"/><text x="16" y="40" font-family="Segoe UI, sans-serif" font-size="24" fill="#ffffff">${esc(caption)}</text></svg>`);
   const sheet = await sharp({ create: { width: w * 2, height: h + bar, channels: 3, background: '#ffffff' } })
     .composite([
@@ -138,6 +151,8 @@ test.describe('theme review sheets (S56a, D-323)', () => {
 
   test.beforeAll(async ({ browser }) => {
     dir = reviewDir();
+    expect(Number.isFinite(FIXED_NOW), 'E2E_FIXED_NOW is set by playwright.review.config.ts').toBe(true);
+    pinServerClock();
     admin = await (await browser.newContext()).newPage();
     await login(admin, 'admin');
     teacher = await (await browser.newContext()).newPage();
@@ -165,6 +180,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
       test.skip(s.kind === 'emptyState' && !patch && s.theme !== DEFAULT_THEME, `${s.kind} of ${s.theme} needs a fixture (the page without a class shows the default theme)`);
       const host = s.kind === 'emptyState' ? DEFAULT_THEME : hostKey(s.theme);
       expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: hostKey(s.theme) })).status).toBe(200);
+      pinServerClock();
       await prepareLesson(teacher, c3A, s.counter);
       const ctx = await reviewPage(browser, s, host, patch);
       try {
@@ -204,8 +220,9 @@ test.describe('theme review sheets (S56a, D-323)', () => {
             shot = await page.screenshot({ clip: { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), width: b.width + 36, height: b.height + 36 } });
           } else shot = await page.screenshot();
         }
-        const { missing } = await writeSheet(dir, s, shot);
+        const { missing } = await writeSheet(dir, s, shot, host);
         if (missing.length) test.info().annotations.push({ type: 'missing mockup', description: missing.join(', ') });
+        if (host !== s.theme) test.info().annotations.push({ type: 'host key', description: `shown on the ${host} key until S56g registers ${s.theme}` });
       } finally {
         await ctx.close();
       }

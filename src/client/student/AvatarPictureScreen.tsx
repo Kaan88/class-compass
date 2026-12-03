@@ -46,7 +46,7 @@ function Rules() {
   const { t } = useI18n();
   return (
     <div className="cc-picture-rules">
-      <section className="cc-card cc-stack cc-picture-rules__list" data-kind="fine" aria-labelledby="picture-fine">
+      <section className="cc-card cc-stack cc-picture-rules__list" data-kind="fine" aria-labelledby="picture-fine" data-cc-solid="">
         <h2 id="picture-fine" className="cc-h2 cc-picture-rules__title">
           <IconCheck />
           {t('avatar.picture.fineTitle')}
@@ -60,7 +60,7 @@ function Rules() {
           ))}
         </ul>
       </section>
-      <section className="cc-card cc-stack cc-picture-rules__list" data-kind="not" aria-labelledby="picture-not">
+      <section className="cc-card cc-stack cc-picture-rules__list" data-kind="not" aria-labelledby="picture-not" data-cc-solid="">
         <h2 id="picture-not" className="cc-h2 cc-picture-rules__title">
           <IconX />
           {t('avatar.picture.notTitle')}
@@ -135,11 +135,11 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
     return (
       <div className="cc-stack" data-testid="avatar-picture-screen">
         {problem ? (
-          <p className="cc-card" role="alert">
+          <p className="cc-card" role="alert" data-cc-solid="">
             {problem}
           </p>
         ) : null}
-        <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+        <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
           <PictureEditor source={source} busy={busy} onSend={(b) => void send(b)} onCancel={() => setSource(null)} />
         </Suspense>
       </div>
@@ -151,7 +151,7 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
     <div className="cc-stack" data-testid="avatar-picture-screen">
       <p>{t('avatar.picture.intro')}</p>
       {info.approvedUrl ? (
-        <section className="cc-card cc-stack" data-testid="picture-in-use">
+        <section className="cc-card cc-stack" data-testid="picture-in-use" data-cc-solid="">
           <div className="cc-row">
             <Avatar name={name} size="lg" pictureUrl={info.approvedUrl} />
             <p>
@@ -177,7 +177,7 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
         </section>
       ) : null}
       {info.pending ? (
-        <section className="cc-card cc-stack" aria-labelledby="picture-waiting" data-testid="picture-waiting">
+        <section className="cc-card cc-stack" aria-labelledby="picture-waiting" data-testid="picture-waiting" data-cc-solid="">
           <h2 id="picture-waiting" className="cc-h2">
             <IconClock /> {t('avatar.picture.waiting')}
           </h2>
@@ -211,7 +211,7 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
         </section>
       ) : null}
       {info.refused && !picking ? (
-        <section className="cc-card cc-stack" role="status" aria-labelledby="picture-refused" data-testid="picture-refused">
+        <section className="cc-card cc-stack" role="status" aria-labelledby="picture-refused" data-testid="picture-refused" data-cc-solid="">
           <h2 id="picture-refused" className="cc-h2">
             <IconX /> {t('avatar.picture.refusedTitle')}
           </h2>
@@ -234,19 +234,19 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
         </section>
       ) : null}
       {info.state === 'locked' ? (
-        <p className="cc-card" role="status" data-testid="picture-paused">
+        <p className="cc-card" role="status" data-testid="picture-paused" data-cc-solid="">
           {t('avatar.picture.locked')}
         </p>
       ) : null}
       {info.state === 'classOff' || info.state === 'off' ? (
-        <p className="cc-card" role="status" data-testid="picture-paused">
+        <p className="cc-card" role="status" data-testid="picture-paused" data-cc-solid="">
           {t('avatar.picture.classOff')}
         </p>
       ) : null}
       {showPicker ? (
         <>
           <Rules />
-          <section className="cc-card cc-stack">
+          <section className="cc-card cc-stack" data-cc-solid="">
             <FilePick
               id="avatar-picture-file"
               label={t('avatar.picture.choose')}

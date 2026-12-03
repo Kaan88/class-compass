@@ -150,7 +150,7 @@ export function EndLessonFlow({
   };
 
   return (
-    <section className="cc-card cc-stack" aria-labelledby="cc-end-title" data-testid="end-lesson" onPointerDownCapture={noteInput} onKeyDownCapture={noteInput}>
+    <section className="cc-card cc-stack" aria-labelledby="cc-end-title" data-testid="end-lesson" onPointerDownCapture={noteInput} onKeyDownCapture={noteInput} data-cc-solid="">
       <div className="cc-flow-head">
         <ThemeIllustration name="endLesson" width={150} />
         <h2 id="cc-end-title" className="cc-h1">
@@ -238,7 +238,7 @@ export function QueuedEndCard({ context, opId, onEnded }: { context: ClassroomCo
 
   const canCancel = !status.online && !status.sending;
   return (
-    <section className="cc-card cc-stack cc-queued-start" data-testid="queued-end" aria-labelledby="cc-queued-end-title">
+    <section className="cc-card cc-stack cc-queued-start" data-testid="queued-end" aria-labelledby="cc-queued-end-title" data-cc-solid="">
       <h2 id="cc-queued-end-title" className="cc-h2 cc-row">
         {status.online ? <IconSync /> : <IconCloudOff />}
         {t('lesson.queuedEnd.title', { cls: label })}
@@ -289,7 +289,7 @@ export function LessonSummaryView({ lessonId, timezone, initial, onDone }: { les
   const q = useQuery({ queryKey: ['classroom', 'summary', lessonId], queryFn: () => call(L.lessonSummary, { lessonId }), ...(initial ? { initialData: initial } : {}) });
   const s = q.data;
   return (
-    <section className="cc-card cc-stack" aria-labelledby="cc-summary-title" data-testid="lesson-summary">
+    <section className="cc-card cc-stack" aria-labelledby="cc-summary-title" data-testid="lesson-summary" data-cc-solid="">
       <h2 id="cc-summary-title" className="cc-h1">
         {t('summary.title')}
       </h2>

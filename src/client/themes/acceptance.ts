@@ -1,10 +1,14 @@
 /**
  * The acceptance model of a built-in theme (S56a, D-320): what the Theming 2 brief fixed for each theme
- * (section 4.1: level, edge, trim, corner boxes, counter pieces, expected picture slots, and the other
- * definition fields), written once per theme folder as data (`src/client/themes/<key>/acceptance.ts`,
+ * (section 4.1: level, edge, trim with its token, weight, opacity and offset, border, corner accent boxes,
+ * side and size, counter pieces, expected picture slots, and the other definition fields), written once per theme folder as data (`src/client/themes/<key>/acceptance.ts`,
  * `export const acceptance: ThemeAcceptance`) and checked against the definition by
  * `tests/client/theme-builtins.test.tsx` and `e2e/theme-builtins.spec.ts` (data-driven). S56g adds the
  * five skeleton folders (`skeleton: true`); each S57 stage fills its theme's file and drops the flag.
+ *
+ * The two fields no theme may inherit from another (brief 4.1 and choice 12) are compared across the
+ * registered themes when the caller passes `AcceptanceContext`: the description in English and Turkish
+ * (present in both, its own text) and the sound pack (its own, never another built-in's).
  *
  * Types and a pure checker only: no Vite imports, so the e2e runner (Node) can load the data files, and
  * nothing here reaches the client bundle (only tests import it).
@@ -35,9 +39,15 @@ export interface ThemeAcceptance {
     ampSmall?: number;
     radius: number;
     trim: OutlineTrim;
+    /** The trim's colour token(s), weight, opacity and offset (brief 4.1); null when `trim` is `none`. */
+    trimStyle: { token: ColorToken; token2?: ColorToken; weight: number; opacity: number; offset: number } | null;
     trimOn: readonly BoxKey[];
+    /** Border weight and token (and the stronger dialog border where the theme names one). */
+    border: { weight: number; token: ColorToken; strongWeight?: number; strongToken?: ColorToken };
     cornerBoxes: readonly BoxKey[];
     cornerDialogs: readonly OutlineDialogSize[];
+    /** The corner accent's side and display size (a number, or the brief's range [min, max]); null: none. */
+    corner: { side: 'left' | 'right'; size: number | readonly [number, number] } | null;
     shadow: ShadowPreset;
     shadowDialog: ShadowPreset;
   } | null;
@@ -54,10 +64,17 @@ export interface ThemeAcceptance {
   patternOpacity: number;
 }
 
+/** What the cross-theme checks need: every registered definition and both dictionaries. */
+export interface AcceptanceContext {
+  /** Every registered built-in definition (the theme itself may be among them). */
+  themes: readonly ThemeDefinition[];
+  messages: { en: Readonly<Record<string, string>>; tr: Readonly<Record<string, string>> };
+}
+
 const sameList = <T>(a: readonly T[] | undefined, b: readonly T[]) => JSON.stringify([...(a ?? [])].map(String).sort()) === JSON.stringify([...b].map(String).sort());
 
 /** Every way a definition differs from its acceptance data (empty = accepted). */
-export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance): string[] {
+export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance, ctx?: AcceptanceContext): string[] {
   const out: string[] = [];
   const say = (what: string, got: unknown, want: unknown) => out.push(`${acc.key}: ${what} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
   if (def.key !== acc.key) say('key', def.key, acc.key);
@@ -93,9 +110,19 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance): 
       if (w.ampSmall !== undefined && o.ampSmall !== w.ampSmall) say('ampSmall', o.ampSmall, w.ampSmall);
       if (o.radius !== w.radius) say('radius', o.radius, w.radius);
       if ((o.trim?.preset ?? 'none') !== w.trim) say('trim', o.trim?.preset ?? 'none', w.trim);
+      const trimStyle = o.trim && o.trim.preset !== 'none' ? { token: o.trim.token, ...(o.trim.token2 ? { token2: o.trim.token2 } : {}), weight: o.trim.weight, opacity: o.trim.opacity, offset: o.trim.offset } : null;
+      if (JSON.stringify(trimStyle) !== JSON.stringify(w.trimStyle && { token: w.trimStyle.token, ...(w.trimStyle.token2 ? { token2: w.trimStyle.token2 } : {}), weight: w.trimStyle.weight, opacity: w.trimStyle.opacity, offset: w.trimStyle.offset })) say('trim style', trimStyle, w.trimStyle);
+      for (const k of ['weight', 'token', 'strongWeight', 'strongToken'] as const) if (o.border[k] !== w.border[k]) say(`border ${k}`, o.border[k], w.border[k]);
       if (!sameList(o.trimOn, w.trimOn)) say('trimOn', o.trimOn, w.trimOn);
       if (!sameList(o.cornerAccent?.boxes, w.cornerBoxes)) say('corner boxes', o.cornerAccent?.boxes ?? [], w.cornerBoxes);
       if (!sameList(o.cornerAccent?.dialogs, w.cornerDialogs)) say('corner dialogs', o.cornerAccent?.dialogs ?? [], w.cornerDialogs);
+      const c = o.cornerAccent;
+      if (Boolean(c) !== Boolean(w.corner)) say('corner accent', c ? { side: c.side, size: c.size } : null, w.corner);
+      else if (c && w.corner) {
+        if (c.side !== w.corner.side) say('corner side', c.side, w.corner.side);
+        const [min, max] = typeof w.corner.size === 'number' ? [w.corner.size, w.corner.size] : w.corner.size;
+        if (!(c.size >= min && c.size <= max)) say('corner size', c.size, w.corner.size);
+      }
       if (o.shadow !== w.shadow) say('shadow', o.shadow, w.shadow);
       if (o.shadowDialog !== w.shadowDialog) say('dialog shadow', o.shadowDialog, w.shadowDialog);
       if (o.cornerAccent && !def.pictures?.['frame.cornerAccent']) out.push(`${acc.key}: corner accent boxes without the frame.cornerAccent picture`);
@@ -117,6 +144,17 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance): 
     if (f.durationMs !== acc.motion[m].durationMs || f.easing !== acc.motion[m].easing) say(`motion ${m}`, { durationMs: f.durationMs, easing: f.easing }, acc.motion[m]);
   }
   if (def.patternOpacity !== acc.patternOpacity) say('patternOpacity', def.patternOpacity, acc.patternOpacity);
+  if (ctx) {
+    // Its own description in both languages (brief 4.1) and its own sound pack (choice 12).
+    const others = ctx.themes.filter((d) => d.key !== def.key);
+    for (const lang of ['en', 'tr'] as const) {
+      const text = ctx.messages[lang][def.descriptionKey]?.trim() ?? '';
+      if (!text) out.push(`${acc.key}: no ${lang} description (${def.descriptionKey})`);
+      else if (others.some((d) => (ctx.messages[lang][d.descriptionKey]?.trim() ?? '') === text)) out.push(`${acc.key}: the ${lang} description is another theme's`);
+    }
+    if (!def.sounds) out.push(`${acc.key}: no sound pack of its own`);
+    else if (others.some((d) => d.sounds && (d.sounds === def.sounds || JSON.stringify(d.sounds) === JSON.stringify(def.sounds)))) out.push(`${acc.key}: the sound pack is another theme's`);
+  }
   // An empty slot is plain: never another theme's picture (no spread of another definition).
   return out;
 }

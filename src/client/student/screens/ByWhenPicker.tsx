@@ -59,7 +59,7 @@ export default function ByWhenPicker({ current, simple, onSave, onCancel }: ByWh
     [t('student.byWhen.month'), addMonthIso(today)],
   ];
   return (
-    <section className="cc-card cc-stack cc-student-bywhen-pick" aria-labelledby="student-bywhen-q" data-testid="student-bywhen-picker" aria-busy={busy || undefined}>
+    <section className="cc-card cc-stack cc-student-bywhen-pick" aria-labelledby="student-bywhen-q" data-testid="student-bywhen-picker" aria-busy={busy || undefined} data-cc-solid="">
       <h2 id="student-bywhen-q" className="cc-h2">
         {t('student.byWhen.question')}
       </h2>

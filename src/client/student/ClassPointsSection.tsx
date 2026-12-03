@@ -76,7 +76,7 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
     }
   };
   return (
-    <section className="cc-stack cc-points" aria-labelledby={titleId} data-testid="student-points">
+    <section className="cc-stack cc-points" aria-labelledby={titleId} data-testid="student-points" data-cc-solid="">
       {classes.length > 1 ? (
         <div className="cc-row cc-points__classes" role="group" aria-label={t('studentPoints.whichClass')} data-testid="student-points-classes">
           {classes.map((c, i) => (

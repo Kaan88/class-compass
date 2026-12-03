@@ -261,7 +261,7 @@ function ClassroomScreen({
     if (mode.kind === 'summary') {
       return <LessonSummaryView lessonId={mode.lessonId} timezone={active.timezone} initial={mode.summary} onDone={() => setMode(active.id, { kind: 'idle' })} />;
     }
-    if (lessonQ.isLoading) return <p>{t('common.loading')}</p>;
+    if (lessonQ.isLoading) return <p data-cc-solid="">{t('common.loading')}</p>;
     // End Lesson stays open with its draft even when the lesson ended underneath (S37, D-218): the
     // teacher's answers are never dropped silently; Save still keeps them (a late End Lesson).
     if (mode.kind === 'ending' && (!lesson || lesson.id === mode.lessonId)) {
@@ -321,7 +321,7 @@ function ClassroomScreen({
       );
     }
     return (
-      <section className="cc-card cc-stack" data-testid="no-lesson">
+      <section className="cc-card cc-stack" data-testid="no-lesson" data-cc-solid="">
         <StartWarmup key={active.id} context={active} />
         <p className="cc-h2">{t('lesson.noneRunning', { cls: classLabel(active, locale) })}</p>
         {closure ? (
@@ -371,14 +371,14 @@ function ClassroomScreen({
         tools={tools}
       />
       <main className="cc-page cc-page--wide cc-stack cc-classroom__main">
-        {contexts.isLoading ? <p>{t('common.loading')}</p> : null}
+        {contexts.isLoading ? <p data-cc-solid="">{t('common.loading')}</p> : null}
         {contexts.isSuccess && list.length === 0 ? <EmptyState title={t('classroom.noClasses.title')} body={t('classroom.noClasses.body')} /> : null}
         {active ? (
           <>
             {list.length > 1 ? <ClassSwitcher contexts={list} activeId={active.id} onSwitch={switchTo} inProgress={inProgress} /> : null}
             <OutboxAttentionTray />
             {outbox.online ? null : (
-              <p className="cc-offline-note" role="status" data-testid="offline-note">
+              <p className="cc-offline-note" role="status" data-testid="offline-note" data-cc-solid="">
                 <IconCloudOff />
                 <span>{t('classroom.offlineNote')}</span>
               </p>

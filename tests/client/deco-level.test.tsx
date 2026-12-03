@@ -15,10 +15,10 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptTestHooks } from '../../src/client/lib/testHooks.ts';
 import { setDisplay } from '../../src/client/lib/display.ts';
-import { DecoLevelScope, decoLevelOf, Mascot, ThemeBackdrop, ThemeDecoration, ThemeIllustration, ThemeScope, useDecoLevel } from '../../src/client/themes/index.tsx';
+import { DecoLevelScope, decoLevelOf, Mascot, ThemeBackdrop, ThemeDecoration, ThemeIllustration, ThemeScope, useDecoLevel, useWarmMascot } from '../../src/client/themes/index.tsx';
 import { ThemeScene } from '../../src/client/themes/Scene.tsx';
 import { forcedDecoLevel, setReviewState, type ReviewPatch } from '../../src/client/themes/reviewState.ts';
 import { THEMES } from '../../src/client/themes/registry.ts';
@@ -115,9 +115,14 @@ describe('slot components gate themselves (S56a, D-323)', () => {
     expect(m).toContain('aria-hidden="true"');
   });
 
-  it('a labelled mascot means something and is drawn at Calm too', () => {
-    pictureTheme('calm');
+  it('a labelled mascot follows the level too: from Balanced with its words as alt text, nothing at Calm or under Simple look', () => {
+    pictureTheme('balanced');
     expect(html(<Mascot pose="idle" label="Host" />)).toContain('alt="Host"');
+    pictureTheme('calm');
+    expect(html(<Mascot pose="idle" label="Host" />)).toBe('');
+    pictureTheme('full');
+    setDisplay({ simpleLook: true });
+    expect(html(<Mascot pose="idle" label="Host" />)).toBe('');
   });
 
   it('illustrations: the slot from Balanced, the own mascot pose where no art exists, nothing at Calm', () => {
@@ -171,5 +176,63 @@ describe('v1 themes draw as today (the interim rule, D-320)', () => {
     setDisplay({ simpleLook: true });
     for (const level of ['calm', 'balanced', 'full'] as const) expect(renderToStaticMarkup(createElement(DecoLevelScope.Provider, { value: level }, <>{nodes()}</>)), level).toBe(before);
     expect(THEMES.explorer.pictures).toBeUndefined();
+  });
+});
+
+describe('warming the mascot follows the level (S56a review, D-323)', () => {
+  /** The URLs `useWarmMascot` fetches once the browser is idle (the fallback timer here). */
+  function warmed(which: 'all' | 'celebrate', level?: DecoLevel): string[] {
+    const fetched: string[] = [];
+    const RealImage = globalThis.Image;
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(v: string) {
+          fetched.push(v);
+        }
+      },
+    );
+    const idle = (window as { requestIdleCallback?: unknown }).requestIdleCallback;
+    delete (window as { requestIdleCallback?: unknown }).requestIdleCallback;
+    function Warm() {
+      useWarmMascot(which);
+      return null;
+    }
+    try {
+      const view = render(inAnimals(<Warm />, level));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      view.unmount();
+    } finally {
+      if (idle) (window as { requestIdleCallback?: unknown }).requestIdleCallback = idle;
+      vi.unstubAllGlobals();
+      globalThis.Image = RealImage;
+      vi.useRealTimers();
+    }
+    return fetched;
+  }
+  const POSES = ['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'].map((p) => PICTURES[`mascot.${p}` as keyof typeof PICTURES]);
+
+  it('the staff app warms the five poses from Balanced, none at Calm or under Simple look', () => {
+    pictureTheme('full');
+    expect(warmed('all').sort()).toEqual([...POSES].sort());
+    expect(warmed('all', 'balanced').sort()).toEqual([...POSES].sort());
+    expect(warmed('all', 'calm')).toEqual([]);
+    setDisplay({ simpleLook: true });
+    expect(warmed('all')).toEqual([]);
+  });
+
+  it('the student page and the hall board warm nothing of a picture theme (celebration pictures are lazy, brief 4.2)', () => {
+    pictureTheme('full');
+    expect(warmed('celebrate')).toEqual([]);
+  });
+
+  it('only trusted picture URLs are warmed', () => {
+    pictureTheme('full', { pictures: { ...PICTURES, 'mascot.cheer': 'https://evil.example.org/cheer.webp' } });
+    const got = warmed('all');
+    expect(got).not.toContain('https://evil.example.org/cheer.webp');
+    expect(got).toHaveLength(4);
   });
 });

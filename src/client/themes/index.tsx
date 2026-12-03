@@ -8,6 +8,7 @@ import type { ThemeKey } from '../../shared/themes.ts';
 import { getDisplay, motionAllowed, soundsAllowed, useDisplay, type DisplayState } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { drawsAt, ILLUSTRATION_POSE_FALLBACK, minLevel, SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
+import { MASCOT_POSES } from '../../shared/themePackage/tokens.ts';
 import { MascotContext } from './art.tsx';
 import { animationName, isTrustedPictureUrl } from './css.ts';
 import { customThemesVersion, subscribeCustomThemes, themeOf } from './registry.ts';
@@ -176,9 +177,9 @@ export function Mascot({
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const Body = def.Mascot;
   if (def.pictures) {
-    // A picture theme (S56a, D-320): the pose's slot, drawn from Balanced; a labelled mascot means
-    // something (the Secret Student's host) and is drawn at Calm too. No picture: nothing (plain).
-    const src = slotPicture(def, `mascot.${pose}`, label ? 'full' : level);
+    // A picture theme (S56a, D-320, D-323): the pose's slot, drawn from Balanced, labelled or not (Calm
+    // and Simple look promise no mascot; the caller's words carry the meaning). No picture: nothing (plain).
+    const src = slotPicture(def, `mascot.${pose}`, level);
     if (!src) return null;
     return (
       <img
@@ -241,21 +242,22 @@ export function Mascot({
  * screen, drumroll and lessons draw other poses too) loads the five poses; `celebrate` (the student
  * page and the hall board, which draw only the celebration mascot) loads that one. Does nothing for SVG
  * mascot art. Called by `CelebrationLayer`, which every app root mounts.
+ *
+ * A picture theme (S56a, D-320, D-323) warms only what its level draws: the poses `slotPicture` gives at
+ * the current level (none at Calm or under Simple look, only trusted URLs), and only in the staff app
+ * (`all`). The student page and the hall board load a picture theme's celebration pose when a
+ * celebration fires (brief 4.2: celebration pictures are lazy and outside the student home budget).
  */
 export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeKey): void {
   const def = useTheme(theme);
-  const slots = def.pictures;
-  // A picture theme's poses come from its slots (S56a); a v1 theme's from `mascotPictures` (S52).
-  const pictures = slots
-    ? slots['mascot.idle'] && slots['mascot.cheer'] && slots['mascot.thinking'] && slots['mascot.celebrate'] && slots['mascot.sleepy']
-      ? { idle: slots['mascot.idle'], cheer: slots['mascot.cheer'], thinking: slots['mascot.thinking'], celebrate: slots['mascot.celebrate'], sleepy: slots['mascot.sleepy'] }
-      : undefined
-    : def.mascotPictures;
+  const level = useDecoLevel(theme);
+  const pose = (p: MascotPose) => (def.pictures ? slotPicture(def, `mascot.${p}`, level) : (def.mascotPictures?.[p] ?? null));
+  const srcs = def.pictures && which !== 'all' ? [] : (which === 'all' ? MASCOT_POSES : (['celebrate'] as const)).map(pose).filter((s): s is string => Boolean(s));
+  const key = srcs.join(' ');
   useEffect(() => {
-    if (!pictures || typeof window === 'undefined') return;
-    const srcs = which === 'all' ? Object.values(pictures) : [pictures.celebrate];
+    if (!key || typeof window === 'undefined') return;
     const warm = () => {
-      for (const src of srcs) new Image().src = src;
+      for (const src of key.split(' ')) new Image().src = src;
     };
     if ('requestIdleCallback' in window) {
       const id = window.requestIdleCallback(warm, { timeout: 4000 });
@@ -263,8 +265,8 @@ export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeK
     }
     const id = setTimeout(warm, 1500);
     return () => clearTimeout(id);
-    // The five URLs, not the object (a picture theme builds it on every render).
-  }, [pictures?.idle, pictures?.cheer, pictures?.thinking, pictures?.celebrate, pictures?.sleepy, which]);
+    // The URLs as one string, not an array (built on every render).
+  }, [key]);
 }
 
 /** A theme illustration (lock screen, empty state, threshold, start/end lesson, celebration). Always decorative. */

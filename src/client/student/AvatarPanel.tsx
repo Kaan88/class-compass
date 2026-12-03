@@ -266,7 +266,7 @@ export function AvatarPanel({
       {open && !info.locked ? (
         <div className="cc-stack" data-testid="avatar-creator">
           {info.picture.approvedUrl ? (
-            <p className="cc-card" data-testid="avatar-saved-for-later">
+            <p className="cc-card" data-testid="avatar-saved-for-later" data-cc-solid="">
               <IconImage /> {t('avatar.picture.savedForLater')}
             </p>
           ) : null}

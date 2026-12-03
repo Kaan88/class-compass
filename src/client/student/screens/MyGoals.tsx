@@ -189,7 +189,7 @@ export function MyGoals({ data, subjectId, go, view = FULL_VIEW }: ScreenProps<S
   );
   return (
     <div className="cc-stack" data-testid="student-goals">
-      {!data.canWrite ? <p className="cc-card cc-muted">{t('student.readOnly')}</p> : null}
+      {!data.canWrite ? <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p> : null}
       {open.length === 0 ? <NoGoals data={data} subjectId={subjectId} go={go} canAdd={canAdd} /> : null}
       {open.length ? cards(open) : null}
       {canAdd && open.length > 0 ? (
@@ -199,7 +199,7 @@ export function MyGoals({ data, subjectId, go, view = FULL_VIEW }: ScreenProps<S
         </Button>
       ) : null}
       {done.length ? (
-        <section className="cc-stack" aria-labelledby={`goals-done-${subjectId}`}>
+        <section className="cc-stack" aria-labelledby={`goals-done-${subjectId}`} data-cc-solid="">
           <h2 id={`goals-done-${subjectId}`} className="cc-h2">
             {t('student.goals.done')}
           </h2>
@@ -207,14 +207,14 @@ export function MyGoals({ data, subjectId, go, view = FULL_VIEW }: ScreenProps<S
         </section>
       ) : null}
       {older.length ? (
-        <section className="cc-stack" aria-labelledby={`goals-older-${subjectId}`}>
+        <section className="cc-stack" aria-labelledby={`goals-older-${subjectId}`} data-cc-solid="">
           <h2 id={`goals-older-${subjectId}`} className="cc-h2">
             {t('student.goals.older')}
           </h2>
           {cards(older)}
         </section>
       ) : null}
-      <section className="cc-stack" aria-labelledby={`feedback-${subjectId}`}>
+      <section className="cc-stack" aria-labelledby={`feedback-${subjectId}`} data-cc-solid="">
         <h2 id={`feedback-${subjectId}`} className="cc-h2">
           {t('student.goals.fromTeacher')}
         </h2>
@@ -323,7 +323,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
   };
   if (addingTo)
     return (
-      <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+      <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
         <GoalAddWork
           data={data}
           goal={addingTo}
@@ -376,7 +376,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
   const entryActions = (e: GoalEntry) =>
     data.canWrite && e.authorType === 'student' ? (
       editing === e.id ? (
-        <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+        <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
           <EditWords
             data={data}
             initial={e.body}
@@ -410,7 +410,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
   };
   return (
     <div className="cc-stack" data-testid="student-goal" ref={root}>
-      <section className="cc-card cc-stack cc-goal" aria-labelledby={`goal-words-${goal.id}`}>
+      <section className="cc-card cc-stack cc-goal" aria-labelledby={`goal-words-${goal.id}`} data-cc-solid="">
         <div className="cc-row cc-goal__tags">
           <span className="cc-chip cc-student-topic">
             <GoalPicture goal={goal} data={data} size="1.25rem" />
@@ -426,7 +426,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
           {latest ? <OutcomeChip outcome={latest.outcome} outcomes={data.outcomes} /> : null}
         </div>
         {editing === goal.id ? (
-          <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+          <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
             <EditWords
               data={data}
               initial={goalText(goal, locale)}
@@ -460,7 +460,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
         {goal.reviewOn ? <ByWhenLine day={goal.reviewOn} open={goal.status === 'active'} as="p" /> : null}
         {mine && goal.status === 'active' ? (
           pickingDay ? (
-            <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+            <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
               <ByWhenPicker current={goal.reviewOn} simple={view.layout === 'simple'} onSave={saveDay} onCancel={() => setPickingDay(false)} />
             </Suspense>
           ) : (
@@ -472,7 +472,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
         ) : null}
         {justAdded === goal.id ? <Alert kind="success">{t('student.goals.workAdded')}</Alert> : null}
       </section>
-      {!data.canWrite ? <p className="cc-card cc-muted">{t('student.readOnly')}</p> : null}
+      {!data.canWrite ? <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p> : null}
       {data.canWrite && live ? (
         <div className="cc-stack cc-student-goal__actions">
           {howOn ? (
@@ -514,7 +514,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
           ) : null}
         </div>
       ) : null}
-      <section className="cc-stack" aria-labelledby={`written-${goal.id}`}>
+      <section className="cc-stack" aria-labelledby={`written-${goal.id}`} data-cc-solid="">
         <h2 id={`written-${goal.id}`} className="cc-h2">
           {t('student.goals.written')}
         </h2>
@@ -527,7 +527,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
         )}
       </section>
       {work.length ? (
-        <section className="cc-stack" aria-labelledby={`goal-work-${goal.id}`}>
+        <section className="cc-stack" aria-labelledby={`goal-work-${goal.id}`} data-cc-solid="">
           <h2 id={`goal-work-${goal.id}`} className="cc-h2">
             {t('student.goals.work')}
           </h2>
@@ -568,7 +568,7 @@ export function GoalScreen({ data, subjectId, media, nav, go, finish, back, show
             {more ? <IconChevronUp /> : <IconChevronDown />}
           </Button>
           {more ? (
-            <div className="cc-card cc-stack cc-student-fold__body">
+            <div className="cc-card cc-stack cc-student-fold__body" data-cc-solid="">
               {/* Simple with "Also in their own words" off: a ready goal is not reworded (D-262, the server refuses it too). */}
               {live && editing !== goal.id && mayRewordGoal(view) ? editButton(goal.id) : null}
               <InlineConfirmButton variant="ghost" {...confirm} onConfirm={() => void deleteGoal()}>

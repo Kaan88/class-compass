@@ -355,14 +355,16 @@ describe('theme acceptance data (S56a, D-320)', () => {
 
   it('every acceptance.ts in a theme folder matches its registered definition', async () => {
     const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
-    const { themeOf } = await import('../../src/client/themes/registry.ts');
+    const { themeOf, allThemeDefinitions } = await import('../../src/client/themes/registry.ts');
+    const { en, tr } = await import('../messages.ts');
+    const ctx = { themes: allThemeDefinitions(), messages: { en, tr } };
     const folders = readdirSync(THEMES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(THEMES_DIR, d.name, 'acceptance.ts')));
     for (const d of folders) {
       const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, d.name, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
       expect(acceptance.key, d.name).toBe(d.name);
       const def = themeOf(acceptance.key);
       expect(def.key, `${d.name} is registered`).toBe(acceptance.key);
-      expect(acceptanceProblems(def, acceptance), d.name).toEqual([]);
+      expect(acceptanceProblems(def, acceptance, ctx), d.name).toEqual([]);
     }
   });
 
@@ -375,10 +377,69 @@ describe('theme acceptance data (S56a, D-320)', () => {
     expect(acceptanceProblems(asPicture, skeleton)).toEqual(['explorer: pictures of a skeleton is ["pattern"], expected []', 'explorer: level of a skeleton is "full", expected "calm"']);
     const full = { ...skeleton, skeleton: false, level: 'full' as const, slots: ['pattern'] as const };
     const problems = acceptanceProblems(asPicture, full);
-    expect(problems).not.toContain(expect.stringContaining('filled slots'));
+    expect(problems.some((p) => p.includes('filled slots'))).toBe(false);
     // The other definition fields are compared too (here: no outline asked for, but weights and avatar tones differ).
     expect(problems.some((p) => p.startsWith('explorer: weightBody is'))).toBe(true);
     expect(problems.some((p) => p.startsWith('explorer: avatar saturation is'))).toBe(true);
     expect(acceptanceProblems({ ...asPicture, pictures: {} }, full)).toContain('explorer: filled slots is [], expected ["pattern"]');
+  });
+
+  it('the outline is compared in full: trim token, weight, opacity and offset, border, corner side and size (S56a review)', async () => {
+    const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
+    const outline = {
+      radius: 19,
+      edge: 'softWave',
+      amp: 5,
+      ampSmall: 2,
+      border: { weight: 1, token: 'border' },
+      shadow: 'soft',
+      shadowDialog: 'floating',
+      trim: { preset: 'solid', token: 'level-edge-0', weight: 1.5, opacity: 0.55, offset: 6 },
+      trimOn: ['routine'],
+      cornerAccent: { boxes: ['core.timer'], dialogs: [], side: 'right', size: 48, dx: 0, dy: 0 },
+    } as const;
+    const def = { ...THEMES.explorer, level: 'full' as const, outline, pictures: { 'frame.cornerAccent': '/assets/c.webp' } };
+    const want = {
+      edge: 'softWave',
+      amp: 5,
+      ampSmall: 2,
+      radius: 19,
+      trim: 'solid',
+      trimStyle: { token: 'level-edge-0', weight: 1.5, opacity: 0.55, offset: 6 },
+      trimOn: ['routine'],
+      border: { weight: 1, token: 'border' },
+      cornerBoxes: ['core.timer'],
+      cornerDialogs: [],
+      corner: { side: 'right', size: [44, 48] },
+      shadow: 'soft',
+      shadowDialog: 'floating',
+    } as const;
+    const acc = { key: 'explorer', skeleton: false, level: 'full', accent: THEMES.explorer.colors.accent, slots: ['frame.cornerAccent'], outline: want, counterPieces: false } as const;
+    const outlineOnly = (p: string[]) => p.filter((x) => /^explorer: (?:outline|edge|amp|ampSmall|radius|trim|trimOn|trim style|border|corner|shadow|dialog shadow) /u.test(x));
+    const rest = { shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
+    expect(outlineOnly(acceptanceProblems(def, { ...acc, ...rest }))).toEqual([]);
+    const off = (o: object) => outlineOnly(acceptanceProblems({ ...def, outline: { ...outline, ...o } }, { ...acc, ...rest }));
+    expect(off({ trim: { ...outline.trim, opacity: 0.4 } })).toEqual([expect.stringContaining('explorer: trim style is')]);
+    expect(off({ trim: { ...outline.trim, token: 'deco-1' } })).toEqual([expect.stringContaining('explorer: trim style is')]);
+    expect(off({ border: { weight: 2, token: 'border' } })).toEqual(['explorer: border weight is 2, expected 1']);
+    expect(off({ cornerAccent: { ...outline.cornerAccent, side: 'left' } })).toEqual(['explorer: corner side is "left", expected "right"']);
+    expect(off({ cornerAccent: { ...outline.cornerAccent, size: 56 } })).toEqual(['explorer: corner size is 56, expected [44,48]']);
+    expect(off({ cornerAccent: null })).toEqual(expect.arrayContaining([expect.stringContaining('explorer: corner accent is null')]));
+  });
+
+  it('description and sounds are the theme’s own, compared across the registered themes (brief 4.1, choice 12)', async () => {
+    const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
+    const { en, tr } = await import('../messages.ts');
+    const acc = { key: 'explorer', skeleton: false, level: 'full', accent: THEMES.explorer.colors.accent, slots: [], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
+    const own = (p: string[]) => p.filter((x) => x.includes('description') || x.includes('sound'));
+    const themes = Object.values(THEMES);
+    const def = { ...THEMES.explorer, level: 'full' as const, pictures: {} };
+    expect(own(acceptanceProblems(def, acc, { themes, messages: { en, tr } }))).toEqual([]);
+    // Without the context the cross-theme checks do not run (the e2e runner has no dictionaries).
+    expect(own(acceptanceProblems({ ...def, sounds: null }, acc))).toEqual([]);
+    expect(own(acceptanceProblems({ ...def, descriptionKey: THEMES.animals.descriptionKey }, acc, { themes, messages: { en, tr } }))).toEqual(["explorer: the en description is another theme's", "explorer: the tr description is another theme's"]);
+    expect(own(acceptanceProblems({ ...def, sounds: null }, acc, { themes, messages: { en, tr } }))).toEqual(['explorer: no sound pack of its own']);
+    expect(own(acceptanceProblems({ ...def, sounds: THEMES.animals.sounds }, acc, { themes, messages: { en, tr } }))).toEqual(["explorer: the sound pack is another theme's"]);
+    expect(own(acceptanceProblems(def, acc, { themes, messages: { en: { ...en, [def.descriptionKey]: ' ' }, tr } }))).toEqual([`explorer: no en description (${def.descriptionKey})`]);
   });
 });

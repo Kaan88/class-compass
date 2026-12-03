@@ -22,7 +22,7 @@ function ToastView({ toast }: { toast: Toast }) {
     return () => clearInterval(h);
   }, [toast]);
   return (
-    <div className="cc-toast" data-kind={toast.kind} data-undo={toast.undo ? '' : undefined} data-testid="toast">
+    <div className="cc-toast" data-kind={toast.kind} data-undo={toast.undo ? '' : undefined} data-testid="toast" data-cc-solid="">
       {toast.kind === 'error' ? <IconAlert /> : toast.kind === 'success' ? <IconCheck /> : null}
       <span className="cc-toast__msg">{toast.message}</span>
       {toast.undo ? (
@@ -154,7 +154,7 @@ export function NeedsAttentionTray({ items, onRetry, onDismiss }: { items: Atten
   const { t } = useI18n();
   if (items.length === 0) return null;
   return (
-    <section className="cc-card cc-stack" aria-labelledby="cc-attention-title" role="region">
+    <section className="cc-card cc-stack" aria-labelledby="cc-attention-title" role="region" data-cc-solid="">
       <h2 id="cc-attention-title" className="cc-h2 cc-row">
         <IconAlert />
         {t('attention.title', { count: items.length })}
@@ -204,7 +204,7 @@ export function OutboxAttentionTray() {
 
 export function EmptyState({ title, body, action, mascot = true }: { title: string; body?: ReactNode; action?: ReactNode; mascot?: boolean }) {
   return (
-    <div className="cc-card cc-stack" style={{ alignItems: 'center', textAlign: 'center' }}>
+    <div className="cc-card cc-stack" style={{ alignItems: 'center', textAlign: 'center' }} data-cc-solid="">
       {mascot ? <ThemeIllustration name="emptyState" width={180} /> : null}
       <h2 className="cc-h2">{title}</h2>
       {body ? <div className="cc-muted">{body}</div> : null}

@@ -216,7 +216,7 @@ export function GuideView({ guide, locale, anchor, links, titleId }: { guide: Gu
   if (text === undefined) return <p className="cc-muted">{t('common.loading')}</p>;
   if (text === null) return <Alert>{t('help.notFound')}</Alert>;
   return (
-    <article ref={root} className="cc-guide" lang={locale} data-testid="guide" data-guide={guide}>
+    <article ref={root} className="cc-guide" lang={locale} data-testid="guide" data-guide={guide} data-cc-solid="">
       <Blocks blocks={blocks} links={links} titleId={titleId} />
     </article>
   );

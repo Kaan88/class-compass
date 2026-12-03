@@ -773,14 +773,14 @@ device or the owner's look stays open until a person did it.
 **S56a Picture theme model (foundation)** (D-320, D-322, D-323; THM-7)
 - [x] Slot table (`shared/themePackage/slots.ts`: kinds, stored sizes, byte limits, levels, budgets) and the v2 frame vocabulary (`frame.ts`: edges incl. `scallop`, trims incl. `candyStripe`, corner accent, limits, strict schema)
 - [x] `ThemeDefinition` gains `level`, `pictures` and `outline` beside the v1 `frame`; the interim rule (a definition without `pictures` draws exactly as before)
-- [x] Derived-only tokens `band` and `celebration-scrim` (dark shade of the theme's own `bg`), shape tokens `radiusButton` and `radiusStudent`, contrast-checked for every built-in and example
-- [x] Accent hue rule (50° in OKLCH against danger and warning) with the six palettes as fixtures; Strawberry Milk's accent and danger pair chosen (option (a), D-322)
-- [ ] The owner confirms Strawberry Milk's accent and danger pair from the candidates in D-322 (before S57f)
+- [x] Derived-only tokens `band` and `celebration-scrim` (dark shade of the theme's own `bg`), contrast-checked for every built-in and example (drawn by S56c); shape tokens `radiusButton` and `radiusStudent`, read by the button and classroom student card rules
+- [x] Accent hue rule (50° in OKLCH against danger and warning, a builder proposal) with the six palettes as fixtures; Strawberry Milk's accent and danger pair proposed (option (a), candidate D, D-322)
+- [ ] The owner confirms the 50° threshold and Strawberry Milk's accent and danger pair from the candidates in D-322 (D at 344° lies outside the brief's 350–355°, 0.9° above the rule; A at 350° is inside it) (before S57f)
 - [x] Renderer branches (`Mascot`, `ThemeIllustration`, `ThemeBackdrop`, scene) and the trusted picture emitter `pictureVars` with its allow-list
 - [x] `useDecoLevel()`, `DecoLevelScope`, `simpleLook` and `data-deco` in the display state
-- [x] `data-cc-solid` markers and `SOLID_SELECTOR` on the classroom, student page and hall board components with text or controls
+- [x] `data-cc-solid` markers and `SOLID_SELECTOR` on the classroom, student page (Full and Simple) and hall board components with text or controls, checked by `e2e/solid-markers.spec.ts` (nothing visible outside a marked box) and `tests/client/solid-markers.test.ts` (every card marked)
 - [x] `areas/theming.ts`, `styles/themes/{base,frame,placement,surfaces}.css`, the `acceptance.ts` model and its data-driven test
-- [x] Theme review tool (`npm run theme:review`, `e2e/review/`, sheets outside the repo, test-only `testHooks` signal) with the smoke sheet of the Deep Sea Calm fixture
+- [x] Theme review tool (`npm run theme:review`, `e2e/review/`, sheets outside the repo, test-only `testHooks` signal, demo history at the spike's moment, every 4.3.1 row) with the smoke sheet of the Deep Sea Calm fixture
 - [x] `e2e/theme-builtins.spec.ts` reads the acceptance files and checks each picture theme's pattern and scene on the board (skipped until an S57 folder exists; skeletons are checked in Vitest)
 - [ ] Linux visual comparison in CI when the change reaches main
 

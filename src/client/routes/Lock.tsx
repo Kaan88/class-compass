@@ -51,13 +51,13 @@ export function LockScreen({ stay = false }: { stay?: boolean }) {
         <rect x="4" y="10" width="16" height="11" rx="2" />
         <path d="M8 10V7a4 4 0 0 1 8 0v3" />
       </svg>
-      <p className="cc-muted" style={{ margin: 0, fontWeight: 700 }}>
+      <p className="cc-muted" style={{ margin: 0, fontWeight: 700 }} data-cc-solid="">
         {t('app.name')}
       </p>
-      <h1 className="cc-h1">{t('pin.title')}</h1>
+      <h1 className="cc-h1" data-cc-solid="">{t('pin.title')}</h1>
       <PinPad onSubmit={unlock} busy={busy} disabled={lockedOut} error={padError} />
       {signOutWarning !== null ? (
-        <p className="cc-alert cc-alert--warning" role="status" data-testid="pin-signout-warning">
+        <p className="cc-alert cc-alert--warning" role="status" data-testid="pin-signout-warning" data-cc-solid="">
           {t('pin.signOutWarning', { count: signOutWarning })}
         </p>
       ) : null}

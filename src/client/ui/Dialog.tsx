@@ -38,7 +38,7 @@ export function Modal({
 }) {
   const { t } = useI18n();
   const heading = (
-    <Heading slot="title" className="cc-h2">
+    <Heading slot="title" className="cc-h2" data-cc-solid="">
       {title}
     </Heading>
   );

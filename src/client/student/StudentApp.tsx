@@ -247,7 +247,7 @@ function useOnline(): boolean {
 function OfflineLine() {
   const { t } = useI18n();
   return (
-    <p className="cc-student__offline" role="status" data-testid="student-offline">
+    <p className="cc-student__offline" role="status" data-testid="student-offline" data-cc-solid="">
       <IconCloudOff />
       <span>{t('student.offline')}</span>
     </p>
@@ -285,7 +285,7 @@ function Loading() {
   const { t } = useI18n();
   return (
     <main className="cc-page cc-student cc-student__special" data-testid="student-loading">
-      <p className="cc-muted cc-student__loading" role="status">
+      <p className="cc-muted cc-student__loading" role="status" data-cc-solid="">
         {t('common.loading')}
       </p>
     </main>
@@ -332,7 +332,7 @@ function TileLink({ tile, subject, go }: { tile: Tile; subject: string | null; g
 /** The "Saved" line a finished save leaves on the screen the child returns to (D-270). */
 function SavedLine({ text }: { text: string | null }) {
   return text ? (
-    <p className="cc-student__saved" role="status" data-testid="student-saved">
+    <p className="cc-student__saved" role="status" data-testid="student-saved" data-cc-solid="">
       <IconCheck />
       <span>{text}</span>
     </p>
@@ -570,7 +570,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   let shown: Screen = screen;
   if (screen === 'help')
     content = (
-      <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+      <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
         {/* The guide's h1 is this screen's title; it takes the focus when it has loaded (lazy). */}
         <HelpPanel guide="student" onClose={() => nav.back()} titleId={SCREEN_TITLE_ID} />
       </Suspense>
@@ -594,7 +594,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   else if (screen === 'avatarPicture' && avatarOn && page.avatar.picture.state !== 'off')
     content = (
       <ScreenFrame title={t('avatar.picture.title')} subjectName={null} saved={nav.saved}>
-        <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+        <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
           <AvatarPictureScreen info={page.avatar.picture} name={page.student.fullName} subjectId={subject?.subjectId} />
         </Suspense>
       </ScreenFrame>
@@ -603,7 +603,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     content = (
       <ScreenFrame title={t(target.label)} subjectName={subjectName} saved={nav.saved}>
         {/* S26c (D-191): the writing screens are lazy chunks; this fallback shows only before their preload has arrived. */}
-        <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+        <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
           {target.render({ subjectId: subject.subjectId, media: page.media, nav: nav.nav, go: nav.go, finish: nav.finish, back: nav.back, showCard: nav.showCard, titleId: SCREEN_TITLE_ID, view: screenView })}
         </Suspense>
       </ScreenFrame>
@@ -633,7 +633,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
         <TopBar place="screen" onBack={nav.closeCard} onHelp={help} lang={lang} listen={listenFor(view.listen, true)} />
         <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen="done" data-layout={view.layout}>
           {offline ? <OfflineLine /> : null}
-          <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+          <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
             <DoneCard page={page} message={nav.card} titleId={SCREEN_TITLE_ID} onOk={nav.closeCard} />
           </Suspense>
         </main>

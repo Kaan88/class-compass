@@ -52,7 +52,7 @@ export function HomeworkSection({ data, subjectId, titleId }: { data: StudentHom
   const shown = showAll ? data.assignments : data.assignments.slice(0, first);
   const older = data.assignments.length - first;
   return (
-    <section className="cc-stack" aria-labelledby={titleId ?? `homework-${subjectId}`} data-testid="student-homework">
+    <section className="cc-stack" aria-labelledby={titleId ?? `homework-${subjectId}`} data-testid="student-homework" data-cc-solid="">
       {titleId ? null : (
         <h3 id={`homework-${subjectId}`} className="cc-h2">
           {t('student.myHomework')}

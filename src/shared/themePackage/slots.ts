@@ -24,7 +24,10 @@ export type DecoLevel = (typeof DECO_LEVELS)[number];
 export const decoRank = (level: DecoLevel): number => DECO_LEVELS.indexOf(level);
 /** Whether a slot of level `slot` draws at decoration level `at`. */
 export const drawsAt = (slot: DecoLevel, at: DecoLevel): boolean => decoRank(at) >= decoRank(slot);
-/** The lower of two levels (Simple look forces Calm; a forced review level never raises a theme above its own). */
+/**
+ * The lower of two levels: Simple look lowers any level to Calm. (A forced review level is not a minimum:
+ * it replaces the theme's own level, so it can raise a Calm or Balanced theme; `decoLevelOf`, D-323.)
+ */
 export const minLevel = (a: DecoLevel, b: DecoLevel): DecoLevel => (decoRank(a) <= decoRank(b) ? a : b);
 
 export type SlotKind = 'cutout' | 'cover' | 'tile';

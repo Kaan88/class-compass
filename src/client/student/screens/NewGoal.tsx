@@ -46,12 +46,12 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
     if (step !== nav.step) toStep(step, true);
   });
 
-  if (!data.canWrite) return <p className="cc-card cc-muted">{t('student.readOnly')}</p>;
-  if (!data.categories.length) return <p className="cc-card cc-muted">{t('student.newGoal.noCategories')}</p>;
+  if (!data.canWrite) return <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p>;
+  if (!data.categories.length) return <p className="cc-card cc-muted" data-cc-solid="">{t('student.newGoal.noCategories')}</p>;
 
   if (step === 1)
     return (
-      <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="1">
+      <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="1" data-cc-solid="">
         <StepCount step={1} total={3} />
         <h2 id="new-goal-q" className="cc-h2">
           {t('student.category')}
@@ -88,7 +88,7 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
   };
   if (step === 2)
     return (
-      <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="2">
+      <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="2" data-cc-solid="">
         <StepCount step={2} total={3} />
         <h2 id="new-goal-q" className="cc-h2">
           {t('student.newGoal.pick')}
@@ -174,7 +174,7 @@ export function NewGoal({ data, subjectId, nav, go, finish }: ScreenProps<Studen
   again.keep(save);
   const chosen = choice === OWN ? text.trim() : pickText(data.presets.find((p) => p.id === choice)?.text, locale);
   return (
-    <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="3">
+    <section className="cc-card cc-stack" aria-labelledby="new-goal-q" data-step="3" data-cc-solid="">
       <StepCount step={3} total={3} />
       <p className="cc-goal__text">{chosen}</p>
       <h2 id="new-goal-q" className="cc-h2">

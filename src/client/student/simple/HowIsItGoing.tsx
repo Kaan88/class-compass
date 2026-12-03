@@ -71,10 +71,10 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
   const voice = media.audio;
   const values: readonly number[] = FACE_VALUES[view.faces];
 
-  if (!data.canWrite) return <p className="cc-card cc-muted">{t('student.readOnly')}</p>;
+  if (!data.canWrite) return <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p>;
   if (!live.length)
     return (
-      <div className="cc-card cc-stack cc-student-empty">
+      <div className="cc-card cc-stack cc-student-empty" data-cc-solid="">
         <span className="cc-student-empty__pic">
           <IconTarget />
         </span>
@@ -93,7 +93,7 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
 
   if (step === 1)
     return (
-      <section className="cc-card cc-stack cc-simple" aria-labelledby="how-q" data-step="1">
+      <section className="cc-card cc-stack cc-simple" aria-labelledby="how-q" data-step="1" data-cc-solid="">
         <StepCount step={1} total={2} />
         <h2 id="how-q" className="cc-h2">
           {t('student.whichGoal')}
@@ -179,7 +179,7 @@ export function SimpleHowIsItGoing({ data, subjectId, media, nav, go, finish, vi
     setFailed(offline);
   };
   return (
-    <section className="cc-card cc-stack cc-simple" aria-labelledby="how-q" data-step="2">
+    <section className="cc-card cc-stack cc-simple" aria-labelledby="how-q" data-step="2" data-cc-solid="">
       {ask ? <StepCount step={2} total={2} /> : null}
       <p className="cc-row cc-simple__goalline">
         <IconTarget />

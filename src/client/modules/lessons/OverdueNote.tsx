@@ -21,7 +21,7 @@ export function OverdueNote({ lesson, timezone }: { lesson: LessonState; timezon
   useAboveDock(ref, true);
   const time = formatDate(lesson.autoEndAt, locale, timezone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   return (
-    <div ref={ref} className="cc-overdue-note" role="status" data-testid="lesson-overdue-note">
+    <div ref={ref} className="cc-overdue-note" role="status" data-testid="lesson-overdue-note" data-cc-solid="">
       <IconClock />
       <span className="cc-overdue-note__text">{t('lessonNotice.board', { time })}</span>
       <StillTeachingButton contextId={lesson.contextId} lessonId={lesson.id} onDone={() => patchLesson(lesson.contextId, (l) => ({ ...l, overdue: false }))} />

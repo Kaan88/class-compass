@@ -33,7 +33,7 @@ export const BOARD = { width: 1536, height: 703, scale: 1.25 } as const;
 export const CLOSEUP = { width: 1536, height: 703, scale: 2 } as const;
 export const PHONE = { width: 390, height: 844, scale: 2 } as const;
 
-const THEMES = ['explorer', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const;
+export const THEMES = ['explorer', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const;
 /**
  * Screen kinds the tool cannot shoot yet, with the stage that brings them: the celebration needs S56c's
  * e2e trigger, the phone needs the test-only signal on the student page's boot response (S56d), and the
@@ -56,6 +56,10 @@ const row = (theme: string, kind: ReviewKind, level: ReviewLevel, refs: readonly
 });
 
 const DS = (screen: string) => `shots4/deepsea-${screen}.png`;
+/** The older Deep Sea screens (layout only): the substitute for End lesson, the picker and the empty state. */
+const DS_OLD = { endLesson: 'shots/deepsea-5-end-lesson.png', picker: 'shots/deepsea-6-theme-picker.png', emptyState: 'shots/deepsea-7-empty-state.png' } as const;
+/** End lesson, the picker and the empty state on the Deep Sea substitute (brief 4.3.1, "DS"). */
+const dsScreens = (theme: string) => (['endLesson', 'picker', 'emptyState'] as const).map((k) => row(theme, k, 'full', [DS_OLD[k]], 'layout', 4));
 
 /** Brief 4.3.1, theme by theme. Every built-in is Full (choice 5); the other levels are the review override. */
 export const SCREENS: readonly ReviewScreen[] = [
@@ -78,23 +82,26 @@ export const SCREENS: readonly ReviewScreen[] = [
   row('deepsea', 'closeup', 'full', ['shots3/deepsea-stage-closeup.png'], 'match', 4),
   row('deepsea', 'phone', 'balanced', [DS('student-phone-balanced')], 'match', 0),
   row('deepsea', 'phone', 'full', [DS('student-phone-full')], 'match', 0),
-  row('deepsea', 'endLesson', 'full', ['shots/deepsea-5-end-lesson.png'], 'layout', 4),
-  row('deepsea', 'picker', 'full', ['shots/deepsea-6-theme-picker.png'], 'layout', 4),
-  row('deepsea', 'emptyState', 'full', ['shots/deepsea-7-empty-state.png'], 'layout', 4),
+  ...dsScreens('deepsea'),
   // Football (Full is its own level; Balanced the override)
   row('football', 'board', 'full', ['shots4/football-classroom-full.png', 'football2/_board-preview.png'], 'match', 4),
   row('football', 'board', 'balanced', ['shots3/football-classroom-balanced.png'], 'match', 4),
   row('football', 'board', 'calm', [DS('level-calm')], 'layout', 4),
   row('football', 'celebration', 'full', [DS('celebration')], 'layout', 4),
   row('football', 'closeup', 'full', ['shots3/football-stage-closeup.png'], 'layout', 4),
+  row('football', 'phone', 'balanced', ['shots3/football-student-phone.png', DS('student-phone-balanced')], 'layout', 0),
   row('football', 'phone', 'full', ['shots3/football-student-phone.png', DS('student-phone-full')], 'layout', 0),
+  ...dsScreens('football'),
   // Arena
   row('arena', 'board', 'full', ['shots4/arena-classroom-full.png', 'arena2/_board-preview.png'], 'match', 4),
   row('arena', 'board', 'balanced', ['shots3/arena-classroom-balanced.png'], 'match', 4),
   row('arena', 'board', 'calm', [DS('level-calm')], 'layout', 4),
-  row('arena', 'celebration', 'full', ['shots4/arena-celebration.png'], 'layout', 4),
+  // Arena's own celebration reference shows Balanced (brief 4.3): compared at the same level.
+  row('arena', 'celebration', 'balanced', ['shots4/arena-celebration.png'], 'match', 4),
   row('arena', 'closeup', 'full', ['shots3/arena-stage-closeup.png'], 'layout', 4),
+  row('arena', 'phone', 'balanced', ['shots3/arena-student-phone.png', DS('student-phone-balanced')], 'layout', 0),
   row('arena', 'phone', 'full', ['shots3/arena-student-phone.png', DS('student-phone-full')], 'layout', 0),
+  ...dsScreens('arena'),
   // Pop stage
   row('popstage', 'board', 'full', ['shots4/popstage-classroom-full.png', 'popstage2/_board-preview.png'], 'match', 4),
   row('popstage', 'board', 'balanced', ['shots3/popstage-classroom-balanced.png'], 'match', 4),
@@ -103,13 +110,16 @@ export const SCREENS: readonly ReviewScreen[] = [
   row('popstage', 'closeup', 'full', ['shots3/popstage-stage-closeup.png'], 'layout', 4),
   row('popstage', 'phone', 'balanced', ['shots4/popstage-student-phone-balanced.png', 'popstage2/_student-strip.png'], 'match', 0),
   row('popstage', 'phone', 'full', ['shots4/popstage-student-phone-full.png', 'popstage2/_student-strip.png'], 'match', 0),
+  ...dsScreens('popstage'),
   // Strawberry Milk
   row('strawberry-milk', 'board', 'full', ['strawberry/_board-preview.png', DS('classroom-full')], 'layout', 4),
   row('strawberry-milk', 'board', 'balanced', [DS('level-balanced'), 'strawberry/_board-preview.png'], 'layout', 4),
   row('strawberry-milk', 'board', 'calm', [DS('level-calm')], 'layout', 4),
   row('strawberry-milk', 'celebration', 'full', [DS('celebration')], 'layout', 4),
   row('strawberry-milk', 'closeup', 'full', ['strawberry/_card-options.png'], 'layout', 4),
+  row('strawberry-milk', 'phone', 'balanced', [DS('student-phone-balanced')], 'layout', 0),
   row('strawberry-milk', 'phone', 'full', [DS('student-phone-full')], 'layout', 0),
+  ...dsScreens('strawberry-milk'),
   // Every theme: the free-rectangle celebration and the hall board (no mockup: the owner signs it off).
   ...THEMES.map((t) => row(t, 'freeRect', 'full', ['shots4/arena-celebration-students-hidden.png'], 'layout', 4)),
   ...THEMES.map((t) => row(t, 'hallBoard', 'full', [], 'owner', 0)),
