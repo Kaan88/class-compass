@@ -20,7 +20,7 @@ import { errorText } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
-import { useSignedIn } from './SignIn.tsx';
+import { useSignedIn } from './useSignedIn.ts';
 
 export type AccountChoice = z.infer<typeof Auth.ChooseAccount>['choose'][number];
 

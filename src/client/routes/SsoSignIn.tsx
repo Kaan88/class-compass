@@ -18,10 +18,12 @@ import { Button } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
 import { AuthCard } from './AuthCard.tsx';
-import { LinkDeadEnd, useSignedIn } from './SignIn.tsx';
+import { LinkDeadEnd } from './SignIn.tsx';
+import { useRememberSignInNext, useSignedIn } from './useSignedIn.ts';
 
 export function SsoSignIn({ sso }: { sso: { name: string; hasIcon: boolean } }) {
   const { t } = useI18n();
+  const rememberNext = useRememberSignInNext();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (isClassroomDevice()) return null;
@@ -38,6 +40,7 @@ export function SsoSignIn({ sso }: { sso: { name: string; hasIcon: boolean } }) 
           setBusy(true);
           setError(null);
           try {
+            rememberNext();
             const r = await call(Auth.startSsoSignIn, {});
             window.location.assign(r.authorizeUrl);
           } catch (err) {

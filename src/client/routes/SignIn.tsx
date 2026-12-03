@@ -11,7 +11,7 @@
  * Tokens live in the URL fragment and are removed from the address bar at once.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
@@ -19,7 +19,6 @@ import { ApiError, call } from '../lib/api.ts';
 import { setDisplay } from '../lib/display.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
-import { getOutbox } from '../lib/outbox-client.ts';
 import { AUTOFILL_TOKENS_EMAIL } from '../lib/passkeyAutofill.ts';
 import { freshMe, ME_KEY, type Me } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
@@ -27,7 +26,7 @@ import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
 import { AuthCard } from './AuthCard.tsx';
-import { homeFor } from './guards.ts';
+import { useRememberSignInNext, useSignedIn } from './useSignedIn.ts';
 
 const tokenInHash = () => new URLSearchParams(window.location.hash.slice(1)).get('token');
 
@@ -70,16 +69,6 @@ export function LinkDeadEnd({ to, label }: { to: 'email-link' | 'forgot' | null;
       </Link>
     </>
   );
-}
-
-export function useSignedIn() {
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  return async (me: Me) => {
-    qc.setQueryData(ME_KEY, me);
-    void getOutbox().resume(me.id);
-    await navigate({ to: homeFor(me) });
-  };
 }
 
 /**
@@ -142,6 +131,7 @@ export function EmailCodeForm({ requestId }: { requestId: string }) {
 /** Login page panel: "Email me a sign-in link". The answer is the same whether the address is known or not. */
 export function EmailLinkRequest({ onBack, autofill = null }: { onBack: () => void; autofill?: ReactNode }) {
   const { t } = useI18n();
+  const rememberNext = useRememberSignInNext();
   const [email, setEmail] = useState('');
   const [requestId, setRequestId] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState('');
@@ -169,6 +159,7 @@ export function EmailLinkRequest({ onBack, autofill = null }: { onBack: () => vo
             e.preventDefault();
             setError(null);
             try {
+              rememberNext();
               const r = await call(Auth.requestEmailLink, { email });
               setSentTo(email.trim());
               setRequestId(r.requestId);

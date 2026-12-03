@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import { codeIn, linkIn, waitForMail } from './mail.ts';
 import { api, escapeRegExp, login } from './helpers.ts';
 
-test('invite link → email sign-in links → sign in with the link and with the code', async ({ browser }) => {
+test('invite link → email sign-in link → code sign-in returns to notification settings (S54)', async ({ browser }) => {
   const adminCtx = await browser.newContext();
   const teacherCtx = await browser.newContext();
   const otherCtx = await browser.newContext();
@@ -66,15 +66,19 @@ test('invite link → email sign-in links → sign in with the link and with the
     await teacher.getByRole('button', { name: 'Sign in' }).click();
     await expect(teacher.getByTestId('teacher-menu')).toBeVisible();
 
-    // The 6-digit code works on the device that asked.
-    await other.goto('/login');
+    // S54 (D-318): the footer link reaches the settings tab after signing in with the code.
+    const settings = '/teacher/notifications?tab=settings';
+    await other.goto(settings);
+    await expect(other).toHaveURL((url) => url.pathname === '/login' && url.searchParams.get('next') === settings);
     await other.getByRole('button', { name: 'Email me a sign-in link' }).click();
     await other.getByLabel('Email').fill(email);
     await other.getByRole('button', { name: 'Send the link' }).click();
     const third = await waitForMail(email, 3);
     await other.getByLabel('6-digit code').fill(codeIn(third.text));
     await other.getByRole('button', { name: 'Sign in' }).click();
-    await expect(other.getByTestId('teacher-menu')).toBeVisible();
+    await expect(other).toHaveURL(settings);
+    await expect(other.getByRole('tab', { name: 'Settings', selected: true })).toBeVisible();
+    await expect(other.getByRole('heading', { name: 'What to show under the bell' })).toBeVisible();
 
     // The profile shows the method; no password form for an email-link account.
     await other.goto('/teacher/profile');
@@ -92,7 +96,7 @@ test('invite link → email sign-in links → sign in with the link and with the
 });
 
 // S48 (D-282): one mail for the email-link accounts that share an address; after its link the person chooses.
-test('two accounts on one address: one sign-in mail, then the account chooser after the link', async ({ browser }) => {
+test('two accounts on one address: the email link in a new tab returns to the End Lesson URL (S54)', async ({ browser }) => {
   const adminCtx = await browser.newContext();
   const ctx = await browser.newContext();
   const admin = await adminCtx.newPage();
@@ -113,21 +117,26 @@ test('two accounts on one address: one sign-in mail, then the account chooser af
       expect((await api(page, 'POST', '/api/auth/invite/accept', { token, method: 'email_link' })).status).toBe(200);
       await api(page, 'POST', '/api/auth/logout');
     }
-    await page.goto('/login');
+    // S54 (LES-3, D-318): the demo seed has no auto-ended lesson, so check the fill-in URL.
+    const fillIn = '/teacher?fillIn=00000000-0000-4000-8000-000000000054';
+    await page.goto(fillIn);
+    await expect(page).toHaveURL((url) => url.pathname === '/login' && url.searchParams.get('next') === fillIn);
     await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
     await page.getByLabel('Email').fill(email);
     await page.getByRole('button', { name: 'Send the link' }).click();
     // The invites went to the address first: the sign-in mail is the third, and the only one for this request.
     const mail = await waitForMail(email, 3);
     expect(mail.text).toContain('more than one Class Compass account');
-    await page.goto(linkIn(mail.text));
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    const chooser = page.getByTestId('account-chooser');
+    const linkTab = await ctx.newPage();
+    await linkTab.goto(linkIn(mail.text));
+    await linkTab.getByRole('button', { name: 'Sign in' }).click();
+    const chooser = linkTab.getByTestId('account-chooser');
     await expect(chooser).toBeVisible();
     await expect(chooser.getByRole('button')).toHaveCount(2);
     await chooser.getByRole('button', { name: 'Defne Paylaşım (E2E office), Teacher' }).click();
-    await expect(page.getByTestId('teacher-menu')).toBeVisible();
-    expect((await api(page, 'GET', '/api/auth/me')).body.id).toBe(ids[1]);
+    await expect(linkTab).toHaveURL(fillIn);
+    await expect(linkTab.getByTestId('teacher-menu')).toBeVisible();
+    expect((await api(linkTab, 'GET', '/api/auth/me')).body.id).toBe(ids[1]);
   } finally {
     for (const id of ids) await api(admin, 'POST', `/api/admin/users/${id}/deactivate`);
     await adminCtx.close();

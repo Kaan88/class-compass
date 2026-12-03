@@ -3,6 +3,7 @@ import * as Auth from '../../shared/contracts/auth.ts';
 import { ApiError, call } from './api.ts';
 import { markClassroomDevice } from './classroomDevice.ts';
 import { purgeSensitive, queryClient } from './queryClient.ts';
+import { clearSignInNext } from './signInNext.ts';
 import { clearAllToasts, clearSensitiveToasts } from './toast.ts';
 
 export type Me = Auth.Me;
@@ -132,6 +133,7 @@ export function resetSignedOut(qc: QueryClient = queryClient) {
 }
 
 export async function signOut(qc: QueryClient = queryClient) {
+  clearSignInNext();
   try {
     await call(Auth.logout, {});
   } catch {

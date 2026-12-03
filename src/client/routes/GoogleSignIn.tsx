@@ -17,10 +17,12 @@ import { Button } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
 import { AuthCard } from './AuthCard.tsx';
-import { LinkDeadEnd, useSignedIn } from './SignIn.tsx';
+import { LinkDeadEnd } from './SignIn.tsx';
+import { useRememberSignInNext, useSignedIn } from './useSignedIn.ts';
 
 export function GoogleSignIn() {
   const { t } = useI18n();
+  const rememberNext = useRememberSignInNext();
   const [held, setHeld] = useState(isClassroomDevice);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export function GoogleSignIn() {
           setBusy(true);
           setError(null);
           try {
+            rememberNext();
             const r = await call(Auth.startGoogleSignIn, {});
             window.location.assign(r.authorizeUrl);
           } catch (err) {

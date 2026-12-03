@@ -747,6 +747,7 @@ The creator stays; every part is now a picture layer from the owner's set. Decis
 - [x] Email the current teacher shortly after a lesson ends by itself, with the actual fill-in deadline, applicable missing steps and the teacher-area link (D-315).
 - [x] Add the default-on teacher preference and a persistent one-attempt claim per lesson and teacher. Cover recipient, privacy, localization, failure and duplicate suppression with fake mail (D-315).
 - [x] Use the shared HTML and plain-text layout for all app mail, with fictional EN and TR previews at both widths and in both colour schemes (D-316).
+- [x] Return to the requested page after every sign-in method, including the notifications settings and late End Lesson links (D-318).
 - [ ] Check delivery and rendering in real Gmail, Apple Mail and Outlook inboxes in both languages, including dark mode and the Outlook button.
 
 ## S55 Backpacks for every species (owner 2026-12-03)

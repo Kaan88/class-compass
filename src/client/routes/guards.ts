@@ -3,25 +3,17 @@ import type { QueryClient } from '@tanstack/react-query';
 import { freshMe, isLocked, type Me } from '../lib/session.ts';
 import { isUnreachable, restoreOfflineClassroom } from '../lib/offlineClassroom.ts';
 
+export { PUBLIC_PATHS, safeNext } from '../lib/signInNext.ts';
+
 export interface RouterContext {
   queryClient: QueryClient;
 }
-
-/** Paths that work without a session (the 401 handler never redirects away from them). */
-export const PUBLIC_PATHS = ['/login', '/reset-password', '/invite', '/signin-link', '/signin-google', '/signin-sso', '/privacy'];
 
 /** Where a signed-in account lands by default. */
 export function homeFor(me: Me): '/admin' | '/classroom' | '/teacher' | '/change-password' {
   if (me.mustChangePassword && !isLocked(me)) return '/change-password';
   if (me.role === 'admin') return '/admin';
   return me.classroomMode ? '/classroom' : '/teacher';
-}
-
-/** Only same-origin absolute paths are accepted as post-login destinations (no open redirects). */
-export function safeNext(next: unknown): string | null {
-  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return null;
-  if (PUBLIC_PATHS.some((p) => next.startsWith(p))) return null;
-  return next;
 }
 
 /**

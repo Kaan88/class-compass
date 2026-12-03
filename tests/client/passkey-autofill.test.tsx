@@ -20,10 +20,11 @@ import { en } from '../messages.ts';
 configure({ asyncUtilTimeout: 3000 });
 
 const navigate = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+let search: { next?: string };
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   useNavigate: () => navigate,
-  useSearch: () => ({}),
+  useSearch: () => search,
   Link: ({ children }: { children: ReactNode }) => children,
 }));
 
@@ -141,6 +142,7 @@ const quiet = () =>
   });
 
 beforeEach(() => {
+  search = {};
   localStorage.clear();
   history.replaceState(null, '', '/');
   api.calls = [];
@@ -188,6 +190,8 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
   });
 
   it('asks the browser for a conditional passkey request without a username, and signs in when one is chosen', async () => {
+    const next = '/teacher/notifications?tab=settings';
+    search = { next };
     browser(true);
     const qc = page();
     await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
@@ -202,7 +206,7 @@ describe('passkey autofill on the sign-in page (S44, D-232)', () => {
     pending[0]!.resolve(credential());
     await waitFor(() => expect(finishes()).toHaveLength(1));
     expect((finishes()[0]!.input as { response: { id: string } }).response.id).toBe('cred-1');
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: next }));
     expect(qc.getQueryData(ME_KEY)).toEqual(ME);
     expect(notice()).toBeNull();
   });

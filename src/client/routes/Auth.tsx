@@ -6,9 +6,8 @@ import * as Auth from '../../shared/contracts/auth.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
-import { getOutbox } from '../lib/outbox-client.ts';
 import { AUTOFILL_TOKENS } from '../lib/passkeyAutofill.ts';
-import { freshMe, ME_KEY, signOut, useMe } from '../lib/session.ts';
+import { freshMe, signOut, useMe } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
@@ -18,17 +17,18 @@ import type { AccountChoice } from './AccountChooser.tsx';
 import { PasskeyAutofill, PasskeyChoiceContext, PasskeyChooser, PasskeySignIn } from './Passkeys.tsx';
 import { SsoSignIn } from './SsoSignIn.tsx';
 import { EmailLinkRequest, LinkDeadEnd, useFragmentToken } from './SignIn.tsx';
-import { homeFor, safeNext } from './guards.ts';
+import { homeFor } from './guards.ts';
 import { SensitiveGate } from './Lock.tsx';
+import { useSignedIn } from './useSignedIn.ts';
 
 /** How long the sign-in page waits for the school's sign-in info before it draws the form anyway. */
 export const SIGN_IN_INFO_WAIT_MS = 4000;
 
 export function LoginPage() {
   const { t } = useI18n();
-  const qc = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ from: '/login' });
+  const signedIn = useSignedIn();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -55,11 +55,7 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const me = await call(Auth.login, { login, password });
-      qc.setQueryData(ME_KEY, me);
-      void getOutbox().resume(me.id); // only this account's queued commands are sent (ACC-9)
-      const next = safeNext(search.next);
-      await navigate({ to: me.mustChangePassword ? '/change-password' : (next ?? homeFor(me)) });
+      await signedIn(await call(Auth.login, { login, password }));
     } catch (err) {
       setError(err instanceof ApiError && err.code === 'RATE_LIMITED' ? t('auth.tooMany') : err instanceof ApiError && err.status === 401 ? t('auth.incorrect') : errorText(t, err));
     } finally {

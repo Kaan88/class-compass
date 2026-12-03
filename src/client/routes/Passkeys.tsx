@@ -28,7 +28,8 @@ import { DialogActions, Modal } from '../ui/Dialog.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
-import { EmailCodeForm, useSignedIn } from './SignIn.tsx';
+import { EmailCodeForm } from './SignIn.tsx';
+import { useRememberSignInNext, useSignedIn } from './useSignedIn.ts';
 
 type Passkey = z.infer<typeof Auth.Passkey>;
 const PASSKEYS = ['sensitive', 'account', 'passkeys'];
@@ -58,6 +59,7 @@ function usePasskeyFinished() {
 export function PasskeyChooser({ accounts, onGone }: { accounts: AccountChoice[]; onGone: (error: string) => void }) {
   const { t } = useI18n();
   const signedIn = useSignedIn();
+  const rememberNext = useRememberSignInNext();
   const [requestId, setRequestId] = useState<string | null>(null);
   if (requestId)
     return (
@@ -75,6 +77,7 @@ export function PasskeyChooser({ accounts, onGone }: { accounts: AccountChoice[]
         else await signedIn(r);
       }}
       other={async () => {
+        rememberNext();
         const r = await call(Auth.choosePasskeyAccount, { otherAccounts: true });
         if ('requestId' in r) setRequestId(r.requestId);
         else await signedIn(r);
