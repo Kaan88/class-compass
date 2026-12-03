@@ -783,6 +783,7 @@ device or the owner's look stays open until a person did it.
 - [x] Theme review tool (`npm run theme:review`, `e2e/review/`, sheets outside the repo, test-only `testHooks` signal, demo history at the mockups' clock with the whole class present, stars and the quote named on each sheet as known differences, every 4.3.1 row) with the smoke sheet of the Deep Sea Calm fixture
 - [x] `e2e/theme-builtins.spec.ts` reads the acceptance files and checks each picture theme's pattern and scene on the board (skipped until an S57 folder exists; skeletons are checked in Vitest)
 - [ ] Linux visual comparison in CI when the change reaches main
+- [x] Claude reviews of the stage (correctness, UI and accessibility gate) pass: four rounds; the last round's medium (layout editor markers) and clock low fixed in `e9fd58d9`, the rebase lows done at integration; Fable review open (S56a row in `docs/design/fable-review-backlog.md`)
 
 **S56g Keys and skeletons** (D-321)
 - [ ] Five new keys registered as hidden skeletons with full validated palettes; built-in wins over a stored package of the same key
