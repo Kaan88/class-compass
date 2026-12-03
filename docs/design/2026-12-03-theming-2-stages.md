@@ -18,7 +18,7 @@ brief is silent, the addendum and then the merged design apply.
 **Numbers reserved here.**
 - Stages **S56a to S64** (the last stage on the ROADMAP is S55). S56g (keys and skeletons) runs in wave 1
   although its letter comes last.
-- Decisions **D-320 to D-350**, with **D-351 to D-354** spare (the last used is D-319). Renumber only if
+- Decisions **D-320 to D-351** (D-351: S56h, added 2026-12-03), with **D-352 to D-354** spare (the last used is D-319). Renumber only if
   main already took a number; say so in the commit.
 - Requirements **THM-7 to THM-12** (new; THM-2 is reworded).
 - Migrations: five stages add one (S56f, S58a, S59, S60, S61). Each takes the next free number at
@@ -316,6 +316,7 @@ Do not merge or cherry-pick the spike. Port by reading.
 | **S56d** Picture surfaces | Counter pieces, texture, student strip, illustration slot sizes, hall board backdrop, picture budget (e2e), print | S56a (gate after S56g) | S56b, c, e–g | `ui/Students.tsx` (`CounterBar`), `counters/CounterPanel.tsx`, `student/{StudentApp,StudentStrip}.tsx` (not the marker lines), `ui/Feedback.tsx`, `routes/Lock.tsx`, `board/BoardApp.tsx` (backdrop), `styles/themes/surfaces.css`, `scripts/student-budget.ts`, `e2e/student-pictures.spec.ts` | no | D-328 | M / medium |
 | **S56e** Art pipeline and precache | `theme-pictures.ts`, per-slot quality, byte-limit tests, no inlining, worker precache | S56a | S56b–d, f, g | `scripts/theme-pictures.ts`, `scripts/appWorker.ts`, `vite.config.ts`, their tests | no | D-329 | S–M / low |
 | **S56f** Simple look | `classes.simple_look`, Display switch, rollover, student page rule, MCP output | main | S56a–e, g | `school/service.ts`, `contracts/{school,goals}.ts`, `links/{page,studentPageSettings}.ts`, `maintenance/rollover.ts`, `routes/Classroom.tsx` (the `setDisplay` line), `routes/teacher/ClassDisplay.tsx`, `routes/admin/School.tsx`, `schema.ts` (classes), `areas/staff/{en,tr}.ts` (its strings), `e2e/class-display.spec.ts` | yes | D-330 | S / low |
+| **S56h** Theme approval emails | Admin category and email when a theme waits for approval, the teacher's decision email, `notifyThemeApproval` helper | main | wave 0 and 1 | `shared/notifications.ts` (two categories), `modules/notifications/**`, `modules/themes/service.ts` (propose, status and delete lines only), `lib/userSettings.ts`, the admin notices page, `areas/staff/{en,tr}.ts` (its strings) | only if needed | D-351 | S / low |
 | **S57a** Explorer | Explorer remade on pictures; Compy moves into the folder | S56b–g | S57b–f | `themes/explorer/**`, `themes/mascots/compy*`, `scripts/mascot-pictures.ts`, its baselines (board pair plus the seven Explorer-driven pairs, section 5.3) and `docs/examples/explorer.theme.json` | no | D-331 | M / medium |
 | **S57b** Deep Sea | | S56b–g | S57a, c–f | `themes/deepsea/**`, its baseline pair and example | no | D-332 | S–M / medium |
 | **S57c** Football | | S56b–g | others | `themes/football/**`, its baseline pair and example | no | D-333 | S–M / medium-high (never rendered) |
@@ -670,6 +671,27 @@ and are precached sensibly.
 
 ---
 
+### S56h Theme approval emails (owner 2026-12-03)
+
+**Goal.** The owner: "admin theme approvals should be emailed". Anything that waits for an administrator's approval of a theme reaches every administrator by email, and the teacher who asked hears the outcome by email. Today a teacher's proposal (`proposeTheme`, `theme.propose`, D-196) writes no notice and no email at all.
+
+**Scope**
+- **Administrators.** A new admin category `themeApproval` (`ADMIN_CATEGORIES`, `ADMIN_CATEGORY_RULES` with `dedupe: 'entity'`, the theme key as entity; its `ADMIN_DETAILS` and `ADMIN_CATEGORY_VIEWS` entries) written when a teacher proposes a draft. The same transaction queues one email per active administrator with an email address, dispatched after the commit as D-315 does. The email uses the shared layout (`lib/emailTemplate.ts`, D-316) in the administrator's language. It shows the theme's name and the proposing teacher's name, plus one button to Admin → Themes with the draft open (sign-in returns there, D-318), and never the package JSON or any picture. One email per waiting draft: a replacement of a draft that is still waiting sends none. A per-administrator switch "Email me when a theme waits for approval", default **on**, stored with `userSettings.ts`, shown where administrators read their notices.
+- **One helper** (`notifyThemeApproval` in the notifications module) that later approval points call: S59 (a pending revision a teacher submits), S61 (a generated theme submitted for approval) and S62b (drafts made by AI tools). Their stage sections name it.
+- **The teacher.** When an administrator enables (approves) or deletes (declines) a teacher's draft, the proposer gets a teacher notification category `themeDecided` (default on, in the right teacher group) and an email (its own email switch, default on, like D-315's), "Your theme <name> was approved" or "... was not approved", with a button to the theme picker or the Assistant. No email when the administrator acts on their own draft.
+- Strings EN and TR in the right dictionary (D-182); emails natural Turkish.
+- Out of scope: Theming 2 revisions and generation (S59, S61 call the helper).
+
+**Tests.** Server tests with the file mail transport (`CC_TEST_MAIL_DIR`): a proposal emails every active administrator with an address (not disabled ones, not ones without an address, not one whose switch is off), in each one's language; dedupe on replacement; the admin notice row and its read side; approve and decline email the teacher, nothing when the actor proposed it themselves; the email HTML escapes a hostile theme name; the button links are same-origin. Contract allow-lists; `notifications` category tests; `off-hints` if a switch is involved; `i18n-split`.
+
+**Docs and ROADMAP.** Guides EN/TR: `admin.md` (Themes: proposals arrive by email, the switch), `teacher.md` (proposing a theme: you hear the decision by email). ARCHITECTURE notification categories. A ROADMAP box under Theming 2 (or its own short section if the Theming 2 section is not on main yet).
+
+**Decisions.** **D-351** Theme approvals by email: the admin category, one email per waiting draft, the switches and defaults, the teacher's decision email, the helper later stages call.
+
+**Migration.** Only if the category list or a setting needs a schema change (it usually does not); generated at the final rebase.
+
+**Deploy.** Test site after review; production with the next production deploy on the owner's word.
+
 ### S57a–f The six built-ins (one worktree each)
 
 **Shared scope for every theme stage**
@@ -846,7 +868,8 @@ the SVG-fragment path is gone completely.
 
 **Goal.** A stored theme carries pictures: import, preview, publish, serve, back up, cache offline.
 
-**Scope** (merged design 3.2, without the conversion and without "a renderer beside SVG")
+**Scope** - When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision.
+(merged design 3.2, without the conversion and without "a renderer beside SVG")
 - Manifest v2 (`THEME_PACKAGE_VERSION = 2`) and `.cctheme` zip (limits counted while inflating; `yauzl` as in `classPoints/characterBatch.ts`). v1 recolour files still import (art dropped with a warning).
 - `custom_themes` gains `format_version`, `manifest_json`, `revision`, `published_revision` (added columns). Recolour packages created since the switchover read as v2 without pictures.
 - File kind `theme_asset` (own encode branch: slot size, keeps alpha, WebP), excluded in `assertCanReadFile`, from student exports and from generic file endpoints; new table `theme_assets { theme_key, revision, slot, file_id, sha256, lock_json, origin builtin | generated | uploaded, created_by, created_at }`; registered in `single-owner-tables`.
@@ -903,6 +926,7 @@ Ships dark.
 rejects or publishes, and nothing identifying ever leaves the school.
 
 **Scope**
+- When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision.
 - `theme_jobs` (ordered by a counter, D-058) and `theme_generations` (provenance); the idempotency row exists before dispatch; "cost uncertain" counts against the budget; a restart never re-dispatches a paid call.
 - Post-processing in a worker thread (sharp): alpha or key, trim, shared crop for poses, seam repair for tiles, encode; OCR text check (existing tesseract) as a warning.
 - **"Nothing identifying leaves" (THM-10):** prompts are composed by the server from fixed templates per slot and level plus a capped plain subject line and the theme's own style note. **Every free-text field that reaches a prompt** (the subject line, the style note, and the theme name or description if a template uses them) is capped and passes the name scrub against **all students and staff, the school name and class names** (a new `NAME_IN_PROMPT` check, built in this stage) in both student-data modes, and the pseudonym refusal. No user, school or class identifier in any provider call. References only pictures generated in the same build or built-in pictures, never an upload. The exact prompt is shown before sending.
