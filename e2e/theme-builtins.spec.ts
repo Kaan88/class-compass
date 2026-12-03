@@ -20,12 +20,14 @@
  * screenshots are taken (used once for the "before" set on the S17a code). Fictional demo data only;
  * the class theme and the imported package are put back.
  */
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
+import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
 import { api, ensurePin, login } from './helpers.ts';
 
 const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
@@ -553,5 +555,73 @@ test('phone dock: the fold follows the width with reduced motion (S23b review, D
   } finally {
     await endActiveLessons(teacher).catch(() => undefined);
     await teacherCtx.close();
+  }
+});
+
+/**
+ * The acceptance model on the board (S56a, D-320, D-323; THM-7): every theme folder with an
+ * `acceptance.ts` (`src/client/themes/acceptance.ts` explains the data; S56g adds the skeleton folders,
+ * each S57 stage fills its theme's file) is read here as data. A skeleton is hidden and refused for
+ * writes, so it is checked in Vitest only (`tests/client/theme-builtins.test.tsx`). A picture theme is
+ * opened on 3-A's board at 1536×703 and must draw exactly what its level and slots say: the pattern tile
+ * from the trusted emitter, the scene picture from Balanced, and nothing of the v1 SVG scene. The engine
+ * stages (S56b–d) add their own checks to their specs. Until a folder exists the test is skipped. The
+ * class theme is put back.
+ */
+test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)', async ({ browser }) => {
+  const dir = join(import.meta.dirname, '..', 'src', 'client', 'themes');
+  const all: ThemeAcceptance[] = [];
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const file = join(dir, d.name, 'acceptance.ts');
+    if (d.isDirectory() && existsSync(file)) all.push(((await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance }).acceptance);
+  }
+  const pictureThemes = all.filter((a) => !a.skeleton);
+  test.skip(pictureThemes.length === 0, `no picture theme folder yet (${all.length} skeleton(s); S57 adds them)`);
+  test.setTimeout(60_000 + pictureThemes.length * 30_000);
+  const adminCtx = await browser.newContext();
+  const admin = await adminCtx.newPage();
+  let ctx3a: Ctx | null = null;
+  try {
+    await login(admin, 'admin');
+    const teacherCtx = await browser.newContext();
+    const teacher = await teacherCtx.newPage();
+    await login(teacher, 'english');
+    await ensurePin(teacher);
+    ctx3a = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+    await endActiveLessons(teacher);
+    const started = await api(teacher, 'POST', '/api/commands', {
+      commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx3a.id, payload: { contextId: ctx3a.id, othersPresent: true, attendance: [] } }],
+    });
+    expect(started.body.results[0].ok).toBe(true);
+    await teacherCtx.close();
+    for (const acc of pictureThemes) {
+      expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: acc.key })).status, acc.key).toBe(200);
+      const { ctx, page } = await display(browser, SIZES[0], true);
+      try {
+        await expect(page.locator('html')).toHaveAttribute('data-theme', acc.key);
+        const drawn = await page.evaluate(() => ({
+          pattern: getComputedStyle(document.documentElement).getPropertyValue('--cc-pic-pattern').trim(),
+          patternLayer: document.querySelectorAll('.cc-backdrop--picture').length,
+          scenePicture: document.querySelectorAll('.cc-scene--picture img').length,
+          svgScene: document.querySelectorAll('.cc-scene:not(.cc-scene--picture)').length,
+        }));
+        const wantsPattern = acc.slots.includes('pattern');
+        const wantsScene = acc.slots.includes('scene.back') && acc.level !== 'calm';
+        expect(drawn.pattern.startsWith('url('), `${acc.key}: --cc-pic-pattern`).toBe(wantsPattern);
+        expect(drawn.patternLayer, `${acc.key}: pattern layer`).toBe(wantsPattern ? 1 : 0);
+        expect(drawn.scenePicture, `${acc.key}: scene picture`).toBe(wantsScene ? 1 : 0);
+        expect(drawn.svgScene, `${acc.key}: no v1 SVG scene`).toBe(0);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    const t = await browser.newContext();
+    const p = await t.newPage();
+    await login(p, 'english');
+    await endActiveLessons(p).catch(() => undefined);
+    await t.close();
+    if (ctx3a) await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: ctx3a.theme });
+    await adminCtx.close();
   }
 });

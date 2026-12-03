@@ -20,10 +20,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME, THEME_KEYS } from '../../src/shared/themes.ts';
 import { api, ensurePin, login } from '../helpers.ts';
 import { FIXTURES, type ReviewPatchJson } from './fixtures.ts';
-import { SCREENS, type ReviewScreen } from './screens.ts';
+import { SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const MOCKUPS = path.resolve(process.env.CC_MOCKUP_DIR ?? path.join(os.homedir(), 'Documents', 'class-compass-art', 'theme-spike'));
@@ -78,9 +78,9 @@ async function prepareLesson(teacher: Page, ctx: Ctx, value: number) {
 }
 
 /** A display context whose boot response carries the review hooks and which serves the review art. */
-async function reviewPage(browser: Browser, s: ReviewScreen, patch: ReviewPatchJson | undefined) {
+async function reviewPage(browser: Browser, s: ReviewScreen, host: string, patch: ReviewPatchJson | undefined) {
   const ctx = await browser.newContext({ viewport: { width: s.viewport.width, height: s.viewport.height }, deviceScaleFactor: s.viewport.scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
-  const review = { level: s.level, patches: patch ? { [hostKey(s.theme)]: patch } : {} };
+  const review = { level: s.level, patches: patch ? { [host]: patch } : {} };
   await ctx.route('**/api/auth/me', async (route) => {
     const res = await route.fetch();
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -94,6 +94,14 @@ async function reviewPage(browser: Browser, s: ReviewScreen, patch: ReviewPatchJ
     return route.fulfill({ path: file, contentType: file.endsWith('.png') ? 'image/png' : 'image/webp' });
   });
   return ctx;
+}
+
+/** Fonts loaded, toasts hidden, every picture decoded, then a short pause for layout. */
+async function settle(page: Page) {
+  await page.addStyleTag({ content: '.cc-toast { visibility: hidden !important; }' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+  await page.waitForTimeout(400);
 }
 
 /** Writes `<id>-actual.png` and `<id>-sheet.png` (mockup | actual, same height, a caption bar on top). */
@@ -148,30 +156,54 @@ test.describe('theme review sheets (S56a, D-323)', () => {
   for (const s of SCREENS) {
     test(s.id, async ({ browser }) => {
       test.skip(Boolean(s.needs), `${s.kind} is drawn by ${s.needs}`);
-      test.skip(s.kind !== 'board' && s.kind !== 'closeup', `${s.kind} is not shot yet`);
+      test.skip(!SHOT_KINDS.has(s.kind), `${s.kind} is not shot yet`);
       const patch = FIXTURES[s.theme];
-      test.skip(!(THEME_KEYS as readonly string[]).includes(s.theme) && !patch, `${s.theme} is neither registered nor a fixture`);
+      const registered = (THEME_KEYS as readonly string[]).includes(s.theme);
+      test.skip(!registered && !patch, `${s.theme} is neither registered nor a fixture`);
+      // The empty state is a classroom with no class: the page shows the default theme, so the fixture is
+      // put on the default key there (a registered theme without a fixture cannot be shown on it).
+      test.skip(s.kind === 'emptyState' && !patch && s.theme !== DEFAULT_THEME, `${s.kind} of ${s.theme} needs a fixture (the page without a class shows the default theme)`);
+      const host = s.kind === 'emptyState' ? DEFAULT_THEME : hostKey(s.theme);
       expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: hostKey(s.theme) })).status).toBe(200);
       await prepareLesson(teacher, c3A, s.counter);
-      const ctx = await reviewPage(browser, s, patch);
+      const ctx = await reviewPage(browser, s, host, patch);
       try {
         const page = await ctx.newPage();
         await login(page, 'english');
-        await page.goto('/classroom');
-        await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
-        await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
-        await expect(page.locator('.cc-student-card').first()).toBeVisible();
-        await expect(page.locator('html')).toHaveAttribute('data-theme', hostKey(s.theme));
-        await page.addStyleTag({ content: '.cc-toast { visibility: hidden !important; }' });
-        await page.evaluate(() => document.fonts.ready);
-        // Pictures decoded before the shot.
-        await page.waitForFunction(() => [...document.images].every((i) => i.complete));
-        await page.waitForTimeout(400);
         let shot: Buffer;
-        if (s.kind === 'closeup') {
-          const b = (await page.locator('[data-box="routine"]').first().boundingBox())!;
-          shot = await page.screenshot({ clip: { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), width: b.width + 36, height: b.height + 36 } });
-        } else shot = await page.screenshot();
+        if (s.kind === 'picker') {
+          // The theme picker of the class's Display section (teacher area), the fixture on its host's card.
+          await page.goto('/teacher/classes');
+          await page.getByLabel('Class', { exact: true }).selectOption({ label: '3-A · English' });
+          const section = page.getByTestId('class-display');
+          await expect(section.getByTestId(`theme-option-${host}`)).toHaveAttribute('aria-checked', 'true');
+          await settle(page);
+          shot = await section.screenshot();
+        } else if (s.kind === 'emptyState') {
+          // "No classes yet": the classroom of a teacher without classes (the class list answered empty here).
+          await ctx.route('**/api/teacher/contexts', (route) => route.fulfill({ json: { contexts: [] } }));
+          await page.goto('/classroom');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', host);
+          const empty = page.locator('.cc-classroom__main > .cc-card').first();
+          await expect(empty).toBeVisible();
+          await settle(page);
+          shot = await page.screenshot();
+        } else {
+          await page.goto('/classroom');
+          await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
+          await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+          await expect(page.locator('.cc-student-card').first()).toBeVisible();
+          await expect(page.locator('html')).toHaveAttribute('data-theme', host);
+          if (s.kind === 'endLesson') {
+            await page.getByRole('button', { name: 'End lesson', exact: true }).click();
+            await expect(page.getByTestId('end-lesson')).toBeVisible();
+          }
+          await settle(page);
+          if (s.kind === 'closeup') {
+            const b = (await page.locator('[data-box="routine"]').first().boundingBox())!;
+            shot = await page.screenshot({ clip: { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), width: b.width + 36, height: b.height + 36 } });
+          } else shot = await page.screenshot();
+        }
         const { missing } = await writeSheet(dir, s, shot);
         if (missing.length) test.info().annotations.push({ type: 'missing mockup', description: missing.join(', ') });
       } finally {
