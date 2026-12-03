@@ -121,6 +121,12 @@ describe('Admin → Notifications (S40, D-228)', () => {
     const { unmount } = render(wrap('en'));
     await screen.findByText(en['notifications.empty']);
     expect(screen.getByText(en['notifications.admin.emptyBody'])).toBeTruthy();
+    // S56h review fix: the page also receives theme proposals, and its intro and empty text say so.
+    expect(screen.getByText(en['notifications.admin.intro'])).toBeTruthy();
+    for (const key of ['notifications.admin.intro', 'notifications.admin.emptyBody'] as const) {
+      expect(en[key]).toMatch(/themes that wait for your approval/u);
+      expect(tr[key]).toMatch(/onayınızı bekleyen tema/u);
+    }
     unmount();
     items = [item()];
     render(wrap('tr'));

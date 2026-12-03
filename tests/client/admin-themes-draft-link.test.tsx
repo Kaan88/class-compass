@@ -207,6 +207,45 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: en['themes.imported.heading'] })));
   });
 
+  it('after an enable from the linked preview, a preview opened later from the table leaves the focus on its button (review fix)', async () => {
+    themes = [summary()];
+    search = { draft: KEY };
+    render(wrap('en'));
+    fireEvent.click(await screen.findByTestId('theme-preview-enable'));
+    await waitFor(() => expect(screen.queryByTestId('theme-preview-decide')).toBeNull());
+    fireEvent.click(within(screen.getByTestId('theme-package-preview')).getByRole('button', { name: en['themes.preview.close'] }));
+    expect(screen.queryByTestId('theme-package-preview')).toBeNull();
+    const previews = screen.getAllByRole('button', { name: en['themes.action.preview'] });
+    const button = previews[previews.length - 1]!;
+    button.focus();
+    fireEvent.click(button);
+    const preview = await screen.findByTestId('theme-package-preview');
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(button);
+    expect(within(preview).queryByTestId('theme-preview-state')).toBeNull();
+  });
+
+  it.each([
+    ['en', 'enabled', en],
+    ['tr', 'enabled', tr],
+    ['en', 'disabled', en],
+  ] as const)('a link to a theme that was already decided says so in the preview (%s, %s; review fix)', async (locale, status, messages) => {
+    themes = [summary({ status })];
+    search = { draft: KEY };
+    render(wrap(locale));
+    const preview = await screen.findByTestId('theme-package-preview');
+    expect(within(preview).queryByTestId('theme-preview-decide')).toBeNull();
+    expect(within(preview).getByTestId('theme-preview-state').textContent).toBe(messages[`notifications.admin.themeState.${status}`]);
+  });
+
+  it('after an enable from the linked preview the preview says the theme is enabled', async () => {
+    themes = [summary()];
+    search = { draft: KEY };
+    render(wrap('en'));
+    fireEvent.click(await screen.findByTestId('theme-preview-enable'));
+    expect((await screen.findByTestId('theme-preview-state')).textContent).toBe(en['notifications.admin.themeState.enabled']);
+  });
+
   it('a preview opened from the table takes no focus and shows no decision buttons', async () => {
     themes = [summary()];
     render(wrap('en'));

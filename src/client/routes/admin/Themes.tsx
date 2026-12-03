@@ -451,8 +451,12 @@ export function ThemePackagePreview({
     h.focus({ preventScroll: true });
     h.closest('section')?.scrollIntoView?.({ block: 'start' });
   }, [focusOnOpen, themeKey]);
+  // Only a new request moves the focus: a preview opened later starts from the page's current count and stays put.
+  const focusSeen = useRef(focusRequest);
   useEffect(() => {
-    if (focusRequest) heading.current?.focus({ preventScroll: true });
+    if (focusRequest === focusSeen.current) return;
+    focusSeen.current = focusRequest;
+    heading.current?.focus({ preventScroll: true });
   }, [focusRequest]);
   const [celebrate, setCelebrate] = useState(0);
   // The preview's own Motion on/off (S17a): starts like this device (off with reduced motion).
@@ -832,7 +836,7 @@ export function ThemesPage() {
           onClose={() => setShown(null)}
           focusOnOpen={fromLink !== null && shown === previewKey(fromLink)}
           focusRequest={previewFocus}
-          actions={linked && shown === previewKey(linked.key) && linked.status === 'draft' ? (
+          actions={linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
               <Button size="small" variant="primary" onPress={() => void enableLinked(linked)} data-testid="theme-preview-enable">
                 {t('themes.action.enable')}
@@ -842,7 +846,12 @@ export function ThemesPage() {
                 {t('themes.action.delete')}
               </Button>
             </div>
-          ) : null}
+          ) : (
+            // Already decided (by another administrator, or disabled later): say so instead of no buttons at all.
+            <p className="cc-muted" data-testid="theme-preview-state">
+              {t(`notifications.admin.themeState.${linked.status}`)}
+            </p>
+          )) : null}
         />
       ) : null}
 
