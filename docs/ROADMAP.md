@@ -736,7 +736,8 @@ The creator stays; every part is now a picture layer from the owner's set. Decis
 - [x] The SVG avatar code (`AvatarArt.tsx` 1,362 lines) and its tests are replaced; precache of the layers in the staff app's worker
 - [x] Tests: `tests/client/avatars-pictures.test.ts`, picker, defaults and badges tests; `e2e/avatar-fixtures.spec.ts` against the 54 approved renders (worst MAD 1.48, worst share 0.16 %)
 - [ ] Real-device check of avatars on the classroom display, a phone and the hall board, light and dark, in a few themes (owner)
-- [ ] Turkish eye-colour names confirmed by a native speaker; owner confirms the two simplifications of D-309 (no body rim, no hat edge)
+- [ ] Turkish eye-colour names confirmed by a native speaker; owner confirms the two simplifications of D-309 (no body rim, no hat edge) and **the consequence of D-312 (review M3):** 6 of the 120 ready-made avatars (horns, boxy, antennae, astronaut, starKid, basketball) and about 5.4 % of generated avatars lose the backpack they had, because their species has no back mount in the art; keep it, or ask for back mounts for these species
+- [x] Review fixes (renderer queue that survives a failed draw and skips stale jobs, smaller cache on small devices, retry when online, stricter avatar writes, golden eye colours, plan-level face colour tests, face-box pixel metric, stale docs); rollback note for `eyeColor` in OPERATIONS and D-310
 - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (only win32 regenerated)
 - [ ] Test site, then production only on the owner's word
 

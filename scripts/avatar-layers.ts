@@ -2,7 +2,7 @@
  * Converts the avatar layer art (S53, D-309) into what the client ships.
  *
  *   node scripts/avatar-layers.ts <folder with manifest.json and the 1024 x 1024 layer PNGs>
- *   node scripts/avatar-layers.ts <folder> --check      (reads, converts in memory, compares; writes nothing)
+ *   node scripts/avatar-layers.ts <folder> --check      (reads and converts every layer in memory to prove the folder converts; compares nothing with the files in the repository and writes nothing)
  *
  * Input: the owner's "elementary" avatar set (a flat folder of transparent 1024 x 1024 PNG layers that
  * all line up on one template, and `manifest.json`, the specification: draw order, tint rules, anchors).
@@ -127,4 +127,4 @@ for (const [i, l] of layers.entries()) {
   compact.layers.push({ f: names[i], part: l.part, key: l.key, z: l.zIndex, o: l.orderWithinZ, tint: l.tint, opacity: l.opacity, when: l.when, place: l.placement, x: x0 * 2, y: y0 * 2 });
 }
 if (!check) writeFileSync(join(root, 'layers.json'), JSON.stringify(compact) + '\n');
-console.log(`${layers.length} layers, ${(total / 1024).toFixed(0)} KB as WebP${check ? ' (check only, nothing written)' : ''}`);
+console.log(`${layers.length} layers, ${(total / 1024).toFixed(0)} KB as WebP${check ? ' (check only: converted in memory, nothing compared, nothing written)' : ''}`);
