@@ -32,6 +32,8 @@ import { Tabs } from '../../ui/Tabs.tsx';
 import { ClassLanguageSelect, StudentPageLanguageSelect, studentPageOverride } from '../../ui/ClassLanguageSelect.tsx';
 import type { ClassLanguage } from '../../../shared/classLanguage.ts';
 import { ThemeNameLabel, ThemePicker, ThemePreview } from '../../ui/ThemePreview.tsx';
+import { themeOf } from '../../themes/registry.ts';
+import { simpleLookApplies } from '../../themes/simpleLook.ts';
 import { moduleLabelKey } from '../teacher/Classes.tsx';
 import { isSchoolModule } from '../../../shared/modules.ts';
 import { ADMIN } from './Admin.tsx';
@@ -477,6 +479,7 @@ interface ClassDraft {
   timezone: string;
   soundsEnabled: boolean;
   animationsEnabled: boolean;
+  simpleLook: boolean;
   mainLanguage: 'en' | 'tr';
   secondLanguageEnabled: boolean;
   studentPage: ClassLanguage | null;
@@ -494,6 +497,7 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
     timezone: cls?.timezone ?? '',
     soundsEnabled: cls?.soundsEnabled ?? true,
     animationsEnabled: cls?.animationsEnabled ?? true,
+    simpleLook: cls?.simpleLook ?? false,
     mainLanguage: cls?.mainLanguage ?? 'en',
     secondLanguageEnabled: cls?.secondLanguageEnabled ?? false,
     studentPage: cls ? studentPageOverride(cls) : null,
@@ -517,6 +521,7 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
           timezone: d.timezone.trim() || null,
           soundsEnabled: d.soundsEnabled,
           animationsEnabled: d.animationsEnabled,
+          simpleLook: d.simpleLook,
           mainLanguage: d.mainLanguage,
           secondLanguageEnabled: d.secondLanguageEnabled,
           studentPage: d.studentPage,
@@ -549,6 +554,10 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
       <StudentPageLanguageSelect value={d.studentPage} onChange={(v) => set({ studentPage: v })} />
       <Toggle label={t('classes.sounds')} isSelected={d.soundsEnabled} onChange={(v) => set({ soundsEnabled: v })} />
       <Toggle label={t('classes.animations')} description={t('classes.animationsHint')} isSelected={d.animationsEnabled} onChange={(v) => set({ animationsEnabled: v })} />
+      {/* Simple look (S56f, D-330): only for a picture theme until S58a; the stored value is sent back either way. */}
+      {simpleLookApplies(themeOf(d.theme)) ? (
+        <Toggle label={t('classDisplay.simpleLook')} description={t('classDisplay.simpleLookHint')} isSelected={d.simpleLook} onChange={(v) => set({ simpleLook: v })} />
+      ) : null}
       {error ? <Alert>{error}</Alert> : null}
       <DialogActions>
         <Button onPress={onDone}>{t('common.cancel')}</Button>

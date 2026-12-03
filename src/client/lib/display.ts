@@ -30,6 +30,12 @@ export interface DisplayState {
    * and pattern, without a scene behind tables and forms.
    */
   classScreen: boolean;
+  /**
+   * Simple look (S56f, D-330, THM-7): the class (classroom) or one of the child's classes (student
+   * page) tones its theme down to the Calm decoration level. `data-deco` on <html> says so: `calm`
+   * while it is on, `theme` (the theme's own level) otherwise. Off outside those screens.
+   */
+  simpleLook: boolean;
 }
 
 const SOUND_KEY = 'cc.deviceSounds';
@@ -41,7 +47,7 @@ function readDeviceSounds(): boolean {
   }
 }
 
-let state: DisplayState = { theme: DEFAULT_THEME, classAnimations: true, classSounds: true, deviceSounds: true, soundVolume: 80, timeUpSound: 'voice', timeUpClip: false, textScale: 100, locale: 'en', classScreen: false };
+let state: DisplayState = { theme: DEFAULT_THEME, classAnimations: true, classSounds: true, deviceSounds: true, soundVolume: 80, timeUpSound: 'voice', timeUpClip: false, textScale: 100, locale: 'en', classScreen: false, simpleLook: false };
 let initialised = false;
 const listeners = new Set<() => void>();
 
@@ -51,6 +57,7 @@ function apply() {
   html.dataset.theme = state.theme;
   html.dataset.motion = state.classAnimations ? 'on' : 'off';
   html.dataset.sounds = state.classSounds && state.deviceSounds ? 'on' : 'off';
+  html.dataset.deco = state.simpleLook ? 'calm' : 'theme';
   html.lang = state.locale;
   html.style.setProperty('--cc-text-scale', String(Math.min(200, Math.max(80, state.textScale)) / 100));
   // For layout rules that only change at a large text size (the admin top bar on a phone, S14i).

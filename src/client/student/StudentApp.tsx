@@ -459,7 +459,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   const q = useQuery({ queryKey: STUDENT_PAGE_KEY, queryFn: () => call(studentPage, {}) });
   useEffect(() => {
     // The class switches are applied before anything is celebrated (the celebration effect below runs after this one).
-    if (q.data) setDisplay({ theme: q.data.theme, classAnimations: q.data.display.animations, classSounds: q.data.display.sounds, soundVolume: q.data.display.soundVolume });
+    if (q.data) setDisplay({ theme: q.data.theme, classAnimations: q.data.display.animations, classSounds: q.data.display.sounds, soundVolume: q.data.display.soundVolume, simpleLook: q.data.display.simpleLook === true });
     if (q.data) onLanguage(q.data.language);
   }, [q.data, onLanguage]);
   // S26c (D-191): once the page has rendered, fetch the lazy writing screens; one opened after that renders at once.

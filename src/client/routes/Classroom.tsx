@@ -176,13 +176,14 @@ function ClassroomScreen({
   useEffect(() => {
     if (!active) return;
     const hasClip = contexts.data?.timeUpClip ?? false;
-    setDisplay({ theme: active.theme, classAnimations: active.animationsEnabled, classSounds: active.soundsEnabled, soundVolume: active.soundVolume, timeUpSound: active.timeUpSound, timeUpClip: hasClip });
+    // `=== true`: a class list cached offline before Simple look existed has no such field (S56f).
+    setDisplay({ theme: active.theme, classAnimations: active.animationsEnabled, classSounds: active.soundsEnabled, soundVolume: active.soundVolume, timeUpSound: active.timeUpSound, timeUpClip: hasClip, simpleLook: active.simpleLook === true });
     preloadTimeUp(active.timeUpSound, hasClip);
   }, [active, contexts.data?.timeUpClip]);
   // The theme's scene and ambient layer are drawn only while the classroom screen shows (S17b, D-168).
   useEffect(() => {
     setDisplay({ classScreen: true });
-    return () => setDisplay({ theme: DEFAULT_THEME, classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false });
+    return () => setDisplay({ theme: DEFAULT_THEME, classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false, simpleLook: false });
   }, []);
 
   // The needs-attention tray names the class of every refused command (LES-4).
