@@ -88,4 +88,15 @@ describe('solid markers on cards (S56a review, D-320)', () => {
     expect(surfaces.map((x) => x.f).some((f) => f.endsWith('ClassroomTopBar.tsx'))).toBe(true);
     expect(surfaces.filter((x) => !x.tag.includes(SOLID_ATTRIBUTE)).map((x) => `${x.f}: ${x.tag.replace(/\s+/gu, ' ')}`)).toEqual([]);
   });
+
+  it('the board layout editor marks its toolbar, every frame bar and the dock list', () => {
+    // The editor's pieces sit outside the box bodies (Board.tsx renders the frame and the dock beside
+    // the body, and the dock row's body is unmarked), so each piece with text or controls marks itself.
+    const src = readFileSync(join(ROOT, 'src/client/modules/lessons/board/LayoutEditor.tsx'), 'utf8');
+    const roots = ['cc-layout-toolbar', 'cc-layout-frame__bar', 'cc-layout-dock'].map((cls) => {
+      const m = new RegExp(`<div className="${cls}"`, 'u').exec(src);
+      return { cls, tag: m ? openingTag(src, m.index) : null };
+    });
+    expect(roots.filter((r) => !r.tag?.includes(SOLID_ATTRIBUTE)).map((r) => r.cls)).toEqual([]);
+  });
 });

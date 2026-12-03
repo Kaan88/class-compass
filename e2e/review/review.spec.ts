@@ -11,14 +11,16 @@
  * `/__review-art/` are served here from `CC_MOCKUP_DIR`. A theme key that is not registered yet (before
  * S56g) is shown on the Explorer key with the fixture's values.
  *
- * The server runs with the demo history at the mockups' clock (03:49 in Istanbul) with fixed ids
- * (playwright.review.config.ts), and every lesson starts with the whole class present, so the routine,
- * the labels, the attendance line and the clock are the mockups' content; the server's test clock is
- * pinned again before each screen and the browser runs at the same fixed moment. Known differences that
- * the tool cannot reproduce (the spike's database is gone and its seed was never recorded) are named in
- * every sheet's caption: the star totals and counts on the cards and the quote of the day (chosen from
- * the class id). They are content, not layout: the "same place" checks of S56b–d compare boxes, not
- * these numbers and words.
+ * The server runs with the demo history at the round 4 mockups' clock (03:49 in Istanbul) with fixed
+ * ids (playwright.review.config.ts), and every lesson starts with the whole class present, so the
+ * routine, the labels and the attendance line are the mockups' content, and so is the clock on the
+ * sheets whose mockup is a round 4 shot (`shots4/`); the server's test clock is pinned again before each
+ * screen and the browser runs at the same fixed moment. Known differences are named in the sheet's
+ * second caption line (`knownDifferences` in screens.ts): the star totals and counts on the cards and the
+ * quote of the day (chosen from the class id), which the tool cannot reproduce (the spike's database is
+ * gone and its seed was never recorded), and the clock and date where the mockup is not a round 4 shot
+ * (the Explorer `shots2/` boards read 03:07). They are content, not layout: the "same place" checks of
+ * S56b–d compare boxes, not these numbers and words.
  *
  * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. A sheet shot on
  * a host key (a theme not registered yet, before S56g) says so in its caption: the picker card then
@@ -33,7 +35,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEFAULT_THEME, THEME_KEYS } from '../../src/shared/themes.ts';
 import { api, ensurePin, login } from '../helpers.ts';
 import { FIXTURES, type ReviewPatchJson } from './fixtures.ts';
-import { SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
+import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const MOCKUPS = path.resolve(process.env.CC_MOCKUP_DIR ?? path.join(os.homedir(), 'Documents', 'class-compass-art', 'theme-spike'));
@@ -130,15 +132,6 @@ async function settle(page: Page) {
   await page.waitForTimeout(400);
 }
 
-/**
- * Content the tool cannot make the same as the mockups' (the spike's database and seed are gone), per
- * screen kind that shows it; written into the sheet's caption so nobody reads it as a layout difference.
- */
-const KNOWN_DIFFERENCES: Partial<Record<ReviewScreen['kind'], string>> = {
-  board: 'star totals and counts on the cards, the quote of the day',
-  closeup: 'star totals and counts on the cards',
-};
-
 /** Writes `<id>-actual.png` and `<id>-sheet.png` (mockup | actual, same height, a caption bar on top). */
 async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: string) {
   fs.writeFileSync(path.join(dir, `${s.id}-actual.png`), actual);
@@ -150,8 +143,8 @@ async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: st
   const mock = left ? await sharp(left.file!).resize(w, h, { fit: 'contain', background: '#ffffff' }).png().toBuffer() : await sharp({ create: { width: w, height: h, channels: 3, background: '#eeeeee' } }).png().toBuffer();
   const esc = (t: string) => t.replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | shown on the ${host} key until S56g registers ${s.theme} (labels read ${host})` : ''}`;
-  const known = KNOWN_DIFFERENCES[s.kind];
-  const second = known ? `Known content differences (not layout; the spike's database and seed were not kept): ${known}` : '';
+  const known = knownDifferences(s, left?.r);
+  const second = known.length ? `Known content differences (not layout): ${known.join('; ')}` : '';
   const bar = second ? 100 : 64;
   const svg = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${bar}"><rect width="100%" height="100%" fill="#1d2033"/><text x="16" y="40" font-family="Segoe UI, sans-serif" font-size="24" fill="#ffffff">${esc(caption)}</text>${second ? `<text x="16" y="78" font-family="Segoe UI, sans-serif" font-size="22" fill="#ffd98a">${esc(second)}</text>` : ''}</svg>`,

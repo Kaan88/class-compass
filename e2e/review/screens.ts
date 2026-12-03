@@ -125,5 +125,31 @@ export const SCREENS: readonly ReviewScreen[] = [
   ...THEMES.map((t) => row(t, 'hallBoard', 'full', [], 'owner', 0)),
 ];
 
+/**
+ * The mockups whose clock the review server runs at (playwright.review.config.ts: 03:49 in Istanbul on
+ * 2026-12-03). Only the round 4 shots (`shots4/`) were taken at that moment; every other reference shows
+ * another clock (`shots3/` 03:48, the Explorer `shots2/` boards 03:07, the older shots their own moments).
+ */
+export const CLOCK_REFS = 'shots4/';
+/** Screen kinds that show the classroom top bar's clock and date. */
+const CLOCK_KINDS: ReadonlySet<ReviewKind> = new Set(['board', 'closeup', 'celebration', 'freeRect', 'endLesson', 'emptyState']);
+/** Content the spike's database held and its seed never recorded, per screen kind that shows it. */
+const CONTENT_DIFFERENCES: Partial<Record<ReviewKind, string>> = {
+  board: "star totals and counts on the cards, the quote of the day (the spike's database and seed were not kept)",
+  closeup: "star totals and counts on the cards (the spike's database and seed were not kept)",
+};
+
+/**
+ * What a sheet's actual side cannot show the same as its mockup `ref` (the sheet's left side), written
+ * into the sheet's second caption line so nobody reads it as a layout difference (S56a review, D-323).
+ */
+export function knownDifferences(s: ReviewScreen, ref: string | undefined): string[] {
+  const out: string[] = [];
+  const content = CONTENT_DIFFERENCES[s.kind];
+  if (content) out.push(content);
+  if (ref && CLOCK_KINDS.has(s.kind) && !ref.startsWith(CLOCK_REFS)) out.push("the clock and the date (this mockup was shot at another moment; the tool runs at the round 4 shots' 03:49)");
+  return out;
+}
+
 /** The smoke test of the tool itself (S56a): a fixture Deep Sea board at Calm against its mockup. */
 export const SMOKE = SCREENS.find((s) => s.id === 'deepsea-board-calm')!;

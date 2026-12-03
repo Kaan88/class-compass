@@ -9,9 +9,10 @@
  *
  * The content follows the mockups' (S56a review): the spike shot them on the demo school WITH its demo
  * history (routines, dock and box labels), so this server seeds it too (E2E_DEMO_HISTORY=1), at the
- * mockups' clock (E2E_FIXED_NOW, also the browser's clock) with fixed demo ids (CC_TEST_ID_SEED); all
- * three are honoured only under NODE_ENV=test. Stars on the cards and the quote cannot be reproduced
- * (the spike's database and seed were not kept); each sheet's caption names them (review.spec.ts).
+ * round 4 mockups' clock (E2E_FIXED_NOW, also the browser's clock) with fixed demo ids (CC_TEST_ID_SEED);
+ * all three are honoured only under NODE_ENV=test. Stars on the cards and the quote cannot be reproduced
+ * (the spike's database and seed were not kept), and mockups from other rounds read another clock; each
+ * sheet's caption names what differs (`knownDifferences` in e2e/review/screens.ts).
  *
  *   CC_REVIEW_DIR=<folder> npm run theme:review                    (every screen that can be shot)
  *   CC_REVIEW_DIR=<folder> npm run theme:review -- -g deepsea-board-calm
@@ -20,7 +21,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import base from './playwright.config.ts';
 
-// The mockups' clock (round 3 and 4 shots read 03:48 and 03:49 in Istanbul on 2026-12-03).
+// The round 4 mockups' clock (shots4 reads 03:49 in Istanbul on 2026-12-03; other rounds read other times).
 process.env.E2E_FIXED_NOW ??= '2026-12-03T00:49:00.000Z';
 const port = Number(process.env.E2E_PORT);
 

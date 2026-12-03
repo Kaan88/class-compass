@@ -6,8 +6,8 @@
  * space to the engine: a sprite or the mascot could land on it (the brief's negative references).
  *
  * Screens: the classroom of 3-A before a lesson, every step of Start lesson (opened on the screen), the
- * board during the lesson, the classroom student card, the timer keypad, the Display popover, two dock
- * panels, End lesson and the lesson summary, the classroom without classes, the lock screen; the student page in the Full layout (home, my goals, one goal, new
+ * board during the lesson, the classroom student card, the timer keypad, the Display popover, the PIN
+ * dialog and the board's layout editor (toolbar, frame bars, dock list), two dock panels, End lesson and the lesson summary, the classroom without classes, the lock screen; the student page in the Full layout (home, my goals, one goal, new
  * goal, how is it going, show my work, class points, achievements, homework, avatar, avatar picture,
  * help) and in the Simple layout (class 2-D); the hall board. Fictional demo data only; Super Speakers'
  * switch is put back and the board link revoked in `finally`.
@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
-import { api, closeDock, ensurePin, login, openDock, studentLinkUrl } from './helpers.ts';
+import { api, closeDock, ensurePin, login, openDock, PIN, studentLinkUrl } from './helpers.ts';
 
 /** The dock panels the classroom test opens (their modules are switched on for it). */
 const DOCK_PANELS = ['classPoints', 'secret'] as const;
@@ -116,6 +116,23 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await expectAllSolid(d, 'Display popover');
     await d.keyboard.press('Escape');
     await expect(d.getByTestId('classroom-settings-popover')).toHaveCount(0);
+    // The board's layout editor (Display popover → Customise layout, behind the PIN): its toolbar, the
+    // frame bars and the dock list sit outside the box bodies.
+    await d.getByTestId('classroom-settings').click();
+    await d.getByTestId('customise-layout').click();
+    const pinDialog = d.getByTestId('pin-dialog');
+    await expect(pinDialog).toBeVisible();
+    await settled();
+    await expectAllSolid(d, 'PIN dialog');
+    await pinDialog.getByLabel('Enter your PIN').fill(PIN);
+    await pinDialog.getByLabel('Enter your PIN').press('Enter');
+    const editor = d.getByTestId('layout-editor');
+    await expect(editor).toBeVisible();
+    await expect(d.getByTestId('layout-dock')).toBeVisible();
+    await settled();
+    await expectAllSolid(d, 'layout editor');
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     // Two dock panels full screen (a dialog over the board); a missing button fails here.
     for (const panel of DOCK_PANELS) {
       await expect(d.getByTestId(`dock-${panel}`), `the ${panel} dock button`).toBeVisible();
