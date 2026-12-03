@@ -27,6 +27,7 @@ export const AvatarArt = memo(function AvatarArt({ spec, size, title, zoom }: { 
   const ref = useRef<HTMLCanvasElement>(null);
   const epoch = useThemeEpoch();
   const [px, setPx] = useState(0);
+  const [retry, setRetry] = useState(0);
 
   // The pixel size of the box. 0 (hidden) draws nothing until the box has a size.
   useLayoutEffect(() => {
@@ -45,24 +46,37 @@ export const AvatarArt = memo(function AvatarArt({ spec, size, title, zoom }: { 
   useEffect(() => {
     if (!px || !canDraw()) return;
     let alive = true;
+    let failed = false;
+    const ctl = new AbortController(); // a draw nobody waits for any more is skipped by the renderer
+    const again = () => setRetry((n) => n + 1);
     void import('./render.ts')
       .then(async (r) => {
         const el = ref.current;
         if (!el) return;
-        const done = await r.renderAvatar(shown, r.paletteOf(el), px, zoom === 'face');
+        const done = await r.renderAvatar(shown, r.paletteOf(el), px, zoom === 'face', ctl.signal);
         const target = ref.current;
-        if (!alive || !done || !target) return;
+        if (!alive) return;
+        if (!done) failed = true;
+        if (!done || !target) return;
         if (target.width !== px) target.width = target.height = px;
         const ctx = target.getContext('2d');
         if (!ctx) return;
         ctx.clearRect(0, 0, px, px);
         ctx.drawImage(done, 0, 0);
       })
-      .catch(() => undefined); // offline and not cached yet: the box stays empty until the next try
+      .catch(() => {
+        failed = true; // offline and the chunk or a picture is not cached yet
+      })
+      .finally(() => {
+        // The box stays empty until the browser is online again, then it tries once more.
+        if (alive && failed) window.addEventListener('online', again, { once: true });
+      });
     return () => {
       alive = false;
+      ctl.abort();
+      window.removeEventListener('online', again);
     };
-  }, [shown, px, zoom, epoch]);
+  }, [shown, px, zoom, epoch, retry]);
 
   const css = size ?? '100%';
   return <canvas ref={ref} className="cc-avatar-art" style={{ width: css, height: css }} role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-label={title} data-zoom={zoom} />;

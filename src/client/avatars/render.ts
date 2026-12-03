@@ -9,7 +9,7 @@
  *   drawn at the target size on a scratch canvas, then only the pixels of its own box are multiplied: the
  *   work is proportional to the size shown (a 48 px card costs a few thousand pixels per layer).
  * - Finished avatars are cached by (state, theme colours, pixel size, view) in an LRU bounded by pixels, and
- *   identical requests share one job; drawing is queued and time-sliced (about 8 ms per slice) so thirty
+ *   identical requests share one job; drawing is queued and time-sliced (a slice runs jobs for about 8 ms; one job is a whole avatar) so thirty
  *   avatars on the classroom board never block the main thread for long.
  */
 import { MANIFEST_PALETTE, faceView, filesOf, FULL_VIEW, paletteSignature, planOf, stateOf, type AvatarPalette, type Op, type Plan, type State, type View } from './compose.ts';
@@ -75,11 +75,23 @@ function loadPicture(f: string): Promise<Picture | null> {
 const canvasOf = (px: number, readback = false) => {
   const c = document.createElement('canvas');
   c.width = c.height = px;
-  const ctx = c.getContext('2d', readback ? { willReadFrequently: true } : undefined)!;
+  const ctx = c.getContext('2d', readback ? { willReadFrequently: true } : undefined);
+  // Null happens under canvas memory pressure (iOS): the job fails (resolves null) instead of throwing on.
+  if (!ctx) throw new Error('canvas context unavailable');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   return { c, ctx };
 };
+
+/** One scratch canvas for tinting, reused by every draw (a draw only touches the box it clears again), grown when a larger size is asked. */
+let scratchCanvas: ReturnType<typeof canvasOf> | null = null;
+function scratchFor(px: number): ReturnType<typeof canvasOf> {
+  if (!scratchCanvas || scratchCanvas.c.width < px) {
+    scratchCanvas = null; // let the old one go before asking for a bigger one
+    scratchCanvas = canvasOf(px, true);
+  }
+  return scratchCanvas;
+}
 
 /** Sets `ctx` so a point of the 1024 canvas lands where the op puts it. */
 function place(ctx: CanvasRenderingContext2D, op: Op, view: View, k: number): void {
@@ -133,7 +145,6 @@ function boxOf(op: Op, img: Picture, s: { sw: number; dx: number }, view: View, 
 export function drawPlan(plan: Plan, images: ReadonlyMap<string, Picture>, px: number, view: View): HTMLCanvasElement {
   const { c: out, ctx } = canvasOf(px);
   const k = px / view.side;
-  let scratch: ReturnType<typeof canvasOf> | null = null;
   ctx.fillStyle = plan.bg;
   ctx.fillRect(0, 0, px, px);
   const veil = () => {
@@ -159,14 +170,14 @@ export function drawPlan(plan: Plan, images: ReadonlyMap<string, Picture>, px: n
     }
     const box = boxOf(op, img, s, view, k, px);
     if (!box) return;
-    scratch ??= canvasOf(px, true);
+    const scratch = scratchFor(px);
     const sc = scratch.ctx;
     sc.setTransform(1, 0, 0, 1, 0, 0);
     sc.clearRect(box.x, box.y, box.w, box.h);
     place(sc, op, view, k);
     sc.drawImage(img, s.sx, 0, s.sw, img.naturalHeight, s.dx, op.y, dw, dh);
     sc.setTransform(1, 0, 0, 1, 0, 0);
-    // Multiply the colour channels (alpha untouched): v * tint / 255, half up.
+    // Multiply the colour channels (alpha untouched): v * tint / 255, rounded to the nearest.
     const data = sc.getImageData(box.x, box.y, box.w, box.h);
     const px4 = data.data;
     const r = parseInt(op.tint.slice(1, 3), 16);
@@ -174,9 +185,9 @@ export function drawPlan(plan: Plan, images: ReadonlyMap<string, Picture>, px: n
     const b = parseInt(op.tint.slice(5, 7), 16);
     for (let j = 0; j < px4.length; j += 4) {
       if (px4[j + 3] === 0) continue;
-      px4[j] = (px4[j]! * r + 127) / 255;
-      px4[j + 1] = (px4[j + 1]! * g + 127) / 255;
-      px4[j + 2] = (px4[j + 2]! * b + 127) / 255;
+      px4[j] = Math.round((px4[j]! * r) / 255);
+      px4[j + 1] = Math.round((px4[j + 1]! * g) / 255);
+      px4[j + 2] = Math.round((px4[j + 2]! * b) / 255);
     }
     sc.putImageData(data, box.x, box.y);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -207,14 +218,28 @@ function enqueue(job: () => void): void {
   pumping = true;
   const slice = () => {
     const t0 = performance.now();
-    while (queue.length && performance.now() - t0 < 8) queue.shift()!();
-    if (queue.length) setTimeout(slice, 0);
-    else pumping = false;
+    try {
+      while (queue.length && performance.now() - t0 < 8) {
+        try {
+          queue.shift()!();
+        } catch {
+          // a job that throws must not stop the others (a job settles itself, see renderState)
+        }
+      }
+    } finally {
+      if (queue.length) setTimeout(slice, 0);
+      else pumping = false;
+    }
   };
   setTimeout(slice, 0);
 }
 
-const PIXEL_BUDGET = 24_000_000; // about 96 MB of finished avatars
+/** Pixels of finished avatars kept: 24 million (about 96 MB), a third of that on a touch device or one with 4 GB or less. */
+export const pixelBudgetFor = (coarsePointer: boolean, memoryGb: number | undefined): number => (coarsePointer || (memoryGb !== undefined && memoryGb <= 4) ? 8_000_000 : 24_000_000);
+const PIXEL_BUDGET = pixelBudgetFor(
+  typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+  typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+);
 const cache = new Map<string, HTMLCanvasElement>();
 let cachedPixels = 0;
 function remember(key: string, c: HTMLCanvasElement): void {
@@ -226,13 +251,21 @@ function remember(key: string, c: HTMLCanvasElement): void {
     cachedPixels -= oc.width * oc.height;
   }
 }
-const jobs = new Map<string, Promise<HTMLCanvasElement | null>>();
+/** A drawing in progress. `refs` counts the callers that still want it: a caller with a signal lets go when it aborts, one without never does. */
+type Job = { promise: Promise<HTMLCanvasElement | null>; refs: number };
+const jobs = new Map<string, Job>();
 
-/** A finished avatar canvas (cached), or null when a picture could not be loaded. */
-export const renderAvatar = (spec: AvatarSpecValue, palette: AvatarPalette, px: number, zoom: boolean): Promise<HTMLCanvasElement | null> => renderState(stateOf(spec), palette, px, zoom);
+/**
+ * A finished avatar canvas (cached), or null when a picture could not be loaded, the canvas could not be made, or
+ * every caller gave up. Abort `signal` when the component no longer shows this avatar: a job nobody wants is
+ * skipped, so stale previews never delay the current ones.
+ */
+export const renderAvatar = (spec: AvatarSpecValue, palette: AvatarPalette, px: number, zoom: boolean, signal?: AbortSignal): Promise<HTMLCanvasElement | null> =>
+  renderState(stateOf(spec), palette, px, zoom, signal);
 
 /** The same for the manifest's own options (the fixture check draws specs a person cannot make in the creator). */
-export function renderState(state: State, palette: AvatarPalette, px: number, zoom: boolean): Promise<HTMLCanvasElement | null> {
+export function renderState(state: State, palette: AvatarPalette, px: number, zoom: boolean, signal?: AbortSignal): Promise<HTMLCanvasElement | null> {
+  if (signal?.aborted) return Promise.resolve(null);
   const key = `${JSON.stringify(state)}|${paletteSignature(state, palette)}|${px}|${zoom ? 'f' : 'a'}`;
   const hit = cache.get(key);
   if (hit) {
@@ -245,20 +278,34 @@ export function renderState(state: State, palette: AvatarPalette, px: number, zo
     const plan = planOf(state, palette);
     const view = zoom ? faceView(state) : FULL_VIEW;
     const files = filesOf(plan);
-    job = Promise.all(files.map(loadPicture)).then(
+    const mine: Job = { promise: Promise.resolve(null), refs: 0 };
+    mine.promise = Promise.all(files.map(loadPicture)).then(
       (loaded) =>
         new Promise<HTMLCanvasElement | null>((resolve) => {
-          if (loaded.some((p) => p === null)) return resolve(null);
+          if (mine.refs <= 0 || loaded.some((p) => p === null)) return resolve(null);
           const images = new Map(files.map((f, i) => [f, loaded[i]!]));
           enqueue(() => {
-            const c = drawPlan(plan, images, px, view);
-            remember(key, c);
-            resolve(c);
+            if (mine.refs <= 0) return resolve(null); // nobody wants it any more
+            try {
+              const c = drawPlan(plan, images, px, view);
+              remember(key, c);
+              resolve(c);
+            } catch {
+              resolve(null);
+            }
           });
         }),
     );
-    jobs.set(key, job);
-    void job.finally(() => jobs.delete(key));
+    job = mine;
+    jobs.set(key, mine);
+    void mine.promise.finally(() => {
+      if (jobs.get(key) === mine) jobs.delete(key);
+    });
   }
-  return job;
+  job.refs++;
+  if (signal) {
+    const held = job;
+    signal.addEventListener('abort', () => void held.refs--, { once: true });
+  }
+  return job.promise;
 }
