@@ -215,10 +215,16 @@ export const DigestSettings = z.object({
 });
 export type DigestSettings = z.infer<typeof DigestSettings>;
 
-/** Stored per teacher (user setting `notifications.settings`). Categories not stored use `DEFAULT_ON`. */
+export const DEFAULT_DIGEST_SETTINGS: DigestSettings = { enabled: false, hour: 16, includeNames: false };
+
+/**
+ * Stored per teacher (user setting `notifications.settings`). Categories not stored use `DEFAULT_ON`.
+ * S56i (D-352): the email switches below (and `digest`) are read and written through the email registry
+ * (`server/lib/emails.ts`) and shown on the Emails page; a request that leaves one out keeps its stored value.
+ */
 export const NotificationSettingsInput = z.object({
   categories: z.partialRecord(NotificationCategory, z.boolean()),
-  digest: DigestSettings,
+  digest: DigestSettings.optional(),
   lessonAutoEndedEmail: z.boolean().optional(),
   /** S56h (D-351): administrators: email me when a theme waits for approval (default on). */
   themeApprovalEmail: z.boolean().optional(),
@@ -228,6 +234,7 @@ export const NotificationSettingsInput = z.object({
 export type NotificationSettingsInput = z.infer<typeof NotificationSettingsInput>;
 
 export const NotificationSettings = NotificationSettingsInput.extend({
+  digest: DigestSettings.default(DEFAULT_DIGEST_SETTINGS),
   lessonAutoEndedEmail: z.boolean().default(true),
   themeApprovalEmail: z.boolean().default(true),
   themeDecidedEmail: z.boolean().default(true),
@@ -236,14 +243,14 @@ export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   categories: {},
-  digest: { enabled: false, hour: 16, includeNames: false },
+  digest: DEFAULT_DIGEST_SETTINGS,
   lessonAutoEndedEmail: true,
   themeApprovalEmail: true,
   themeDecidedEmail: true,
 };
 
 /** Is the category on for these settings (stored value, else the default)? */
-export const categoryOn = (s: NotificationSettings, c: NotificationCategory) => s.categories[c] ?? DEFAULT_ON[c];
+export const categoryOn = (s: Pick<NotificationSettings, 'categories'>, c: NotificationCategory) => s.categories[c] ?? DEFAULT_ON[c];
 
 /** Cuts student text to `max` characters (by code point) with an ellipsis. */
 export function snippetOf(text: string | null | undefined, max = SNIPPET_MAX): string | null {

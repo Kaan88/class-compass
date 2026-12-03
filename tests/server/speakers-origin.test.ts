@@ -123,8 +123,10 @@ describe('CSRF by endpoint path (D-157)', () => {
     const seen = new Set<string>();
     return registeredEndpoints.filter((e) => {
       const k = `${e.method} ${e.path}`;
-      // /mcp has its own Origin rule (bearer only, D-160): checked in its own test below.
-      if (e.method === 'GET' || e.access === 'mcp' || seen.has(k)) return false;
+      // /mcp has its own Origin rule (bearer only, D-160): checked in its own test below. A signed email link
+      // (S56i, D-352) reads no cookie, so no origin can borrow anything: an RFC 8058 one-click POST may come
+      // from a webmail page on its own origin (tests/server/email-preferences.test.ts).
+      if (e.method === 'GET' || e.access === 'mcp' || e.access === 'emailLink' || seen.has(k)) return false;
       seen.add(k);
       return true;
     });

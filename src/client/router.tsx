@@ -21,6 +21,7 @@ import { NotFoundPage, RootLayout } from './routes/Root.tsx';
 import { allTeacherPages } from './modules/registry.ts';
 import type { TeacherPageSearch } from './modules/types.ts';
 import { ProfilePage, TeacherLayout, TeacherMenu, TeacherPageView } from './routes/teacher/Teacher.tsx';
+import { EmailsPage } from './routes/Emails.tsx';
 
 /*
  * Administration screens and the component catalogue are code-split (D-038): they are only used on
@@ -39,6 +40,8 @@ const AdminStudentsPage = lazyRouteComponent(() => import('./routes/admin/Studen
 const AdminImportPage = lazyRouteComponent(() => import('./routes/admin/ImportAdmin.tsx'), 'AdminImportPage');
 const SuperSpeakersPage = lazyRouteComponent(() => import('./routes/admin/SuperSpeakers.tsx'), 'SuperSpeakersPage');
 const HolidaysPage = lazyRouteComponent(() => import('./routes/admin/Holidays.tsx'), 'HolidaysPage');
+// "Stop these emails" (S56i, D-352): public, opened from an email; loaded only then.
+const EmailStopPage = lazyRouteComponent(() => import('./routes/EmailStop.tsx'), 'EmailStopPage');
 const AdminNotificationsPage = lazyRouteComponent(() => import('./routes/admin/AdminNotifications.tsx'), 'AdminNotificationsPage');
 const AuditPage = lazyRouteComponent(() => import('./routes/admin/Audit.tsx'), 'AuditPage');
 const ThemesPage = lazyRouteComponent(() => import('./routes/admin/Themes.tsx'), 'ThemesPage');
@@ -199,6 +202,8 @@ const adminReports = createRoute({
 });
 const adminMaintenance = createRoute({ getParentRoute: () => adminRoute, path: 'maintenance', component: MaintenancePage });
 const adminProfile = createRoute({ getParentRoute: () => adminRoute, path: 'profile', component: ProfilePage });
+/** The Emails page (S56i, D-352); the teacher's is the core teacher page `emails`. */
+const adminEmails = createRoute({ getParentRoute: () => adminRoute, path: 'emails', component: EmailsPage });
 
 /**
  * Help: the bundled user guides (docs/guides), read-only, `?guide=<id>&lang=<en|tr>`. Signed-in
@@ -227,6 +232,22 @@ const ssoReturnRoute = createRoute({
   component: function SsoReturnRoute() {
     const search = ssoReturnRoute.useSearch();
     return <SsoReturnPage state={search.state} code={search.code} denied={search.error === 'access_denied'} />;
+  },
+});
+
+/**
+ * "Stop these emails" (S56i, D-352): `/email-stop?t=<token>`, public (no sign-in); opening it changes nothing,
+ * only its button does. `/emails` signs in first and then opens the Emails page of the account's role (the
+ * stop page's "Choose your emails" does not know the role).
+ */
+const emailStopRoute = createRoute({ getParentRoute: () => rootRoute, path: '/email-stop', component: EmailStopPage });
+const emailsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/emails',
+  beforeLoad: async (args) => {
+    const { me } = await requireSession(args);
+    if (me.role === 'admin') throw redirect({ to: '/admin/emails' });
+    throw redirect({ to: '/teacher/$page', params: { page: 'emails' } });
   },
 });
 
@@ -287,10 +308,12 @@ const routeTree = rootRoute.addChildren([
   googleReturnRoute,
   ssoReturnRoute,
   privacyRoute,
+  emailStopRoute,
+  emailsRoute,
   changePasswordRoute,
   classroomRoute,
   teacherRoute.addChildren([teacherIndex, teacherPage]),
-  adminRoute.addChildren([adminIndex, adminUsers, adminSettings, adminYears, adminHolidays, adminSubjects, adminClasses, adminAssignments, adminModules, adminStudents, adminImport, adminReports, adminSpeakers, adminThemes, adminAiTools, adminAssistant, adminMaintenance, adminNotifications, adminAudit, adminProfile]),
+  adminRoute.addChildren([adminIndex, adminUsers, adminSettings, adminYears, adminHolidays, adminSubjects, adminClasses, adminAssignments, adminModules, adminStudents, adminImport, adminReports, adminSpeakers, adminThemes, adminAiTools, adminAssistant, adminMaintenance, adminNotifications, adminAudit, adminProfile, adminEmails]),
   helpRoute,
   oauthConsentRoute,
   aiConnectionReturnRoute,

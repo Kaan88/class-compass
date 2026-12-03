@@ -281,11 +281,13 @@ export const getSettings = (ctx: RequestContext) => settingsView(ctx, getUserSet
 export function setSettings(ctx: RequestContext, input: NotificationSettingsInput) {
   const userId = requireUser(ctx).id;
   return tx(ctx.db, () => {
-    // An email switch the request leaves out keeps its stored value (an older client, or the
-    // administrator's own switch, which no teacher screen shows; S56h, D-351).
+    // An email switch the request leaves out keeps its stored value (S56h, D-351; since S56i, D-352, the
+    // switches are on the Emails page and this page sends the categories only).
     const stored = getUserSetting(ctx.db, userId, 'notifications.settings');
     const settings: NotificationSettings = {
       ...input,
+      // S56i (D-352): the digest is chosen on the Emails page; this page's request leaves it out.
+      digest: input.digest ?? stored.digest,
       lessonAutoEndedEmail: input.lessonAutoEndedEmail ?? stored.lessonAutoEndedEmail,
       themeApprovalEmail: input.themeApprovalEmail ?? stored.themeApprovalEmail,
       themeDecidedEmail: input.themeDecidedEmail ?? stored.themeDecidedEmail,

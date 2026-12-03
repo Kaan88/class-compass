@@ -2,7 +2,8 @@
  * Admin → Notifications (S40, D-228): what happened to accounts that an administrator should know.
  * Address changes name the account, never the address; sign-in summaries show counts and a window (D-231).
  * A theme that waits for approval (S56h, D-351) names the theme, its state now and the teacher who proposed it,
- * with a link that opens the draft on Admin → Themes; below the list, the administrator's one email switch.
+ * with a link that opens the draft on Admin → Themes; below the list, a link to the Emails page, where the
+ * administrator's email switches are (S56i, D-352).
  * Every query is `['sensitive', …]`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,8 +18,8 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { useRun } from '../../lib/useRun.ts';
 import { ADMIN_NOTIFICATIONS_KEY } from '../../modules/notifications/Bell.tsx';
 import { Button, buttonClass } from '../../ui/Button.tsx';
-import { Alert, EmptyState } from '../../ui/Feedback.tsx';
-import { Select, Toggle } from '../../ui/Fields.tsx';
+import { EmptyState } from '../../ui/Feedback.tsx';
+import { Select } from '../../ui/Fields.tsx';
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 type AdminRoutePath = Exclude<Extract<keyof RegisteredRouter['routesByPath'], `/admin/${string}`>, '/admin/'>;
@@ -63,25 +64,16 @@ const ADMIN_CATEGORY_VIEWS: Readonly<Record<AdminCategory, AdminCategoryView>> =
   },
 };
 
-const SETTINGS_KEY = [...ADMIN_NOTIFICATIONS_KEY, 'settings'] as const;
-
-/** S56h (D-351): "Email me when a theme waits for approval", saved as soon as it is switched. */
-function AdminEmailSettings() {
+/** S56i (D-352): the administrator's email switches are on the Emails page; one line and a link here. */
+function AdminEmailsLink() {
   const { t } = useI18n();
-  const run = useRun();
-  const q = useQuery({ queryKey: SETTINGS_KEY, queryFn: () => call(C.getAdminNotificationSettings, {}) });
-  if (!q.data) return null;
-  const s = q.data;
   return (
-    <section className="cc-card cc-stack" aria-labelledby="admin-notification-email" data-testid="admin-notification-settings">
-      <h2 className="cc-h2" id="admin-notification-email">{t('notifications.admin.settings.title')}</h2>
-      {!s.hasEmail ? <Alert kind="warning">{t('notifications.settings.noEmail')}</Alert> : !s.emailReady ? <Alert kind="warning">{t('notifications.settings.noMail')}</Alert> : null}
-      <Toggle
-        label={t('notifications.admin.settings.themeApprovalEmail')}
-        description={t('notifications.admin.settings.themeApprovalEmailHint')}
-        isSelected={s.themeApprovalEmail}
-        onChange={(v) => void run(() => call(C.setAdminNotificationSettings, { themeApprovalEmail: v }), { success: t('notifications.toast.saved'), invalidate: [SETTINGS_KEY] })}
-      />
+    <section className="cc-card cc-stack" aria-labelledby="admin-notification-email" data-testid="admin-notification-emails">
+      <h2 className="cc-h2" id="admin-notification-email">{t('emails.title')}</h2>
+      <p className="cc-muted">{t('emails.adminNotificationsHint')}</p>
+      <div>
+        <Link to="/admin/emails" className={buttonClass('secondary')}>{t('emails.open')}</Link>
+      </div>
     </section>
   );
 }
@@ -186,7 +178,7 @@ export function AdminNotificationsPage() {
         </section>
       ) : null}
       {q.data?.truncated ? <p className="cc-muted">{t('notifications.truncated', { count: items.length })}</p> : null}
-      <AdminEmailSettings />
+      <AdminEmailsLink />
     </main>
   );
 }

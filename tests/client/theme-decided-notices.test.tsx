@@ -86,14 +86,15 @@ describe('"Your themes" on the teacher notifications page (S56h, D-351)', () => 
     expect(screen.queryByTestId('notification-lessons')).toBeNull();
   });
 
-  it('the settings tab has the decision email switch, on by default, and saves it', async () => {
+  it('the settings tab keeps the category switch and links to the Emails page for the decision email (S56i, D-352)', async () => {
     render(wrap('en', 'settings'));
-    const toggle = await screen.findByRole('switch', { name: new RegExp(en['notifications.settings.themeDecidedEmail'], 'u') });
-    expect((toggle as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(en['notifications.settings.themeDecidedEmailHint'])).toBeTruthy();
-    expect(screen.getByRole('switch', { name: new RegExp(en['notifications.category.themeDecided'], 'u') })).toBeTruthy();
-    fireEvent.click(toggle);
+    const category = await screen.findByRole('switch', { name: new RegExp(en['notifications.category.themeDecided'], 'u') });
+    expect(screen.queryByRole('switch', { name: /Email me/u })).toBeNull();
+    const box = within(screen.getByTestId('notification-emails'));
+    expect(box.getByRole('link', { name: en['emails.open'] }).getAttribute('href')).toBe('/teacher/emails');
+    fireEvent.click(category);
     fireEvent.click(screen.getByRole('button', { name: en['notifications.settings.save'] }));
-    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.input.themeDecidedEmail === false)).toBe(true));
+    // The categories only: the email switches and the digest stay as stored.
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && Object.keys(c.input).join() === 'categories' && (c.input.categories as Record<string, boolean>).themeDecided === false)).toBe(true));
   });
 });

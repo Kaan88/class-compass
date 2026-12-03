@@ -7,6 +7,11 @@ export interface MailMessage {
   subject: string;
   text: string;
   html: string;
+  /**
+   * Extra headers (S56i, D-352): only `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058), which
+   * `renderEmail` sets on optional kinds. Nodemailer writes them as given; the file transport keeps them.
+   */
+  headers?: Readonly<Record<string, string>>;
 }
 
 /** Outgoing mail. Injected through AppDeps so tests use a fake transport (D-015). */

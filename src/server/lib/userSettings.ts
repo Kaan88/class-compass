@@ -15,6 +15,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AreaDensity, DEFAULT_AREA_DENSITY } from '../../shared/contracts/auth.ts';
 import { DisplayInfoRecord, EMPTY_DISPLAY_INFO } from '../../shared/contracts/displayInfo.ts';
+import { DEFAULT_EMAIL_SETTINGS, EmailSettings } from '../../shared/emails.ts';
 import { DEFAULT_NOTIFICATION_SETTINGS, NotificationSettings } from '../../shared/notifications.ts';
 import { DEFAULT_VIEW_REF, ViewRef } from '../../shared/reportViews.ts';
 import type { Db } from '../db/client.ts';
@@ -33,6 +34,12 @@ export const USER_SETTINGS = {
   'reports.defaultView.admin': setting(ViewRef, DEFAULT_VIEW_REF),
   /** Notification categories, daily digest (off by default), and automatic-end email (on by default). */
   'notifications.settings': setting(NotificationSettings, DEFAULT_NOTIFICATION_SETTINGS),
+  /**
+   * S56i (D-352): switches of optional email kinds that have no field in `notifications.settings` (the
+   * sign-in summary, later kinds). Read and written only through `server/lib/emails.ts` (`emailChoices`,
+   * `setEmailChoices`), which also reads the older fields there; unknown keys are kept.
+   */
+  'emails.settings': setting(EmailSettings, DEFAULT_EMAIL_SETTINGS),
   /** S16c (D-165): the last classroom screen seen by this account (removable module `displayInfo`; not a preference, account metadata only the admin sees). */
   'displayInfo.lastSeen': setting(DisplayInfoRecord, EMPTY_DISPLAY_INFO),
   /** S18 (D-167): Start lesson enters full screen and End lesson leaves it (off by default since the owner's 2026-11-12 change to D-167; the board's button works either way). */

@@ -23,10 +23,14 @@ import { pii } from '../pii.ts';
  *              no CSRF header is needed (nothing ambient: public clients prove themselves with PKCE and
  *              their codes or refresh tokens); a bearer token is refused; they answer only while the
  *              school's AI tools switch is on. The consent itself is an `account` endpoint.
+ * - emailLink: a signed link from an email (S56i, D-352: "Stop these emails"). The signed token in the
+ *              request is the only credential: no cookie is read and no CSRF header is needed (an RFC 8058
+ *              one-click POST comes from the mail provider's server, which sends neither), a bearer token
+ *              is refused, and the actor is the system. Only for actions a signed token may take on its own.
  */
-export type Access = 'public' | 'classroom' | 'teacher' | 'admin' | 'student' | 'user' | 'account' | 'scorer' | 'display' | 'mcp' | 'oauth';
+export type Access = 'public' | 'classroom' | 'teacher' | 'admin' | 'student' | 'user' | 'account' | 'scorer' | 'display' | 'mcp' | 'oauth' | 'emailLink';
 /** Every access class (the permission matrix iterates these). */
-export const ACCESS_CLASSES = ['public', 'classroom', 'teacher', 'admin', 'student', 'user', 'account', 'scorer', 'display', 'mcp', 'oauth'] as const satisfies readonly Access[];
+export const ACCESS_CLASSES = ['public', 'classroom', 'teacher', 'admin', 'student', 'user', 'account', 'scorer', 'display', 'mcp', 'oauth', 'emailLink'] as const satisfies readonly Access[];
 
 /**
  * An endpoint offered to AI tools as a generated MCP tool (S14h1, D-160). Only `classroom`, `teacher`

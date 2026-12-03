@@ -413,6 +413,8 @@ export function ProfilePage() {
       {/* The own address (S35, D-214): changed only with a code sent to the new address. */}
       {/* Nothing until the sign-in info arrives: "email is not set up" must not flash while it loads. */}
       {signInInfo.data ? <EmailChangeSection me={me} emailEnabled={signInInfo.data.emailLinkEnabled} /> : null}
+      {/* Which emails the account gets (S56i, D-352): a page of its own. */}
+      <EmailsLinkSection me={me} />
       <SignInMethodSection me={me} emailLinkEnabled={signInInfo.data?.emailLinkEnabled ?? false} passwordsOff={signInInfo.data?.passwordsOff ?? false} />
       {/* Passkeys (S33, D-210): for teachers and administrators, where the address allows them. */}
       {signInInfo.data?.passkeysEnabled ? <PasskeysSection me={me} /> : null}
@@ -423,6 +425,24 @@ export function ProfilePage() {
       {/* The assistant's connections: the school default and, when allowed, the teacher's own (S19a, D-179). */}
       {me.role === 'teacher' ? <OwnAiConnectionsSection /> : null}
     </main>
+  );
+}
+
+/** Profile → Emails (S56i, D-352): one line and a link to the Emails page of the account's role. */
+function EmailsLinkSection({ me }: { me: Me }) {
+  const { t } = useI18n();
+  return (
+    <section className="cc-card cc-stack" aria-labelledby="profile-emails" data-testid="profile-emails">
+      <h2 className="cc-h2" id="profile-emails">{t('emails.title')}</h2>
+      <p className="cc-muted">{t('emails.profileHint')}</p>
+      <div>
+        {me.role === 'admin' ? (
+          <Link to="/admin/emails" className={buttonClass('secondary')}>{t('emails.open')}</Link>
+        ) : (
+          <Link to="/teacher/$page" params={{ page: 'emails' }} className={buttonClass('secondary')}>{t('emails.open')}</Link>
+        )}
+      </div>
+    </section>
   );
 }
 

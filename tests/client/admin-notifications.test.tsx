@@ -216,18 +216,15 @@ describe('A theme waits for approval (S56h, D-351; THM-13)', () => {
     expect(gone!.getByRole('button', { name: en['notifications.markRead'] })).toBeTruthy();
   });
 
-  it('the email switch is on by default and saves when switched off; it explains a missing address', async () => {
-    render(wrap('en'));
-    const box = within(await screen.findByTestId('admin-notification-settings'));
-    const toggle = box.getByRole('switch', { name: new RegExp(en['notifications.admin.settings.themeApprovalEmail'], 'u') });
-    expect((toggle as HTMLInputElement).checked).toBe(true);
-    expect(box.getByText(en['notifications.admin.settings.themeApprovalEmailHint'])).toBeTruthy();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(calls).toContainEqual({ path: '/api/admin/notification-settings', input: { themeApprovalEmail: false } }));
-    cleanup();
-    settings = { themeApprovalEmail: true, emailReady: true, hasEmail: false };
-    render(wrap('tr'));
-    expect(await screen.findByText(tr['notifications.settings.noEmail'])).toBeTruthy();
-    expect(screen.getByText(tr['notifications.admin.settings.themeApprovalEmail'])).toBeTruthy();
+  it('below the list, a link to the Emails page, where the theme approval email switch is (S56i, D-352)', async () => {
+    for (const [locale, messages] of [['en', en], ['tr', tr]] as const) {
+      render(wrap(locale));
+      const box = within(await screen.findByTestId('admin-notification-emails'));
+      expect(box.getByRole('heading', { name: messages['emails.title'] })).toBeTruthy();
+      expect(box.getByText(messages['emails.adminNotificationsHint'])).toBeTruthy();
+      expect(box.getByRole('link', { name: messages['emails.open'] }).getAttribute('href')).toBe('/admin/emails');
+      expect(box.queryByRole('switch')).toBeNull();
+      cleanup();
+    }
   });
 });

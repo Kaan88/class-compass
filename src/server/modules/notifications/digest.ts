@@ -24,6 +24,7 @@ import { sortByName } from '../../../shared/text/turkish.ts';
 import { notificationDigests, notifications, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { renderEmail, type EmailBlock } from '../../lib/emailTemplate.ts';
+import { mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
 import { getSchoolSettings } from '../school/policy.ts';
@@ -110,8 +111,8 @@ function markDigested(deps: Pick<AppDeps, 'db'>, covered: DigestContent['covered
   }
 }
 
-/** Counts only by default. Names appear only when the teacher opted in. */
-export function digestMail(locale: Locale, name: string, content: DigestContent, includeNames: boolean, origin: string) {
+/** Counts only by default. Names appear only when the teacher opted in. `links`: from the teacher's `mayEmail` answer (S56i, D-352). */
+export function digestMail(locale: Locale, name: string, content: DigestContent, includeNames: boolean, origin: string, links: EmailLinks) {
   const T = (key: string, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   const link = new URL('/teacher/notifications', origin).href;
   const lines = NOTIFICATION_CATEGORIES.filter((c) => content.byCategory[c]).map((c) => `${T(`notifications.category.${c}`)}: ${content.byCategory[c]}`);
@@ -129,13 +130,11 @@ export function digestMail(locale: Locale, name: string, content: DigestContent,
   );
   const heading = T('notifications.digest.heading');
   return renderEmail(origin, {
+    kind: 'digest', links,
     locale,
     subject: T('notifications.digest.subject', { count: content.total }),
     heading, preheader: heading, blocks,
-    footer: {
-      reason: T('notifications.digest.reason'),
-      settings: { label: T('email.notificationSettings.action'), url: `${link}?tab=settings` },
-    },
+    footer: { reason: T('notifications.digest.reason') },
   });
 }
 
@@ -178,7 +177,9 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
     await yieldToEventLoop();
     if (!u.email) continue;
     const settings = getUserSetting(deps.db, u.id, 'notifications.settings');
-    if (!settings.digest.enabled || hour < settings.digest.hour) continue;
+    // The digest's switch through the email registry (S56i, D-352); its hour stays in the notification settings.
+    const permit = mayEmail(deps, u.id, 'digest');
+    if (!permit || hour < settings.digest.hour) continue;
     if (deps.db.select().from(notificationDigests).where(and(eq(notificationDigests.userId, u.id), eq(notificationDigests.localDate, today))).get()) continue;
     // Since the last digest that went out or found nothing (a failed one is mailed again next time),
     // at most a week back; the last 24 hours for the first one.
@@ -212,7 +213,7 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
       continue;
     }
     try {
-      await mailer.send({ to: u.email, ...digestMail(u.locale, u.displayName, content, settings.digest.includeNames, deps.config.origins.main) });
+      await mailer.send({ to: permit.to, ...digestMail(permit.locale, u.displayName, content, settings.digest.includeNames, deps.config.origins.main, permit.links) });
       markDigested(deps, content.covered);
       setStatus('sent');
       result.sent += 1;

@@ -84,7 +84,8 @@ describe('client module manifests', () => {
     const pages = allTeacherPages();
     expect(unique(pages.map((p) => p.path))).toBe(true);
     for (const p of pages) expect(p.path).toMatch(/^[a-z][a-z0-9-]*$/);
-    expect(pages.slice(0, 3).map((p) => p.key)).toEqual(['profile', 'setup', 'classes']);
+    // S56i (D-352): the Emails page sits beside Profile (a route only, no tile).
+    expect(pages.slice(0, 4).map((p) => p.key)).toEqual(['profile', 'emails', 'setup', 'classes']);
   });
 
   it('teacher menu (S14e3, D-156): Today holds Attendance, Homework, Goals, Class Points and its privileges (S38a, S38b), Reports, Notifications, Avatar pictures (S24) and the Assistant (S19b); every other menu page is in a Class setup tab', () => {

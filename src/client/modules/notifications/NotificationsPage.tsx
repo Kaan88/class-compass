@@ -2,7 +2,8 @@
  * Notifications page (S14e3, D-155): what the teacher's current students did, grouped by student
  * (each name opens the statistics drawer through `StudentName`, D-154), newest first, with filters
  * (new only, kind, class), "Open" deep links (which mark the line read), mark read per student, all
- * (or, with a filter on, only the lines shown), and a Settings tab (categories, the daily email). Every query is `['sensitive', …]`.
+ * (or, with a filter on, only the lines shown), and a Settings tab (the categories; the emails, the daily one included,
+ * are on the Emails page since S56i, D-352, linked from here). Every query is `['sensitive', …]`.
  * Notices about the teacher's own lessons (S37, D-218) have no student: they come first, as one group
  * "Your lessons", and a "still running" line opens End lesson in the classroom.
  * Decisions about the teacher's own theme drafts (S56h, D-351) form one group "Your themes": an approved one
@@ -19,7 +20,7 @@ import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { useRun } from '../../lib/useRun.ts';
 import { Button, buttonClass } from '../../ui/Button.tsx';
-import { Alert, EmptyState } from '../../ui/Feedback.tsx';
+import { EmptyState } from '../../ui/Feedback.tsx';
 import { Select, Toggle } from '../../ui/Fields.tsx';
 import { StudentName } from '../../ui/StudentName.tsx';
 import { Tabs } from '../../ui/Tabs.tsx';
@@ -30,7 +31,6 @@ import { NOTIFICATIONS_KEY } from './Bell.tsx';
 
 const SETTINGS_KEY = [...NOTIFICATIONS_KEY, 'settings'] as const;
 const listKey = (unread: boolean, group: string, contextId: string) => [...NOTIFICATIONS_KEY, 'list', unread, group, contextId] as const;
-const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** A notice about one give names up to this many children; the rest are counted. */
@@ -249,12 +249,10 @@ function NotificationSettingsForm() {
 function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
   const { t } = useI18n();
   const run = useRun();
-  const [draft, setDraft] = useState<NotificationSettings>({
-    categories: initial.categories, digest: initial.digest, lessonAutoEndedEmail: initial.lessonAutoEndedEmail,
-    themeApprovalEmail: initial.themeApprovalEmail, themeDecidedEmail: initial.themeDecidedEmail,
-  });
+  // The categories only: the email switches and the digest are saved on the Emails page (S56i, D-352), and a
+  // request without them keeps what is stored.
+  const [draft, setDraft] = useState<Pick<NotificationSettings, 'categories'>>({ categories: initial.categories });
   const setCat = (c: NotificationCategory, on: boolean) => setDraft((d) => ({ ...d, categories: { ...d.categories, [c]: on } }));
-  const setDigest = (patch: Partial<NotificationSettings['digest']>) => setDraft((d) => ({ ...d, digest: { ...d.digest, ...patch } }));
   return (
     <form
       className="cc-stack"
@@ -275,40 +273,14 @@ function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
           </fieldset>
         ))}
       </section>
-      <section className="cc-card cc-stack">
-        <h2 className="cc-h2">{t('notifications.settings.email')}</h2>
-        {!initial.hasEmail ? <Alert kind="warning">{t('notifications.settings.noEmail')}</Alert> : !initial.emailReady ? <Alert kind="warning">{t('notifications.settings.noMail')}</Alert> : null}
-        <Toggle
-          label={t('notifications.settings.lessonAutoEndedEmail')}
-          description={t('notifications.settings.lessonAutoEndedEmailHint')}
-          isSelected={draft.lessonAutoEndedEmail}
-          onChange={(v) => setDraft((d) => ({ ...d, lessonAutoEndedEmail: v }))}
-        />
-        <Toggle
-          label={t('notifications.settings.themeDecidedEmail')}
-          description={t('notifications.settings.themeDecidedEmailHint')}
-          isSelected={draft.themeDecidedEmail}
-          onChange={(v) => setDraft((d) => ({ ...d, themeDecidedEmail: v }))}
-        />
-        <fieldset className="cc-fieldset cc-stack">
-          <legend className="cc-h3">{t('notifications.settings.digest')}</legend>
-          <p className="cc-muted">{t('notifications.settings.digestHint')}</p>
-          <Toggle label={t('notifications.settings.digestOn')} isSelected={draft.digest.enabled} onChange={(v) => setDigest({ enabled: v })} />
-          <Select
-            label={t('notifications.settings.hour')}
-            value={String(draft.digest.hour)}
-            onChange={(v) => setDigest({ hour: Number(v) })}
-            disabled={!draft.digest.enabled}
-            items={HOURS.map((h) => ({ id: String(h), label: `${String(h).padStart(2, '0')}:00` }))}
-          />
-          <Toggle
-            label={t('notifications.settings.includeNames')}
-            description={t('notifications.settings.includeNamesHint')}
-            isSelected={draft.digest.includeNames}
-            isDisabled={!draft.digest.enabled}
-            onChange={(v) => setDigest({ includeNames: v })}
-          />
-        </fieldset>
+      <section className="cc-card cc-stack" aria-labelledby="notification-emails" data-testid="notification-emails">
+        <h2 className="cc-h2" id="notification-emails">{t('emails.title')}</h2>
+        <p className="cc-muted">{t('emails.notificationsHint')}</p>
+        <div>
+          <Link to="/teacher/$page" params={{ page: 'emails' }} className={buttonClass('secondary')}>
+            {t('emails.open')}
+          </Link>
+        </div>
       </section>
       <div>
         <Button type="submit" variant="primary">

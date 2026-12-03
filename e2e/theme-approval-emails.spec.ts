@@ -3,7 +3,7 @@
  * (CC_TEST_MAIL_DIR, test-only). The English teacher proposes a theme; the administrator gets an email
  * whose button opens Admin → Themes with the draft's preview open (signed out: after signing in, D-318; the
  * preview's heading takes focus and holds the draft's Enable and Delete), and a notice on Admin → Notifications
- * beside the "Email me when a theme waits for approval" switch; followed inside the app, the notice's link opens
+ * above the link to the Emails page (S56i, D-352), where "A theme waits for approval" is switched; followed inside the app, the notice's link opens
  * the draft even though the page's themes list was fetched before the proposal. Enabling the draft (by
  * keyboard: the focus then returns to the preview's heading) emails the teacher, whose
  * notifications page lists it under "Your themes" with a button to Class settings. The theme is deleted
@@ -81,14 +81,13 @@ test('a proposed theme reaches the administrator by email and notice; the teache
     await expect(admin).toHaveURL(/\/admin\/themes$/u);
     await expect(admin.getByTestId(`theme-proposed-${KEY}`)).toContainText('Deniz Akın (English)');
 
-    // The notice on Admin → Notifications, with the switch below the list.
+    // The notice on Admin → Notifications; below the list, the link to the Emails page (S56i, D-352).
     await admin.goto('/admin/notifications');
     const row = admin.getByTestId('admin-notification-item').filter({ hasText: 'E2E Harvest' });
     await expect(row).toContainText('Deniz Akın (English) proposed a theme');
     await expect(row).toContainText('Still waiting');
     await expect(row.getByRole('link', { name: 'Open the draft' })).toHaveAttribute('href', `/admin/themes?draft=${KEY}`);
-    const settings = admin.getByTestId('admin-notification-settings');
-    await expect(settings.getByRole('switch', { name: /Email me when a theme waits for approval/u })).toBeChecked();
+    await expect(admin.getByTestId('admin-notification-emails').getByRole('link', { name: 'Choose your emails' })).toHaveAttribute('href', '/admin/emails');
 
     // Approve from the draft's preview: the teacher gets an email and a notice in "Your themes".
     await row.getByRole('link', { name: 'Open the draft' }).click();

@@ -31,13 +31,14 @@
 import { and, eq, gte, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
-import { categoryOn, type NotificationEntity } from '../../../shared/notifications.ts';
+import type { NotificationEntity } from '../../../shared/notifications.ts';
 import { auditEvents, customThemes, notifications, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
+import type { MailMessage } from '../../lib/mailer.ts';
 import { renderEmail } from '../../lib/emailTemplate.ts';
+import { mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { pickText, translate, type Locale } from '../../lib/i18n.ts';
 import { notify, resolveNotifications } from '../../lib/notify.ts';
-import { getUserSetting } from '../../lib/userSettings.ts';
 import { adminRecipientsOf } from './writer.ts';
 
 export type ThemeDecision = 'approved' | 'declined';
@@ -97,8 +98,6 @@ function queue(deps: Deps, job: Job): void {
   void done.finally(() => inFlight.delete(done));
 }
 
-const settingsOf = (deps: Pick<AppDeps, 'db'>, userId: string) => getUserSetting(deps.db, userId, 'notifications.settings');
-
 /** In the write transaction: the notice for every administrator but the actor, and one email per waiting draft. */
 export function notifyThemeApproval(deps: Deps, e: ThemeApprovalEvent): void {
   const admins = adminRecipientsOf(deps, e.actorUserId);
@@ -117,8 +116,8 @@ export function notifyThemeApproval(deps: Deps, e: ThemeApprovalEvent): void {
   notify(deps, { category: 'themeApproval', studentId: null, subjectId: null, entity: 'custom_theme', entityId: e.themeKey, actorUserId: e.actorUserId });
   for (const userId of admins) {
     if (told.has(userId)) continue;
-    const admin = deps.db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get();
-    if (admin?.email && settingsOf(deps, userId).themeApprovalEmail) queue(deps, { kind: 'approval', userId, themeKey: e.themeKey, waitingSince: e.waitingSince });
+    // An address and "Email me when a theme waits for approval" on (the email registry, S56i, D-352).
+    if (mayEmail(deps, userId, 'themeApproval')) queue(deps, { kind: 'approval', userId, themeKey: e.themeKey, waitingSince: e.waitingSince });
   }
 }
 
@@ -131,12 +130,12 @@ export function resolveThemeApproval(deps: Pick<AppDeps, 'db' | 'now'>, themeKey
 export function notifyThemeDecision(deps: Deps, e: ThemeDecisionEvent): void {
   resolveThemeApproval(deps, e.themeKey);
   const teacher = e.proposerId
-    ? deps.db.select({ id: users.id, email: users.email }).from(users).where(and(eq(users.id, e.proposerId), eq(users.role, 'teacher'), isNull(users.disabledAt))).get()
+    ? deps.db.select({ id: users.id }).from(users).where(and(eq(users.id, e.proposerId), eq(users.role, 'teacher'), isNull(users.disabledAt))).get()
     : undefined;
   if (!teacher || teacher.id === e.actorUserId) return;
   notify(deps, { category: 'themeDecided', studentId: null, subjectId: null, entity: DECISION_ENTITY, entityId: e.decisionId, actorUserId: e.actorUserId, recipientUserId: teacher.id });
-  const settings = settingsOf(deps, teacher.id);
-  if (teacher.email && settings.themeDecidedEmail && categoryOn(settings, 'themeDecided')) queue(deps, { kind: 'decision', userId: teacher.id, decisionId: e.decisionId });
+  // An address, the email switch and the category on (the email registry, S56i, D-352).
+  if (mayEmail(deps, teacher.id, 'themeDecided')) queue(deps, { kind: 'decision', userId: teacher.id, decisionId: e.decisionId });
 }
 
 const StoredName = z.object({ en: z.string(), tr: z.string() }).partial();
@@ -161,12 +160,13 @@ export function readThemeDecision(deps: Pick<AppDeps, 'db'>, decisionId: string)
 }
 
 /** The email to administrators: the theme's and the teacher's names, one button to the draft. */
-export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey: string; themeName: string; teacherName: string | null }) {
+export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey: string; themeName: string; teacherName: string | null }, links: EmailLinks) {
   const t = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
   const heading = t('email.themeApproval.heading');
   const open = new URL('/admin/themes', origin);
   open.searchParams.set('draft', d.themeKey);
   return renderEmail(origin, {
+    kind: 'themeApproval', links,
     locale, subject: t('email.themeApproval.subject'), heading, preheader: heading,
     blocks: [
       { kind: 'paragraph', text: d.teacherName ? t('email.themeApproval.intro', { teacher: d.teacherName, theme: d.themeName }) : t('email.themeApproval.introUnknown', { theme: d.themeName }) },
@@ -177,19 +177,17 @@ export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey:
       { kind: 'paragraph', text: t('email.themeApproval.next') },
       { kind: 'button', label: t('email.themeApproval.action'), url: open.href },
     ],
-    footer: {
-      reason: t('email.themeApproval.reason'),
-      settings: { label: t('email.notificationSettings.action'), url: new URL('/admin/notifications', origin).href },
-    },
+    footer: { reason: t('email.themeApproval.reason') },
   });
 }
 
 /** The email to the teacher who proposed the draft: approved (to the theme picker) or declined (to the Assistant). */
-export function themeDecidedMail(origin: string, locale: Locale, d: { decision: ThemeDecision; themeName: string }) {
+export function themeDecidedMail(origin: string, locale: Locale, d: { decision: ThemeDecision; themeName: string }, links: EmailLinks) {
   const t = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
   const approved = d.decision === 'approved';
   const heading = t(approved ? 'email.themeDecided.approvedHeading' : 'email.themeDecided.declinedHeading');
   return renderEmail(origin, {
+    kind: 'themeDecided', links,
     locale, subject: t(approved ? 'email.themeDecided.approvedSubject' : 'email.themeDecided.declinedSubject'), heading, preheader: heading,
     blocks: [
       { kind: 'paragraph', text: t(approved ? 'email.themeDecided.approvedBody' : 'email.themeDecided.declinedBody', { theme: d.themeName }) },
@@ -197,20 +195,16 @@ export function themeDecidedMail(origin: string, locale: Locale, d: { decision: 
         ? { kind: 'button', label: t('email.themeDecided.choose'), url: new URL('/teacher/classes', origin).href }
         : { kind: 'button', label: t('email.themeDecided.assistant'), url: new URL('/teacher/ai-assistant', origin).href },
     ],
-    footer: {
-      reason: t('email.themeDecided.reason'),
-      settings: { label: t('email.notificationSettings.action'), url: new URL('/teacher/notifications?tab=settings', origin).href },
-    },
+    footer: { reason: t('email.themeDecided.reason') },
   });
 }
 
 /** Everything is read again now: a write that rolled back, a switch turned off or a draft decided meanwhile sends nothing. */
-function mailFor(deps: Deps, job: Job): { to: string; subject: string; html: string; text: string } | null {
+function mailFor(deps: Deps, job: Job): MailMessage | null {
   const origin = deps.config.origins.main;
   if (job.kind === 'approval') {
-    const admin = deps.db.select({ email: users.email, locale: users.locale }).from(users)
-      .where(and(eq(users.id, job.userId), eq(users.role, 'admin'), isNull(users.disabledAt))).get();
-    if (!admin?.email || !settingsOf(deps, job.userId).themeApprovalEmail) return null;
+    const admin = mayEmail(deps, job.userId, 'themeApproval');
+    if (!admin) return null;
     const notice = deps.db.select({ id: notifications.id }).from(notifications)
       .where(and(eq(notifications.userId, job.userId), eq(notifications.category, 'themeApproval'), eq(notifications.entityId, job.themeKey), gte(notifications.updatedAt, job.waitingSince))).get();
     const theme = deps.db.select().from(customThemes).where(eq(customThemes.key, job.themeKey)).get();
@@ -221,16 +215,14 @@ function mailFor(deps: Deps, job: Job): { to: string; subject: string; html: str
       themeKey: theme.key,
       themeName: (name && pickText(name, admin.locale)) || theme.key,
       teacherName: proposer?.role === 'teacher' ? proposer.name : null,
-    });
-    return { to: admin.email, ...mail };
+    }, admin.links);
+    return { to: admin.to, ...mail };
   }
-  const teacher = deps.db.select({ email: users.email, locale: users.locale }).from(users)
-    .where(and(eq(users.id, job.userId), eq(users.role, 'teacher'), isNull(users.disabledAt))).get();
-  const settings = settingsOf(deps, job.userId);
-  if (!teacher?.email || !settings.themeDecidedEmail || !categoryOn(settings, 'themeDecided')) return null;
+  const teacher = mayEmail(deps, job.userId, 'themeDecided');
+  if (!teacher) return null;
   const decided = readThemeDecision(deps, job.decisionId);
   if (!decided) return null;
-  return { to: teacher.email, ...themeDecidedMail(origin, teacher.locale, { decision: decided.decision, themeName: pickText(decided.name, teacher.locale) || decided.key }) };
+  return { to: teacher.to, ...themeDecidedMail(origin, teacher.locale, { decision: decided.decision, themeName: pickText(decided.name, teacher.locale) || decided.key }, teacher.links) };
 }
 
 async function send(deps: Deps, job: Job): Promise<void> {

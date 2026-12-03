@@ -14,6 +14,7 @@ import { sweepForgottenLessons } from '../../src/server/modules/lessons/autoEnd.
 import { allEndSteps } from '../../src/server/modules/lessons/endSteps.ts';
 import { registerLessonCloseHook, SETTLE_ERROR_LOG_MS, setSettleErrorReporter, settleLesson } from '../../src/server/modules/lessons/service.ts';
 import { digestContent, digestMail } from '../../src/server/modules/notifications/digest.ts';
+import { emailLinks } from '../../src/server/lib/emails.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 
@@ -244,7 +245,8 @@ describe('"Still teaching" and the reminder (S37, D-218; D-155)', () => {
     // The reminder was resolved when the lesson ended: the digest has the end only.
     expect(content).toMatchObject({ total: 1, byCategory: { lessonAutoEnded: 1 }, byStudent: [] });
     for (const locale of ['en', 'tr'] as const) {
-      const mail = digestMail(locale, 'Ayşe', content, true, 'https://school.example.org/teacher/notifications');
+      const links = emailLinks({ SECRET_PEPPER: 'test-pepper-of-sixteen', origins: { main: 'https://school.example.org' } }, s.ayse.id, 'teacher', 'digest');
+      const mail = digestMail(locale, 'Ayşe', content, true, 'https://school.example.org/teacher/notifications', links);
       expect(mail.text).not.toMatch(/\{|\}|undefined|null/u);
       expect(mail.text.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(1);
     }

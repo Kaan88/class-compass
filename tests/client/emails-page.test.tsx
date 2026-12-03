@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+/**
+ * The Emails page and the stop page (S56i, D-352; THM-14). The page lists every kind of the account's role:
+ * the optional ones with a labelled switch that saves at once (the daily email with its hour and names switch),
+ * the required ones apart with the reason and no switch; an `OffHint` when the account has no address or the
+ * school no outgoing mail. The stop page changes nothing when it opens; only its button POSTs, without cookies.
+ * EN and TR. Fictional data only.
+ */
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EmailsView } from '../../src/shared/contracts/emails.ts';
+import type { Locale } from '../../src/shared/i18n/index.ts';
+
+let view: EmailsView;
+const calls: Array<{ method: string; path: string; input: Record<string, unknown> }> = [];
+let search: Record<string, unknown> = {};
+vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
+  call: (ep: { path: string; method: string }, input: Record<string, unknown>) => {
+    calls.push({ method: ep.method, path: ep.path, input });
+    return Promise.resolve(view);
+  },
+}));
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useSearch: () => search,
+  Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => <a href={to.replace('$page', params?.page ?? '')}>{children}</a>,
+}));
+
+const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
+const { ME_KEY } = await import('../../src/client/lib/session.ts');
+const { EmailsPage } = await import('../../src/client/routes/Emails.tsx');
+const { EmailStopPage } = await import('../../src/client/routes/EmailStop.tsx');
+const { en } = await import('../../src/shared/i18n/areas/staff/en.ts');
+const { tr } = await import('../../src/shared/i18n/areas/staff/tr.ts');
+
+const kind = (k: string, on: boolean, required = false, categoryOff: string | null = null) => ({ kind: k, on, required, categoryOff }) as EmailsView['kinds'][number];
+const teacherView = (): EmailsView => ({
+  kinds: [kind('digest', false), kind('lessonAutoEnded', true), kind('themeDecided', true, false, 'themeDecided'), kind('signIn', true, true), kind('invite', true, true), kind('securityCode', true, true), kind('emailChange', true, true)],
+  digest: { hour: 16, includeNames: false },
+  hasEmail: true,
+  emailReady: true,
+});
+
+function wrap(node: ReactNode, locale: Locale = 'en', role: 'teacher' | 'admin' = 'teacher') {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(ME_KEY, { id: 'u1', role, displayName: 'Mira Willow', classroomMode: false, pinUnlocked: true, locale });
+  return render(
+    <QueryClientProvider client={qc}>
+      <I18nProvider locale={locale}>{node}</I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  view = teacherView();
+  calls.length = 0;
+  search = {};
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('the Emails page (S56i, D-352; THM-14)', () => {
+  it.each([['en', en], ['tr', tr]] as const)('lists the choosable emails with switches and the ones always sent apart (%s)', async (locale, m) => {
+    wrap(<EmailsPage />, locale);
+    const optional = within(await screen.findByTestId('emails-optional'));
+    expect(screen.getByRole('heading', { level: 1, name: m['emails.title'] })).toBeTruthy();
+    expect((optional.getByRole('switch', { name: new RegExp(m['emails.kind.digest'], 'u') }) as HTMLInputElement).checked).toBe(false);
+    expect((optional.getByRole('switch', { name: new RegExp(m['emails.kind.lessonAutoEnded'], 'u') }) as HTMLInputElement).checked).toBe(true);
+    expect(optional.getByText(m['emails.kind.digest.hint'])).toBeTruthy();
+    // The daily email's hour and names switch wait until it is on.
+    expect((optional.getByRole('switch', { name: new RegExp(m['notifications.settings.includeNames'], 'u') }) as HTMLInputElement).disabled).toBe(true);
+    // An email whose notification is off says so, with a way there.
+    const needs = within(screen.getByTestId('email-needs-themeDecided'));
+    expect(needs.getByText(new RegExp(m['emails.needsCategory'].split('“')[0]!, 'u'))).toBeTruthy();
+    expect(needs.getByRole('link', { name: m['emails.openNotificationSettings'] }).getAttribute('href')).toBe('/teacher/notifications');
+    const required = within(screen.getByTestId('emails-required'));
+    expect(required.getByText(m['emails.required.hint'])).toBeTruthy();
+    expect(required.getByText(m['emails.kind.signIn'])).toBeTruthy();
+    expect(required.getByText(m['emails.kind.emailChange'])).toBeTruthy();
+    expect(required.queryByRole('switch')).toBeNull();
+    expect(screen.queryByTestId('emails-no-address')).toBeNull();
+    expect(screen.queryByTestId('emails-no-mail')).toBeNull();
+  });
+
+  it('saves a switch, the hour and the names switch as soon as they change', async () => {
+    view = { ...teacherView(), kinds: [kind('digest', true), ...teacherView().kinds.slice(1)] };
+    wrap(<EmailsPage />);
+    const optional = within(await screen.findByTestId('emails-optional'));
+    fireEvent.click(optional.getByRole('switch', { name: new RegExp(en['emails.kind.lessonAutoEnded'], 'u') }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'PUT', path: '/api/account/emails', input: { kinds: { lessonAutoEnded: false } } }));
+    fireEvent.click(optional.getByRole('switch', { name: new RegExp(en['notifications.settings.includeNames'], 'u') }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'PUT', path: '/api/account/emails', input: { digest: { includeNames: true } } }));
+  });
+
+  it('says when the account has no address (with a link to Profile) or the school sends no email', async () => {
+    view = { ...teacherView(), hasEmail: false };
+    wrap(<EmailsPage />, 'tr');
+    const hint = await screen.findByTestId('emails-no-address');
+    expect(hint.textContent).toContain(tr['emails.noAddress']);
+    expect(hint.textContent).toContain(tr['offHint.who.profile']);
+    expect(within(hint).getByRole('link').getAttribute('href')).toBe('/teacher/profile');
+    cleanup();
+    view = { ...teacherView(), hasEmail: false, emailReady: false };
+    wrap(<EmailsPage />, 'en', 'admin');
+    const off = await screen.findByTestId('emails-no-mail');
+    expect(off.textContent).toContain(en['emails.noMail']);
+    expect(off.textContent).toContain(en['offHint.who.server']);
+    expect(screen.queryByTestId('emails-no-address')).toBeNull();
+  });
+});
+
+describe('the stop page (S56i, D-352)', () => {
+  it.each([['en', en], ['tr', tr]] as const)('changes nothing when it opens; its button POSTs without cookies (%s)', async (locale, m) => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    search = { t: '0190f0f0-0000-7000-8000-000000000001.digest.signature' };
+    wrap(<EmailStopPage />, locale);
+    expect(screen.getByRole('heading', { name: m['emailStop.title'] })).toBeTruthy();
+    expect(screen.getByText(m['emailStop.kind'].replace('{kind}', m['emails.kind.digest']))).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: m['emailStop.button'] }));
+    expect(await screen.findByTestId('email-stop-done')).toBeTruthy();
+    expect(screen.getByText(m['emailStop.doneBody'])).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith('/api/email/stop?t=0190f0f0-0000-7000-8000-000000000001.digest.signature', expect.objectContaining({ method: 'POST', credentials: 'omit' }));
+    expect(screen.getByRole('link', { name: m['emails.open'] }).getAttribute('href')).toBe('/emails');
+  });
+
+  it('a link that names no kind gets the same calm page; a failed request says so', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
+    search = { t: 'garbage' };
+    wrap(<EmailStopPage />);
+    expect(screen.queryByText(/The emails this link is for/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    expect(await screen.findByText(en['emailStop.failed'])).toBeTruthy();
+  });
+});

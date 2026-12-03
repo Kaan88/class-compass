@@ -9769,3 +9769,16 @@ html[data-cursor='off'] * {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The Emails page (S56i, D-352): the daily email's hour and names switch sit under its switch; the emails that
+   are always sent are a plain list. */
+.cc-emails__digest {
+  padding-inline-start: var(--cc-area-card-pad);
+  border-inline-start: 2px solid var(--cc-border);
+}
+.cc-emails__always {
+  display: grid;
+  gap: var(--cc-area-row-gap);
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
