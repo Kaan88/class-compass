@@ -7115,6 +7115,10 @@ li > .cc-admin-list {
 }
 .cc-avatar-art {
   display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
   border-radius: 50%;
   overflow: hidden;
 }
@@ -7196,6 +7200,7 @@ li > .cc-admin-list {
 .cc-avatar-family > canvas {
   width: 2.75rem;
   height: 2.75rem;
+  max-width: 100%;
   flex: none;
 }
 .cc-avatar-family[aria-pressed='true'] {

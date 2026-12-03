@@ -78,6 +78,7 @@ export const AvatarArt = memo(function AvatarArt({ spec, size, title, zoom }: { 
     };
   }, [shown, px, zoom, epoch, retry]);
 
-  const css = size ?? '100%';
-  return <canvas ref={ref} className="cc-avatar-art" style={{ width: css, height: css }} role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-label={title} data-zoom={zoom} />;
+  // Only a fixed pixel size is inline; '100%' (or none) leaves the size to the layout CSS (a square box, 1:1), which an inline style would beat.
+  const fixed = size === undefined || size === '100%' ? undefined : { width: size, height: size };
+  return <canvas ref={ref} className="cc-avatar-art" style={fixed} role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-label={title} data-zoom={zoom} />;
 });
