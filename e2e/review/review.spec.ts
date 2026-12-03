@@ -1,0 +1,182 @@
+/**
+ * Theme review tool (S56a, D-323; run with `npm run theme:review`, never in the e2e suite): for each
+ * screen of `screens.ts` it opens the fictional demo class 3-A in the screen's theme at the screen's
+ * level, with the class counter at the mockup's value, takes the actual screenshot and writes a sheet
+ * "mockup | actual" at the same size into `CC_REVIEW_DIR` (outside the repository; refused inside it).
+ *
+ * How the theme is shown before its art is committed: a review fixture (`fixtures.ts`) patches a
+ * definition (outline, level, pictures, colours) and a level is forced. Both travel on the signed-in
+ * account's boot response (`GET /api/auth/me`), which this spec rewrites with `page.route`; the client
+ * honours them only because the test server says `testHooks: true` (NODE_ENV=test). Pictures under
+ * `/__review-art/` are served here from `CC_MOCKUP_DIR`. A theme key that is not registered yet (before
+ * S56g) is shown on the Explorer key with the fixture's values.
+ *
+ * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. Fictional data
+ * only; the class theme is put back at the end.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { api, ensurePin, login } from '../helpers.ts';
+import { FIXTURES, type ReviewPatchJson } from './fixtures.ts';
+import { SCREENS, type ReviewScreen } from './screens.ts';
+
+const REPO = path.resolve(import.meta.dirname, '..', '..');
+const MOCKUPS = path.resolve(process.env.CC_MOCKUP_DIR ?? path.join(os.homedir(), 'Documents', 'class-compass-art', 'theme-spike'));
+const REPO_MASCOTS = path.join(REPO, 'src', 'client', 'themes', 'mascots');
+
+/** The sheet folder: required, and never inside the repository (sheets are never committed). */
+function reviewDir(): string {
+  const dir = process.env.CC_REVIEW_DIR;
+  if (!dir) throw new Error('Set CC_REVIEW_DIR to a folder outside the repository (sheets are never committed).');
+  const abs = path.resolve(dir);
+  const rel = path.relative(REPO, abs);
+  if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error(`CC_REVIEW_DIR ${abs} is inside the repository; choose a folder outside it.`);
+  fs.mkdirSync(abs, { recursive: true });
+  return abs;
+}
+
+type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
+
+/** The key the class shows: the theme itself once registered, else Explorer carrying the fixture. */
+const hostKey = (theme: string) => ((THEME_KEYS as readonly string[]).includes(theme) ? theme : 'explorer');
+
+/** A file under the mockup root (or the repo's mascots), never outside them. */
+function artFile(rel: string): string | null {
+  const [first, ...rest] = rel.split('/');
+  const root = first === '_repo-mascots' ? REPO_MASCOTS : MOCKUPS;
+  const file = path.resolve(root, first === '_repo-mascots' ? rest.join('/') : rel);
+  const inside = path.relative(root, file);
+  if (inside.startsWith('..') || path.isAbsolute(inside) || !fs.existsSync(file)) return null;
+  return file;
+}
+
+async function endActiveLessons(page: Page) {
+  const active = await api(page, 'GET', '/api/classroom/lessons/active');
+  for (const l of (active.body?.lessons ?? []) as Array<{ contextId: string; lessonId: string }>) {
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.end', contextId: l.contextId, lessonId: l.lessonId, payload: { contextId: l.contextId, lessonId: l.lessonId, steps: {} } }] });
+  }
+}
+
+/** Starts a lesson of 3-A English and sets the English reminders counter to `value` (class taps only). */
+async function prepareLesson(teacher: Page, ctx: Ctx, value: number) {
+  await endActiveLessons(teacher);
+  const started = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx.id, payload: { contextId: ctx.id, othersPresent: true, attendance: [] } }] });
+  expect(started.body.results[0].ok).toBe(true);
+  const lessonId = started.body.results[0].result.lessonId as string;
+  const counters = (await api(teacher, 'GET', `/api/teacher/contexts/${ctx.id}/counters`)).body.counters as Array<{ id: string; kind: string }>;
+  const english = counters.find((c) => c.kind === 'english_reminders');
+  if (english && value > 0) {
+    const tap = () => ({ opId: randomUUID(), type: 'counter.tap', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, counterId: english.id } });
+    const r = await api(teacher, 'POST', '/api/commands', { commands: Array.from({ length: value }, tap) });
+    expect(r.body.results.every((x: { ok: boolean }) => x.ok)).toBe(true);
+  }
+}
+
+/** A display context whose boot response carries the review hooks and which serves the review art. */
+async function reviewPage(browser: Browser, s: ReviewScreen, patch: ReviewPatchJson | undefined) {
+  const ctx = await browser.newContext({ viewport: { width: s.viewport.width, height: s.viewport.height }, deviceScaleFactor: s.viewport.scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const review = { level: s.level, patches: patch ? { [hostKey(s.theme)]: patch } : {} };
+  await ctx.route('**/api/auth/me', async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || body.testHooks !== true) return route.fulfill({ response: res });
+    return route.fulfill({ response: res, json: { ...body, review } });
+  });
+  await ctx.route('**/__review-art/**', async (route) => {
+    const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/__review-art\//u, ''));
+    const file = artFile(rel);
+    if (!file) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ path: file, contentType: file.endsWith('.png') ? 'image/png' : 'image/webp' });
+  });
+  return ctx;
+}
+
+/** Writes `<id>-actual.png` and `<id>-sheet.png` (mockup | actual, same height, a caption bar on top). */
+async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer) {
+  fs.writeFileSync(path.join(dir, `${s.id}-actual.png`), actual);
+  const meta = await sharp(actual).metadata();
+  const w = meta.width!;
+  const h = meta.height!;
+  const refs = s.refs.map((r) => ({ r, file: artFile(r) }));
+  const left = refs.find((x) => x.file);
+  const mock = left ? await sharp(left.file!).resize(w, h, { fit: 'contain', background: '#ffffff' }).png().toBuffer() : await sharp({ create: { width: w, height: h, channels: 3, background: '#eeeeee' } }).png().toBuffer();
+  const bar = 64;
+  const esc = (t: string) => t.replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}`;
+  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${bar}"><rect width="100%" height="100%" fill="#1d2033"/><text x="16" y="40" font-family="Segoe UI, sans-serif" font-size="24" fill="#ffffff">${esc(caption)}</text></svg>`);
+  const sheet = await sharp({ create: { width: w * 2, height: h + bar, channels: 3, background: '#ffffff' } })
+    .composite([
+      { input: svg, top: 0, left: 0 },
+      { input: mock, top: bar, left: 0 },
+      { input: actual, top: bar, left: w },
+    ])
+    .png()
+    .toBuffer();
+  fs.writeFileSync(path.join(dir, `${s.id}-sheet.png`), sheet);
+  return { missing: refs.filter((x) => !x.file).map((x) => x.r) };
+}
+
+test.describe('theme review sheets (S56a, D-323)', () => {
+  let dir = '';
+  let teacher: Page;
+  let admin: Page;
+  let c3A: Ctx;
+  let original = '';
+
+  test.beforeAll(async ({ browser }) => {
+    dir = reviewDir();
+    admin = await (await browser.newContext()).newPage();
+    await login(admin, 'admin');
+    teacher = await (await browser.newContext()).newPage();
+    await login(teacher, 'english');
+    await ensurePin(teacher);
+    c3A = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+    const classes = (await api(admin, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>;
+    original = classes.find((c) => c.id === c3A.classId)!.theme;
+  });
+
+  test.afterAll(async () => {
+    if (original) await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: original });
+    await endActiveLessons(teacher);
+  });
+
+  for (const s of SCREENS) {
+    test(s.id, async ({ browser }) => {
+      test.skip(Boolean(s.needs), `${s.kind} is drawn by ${s.needs}`);
+      test.skip(s.kind !== 'board' && s.kind !== 'closeup', `${s.kind} is not shot yet`);
+      const patch = FIXTURES[s.theme];
+      test.skip(!(THEME_KEYS as readonly string[]).includes(s.theme) && !patch, `${s.theme} is neither registered nor a fixture`);
+      expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: hostKey(s.theme) })).status).toBe(200);
+      await prepareLesson(teacher, c3A, s.counter);
+      const ctx = await reviewPage(browser, s, patch);
+      try {
+        const page = await ctx.newPage();
+        await login(page, 'english');
+        await page.goto('/classroom');
+        await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
+        await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+        await expect(page.locator('.cc-student-card').first()).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', hostKey(s.theme));
+        await page.addStyleTag({ content: '.cc-toast { visibility: hidden !important; }' });
+        await page.evaluate(() => document.fonts.ready);
+        // Pictures decoded before the shot.
+        await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+        await page.waitForTimeout(400);
+        let shot: Buffer;
+        if (s.kind === 'closeup') {
+          const b = (await page.locator('[data-box="routine"]').first().boundingBox())!;
+          shot = await page.screenshot({ clip: { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), width: b.width + 36, height: b.height + 36 } });
+        } else shot = await page.screenshot();
+        const { missing } = await writeSheet(dir, s, shot);
+        if (missing.length) test.info().annotations.push({ type: 'missing mockup', description: missing.join(', ') });
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
