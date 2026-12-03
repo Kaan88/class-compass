@@ -121,6 +121,7 @@ by one: for each deploy they state only "healthy", with the backup and migration
 | 2026-12-03 | `d313e3e` (avatar sizing, Help icon, points badge fixes, from `4904777`) | test, then **production** at class-compass.org | none | healthy, 51 of 51 migrations, no error lines on both; verified backup first; full check (4,025 tests) and the win32 visual baseline (38) green before the push; the fixed avatar CSS confirmed on both sites |
 | 2026-12-03 | `d61466c` (avatar write saved corrected instead of refused, from `d313e3e`) | test, then **production** at class-compass.org | none | healthy, 51 of 51 migrations, no error lines on both; verified backup first; full check (4,025 tests) green before the push |
 | 2026-12-03 | `ec17ec6` (S54 lesson emails and the HTML email layout, from `d61466c`) | test | `0051` (pre-migration snapshot taken) | healthy, 52 of 52 migrations, no error lines; backup first; four sample emails sent over the test stack's SMTP to the owner for a real-client check (result pending) |
+| 2026-12-03 | `09572bf` (S55 backpacks, sign-in return D-318, PIN continue D-319, from `ec17ec6`) | test | none | healthy, 52 of 52 migrations, no error lines; backup first; full check (4,110 tests) green before the push |
 
 So every migration from the baseline to `0033` has been applied on a deployed copy holding weeks of
 fictional history, on top of the snapshot the app takes first. A **rollback** (OPERATIONS section 5)
