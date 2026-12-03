@@ -50,6 +50,12 @@ export const Me = z.object({
    * `pinUnlockedUntil` with its own (possibly skewed) clock.
    */
   pinUnlocked: z.boolean(),
+  /**
+   * S56a (D-323): present (and true) only when the server runs under `NODE_ENV=test`. The client then
+   * honours the theme review tool's forced decoration level and definition patches (`client/lib/testHooks.ts`);
+   * otherwise it ignores them. Only `GET /api/auth/me` sets it.
+   */
+  testHooks: z.literal(true).optional(),
 });
 export type Me = z.infer<typeof Me>;
 

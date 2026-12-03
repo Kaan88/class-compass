@@ -79,7 +79,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     return { ok: true as const };
   });
 
-  route(app, deps, C.me, (ctx) => svc.toMe(ctx.db, requireUser(ctx), ctx.session!, ctx.now()));
+  // S56a (D-323): the test-only signal for the theme review tool, never outside NODE_ENV=test.
+  const testHooks = deps.config.NODE_ENV === 'test' ? { testHooks: true as const } : {};
+  route(app, deps, C.me, (ctx) => ({ ...svc.toMe(ctx.db, requireUser(ctx), ctx.session!, ctx.now()), ...testHooks }));
 
   // Both ask for the current password: a per-address limit besides the per-account count (S40, D-228).
   const reauthLimit = { rateLimit: { max: deps.config.reauthRateLimit, timeWindow: '15 minutes' } };

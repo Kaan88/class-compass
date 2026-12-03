@@ -7,9 +7,11 @@ import { createContext, useContext, useEffect, useSyncExternalStore, type CSSPro
 import type { ThemeKey } from '../../shared/themes.ts';
 import { getDisplay, motionAllowed, soundsAllowed, useDisplay, type DisplayState } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
+import { drawsAt, ILLUSTRATION_POSE_FALLBACK, minLevel, SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
 import { MascotContext } from './art.tsx';
-import { animationName } from './css.ts';
+import { animationName, isTrustedPictureUrl } from './css.ts';
 import { customThemesVersion, subscribeCustomThemes, themeOf } from './registry.ts';
+import { forcedDecoLevel, reviewVersion, subscribeReview } from './reviewState.ts';
 import { SOUND_PRIORITY, soundStatus, sounds, type SoundSnapshot, type SoundStatus } from './soundManager.ts';
 import type { IllustrationName, MascotPose, MotionName, SoundEvent, ThemeDefinition } from './types.ts';
 
@@ -17,17 +19,25 @@ export { THEME_LIST, THEMES, themeOf, pickerThemes, allThemeDefinitions } from '
 // S26c (D-191): only the loader; the package code (`custom.tsx`) is a lazy chunk for the pages that only show themes.
 export { loadThemePackage } from './customLoader.ts';
 export { installThemeStyles } from './css.ts';
-export type { IllustrationName, MascotPose, MotionName, SoundEvent, SoundName, ThemeDefinition } from './types.ts';
+export type { DecoLevel, IllustrationName, MascotPose, MotionName, SoundEvent, SoundName, ThemeDefinition } from './types.ts';
 export { sounds, installSoundUnlock, SELF_UNLOCK_ATTR, type SoundSnapshot, type SoundStatus } from './soundManager.ts';
 
 /** Overrides the document theme for a subtree (previews, the component catalogue). */
 export const ThemeScope = createContext<ThemeKey | null>(null);
+
+/**
+ * A decoration level for a subtree (S56a, D-323): previews and the review tool show a theme at a level
+ * other than its own. Beside `ThemeScope`, which stays a context of the theme key.
+ */
+export const DecoLevelScope = createContext<DecoLevel | null>(null);
 
 /** The theme that applies here: explicit > nearest ThemeScope > the document (class) theme. */
 export function useTheme(explicit?: ThemeKey): ThemeDefinition {
   const display = useDisplay();
   // Re-render when an imported theme (S14g) arrives: until then `themeOf` gives the default theme.
   useSyncExternalStore(subscribeCustomThemes, customThemesVersion, customThemesVersion);
+  // And when the review tool patches a definition (test hooks only, S56a).
+  useSyncExternalStore(subscribeReview, reviewVersion, reviewVersion);
   const scoped = useContext(ThemeScope);
   return themeOf(explicit ?? scoped ?? display.theme);
 }
@@ -44,6 +54,36 @@ export function ThemeProvider({ theme, children, className, testId }: { theme: T
       </div>
     </ThemeScope.Provider>
   );
+}
+
+/**
+ * The decoration level a theme draws at (S56a, D-323; THM-7): `min(own level, Calm when Simple look is
+ * on)`. The own level is the nearest `DecoLevelScope` (previews), else the review tool's forced level
+ * (test hooks only), else the theme's `level`. A definition without `pictures` (every v1 theme and
+ * package until S58a) reports `calm`, so no Theming 2 slot draws for it (the interim rule, D-320).
+ */
+export function decoLevelOf(def: Pick<ThemeDefinition, 'pictures' | 'level'>, simpleLook: boolean, override: DecoLevel | null = null): DecoLevel {
+  if (!def.pictures) return 'calm';
+  const own = override ?? def.level ?? 'calm';
+  return simpleLook ? minLevel(own, 'calm') : own;
+}
+
+export function useDecoLevel(explicit?: ThemeKey): DecoLevel {
+  const def = useTheme(explicit);
+  const display = useDisplay();
+  const scoped = useContext(DecoLevelScope);
+  return decoLevelOf(def, display.simpleLook, scoped ?? forcedDecoLevel());
+}
+
+/**
+ * The URL of a picture slot when the theme has a trusted one and the slot draws at the current level;
+ * otherwise null (an empty slot is plain: never another theme's picture). Every slot component gates
+ * itself with this, never a blanket CSS hide.
+ */
+export function slotPicture(def: ThemeDefinition, slot: Exclude<PictureSlot, 'ambient.sprites' | 'celebration.sprites'>, level: DecoLevel): string | null {
+  const url = def.pictures?.[slot];
+  if (!url || !isTrustedPictureUrl(url) || !drawsAt(SLOTS[slot].level, level)) return null;
+  return url;
 }
 
 export type MotionMode = 'full' | 'reduced' | 'none';
@@ -132,8 +172,31 @@ export function Mascot({
   lazy?: boolean;
 }) {
   const def = useTheme(theme);
+  const level = useDecoLevel(theme);
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const Body = def.Mascot;
+  if (def.pictures) {
+    // A picture theme (S56a, D-320): the pose's slot, drawn from Balanced; a labelled mascot means
+    // something (the Secret Student's host) and is drawn at Calm too. No picture: nothing (plain).
+    const src = slotPicture(def, `mascot.${pose}`, label ? 'full' : level);
+    if (!src) return null;
+    return (
+      <img
+        className={['cc-mascot', anim.className].filter(Boolean).join(' ')}
+        data-pose={pose}
+        data-animate={anim.style.animation ? 'true' : 'false'}
+        style={anim.style}
+        src={src}
+        width={size}
+        height={size}
+        alt={label ?? ''}
+        aria-hidden={label ? undefined : 'true'}
+        decoding="async"
+        loading={lazy ? 'lazy' : undefined}
+        draggable={false}
+      />
+    );
+  }
   if (def.mascotPictures) {
     // S52 (D-305): a picture mascot is a plain <img>; the wrapper-free element takes the motion.
     return (
@@ -180,7 +243,14 @@ export function Mascot({
  * mascot art. Called by `CelebrationLayer`, which every app root mounts.
  */
 export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeKey): void {
-  const pictures = useTheme(theme).mascotPictures;
+  const def = useTheme(theme);
+  const slots = def.pictures;
+  // A picture theme's poses come from its slots (S56a); a v1 theme's from `mascotPictures` (S52).
+  const pictures = slots
+    ? slots['mascot.idle'] && slots['mascot.cheer'] && slots['mascot.thinking'] && slots['mascot.celebrate'] && slots['mascot.sleepy']
+      ? { idle: slots['mascot.idle'], cheer: slots['mascot.cheer'], thinking: slots['mascot.thinking'], celebrate: slots['mascot.celebrate'], sleepy: slots['mascot.sleepy'] }
+      : undefined
+    : def.mascotPictures;
   useEffect(() => {
     if (!pictures || typeof window === 'undefined') return;
     const srcs = which === 'all' ? Object.values(pictures) : [pictures.celebrate];
@@ -193,13 +263,40 @@ export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeK
     }
     const id = setTimeout(warm, 1500);
     return () => clearTimeout(id);
-  }, [pictures, which]);
+    // The five URLs, not the object (a picture theme builds it on every render).
+  }, [pictures?.idle, pictures?.cheer, pictures?.thinking, pictures?.celebrate, pictures?.sleepy, which]);
 }
 
 /** A theme illustration (lock screen, empty state, threshold, start/end lesson, celebration). Always decorative. */
 export function ThemeIllustration({ name, theme, width = 200, motion }: { name: IllustrationName; theme?: ThemeKey; width?: number; motion?: MotionName }) {
   const def = useTheme(theme);
+  const level = useDecoLevel(theme);
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
+  if (def.pictures) {
+    // A picture theme (S56a, D-320): the slot at the app's size from Balanced; without art, the theme's
+    // own mascot pose (lock screen sleepy, threshold cheer, start lesson idle; brief choice 6), else
+    // nothing. At Calm nothing: the caller's text says what the picture would (an empty state stays text).
+    const slot = `illustration.${name}` as const;
+    const src = slotPicture(def, slot, level);
+    if (src)
+      return (
+        <img
+          className={['cc-illustration', 'cc-illustration--picture', anim.className].filter(Boolean).join(' ')}
+          data-illustration={name}
+          data-animate={anim.style.animation ? 'true' : 'false'}
+          style={anim.style}
+          src={src}
+          width={width}
+          height={width}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          draggable={false}
+        />
+      );
+    const pose = ILLUSTRATION_POSE_FALLBACK[slot];
+    return pose ? <Mascot theme={theme} pose={pose} size={width} motion={motion} /> : null;
+  }
   const Art = def.illustrations[name];
   return (
     <svg
@@ -224,6 +321,8 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
 /** Subtle corner decoration; never behind text that must be read. */
 export function ThemeDecoration({ theme, corner = 'top-right', size = 220 }: { theme?: ThemeKey; corner?: 'top-right' | 'bottom-left'; size?: number }) {
   const def = useTheme(theme);
+  // A picture theme has no decoration slot (S56a): the corner accent belongs to the frame engine (S56b).
+  if (def.pictures) return null;
   const pos = corner === 'top-right' ? { top: -size * 0.15, right: -size * 0.15 } : { bottom: -size * 0.15, left: -size * 0.15 };
   const Deco = def.Decoration;
   return (
@@ -236,6 +335,12 @@ export function ThemeDecoration({ theme, corner = 'top-right', size = 220 }: { t
 /** Faint repeating background pattern of the theme, behind the page content (pointer-events: none). */
 export function ThemeBackdrop({ theme }: { theme?: ThemeKey }) {
   const def = useTheme(theme);
+  const level = useDecoLevel(theme);
+  if (def.pictures) {
+    // A picture theme (S56a): the full-colour pattern tile from the stylesheet (--cc-pic-pattern, written
+    // only by the trusted emitter), at its 256 px repeat and the theme's patternOpacity. Drawn at Calm.
+    return slotPicture(def, 'pattern', level) ? <div className="cc-backdrop cc-backdrop--picture" aria-hidden="true" data-testid="theme-pattern" /> : null;
+  }
   const Tile = def.Pattern;
   const id = `cc-pattern-${def.key}`;
   return (

@@ -13,6 +13,7 @@ import { DEFAULT_THEME, THEME_KEYS, type BuiltinThemeKey } from '../../shared/th
 import { animalsTheme } from './animals/index.ts';
 import { classroomTheme } from './classroom/index.ts';
 import { explorerTheme } from './explorer/index.ts';
+import { withReviewPatch } from './reviewState.ts';
 import type { ThemeDefinition } from './types.ts';
 
 export const THEMES: Record<BuiltinThemeKey, ThemeDefinition> = {
@@ -53,14 +54,14 @@ export function subscribeCustomThemes(fn: () => void): () => void {
   return () => void listeners.delete(fn);
 }
 
-/** Every theme with CSS on this page: the built-in ones, then the imported ones. */
-export const allThemeDefinitions = (): ThemeDefinition[] => [...THEME_LIST, ...custom.values()];
+/** Every theme with CSS on this page: the built-in ones, then the imported ones (a review patch applied, S56a: test hooks only). */
+export const allThemeDefinitions = (): ThemeDefinition[] => [...THEME_LIST, ...custom.values()].map(withReviewPatch);
 
 /** Themes a teacher or administrator may choose: built-in plus enabled imported themes (never previews or drafts). */
 export const pickerThemes = (): ThemeDefinition[] => [...THEME_LIST, ...[...custom.values()].filter((d) => d.custom?.status === 'enabled')];
 
 /** The definition for a key: built-in, imported, else the default theme (D-158: reads fall back). */
 export const themeOf = (key: string | null | undefined): ThemeDefinition => {
-  if (key && Object.hasOwn(THEMES, key)) return THEMES[key as BuiltinThemeKey];
-  return (key ? custom.get(key) : undefined) ?? THEMES[DEFAULT_THEME];
+  if (key && Object.hasOwn(THEMES, key)) return withReviewPatch(THEMES[key as BuiltinThemeKey]);
+  return withReviewPatch((key ? custom.get(key) : undefined) ?? THEMES[DEFAULT_THEME]);
 };

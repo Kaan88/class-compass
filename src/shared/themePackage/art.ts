@@ -28,6 +28,9 @@ export function derivedColors(colors: Partial<Record<string, string | undefined>
   return out as Partial<ThemeColors>;
 }
 
+/** The derived-only tokens (S56a, D-322): `band` and `celebration-scrim`, computed for every built-in and package. */
+export { derivedOnlyColors } from './oklch.ts';
+
 /** Parses one scene layer with the scene limits (S17a). */
 export const parseSceneSvg = (src: string) => parseSvg(src, { maxNodes: SCENE_LIMITS.svgMaxNodes, maxBytes: SCENE_LIMITS.svgMaxBytes, maxDepth: SCENE_LIMITS.svgMaxDepth });
 

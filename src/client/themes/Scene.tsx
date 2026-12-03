@@ -7,11 +7,15 @@
  * Each layer is one SVG in its own `viewBox`, placed by `fit` (cover / contain / width / height) and
  * `anchor`, at most `maxHeightVh` high. Below the phone breakpoint `smallScreens` decides: every
  * layer, only the last one as a strip at the bottom (`bottomStrip`), or none (`hidden`).
+ *
+ * A picture theme (S56a, D-320) draws its `scene.back` picture instead: one `<img>` covering the box,
+ * anchored at the bottom (detail at the edges, the middle quiet), from Balanced and never on a phone (the
+ * student page has its own strip crop, S56d). No picture, Calm, or a phone: no scene (plain).
  */
 import { useEffect, useSyncExternalStore, type CSSProperties } from 'react';
 import { scenePreserveAspectRatio } from '../../shared/themePackage/engine.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
-import { useTheme } from './index.tsx';
+import { slotPicture, useDecoLevel, useTheme } from './index.tsx';
 import type { ThemeDefinition, ThemeSceneLayer } from './types.ts';
 
 /** The phone breakpoint of the app (the `max-width: 40rem` block of app.css). */
@@ -72,8 +76,11 @@ export function sceneLayers(def: Pick<ThemeDefinition, 'scene'>, small: boolean)
 export function ThemeScene({ theme, contained = false, documentFlag = false }: { theme?: ThemeKey; contained?: boolean; documentFlag?: boolean }) {
   const def = useTheme(theme);
   const small = useSmallScreen();
-  const layers = sceneLayers(def, small);
-  const on = layers.length > 0;
+  const level = useDecoLevel(theme);
+  // A picture theme never draws the v1 SVG scene layers: its scene is the `scene.back` slot or nothing.
+  const layers = def.pictures ? [] : sceneLayers(def, small);
+  const picture = def.pictures && !small ? slotPicture(def, 'scene.back', level) : null;
+  const on = layers.length > 0 || picture !== null;
   useEffect(() => {
     if (!documentFlag || typeof document === 'undefined') return;
     const html = document.documentElement;
@@ -81,6 +88,12 @@ export function ThemeScene({ theme, contained = false, documentFlag = false }: {
     else delete html.dataset.scene;
     return () => void delete html.dataset.scene;
   }, [documentFlag, on]);
+  if (picture)
+    return (
+      <div className={`cc-scene cc-scene--picture${contained ? ' cc-scene--contained' : ''}`} aria-hidden="true" data-testid="theme-scene" data-layers={1}>
+        <img className="cc-scene__picture" src={picture} width={1920} height={879} alt="" decoding="async" draggable={false} />
+      </div>
+    );
   if (!on || !def.scene) return null;
   return (
     <div className={`cc-scene${contained ? ' cc-scene--contained' : ''}`} style={{ opacity: def.scene.opacity }} aria-hidden="true" data-testid="theme-scene" data-layers={layers.length} data-strip={layers.some((l) => l.strip) ? '' : undefined}>

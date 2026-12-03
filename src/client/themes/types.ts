@@ -12,6 +12,9 @@ import type { ThemeKey } from '../../shared/themes.ts';
 import type { AmbientSpec, ResolvedFrame, SceneAnchor, SceneFit, SceneSmallScreens, ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
 import type { Animation } from '../../shared/themePackage/motion.ts';
 import type { ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
+import type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
+import type { DerivedOnlyColors } from '../../shared/themePackage/tokens.ts';
 import type { MascotPictures } from './mascots/index.tsx';
 import { SOUND_EVENTS, type ColorToken, type IllustrationName, type MascotPose, type MotionName, type SoundEvent, type ThemeColors, type ThemeSoundPack } from '../../shared/themePackage/tokens.ts';
 
@@ -37,6 +40,8 @@ export {
   type ToneNote,
 } from '../../shared/themePackage/tokens.ts';
 export type { Animation } from '../../shared/themePackage/motion.ts';
+export type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
+export type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 
 /** @deprecated name kept for older call sites: a sound is named by its event. */
 export type SoundName = SoundEvent;
@@ -65,6 +70,13 @@ export interface ThemeShape {
   shadow: string;
   /** Elevation of dialogs and overlays. */
   shadowRaised: string;
+  /**
+   * S56a (D-322): radius of buttons (`999px` is a pill) and of the plain student cards, emitted as
+   * `--cc-radius-button` and `--cc-radius-student`. Left out: the button radius is `radiusSm` and the
+   * student card radius `radius` (what every v1 theme draws).
+   */
+  radiusButton?: string;
+  radiusStudent?: string;
 }
 
 /** Avatar circles: hue from the student id, saturation/lightness from the theme (CRD-1). */
@@ -170,6 +182,18 @@ export interface ThemeDefinition {
   frame?: ResolvedFrame;
   ambient?: AmbientSpec;
   sets?: ThemeSetsSpec;
+  /**
+   * Theming 2 (S56a, D-320). A definition WITH `pictures` is a picture theme: the v2 engine draws its
+   * slots at its decoration `level` (lowered by the class's Simple look, D-323) and frames its big boxes
+   * with `outline` (S56b). A definition WITHOUT `pictures` (every v1 theme and every package until S58a)
+   * draws exactly as before: `useDecoLevel()` reports `calm` for it, so no new slot draws, and the v1
+   * `frame` keeps its meaning until S58a deletes it. An empty slot is plain, never another theme's art.
+   */
+  level?: DecoLevel;
+  pictures?: ThemePictures;
+  outline?: ThemeOutline;
+  /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. */
+  derivedTokens?: Partial<DerivedOnlyColors>;
   /**
    * Set for an imported theme package (S14g): where it came from and its own names. Built-in themes
    * leave it out. Components never branch on it (use `useThemeLabels`).

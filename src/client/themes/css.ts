@@ -9,12 +9,20 @@
  * rewritten. Their values were built from presets, hex colours and numbers only, and `themeCss`
  * checks every key and value once more (`safeKey`, `safeValue`): a value that could end the
  * declaration, open a block or load anything is dropped (the token then inherits the default theme).
+ *
+ * Picture URLs (S56a, D-320) never pass `safeValue` (it refuses `url(`): they reach the sheet only
+ * through `pictureVars`, a separate emitter that writes `--cc-pic-<slot>: url("…")` for URLs on an
+ * allow-list (the built-ins' hashed `/assets/…webp`, `/theme-assets/…webp` from S59) and `none` for
+ * every other slot, so a nested theme never inherits another theme's picture.
  */
 import { DEFAULT_THEME } from '../../shared/themes.ts';
 import { getDisplay, subscribeDisplay } from '../lib/display.ts';
 import { loadThemePackage } from './customLoader.ts';
 import { allThemeDefinitions, subscribeCustomThemes } from './registry.ts';
 import { FADE_IN, MOTION_PRESETS } from '../../shared/themePackage/motion.ts';
+import { derivedOnlyColors } from '../../shared/themePackage/oklch.ts';
+import { SINGLE_PICTURE_SLOTS, type SinglePictureSlot } from '../../shared/themePackage/slots.ts';
+import { reviewVersion, subscribeReview, testHooksOn } from './reviewState.ts';
 import { COLOR_TOKENS, MOTIONS, type MotionName, type ThemeDefinition } from './types.ts';
 
 export const STYLE_ELEMENT_ID = 'cc-theme-tokens';
@@ -47,7 +55,41 @@ export function themeTokens(def: ThemeDefinition): Array<[string, string]> {
     ['--cc-icon-linejoin', def.icons.linejoin],
     ['--cc-deco-opacity', String(def.decoOpacity)],
     ['--cc-pattern-opacity', String(def.patternOpacity)],
+    // S56a (D-322): the derived-only colours and the button and student card radii.
+    ...Object.entries(derivedOnlyColors(def.colors, def.derivedTokens)).map(([k, v]): [string, string] => [`--cc-${k}`, v]),
+    ['--cc-radius-button', s.radiusButton ?? 'var(--cc-radius-sm)'],
+    ['--cc-radius-student', s.radiusStudent ?? 'var(--cc-radius)'],
   ];
+}
+
+// ---------------------------------------------------------------- picture URLs (S56a, D-320)
+/** Built-in pictures (hashed Vite assets) and, from S59, stored theme pictures. Nothing else. */
+const PICTURE_URL = /^\/(?:assets|theme-assets)\/(?!\.)[A-Za-z0-9._-]+\.webp$/u;
+/** The Vite dev server serves a built-in's pictures from their source path (development only). */
+const DEV_PICTURE_URL = /^\/src\/client\/themes\/[a-z][a-z0-9-]*\/pictures\/(?!\.)[A-Za-z0-9._-]+\.webp$/u;
+/** Review fixtures (test hooks only): mockup-folder pictures the review spec serves itself. */
+const REVIEW_PICTURE_URL = /^\/__review-art\/(?!\.)[A-Za-z0-9._-]+(?:\/(?!\.)[A-Za-z0-9._-]+)?\.(?:webp|png)$/u;
+
+/** Whether a picture URL may be used by the theme renderer and the stylesheet. */
+export function isTrustedPictureUrl(url: string): boolean {
+  if (PICTURE_URL.test(url)) return true;
+  if (import.meta.env.DEV && DEV_PICTURE_URL.test(url)) return true;
+  return testHooksOn() && REVIEW_PICTURE_URL.test(url);
+}
+
+/** The custom property of a picture slot (`mascot.idle` → `--cc-pic-mascot-idle`). */
+export const pictureVar = (slot: SinglePictureSlot): string => `--cc-pic-${slot.replace('.', '-')}`;
+
+/**
+ * Every single-picture slot of a theme as `[--cc-pic-<slot>, url("…") | none]`: a URL only when the
+ * definition has one that passes `isTrustedPictureUrl` (built-ins and, later, published theme pictures),
+ * `none` otherwise. The value never comes from `safeValue`'s path, which stays closed to `url(`.
+ */
+export function pictureVars(def: Pick<ThemeDefinition, 'pictures'>): Array<[string, string]> {
+  return SINGLE_PICTURE_SLOTS.map((slot): [string, string] => {
+    const url = def.pictures?.[slot];
+    return [pictureVar(slot), url && isTrustedPictureUrl(url) ? `url("${url}")` : 'none'];
+  });
 }
 
 /** Theme keys that may appear in a selector or keyframe name (built-in keys, slugs, previews of slugs). */
@@ -66,8 +108,11 @@ export const animationName = (theme: string, motion: string, reduced: boolean) =
 export function themeCss(def: ThemeDefinition): string {
   if (!safeKey(def.key)) return '';
   const selector = def.key === DEFAULT_THEME ? `:root, [data-theme='${def.key}']` : `[data-theme='${def.key}']`;
-  const vars = themeTokens(def)
-    .filter(([, v]) => safeValue(v))
+  const vars = [
+    ...themeTokens(def).filter(([, v]) => safeValue(v)),
+    // Picture URLs (S56a, D-320): their own trusted emitter, never through `safeValue`.
+    ...pictureVars(def),
+  ]
     .map(([k, v]) => `  ${k}: ${v};`)
     .join('\n');
   const frames = MOTIONS.flatMap((m) =>
@@ -110,6 +155,14 @@ export function installThemeStyles(doc: Document = document): HTMLStyleElement {
     });
     const check = () => void loadThemePackage(getDisplay().theme);
     const offDisplay = subscribeDisplay(check);
+    // A review patch (test hooks only, S56a) may change colours and pictures: rewrite the sheet.
+    let seenReview = reviewVersion();
+    const offReview = subscribeReview(() => {
+      if (reviewVersion() === seenReview) return;
+      seenReview = reviewVersion();
+      const sheet = doc.getElementById(STYLE_ELEMENT_ID);
+      if (sheet) sheet.textContent = allThemesCss();
+    });
     check();
     // A replaced package reaches screens that stay open (classroom display, board) without a reload.
     const onVisible = () => {
@@ -120,6 +173,7 @@ export function installThemeStyles(doc: Document = document): HTMLStyleElement {
     stopWatching = () => {
       offThemes();
       offDisplay();
+      offReview();
       doc.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
     };

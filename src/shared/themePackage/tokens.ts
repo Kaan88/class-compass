@@ -154,6 +154,27 @@ export const DERIVED_PACKAGE_TOKENS = { 'scene-scrim': 'surface' } as const sati
 export type DerivedPackageToken = keyof typeof DERIVED_PACKAGE_TOKENS;
 export const isDerivedPackageToken = (t: string): t is DerivedPackageToken => Object.hasOwn(DERIVED_PACKAGE_TOKENS, t);
 
+/**
+ * Derived-only colour tokens (S56a, D-322): computed from a theme's own colours for every built-in and
+ * every package (`derivedOnlyColors` in `art.ts`) and emitted with the other tokens. A built-in may
+ * override them in its `tokens.ts` (`ThemeDefinition.derivedTokens`); a package never lists them, so
+ * they are not in `COLOR_TOKENS` or `PACKAGE_COLOR_TOKENS` and no package or example changes.
+ * - `band`: the classroom top bar's fill (today the surface colour); `text` and `text-muted` on it are
+ *   contrast-checked.
+ * - `celebration-scrim`: the whole-screen scrim of a celebration moment (S56c): a dark shade of the
+ *   theme's own `bg` (`CELEBRATION_SCRIM`), translucent. Dialog backdrops keep `overlay`; headings on a
+ *   scene keep `scene-scrim`.
+ */
+export const DERIVED_ONLY_TOKENS = ['band', 'celebration-scrim'] as const;
+export type DerivedOnlyToken = (typeof DERIVED_ONLY_TOKENS)[number];
+export type DerivedOnlyColors = Record<DerivedOnlyToken, string>;
+/** The scrim formula: `bg` at this OKLCH lightness, its hue kept, chroma capped, shown at this opacity. */
+export const CELEBRATION_SCRIM = { lightness: 0.22, maxChroma: 0.04, opacity: 0.55 } as const;
+export const DERIVED_ONLY_DOCS: Record<DerivedOnlyToken, TokenDoc> = {
+  band: { group: 'page', use: 'Fill of the classroom top bar (derived: the surface colour unless a built-in sets it). Text and hints on it are contrast-checked (S56a).' },
+  'celebration-scrim': { group: 'page', use: 'Whole-screen scrim of a celebration moment (derived: a dark shade of bg, translucent; S56a).' },
+};
+
 export const MASCOT_POSES = ['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'] as const;
 export type MascotPose = (typeof MASCOT_POSES)[number];
 

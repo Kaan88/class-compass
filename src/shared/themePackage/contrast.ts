@@ -5,6 +5,9 @@
  */
 import type { ColorToken, ThemeColors } from './tokens.ts';
 import { AVATAR_COLOURS, SKIN_TONES } from '../avatars.ts';
+import { blendHex, hueDistance, toOklch } from './oklch.ts';
+
+export { blendHex, hueDistance, oklchToHex, toOklch, type Oklch } from './oklch.ts';
 
 /** Avatar circles: hue from the student id, saturation/lightness from the theme (CRD-1). */
 export interface AvatarTone {
@@ -187,6 +190,71 @@ export function contrastFailures(colors: ThemeColors, avatar: AvatarTone): Contr
     if (big < AA_LARGE) out.push({ pair: `avatar-text on avatar hue ${hue}`, fg: 'avatar-text', bg: `avatar-hue-${hue}`, avatar: { size: 'big', hue }, ratio: Math.round(big * 100) / 100, min: AA_LARGE });
     const small = contrast(colors['avatar-text'], hslToRgb(hue, avatar.saturation, avatar.lightnessSmall));
     if (small < AA) out.push({ pair: `avatar-text on small avatar hue ${hue}`, fg: 'avatar-text', bg: `avatar-small-hue-${hue}`, avatar: { size: 'small', hue }, ratio: Math.round(small * 100) / 100, min: AA });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the accent hue rule (S56a, D-322)
+/**
+ * The accent must differ clearly in hue from danger (End lesson, destructive buttons) and from warning
+ * (addendum 4.6): at least this many OKLCH degrees, for the accent and for the pressed pair
+ * (accent-strong against danger-strong). The five art-folder palettes are 89° or more apart; Strawberry
+ * Milk's source pair was 23° and moves (D-322).
+ */
+export const ACCENT_HUE_MIN = 50;
+
+export const HUE_PAIRS: ReadonlyArray<{ a: ColorToken; b: ColorToken; why: string }> = [
+  { a: 'accent', b: 'danger', why: 'primary buttons apart from destructive ones' },
+  { a: 'accent', b: 'warning', why: 'primary buttons apart from warnings' },
+  { a: 'accent-strong', b: 'danger-strong', why: 'pressed primary apart from pressed destructive' },
+];
+
+export interface HueFailure {
+  a: ColorToken;
+  b: ColorToken;
+  /** Hue distance in degrees (one decimal). */
+  degrees: number;
+  min: number;
+  why: string;
+}
+
+/**
+ * Every accent pair whose hues are closer than `ACCENT_HUE_MIN` (empty = all apart). Checked for the
+ * picture themes (built-ins, tested); the package validator adopts it with the recolour packages (S58a),
+ * because a stored v1 example (Snow Day, accent 20° from danger) would otherwise turn invalid (D-322).
+ */
+export function hueFailures(colors: Pick<ThemeColors, 'accent' | 'accent-strong' | 'danger' | 'danger-strong' | 'warning'>): HueFailure[] {
+  const out: HueFailure[] = [];
+  for (const p of HUE_PAIRS) {
+    const degrees = Math.round(hueDistance(toOklch(colors[p.a as keyof typeof colors]).h, toOklch(colors[p.b as keyof typeof colors]).h) * 10) / 10;
+    if (degrees < ACCENT_HUE_MIN) out.push({ a: p.a, b: p.b, degrees, min: ACCENT_HUE_MIN, why: p.why });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- derived-only tokens (S56a, D-322)
+/**
+ * Pairs of the derived-only tokens (computed, never listed in a package): the top bar text on `band`,
+ * and the celebration banner (`surface`) standing out from the board dimmed by `celebration-scrim`.
+ */
+export const DERIVED_CONTRAST_PAIRS: ReadonlyArray<{ fg: ColorToken; bg: 'band' | 'celebration-scrim'; min: number; why: string }> = [
+  { fg: 'text', bg: 'band', min: AAA, why: 'class name and clock on the top bar (AAA)' },
+  { fg: 'text-muted', bg: 'band', min: AA, why: 'subject and date on the top bar' },
+  { fg: 'surface', bg: 'celebration-scrim', min: AA_LARGE, why: 'celebration banner on the dimmed board (scrim over bg)' },
+];
+
+/** Failures of the derived pairs; the scrim is measured blended over the theme's `bg`. */
+export function derivedContrastFailures(colors: ThemeColors, derived: { band: string; 'celebration-scrim': string }): ContrastFailure[] {
+  const out: ContrastFailure[] = [];
+  for (const p of DERIVED_CONTRAST_PAIRS) {
+    let bg = derived[p.bg];
+    if (p.bg === 'celebration-scrim') {
+      const h = bg.replace('#', '');
+      const alpha = h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1;
+      bg = blendHex(`#${h.slice(0, 6)}`, alpha, colors.bg);
+    }
+    const ratio = pairContrast(colors[p.fg], bg);
+    if (ratio < p.min) out.push({ pair: `${p.fg} on ${p.bg} (${p.why})`, fg: p.fg, bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min });
   }
   return out;
 }
