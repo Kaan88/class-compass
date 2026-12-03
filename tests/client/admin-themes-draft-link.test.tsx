@@ -3,7 +3,9 @@
  * S56h (D-351; THM-13): Admin → Themes opened from a theme approval email or notice (`?draft=<key>`). The
  * draft's preview opens with keyboard focus on its heading and the draft's Enable and Delete beside it; the
  * parameter then leaves the address, so the administrator's own delete is not reported as "no longer here".
- * A link to a theme that is already gone says so. Fictional data only.
+ * A link to a theme that is already gone says so. Whether the theme is there is the server's answer, never a
+ * cached list (review fix: a list fetched before the proposal lacks the draft). After a decision from the
+ * preview the keyboard focus lands on a heading, not on the page body. Fictional data only.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -38,23 +40,41 @@ const summary = (extra: Partial<CustomThemeSummary> = {}): CustomThemeSummary =>
   ...extra,
 });
 
-vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
-  call: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
-    calls.push({ path: ep.path, method: ep.method, input });
-    if (ep.path === '/api/admin/themes' && ep.method === 'GET') return { themes, limit: 10 };
-    if (ep.path === '/api/admin/themes/:key' && ep.method === 'GET') return { package: PACKAGE };
-    if (ep.path === '/api/admin/themes/:key/enable') {
-      themes = themes.map((x) => (x.key === input.key ? { ...x, status: 'enabled' } : x));
-      return themes.find((x) => x.key === input.key);
-    }
-    if (ep.path === '/api/admin/themes/:key' && ep.method === 'DELETE') {
-      themes = themes.filter((x) => x.key !== input.key);
-      return { ok: true, movedClasses: 0, movedBoard: false };
-    }
-    return new Promise(() => undefined);
-  }),
-}));
+vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
+  const api = await importOriginal<typeof import('../../src/client/lib/api.ts')>();
+  return {
+    ...api,
+    call: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
+      calls.push({ path: ep.path, method: ep.method, input });
+      if (ep.path === '/api/admin/themes' && ep.method === 'GET') return { themes, limit: 10 };
+      if (ep.path === '/api/admin/themes/:key' && ep.method === 'GET') {
+        const found = themes.find((x) => x.key === input.key);
+        if (!found) throw new api.ApiError(404, 'NOT_FOUND', 'Theme not found');
+        return { summary: found, package: PACKAGE };
+      }
+      if (ep.path === '/api/admin/themes/:key/enable') {
+        themes = themes.map((x) => (x.key === input.key ? { ...x, status: 'enabled' } : x));
+        return themes.find((x) => x.key === input.key);
+      }
+      if (ep.path === '/api/admin/themes/:key' && ep.method === 'DELETE') {
+        themes = themes.filter((x) => x.key !== input.key);
+        return { ok: true, movedClasses: 0, movedBoard: false };
+      }
+      return new Promise(() => undefined);
+    }),
+  };
+});
+const toasts: Array<{ message: string; kind?: string }> = [];
+vi.mock('../../src/client/lib/toast.ts', async (importOriginal) => {
+  const toast = await importOriginal<typeof import('../../src/client/lib/toast.ts')>();
+  return {
+    ...toast,
+    showToast: (x: Parameters<typeof toast.showToast>[0]) => {
+      toasts.push(x);
+      return toast.showToast(x);
+    },
+  };
+});
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   useSearch: () => search,
@@ -67,9 +87,17 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 
 const { ThemesPage } = await import('../../src/client/routes/admin/Themes.tsx');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
+const { ADMIN } = await import('../../src/client/routes/admin/Admin.tsx');
 
-const wrap = (locale: Locale) => (
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+/** A query client whose themes list was fetched earlier (still fresh: the page does not fetch it on mount). */
+const cachedClient = (list: CustomThemeSummary[]) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  qc.setQueryData([...ADMIN, 'themes'], { themes: list, limit: 10 });
+  return qc;
+};
+
+const wrap = (locale: Locale, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => (
+  <QueryClientProvider client={client}>
     <I18nProvider locale={locale}>
       <ThemesPage />
     </I18nProvider>
@@ -79,6 +107,7 @@ const wrap = (locale: Locale) => (
 afterEach(() => {
   cleanup();
   calls.length = 0;
+  toasts.length = 0;
   navigations.length = 0;
   search = {};
   themes = [];
@@ -107,7 +136,9 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
     fireEvent.click(enable);
     await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/themes/:key/enable' && c.input.key === KEY)).toBe(true));
     await waitFor(() => expect(screen.queryByTestId('theme-preview-decide')).toBeNull());
-    expect(screen.getByTestId('theme-package-preview')).toBeTruthy();
+    const preview = screen.getByTestId('theme-package-preview');
+    // The focused Enable button has gone: the focus is back on the preview's heading, not on the page body.
+    expect(document.activeElement).toBe(within(preview).getByRole('heading', { level: 3, name: /Autumn Leaves/u }));
   });
 
   it("the administrator's own delete from the preview is not reported as a theme that is gone", async () => {
@@ -124,6 +155,8 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
     await waitFor(() => expect(screen.getByText(en['themes.imported.empty'])).toBeTruthy());
     expect(screen.queryByTestId('theme-package-preview')).toBeNull();
     expect(screen.queryByText(en['themes.draftGone'].replace('{key}', KEY))).toBeNull();
+    // The preview and its Delete button have gone: the focus is on the custom themes heading.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: en['themes.imported.heading'] })));
   });
 
   it.each([['en', en], ['tr', tr]] as const)('a link to a theme that is already gone says so and opens nothing (%s)', async (locale, messages) => {
@@ -132,8 +165,46 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
     render(wrap(locale));
     expect(await screen.findByText(messages['themes.draftGone'].replace('{key}', KEY))).toBeTruthy();
     expect(screen.queryByTestId('theme-package-preview')).toBeNull();
-    expect(calls.some((c) => c.path === '/api/admin/themes/:key' && c.method === 'GET')).toBe(false);
+    // The server said "not found": no error toast on top of the warning.
+    expect(toasts.filter((x) => x.kind === 'error')).toEqual([]);
     expect(navigations).toEqual([{ to: '/admin/themes', search: {}, replace: true, resetScroll: false }]);
+  });
+
+  it('opens a draft proposed after the themes list was fetched (a cached list without it)', async () => {
+    themes = [summary()];
+    search = { draft: KEY };
+    render(wrap('en', cachedClient([])));
+    const preview = await screen.findByTestId('theme-package-preview');
+    await waitFor(() => expect(document.activeElement).toBe(within(preview).getByRole('heading', { level: 3, name: /Autumn Leaves/u })));
+    expect(within(preview).getByTestId('theme-preview-decide')).toBeTruthy();
+    expect(screen.queryByText(en['themes.draftGone'].replace('{key}', KEY))).toBeNull();
+    // The table catches up: the new draft's row appears.
+    expect(await screen.findByTestId(`theme-proposed-${KEY}`)).toBeTruthy();
+  });
+
+  it('says a draft is gone when the cached list still holds it but the server deleted it', async () => {
+    themes = [];
+    search = { draft: KEY };
+    render(wrap('en', cachedClient([summary()])));
+    expect(await screen.findByText(en['themes.draftGone'].replace('{key}', KEY))).toBeTruthy();
+    expect(screen.queryByTestId('theme-package-preview')).toBeNull();
+    expect(toasts.filter((x) => x.kind === 'error')).toEqual([]);
+    await waitFor(() => expect(screen.getByText(en['themes.imported.empty'])).toBeTruthy());
+  });
+
+  it('a delete from the table also leaves the focus on the custom themes heading', async () => {
+    themes = [summary()];
+    render(wrap('en'));
+    await screen.findByText('Autumn Leaves');
+    const deletes = screen.getAllByRole('button', { name: new RegExp(en['themes.action.delete'], 'u') });
+    fireEvent.click(deletes[deletes.length - 1]!);
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: KEY } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: en['themes.action.delete'] }));
+    });
+    await waitFor(() => expect(screen.getByText(en['themes.imported.empty'])).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: en['themes.imported.heading'] })));
   });
 
   it('a preview opened from the table takes no focus and shows no decision buttons', async () => {

@@ -19,6 +19,17 @@ export async function api(page: Page, method: string, path: string, body?: unkno
 }
 
 /**
+ * Marks the teacher's "Your themes" decision notices read (S56h, D-351). An administrator's delete of a
+ * teacher's draft in a spec's cleanup sends that teacher a "declined" notice; on the shared e2e database it
+ * would otherwise show as unread in later specs and screenshots.
+ */
+export async function markThemeDecisionsRead(teacher: Page) {
+  const mine = (await api(teacher, 'GET', '/api/teacher/notifications')).body?.items as Array<{ id: string; category: string }> | undefined;
+  const ids = (mine ?? []).filter((i) => i.category === 'themeDecided').map((i) => i.id);
+  if (ids.length) await api(teacher, 'POST', '/api/teacher/notifications/read', { ids });
+}
+
+/**
  * Click "Sign in" on the filled form. The e2e server raises the sign-in rate limit through the
  * test-only CC_TEST_LOGIN_RATE_LIMIT (ignored outside NODE_ENV=test), so no test waits for a new
  * rate-limit window any more.

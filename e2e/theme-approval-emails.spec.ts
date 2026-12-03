@@ -3,14 +3,16 @@
  * (CC_TEST_MAIL_DIR, test-only). The English teacher proposes a theme; the administrator gets an email
  * whose button opens Admin → Themes with the draft's preview open (signed out: after signing in, D-318; the
  * preview's heading takes focus and holds the draft's Enable and Delete), and a notice on Admin → Notifications
- * beside the "Email me when a theme waits for approval" switch. Enabling the draft emails the teacher, whose
+ * beside the "Email me when a theme waits for approval" switch; followed inside the app, the notice's link opens
+ * the draft even though the page's themes list was fetched before the proposal. Enabling the draft (by
+ * keyboard: the focus then returns to the preview's heading) emails the teacher, whose
  * notifications page lists it under "Your themes" with a button to Class settings. The theme is deleted
  * and both notices are marked read in `finally`. Fictional demo data only.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { api, login, PASSWORD, submitSignIn } from './helpers.ts';
+import { api, login, markThemeDecisionsRead, PASSWORD, submitSignIn } from './helpers.ts';
 import { mailsTo, waitForMail } from './mail.ts';
 
 const KEY = 'e2e-harvest-draft';
@@ -30,6 +32,10 @@ test('a proposed theme reaches the administrator by email and notice; the teache
   const teacherBefore = mailsTo(TEACHER_MAIL).length;
   try {
     expect((await api(admin, 'GET', '/api/admin/notification-settings')).body).toMatchObject({ themeApprovalEmail: true, emailReady: true, hasEmail: true });
+    // The administrator has Admin → Themes open before the proposal: the page keeps a list without the draft.
+    await admin.goto('/admin/themes');
+    await expect(admin.getByTestId('admin-themes')).toBeVisible();
+    await expect(admin.getByTestId(`theme-proposed-${KEY}`)).toHaveCount(0);
     expect((await api(teacher, 'POST', '/api/teacher/themes/drafts', { source: JSON.stringify(pkg) })).status).toBe(200);
 
     // The administrator's email: the theme, the teacher, one button to the draft on this server.
@@ -40,6 +46,14 @@ test('a proposed theme reaches the administrator by email and notice; the teache
     const link = /https?:\/\/\S+\/admin\/themes\?draft=[A-Za-z0-9-]+/u.exec(mail.text)![0];
     expect(new URL(link).searchParams.get('draft')).toBe(KEY);
     const linkPath = new URL(link).pathname + new URL(link).search;
+
+    // Inside the app (no reload), the notice's link opens the draft although the cached list predates it.
+    await admin.getByRole('link', { name: 'Notifications', exact: true }).first().click();
+    const inApp = admin.getByTestId('admin-notification-item').filter({ hasText: 'E2E Harvest' });
+    await inApp.getByRole('link', { name: 'Open the draft' }).click();
+    await expect(admin.getByTestId('theme-package-preview').getByRole('heading', { name: 'Preview: E2E Harvest' })).toBeFocused();
+    await expect(admin.getByText(`The theme “${KEY}” is no longer here`)).toHaveCount(0);
+    await expect(admin.getByTestId(`theme-proposed-${KEY}`)).toBeVisible();
 
     // Signed out (a fresh browser), the button leads through sign-in and back to the draft (D-318).
     const outCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -78,8 +92,11 @@ test('a proposed theme reaches the administrator by email and notice; the teache
 
     // Approve from the draft's preview: the teacher gets an email and a notice in "Your themes".
     await row.getByRole('link', { name: 'Open the draft' }).click();
-    await admin.getByTestId('theme-preview-enable').click();
+    await admin.getByTestId('theme-preview-enable').focus();
+    await admin.keyboard.press('Enter');
     await expect(admin.getByTestId('theme-preview-decide')).toHaveCount(0);
+    // The Enable button has gone: the keyboard focus is back on the preview's heading, not on the page.
+    await expect(admin.getByTestId('theme-package-preview').getByRole('heading', { name: 'Preview: E2E Harvest' })).toBeFocused();
     const decided = await waitForMail(TEACHER_MAIL, teacherBefore + 1);
     expect(decided.subject).toBe('Class Compass: your theme was approved');
     expect(decided.text).toContain('E2E Harvest');
@@ -91,9 +108,42 @@ test('a proposed theme reaches the administrator by email and notice; the teache
     expect(await teacher.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   } finally {
     await api(admin, 'DELETE', `/api/admin/themes/${KEY}`, { confirm: KEY });
-    const mine = (await api(teacher, 'GET', '/api/teacher/notifications')).body?.items as Array<{ id: string; category: string }> | undefined;
-    const ids = (mine ?? []).filter((i) => i.category === 'themeDecided').map((i) => i.id);
-    if (ids.length) await api(teacher, 'POST', '/api/teacher/notifications/read', { ids });
+    await markThemeDecisionsRead(teacher);
+    await adminCtx.close();
+    await teacherCtx.close();
+  }
+});
+
+test('deleting a draft from its preview by keyboard declines it and leaves the focus on the themes list', async ({ browser }) => {
+  const DECLINE = 'e2e-harvest-decline';
+  const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const admin = await adminCtx.newPage();
+  const teacherCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const teacher = await teacherCtx.newPage();
+  await login(admin, 'admin');
+  await login(teacher, 'english');
+  const teacherBefore = mailsTo(TEACHER_MAIL).length;
+  try {
+    const draft = { ...pkg, key: DECLINE, name: { en: 'E2E Frost', tr: 'E2E Kırağı' } };
+    expect((await api(teacher, 'POST', '/api/teacher/themes/drafts', { source: JSON.stringify(draft) })).status).toBe(200);
+    await admin.goto(`/admin/themes?draft=${DECLINE}`);
+    await expect(admin.getByTestId('theme-package-preview').getByRole('heading', { name: 'Preview: E2E Frost' })).toBeFocused();
+    await admin.getByTestId('theme-preview-delete').focus();
+    await admin.keyboard.press('Enter');
+    const dialog = admin.getByRole('alertdialog');
+    await dialog.getByRole('textbox').fill(DECLINE);
+    await dialog.getByRole('button', { name: 'Delete' }).focus();
+    await admin.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(admin.getByTestId('theme-package-preview')).toHaveCount(0);
+    // The preview and its Delete button have gone: the focus is on the custom themes heading, not the page body.
+    await expect(admin.getByRole('heading', { level: 2, name: 'Imported themes' })).toBeFocused();
+    const declined = await waitForMail(TEACHER_MAIL, teacherBefore + 1);
+    expect(declined.subject).toBe('Class Compass: your theme was not approved');
+    expect(declined.text).toContain('E2E Frost');
+  } finally {
+    await api(admin, 'DELETE', `/api/admin/themes/${DECLINE}`, { confirm: DECLINE });
+    await markThemeDecisionsRead(teacher);
     await adminCtx.close();
     await teacherCtx.close();
   }

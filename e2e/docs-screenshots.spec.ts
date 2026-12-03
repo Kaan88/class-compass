@@ -23,7 +23,7 @@ import '../tests/messages.ts';
 import '../src/shared/i18n/areas/assistantChat.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, ensurePin, login, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, ensurePin, login, markThemeDecisionsRead, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 /** The POST that "New chat" sends (its response carries the new chat's id). */
 const isCreateChat = (r: Response) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/teacher/assistant-chat/chats';
@@ -904,7 +904,11 @@ for (const lang of ['en', 'tr'] as const) {
       // AI tools are off in the demo school; switching them off also ends the example connection (D-160).
       if (chatId) await api(tp, 'DELETE', `/api/teacher/assistant-chat/chats/${chatId}`);
       if (adminChatId) await api(ap, 'DELETE', `/api/teacher/assistant-chat/chats/${adminChatId}`);
-      if (draftKey) await api(ap, 'DELETE', `/api/admin/themes/${draftKey}`, { confirm: draftKey });
+      if (draftKey) {
+        await api(ap, 'DELETE', `/api/admin/themes/${draftKey}`, { confirm: draftKey });
+        // The delete declines the teacher's draft (S56h): the next language's notifications shot shows no such notice.
+        await markThemeDecisionsRead(tp);
+      }
       if (videoOn) await api(ap, 'PUT', '/api/admin/module-policies/media.evidenceVideo', { availability: 'disabled' });
       if (connectionId) {
         await api(ap, 'PUT', '/api/admin/assistant-chat', { enabled: false });

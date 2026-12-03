@@ -802,7 +802,8 @@ Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief)
 - [x] The teacher: the personal notice `themeDecided` under "Your themes" and an email (its own switch, default on) when an administrator enables or deletes their draft; nothing for an administrator's own draft
 - [x] The helpers `notifyThemeApproval` and `notifyThemeDecision` for S59, S61 and S62b
 - [x] Server, client and end-to-end tests with fake mail, EN and TR
-- [x] Mail is sent after the write with one attempt, logged as `theme_email_failed` when it fails; no job table, so a restart between the write and the send loses that email (the notice stays) — the owner has not yet accepted this against the brief's "as D-315 does"
+- [x] Mail is sent after the write with one attempt, logged as `theme_email_failed` when it fails; no job table, so a restart between the write and the send loses that email (the notice stays)
+- [ ] The owner accepts this in-memory dispatch against the brief's "dispatched after the commit as D-315 does", or a small job table like `lesson_auto_end_emails` (claim before send, recovery on the tick; migration at the final rebase) replaces it
 - [ ] Review of the stage
 - [ ] Check both emails in real Gmail, Apple Mail and Outlook inboxes in English and Turkish
 
