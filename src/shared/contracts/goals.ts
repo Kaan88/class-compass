@@ -476,8 +476,11 @@ export const StudentPage = z.object({
   student: z.object({ fullName: z.string(), initials: z.string(), avatarHue: z.number().int() }),
   className: z.string().nullable(),
   theme: Theme,
-  /** The class switches for animation and sound, and the class volume (S38d review): a celebration at home follows them like one in the classroom. */
-  display: z.object({ animations: z.boolean(), sounds: z.boolean(), soundVolume: z.number().int().min(0).max(100) }),
+  /**
+   * The class switches for animation and sound, and the class volume (S38d review): a celebration at home follows them like one in the classroom.
+   * `simpleLook` (S56f, D-330): on when any of the child's classes has Simple look on (the quietest class decides); the page then draws its theme at Calm.
+   */
+  display: z.object({ animations: z.boolean(), sounds: z.boolean(), soundVolume: z.number().int().min(0).max(100), simpleLook: z.boolean() }),
   /** The class language mode (S13a, D-099): the page is shown in it; the switch only when there are two. */
   language: z.object({ mainLanguage: z.enum(['en', 'tr']), secondLanguageEnabled: z.boolean() }),
   media: EvidenceMediaFlags,

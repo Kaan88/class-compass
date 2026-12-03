@@ -298,7 +298,7 @@ describe('choosing a character at home (CPT-12, CPT-13, D-223)', () => {
   });
 
   it('the page carries the class switches for animation and sound and the class volume, so a celebration at home follows them (S38d review)', async () => {
-    expect((await pageOf(adaPhone)).display).toEqual({ animations: true, sounds: true, soundVolume: 80 });
+    expect((await pageOf(adaPhone)).display).toEqual({ animations: true, sounds: true, soundVolume: 80, simpleLook: false });
     await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { soundsEnabled: false, animationsEnabled: false }));
     expect((await pageOf(adaPhone)).display).toMatchObject({ animations: false, sounds: false });
   });

@@ -205,6 +205,8 @@ export const SchoolClass = z.object({
   timezone: z.string().nullable(),
   soundsEnabled: z.boolean(),
   animationsEnabled: z.boolean(),
+  /** Simple look (S56f, D-330): the class's screens draw its theme at the Calm decoration level. */
+  simpleLook: z.boolean(),
   /** Class language mode (S13a, D-099). */
   mainLanguage: Locale,
   secondLanguageEnabled: z.boolean(),
@@ -247,6 +249,7 @@ export const createClass = endpoint({
     timezone: ClassFields.timezone.optional(),
     soundsEnabled: z.boolean().optional(),
     animationsEnabled: z.boolean().optional(),
+    simpleLook: z.boolean().optional(),
     mainLanguage: Locale.optional(),
     secondLanguageEnabled: z.boolean().optional(),
     studentPage: StudentPageLanguageInput.optional(),
@@ -268,6 +271,7 @@ export const updateClass = endpoint({
     timezone: ClassFields.timezone.optional(),
     soundsEnabled: z.boolean().optional(),
     animationsEnabled: z.boolean().optional(),
+    simpleLook: z.boolean().optional(),
     mainLanguage: Locale.optional(),
     secondLanguageEnabled: z.boolean().optional(),
     studentPage: StudentPageLanguageInput.optional(),
@@ -349,6 +353,8 @@ export const MyContext = z.object({
   timezone: z.string(),
   soundsEnabled: z.boolean(),
   animationsEnabled: z.boolean(),
+  /** Simple look (S56f, D-330): the classroom board draws the theme at the Calm decoration level. */
+  simpleLook: z.boolean(),
   /** Class language mode (S13a, D-099): what the classroom display and the label editors use. */
   mainLanguage: Locale,
   secondLanguageEnabled: z.boolean(),
@@ -381,13 +387,14 @@ export const myContexts = endpoint({
   mcp: { scope: 'classes:read', tool: 'list_my_classes', readOnly: true, description: 'Start here. The signed-in teacher\'s class+subjects: contextId (used by most tools), class and subject names, the class language and display settings, and which modules are on in each. No student data.' },
 });
 
-/** Display settings a teacher of the class may change (S13b, D-105): theme, sounds, motion, quote, time's up. */
+/** Display settings a teacher of the class may change (S13b, D-105): theme, sounds, motion, Simple look (S56f, D-330), quote, time's up. */
 export const ClassDisplay = z.object({
   classId: z.string(),
   theme: Theme,
   soundsEnabled: z.boolean(),
   soundVolume: z.number().int(),
   animationsEnabled: z.boolean(),
+  simpleLook: z.boolean(),
   quoteEnabled: z.boolean(),
   timeUpSound: TimeUpSound,
 });
@@ -402,6 +409,7 @@ export const setClassDisplay = endpoint({
     soundsEnabled: z.boolean().optional(),
     soundVolume: SoundVolume.optional(),
     animationsEnabled: z.boolean().optional(),
+    simpleLook: z.boolean().optional(),
     quoteEnabled: z.boolean().optional(),
     timeUpSound: TimeUpSound.optional(),
   }),

@@ -172,6 +172,7 @@ function ownedOf(ctx: RequestContext, contextIds: readonly string[], cls: ClassR
     media: { photos: media.evidencePhotos, audio: media.evidenceAudio, video: media.evidenceVideo, documents: media.evidenceDocuments, avatarPictures: media.avatarPictures },
     avatar: { locked: cls.avatarsLocked, uploads: cls.avatarUploads },
     animations: cls.animationsEnabled,
+    simpleLook: cls.simpleLook,
     classWritable: isClassWritable(ctx.db, cls),
     startLayout: cls.studentPageStartLayout,
   };

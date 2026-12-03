@@ -22,6 +22,8 @@ export const StudentPageOwned = z.object({
   avatar: z.object({ locked: z.boolean(), uploads: z.boolean() }),
   /** Movement in this class (Class settings). */
   animations: z.boolean(),
+  /** Simple look of this class (Class settings, S56f, D-330): the children's page then draws the theme at Calm. */
+  simpleLook: z.boolean(),
   classWritable: z.boolean(),
   startLayout: z.enum(STUDENT_LAYOUTS),
 });

@@ -133,6 +133,12 @@ export const classes = sqliteTable(
     soundsEnabled: integer('sounds_enabled', { mode: 'boolean' }).notNull().default(true),
     animationsEnabled: integer('animations_enabled', { mode: 'boolean' }).notNull().default(true),
     /**
+     * Simple look (S56f, D-330, THM-7): tones the class's theme down to the Calm decoration level on the
+     * classroom board and on its students' pages. A Display switch beside sounds and animations, copied
+     * into the next school year. An added column (no table rebuild).
+     */
+    simpleLook: integer('simple_look', { mode: 'boolean' }).notNull().default(false),
+    /**
      * Class language mode (S13a, D-099): the language of everything class-facing (classroom display,
      * the class's student pages, seeded defaults, label editors). English only by default; the second
      * language ('tr' when main is 'en' and vice versa) only when enabled. Label data in a language that

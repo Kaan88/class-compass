@@ -209,6 +209,7 @@ export async function seedDemo(deps: AppDeps, opts: SeedOptions = {}): Promise<D
         timeUpSound: 'voice',
         soundsEnabled: true,
         animationsEnabled: true,
+        simpleLook: false,
         archivedAt: null,
         createdAt: now,
         updatedAt: now,
