@@ -115,7 +115,8 @@ export function BoardRows({
                   data-fill={BOX_CATALOGUE[b.key].defaultPlace === 'dock' ? '' : undefined}
                   style={{ ['--cc-box-w' as string]: String(b.w) }}
                 >
-                  <div className="cc-lesson-box__body" inert={editing ? true : undefined}>
+                  {/* S56a (D-320): a box's content is solid (nothing decorative under it); the dock marks itself. */}
+                  <div className="cc-lesson-box__body" inert={editing ? true : undefined} data-cc-solid={dockRow ? undefined : ''}>
                     {dockRow && editing ? null : <BoxContent boxKey={b.key} layout={layout} context={context} lesson={lesson} onEnd={onEnd} />}
                   </div>
                   {/* Theme frame (S17a, D-166): decorative overlays outside the content; none while editing. */}

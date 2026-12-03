@@ -231,7 +231,7 @@ export function AvatarPanel({
   const readyAvatars = groups.find((g) => g.family === readyFamily)?.avatars ?? [];
   const speciesPart: PickerPart = { key: 'species', kind: 'picture', options: CREATURE_FAMILIES[makeFamily] };
   return (
-    <section className="cc-card cc-stack cc-avatar-panel" aria-labelledby={titleId ?? 'my-avatar'} data-testid="student-avatar">
+    <section className="cc-card cc-stack cc-avatar-panel" aria-labelledby={titleId ?? 'my-avatar'} data-testid="student-avatar" data-cc-solid="">
       <div className="cc-row">
         {info.picture.approvedUrl ? (
           <span className="cc-avatar cc-avatar--lg cc-avatar--picture" aria-hidden="true">

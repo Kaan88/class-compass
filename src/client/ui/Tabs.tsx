@@ -24,7 +24,7 @@ export function Tabs({
     // focus (a focus-within ring); the global [data-focus-visible] outline then drew a second ring
     // around the whole page section (S21 review). The ring belongs to the focused element only.
     <RACTabs className="cc-tabs" selectedKey={selectedKey} onSelectionChange={onSelectionChange ? (k) => onSelectionChange(String(k)) : undefined}>
-      <TabList aria-label={label} className="cc-tablist">
+      <TabList aria-label={label} className="cc-tablist" data-cc-solid="">
         {items.map((i) => (
           <Tab key={i.id} id={i.id} className="cc-tab">
             {i.label}

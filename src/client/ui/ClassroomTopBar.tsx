@@ -39,7 +39,7 @@ function Slot({ slot, context }: { slot: TopBarSlotKey; context: ClassroomContex
   const list = topBarSlots(slot);
   if (!list.length) return null;
   return (
-    <div className={`cc-topbar__slot cc-topbar__slot--${slot}`} data-testid={`topbar-${slot}`}>
+    <div className={`cc-topbar__slot cc-topbar__slot--${slot}`} data-testid={`topbar-${slot}`} data-cc-solid="">
       {list.map(({ key, Component }) => (
         <Component key={key} context={context} locale={locale} />
       ))}
@@ -192,7 +192,7 @@ export function ClassroomTopBar({
     <header className="cc-topbar cc-classroom-bar" aria-label={t('classroom.activeClass')}>
       {/* Theme frame (S17a, D-166): decorative, outside the bar's content. */}
       <FrameOverlay surface="topBar" />
-      <div className="cc-classroom-bar__class">
+      <div className="cc-classroom-bar__class" data-cc-solid="">
         {context ? (
           <>
             <span className="cc-classroom-bar__name" data-testid="class-banner-class">
@@ -215,7 +215,7 @@ export function ClassroomTopBar({
       </div>
       {context ? <Slot slot="quote" context={context} /> : null}
       {context ? (
-        <div className="cc-classroom-bar__when">
+        <div className="cc-classroom-bar__when" data-cc-solid="">
           <time className="cc-classroom-bar__date" data-testid="topbar-date">
             <span>{dayLabel}</span> <span>{dateLabel}</span>
           </time>
@@ -225,7 +225,7 @@ export function ClassroomTopBar({
           <Slot slot="weather" context={context} />
         </div>
       ) : null}
-      <div className="cc-classroom-bar__tools">
+      <div className="cc-classroom-bar__tools" data-cc-solid="">
         <SoundChip status={sound.status} />
         <DialogTrigger isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
           <Button data-testid="classroom-settings">

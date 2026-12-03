@@ -371,7 +371,7 @@ export function StudentCard({
       </span>
     ) : null;
   return (
-    <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName}>
+    <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName} data-cc-solid="">
       {/* Theme frame (S17a, D-166): the edge only, decorative and outside the card's content. */}
       <FrameOverlay surface="studentCards" />
       <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} photoUrl={student.photoUrl} photoAllowed={Boolean(student.photoUrl)} replacementPictureUrl={replacementPictureUrl} />

@@ -266,7 +266,7 @@ function SpecialPage({ testId, icon, title, body, alert = false, focus = false, 
   }, [focus]);
   return (
     <main className="cc-page cc-student cc-student__special" data-testid={testId}>
-      <section className="cc-card cc-stack cc-student__gone" role={alert ? 'alert' : undefined}>
+      <section className="cc-card cc-stack cc-student__gone" role={alert ? 'alert' : undefined} data-cc-solid="">
         <span className="cc-student__special-icon" aria-hidden="true">
           {icon}
         </span>
@@ -346,7 +346,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
   const homeGoal = goals?.goals.find((g) => g.id === goals.homeGoalId) ?? null;
   return (
     <>
-      <header className="cc-row cc-student__head">
+      <header className="cc-row cc-student__head" data-cc-solid="">
         <Avatar
           name={page.student.fullName}
           hue={page.student.avatarHue}
@@ -369,7 +369,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
       </header>
       <SavedLine text={saved} />
       {page.subjects.length > 1 ? (
-        <div className="cc-student__subjects" role="group" aria-label={t('student.home.subject')} data-testid="student-subjects">
+        <div className="cc-student__subjects" role="group" aria-label={t('student.home.subject')} data-testid="student-subjects" data-cc-solid="">
           {page.subjects.map((s) => (
             <Button key={s.subjectId} variant={s.subjectId === subjectId ? 'primary' : 'secondary'} aria-pressed={s.subjectId === subjectId} onPress={() => onSubject(s.subjectId)}>
               {s.subjectId === subjectId ? <IconCheck /> : null}
@@ -378,7 +378,11 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
           ))}
         </div>
       ) : null}
-      {page.subjects.length === 0 ? <p className="cc-card">{t('student.nothingYet')}</p> : null}
+      {page.subjects.length === 0 ? (
+        <p className="cc-card" data-cc-solid="">
+          {t('student.nothingYet')}
+        </p>
+      ) : null}
       {goals && subjectId ? (
         <>
           {homeGoal ? <GoalCard goal={homeGoal} data={goals} subjectId={subjectId} go={go} hero /> : null}
@@ -404,7 +408,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
       ) : null}
       {tiles.length ? (
         <nav aria-labelledby="student-tiles-title">
-          <h2 id="student-tiles-title" className="cc-h2">
+          <h2 id="student-tiles-title" className="cc-h2" data-cc-solid="">
             {t('student.home.tiles')}
           </h2>
           <ul className="cc-student-tiles">
@@ -414,7 +418,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
           </ul>
         </nav>
       ) : null}
-      <footer className="cc-stack cc-student__foot">
+      <footer className="cc-stack cc-student__foot" data-cc-solid="">
         <p className="cc-muted">{t('student.privacy')}</p>
         {/* Leave asks first (S47d, D-275): coming back needs the card. */}
         <InlineConfirmButton
@@ -440,11 +444,11 @@ function ScreenFrame({ title, subjectName, saved, children }: { title: string; s
   return (
     <>
       {subjectName ? (
-        <p className="cc-student__nav">
+        <p className="cc-student__nav" data-cc-solid="">
           <span className="cc-chip">{subjectName}</span>
         </p>
       ) : null}
-      <h1 id={SCREEN_TITLE_ID} className="cc-h1 cc-student__title" tabIndex={-1}>
+      <h1 id={SCREEN_TITLE_ID} className="cc-h1 cc-student__title" tabIndex={-1} data-cc-solid="">
         {title}
       </h1>
       <SavedLine text={saved ?? null} />

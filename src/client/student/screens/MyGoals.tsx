@@ -153,7 +153,7 @@ export function NoGoals({ data, subjectId, go, canAdd }: { data: StudentGoalsSec
   const { t } = useI18n();
   const later = data.goals.length > 0;
   return (
-    <section className="cc-card cc-stack cc-student-empty" data-testid="student-no-goals">
+    <section className="cc-card cc-stack cc-student-empty" data-testid="student-no-goals" data-cc-solid="">
       <span className="cc-student-empty__pic">
         <IconTarget />
       </span>

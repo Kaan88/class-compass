@@ -161,7 +161,7 @@ function PlaceCard({ place, slot, changed, waiting }: { place: BoardPlace | unde
   useFitText(names, place ? place.students.map((s) => s.id).join(',') : '');
   if (!place) {
     return (
-      <li className={`cc-board__place cc-board__place--${slot} cc-board__place--empty`} data-testid={`board-place-${slot}`} data-empty="yes">
+      <li className={`cc-board__place cc-board__place--${slot} cc-board__place--empty`} data-testid={`board-place-${slot}`} data-empty="yes" data-cc-solid="">
         <span className="cc-board__rank" aria-label={t('speakers.board.placeLabel', { rank: slot })}>
           {slot}
         </span>
@@ -171,7 +171,7 @@ function PlaceCard({ place, slot, changed, waiting }: { place: BoardPlace | unde
   }
   const density = placeDensity(place.students.length);
   return (
-    <li className={`cc-board__place cc-board__place--${slot} ${motion.className ?? ''}`} style={motion.style} data-testid={`board-place-${slot}`} data-many={density ? 'yes' : undefined} data-density={density}>
+    <li className={`cc-board__place cc-board__place--${slot} ${motion.className ?? ''}`} style={motion.style} data-testid={`board-place-${slot}`} data-many={density ? 'yes' : undefined} data-density={density} data-cc-solid="">
       <span className="cc-board__rank" aria-label={t('speakers.board.placeLabel', { rank: place.rank })}>
         {place.rank}
       </span>
@@ -205,7 +205,7 @@ function ClassTotals({ classes }: { classes: Board['classes'] }) {
   const max = Math.max(1, ...classes.map((c) => c.points));
   const grid = classGrid(classes.length);
   return (
-    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes">
+    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-cc-solid="">
       <h2 id="board-classes-title" className="cc-board__subtitle">
         {t('speakers.board.classTotals')}
       </h2>
@@ -252,7 +252,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const title = pickText(board.title, locale) || t('module.superSpeakers');
   return (
     <main className="cc-board" data-testid="board" data-version={board.version}>
-      <header className="cc-board__head">
+      <header className="cc-board__head" data-cc-solid="">
         <h1 className="cc-board__title">{title}</h1>
         <WeekRange start={board.week.start} end={board.week.end} />
         <p className="cc-board__live" data-live={live ? 'yes' : 'no'} role="status">
@@ -265,7 +265,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
         {empty ? (
           <div className="cc-board__placeholder" data-testid="board-placeholder">
             <ThemeIllustration name="emptyState" width={260} />
-            <p>{placeholder}</p>
+            <p data-cc-solid="">{placeholder}</p>
           </div>
         ) : (
           <ol className="cc-board__podium" key={changed} style={{ '--cc-podium-columns': podiumColumns(board.places) } as CSSProperties}>
@@ -284,8 +284,12 @@ function Message({ title, body, testId }: { title: string; body: string; testId:
   return (
     <main className="cc-board cc-board--message" data-testid={testId}>
       <ThemeIllustration name="emptyState" width={240} />
-      <h1 className="cc-board__title">{title}</h1>
-      <p className="cc-board__week">{body}</p>
+      <h1 className="cc-board__title" data-cc-solid="">
+        {title}
+      </h1>
+      <p className="cc-board__week" data-cc-solid="">
+        {body}
+      </p>
     </main>
   );
 }

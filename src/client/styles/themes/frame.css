@@ -1,0 +1,6 @@
+/*
+ * Theming 2 engine: frames (S56b, D-324, D-325). Engine-drawn outline frames of the picture themes:
+ * one path per big box and per dialog (clip on a background layer, border, shadow on a sibling layer,
+ * trim), the corner accent the only frame picture. Empty until S56b; the v1 `cc-frame` rules stay in
+ * app.css until S58a deletes them. Owned by S56b (brief 5.3).
+ */

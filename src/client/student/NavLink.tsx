@@ -13,7 +13,8 @@ export function NavLink({ to, go, className, children, testId, ...rest }: { to: 
     go(target);
   };
   return (
-    <a className={className} href={navHref(target)} onClick={onClick} data-testid={testId} {...rest}>
+    // S56a (D-320): a link is a control: solid, nothing decorative under it (goal cards, tiles, "all goals").
+    <a className={className} href={navHref(target)} onClick={onClick} data-testid={testId} data-cc-solid="" {...rest}>
       {children}
     </a>
   );

@@ -1,4 +1,9 @@
 @import 'tailwindcss';
+/* Theming 2 engine rules (S56a, D-320): one file per engine stage (brief 5.3). */
+@import './themes/base.css';
+@import './themes/frame.css';
+@import './themes/placement.css';
+@import './themes/surfaces.css';
 
 /*
  * Design tokens (ARCHITECTURE §5, THM-1..6; SX D-070). Two layers:

@@ -10,8 +10,9 @@
  * - frame shapes are drawn in CSS pixels: more motifs on a wider box, never wider ones (no stretching).
  * Fictional data only.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -339,5 +340,45 @@ describe('frame shapes in CSS pixels (S17b engine polish)', () => {
       expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/iu);
       unmount();
     }
+  });
+});
+
+/**
+ * The acceptance model (S56a, D-320): each built-in picture theme's folder holds `acceptance.ts` with
+ * what the Theming 2 brief fixed for it (level, edge, trim, corner boxes, counter pieces, expected slots
+ * and the other definition fields of brief 4.1). This block reads every such file and checks the
+ * registered definition against it; S56g adds the five skeleton folders (`skeleton: true`) and each S57
+ * stage fills its theme's file. Until then the checker is tested on a fixture.
+ */
+describe('theme acceptance data (S56a, D-320)', () => {
+  const THEMES_DIR = join(ROOT, 'src', 'client', 'themes');
+
+  it('every acceptance.ts in a theme folder matches its registered definition', async () => {
+    const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
+    const { themeOf } = await import('../../src/client/themes/registry.ts');
+    const folders = readdirSync(THEMES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(THEMES_DIR, d.name, 'acceptance.ts')));
+    for (const d of folders) {
+      const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, d.name, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
+      expect(acceptance.key, d.name).toBe(d.name);
+      const def = themeOf(acceptance.key);
+      expect(def.key, `${d.name} is registered`).toBe(acceptance.key);
+      expect(acceptanceProblems(def, acceptance), d.name).toEqual([]);
+    }
+  });
+
+  it('the checker names what differs (fixture: Explorer as a v1 skeleton and as a picture theme)', async () => {
+    const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
+    const skeleton = { key: 'explorer', skeleton: true, level: 'calm', accent: THEMES.explorer.colors.accent, slots: [], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
+    expect(acceptanceProblems(THEMES.explorer, skeleton)).toEqual([]);
+    expect(acceptanceProblems(THEMES.explorer, { ...skeleton, accent: '#000000' })).toEqual([`explorer: accent is "${THEMES.explorer.colors.accent}", expected "#000000"`]);
+    const asPicture = { ...THEMES.explorer, level: 'full' as const, pictures: { pattern: '/assets/p.webp' } };
+    expect(acceptanceProblems(asPicture, skeleton)).toEqual(['explorer: pictures of a skeleton is ["pattern"], expected []', 'explorer: level of a skeleton is "full", expected "calm"']);
+    const full = { ...skeleton, skeleton: false, level: 'full' as const, slots: ['pattern'] as const };
+    const problems = acceptanceProblems(asPicture, full);
+    expect(problems).not.toContain(expect.stringContaining('filled slots'));
+    // The other definition fields are compared too (here: no outline asked for, but weights and avatar tones differ).
+    expect(problems.some((p) => p.startsWith('explorer: weightBody is'))).toBe(true);
+    expect(problems.some((p) => p.startsWith('explorer: avatar saturation is'))).toBe(true);
+    expect(acceptanceProblems({ ...asPicture, pictures: {} }, full)).toContain('explorer: filled slots is [], expected ["pattern"]');
   });
 });

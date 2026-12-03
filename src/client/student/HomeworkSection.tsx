@@ -60,7 +60,7 @@ export function HomeworkSection({ data, subjectId, titleId }: { data: StudentHom
       )}
       {data.assignments.length === 0 ? (
         // The calm empty state of the other screens (S47 review): a card with a picture and the words.
-        <div className="cc-card cc-stack cc-student-empty" data-testid="student-no-homework">
+        <div className="cc-card cc-stack cc-student-empty" data-testid="student-no-homework" data-cc-solid="">
           <span className="cc-student-empty__pic">
             <IconClipboardCheck />
           </span>
@@ -72,7 +72,7 @@ export function HomeworkSection({ data, subjectId, titleId }: { data: StudentHom
           const kind = a.status?.kind ?? 'not_checked';
           const look = STATUS_LOOK[kind] ?? STATUS_LOOK.other!;
           return (
-            <li key={a.id} className="cc-card cc-stack" data-testid="student-homework-item">
+            <li key={a.id} className="cc-card cc-stack" data-testid="student-homework-item" data-cc-solid="">
               <strong>{a.title}</strong>
               {a.details ? <p>{a.details}</p> : null}
               <div className="cc-row">

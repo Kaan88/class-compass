@@ -1,0 +1,52 @@
+/*
+ * Theming 2 engine: the base rules (S56a, D-320, D-323). Picture slots drawn by the shared renderer
+ * (`src/client/themes/index.tsx`, `Scene.tsx`) for a picture theme only; a v1 theme never matches these
+ * classes. Every picture is decoration: pointer-events none, aria-hidden in the markup. Colours only as
+ * tokens; picture URLs only through the trusted emitter (--cc-pic-<slot>, `pictureVars` in css.ts).
+ * Levels are gated in the components, never by a blanket hide here.
+ * Owned by S56a; S56b writes frame.css, S56c placement.css, S56d surfaces.css (brief 5.3).
+ */
+
+/* The pattern tile: full colour, a 256 px repeat, at the theme's patternOpacity. */
+.cc-backdrop.cc-backdrop--picture {
+  background-image: var(--cc-pic-pattern);
+  background-repeat: repeat;
+  background-size: 256px 256px;
+}
+
+/* The scene picture covers the screen, anchored at the bottom: detail at the edges, the middle quiet. */
+.cc-scene.cc-scene--picture > .cc-scene__picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: 50% 100%;
+  pointer-events: none;
+}
+
+/* Illustrations are sized by the app (the caller's width); the picture keeps its own proportions. */
+.cc-illustration.cc-illustration--picture {
+  object-fit: contain;
+  pointer-events: none;
+}
+
+img.cc-mascot {
+  pointer-events: none;
+}
+
+/* Forced colours and print: no theme pictures behind content. */
+@media (forced-colors: active) {
+  .cc-backdrop.cc-backdrop--picture,
+  .cc-scene.cc-scene--picture {
+    display: none;
+  }
+}
+@media print {
+  .cc-backdrop.cc-backdrop--picture,
+  .cc-scene.cc-scene--picture {
+    display: none;
+  }
+}
