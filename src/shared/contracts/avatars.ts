@@ -62,11 +62,13 @@ export const CreatureSpec = z
 export const AvatarSpec = z.union([PersonSpec, CreatureSpec]) as unknown as z.ZodType<AvatarSpecValue>;
 export type AvatarSpec = AvatarSpecValue;
 /**
- * What a write accepts (S53 review): the creator's options only. A retired hair key or an accessory the species
- * cannot wear is read from stored rows (the output keeps `AvatarSpec`), but never written; `storableAvatar`
- * turns a frozen ready-made avatar into what may be saved.
+ * What a write stores (S53 review): the creator's options only. A retired hair key or an accessory the species
+ * cannot wear is read from stored rows (the output keeps `AvatarSpec`), but never written: a write that holds
+ * one is saved as `storableAvatar` makes it (retired hair as long hair, no hidden backpack), never refused, so
+ * a page still open on an older build and a student's own generated avatar (which may carry a backpack the
+ * species cannot wear) always save.
  */
-export const WritableAvatarSpec = AvatarSpec.refine((s) => storableAvatar(s) === s, { message: 'Retired hair or an accessory this character cannot wear' });
+export const WritableAvatarSpec = AvatarSpec.transform((s) => storableAvatar(s));
 
 export const AVATAR_FALLBACKS = ['generated', 'initials'] as const;
 export const AvatarFallback = z.enum(AVATAR_FALLBACKS);
