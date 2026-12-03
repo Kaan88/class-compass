@@ -9765,8 +9765,8 @@ body:has(.cc-celebration) .cc-pic-ambient { opacity: 0.3; }
 @keyframes cc-pic-rise { 0% { transform: translate(0, 10vh); } 33% { transform: translate(2.5vw, -35vh); } 66% { transform: translate(-2.5vw, -75vh); } 100% { transform: translate(0, -115vh); } }
 /* Celebration burst */
 .cc-pic-burst { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.cc-pic-burst__sprite { position: absolute; left: 50%; top: 55%; height: auto; opacity: 0; animation: cc-pic-burst 2.2s ease-out both; }
-@keyframes cc-pic-burst { 0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; } 15% { opacity: 1; } 70% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1) rotate(180deg); opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 14vh)) scale(0.9) rotate(260deg); opacity: 0; } }
+.cc-pic-burst__sprite { position: absolute; height: auto; opacity: 0; animation: cc-pic-burst 2.3s ease-out both; }
+@keyframes cc-pic-burst { 0% { transform: scale(0.2) translateY(0); opacity: 0; } 15% { transform: scale(1.1) translateY(-4px); opacity: 1; } 35% { transform: scale(1) translateY(0); } 60% { transform: translateY(-8px) rotate(4deg); opacity: 1; } 100% { transform: translateY(0) rotate(-3deg) scale(0.95); opacity: 0; } }
 
 /* Full: card textures (about 55% of the surface colour over the texture), on every card and student card. */
 html[data-pic-deco='full'] :is(.cc-card, .cc-student-card) {
@@ -9780,9 +9780,13 @@ html[data-pic-deco='full'][data-pic-glass] :is(.cc-lesson-box__body > .cc-card, 
   backdrop-filter: blur(10px) saturate(1.15);
 }
 /* Full: the top band is the whole top bar background; the art keeps its right edge when scaled. */
-html[data-pic-deco='full'] .cc-classroom-bar {
-  background: var(--cc-pic-band) right center / cover no-repeat, var(--cc-surface);
-}
+html[data-pic-deco='full'] .cc-classroom-bar { background: var(--cc-pic-bandcolor, var(--cc-surface)); }
+.cc-pic-band { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%); background-repeat: no-repeat; background-position: center; background-size: cover; }
+/* Student cards: their own radius (no frame pieces on them). */
+html[data-pic-deco] .cc-student-card { border-radius: var(--cc-pic-student-radius, var(--cc-radius)); }
+.cc-pic-sticky { position: sticky; top: 0; display: block; height: 0; z-index: 2; pointer-events: none; }
+/* Empty counter pieces must read at a glance. */
+html[data-pic-deco='full'] .cc-counterbar:not(.cc-student-card .cc-counterbar) .cc-counterbar__seg:not([data-on]) { filter: contrast(1.5) saturate(1.4) brightness(0.9); }
 /* Full: themed counter pieces on the class counter row (empty and filled differ in shape). */
 html[data-pic-deco='full'] .cc-lesson-box__body .cc-counterbar:not(.cc-student-card .cc-counterbar) .cc-counterbar__segments { gap: 0.15rem; flex: 0 1 auto; min-width: 0; }
 html[data-pic-deco='full'] .cc-lesson-box__body .cc-counterbar:not(.cc-student-card .cc-counterbar) .cc-counterbar__seg {
@@ -9801,7 +9805,27 @@ html[data-pic-deco='full'] .cc-lesson-box__body .cc-counterbar:not(.cc-student-c
    own border, radius and shadow step aside where the engine draws them. */
 [data-pic-outline] > .cc-lesson-box__body > :is(.cc-card, .cc-counter-panel > .cc-card) { clip-path: var(--cc-outline-clip); border-color: transparent; border-radius: 0; box-shadow: none; }
 .cc-lesson-box[data-pic-outline] { filter: var(--cc-outline-shadow); }
-.cc-modal[data-pic-outline] { clip-path: var(--cc-outline-clip); border-color: transparent; border-radius: 0; box-shadow: none; }
 .cc-pic-outline { left: 0; top: 0; z-index: 1; overflow: visible; }
 .cc-pic-accent { z-index: -1; object-fit: contain; }
 :is(.cc-lesson-box, .cc-modal):has(:focus-visible) > .cc-pic-outline .cc-pic-trimline { opacity: 0; }
+
+/* SPIKE round 4: a celebration never partly covers names or controls. Placed: mascot and banner stand in a measured free
+   rectangle, no scrim. Moment: no free rectangle, so a brief full-screen scrim with both centred. */
+.cc-celebration--placed { background: transparent; display: block; padding: 0; }
+.cc-celebration--placed .cc-celebration__mascot { position: absolute; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; max-width: none; }
+.cc-celebration--placed .cc-celebration__mascot > :first-child { max-width: none; }
+.cc-celebration--placed .cc-celebration__message { font-size: 1.5rem; max-width: 100%; text-align: center; }
+.cc-celebration--moment { place-items: center; animation-duration: 1500ms; background: color-mix(in srgb, var(--cc-text) 35%, transparent); }
+.cc-celebration--moment .cc-celebration__mascot { flex-direction: column; align-items: center; flex-wrap: nowrap; }
+@media (prefers-reduced-motion: reduce) { .cc-celebration--moment, .cc-celebration--placed { animation-duration: 400ms; } }
+
+/* SPIKE round 4: student page scene strip (in the flow above the greeting; no text under it). */
+.cc-student-strip { position: relative; height: 100px; margin-bottom: 0.25rem; pointer-events: none; }
+.cc-student-strip__scene { position: absolute; inset: 0; background-size: cover; background-position: center 70%; background-repeat: no-repeat; opacity: 0.9;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  -webkit-mask-composite: source-in; mask-composite: intersect; }
+.cc-student-strip[data-level='full'] .cc-student-strip__scene { right: 96px; }
+.cc-student-strip__mascot { position: absolute; right: 4px; bottom: 0; width: 88px; height: 92px; display: flex; align-items: flex-end; justify-content: center; }
+.cc-celebration--placed[data-layout='side'] .cc-celebration__mascot { flex-direction: row; gap: 12px; }
+.cc-celebration--placed[data-layout='side'] .cc-celebration__message { flex: 1 1 auto; }

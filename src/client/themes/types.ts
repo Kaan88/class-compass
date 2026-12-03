@@ -131,6 +131,8 @@ export interface ThemePictures {
   frame: FrameSpec;
   texture: string;
   band: string;
+  /** The plain colour of the band's left part (the bar's background at Full). */
+  bandColor: string;
   counterOn: string;
   counterOff: string;
   /** Decoration level the theme starts at (an app-defined set of slots). */

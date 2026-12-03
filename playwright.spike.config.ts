@@ -6,7 +6,7 @@ const port = Number(process.env.E2E_PORT);
 export default defineConfig({
   ...base,
   testIgnore: [],
-  testMatch: /spike-shots2?\.spec\.ts/,
+  testMatch: /spike-shots[234]?\.spec\.ts/,
   timeout: 600_000,
   reporter: 'list',
   use: { ...base.use, trace: 'off', screenshot: 'off', actionTimeout: 15_000 },

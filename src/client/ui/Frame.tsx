@@ -26,7 +26,7 @@ import type { ColorToken } from '../../shared/themePackage/tokens.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { useTheme } from '../themes/index.tsx';
 import { decoLevel, glassOn } from '../themes/pictures/level.ts';
-import { OutlineFrame } from '../themes/pictures/OutlineFrame.tsx';
+import { OutlineFrame, PictureBand } from '../themes/pictures/OutlineFrame.tsx';
 
 const tok = (t: ColorToken) => `var(--cc-${t})`;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -407,7 +407,7 @@ function PictureFlags() {
   const key = pics ? pics.texture : '';
   useEffect(() => {
     const html = document.documentElement;
-    const names = ['--cc-pic-texture', '--cc-pic-band', '--cc-pic-counter-on', '--cc-pic-counter-off', '--cc-pic-btn-radius'];
+    const names = ['--cc-pic-texture', '--cc-pic-bandcolor', '--cc-pic-student-radius', '--cc-pic-counter-on', '--cc-pic-counter-off', '--cc-pic-btn-radius'];
     const clear = () => {
       delete html.dataset.picDeco;
       delete html.dataset.picGlass;
@@ -422,7 +422,8 @@ function PictureFlags() {
     if (glassOn(pics)) html.dataset.picGlass = '';
     else delete html.dataset.picGlass;
     html.style.setProperty('--cc-pic-texture', url(pics.texture));
-    html.style.setProperty('--cc-pic-band', url(pics.band));
+    html.style.setProperty('--cc-pic-bandcolor', pics.bandColor);
+    html.style.setProperty('--cc-pic-student-radius', `${pics.frame.studentRadius ?? pics.frame.radius}px`);
     html.style.setProperty('--cc-pic-counter-on', url(pics.counterOn));
     html.style.setProperty('--cc-pic-counter-off', url(pics.counterOff));
     html.style.setProperty('--cc-pic-btn-radius', pics.btnRadius);
@@ -466,8 +467,10 @@ export function FrameOverlay({ surface, boxKey, theme }: { surface: FrameSurface
   // Student cards, the top bar and the dock get no frame pieces.
   const pics = def.pictures;
   if (pics) {
+    const lv = decoLevel(pics);
+    if (surface === 'topBar') return lv === 'full' ? <PictureBand pics={pics} /> : null;
     if (surface !== 'boardBoxes' && surface !== 'dialogs') return null;
-    if (decoLevel(pics) === 'calm') return null;
+    if (lv === 'calm') return null;
     return <OutlineFrame pics={pics} boxKey={boxKey} dialog={surface === 'dialogs'} />;
   }
   const f = def.frame;

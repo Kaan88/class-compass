@@ -17,6 +17,8 @@ import { celebrationCues } from './sequences.ts';
 import type { ColorToken, SoundEvent } from './types.ts';
 
 export const CELEBRATION_MS = 2500;
+/** SPIKE: the full-screen moment shown when no free rectangle fits the mascot. */
+const MOMENT_MS = 1500;
 
 type Listener = (e: { id: number; message: string | null }) => void;
 const listeners = new Set<Listener>();
@@ -30,6 +32,67 @@ export function celebrate(message: string | null = null) {
 
 // SPIKE: lets the screenshot script trigger the same celebrate() a Class Points give uses.
 if (typeof window !== 'undefined') (window as unknown as { __ccCelebrate: typeof celebrate }).__ccCelebrate = celebrate;
+
+/**
+ * SPIKE round 4: where the mascot and the banner may stand. Measured once when a celebration starts: every card, name,
+ * control, dock and bar is blocked (8 px grid); the largest mascot size from 260 down to 140 px that fits in a free
+ * rectangle (with a banner under it) wins. No such rectangle: null, and the layer shows a brief full-screen moment.
+ */
+const BLOCK_SELECTOR = '.cc-card, .cc-student-card, .cc-classroom-bar, .cc-dock, .cc-btn, button, a, input, select, textarea, .cc-students-box__head, .cc-focus-empty, .cc-student-tile, .cc-menu-tile, .cc-chip, h1, h2, h3, p, label';
+interface Placement {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  m: number;
+  /** Banner beside the mascot (when the free rectangle is wide but not tall). */
+  side: boolean;
+}
+const BANNER_W = 230;
+const BANNER_H = 72;
+function findFreeSpot(): Placement | null {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const C = 8;
+  const cols = Math.ceil(vw / C);
+  const rows = Math.ceil(vh / C);
+  const grid = new Uint8Array(rows * cols);
+  const mark = (l: number, t: number, r: number, b: number) => {
+    const c0 = Math.max(0, Math.floor(l / C));
+    const c1 = Math.min(cols - 1, Math.floor((r - 0.01) / C));
+    const r0 = Math.max(0, Math.floor(t / C));
+    const r1 = Math.min(rows - 1, Math.floor((b - 0.01) / C));
+    for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) grid[y * cols + x] = 1;
+  };
+  const pad = 8;
+  document.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
+    if (el.closest('.cc-celebration')) return;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) mark(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad);
+  });
+  mark(0, 0, vw, 6);
+  mark(0, vh - 6, vw, vh);
+  mark(0, 0, 6, vh);
+  mark(vw - 6, 0, vw, vh);
+  const sum = new Int32Array((rows + 1) * (cols + 1));
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) sum[(y + 1) * (cols + 1) + x + 1] = grid[y * cols + x]! + sum[y * (cols + 1) + x + 1]! + sum[(y + 1) * (cols + 1) + x]! - sum[y * (cols + 1) + x]!;
+  const empty = (x: number, y: number, w: number, h: number) => sum[(y + h) * (cols + 1) + x + w]! - sum[y * (cols + 1) + x + w]! - sum[(y + h) * (cols + 1) + x]! + sum[y * (cols + 1) + x]! === 0;
+  for (let m = 260; m >= 140; m -= 20) {
+    for (const side of [false, true]) {
+      const w = Math.ceil((side ? m + 12 + BANNER_W : Math.max(m, BANNER_W)) / C);
+      const h = Math.ceil((side ? m : m + 8 + BANNER_H) / C);
+      let best: { x: number; y: number; d: number } | null = null;
+      for (let y = 0; y + h <= rows; y++)
+        for (let x = 0; x + w <= cols; x++)
+          if (empty(x, y, w, h)) {
+            const d = Math.abs(x + w / 2 - cols / 2) + Math.abs(y + h / 2 - rows / 2);
+            if (!best || d < best.d) best = { x, y, d };
+          }
+      if (best) return { x: best.x * C, y: best.y * C, w: w * C, h: h * C, m, side };
+    }
+  }
+  return null;
+}
 
 interface Particle {
   x: number;
@@ -99,28 +162,49 @@ function Fireworks({ colors }: { colors: readonly ColorToken[] }) {
   return <canvas ref={ref} className="cc-celebration__fireworks" aria-hidden="true" />;
 }
 
-/** SPIKE: picture sprites burst out of the middle and fall back (CSS transforms; the success burst). */
+/**
+ * SPIKE: picture sprites pop up and bob in place, only on spots that no box, card, button or the mascot covers
+ * (the rects of what is under the overlay are measured when it opens).
+ */
 function PictureBurst({ sprites }: { sprites: readonly string[] }) {
-  const n = 18;
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [spots, setSpots] = useState<Array<{ x: number; y: number; s: number; src: string; d: number }>>([]);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const blocked: DOMRect[] = [];
+    document.querySelectorAll('.cc-card, .cc-student-card, .cc-classroom-bar, .cc-btn, .cc-students-box__head, .cc-focus-empty, .cc-celebration__mascot, .cc-celebration__message, h1, h2, h3').forEach((el) => {
+      if (root.contains(el)) {
+        if (!(el as HTMLElement).matches('.cc-celebration__mascot, .cc-celebration__message')) return;
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) blocked.push(r);
+    });
+    const free = (x: number, y: number, s: number) => {
+      const pad = 10;
+      if (x < 6 || y < 6 || x + s > vw - 6 || y + s > vh - 6) return false;
+      return !blocked.some((r) => x < r.right + pad && x + s > r.left - pad && y < r.bottom + pad && y + s > r.top - pad);
+    };
+    const out: Array<{ x: number; y: number; s: number; src: string; d: number }> = [];
+    let seed = 12345;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 600 && out.length < 12; i++) {
+      const s = 44 + Math.floor(rnd() * 3) * 10;
+      const x = rnd() * (vw - s);
+      const y = rnd() * (vh - s);
+      if (!free(x, y, s)) continue;
+      if (out.some((o) => Math.abs(o.x - x) < 56 && Math.abs(o.y - y) < 56)) continue;
+      out.push({ x, y, s, src: sprites[out.length % sprites.length]!, d: (out.length % 6) * 90 });
+    }
+    setSpots(out);
+  }, [sprites]);
   return (
-    <div className="cc-pic-burst" aria-hidden="true">
-      {Array.from({ length: n }, (_, i) => {
-        // Round 2: the pieces fly in the side bands (left and right 12% of the screen), never over the middle.
-        const left = i % 2 === 0;
-        const band = 38 + (i % 5) * 2.2;
-        const dxv = (left ? -1 : 1) * band;
-        const dyv = -34 + ((i * 7) % 9) * 9;
-        return (
-          <img
-            key={i}
-            src={sprites[i % sprites.length]}
-            alt=""
-            draggable={false}
-            className="cc-pic-burst__sprite"
-            style={{ ['--dx' as string]: `${dxv}vw`, ['--dy' as string]: `${dyv}vh`, width: 56 + (i % 3) * 14, animationDelay: `${(i % 6) * 70}ms` }}
-          />
-        );
-      })}
+    <div className="cc-pic-burst" ref={ref} aria-hidden="true">
+      {spots.map((p, i) => (
+        <img key={i} src={p.src} alt="" draggable={false} className="cc-pic-burst__sprite" style={{ left: p.x, top: p.y, width: p.s, animationDelay: `${p.d}ms` }} />
+      ))}
     </div>
   );
 }
@@ -185,7 +269,7 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
   useWarmMascot(warm);
   const display = useDisplay();
   const theme = useTheme();
-  const [active, setActive] = useState<{ id: number; message: string | null } | null>(null);
+  const [active, setActive] = useState<{ id: number; message: string | null; place: Placement | null; picture: boolean } | null>(null);
   const mode = motionMode(display);
   // The listener stays registered for the layer's whole life: re-adding it whenever the theme or display
   // changed left a gap in which a celebrate() from a component's effect in the same commit (the student
@@ -222,7 +306,8 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
             pending.add(h);
           }
         }
-      if (m !== 'none') setActive(e);
+      const picture = Boolean(themeOf(scopeRef.current ?? start.theme).pictures);
+      if (m !== 'none') setActive({ ...e, picture, place: picture ? findFreeSpot() : null });
     };
     listeners.add(l);
     return () => {
@@ -232,15 +317,25 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
   }, []);
   useEffect(() => {
     if (!active) return;
-    const h = setTimeout(() => setActive(null), CELEBRATION_MS);
+    const h = setTimeout(() => setActive(null), active.picture && !active.place ? MOMENT_MS : CELEBRATION_MS);
     return () => clearTimeout(h);
   }, [active]);
   if (!active) return null;
+  const placed = active.picture && active.place;
+  const moment = active.picture && !active.place;
+  const pl = active.place;
   return (
-    <div key={active.id} className={['cc-celebration', mode === 'reduced' ? 'cc-motion-reduced' : ''].join(' ')} data-mode={mode} data-testid="celebration" role="status">
-      {mode === 'full' ? theme.pictures ? <PictureBurst sprites={theme.pictures.celebration} /> : <Fireworks colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
-      <div className="cc-celebration__mascot">
-        <Mascot pose="celebrate" size={260} motion={mode === 'full' ? 'celebrate' : undefined} />
+    <div
+      key={active.id}
+      className={['cc-celebration', mode === 'reduced' ? 'cc-motion-reduced' : '', placed ? 'cc-celebration--placed' : '', moment ? 'cc-celebration--moment' : ''].join(' ')}
+      data-mode={mode}
+      data-layout={placed && pl?.side ? 'side' : undefined}
+      data-testid="celebration"
+      role="status"
+    >
+      {mode === 'full' ? theme.pictures ? <PictureBurst sprites={theme.pictures.celebration} /> : <Fireworks colors={theme.celebration.colors} /> : active.picture ? null : <Stars colors={theme.celebration.colors} />}
+      <div className="cc-celebration__mascot" style={placed && pl ? { left: pl.x, top: pl.y, width: pl.w, height: pl.h } : undefined}>
+        <Mascot pose="celebrate" size={placed && pl ? pl.m : 260} motion={mode === 'full' ? 'celebrate' : undefined} />
         <p className="cc-celebration__message">{active.message ?? t('celebration.wellDone')}</p>
       </div>
     </div>

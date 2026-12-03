@@ -208,8 +208,8 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
       data-animate={anim.style.animation ? 'true' : 'false'}
       style={anim.style}
       width={width}
-      height={(width * 140) / 200}
-      viewBox="0 0 200 140"
+      height={def.pictures ? width : (width * 140) / 200}
+      viewBox={def.pictures ? '0 0 200 200' : '0 0 200 140'}
       aria-hidden="true"
       focusable="false"
     >

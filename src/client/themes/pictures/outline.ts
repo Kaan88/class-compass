@@ -2,23 +2,29 @@
  * SPIKE: the frame engine. ONE outline path per box, computed from the box size, the theme's radius and an
  * edge preset with an amplitude limit. The same path (offset inward) is the card's clip, its border stroke,
  * its shadow (a filter on the wrapper follows the clip) and the inset trim, so they cannot disagree.
+ * The edge preset moves the TOP edge only; sides and bottom stay straight.
  */
 export type EdgePreset = 'straight' | 'softWave' | 'deckled';
-export type TrimPreset = 'solid' | 'dashed' | 'stitched' | 'dotted';
+export type TrimPreset = 'none' | 'solid' | 'dashed' | 'stitched' | 'dotted';
 
 export interface FrameSpec {
   radius: number;
+  /** Radius of the small student cards (they get no frame pieces, only this radius). */
+  studentRadius?: number;
   edge: { preset: EdgePreset; amp: number };
   border: { weight: number; token: string };
   trim: { preset: TrimPreset; offset: number; weight: number; token: string; opacity: number };
   /** CSS drop-shadow arguments, e.g. `0 3px 8px`; the colour is var(--cc-shadow-color). */
   shadow: string;
-  /** Box keys (data-box) that get the corner picture; dialogs always do. */
+  /** Box keys (data-box) that get the corner picture. */
   cornerOn: readonly string[];
+  cornerSide?: 'left' | 'right';
+  /** Box keys that get the trim (all board boxes with a card when left out). */
+  trimOn?: readonly string[];
 }
 
-/** The most the edge may move: a quarter of the radius, never more than 6 px (so it never reaches the trim). */
-export const maxAmp = (radius: number) => Math.min(6, radius / 3);
+/** The most the edge may move: 5 px, and at most half the radius (so it never reaches the trim). */
+export const maxAmp = (radius: number) => Math.min(5, radius / 2);
 
 function rnd(i: number): number {
   let t = (i * 2654435761) >>> 0;
@@ -74,14 +80,15 @@ export function outlinePath(w: number, h: number, radius: number, inset: number,
 }
 
 export const DASH: Record<TrimPreset, { dash: string; cap: 'butt' | 'round' }> = {
+  none: { dash: 'none', cap: 'butt' },
   solid: { dash: 'none', cap: 'butt' },
   dashed: { dash: '7 5', cap: 'butt' },
-  stitched: { dash: '3.5 3', cap: 'butt' },
+  stitched: { dash: '4 3', cap: 'butt' },
   dotted: { dash: '0.1 5', cap: 'round' },
 };
 
-/** The top-right corner arc's midpoint (where the corner picture is centred): on the border line. */
-export function cornerPoint(w: number, radius: number): { x: number; y: number } {
+/** The top corner arc's midpoint (where the corner picture is centred): on the border line. */
+export function cornerPoint(w: number, radius: number, side: 'left' | 'right'): { x: number; y: number } {
   const k = 1 - Math.SQRT1_2;
-  return { x: w - radius * k, y: radius * k };
+  return { x: side === 'right' ? w - radius * k : radius * k, y: radius * k };
 }

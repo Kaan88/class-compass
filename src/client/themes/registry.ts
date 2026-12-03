@@ -13,7 +13,7 @@ import { DEFAULT_THEME, THEME_KEYS, type BuiltinThemeKey } from '../../shared/th
 import { animalsTheme } from './animals/index.ts';
 import { classroomTheme } from './classroom/index.ts';
 import { explorerTheme } from './explorer/index.ts';
-import { deepSeaTheme, explorerPicsTheme } from './pictures/index.tsx';
+import { arenaTheme, deepSeaTheme, explorerPicsTheme, footballTheme, popStageTheme } from './pictures/index.tsx';
 import type { ThemeDefinition } from './types.ts';
 
 export const THEMES: Record<BuiltinThemeKey, ThemeDefinition> = {
@@ -22,6 +22,9 @@ export const THEMES: Record<BuiltinThemeKey, ThemeDefinition> = {
   classroom: classroomTheme,
   explorerpics: explorerPicsTheme,
   deepsea: deepSeaTheme,
+  football: footballTheme,
+  arena: arenaTheme,
+  popstage: popStageTheme,
 };
 
 /** Built-in themes in the shared order (THEME_KEYS). */

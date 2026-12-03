@@ -41,6 +41,7 @@ import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
 import { IconBack, IconBook, IconCheck, IconCloudOff, IconDoor, IconLink, IconNext, IconSound, IconStar } from '../ui/icons.tsx';
 import { Avatar } from '../ui/Students.tsx';
 import { ThemeBackdrop } from '../ui/Mascot.tsx';
+import { StudentStrip } from '../themes/pictures/StudentStrip.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
@@ -346,6 +347,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
   const homeGoal = goals?.goals.find((g) => g.id === goals.homeGoalId) ?? null;
   return (
     <>
+      <StudentStrip />
       <header className="cc-row cc-student__head">
         <Avatar
           name={page.student.fullName}
