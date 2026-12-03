@@ -3,13 +3,17 @@
  * connections on the Profile (only while the administrator allows them), and the page a provider's
  * sign-in returns to. A key is typed once and never shown again: the lists say only whether one is
  * stored. "Test" runs two tiny requests (text, then one tool call) and marks the model.
+ *
+ * Theme pictures (S60, D-344, THM-9): on a school connection that makes pictures, "Test pictures"
+ * marks a model; the "Theme pictures" part chooses the picture connection, whether teachers may make
+ * theme pictures (off by default) and the picture budgets, and says when pictures cannot be made yet.
  */
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import '../../shared/i18n/areas/aiConnections.ts';
-import { KEY_TYPES, OAUTH_TYPES, PERSONAL_CONNECTION_TYPES, SECRET_REQUIRED, type AiConnectionType } from '../../shared/aiConnections.ts';
+import { KEY_TYPES, OAUTH_TYPES, PERSONAL_CONNECTION_TYPES, PICTURE_TYPES, SECRET_REQUIRED, type AiConnectionType } from '../../shared/aiConnections.ts';
 import * as C from '../../shared/contracts/aiConnections.ts';
 import { call } from '../lib/api.ts';
 import { errorText } from '../lib/errors.ts';
@@ -49,9 +53,26 @@ function limitOf(text: string): number | null | undefined {
 
 function modelMark(t: T, m: C.AiModelView): string {
   if (m.testedAt === null) return t('aiConn.model.untested');
-  if (m.tools) return t('aiConn.model.toolsOk');
-  if (m.text) return t('aiConn.model.textOnly');
+  const seen = m.vision ? t('aiConn.model.vision') : '';
+  if (m.tools) return `${t('aiConn.model.toolsOk')}${seen}`;
+  if (m.text) return `${t('aiConn.model.textOnly')}${seen}`;
   return t('aiConn.model.failed');
+}
+
+/** What "Test pictures" last found for a model (S60). */
+export function pictureMark(t: T, m: C.AiModelView): string {
+  if (m.imageTestedAt === null) return t('aiConn.pictureMark.untested');
+  if (m.image && m.imageReference) return t('aiConn.pictureMark.withReference');
+  if (m.image) return t('aiConn.pictureMark.ok');
+  return t('aiConn.pictureMark.failed');
+}
+
+/** The picture test's result in words (S60). */
+export function pictureTestText(t: T, model: string, r: C.AiPictureTestResult): string {
+  const reason = r.failure ? t(`aiConn.failure.${r.failure}` as const) : '';
+  if (r.image && r.imageReference) return t('aiConn.pictureTestOk', { model });
+  if (r.image) return t('aiConn.pictureTestNoReference', { model, reason });
+  return t('aiConn.pictureTestFailed', { model, reason });
 }
 
 export function testResultText(t: T, model: string, r: C.AiTestResult): string {
@@ -216,6 +237,21 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
       setTesting(null);
     }
   };
+  // Theme pictures (S60): school connections of a type that makes pictures only.
+  const testPictures = async (c: C.AiConnectionView, model: string) => {
+    setTesting(`${c.id}/${model}/pictures`);
+    setResult(null);
+    try {
+      const r = await call(C.testAiConnectionPictures, { connectionId: c.id, model });
+      setResult({ text: pictureTestText(t, model, r), ok: r.ok });
+      void qc.invalidateQueries({ queryKey: api.key });
+    } catch (err) {
+      setResult({ text: errorText(t, err), ok: false });
+    } finally {
+      setTesting(null);
+    }
+  };
+  const pictures = (r: C.AiConnectionView) => scope === 'school' && PICTURE_TYPES.includes(r.type);
   const signIn = (c: C.AiConnectionView) =>
     run(async () => {
       const r = await call(api.oauth, { connectionId: c.id });
@@ -243,6 +279,15 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
                     <Button size="small" isDisabled={testing !== null} onPress={() => void test(r, m.name)}>
                       {testing === `${r.id}/${m.name}` ? t('aiConn.testing') : t('aiConn.test', { model: m.name })}
                     </Button>
+                    {pictures(r) ? (
+                      <>
+                        {' '}
+                        <span className="cc-muted">({pictureMark(t, m)})</span>{' '}
+                        <Button size="small" isDisabled={testing !== null} onPress={() => void testPictures(r, m.name)}>
+                          {testing === `${r.id}/${m.name}/pictures` ? t('aiConn.testing') : t('aiConn.testPictures', { model: m.name })}
+                        </Button>
+                      </>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -257,7 +302,14 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
                 ? t('aiConn.limits.none')
                 : [r.monthlyTokenBudget !== null ? t('aiConn.limits.budget', { tokens: n(r.monthlyTokenBudget) }) : null, r.dailyMessageLimit !== null ? t('aiConn.limits.daily', { count: r.dailyMessageLimit }) : null].filter(Boolean).join('; '),
           },
-          { key: 'usage', header: t('aiConn.col.usage'), render: (r) => t('aiConn.usage', { messages: n(r.usage.monthMessages), tokens: n(r.usage.monthInputTokens + r.usage.monthOutputTokens) }) },
+          {
+            key: 'usage',
+            header: t('aiConn.col.usage'),
+            render: (r) =>
+              r.usage.monthImages > 0
+                ? t('aiConn.usageWithPictures', { messages: n(r.usage.monthMessages), tokens: n(r.usage.monthInputTokens + r.usage.monthOutputTokens), pictures: n(r.usage.monthImages) })
+                : t('aiConn.usage', { messages: n(r.usage.monthMessages), tokens: n(r.usage.monthInputTokens + r.usage.monthOutputTokens) }),
+          },
           { key: 'status', header: t('aiConn.col.status'), render: (r) => t(`aiConn.status.${r.status}` as const) },
           {
             key: 'actions',
@@ -363,6 +415,82 @@ function DefaultSettings({ data }: { data: C.AiConnectionsAdmin }) {
   );
 }
 
+const PICTURE_LIMITS = ['pictureMonthlyLimit', 'pictureDailyLimit', 'pictureBuildLimit'] as const;
+
+/**
+ * Admin → AI tools → Assistant connections → Theme pictures (S60, D-344, THM-9): the school's picture
+ * connection, "Teachers may make theme pictures" (off by default) and the picture budgets. Nothing makes
+ * a theme picture yet; the note says what is missing before pictures could be made.
+ */
+export function PictureSettings({ data }: { data: C.AiConnectionsAdmin }) {
+  const { t, locale } = useI18n();
+  const run = useRun();
+  const s = data.settings;
+  const [limits, setLimits] = useState(() => Object.fromEntries(PICTURE_LIMITS.map((k) => [k, String(s[k])])) as Record<(typeof PICTURE_LIMITS)[number], string>);
+  const [error, setError] = useState<string | null>(null);
+  const makers = data.connections.filter((c) => PICTURE_TYPES.includes(c.type));
+  const options = makers.flatMap((c) => c.models.map((m) => ({ id: JSON.stringify([c.id, m.name]), label: t('aiConn.pictures.option', { name: c.name, model: m.name, mark: pictureMark(t, m) }) })));
+  const current = s.pictureConnectionId && s.pictureModel ? JSON.stringify([s.pictureConnectionId, s.pictureModel]) : '';
+  const chosen = data.connections.find((c) => c.id === s.pictureConnectionId);
+  const save = (patch: z.input<typeof C.setAiConnectionSettings.input>) => run(() => call(C.setAiConnectionSettings, patch), { success: t('aiConn.settings.saved'), invalidate: [AI_CONN_ADMIN_KEY] });
+  const n = (x: number) => fmtNumber(locale, x);
+  return (
+    <div className="cc-stack" data-testid="ai-pictures">
+      <h3 className="cc-h3" style={{ margin: 0 }}>
+        {t('aiConn.pictures.title')}
+      </h3>
+      <p className="cc-muted" style={{ margin: 0 }}>
+        {t('aiConn.pictures.intro')}
+      </p>
+      {data.pictures.ready && chosen && s.pictureModel ? (
+        <p style={{ margin: 0 }} role="status" data-testid="ai-pictures-ready">
+          {t('aiConn.pictures.ready', { name: chosen.name, model: s.pictureModel })}
+        </p>
+      ) : (
+        <OffHint who="adminAi" testId="ai-pictures-off-hint">
+          {t(`aiConn.pictures.off.${data.pictures.reason ?? 'noConnection'}` as const)}
+        </OffHint>
+      )}
+      <Select
+        label={t('aiConn.pictures.connection')}
+        description={makers.length ? t('aiConn.pictures.connectionHint') : t('aiConn.pictures.noMakers')}
+        value={current}
+        onChange={(v) => {
+          if (!v) return void save({ pictureConnectionId: null });
+          const [connectionId, model] = JSON.parse(v) as [string, string];
+          void save({ pictureConnectionId: connectionId, pictureModel: model });
+        }}
+        items={[{ id: '', label: t('aiConn.settings.noDefault') }, ...options]}
+      />
+      <Toggle label={t('aiConn.pictures.teachers')} description={t('aiConn.pictures.teachersHint')} isSelected={s.teacherPicturesAllowed} onChange={(v) => void save({ teacherPicturesAllowed: v })} />
+      <form
+        className="cc-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError(null);
+          const parsed = PICTURE_LIMITS.map((k) => limitOf(limits[k]));
+          if (parsed.some((v) => v === null || v === undefined)) return setError(t('aiConn.pictures.limitInvalid'));
+          const [pictureMonthlyLimit, pictureDailyLimit, pictureBuildLimit] = parsed as number[];
+          void save({ pictureMonthlyLimit, pictureDailyLimit, pictureBuildLimit });
+        }}
+      >
+        <TextField label={t('aiConn.pictures.monthly')} description={t('aiConn.pictures.monthlyHint')} inputMode="numeric" value={limits.pictureMonthlyLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureMonthlyLimit: v }))} />
+        <TextField label={t('aiConn.pictures.daily')} inputMode="numeric" value={limits.pictureDailyLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureDailyLimit: v }))} />
+        <TextField label={t('aiConn.pictures.build')} description={t('aiConn.pictures.buildHint')} inputMode="numeric" value={limits.pictureBuildLimit} onChange={(v) => setLimits((l) => ({ ...l, pictureBuildLimit: v }))} />
+        {error ? <Alert>{error}</Alert> : null}
+        <div>
+          <Button type="submit">{t('aiConn.pictures.saveLimits')}</Button>
+        </div>
+      </form>
+      {s.pictureConnectionId ? (
+        <p className="cc-muted" style={{ margin: 0 }} data-testid="ai-pictures-usage">
+          {t('aiConn.pictures.usage', { count: n(data.pictures.monthImages), limit: n(s.pictureMonthlyLimit) })}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Admin → AI tools → Assistant connections (S19a, D-179). */
 export function AiConnectionsAdminSection() {
   const { t, locale } = useI18n();
@@ -385,6 +513,7 @@ export function AiConnectionsAdminSection() {
           <AddButton scope="school" chatgptAvailable={data.chatgptAvailable} />
           <ConnectionsList scope="school" rows={data.connections} chatgptAvailable={data.chatgptAvailable} />
           <DefaultSettings data={data} />
+          <PictureSettings data={data} />
           <div className="cc-stack">
             <h3 className="cc-h3" style={{ margin: 0 }}>
               {t('aiConn.chatgpt.title')}

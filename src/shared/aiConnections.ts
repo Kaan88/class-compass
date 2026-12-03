@@ -60,3 +60,25 @@ export const AI_TEST_WORD = 'ready';
  */
 export const AI_FAILURES = ['KEY_REJECTED', 'MODEL_NOT_FOUND', 'RATE_LIMITED', 'PROVIDER_ERROR', 'UNREACHABLE', 'URL_NOT_ALLOWED', 'BAD_RESPONSE', 'TIMEOUT', 'NEEDS_KEY', 'NOT_AVAILABLE', 'OUT_OF_TOKENS', 'PAUSED', 'OVER_BUDGET', 'BLOCKED', 'STREAM_ENDED'] as const;
 export type AiFailure = (typeof AI_FAILURES)[number];
+
+// ---------------------------------------------------------------- theme pictures (S60, D-344, THM-9)
+/**
+ * The types whose provider can make pictures (`generateImage`): OpenAI's Images API (OpenAI and
+ * OpenAI-compatible servers), OpenRouter's image models through chat completions, and Gemini (its image
+ * models and Imagen). Anthropic draws no pictures; "Sign in with ChatGPT" is not available. Pictures are
+ * made only on the school's picture connection, never on a teacher's own connection.
+ */
+export const PICTURE_TYPES: readonly AiConnectionType[] = ['openai', 'gemini', 'openrouter', 'openaiCompatible'];
+
+/** The administrator's picture budgets (merged design 3.3): pictures a month on the picture connection, a day per account, per theme build (retries included). */
+export const AI_PICTURES_MONTHLY_DEFAULT = 150;
+export const AI_PICTURES_DAILY_DEFAULT = 20;
+export const AI_PICTURES_BUILD_DEFAULT = 60;
+/** Upper bounds of those budgets (a sanity check, not a recommendation). */
+export const AI_PICTURES_MONTHLY_MAX = 10_000;
+export const AI_PICTURES_DAILY_MAX = 1_000;
+export const AI_PICTURES_BUILD_MAX = 1_000;
+
+/** Why the school cannot make theme pictures yet (`pictureReadiness`): no picture connection chosen, the connection is not ready, or its model has not passed the picture test. */
+export const AI_PICTURE_NOT_READY = ['noConnection', 'notReady', 'notTested'] as const;
+export type AiPictureNotReady = (typeof AI_PICTURE_NOT_READY)[number];

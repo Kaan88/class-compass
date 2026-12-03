@@ -32,8 +32,26 @@ export interface ToolCall {
   signature?: string;
 }
 
+/** The picture formats sent to or accepted from a provider (S60). */
+export type ImageMime = 'image/png' | 'image/webp' | 'image/jpeg';
+
+/** A picture sent to a provider: its bytes and format (inline, never a URL). */
+export interface ImageInput {
+  mimeType: ImageMime;
+  bytes: Buffer;
+}
+
 export type ChatMessage =
-  | { role: 'user'; content: string }
+  | {
+      role: 'user';
+      content: string;
+      /**
+       * Pictures with the text (S60, D-344): only the connection test's own test picture uses this (the
+       * `vision` mark). S62b decides what else may carry pictures (built-in and generated theme pictures,
+       * never uploads); nothing stores them.
+       */
+      images?: ImageInput[];
+    }
   | {
       role: 'assistant';
       content: string;
@@ -131,3 +149,47 @@ export const toolCall = (id: string | null, name: string, raw: unknown, signatur
     ...(signature ? { signature } : {}),
   };
 };
+
+// ---------------------------------------------------------------- pictures (S60, D-344)
+/**
+ * The shape of a generated picture. Providers offer a few fixed sizes (OpenAI 1024², 1536 × 1024,
+ * 1024 × 1536; Gemini aspect ratios), so a caller asks for a shape and crops to its slot afterwards (S61).
+ */
+export type ImageShape = 'square' | 'landscape' | 'portrait';
+
+/**
+ * What a picture adapter gets: a prompt and reference pictures, nothing else (merged design 3.3: chat
+ * history, attachments and tool results cannot reach it). The server writes the prompt (S61).
+ */
+export interface ImageRequest {
+  target: ProviderTarget;
+  model: string;
+  prompt: string;
+  shape: ImageShape;
+  /** `transparent` is asked for where the model supports it (OpenAI's GPT image models); elsewhere S61 keys the background out. */
+  background: 'opaque' | 'transparent';
+  /** OpenAI's GPT image models only: `low` for tests and drafts. Other models ignore it. */
+  quality?: 'low' | 'medium' | 'high' | undefined;
+  /** Reference pictures (pictures made in the same build or built-in pictures; never an upload, S61). */
+  references: ImageInput[];
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+}
+
+/** A generated picture: its bytes (checked to be a PNG, WebP or JPEG) and the tokens the provider reported, if any. */
+export interface GeneratedImage {
+  bytes: Buffer;
+  mimeType: ImageMime;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+export type ImageAdapter = (req: ImageRequest) => Promise<GeneratedImage>;
+
+/** The format of picture bytes by their first bytes, or null when they are not a PNG, WebP or JPEG. */
+export function imageMimeOf(b: Buffer): ImageMime | null {
+  if (b.length >= 8 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a) return 'image/png';
+  if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  return null;
+}

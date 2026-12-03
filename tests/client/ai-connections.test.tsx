@@ -4,7 +4,9 @@
  * KVKK tick and sends the address rules' fields; Test shows what works in words (status region); the
  * Profile section follows the administrator's switch and offers no address-based type to teachers; the
  * return page posts state and code only after the button press and clears the address bar; the area
- * dictionary gives the Turkish text. Fictional data only.
+ * dictionary gives the Turkish text. S60 (D-344, THM-9): Test pictures on a school connection that
+ * makes pictures, the Theme pictures part (picture connection, teacher switch, budgets) and its note
+ * while pictures cannot be made. Fictional data only.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +35,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { ME_KEY } = await import('../../src/client/lib/session.ts');
-const { AiConnectionsAdminSection, OwnAiConnectionsSection, AiConnectionReturnPage, testResultText } = await import('../../src/client/routes/AiConnections.tsx');
+const { AiConnectionsAdminSection, OwnAiConnectionsSection, AiConnectionReturnPage, testResultText, pictureTestText } = await import('../../src/client/routes/AiConnections.tsx');
 const { translate } = await import('../../src/shared/i18n/index.ts');
 
 const FAKE_KEY = 'sk-fake-client-test-S19A';
@@ -45,8 +47,8 @@ const conn = (over: Record<string, unknown> = {}) => ({
   baseUrl: 'http://127.0.0.1:11434/v1',
   localNetwork: true,
   models: [
-    { name: 'local-small', testedAt: 1, text: true, tools: true },
-    { name: 'local-large', testedAt: null, text: null, tools: null },
+    { name: 'local-small', testedAt: 1, text: true, tools: true, vision: true, imageTestedAt: 1, image: true, imageReference: false },
+    { name: 'local-large', testedAt: null, text: null, tools: null, vision: null, imageTestedAt: null, image: null, imageReference: null },
   ],
   hasSecret: true,
   secretSetAt: 1,
@@ -55,13 +57,25 @@ const conn = (over: Record<string, unknown> = {}) => ({
   dailyMessageLimit: 40,
   enabled: true,
   status: 'ready',
-  usage: { monthMessages: 12, monthInputTokens: 1000, monthOutputTokens: 500, todayMessages: 2 },
+  usage: { monthMessages: 12, monthInputTokens: 1000, monthOutputTokens: 500, todayMessages: 2, monthImages: 3, todayImages: 1 },
   kvkkConfirmedAt: 1,
   createdAt: 1,
   updatedAt: 1,
   ...over,
 });
-const adminData = (over: Record<string, unknown> = {}) => ({ connections: [conn()], settings: { defaultConnectionId: 'c1', defaultModel: 'local-small', teacherConnectionsAllowed: false }, chatgptAvailable: false, personalConnections: 0, ...over });
+const settings = (over: Record<string, unknown> = {}) => ({
+  defaultConnectionId: 'c1',
+  defaultModel: 'local-small',
+  teacherConnectionsAllowed: false,
+  pictureConnectionId: null,
+  pictureModel: null,
+  teacherPicturesAllowed: false,
+  pictureMonthlyLimit: 150,
+  pictureDailyLimit: 20,
+  pictureBuildLimit: 60,
+  ...over,
+});
+const adminData = (over: Record<string, unknown> = {}) => ({ connections: [conn()], settings: settings(), chatgptAvailable: false, personalConnections: 0, pictures: { ready: false, reason: 'noConnection', monthImages: 0 }, ...over });
 const me = { id: 'u1', role: 'admin', classroomMode: false, pinUnlocked: true, locale: 'en' };
 
 function wrap(node: ReactNode, locale: Locale = 'en') {
@@ -209,13 +223,13 @@ describe('words', () => {
 
   it('test results in words for every outcome', () => {
     const t = (k: string, v?: Record<string, string | number>) => translate('en', k, v);
-    expect(testResultText(t as never, 'm', { ok: true, text: true, tools: true, failure: null, httpStatus: null, ms: 1 })).toBe('m: text works and tools work.');
-    expect(testResultText(t as never, 'm', { ok: false, text: false, tools: false, failure: 'KEY_REJECTED', httpStatus: 401, ms: 1 })).toBe('m: the test failed. The provider refused the key.');
+    expect(testResultText(t as never, 'm', { ok: true, text: true, tools: true, vision: true, failure: null, httpStatus: null, ms: 1 })).toBe('m: text works and tools work.');
+    expect(testResultText(t as never, 'm', { ok: false, text: false, tools: false, vision: false, failure: 'KEY_REJECTED', httpStatus: 401, ms: 1 })).toBe('m: the test failed. The provider refused the key.');
     // Text worked and the request with tools failed (a server without tool support answers 400).
-    expect(testResultText(t as never, 'm', { ok: false, text: true, tools: false, failure: 'PROVIDER_ERROR', httpStatus: 400, ms: 1 })).toBe(
+    expect(testResultText(t as never, 'm', { ok: false, text: true, tools: false, vision: false, failure: 'PROVIDER_ERROR', httpStatus: 400, ms: 1 })).toBe(
       'm: text works, but the request with tools failed. The provider answered with an error. The assistant could answer but not use the app.',
     );
-    expect(testResultText(t as never, 'm', { ok: false, text: false, tools: false, failure: 'OUT_OF_TOKENS', httpStatus: null, ms: 1 })).toContain('used up its answer limit');
+    expect(testResultText(t as never, 'm', { ok: false, text: false, tools: false, vision: false, failure: 'OUT_OF_TOKENS', httpStatus: null, ms: 1 })).toContain('used up its answer limit');
   });
 
   it('the result’s status region is never display: none while empty (it must stay in the accessibility tree)', async () => {
@@ -225,5 +239,67 @@ describe('words', () => {
     const status = await screen.findByTestId('ai-conn-test-result');
     expect(status.getAttribute('role')).toBe('status');
     expect(screen.getByTestId('ai-conn-not-yet')).toBeTruthy();
+  });
+});
+
+describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
+  it('a school connection that makes pictures has Test pictures and its picture mark; usage counts pictures', async () => {
+    answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, ms: 5 };
+    wrap(<AiConnectionsAdminSection />);
+    const section = await screen.findByTestId('ai-connections');
+    expect((await within(section).findAllByText('(makes pictures)')).length).toBe(1);
+    expect(within(section).getAllByText('(pictures not tested)').length).toBe(1);
+    expect(within(section).getAllByText('(tested with tools; reads pictures)').length).toBe(1);
+    expect(within(section).getByText('12 messages, 1,500 tokens, 3 pictures')).toBeTruthy();
+    fireEvent.click(within(section).getByRole('button', { name: 'Test pictures local-small' }));
+    expect(await within(section).findByText('local-small: makes pictures, also from a reference picture.')).toBeTruthy();
+    expect(calls.find((c) => c.path.endsWith('/test-pictures'))!.input).toEqual({ connectionId: 'c1', model: 'local-small' });
+  });
+
+  it('a connection that makes no pictures (Anthropic) has no Test pictures', async () => {
+    answers['GET /api/admin/ai-connections'] = adminData({ connections: [conn({ type: 'anthropic', baseUrl: null, localNetwork: false })] });
+    wrap(<AiConnectionsAdminSection />);
+    const section = await screen.findByTestId('ai-connections');
+    await within(section).findByText('School server');
+    expect(within(section).queryByRole('button', { name: /^Test pictures/u })).toBeNull();
+    expect(within(section).getByText(/None of the school’s connections can make pictures/u)).toBeTruthy();
+  });
+
+  it('while pictures cannot be made a calm note says why (no alert); ready: the connection by name, no note', async () => {
+    wrap(<AiConnectionsAdminSection />);
+    const hint = await screen.findByTestId('ai-pictures-off-hint');
+    expect(hint.getAttribute('role')).toBe('note');
+    expect(hint.textContent).toContain('choose a picture connection and model below');
+    cleanup();
+    answers['GET /api/admin/ai-connections'] = adminData({ settings: settings({ pictureConnectionId: 'c1', pictureModel: 'local-small' }), pictures: { ready: true, reason: null, monthImages: 3 } });
+    wrap(<AiConnectionsAdminSection />);
+    expect((await screen.findByTestId('ai-pictures-ready')).textContent).toBe('Ready: administrators can make theme pictures with School server (local-small).');
+    expect(screen.queryByTestId('ai-pictures-off-hint')).toBeNull();
+    expect(screen.getByTestId('ai-pictures-usage').textContent).toBe('Pictures this month on the picture connection: 3 of 150.');
+  });
+
+  it('choosing the picture connection, the teacher switch and the limits save through the settings', async () => {
+    answers['PUT /api/admin/ai-connection-settings'] = settings();
+    wrap(<AiConnectionsAdminSection />);
+    const part = await screen.findByTestId('ai-pictures');
+    fireEvent.change(within(part).getByLabelText('Picture connection and model'), { target: { value: JSON.stringify(['c1', 'local-small']) } });
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(calls.filter((c) => c.method === 'PUT').pop()!.input).toEqual({ pictureConnectionId: 'c1', pictureModel: 'local-small' });
+    fireEvent.click(within(part).getByRole('switch', { name: /Teachers may make theme pictures/u }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').pop()!.input).toEqual({ teacherPicturesAllowed: true }));
+    fireEvent.change(within(part).getByLabelText('Pictures per theme'), { target: { value: '0' } });
+    fireEvent.click(within(part).getByRole('button', { name: 'Save picture limits' }));
+    expect(await within(part).findByText('Each picture limit is a whole number above 0.')).toBeTruthy();
+    fireEvent.change(within(part).getByLabelText('Pictures per theme'), { target: { value: '40' } });
+    fireEvent.click(within(part).getByRole('button', { name: 'Save picture limits' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').pop()!.input).toEqual({ pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 40 }));
+  });
+
+  it('picture test results in words, in English and Turkish', () => {
+    const en = (k: string, v?: Record<string, string | number>) => translate('en', k, v);
+    const tr = (k: string, v?: Record<string, string | number>) => translate('tr', k, v);
+    expect(pictureTestText(en as never, 'm', { ok: true, image: true, imageReference: false, failure: 'PROVIDER_ERROR', httpStatus: 400, ms: 1 })).toBe('m: makes pictures, but not from a reference picture. The provider answered with an error.');
+    expect(pictureTestText(en as never, 'm', { ok: false, image: false, imageReference: false, failure: 'BLOCKED', httpStatus: 400, ms: 1 })).toContain('m: the picture test failed. The provider blocked');
+    expect(pictureTestText(tr as never, 'm', { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, ms: 1 })).toBe('m: resim yapabiliyor, örnek bir resimden de.');
   });
 });

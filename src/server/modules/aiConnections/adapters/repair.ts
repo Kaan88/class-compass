@@ -50,11 +50,13 @@ const REFUSAL_KINDS: Array<[RegExp, string]> = [
 ];
 
 /** The error types and codes the three providers document for a refused request: anything else is logged as `unknown` / dropped (a code is never free text). */
-const KNOWN_TYPES = new Set(['invalid_request_error', 'request_too_large', 'unprocessable_entity', 'bad_request', 'INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'OUT_OF_RANGE', 'invalid_request', 'error']);
+const KNOWN_TYPES = new Set(['invalid_request_error', 'request_too_large', 'unprocessable_entity', 'bad_request', 'INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'OUT_OF_RANGE', 'invalid_request', 'error', 'image_generation_user_error']);
 const KNOWN_CODES = new Set([
   'context_length_exceeded', 'string_above_max_length', 'array_above_max_length', 'invalid_value', 'invalid_type', 'invalid_prompt',
   'missing_required_parameter', 'unsupported_value', 'unsupported_parameter', 'integer_below_min_value', 'integer_above_max_value',
   'empty_array', 'invalid_request_error', 'invalid_function_parameters', 'tool_use_failed', 'rate_limit_exceeded', 'insufficient_quota',
+  // Picture requests (S60): a safety refusal and an unsupported size or format.
+  'moderation_blocked', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
 ]);
 const typeOf = (v: unknown): string | null => (typeof v === 'string' && KNOWN_TYPES.has(v) ? v : null);
 const codeOf = (v: unknown): string | null => {

@@ -3,10 +3,18 @@
  * 127.0.0.1 that speaks the Anthropic Messages, OpenAI Chat Completions and Gemini streaming formats
  * and OpenRouter's key exchange, records every request, and never reaches a real provider. Keys are
  * fake (`FAKE_KEYS`). With tools in the request it calls the first tool; without, it answers text.
+ *
+ * S60 (D-344): a chat request that carries a picture is answered "Red." (the test picture is a red
+ * square), unless its model is in `noVisionModels`; the picture endpoints (OpenAI's Images API
+ * `images/generations` and multipart `images/edits`, OpenRouter's chat completions with `modalities`,
+ * Gemini's `generateContent` and Imagen's `predict`) answer one inline PNG. A prompt with `BLOCK-ME`
+ * is refused like a safety filter would, with a fictional name in the provider's sentence that must
+ * never reach a log or a response.
  */
 import crypto from 'node:crypto';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
+import sharp from 'sharp';
 
 export const FAKE_KEYS = {
   anthropic: 'sk-ant-fake-0123456789-S19A',
@@ -22,6 +30,22 @@ export interface Recorded {
   path: string;
   headers: http.IncomingHttpHeaders;
   body: any;
+  /** The bytes as sent (a multipart picture request is not text). */
+  raw: Buffer;
+}
+
+/** The word in a picture prompt that makes the fake refuse it like a safety filter. */
+export const FAKE_BLOCK_WORD = 'BLOCK-ME';
+/** A fictional name the fake puts in its refusal sentences: it must never reach a log, a response or a stored row. */
+export const FAKE_REFUSAL_NAME = 'Elif Kayaoğlu';
+
+/** Whether a chat request carries a picture (Anthropic image block, OpenAI image_url part, Gemini inline data). */
+export function hasPicture(body: any): boolean {
+  const blocks = (list: unknown) => (Array.isArray(list) ? list : []);
+  return (
+    blocks(body?.messages).some((m: any) => blocks(m?.content).some((b: any) => b?.type === 'image' || b?.type === 'image_url')) ||
+    blocks(body?.contents).some((c: any) => blocks(c?.parts).some((p: any) => p?.inlineData))
+  );
 }
 
 const sse = (res: http.ServerResponse, events: Array<{ event?: string; data: unknown }>, crlf = false) => {
@@ -31,7 +55,7 @@ const sse = (res: http.ServerResponse, events: Array<{ event?: string; data: unk
   res.end();
 };
 
-export function anthropicStream(res: http.ServerResponse, body: any) {
+export function anthropicStream(res: http.ServerResponse, body: any, reply: [string, string] = ['rea', 'dy']) {
   const tool = body.tools?.[0];
   const events: Array<{ event?: string; data: unknown }> = [{ event: 'message_start', data: { type: 'message_start', message: { usage: { input_tokens: 21, output_tokens: 1 } } } }];
   if (tool) {
@@ -49,8 +73,8 @@ export function anthropicStream(res: http.ServerResponse, body: any) {
     events.push(
       { event: 'content_block_start', data: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } },
       { event: 'ping', data: { type: 'ping' } },
-      { event: 'content_block_delta', data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'rea' } } },
-      { event: 'content_block_delta', data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'dy' } } },
+      { event: 'content_block_delta', data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply[0] } } },
+      { event: 'content_block_delta', data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply[1] } } },
       { event: 'content_block_stop', data: { type: 'content_block_stop', index: 0 } },
       { event: 'message_delta', data: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } } },
     );
@@ -59,7 +83,8 @@ export function anthropicStream(res: http.ServerResponse, body: any) {
   sse(res, events);
 }
 
-export function openAiStream(res: http.ServerResponse, body: any, opts: { crlf?: boolean } = {}) {
+export function openAiStream(res: http.ServerResponse, body: any, opts: { crlf?: boolean; reply?: [string, string] } = {}) {
+  const reply = opts.reply ?? ['rea', 'dy'];
   const tool = body.tools?.[0]?.function;
   const chunk = (delta: unknown, finish: string | null = null) => ({ data: { choices: [{ index: 0, delta, finish_reason: finish }] } });
   const events = tool
@@ -69,17 +94,17 @@ export function openAiStream(res: http.ServerResponse, body: any, opts: { crlf?:
         chunk({ tool_calls: [{ index: 0, function: { arguments: '"ready"}' } }] }),
         chunk({}, 'tool_calls'),
       ]
-    : [chunk({ role: 'assistant', content: 'rea' }), chunk({ content: 'dy' }), chunk({}, 'stop')];
+    : [chunk({ role: 'assistant', content: reply[0] }), chunk({ content: reply[1] }), chunk({}, 'stop')];
   sse(res, [...events, { data: { choices: [], usage: { prompt_tokens: 17, completion_tokens: 5 } } }, { data: '[DONE]' }], opts.crlf);
 }
 
-export function geminiStream(res: http.ServerResponse, body: any) {
+export function geminiStream(res: http.ServerResponse, body: any, reply: [string, string] = ['rea', 'dy']) {
   const decl = body.tools?.[0]?.functionDeclarations?.[0];
   const events = decl
     ? [{ data: { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: decl.name, args: { word: 'ready' } }, thoughtSignature: 'sig-fake-1' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 6 } } }]
     : [
-        { data: { candidates: [{ content: { role: 'model', parts: [{ text: 'thinking', thought: true }, { text: 'rea' }] } }] } },
-        { data: { candidates: [{ content: { role: 'model', parts: [{ text: 'dy' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 2 } } },
+        { data: { candidates: [{ content: { role: 'model', parts: [{ text: 'thinking', thought: true }, { text: reply[0] }] } }] } },
+        { data: { candidates: [{ content: { role: 'model', parts: [{ text: reply[1] }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 2 } } },
       ];
   sse(res, events);
 }
@@ -94,19 +119,32 @@ export class FakeProvider {
   noToolsModels: string[] = ['local-no-tools'];
   /** Overrides the next answers (status codes, malformed bodies…). */
   override: ((r: Recorded, res: http.ServerResponse) => boolean) | null = null;
+  /** Models that refuse a chat request with a picture (a model without picture input). */
+  noVisionModels: string[] = ['text-only-model'];
+  /** Picture models that answer a URL instead of the picture (it must never be fetched). */
+  urlOnlyModels: string[] = ['url-only-model'];
+  /** Picture models that answer text only (no picture). */
+  textOnlyPictureModels: string[] = ['words-only-model'];
+  /** Picture models that refuse reference pictures. */
+  noReferenceModels: string[] = ['no-reference-model'];
+  /** Picture models whose answer is larger than the 16 MB cap. */
+  hugeModels: string[] = ['huge-picture-model'];
+  /** The picture every picture endpoint answers (a 64 × 64 PNG, made in `start`). */
+  picture: Buffer = Buffer.alloc(0);
   constructor() {
     this.server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf8');
+        const bytes = Buffer.concat(chunks);
+        const raw = bytes.toString('utf8');
         let body: any = raw;
         try {
           body = raw ? JSON.parse(raw) : null;
         } catch {
           /* form or text */
         }
-        const r: Recorded = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body };
+        const r: Recorded = { method: req.method ?? '', path: req.url ?? '', headers: req.headers, body, raw: bytes };
         this.requests.push(r);
         if (this.override?.(r, res)) return;
         this.answer(r, res);
@@ -138,17 +176,31 @@ export class FakeProvider {
       );
     };
     const bearer = String(r.headers.authorization ?? '').replace(/^Bearer /u, '');
-    if (r.path === '/v1/messages') return r.headers['x-api-key'] === FAKE_KEYS.anthropic ? anthropicStream(res, r.body) : deny();
+    // A chat request with a picture (the vision probe, S60): "Red." unless the model takes no pictures.
+    const sees = hasPicture(r.body) && !r.body?.tools;
+    const refuseVision = () => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { message: 'image input is not supported by this model', type: 'invalid_request_error' } }));
+    };
+    const visionModel = String(r.body?.model ?? /models\/([^/:]+):/u.exec(r.path)?.[1] ?? '');
+    if (sees && this.noVisionModels.includes(visionModel)) return refuseVision();
+    if (r.path === '/v1/messages') return r.headers['x-api-key'] === FAKE_KEYS.anthropic ? anthropicStream(res, r.body, sees ? ['Re', 'd.'] : undefined) : deny();
+    if (r.path.endsWith('/images/generations') || r.path.endsWith('/images/edits')) {
+      if (!(Object.values(FAKE_KEYS) as string[]).includes(bearer)) return deny();
+      return this.openAiImages(r, res);
+    }
     if (r.path.endsWith('/chat/completions')) {
       if (!(Object.values(FAKE_KEYS) as string[]).includes(bearer)) return deny();
+      if (Array.isArray(r.body?.modalities) && r.body.modalities.includes('image')) return this.openRouterImages(r, res);
       // A small local server without tool support refuses any request that has `tools`.
       if (this.noToolsModels.includes(String(r.body?.model)) && r.body?.tools) {
         res.writeHead(400, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ error: { message: 'tools are not supported by this model', type: 'invalid_request_error' } }));
       }
-      return openAiStream(res, r.body);
+      return openAiStream(res, r.body, sees ? { reply: ['Re', 'd.'] } : {});
     }
-    if (/^\/v1beta\/models\/[^/:]+:streamGenerateContent\?alt=sse$/u.test(r.path)) return r.headers['x-goog-api-key'] === FAKE_KEYS.gemini ? geminiStream(res, r.body) : geminiDeny();
+    if (/^\/v1beta\/models\/[^/:]+:streamGenerateContent\?alt=sse$/u.test(r.path)) return r.headers['x-goog-api-key'] === FAKE_KEYS.gemini ? geminiStream(res, r.body, sees ? ['Re', 'd.'] : undefined) : geminiDeny();
+    if (/^\/v1beta\/models\/[^/:]+:(generateContent|predict)$/u.test(r.path)) return r.headers['x-goog-api-key'] === FAKE_KEYS.gemini ? this.geminiImages(r, res) : geminiDeny();
     if (r.path.endsWith('/auth/keys')) {
       const ok = r.body?.code === this.acceptCode && r.body?.code_challenge_method === 'S256' && this.expectChallenge === crypto.createHash('sha256').update(String(r.body?.code_verifier ?? '')).digest('base64url');
       res.writeHead(ok ? 200 : 403, { 'content-type': 'application/json' });
@@ -158,7 +210,46 @@ export class FakeProvider {
     res.end();
   }
 
+  /** OpenAI's Images API (S60): JSON for generations, multipart for edits (reference pictures). */
+  openAiImages(r: Recorded, res: http.ServerResponse) {
+    const edits = r.path.endsWith('/images/edits');
+    const field = (name: string) => (edits ? new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`, 'u').exec(r.raw.toString('latin1'))?.[1] : r.body?.[name]);
+    const model = String(field('model') ?? '');
+    const prompt = edits ? Buffer.from(String(field('prompt') ?? ''), 'latin1').toString('utf8') : String(r.body?.prompt ?? '');
+    const json = (status: number, v: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(v));
+    };
+    if (prompt.includes(FAKE_BLOCK_WORD)) return json(400, { error: { code: 'moderation_blocked', type: 'image_generation_user_error', message: `Your request was rejected by the safety system. It mentioned '${FAKE_REFUSAL_NAME}'.`, param: null } });
+    if (edits && this.noReferenceModels.includes(model)) return json(400, { error: { code: 'invalid_value', type: 'invalid_request_error', message: `Reference images are not supported for ${FAKE_REFUSAL_NAME}`, param: 'image' } });
+    if (this.urlOnlyModels.includes(model)) return json(200, { created: 1, data: [{ url: `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/fake-picture.png` }] });
+    if (this.hugeModels.includes(model)) return json(200, { data: [{ b64_json: 'A'.repeat(17 * 1024 * 1024) }] });
+    return json(200, { created: 1, data: [{ b64_json: this.picture.toString('base64') }], usage: { input_tokens: 11, output_tokens: 22 } });
+  }
+
+  /** OpenRouter's image models (S60): chat completions with `modalities`, the picture as a data URL. */
+  openRouterImages(r: Recorded, res: http.ServerResponse) {
+    const prompt = String(r.body?.messages?.[0]?.content?.find?.((p: any) => p?.type === 'text')?.text ?? '');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (prompt.includes(FAKE_BLOCK_WORD)) return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'content_filter' }] }));
+    if (this.textOnlyPictureModels.includes(String(r.body?.model))) return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'I cannot draw.' }, finish_reason: 'stop' }] }));
+    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '', images: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${this.picture.toString('base64')}` } }] }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 7 } }));
+  }
+
+  /** Gemini (S60): `generateContent` with an inline picture part, or Imagen's `predict`. */
+  geminiImages(r: Recorded, res: http.ServerResponse) {
+    const model = /models\/([^/:]+):/u.exec(r.path)?.[1] ?? '';
+    const prompt = String(r.body?.contents?.[0]?.parts?.[0]?.text ?? r.body?.instances?.[0]?.prompt ?? '');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    const data = this.picture.toString('base64');
+    if (r.path.endsWith(':predict')) return res.end(JSON.stringify(prompt.includes(FAKE_BLOCK_WORD) ? { predictions: [] } : { predictions: [{ bytesBase64Encoded: data, mimeType: 'image/png' }] }));
+    if (prompt.includes(FAKE_BLOCK_WORD)) return res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [] }, finishReason: 'IMAGE_SAFETY' }] }));
+    if (this.textOnlyPictureModels.includes(model)) return res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'Here is a description instead.' }] }, finishReason: 'STOP' }] }));
+    res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'Here it is.' }, { inlineData: { mimeType: 'image/png', data } }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 9 } }));
+  }
+
   async start(): Promise<string> {
+    this.picture = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 30, g: 90, b: 200 } } }).png().toBuffer();
     await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', () => resolve()));
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }

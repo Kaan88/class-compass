@@ -2127,8 +2127,23 @@ export const oauthRefreshTokens = sqliteTable(
 );
 
 // ---------------------------------------------------------------- AI connections for the assistant (S19a, D-179)
-/** One allowed model of a connection and what the last "Test connection" found (null: never tested). */
-export type AiModelJson = { name: string; testedAt: number | null; text: boolean | null; tools: boolean | null };
+/**
+ * One allowed model of a connection and what the last "Test connection" found (null: never tested).
+ * S60 (D-344) adds marks inside the same JSON (no migration; a row stored before has none, read as
+ * never tested): `vision` from the chat test (the model read a test picture), and `image` and
+ * `imageReference` from the separate picture test with its own time `imageTestedAt` (the model made a
+ * picture; it made one from a reference picture).
+ */
+export type AiModelJson = {
+  name: string;
+  testedAt: number | null;
+  text: boolean | null;
+  tools: boolean | null;
+  vision?: boolean | null;
+  imageTestedAt?: number | null;
+  image?: boolean | null;
+  imageReference?: boolean | null;
+};
 
 /**
  * How the school (`ownerUserId` null) or one teacher (their own, when the administrator allows it)
@@ -2177,16 +2192,28 @@ export const aiConnectionUsage = sqliteTable(
     messages: integer('messages').notNull().default(0),
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
+    /** Pictures made (S60, D-344): counted when a call is reserved, given back only when nothing reached the provider or it refused the request. */
+    images: integer('images').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.userId, t.localDate] }), index('ai_connection_usage_date_idx').on(t.connectionId, t.localDate)],
 );
 
-/** The school default (a school connection and one of its models) and "Teachers may add their own connection" (off by default). One row, id 1, made on first write. */
+/**
+ * The school default (a school connection and one of its models) and "Teachers may add their own connection" (off by default). One row, id 1, made on first write.
+ * S60 (D-344, THM-9): the picture connection (a school connection of a type that makes pictures) and its model, "Teachers may make theme
+ * pictures" (off by default) and the picture budgets (a month on the picture connection, a day per account, per theme build).
+ */
 export const aiConnectionSettings = sqliteTable('ai_connection_settings', {
   id: integer('id').primaryKey(),
   defaultConnectionId: text('default_connection_id'),
   defaultModel: text('default_model'),
   teacherConnectionsAllowed: integer('teacher_connections_allowed', { mode: 'boolean' }).notNull().default(false),
+  pictureConnectionId: text('picture_connection_id'),
+  pictureModel: text('picture_model'),
+  teacherPicturesAllowed: integer('teacher_pictures_allowed', { mode: 'boolean' }).notNull().default(false),
+  pictureMonthlyLimit: integer('picture_monthly_limit').notNull().default(150),
+  pictureDailyLimit: integer('picture_daily_limit').notNull().default(20),
+  pictureBuildLimit: integer('picture_build_limit').notNull().default(60),
   updatedAt: integer('updated_at').notNull(),
 });
 

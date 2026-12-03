@@ -41,8 +41,11 @@ function errorEvent(e: any): AiCallError {
 export function openAiMessages(system: string, messages: ChatMessage[], opts: { reasoning?: ReasoningField } = {}): Array<Record<string, unknown>> {
   const wire = [
     ...(system ? [{ role: 'system', content: wellFormed(system) }] : []),
-    ...messages.flatMap((m) => {
+    ...messages.flatMap((m): Array<Record<string, unknown>> => {
       // White space only is not sent as a user message either (some servers refuse it).
+      // With pictures (the connection test's own, S60) the content is a list of parts: the text, then each picture as a data URL.
+      if (m.role === 'user' && m.images?.length)
+        return [{ role: 'user', content: [...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []), ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.bytes.toString('base64')}` } }))] }];
       if (m.role === 'user') return m.content.trim() ? [{ role: 'user', content: wellFormed(m.content) }] : [];
       if (m.role === 'assistant') {
         // Neither text nor tool calls (white space only): not sent at all, as for Anthropic and Gemini (DeepSeek answers HTTP 400 to it).
@@ -62,7 +65,8 @@ export function openAiMessages(system: string, messages: ChatMessage[], opts: { 
   const out: Array<Record<string, unknown>> = [];
   for (const m of wire) {
     const prev = out[out.length - 1];
-    if (m.role === 'user' && prev?.role === 'user') prev.content = `${String(prev.content)}\n\n${String(m.content)}`;
+    // Only plain texts are joined; a message with pictures (a list of parts) stays its own.
+    if (m.role === 'user' && prev?.role === 'user' && typeof prev.content === 'string' && typeof m.content === 'string') prev.content = `${prev.content}\n\n${m.content}`;
     else out.push(m);
   }
   return out;

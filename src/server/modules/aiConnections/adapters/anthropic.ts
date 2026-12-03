@@ -40,7 +40,12 @@ export function anthropicMessages(messages: ChatMessage[]): Turn[] {
   };
   for (const m of messages) {
     // A text block of white space only is refused with HTTP 400, for a user's text as for an assistant's.
-    if (m.role === 'user') push('user', m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []);
+    // Pictures (the connection test's own, S60) go before the text, as Anthropic recommends.
+    if (m.role === 'user')
+      push('user', [
+        ...(m.images ?? []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.bytes.toString('base64') } })),
+        ...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []),
+      ]);
     else if (m.role === 'assistant')
       push('assistant', [
         // A text block of white space only (a line break written before a tool call) is refused with HTTP 400.

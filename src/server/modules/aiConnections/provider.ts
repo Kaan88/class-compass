@@ -2,19 +2,21 @@
  * From a stored connection to a request (S19a, D-179): the secret is opened only here, just before a
  * request, and never leaves the process; the address and its network policy come from the type (the
  * providers' fixed https APIs, public addresses only) or from the administrator's base URL (local
- * addresses only when ticked). `streamChat` is the entry point for the assistant's agent loop (S19b).
+ * addresses only when ticked). `streamChat` is the entry point for the assistant's agent loop (S19b);
+ * `generateImage` (S60, D-344) the one for theme pictures, called only after `reservePictures`.
  */
 import { and, eq, isNull } from 'drizzle-orm';
-import { WIRE_FORMAT, type AiConnectionType } from '../../../shared/aiConnections.ts';
+import { PICTURE_TYPES, WIRE_FORMAT, type AiConnectionType } from '../../../shared/aiConnections.ts';
 import { chatgptAvailable } from '../../config.ts';
 import { aiConnections } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { openSecret, sealSecret } from '../../lib/crypto.ts';
 import { anthropicAdapter } from './adapters/anthropic.ts';
 import { geminiAdapter } from './adapters/gemini.ts';
+import { geminiImageAdapter, openAiImageAdapter, openRouterImageAdapter } from './adapters/images.ts';
 import { openAiAdapter } from './adapters/openai.ts';
-import type { Adapter, ChatEvent, ChatMessage, ProviderTarget, ReasoningField, ToolDefinition } from './adapters/types.ts';
-import { AiCallError, aiRequest, readJson } from './http.ts';
+import { imageMimeOf, type Adapter, type ChatEvent, type ChatMessage, type GeneratedImage, type ImageAdapter, type ImageInput, type ImageRequest, type ProviderTarget, type ReasoningField, type ToolDefinition } from './adapters/types.ts';
+import { AI_IMAGE_TIMEOUT_MS, AiCallError, aiRequest, readJson } from './http.ts';
 import { checkBaseUrl, type NetPolicy } from './urlSafety.ts';
 
 export type ConnectionRow = typeof aiConnections.$inferSelect;
@@ -167,4 +169,65 @@ export async function* streamChat(deps: AppDeps, req: ChatRequest): AsyncGenerat
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
   yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, signal: req.signal, timeoutMs: req.timeoutMs });
+}
+
+// ---------------------------------------------------------------- pictures (S60, D-344)
+/** The picture adapter of each type that makes pictures (`PICTURE_TYPES`); Anthropic and ChatGPT have none. */
+const IMAGE_ADAPTERS: Partial<Record<AiConnectionType, ImageAdapter>> = {
+  openai: openAiImageAdapter,
+  openaiCompatible: openAiImageAdapter,
+  openrouter: openRouterImageAdapter,
+  gemini: geminiImageAdapter,
+};
+
+/** Whether a connection type can make pictures. */
+export const makesPictures = (type: AiConnectionType) => PICTURE_TYPES.includes(type) && IMAGE_ADAPTERS[type] !== undefined;
+
+/** At most this many reference pictures go with one request, each at most this many bytes. */
+export const AI_IMAGE_REFERENCES_MAX = 4;
+export const AI_IMAGE_REFERENCE_MAX_BYTES = 4 * 1024 * 1024;
+
+export interface PictureRequest {
+  connection: ConnectionRow;
+  model: string;
+  prompt: string;
+  shape?: ImageRequest['shape'];
+  background?: ImageRequest['background'];
+  quality?: ImageRequest['quality'];
+  references?: ImageInput[];
+  signal?: AbortSignal;
+  /** The total limit of the request (default `AI_IMAGE_TIMEOUT_MS`): the picture test keeps it short. */
+  timeoutMs?: number;
+}
+
+/**
+ * Makes one picture through the connection's picture adapter. The caller has already reserved it
+ * (`reservePictures`, or the picture test's own reservation) and settles it afterwards
+ * (`refundPictures` when `mayHaveCharged` is false). Errors are `AiCallError`s; one that failed before
+ * any request was made has `sent: false`. Reference pictures are bytes the caller holds (S61: pictures
+ * of the same build or built-in pictures, never an upload); they are checked to be pictures here.
+ */
+export async function generateImage(deps: AppDeps, req: PictureRequest): Promise<GeneratedImage> {
+  const adapter = IMAGE_ADAPTERS[req.connection.type];
+  if (!adapter || !PICTURE_TYPES.includes(req.connection.type)) throw new AiCallError('NOT_AVAILABLE', null, false);
+  const references = req.references ?? [];
+  if (references.length > AI_IMAGE_REFERENCES_MAX || references.some((r) => r.bytes.length > AI_IMAGE_REFERENCE_MAX_BYTES || imageMimeOf(r.bytes) !== r.mimeType)) throw new AiCallError('BAD_RESPONSE', null, false, 'NOT_AN_IMAGE');
+  let target: ProviderTarget;
+  try {
+    target = await targetOf(deps, req.connection);
+  } catch (e) {
+    // No picture request was made (no key, an address refused, a token refresh that failed).
+    throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
+  }
+  return adapter({
+    target,
+    model: req.model,
+    prompt: req.prompt,
+    shape: req.shape ?? 'square',
+    background: req.background ?? 'opaque',
+    quality: req.quality,
+    references,
+    signal: req.signal,
+    timeoutMs: req.timeoutMs ?? AI_IMAGE_TIMEOUT_MS,
+  });
 }

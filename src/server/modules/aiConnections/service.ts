@@ -8,16 +8,25 @@
  * - Usage is counts and tokens per connection, account and local day (school timezone).
  * - Limits: a monthly token budget per connection and a daily message limit per account, checked by
  *   `beginAssistantMessage` (the assistant's agent loop, S19b, calls it before each message).
+ * - Theme pictures (S60, D-344, THM-9): made only on the school's picture connection. `assertMayGenerate`
+ *   is the one check (administrators whenever that connection's model passed its picture test; teachers
+ *   only while "Teachers may make theme pictures" is also on; a teacher's own connection is never used),
+ *   and `reservePictures` counts the pictures against the month, day and build budgets in the same
+ *   transaction, before anything is sent.
  */
 import { and, eq, isNull, like, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   AI_PERSONAL_CONNECTIONS_MAX,
+  AI_PICTURES_BUILD_DEFAULT,
+  AI_PICTURES_DAILY_DEFAULT,
+  AI_PICTURES_MONTHLY_DEFAULT,
   AI_SCHOOL_CONNECTIONS_MAX,
   KEY_TYPES,
   PERSONAL_CONNECTION_TYPES,
   SECRET_REQUIRED,
   type AiConnectionType,
+  type AiPictureNotReady,
 } from '../../../shared/aiConnections.ts';
 import type * as C from '../../../shared/contracts/aiConnections.ts';
 import { localDate } from '../../../domain/dates.ts';
@@ -29,7 +38,8 @@ import { requireUser, type AppDeps, type RequestContext } from '../../lib/contex
 import { newId } from '../../lib/crypto.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { getSchoolSettings } from '../school/policy.ts';
-import { sealConnectionSecret, type ConnectionRow } from './provider.ts';
+import { AiCallError } from './http.ts';
+import { makesPictures, sealConnectionSecret, type ConnectionRow } from './provider.ts';
 import { checkBaseUrl } from './urlSafety.ts';
 
 type In<E extends { input: z.ZodType }> = z.infer<E['input']>;
@@ -39,7 +49,17 @@ export type Scope = 'school' | 'personal';
 // ---------------------------------------------------------------- settings
 export function connectionSettings(db: Db): z.infer<typeof C.AiConnectionSettings> {
   const s = db.select().from(aiConnectionSettings).where(eq(aiConnectionSettings.id, 1)).get();
-  return { defaultConnectionId: s?.defaultConnectionId ?? null, defaultModel: s?.defaultModel ?? null, teacherConnectionsAllowed: s?.teacherConnectionsAllowed ?? false };
+  return {
+    defaultConnectionId: s?.defaultConnectionId ?? null,
+    defaultModel: s?.defaultModel ?? null,
+    teacherConnectionsAllowed: s?.teacherConnectionsAllowed ?? false,
+    pictureConnectionId: s?.pictureConnectionId ?? null,
+    pictureModel: s?.pictureModel ?? null,
+    teacherPicturesAllowed: s?.teacherPicturesAllowed ?? false,
+    pictureMonthlyLimit: s?.pictureMonthlyLimit ?? AI_PICTURES_MONTHLY_DEFAULT,
+    pictureDailyLimit: s?.pictureDailyLimit ?? AI_PICTURES_DAILY_DEFAULT,
+    pictureBuildLimit: s?.pictureBuildLimit ?? AI_PICTURES_BUILD_DEFAULT,
+  };
 }
 
 function writeSettings(db: Db, patch: Partial<typeof aiConnectionSettings.$inferInsert>, now: number) {
@@ -58,16 +78,21 @@ export function usageOf(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string,
   const month = day.slice(0, 7);
   const forUser = userId ? [eq(aiConnectionUsage.userId, userId)] : [];
   const m = deps.db
-    .select({ messages: sql<number>`coalesce(sum(${aiConnectionUsage.messages}), 0)`, input: sql<number>`coalesce(sum(${aiConnectionUsage.inputTokens}), 0)`, output: sql<number>`coalesce(sum(${aiConnectionUsage.outputTokens}), 0)` })
+    .select({
+      messages: sql<number>`coalesce(sum(${aiConnectionUsage.messages}), 0)`,
+      input: sql<number>`coalesce(sum(${aiConnectionUsage.inputTokens}), 0)`,
+      output: sql<number>`coalesce(sum(${aiConnectionUsage.outputTokens}), 0)`,
+      images: sql<number>`coalesce(sum(${aiConnectionUsage.images}), 0)`,
+    })
     .from(aiConnectionUsage)
     .where(and(eq(aiConnectionUsage.connectionId, connectionId), like(aiConnectionUsage.localDate, `${month}-%`), ...forUser))
     .get();
   const d = deps.db
-    .select({ messages: sql<number>`coalesce(sum(${aiConnectionUsage.messages}), 0)` })
+    .select({ messages: sql<number>`coalesce(sum(${aiConnectionUsage.messages}), 0)`, images: sql<number>`coalesce(sum(${aiConnectionUsage.images}), 0)` })
     .from(aiConnectionUsage)
     .where(and(eq(aiConnectionUsage.connectionId, connectionId), eq(aiConnectionUsage.localDate, day), ...forUser))
     .get();
-  return { monthMessages: m?.messages ?? 0, monthInputTokens: m?.input ?? 0, monthOutputTokens: m?.output ?? 0, todayMessages: d?.messages ?? 0 };
+  return { monthMessages: m?.messages ?? 0, monthInputTokens: m?.input ?? 0, monthOutputTokens: m?.output ?? 0, todayMessages: d?.messages ?? 0, monthImages: m?.images ?? 0, todayImages: d?.images ?? 0 };
 }
 
 /** Tokens used this month by everyone on the connection (what the budget counts). */
@@ -76,17 +101,24 @@ const monthTokens = (deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string) =>
   return u.monthInputTokens + u.monthOutputTokens;
 };
 
-function bump(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, add: { messages?: number; inputTokens?: number; outputTokens?: number }) {
+function bump(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, add: { messages?: number; inputTokens?: number; outputTokens?: number; images?: number }) {
   const day = today(deps);
   const m = add.messages ?? 0;
   const i = Math.max(0, Math.round(add.inputTokens ?? 0));
   const o = Math.max(0, Math.round(add.outputTokens ?? 0));
+  // Pictures can be given back (`refundPictures`): never below 0 on the day's row.
+  const p = Math.round(add.images ?? 0);
   deps.db
     .insert(aiConnectionUsage)
-    .values({ connectionId, userId, localDate: day, messages: m, inputTokens: i, outputTokens: o })
+    .values({ connectionId, userId, localDate: day, messages: m, inputTokens: i, outputTokens: o, images: Math.max(0, p) })
     .onConflictDoUpdate({
       target: [aiConnectionUsage.connectionId, aiConnectionUsage.userId, aiConnectionUsage.localDate],
-      set: { messages: sql`${aiConnectionUsage.messages} + ${m}`, inputTokens: sql`${aiConnectionUsage.inputTokens} + ${i}`, outputTokens: sql`${aiConnectionUsage.outputTokens} + ${o}` },
+      set: {
+        messages: sql`${aiConnectionUsage.messages} + ${m}`,
+        inputTokens: sql`${aiConnectionUsage.inputTokens} + ${i}`,
+        outputTokens: sql`${aiConnectionUsage.outputTokens} + ${o}`,
+        images: sql`max(${aiConnectionUsage.images} + ${p}, 0)`,
+      },
     })
     .run();
 }
@@ -113,7 +145,7 @@ export function viewOf(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, row: Connec
     scope: row.ownerUserId ? 'personal' : 'school',
     baseUrl: row.type === 'openaiCompatible' ? row.baseUrl : null,
     localNetwork: row.localNetwork,
-    models: row.modelsJson.map((m) => ({ name: m.name, testedAt: m.testedAt, text: m.text, tools: m.tools })),
+    models: row.modelsJson.map((m) => ({ name: m.name, testedAt: m.testedAt, text: m.text, tools: m.tools, vision: m.vision ?? null, imageTestedAt: m.imageTestedAt ?? null, image: m.image ?? null, imageReference: m.imageReference ?? null })),
     hasSecret: row.secretCipher !== null,
     secretSetAt: row.secretSetAt,
     secretSource: row.secretSource,
@@ -139,7 +171,15 @@ const liveRows = (db: Db, ownerUserId: string | null) =>
 
 export function adminView(ctx: RequestContext): z.infer<typeof C.AiConnectionsAdmin> {
   const personal = ctx.db.select({ n: sql<number>`count(*)` }).from(aiConnections).where(and(sql`${aiConnections.ownerUserId} is not null`, isNull(aiConnections.deletedAt))).get()?.n ?? 0;
-  return { connections: liveRows(ctx.db, null).map((r) => viewOf(ctx, r)), settings: connectionSettings(ctx.db), chatgptAvailable: chatgptAvailable(ctx.config), personalConnections: personal };
+  const settings = connectionSettings(ctx.db);
+  const ready = pictureReadiness(ctx, settings);
+  return {
+    connections: liveRows(ctx.db, null).map((r) => viewOf(ctx, r)),
+    settings,
+    chatgptAvailable: chatgptAvailable(ctx.config),
+    personalConnections: personal,
+    pictures: { ready: ready.ready, reason: ready.ready ? null : ready.reason, monthImages: settings.pictureConnectionId ? usageOf(ctx, settings.pictureConnectionId, null).monthImages : 0 },
+  };
 }
 
 export function ownView(ctx: RequestContext): z.infer<typeof C.OwnAiConnections> {
@@ -289,11 +329,15 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
   if (!Object.keys(patch).length) return viewOf(ctx, row);
   return tx(ctx.db, () => {
     ctx.db.update(aiConnections).set({ ...patch, updatedAt: now }).where(eq(aiConnections.id, row.id)).run();
-    // The school default must stay one of the connection's models.
+    // The school default must stay one of the connection's models, and so must the picture model (S60).
     const s = connectionSettings(ctx.db);
     if (patch.modelsJson && s.defaultConnectionId === row.id && s.defaultModel && !patch.modelsJson.some((m) => m.name === s.defaultModel)) {
       writeSettings(ctx.db, { defaultModel: null }, now);
       changed.defaultModelCleared = true;
+    }
+    if (patch.modelsJson && s.pictureConnectionId === row.id && s.pictureModel && !patch.modelsJson.some((m) => m.name === s.pictureModel)) {
+      writeSettings(ctx.db, { pictureModel: null }, now);
+      changed.pictureModelCleared = true;
     }
     audit(ctx.db, ctx.actor, { action: 'ai_connection.update', entity: 'ai_connection', entityId: row.id, after: changed }, now);
     return viewOf(ctx, { ...row, ...patch, updatedAt: now });
@@ -310,7 +354,11 @@ export function deleteConnection(ctx: RequestContext, id: string, scope: Scope) 
     const s = connectionSettings(ctx.db);
     const wasDefault = s.defaultConnectionId === row.id;
     if (wasDefault) writeSettings(ctx.db, { defaultConnectionId: null, defaultModel: null }, now);
-    audit(ctx.db, ctx.actor, { action: 'ai_connection.delete', entity: 'ai_connection', entityId: row.id, before: { scope, type: row.type, name: row.name }, after: wasDefault ? { defaultCleared: true } : null }, now);
+    // The picture connection (S60) is cleared the same way: no pictures until another is chosen.
+    const wasPictures = s.pictureConnectionId === row.id;
+    if (wasPictures) writeSettings(ctx.db, { pictureConnectionId: null, pictureModel: null }, now);
+    const after = { ...(wasDefault ? { defaultCleared: true } : {}), ...(wasPictures ? { pictureConnectionCleared: true } : {}) };
+    audit(ctx.db, ctx.actor, { action: 'ai_connection.delete', entity: 'ai_connection', entityId: row.id, before: { scope, type: row.type, name: row.name }, after: Object.keys(after).length ? after : null }, now);
   });
   return { ok: true as const };
 }
@@ -330,6 +378,24 @@ export function setSettings(ctx: RequestContext, input: In<typeof C.setAiConnect
     if (next.defaultModel === null) next.defaultModel = row.modelsJson[0]?.name ?? null;
     if (!row.modelsJson.some((m) => m.name === next.defaultModel)) throw invalid('Not one of the connection’s models', { reason: 'AI_MODEL_NOT_ALLOWED' });
   }
+  // Theme pictures (S60, D-344): the picture connection is a school connection of a type that makes
+  // pictures (a teacher's own connection answers 404, as for the default), and its model one of its models.
+  if (input.teacherPicturesAllowed !== undefined) next.teacherPicturesAllowed = input.teacherPicturesAllowed;
+  if (input.pictureConnectionId !== undefined) {
+    next.pictureConnectionId = input.pictureConnectionId;
+    if (input.pictureModel === undefined) next.pictureModel = null;
+  }
+  if (input.pictureModel !== undefined) next.pictureModel = input.pictureModel;
+  if (next.pictureConnectionId === null) next.pictureModel = null;
+  if (next.pictureConnectionId !== null) {
+    const row = loadManaged(ctx, next.pictureConnectionId, 'school');
+    if (!makesPictures(row.type)) throw invalid('This kind of connection makes no pictures', { reason: 'AI_PICTURES_NOT_FOR_TYPE' });
+    if (next.pictureModel === null) next.pictureModel = (row.modelsJson.find((m) => m.image === true) ?? row.modelsJson[0])?.name ?? null;
+    if (!row.modelsJson.some((m) => m.name === next.pictureModel)) throw invalid('Not one of the connection’s models', { reason: 'AI_MODEL_NOT_ALLOWED' });
+  }
+  if (input.pictureMonthlyLimit !== undefined) next.pictureMonthlyLimit = input.pictureMonthlyLimit;
+  if (input.pictureDailyLimit !== undefined) next.pictureDailyLimit = input.pictureDailyLimit;
+  if (input.pictureBuildLimit !== undefined) next.pictureBuildLimit = input.pictureBuildLimit;
   if (JSON.stringify(next) === JSON.stringify(before)) return before;
   const now = ctx.now();
   tx(ctx.db, () => {
@@ -376,10 +442,115 @@ export function beginAssistantMessage(ctx: RequestContext, connectionId: string 
   });
 }
 
-/** Stores what a test found for one model. */
-export function recordTest(db: Db, row: ConnectionRow, model: string, result: { text: boolean; tools: boolean }, now: number) {
+/** Stores what a test found for one model (S60: and whether it read the test picture, `vision`). */
+export function recordTest(db: Db, row: ConnectionRow, model: string, result: { text: boolean; tools: boolean; vision?: boolean }, now: number) {
   const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
   if (!fresh) return;
-  const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, testedAt: now, text: result.text, tools: result.tools } : m));
+  const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, testedAt: now, text: result.text, tools: result.tools, vision: result.vision ?? false } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
 }
+
+// ---------------------------------------------------------------- theme pictures (S60, D-344, THM-9)
+/** Stores what the picture test found for one model (`image`, `imageReference`), with its own time. */
+export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference: boolean }, now: number) {
+  const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
+  if (!fresh) return;
+  const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, imageTestedAt: now, image: result.image, imageReference: result.imageReference } : m));
+  db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
+}
+
+export type PictureReadiness = { ready: true; row: ConnectionRow; model: string } | { ready: false; reason: AiPictureNotReady };
+
+/**
+ * Whether the school can make theme pictures at all, whoever asks: a picture connection is chosen (a
+ * live school connection of a type that makes pictures, with the chosen model in its list), it is ready
+ * (on, keyed, within its token budget) and its model passed the picture test (`image`). The AI tools
+ * switch (`mcpEnabled`) plays no part: it is about AI apps over MCP, not about pictures.
+ */
+export function pictureReadiness(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, s = connectionSettings(deps.db)): PictureReadiness {
+  if (!s.pictureConnectionId || !s.pictureModel) return { ready: false, reason: 'noConnection' };
+  const row = deps.db.select().from(aiConnections).where(eq(aiConnections.id, s.pictureConnectionId)).get();
+  // Only a live school connection: a teacher's own connection is never used for pictures.
+  if (!row || row.deletedAt !== null || row.ownerUserId !== null || !makesPictures(row.type)) return { ready: false, reason: 'noConnection' };
+  const mark = row.modelsJson.find((m) => m.name === s.pictureModel);
+  if (!mark) return { ready: false, reason: 'noConnection' };
+  if (statusOf(deps, row) !== 'ready') return { ready: false, reason: 'notReady' };
+  if (mark.image !== true) return { ready: false, reason: 'notTested' };
+  return { ready: true, row, model: mark.name };
+}
+
+const NOT_READY_REASON: Record<AiPictureNotReady, string> = { noConnection: 'AI_PICTURES_NO_CONNECTION', notReady: 'AI_PICTURES_NOT_READY', notTested: 'AI_PICTURES_NOT_TESTED' };
+
+/**
+ * The one check before any theme picture is made (THM-9; the admin page, S61's slot grid and S62b's
+ * tools all call it, directly or through `reservePictures`): administrators may generate whenever the
+ * school's picture connection is ready and its model passed the picture test; teachers only when
+ * "Teachers may make theme pictures" is on as well. Pictures are made only on the school's picture
+ * connection, so the answer never depends on a teacher's own connection or on the AI tools switch.
+ * Returns the connection and model to use.
+ */
+export function assertMayGenerate(ctx: RequestContext): { row: ConnectionRow; model: string } {
+  const user = requireUser(ctx);
+  const s = connectionSettings(ctx.db);
+  if (user.role !== 'admin' && !s.teacherPicturesAllowed) throw new AppError('FEATURE_DISABLED', 'Teachers may not make theme pictures at this school', { reason: 'AI_PICTURES_TEACHERS_OFF' });
+  const ready = pictureReadiness(ctx, s);
+  if (!ready.ready) throw new AppError('FEATURE_DISABLED', 'Theme pictures cannot be made yet', { reason: NOT_READY_REASON[ready.reason] });
+  return { row: ready.row, model: ready.model };
+}
+
+/** Pictures this month on one connection (everyone together). */
+const monthImagesOn = (deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string) => usageOf(deps, connectionId, null).monthImages;
+
+/** Pictures one account made today, on any connection. */
+function todayImagesOf(deps: Pick<AppDeps, 'db' | 'now'>, userId: string): number {
+  const r = deps.db
+    .select({ images: sql<number>`coalesce(sum(${aiConnectionUsage.images}), 0)` })
+    .from(aiConnectionUsage)
+    .where(and(eq(aiConnectionUsage.userId, userId), eq(aiConnectionUsage.localDate, today(deps))))
+    .get();
+  return r?.images ?? 0;
+}
+
+/** A theme build's own count of the pictures it already used, read inside the limit transaction (S61 counts its `theme_generations` rows). */
+export interface PictureBuild {
+  used: () => number;
+}
+
+/**
+ * Checks the picture budgets and counts `count` pictures, in the caller's transaction: the month's
+ * pictures on the connection, the account's pictures today, and (when given) the build's.
+ */
+export function reservePicturesOn(deps: Pick<AppDeps, 'db' | 'now'>, s: z.infer<typeof C.AiConnectionSettings>, connectionId: string, userId: string, count: number, build?: PictureBuild) {
+  if (!Number.isInteger(count) || count < 1) throw invalid('Reserve at least one picture', { reason: 'AI_PICTURES_COUNT' });
+  if (monthImagesOn(deps, connectionId) + count > s.pictureMonthlyLimit) throw new AppError('RATE_LIMITED', 'The month’s pictures are used up', { reason: 'AI_PICTURES_MONTH_LIMIT', limit: s.pictureMonthlyLimit });
+  if (todayImagesOf(deps, userId) + count > s.pictureDailyLimit) throw new AppError('RATE_LIMITED', 'Today’s pictures are used up', { reason: 'AI_PICTURES_DAY_LIMIT', limit: s.pictureDailyLimit });
+  if (build && build.used() + count > s.pictureBuildLimit) throw new AppError('RATE_LIMITED', 'This theme’s pictures are used up', { reason: 'AI_PICTURES_BUILD_LIMIT', limit: s.pictureBuildLimit });
+  bump(deps, connectionId, userId, { images: count });
+}
+
+/**
+ * Before pictures are made (S61 per call, S62b's tools): `assertMayGenerate`, then the budgets checked
+ * and the pictures counted, all in one transaction, before anything is sent. A call that may have cost
+ * money stays counted, also when it failed ("cost uncertain"); give it back with `refundPictures` only
+ * when `mayHaveCharged` says nothing was charged.
+ */
+export function reservePictures(ctx: RequestContext, opts: { count?: number; build?: PictureBuild } = {}): { row: ConnectionRow; model: string } {
+  const user = requireUser(ctx);
+  return tx(ctx.db, () => {
+    const used = assertMayGenerate(ctx);
+    reservePicturesOn(ctx, connectionSettings(ctx.db), used.row.id, user.id, opts.count ?? 1, opts.build);
+    return used;
+  });
+}
+
+/** Gives reserved pictures back (a call that never reached the provider, or one it refused with an HTTP status). */
+export function refundPictures(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, count = 1) {
+  bump(deps, connectionId, userId, { images: -Math.abs(count) });
+}
+
+/**
+ * Whether a failed picture call may have cost money: it reached the provider and was not refused with
+ * an HTTP status (a timeout, a cut answer, a filter that stopped the picture after it began). Anything
+ * that is not an `AiCallError` counts as charged (the safe side).
+ */
+export const mayHaveCharged = (e: unknown) => !(e instanceof AiCallError) || (e.sent && e.httpStatus === null);

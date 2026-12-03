@@ -36,7 +36,7 @@ const { OffHint } = await import('../../src/client/ui/OffHint.tsx');
 const { TeacherStudentsPage } = await import('../../src/client/routes/teacher/Classes.tsx');
 const { EvidenceOffHint } = await import('../../src/client/routes/teacher/Goals.tsx');
 const { AvatarsPage } = await import('../../src/client/modules/avatars/AvatarsPage.tsx');
-const { OwnAiConnectionsSection } = await import('../../src/client/routes/AiConnections.tsx');
+const { OwnAiConnectionsSection, AiConnectionsAdminSection } = await import('../../src/client/routes/AiConnections.tsx');
 const School = await import('../../src/shared/contracts/school.ts');
 const Students = await import('../../src/shared/contracts/students.ts');
 const Av = await import('../../src/shared/contracts/avatars.ts');
@@ -166,6 +166,26 @@ describe('S45 item 7: Profile and teachers’ own assistant connections', () => 
     wrap(<OwnAiConnectionsSection />);
     expect(await screen.findByTestId('ai-conn-add')).toBeTruthy();
     expect(screen.queryByTestId('ai-own-off-hint')).toBeNull();
+  });
+});
+
+describe('S60 (THM-9): Admin → AI tools → Theme pictures ships dark with a note', () => {
+  const admin = (pictures: { ready: boolean; reason: string | null }) => ({
+    connections: [],
+    settings: { defaultConnectionId: null, defaultModel: null, teacherConnectionsAllowed: false, pictureConnectionId: null, pictureModel: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 },
+    chatgptAvailable: false,
+    personalConnections: 0,
+    pictures: { ...pictures, monthImages: 0 },
+  });
+
+  it('no tested picture connection: a note says what is missing and who can set it up', async () => {
+    const C = await import('../../src/shared/contracts/aiConnections.ts');
+    answers[key(C.aiConnectionsAdmin)] = admin({ ready: false, reason: 'notTested' });
+    wrap(<AiConnectionsAdminSection />);
+    const hint = await screen.findByTestId('ai-pictures-off-hint');
+    expect(hint.getAttribute('role')).toBe('note');
+    expect(hint.textContent).toContain('the picture model has not passed Test pictures');
+    expect(hint.textContent).toContain(en['offHint.who.adminAi']);
   });
 });
 

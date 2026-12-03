@@ -33,6 +33,13 @@ export const AI_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
  * (`SSE_MAX_LINE_CHARS`) and each adapter's cap on what it keeps (`AI_MAX_KEPT_CHARS`).
  */
 export const AI_MAX_CHAT_RESPONSE_BYTES = 64 * 1024 * 1024;
+/**
+ * The most a picture request (`image: true`; S60, D-344) may receive: the picture comes inline as
+ * base64 in a JSON body (a 1536 × 1024 PNG is a few MB), never as a URL to fetch.
+ */
+export const AI_MAX_IMAGE_RESPONSE_BYTES = 16 * 1024 * 1024;
+/** The longest one picture request may take in total (a provider can think for a minute before it answers). */
+export const AI_IMAGE_TIMEOUT_MS = 3 * 60_000;
 /** The longest unfinished SSE line, and the most data one SSE event may carry (characters; D-203). */
 export const SSE_MAX_LINE_CHARS = 1024 * 1024;
 /**
@@ -57,7 +64,11 @@ export type AiErrorDetail =
   | 'PROVIDER_FINISH'
   | 'STREAM_ERROR_EVENT'
   | 'REDIRECT'
-  | 'BAD_TOKEN_REPLY';
+  | 'BAD_TOKEN_REPLY'
+  /** A picture request's answer held no inline picture (a URL only, text only, or nothing; S60). */
+  | 'NO_IMAGE'
+  /** A picture request's answer held bytes that are not a PNG, WebP or JPEG picture (S60). */
+  | 'NOT_AN_IMAGE';
 
 /**
  * Counters of one streamed reply (D-203), exposed on a failure (`AiCallError.stats`) for the server log:
@@ -146,13 +157,19 @@ export interface AiHttpRequest {
   url: string;
   method?: 'POST' | 'GET';
   headers: Record<string, string>;
-  body?: string;
+  /** JSON or form text, or bytes (a picture request's multipart body, S60). */
+  body?: string | Buffer;
   policy: NetPolicy;
   signal?: AbortSignal | undefined;
   /** The total limit for this request (default `AI_TOTAL_TIMEOUT_MS`); tests set a short one. */
   totalTimeoutMs?: number;
   /** A chat request: connecting is limited, waiting for the headers and quiet gaps only by the total limit. */
   chat?: boolean;
+  /**
+   * A picture request (S60, D-344): timed like a chat request (a provider is silent while it draws),
+   * and the answer may be up to `AI_MAX_IMAGE_RESPONSE_BYTES` (the 16 MB cap), not the chat's 64 MB.
+   */
+  image?: boolean;
   /** Tests only: shorter connect and idle limits (defaults `AI_CONNECT_TIMEOUT_MS`, `AI_IDLE_TIMEOUT_MS`). */
   connectTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -182,6 +199,8 @@ export function aiRequest(req: AiHttpRequest): Promise<AiHttpResponse> {
     if (net.isIP(host) && !addressAllowed(host, req.policy)) return reject(new AiCallError('URL_NOT_ALLOWED', null, false));
     if (req.signal?.aborted) return reject(new AiCallError('TIMEOUT', null, false));
     const lib = u.protocol === 'https:' ? https : http;
+    // A picture request waits like a chat request: only connecting has the short limit.
+    const longWait = req.chat === true || req.image === true;
     let settled = false;
     // Set once the socket is connected (and TLS is set up): a failure before it never reached the provider.
     let connected = false;
@@ -202,8 +221,8 @@ export function aiRequest(req: AiHttpRequest): Promise<AiHttpResponse> {
         headers: { 'user-agent': 'class-compass-assistant', ...req.headers, ...(req.body !== undefined ? { 'content-length': String(Buffer.byteLength(req.body)) } : {}) },
         lookup: policyLookup(req.policy),
         agent: false,
-        // A chat request is not limited by socket silence (see `AI_CONNECT_TIMEOUT_MS`).
-        ...(req.chat ? {} : { timeout: connectMs }),
+        // A chat or picture request is not limited by socket silence (see `AI_CONNECT_TIMEOUT_MS`).
+        ...(longWait ? {} : { timeout: connectMs }),
       },
       (res) => {
         if (settled) {
@@ -212,10 +231,10 @@ export function aiRequest(req: AiHttpRequest): Promise<AiHttpResponse> {
         }
         settled = true;
         clearTimeout(connecting);
-        if (!req.chat) r.setTimeout(req.idleTimeoutMs ?? AI_IDLE_TIMEOUT_MS);
+        if (!longWait) r.setTimeout(req.idleTimeoutMs ?? AI_IDLE_TIMEOUT_MS);
         res.on('close', () => clearTimeout(total));
         let size = 0;
-        const max = req.chat ? AI_MAX_CHAT_RESPONSE_BYTES : AI_MAX_RESPONSE_BYTES;
+        const max = req.image ? AI_MAX_IMAGE_RESPONSE_BYTES : req.chat ? AI_MAX_CHAT_RESPONSE_BYTES : AI_MAX_RESPONSE_BYTES;
         const body = (async function* () {
           try {
             for await (const chunk of res as AsyncIterable<Buffer>) {
@@ -238,7 +257,7 @@ export function aiRequest(req: AiHttpRequest): Promise<AiHttpResponse> {
     // idle timeout alone would never end it (security review of D-179). Only callbacks that run
     // after this line read `total`.
     const total = setTimeout(() => r.destroy(new AiCallError('TIMEOUT')), req.totalTimeoutMs ?? AI_TOTAL_TIMEOUT_MS);
-    if (req.chat) {
+    if (longWait) {
       // Only connecting (TCP, and TLS for https) has the short limit.
       connecting = setTimeout(() => r.destroy(new AiCallError('TIMEOUT')), connectMs);
     }
