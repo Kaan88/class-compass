@@ -3761,6 +3761,8 @@ export const tr = {
   'emailStop.doneTitle': 'Tamamlandı',
   'emailStop.doneBody': 'Bağlantı geçerliyse bu e-postalar artık kapalı. Başka hiçbir şey değişmedi. Giriş yaptıktan sonra E-postalar sayfasından yeniden açabilirsiniz.',
   'emailStop.failed': 'Durdurulamadı. Bir dakika bekleyip yeniden deneyin.',
+  'emailStop.busy': 'Bu e-postalar durduruluyor…',
+  'emailStop.incomplete': 'Bu bağlantı eksik. E-postadaki bağlantıyı yeniden açın.',
   'audit.action.email.stop': 'E-postalar, bir e-postadaki bağlantıyla durduruldu',
   'classPoints.name': 'Sınıf Puanları',
   'classPoints.dockBoth': 'Puan ve başarı',

@@ -817,7 +817,7 @@ Decision D-352, requirement THM-14 (provisional number, see the Theming 2 brief)
 - [x] Stored choices kept: the older switches stay in `notifications.settings`, the new ones in `emails.settings`; the older notification settings request still works and writes through the registry
 - [x] "Stop these emails" and "Choose your emails" in every optional email's footer, the RFC 8058 headers, the signed per-account, per-kind token (the page's link with the token in the fragment), the public confirmation page that changes nothing until its button is pressed, the access class `emailLink`, the same answer for every token, rate limit, audit row `email.stop`
 - [x] Server, client and end-to-end tests with fake mail, EN and TR
-- [x] Claude reviews of the stage (correctness, UI and accessibility gate) and their fixes
+- [ ] Claude reviews of the stage (correctness, UI and accessibility gate) pass: rounds 0 and 1 found and fixed (the S56i row in `docs/design/fable-review-backlog.md`); tick when a round passes with no high or medium
 - [ ] The edge lets the one-click POST through: `/api/email/stop` exempt from the country rule and an Access Bypass on the test site and production (OPERATIONS → "Email choices and the stop link"), done with the first deploy that contains S56i and checked from abroad
 - [ ] A person checks the one-click button and the footer link in real Gmail and Outlook inboxes (and Apple Mail), English and Turkish
 - [ ] Fable review

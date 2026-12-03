@@ -11,8 +11,9 @@
  * - `setEmailChoices(db, userId, patch, now)`: writes each changed switch to its home, keeping everything
  *   else stored in both settings (unknown keys of a later version included). Call it inside a transaction.
  * - `digestDetails` / `setDigestDetails`: the daily email's hour and names switch (teachers).
- * - `setEmailChoicesFromNotificationSettings`: the email fields an older notification settings request still
- *   carries, written through `setEmailChoices`.
+ * - `setEmailChoicesFromNotificationSettings` / `notificationSettingsEmailFields`: the email fields an older
+ *   notification settings request still carries, written through `setEmailChoices`, and the ones its answer
+ *   still has, read through `emailChoices` and `digestDetails`.
  * - `mayQueueEmail(db, userId, kind)`: the same yes or no as `mayEmail` without the links, for a writer that
  *   only queues a job (the lesson-end email, queued inside the notification sink).
  * - `mayEmail(deps, userId, kind)`: asked by every sender of an optional kind before it queues mail. Yes
@@ -105,6 +106,16 @@ export function setDigestDetails(db: Db, userId: string, patch: Partial<DigestDe
 export function setEmailChoicesFromNotificationSettings(db: Db, userId: string, input: Pick<NotificationSettingsInput, 'digest' | 'lessonAutoEndedEmail' | 'themeDecidedEmail'>, now: number): void {
   setEmailChoices(db, userId, { digest: input.digest?.enabled, lessonAutoEnded: input.lessonAutoEndedEmail, themeDecided: input.themeDecidedEmail }, now);
   if (input.digest) setDigestDetails(db, userId, input.digest, now);
+}
+
+/**
+ * The email fields the teacher notification settings endpoint still answers with (a page or script from before
+ * S56i reads them), read here like every other switch, so a switch whose home moves later moves there too. The
+ * administrator's theme approval switch is not among them.
+ */
+export function notificationSettingsEmailFields(db: Db, userId: string): Pick<NotificationSettings, 'digest' | 'lessonAutoEndedEmail' | 'themeDecidedEmail'> {
+  const choices = emailChoices(db, userId);
+  return { digest: { enabled: choices.digest, ...digestDetails(db, userId) }, lessonAutoEndedEmail: choices.lessonAutoEnded, themeDecidedEmail: choices.themeDecided };
 }
 
 declare const LINKS: unique symbol;

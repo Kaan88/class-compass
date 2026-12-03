@@ -20,14 +20,14 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { NotificationItem, NotificationSettingsView } from '../../../shared/contracts/notifications.ts';
-import { CATEGORY_MODULE, groupOf, isGiveEntity, isPersonalCategory, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettings, type NotificationSettingsInput } from '../../../shared/notifications.ts';
+import { CATEGORY_MODULE, groupOf, isGiveEntity, isPersonalCategory, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettingsInput } from '../../../shared/notifications.ts';
 import { findRiskyWord } from '../../../shared/text/textQuality.ts';
 import { sortByName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { evidence, goalEntries, goals, lessons, notifications, studentAchievements, teachingContexts } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
-import { setEmailChoicesFromNotificationSettings } from '../../lib/emails.ts';
+import { notificationSettingsEmailFields, setEmailChoicesFromNotificationSettings } from '../../lib/emails.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { privilegesOfGives } from '../classPoints/steps.ts';
 import { canFillIn, lessonFillInUntil } from '../lessons/service.ts';
@@ -272,12 +272,14 @@ export function markRead(ctx: RequestContext, input: In<typeof C.markNotificatio
   return { ok: true as const, unread: unreadCount(ctx, uid) };
 }
 
-function settingsView(ctx: RequestContext, s: NotificationSettings): NotificationSettingsView {
+/** The categories, and the email fields an older page reads, through the email registry (S56i, D-352). */
+function settingsView(ctx: RequestContext): NotificationSettingsView {
   const user = requireUser(ctx);
-  return { ...s, emailReady: Boolean(ctx.mailer), hasEmail: Boolean(user.email) };
+  const { categories } = getUserSetting(ctx.db, user.id, 'notifications.settings');
+  return { categories, ...notificationSettingsEmailFields(ctx.db, user.id), emailReady: Boolean(ctx.mailer), hasEmail: Boolean(user.email) };
 }
 
-export const getSettings = (ctx: RequestContext) => settingsView(ctx, getUserSetting(ctx.db, requireUser(ctx).id, 'notifications.settings'));
+export const getSettings = (ctx: RequestContext) => settingsView(ctx);
 
 export function setSettings(ctx: RequestContext, input: NotificationSettingsInput) {
   const userId = requireUser(ctx).id;
@@ -289,6 +291,6 @@ export function setSettings(ctx: RequestContext, input: NotificationSettingsInpu
     // S56i (D-352): the email switches are on the Emails page; an older request that still sends them is
     // written through the email registry, and one that leaves them out keeps them.
     setEmailChoicesFromNotificationSettings(ctx.db, userId, input, now);
-    return settingsView(ctx, getUserSetting(ctx.db, userId, 'notifications.settings'));
+    return settingsView(ctx);
   });
 }

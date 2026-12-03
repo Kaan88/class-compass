@@ -121,14 +121,15 @@ export function EmailsPage() {
           <section className="cc-card cc-stack" aria-labelledby="emails-required" data-testid="emails-required">
             <h2 className="cc-h2" id="emails-required">{t('emails.required.title')}</h2>
             <p className="cc-muted">{t('emails.required.hint')}</p>
-            <ul className="cc-emails__always">
+            {/* A name and its reason as a term and its description (read apart, never as one run-on sentence). */}
+            <dl className="cc-emails__always">
               {required.map((k) => (
-                <li key={k.kind}>
-                  <strong>{t(`emails.kind.${k.kind}`)}</strong>
-                  <span className="cc-muted"> {t(`emails.kind.${k.kind}.hint`)}</span>
-                </li>
+                <div key={k.kind}>
+                  <dt>{t(`emails.kind.${k.kind}`)}</dt>
+                  <dd className="cc-muted">{t(`emails.kind.${k.kind}.hint`)}</dd>
+                </div>
               ))}
-            </ul>
+            </dl>
           </section>
         </>
       ) : null}

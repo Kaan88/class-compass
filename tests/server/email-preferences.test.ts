@@ -84,6 +84,10 @@ describe('the email registry covers every sender (S56i, D-352; THM-14)', () => {
     const naming = sources.map(rel).filter((f) => f !== 'src/server/lib/emails.ts' && field.test(readFileSync(path.join(ROOT, f), 'utf8')));
     expect(naming).toEqual([]);
     expect(readFileSync(path.join(ROOT, 'src/server/lib/emails.ts'), 'utf8')).toMatch(field);
+    // The notification settings answer takes its email fields from the registry, not from a spread of the stored row.
+    const service = readFileSync(path.join(ROOT, 'src/server/modules/notifications/service.ts'), 'utf8');
+    expect(service).toMatch(/notificationSettingsEmailFields\(ctx\.db, user\.id\)/u);
+    expect(service).not.toMatch(/\.\.\.\w+,\s*emailReady/u);
     // The notification sink queues the lesson-end email's job only when the registry says yes.
     expect(readFileSync(path.join(ROOT, 'src/server/modules/notifications/writer.ts'), 'utf8')).toMatch(/mayQueueEmail\(deps\.db, userId, 'lessonAutoEnded'\)/u);
   });
@@ -228,6 +232,11 @@ describe('the Emails page contract (S56i, D-352)', () => {
     // The notification settings page, which no longer sends the digest, keeps it (and the hour).
     expect((await t.put('/api/teacher/notification-settings', { categories: { lessonAutoEnded: true } })).status).toBe(200);
     expect(getUserSetting(env.db, teacher.id, 'notifications.settings').digest).toEqual({ enabled: true, hour: 7, includeNames: false });
+    // Its answer still has the email fields a page from before S56i reads, from the registry, and never the
+    // administrator's theme approval switch (review round 1).
+    const view = await t.get('/api/teacher/notification-settings');
+    expect(Object.keys(view.body).sort()).toEqual(['categories', 'digest', 'emailReady', 'hasEmail', 'lessonAutoEndedEmail', 'themeDecidedEmail']);
+    expect(view.body).toMatchObject({ categories: { lessonAutoEnded: true }, digest: { enabled: true, hour: 7, includeNames: false }, lessonAutoEndedEmail: true, themeDecidedEmail: false });
   });
 
   it('an administrator sees the administrator kinds and no digest; another role’s kind or the digest is refused', async () => {

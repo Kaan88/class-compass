@@ -412,6 +412,13 @@ a {
   font: inherit;
   min-width: 0;
 }
+/* A field that cannot be used right now looks it, like a switch that cannot (its label too). */
+.cc-input:disabled,
+.cc-select:disabled,
+.cc-field:has(> .cc-input:disabled, > .cc-select:disabled) > .cc-field__label {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .cc-textarea {
   padding: 0.6rem 0.8rem;
   min-height: 8rem;
@@ -9771,7 +9778,7 @@ html[data-cursor='off'] * {
 }
 
 /* The Emails page (S56i, D-352): the daily email's hour and names switch sit under its switch; the emails that
-   are always sent are a plain list. */
+   are always sent are a list of names, each with its reason under it. */
 .cc-emails__digest {
   padding-inline-start: var(--cc-area-card-pad);
   border-inline-start: 2px solid var(--cc-border);
@@ -9780,5 +9787,10 @@ html[data-cursor='off'] * {
   display: grid;
   gap: var(--cc-area-row-gap);
   margin: 0;
-  padding-inline-start: 1.25rem;
+}
+.cc-emails__always dt {
+  font-weight: 700;
+}
+.cc-emails__always dd {
+  margin: 0;
 }

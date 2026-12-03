@@ -85,7 +85,12 @@ export const markNotificationsRead = endpoint({
   output: z.object({ ok: z.literal(true), unread: z.number().int() }),
 });
 
-export const NotificationSettingsView = NotificationSettings.extend({
+/**
+ * S56i (D-352): the page reads only the categories; the email fields are still in the answer for a page or
+ * script from before S56i, read through the email registry. The administrator's theme approval switch is only
+ * on the Emails page.
+ */
+export const NotificationSettingsView = NotificationSettings.omit({ themeApprovalEmail: true }).extend({
   /** The school sends email (SMTP configured) and the account has an address, so the digest can arrive. */
   emailReady: z.boolean(),
   hasEmail: z.boolean(),

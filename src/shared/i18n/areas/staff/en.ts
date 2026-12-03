@@ -3775,6 +3775,8 @@ export const en = {
   'emailStop.doneTitle': 'Done',
   'emailStop.doneBody': 'If the link was valid, these emails are off now. Nothing else has changed. You can switch them on again on the Emails page after signing in.',
   'emailStop.failed': 'That did not work. Wait a minute and try again.',
+  'emailStop.busy': 'Stopping these emails…',
+  'emailStop.incomplete': 'This link is incomplete. Open it again from the email.',
   'audit.action.email.stop': 'Emails stopped with the link in an email',
   'classPoints.name': 'Class Points',
   'classPoints.dockBoth': 'Points and achievements',

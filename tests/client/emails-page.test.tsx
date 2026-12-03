@@ -34,7 +34,7 @@ const { ME_KEY } = await import('../../src/client/lib/session.ts');
 const { EmailsPage, MAIL_HELP_ANCHOR } = await import('../../src/client/routes/Emails.tsx');
 const { parseMarkdown } = await import('../../src/client/help/markdown.ts');
 const ROOT = path.join(import.meta.dirname, '..', '..');
-const { EmailStopPage } = await import('../../src/client/routes/EmailStop.tsx');
+const { EmailStopPage, STOP_TOKEN_KEY } = await import('../../src/client/routes/EmailStop.tsx');
 const { en } = await import('../../src/shared/i18n/areas/staff/en.ts');
 const { tr } = await import('../../src/shared/i18n/areas/staff/tr.ts');
 
@@ -60,6 +60,7 @@ beforeEach(() => {
   view = teacherView();
   calls.length = 0;
   history.replaceState(null, '', '/');
+  sessionStorage.clear();
 });
 afterEach(() => {
   cleanup();
@@ -151,16 +152,75 @@ describe('the stop page (S56i, D-352)', () => {
     expect(screen.getByRole('link', { name: m['emails.open'] }).getAttribute('href')).toBe('/emails');
   });
 
-  it('a link that names no kind gets the same calm page; a failed request says so', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
-    history.replaceState(null, '', '/email-stop#t=garbage');
+  const TOKEN_A = '0190f0f0-0000-7000-8000-000000000001.digest.signature';
+  const TOKEN_B = '0190f0f0-0000-7000-8000-000000000001.lessonAutoEnded.signature';
+
+  it.each([['en', en], ['tr', tr]] as const)('a page with no token, or one that names no kind, says the link is incomplete and has no button (%s)', async (locale, m) => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    for (const address of ['/email-stop', '/email-stop#t=', '/email-stop#t=garbage']) {
+      history.replaceState(null, '', address);
+      wrap(<EmailStopPage />, locale);
+      expect(screen.getByTestId('email-stop-incomplete').textContent).toBe(m['emailStop.incomplete']);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.queryByText(m['emailStop.kind'].split('{kind}')[0]!.trim(), { exact: false })).toBeNull();
+      cleanup();
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the token for a reload of the same tab, out of the address bar', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    history.replaceState(null, '', `/email-stop#t=${TOKEN_A}`);
     wrap(<EmailStopPage />);
-    expect(screen.queryByText(/The emails this link is for/u)).toBeNull();
-    const button = screen.getByRole('button', { name: en['emailStop.button'] });
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    cleanup();
+    // A reload (or a restored tab) opens the address without the fragment: the page still knows the link.
+    expect(window.location.pathname + window.location.hash).toBe('/email-stop');
+    wrap(<EmailStopPage />);
+    expect(screen.getByText(en['emailStop.kind'].replace('{kind}', en['emails.kind.digest']))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    await screen.findByTestId('email-stop-done');
+    expect(fetch).toHaveBeenCalledWith(`/api/email/stop?t=${TOKEN_A}`, expect.anything());
+  });
+
+  it('a second link opened in the same tab replaces the first one (hashchange)', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    history.replaceState(null, '', `/email-stop#t=${TOKEN_A}`);
+    wrap(<EmailStopPage />);
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    await screen.findByTestId('email-stop-done');
+    // The second link: a same-document fragment navigation, no remount.
+    history.replaceState(null, '', `/email-stop#t=${TOKEN_B}`);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByText(en['emailStop.kind'].replace('{kind}', en['emails.kind.lessonAutoEnded']))).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    await screen.findByTestId('email-stop-done');
+    expect(fetch).toHaveBeenLastCalledWith(`/api/email/stop?t=${TOKEN_B}`, expect.anything());
+    expect(sessionStorage.getItem(STOP_TOKEN_KEY)).toBe(TOKEN_B);
+  });
+
+  it.each([['en', en], ['tr', tr]] as const)('says the request runs, keeps the focus on the button and says when it failed (%s)', async (locale, m) => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    history.replaceState(null, '', `/email-stop#t=${TOKEN_A}`);
+    wrap(<EmailStopPage />, locale);
+    const button = screen.getByRole('button', { name: m['emailStop.button'] });
+    expect(screen.getByRole('status').textContent).toBe('');
     button.focus();
     fireEvent.click(button);
-    expect(await screen.findByText(en['emailStop.failed'])).toBeTruthy();
-    // The button stays enabled while the request runs, so the focus is not dropped.
+    // A polite status line, and the button marked busy but still enabled, so the focus is not dropped.
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(m['emailStop.busy']));
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    answer(new Response('', { status: 429 }));
+    expect(await screen.findByText(m['emailStop.failed'])).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(button.getAttribute('aria-disabled')).toBeNull();
     expect(document.activeElement).toBe(button);
   });
 });
