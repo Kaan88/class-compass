@@ -46,6 +46,12 @@ export const NotificationItem = z.object({
   fillIn: z.object({ lessonId: z.string(), until: z.number() }).nullable(),
   /** `goalDueSoon` (S48, D-285): the goal's "by when" day as it is now (`YYYY-MM-DD`); null for every other row. */
   dueOn: z.string().nullable(),
+  /**
+   * `themeDecided` (S56h, D-351): what an administrator decided about the teacher's own theme draft, with the
+   * theme's name as it was then (from the decision's audit record); null for every other row and when the
+   * record cannot be read.
+   */
+  theme: z.object({ key: z.string(), name: LocalizedText, decision: z.enum(['approved', 'declined']) }).nullable(),
 });
 export type NotificationItem = z.infer<typeof NotificationItem>;
 
@@ -104,15 +110,24 @@ export const setNotificationSettings = endpoint({
 
 // ---------------------------------------------------------------- administrators (S40, D-228)
 /**
- * Notices for administrators (S40, D-228; S43, D-231). `admin` access (423 while locked, like the
+ * Notices for administrators (S40, D-228; S43, D-231; S56h, D-351). `admin` access (423 while locked, like the
  * teacher bell). An address change can show the account's name, never an address. A sign-in summary
- * shows counts and its reporting window, never who tried to sign in.
+ * shows counts and its reporting window, never who tried to sign in. A theme that waits for approval shows
+ * the theme's name and state now and the teacher who proposed it, never the package.
  */
 export const AdminNotificationItem = z.object({
   id: z.string(),
   category: z.enum(ADMIN_CATEGORIES),
-  /** The account the notice is about (a category whose rule has `aboutPerson`); null for the others and when it no longer exists. */
+  /**
+   * The account the notice is about (a category whose rule has `aboutPerson`), or for `themeApproval` the
+   * teacher who proposed the theme; null for the others and when it no longer exists.
+   */
   person: z.object({ id: z.string(), displayName: z.string() }).nullable(),
+  /**
+   * `themeApproval` (S56h, D-351): the theme as it is now: its key, its name (null once deleted) and its
+   * status (`draft` = still waiting; null once deleted). Null for every other category.
+   */
+  theme: z.object({ key: z.string(), name: LocalizedText.nullable(), status: z.enum(['draft', 'enabled', 'disabled']).nullable() }).nullable(),
   /** The school day it is about (school timezone), for the daily categories. */
   localDate: z.string(),
   /**
@@ -156,4 +171,33 @@ export const markAdminNotificationsRead = endpoint({
   access: 'admin',
   input: z.union([z.object({ ids: z.array(Id).min(1).max(500) }), z.object({ all: z.literal(true) })]),
   output: z.object({ ok: z.literal(true), unread: z.number().int() }),
+});
+
+/**
+ * The administrator's own notification settings (S56h, D-351), shown on Admin → Notifications: one email
+ * switch, "Email me when a theme waits for approval" (default on). The in-app notices have no switch.
+ */
+export const AdminNotificationSettings = z.object({
+  themeApprovalEmail: z.boolean(),
+  /** The school sends email (SMTP configured). */
+  emailReady: z.boolean(),
+  /** The account has an email address. */
+  hasEmail: z.boolean(),
+});
+export type AdminNotificationSettings = z.infer<typeof AdminNotificationSettings>;
+
+export const getAdminNotificationSettings = endpoint({
+  method: 'GET',
+  path: '/api/admin/notification-settings',
+  access: 'admin',
+  input: Empty,
+  output: AdminNotificationSettings,
+});
+
+export const setAdminNotificationSettings = endpoint({
+  method: 'PUT',
+  path: '/api/admin/notification-settings',
+  access: 'admin',
+  input: z.object({ themeApprovalEmail: z.boolean() }),
+  output: AdminNotificationSettings,
 });

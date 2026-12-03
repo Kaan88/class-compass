@@ -1,13 +1,14 @@
 /**
  * Teacher notification endpoints (S14e3, D-155): the page, the bell count (ETag/304, polled every
  * 60 s while visible), mark read and the settings. All `teacher` access: 423 while locked. Below them the
- * same three for the notices administrators get (S40, D-228), `admin` access.
+ * same three for the notices administrators get (S40, D-228), `admin` access, and the administrator's
+ * theme approval email switch (S56h, D-351).
  */
 import type { FastifyInstance } from 'fastify';
 import * as C from '../../../shared/contracts/notifications.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { route } from '../../lib/http.ts';
-import { adminCountWithEtag, listAdminNotifications, markAdminNotificationsRead } from './adminService.ts';
+import { adminCountWithEtag, getAdminNotificationSettings, listAdminNotifications, markAdminNotificationsRead, setAdminNotificationSettings } from './adminService.ts';
 import { countWithEtag, getSettings, listNotifications, markRead, setSettings } from './service.ts';
 
 export function registerNotificationRoutes(app: FastifyInstance, deps: AppDeps) {
@@ -30,4 +31,7 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: AppDeps) 
     return { unread };
   });
   route(app, deps, C.markAdminNotificationsRead, (ctx, input) => markAdminNotificationsRead(ctx, input));
+  // The administrator's theme approval email switch (S56h, D-351).
+  route(app, deps, C.getAdminNotificationSettings, (ctx) => getAdminNotificationSettings(ctx));
+  route(app, deps, C.setAdminNotificationSettings, (ctx, input) => setAdminNotificationSettings(ctx, input));
 }

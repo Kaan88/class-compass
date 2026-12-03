@@ -176,7 +176,13 @@ const adminImport = createRoute({ getParentRoute: () => adminRoute, path: 'impor
 const adminSpeakers = createRoute({ getParentRoute: () => adminRoute, path: 'super-speakers', component: SuperSpeakersPage });
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage });
 const adminAudit = createRoute({ getParentRoute: () => adminRoute, path: 'audit', component: AuditPage });
-const adminThemes = createRoute({ getParentRoute: () => adminRoute, path: 'themes', component: ThemesPage });
+const adminThemes = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'themes',
+  // `?draft=<key>` opens that theme's preview (S56h, D-351: the theme approval email and notice link here).
+  validateSearch: (s: Record<string, unknown>): { draft?: string | undefined } => ({ draft: typeof s.draft === 'string' ? s.draft : undefined }),
+  component: ThemesPage,
+});
 const adminAiTools = createRoute({ getParentRoute: () => adminRoute, path: 'ai-tools', component: AiToolsAdminPage });
 const adminAssistant = createRoute({
   getParentRoute: () => adminRoute,

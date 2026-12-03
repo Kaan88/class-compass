@@ -11,6 +11,9 @@
  * - Notices for administrators (S40, D-228, `ADMIN_CATEGORIES`) share the table and the sink but are in no teacher group.
  * - The optional daily email digest is off by default and carries counts only (student names only
  *   when the teacher opts in), never student text.
+ * - Theme approvals (S56h, D-351): `themeApproval` tells every administrator that a teacher's theme draft
+ *   waits for approval (an administrator category, emailed too); `themeDecided` tells the teacher who
+ *   proposed it what was decided (a personal category: one recipient, `PERSONAL_CATEGORIES`).
  */
 import { z } from 'zod';
 import type { PolicyKey } from './modules.ts';
@@ -40,6 +43,8 @@ export const NOTIFICATION_CATEGORIES = [
   'signInAlert',
   'privilegeOwed',
   'goalDueSoon',
+  'themeApproval',
+  'themeDecided',
 ] as const;
 export const NotificationCategory = z.enum(NOTIFICATION_CATEGORIES);
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -77,6 +82,10 @@ export const DEFAULT_ON: Readonly<Record<NotificationCategory, boolean>> = {
   privilegeOwed: true,
   /** S48 (D-285): a goal's "by when" day is three days away or closer (once per goal and day, from the notifications tick); on. */
   goalDueSoon: true,
+  /** S56h (D-351): for administrators, a teacher's theme draft waits for approval; always on (no in-app switch; the email has its own). */
+  themeApproval: true,
+  /** S56h (D-351): an administrator approved or declined the teacher's own theme draft; on. */
+  themeDecided: true,
 };
 
 /** One row per teacher, student, category and local day, with a count (unique partial index). */
@@ -109,6 +118,8 @@ export const CATEGORY_MODULE: Readonly<Record<NotificationCategory, PolicyKey | 
   signInAlert: null,
   privilegeOwed: 'classPoints',
   goalDueSoon: 'goals',
+  themeApproval: null,
+  themeDecided: null,
 };
 
 /** Groups for the page's filter and the settings screen, in display order. */
@@ -118,15 +129,20 @@ export const NOTIFICATION_GROUPS = {
   achievements: ['achievementEarned', 'privilegeOwed', 'speakersPoints'],
   other: ['avatarChanged', 'avatarPicture', 'textBlocked', 'linkNewDevice'],
   lessons: ['lessonStillRunning', 'lessonAutoEnded'],
+  themes: ['themeDecided'],
 } as const satisfies Record<string, readonly NotificationCategory[]>;
 export type NotificationGroup = keyof typeof NOTIFICATION_GROUPS;
 export const NOTIFICATION_GROUP_KEYS = Object.keys(NOTIFICATION_GROUPS) as NotificationGroup[];
-export const NotificationGroup = z.enum(['goals', 'evidence', 'achievements', 'other', 'lessons']);
+export const NotificationGroup = z.enum(['goals', 'evidence', 'achievements', 'other', 'lessons', 'themes']);
 /** The teacher group of a category; null for the administrator categories (`isAdminCategory`). */
 export const groupOf = (c: NotificationCategory): NotificationGroup | null => NOTIFICATION_GROUP_KEYS.find((g) => (NOTIFICATION_GROUPS[g] as readonly string[]).includes(c)) ?? null;
 
-/** What a row is about (`notifications.entity`). */
-export const NOTIFICATION_ENTITIES = ['goal', 'goal_entry', 'evidence', 'student_achievement', 'student', 'student_link', 'text_check', 'point_event', 'lesson', 'user', 'sign_in_summary', 'achievement_batch', 'class_point_batch'] as const;
+/**
+ * What a row is about (`notifications.entity`). S56h (D-351): `custom_theme` names a theme key (a draft that
+ * waits for approval); `theme_decision` names the audit record of an administrator's decision on a draft
+ * (`theme.enable` or `theme.delete`), from which the read side takes the theme's name and the outcome.
+ */
+export const NOTIFICATION_ENTITIES = ['goal', 'goal_entry', 'evidence', 'student_achievement', 'student', 'student_link', 'text_check', 'point_event', 'lesson', 'user', 'sign_in_summary', 'achievement_batch', 'class_point_batch', 'custom_theme', 'theme_decision'] as const;
 
 /**
  * S45 (D-237): what a notice about ONE GIVE is about. A Class Points give to several children can earn each of
@@ -149,7 +165,7 @@ export type NotificationEntity = (typeof NOTIFICATION_ENTITIES)[number];
  * Categories for administrators (S40, D-228): rows without a student or a class+subject. They are
  * in no teacher group; only active administrators get them, with the rules below.
  */
-export const ADMIN_CATEGORIES = ['emailChanged', 'signInAlert'] as const satisfies readonly NotificationCategory[];
+export const ADMIN_CATEGORIES = ['emailChanged', 'signInAlert', 'themeApproval'] as const satisfies readonly NotificationCategory[];
 export type AdminCategory = (typeof ADMIN_CATEGORIES)[number];
 export const isAdminCategory = (c: NotificationCategory): c is AdminCategory => (ADMIN_CATEGORIES as readonly string[]).includes(c);
 
@@ -173,7 +189,17 @@ export interface AdminCategoryRule {
 export const ADMIN_CATEGORY_RULES: Readonly<Record<AdminCategory, AdminCategoryRule>> = {
   emailChanged: { excludeActor: true, dedupe: 'entity', aboutPerson: true, mandatory: true },
   signInAlert: { excludeActor: false, dedupe: 'dailyOnce', aboutPerson: false, mandatory: false },
+  /** S56h (D-351): `entityId` is the theme key; written by `notifyThemeApproval` (notifications/themeEmails.ts). */
+  themeApproval: { excludeActor: true, dedupe: 'entity', aboutPerson: false, mandatory: true },
 };
+
+/**
+ * Personal categories (S56h, D-351): a notice for ONE named account (`NotifyEvent.recipientUserId`), about
+ * something of their own rather than a student or a class+subject. The sink writes it only for an active
+ * teacher with the category on, never for the actor; the read side shows it to that teacher alone.
+ */
+export const PERSONAL_CATEGORIES = ['themeDecided'] as const satisfies readonly NotificationCategory[];
+export const isPersonalCategory = (c: NotificationCategory) => (PERSONAL_CATEGORIES as readonly string[]).includes(c);
 
 /** Longest snippet of student text on the notifications page (characters, then "…"). */
 export const SNIPPET_MAX = 120;
@@ -194,11 +220,17 @@ export const NotificationSettingsInput = z.object({
   categories: z.partialRecord(NotificationCategory, z.boolean()),
   digest: DigestSettings,
   lessonAutoEndedEmail: z.boolean().optional(),
+  /** S56h (D-351): administrators: email me when a theme waits for approval (default on). */
+  themeApprovalEmail: z.boolean().optional(),
+  /** S56h (D-351): teachers: email me when my theme draft is approved or declined (default on). */
+  themeDecidedEmail: z.boolean().optional(),
 });
 export type NotificationSettingsInput = z.infer<typeof NotificationSettingsInput>;
 
 export const NotificationSettings = NotificationSettingsInput.extend({
   lessonAutoEndedEmail: z.boolean().default(true),
+  themeApprovalEmail: z.boolean().default(true),
+  themeDecidedEmail: z.boolean().default(true),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
@@ -206,6 +238,8 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   categories: {},
   digest: { enabled: false, hour: 16, includeNames: false },
   lessonAutoEndedEmail: true,
+  themeApprovalEmail: true,
+  themeDecidedEmail: true,
 };
 
 /** Is the category on for these settings (stored value, else the default)? */

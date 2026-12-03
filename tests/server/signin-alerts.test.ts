@@ -221,7 +221,7 @@ describe('the daily summary for administrators (D-231)', () => {
     expect(list.status).toBe(200);
     expect(list.body).toEqual({
       items: [{
-        id: mine[0]!.id, category: 'signInAlert', localDate: row.localDate, person: null, count: 8,
+        id: mine[0]!.id, category: 'signInAlert', localDate: row.localDate, person: null, theme: null, count: 8,
         detail: { password: 6, passwordLockout: 1, passkey: 1, fromAt: row.fromAt, toAt: row.toAt },
         createdAt: row.createdAt, updatedAt: row.createdAt, read: false,
       }],

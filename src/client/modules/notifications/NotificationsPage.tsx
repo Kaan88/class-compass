@@ -5,6 +5,8 @@
  * (or, with a filter on, only the lines shown), and a Settings tab (categories, the daily email). Every query is `['sensitive', …]`.
  * Notices about the teacher's own lessons (S37, D-218) have no student: they come first, as one group
  * "Your lessons", and a "still running" line opens End lesson in the classroom.
+ * Decisions about the teacher's own theme drafts (S56h, D-351) form one group "Your themes": an approved one
+ * opens Class settings (the theme picker), a declined one the Assistant.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -97,8 +99,10 @@ function NotificationList() {
   const items = q.data?.items ?? [];
   const byStudent = useMemo(() => {
     const out = new Map<string, NotificationItem[]>();
-    // Lesson notices (no student) first, as one group; then the notices about one give to several children (S45, D-237).
-    for (const i of items.filter((x) => !x.student && !x.students)) out.set('', [...(out.get('') ?? []), i]);
+    // Lesson notices (no student) first, as one group; then the decisions about the teacher's themes (S56h,
+    // D-351); then the notices about one give to several children (S45, D-237).
+    for (const i of items.filter((x) => !x.student && !x.students && x.category !== 'themeDecided')) out.set('', [...(out.get('') ?? []), i]);
+    for (const i of items.filter((x) => x.category === 'themeDecided')) out.set(' themes', [...(out.get(' themes') ?? []), i]);
     for (const i of items.filter((x) => !x.student && x.students)) out.set(' classes', [...(out.get(' classes') ?? []), i]);
     for (const i of items) if (i.student) out.set(i.student.id, [...(out.get(i.student.id) ?? []), i]);
     return [...out.values()];
@@ -148,10 +152,12 @@ function NotificationList() {
       {byStudent.map((list) => {
         const first = list[0]!;
         const student = first.student;
-        const heading = first.students ? t('notifications.classesHeading') : t('notifications.lessonsHeading');
+        const themes = first.category === 'themeDecided';
+        const heading = first.students ? t('notifications.classesHeading') : themes ? t('notifications.themesHeading') : t('notifications.lessonsHeading');
+        const groupId = first.students ? 'classes' : themes ? 'themes' : 'lessons';
         const unreadIds = list.filter((i) => !i.read).map((i) => i.id);
         return (
-          <section key={student?.id ?? (first.students ? 'classes' : 'lessons')} className="cc-card cc-stack cc-notifications__student" data-testid={student ? 'notification-student' : first.students ? 'notification-classes' : 'notification-lessons'}>
+          <section key={student?.id ?? groupId} className="cc-card cc-stack cc-notifications__student" data-testid={student ? 'notification-student' : `notification-${groupId}`}>
             <div className="cc-row cc-notifications__head">
               <h2 className="cc-h3 cc-notifications__name">{student ? <StudentName id={student.id} name={student.fullName} contextId={first.context?.id} /> : heading}</h2>
               {unreadIds.length ? (
@@ -186,7 +192,11 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
     <li className="cc-notifications__item" data-read={item.read ? 'true' : 'false'} data-testid="notification-item">
       <div className="cc-notifications__what">
         {!item.read ? <span className="cc-notifications__new">{t('notifications.new')}</span> : null}
-        <strong>{t(`notifications.item.${item.category}` as MessageKey)}</strong>
+        <strong>
+          {item.theme
+            ? t(item.theme.decision === 'approved' ? 'notifications.item.themeDecided.approved' : 'notifications.item.themeDecided.declined', { theme: pickText(item.theme.name, locale) || item.theme.key })
+            : t(`notifications.item.${item.category}` as MessageKey)}
+        </strong>
         {item.count > 1 && !item.students ? <span className="cc-muted">{t('notifications.times', { count: item.count })}</span> : null}
       </div>
       {item.students?.length ? (
@@ -200,6 +210,7 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
       {item.snippet ? <p className="cc-notifications__snippet">{item.snippet}</p> : null}
       {item.label ? <p className="cc-notifications__snippet">{pickText(item.label, locale)}</p> : null}
       {item.dueOn ? <p className="cc-notifications__snippet">{t('goals.reviewOn', { date: calendarDateText(item.dueOn, locale) })}</p> : null}
+      {item.theme ? <p className="cc-muted">{t(item.theme.decision === 'approved' ? 'notifications.themeDecided.approvedHint' : 'notifications.themeDecided.declinedHint')}</p> : null}
       {item.gone ? <p className="cc-muted">{t('notifications.gone')}</p> : null}
       <div className="cc-row cc-notifications__meta">
         <span className="cc-muted">{[where, when].filter(Boolean).join(' · ')}</span>
@@ -212,6 +223,11 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
           // this row read (the server), so the link is only on a lesson that may still run.
           <Link to="/classroom" search={{ endLesson: item.context.id }} className={buttonClass('secondary', 'small')} onClick={onOpen}>
             {t('lessonNotice.endNow')}
+          </Link>
+        ) : item.theme ? (
+          // S56h (D-351): an approved theme can be chosen in Class settings; after a "no", the Assistant makes a new one.
+          <Link to="/teacher/$page" params={{ page: item.theme.decision === 'approved' ? 'classes' : 'ai-assistant' }} className={buttonClass('secondary', 'small')} onClick={onOpen}>
+            {t(item.theme.decision === 'approved' ? 'notifications.themeDecided.choose' : 'notifications.themeDecided.assistant')}
           </Link>
         ) : item.category === 'lessonAutoEnded' && item.fillIn ? (
           // S37 (D-218): End Lesson for that lesson in the teacher area, only while it can still be
@@ -235,6 +251,7 @@ function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
   const run = useRun();
   const [draft, setDraft] = useState<NotificationSettings>({
     categories: initial.categories, digest: initial.digest, lessonAutoEndedEmail: initial.lessonAutoEndedEmail,
+    themeApprovalEmail: initial.themeApprovalEmail, themeDecidedEmail: initial.themeDecidedEmail,
   });
   const setCat = (c: NotificationCategory, on: boolean) => setDraft((d) => ({ ...d, categories: { ...d.categories, [c]: on } }));
   const setDigest = (patch: Partial<NotificationSettings['digest']>) => setDraft((d) => ({ ...d, digest: { ...d.digest, ...patch } }));
@@ -266,6 +283,12 @@ function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
           description={t('notifications.settings.lessonAutoEndedEmailHint')}
           isSelected={draft.lessonAutoEndedEmail}
           onChange={(v) => setDraft((d) => ({ ...d, lessonAutoEndedEmail: v }))}
+        />
+        <Toggle
+          label={t('notifications.settings.themeDecidedEmail')}
+          description={t('notifications.settings.themeDecidedEmailHint')}
+          isSelected={draft.themeDecidedEmail}
+          onChange={(v) => setDraft((d) => ({ ...d, themeDecidedEmail: v }))}
         />
         <fieldset className="cc-fieldset cc-stack">
           <legend className="cc-h3">{t('notifications.settings.digest')}</legend>

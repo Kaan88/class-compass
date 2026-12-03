@@ -5,6 +5,9 @@
  * client) but not chosen; enabling offers it next to the built-in themes; disabling keeps the classes'
  * choice but they show the default theme; deleting moves its classes and the board to the default.
  * Every change is audited (the key, status and size, never the whole package).
+ * Theme approvals by email (S56h, D-351): a teacher's proposal tells the administrators
+ * (`notifyThemeApproval`); enabling or deleting a teacher's waiting draft tells the teacher
+ * (`notifyThemeDecision`). Both live in the notifications module and only queue mail for after the commit.
  *
  * Other modules use two helpers and never read `custom_themes` themselves:
  * - `assertThemeUsable(db, key)` before writing a theme key (classes, class display, the board);
@@ -22,8 +25,9 @@ import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { classes, customThemes, superSpeakersSettings, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
-import { requireUser, type RequestContext } from '../../lib/context.ts';
+import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
+import { notifyThemeApproval, notifyThemeDecision, resolveThemeApproval } from '../notifications/themeEmails.ts';
 import { notifyBoardChange } from '../superSpeakers/events.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -172,6 +176,8 @@ function saveDraft(ctx: RequestContext, source: string, action: 'theme.create' |
     };
     ctx.db.insert(customThemes).values(row).run();
     audit(ctx.db, ctx.actor, { action, entity: 'custom_theme', entityId: row.key, after: auditOf(row, pkg) }, now);
+    // S56h (D-351): a teacher's proposal waits for an administrator: notice and email.
+    if (action === 'theme.propose') notifyThemeApproval(ctx, { themeKey: row.key, waitingSince: now, actorUserId: actorUserId(ctx.actor) });
     return summary(ctx.db, row);
   });
 }
@@ -209,7 +215,13 @@ export function setThemeStatus(ctx: RequestContext, key: string, status: Exclude
     ctx.db.update(customThemes).set({ status, updatedBy: user.id, updatedAt: now }).where(eq(customThemes.key, key)).run();
     const after = rowOf(ctx.db, key);
     notifyBoardIfUsing(ctx.db, key);
-    audit(ctx.db, ctx.actor, { action: status === 'enabled' ? 'theme.enable' : 'theme.disable', entity: 'custom_theme', entityId: key, before: { status: before.status }, after: { status, ...usage(ctx.db, key) } }, now);
+    // The name is in the record so a decision on a draft can be told later (S56h, D-351).
+    const decisionId = audit(ctx.db, ctx.actor, { action: status === 'enabled' ? 'theme.enable' : 'theme.disable', entity: 'custom_theme', entityId: key, before: { status: before.status }, after: { status, ...usage(ctx.db, key), name: pkgOf(before).name } }, now);
+    if (before.status === 'draft') {
+      // Enabling a waiting draft approves it; the teacher who proposed it hears so (S56h, D-351).
+      if (status === 'enabled') notifyThemeDecision(ctx, { themeKey: key, proposerId: before.createdBy, actorUserId: actorUserId(ctx.actor), decisionId });
+      else resolveThemeApproval(ctx, key);
+    }
     return summary(ctx.db, after);
   });
 }
@@ -228,12 +240,15 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
       notifyBoardChange();
     }
     ctx.db.delete(customThemes).where(eq(customThemes.key, input.key)).run();
-    audit(
+    const decisionId = audit(
       ctx.db,
       ctx.actor,
       { action: 'theme.delete', entity: 'custom_theme', entityId: input.key, before: auditOf(before, pkgOf(before)), after: { movedClassIds: moved, movedBoard: board, to: DEFAULT_THEME } },
       now,
     );
+    // Deleting a waiting draft declines it; the teacher who proposed it hears so (S56h, D-351).
+    if (before.status === 'draft') notifyThemeDecision(ctx, { themeKey: input.key, proposerId: before.createdBy, actorUserId: actorUserId(ctx.actor), decisionId });
+    else resolveThemeApproval(ctx, input.key);
     return { ok: true as const, movedClasses: moved.length, movedBoard: board };
   });
 }

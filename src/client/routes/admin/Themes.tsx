@@ -9,7 +9,8 @@
  * colours, presets and numbers become tokens, art goes through the SVG sanitiser and `SvgTree`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useSearch } from '@tanstack/react-router';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
@@ -611,11 +612,24 @@ export function ThemesPage() {
   const q = useQuery({ queryKey: THEMES_KEY, queryFn: () => call(Th.listCustomThemes, {}) });
   const [shown, setShown] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Summary | null>(null);
+  // `?draft=<key>` (S56h, D-351): the theme approval email and notice open that theme's preview.
+  const { draft } = useSearch({ strict: false }) as { draft?: string };
+  const opened = useRef<string | null>(null);
 
-  const showPreview = async (key: string) => {
+  const showPreview = async (key: string, scroll = false) => {
     const r = await run(() => call(Th.getCustomTheme, { key }));
-    if (r && registerThemePackage(r.package, 'preview', previewKey(key))) setShown(previewKey(key));
+    if (r && registerThemePackage(r.package, 'preview', previewKey(key))) {
+      setShown(previewKey(key));
+      if (scroll) requestAnimationFrame(() => document.querySelector('[data-testid="theme-package-preview"]')?.scrollIntoView({ block: 'start' }));
+    }
   };
+  const draftMissing = Boolean(draft && q.data && !q.data.themes.some((x) => x.key === draft));
+  useEffect(() => {
+    if (!draft || !q.data || opened.current === draft) return;
+    opened.current = draft;
+    if (q.data.themes.some((x) => x.key === draft)) void showPreview(draft, true);
+    // Once per `draft`, when the list is there (`showPreview` is a new function on every render).
+  }, [draft, q.data]);
   const exportBuiltin = (def: ThemeDefinition) => {
     const key = `${def.key}-copy`;
     download(`${key}.theme.json`, json(packageFromDefinition(def, { key, copyOf: (l, name) => translate(l, 'themes.export.copyName', { name }) })));
@@ -634,6 +648,7 @@ export function ThemesPage() {
     <main className="cc-page cc-stack" data-testid="admin-themes">
       <h1 className="cc-h1">{t('themes.title')}</h1>
       <p className="cc-muted">{t('themes.intro')}</p>
+      {draftMissing ? <Alert kind="warning">{t('themes.draftGone', { key: draft ?? '' })}</Alert> : null}
 
       <section className="cc-card cc-stack" aria-labelledby="builtin-themes-title">
         <h2 className="cc-h2" id="builtin-themes-title">
