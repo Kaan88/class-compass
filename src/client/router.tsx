@@ -236,7 +236,7 @@ const ssoReturnRoute = createRoute({
 });
 
 /**
- * "Stop these emails" (S56i, D-352): `/email-stop?t=<token>`, public (no sign-in); opening it changes nothing,
+ * "Stop these emails" (S56i, D-352): `/email-stop#t=<token>`, public (no sign-in); opening it changes nothing,
  * only its button does. `/emails` signs in first and then opens the Emails page of the account's role (the
  * stop page's "Choose your emails" does not know the role).
  */

@@ -797,7 +797,7 @@ Decision D-344; THM-9; migration `0053_s60_picture_connection` (seven added colu
 
 Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief); no migration. A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
 
-- [x] Administrators: the notice `themeApproval` and one email per waiting draft (shared layout, the administrator's language, theme and teacher names only, one button to the draft), with the switch "Email me when a theme waits for approval" (default on) on Admin → Notifications
+- [x] Administrators: the notice `themeApproval` and one email per waiting draft (shared layout, the administrator's language, theme and teacher names only, one button to the draft), with a switch (default on): since S56i it is "A theme waits for approval" on the Emails page, and the S56h endpoint `/api/admin/notification-settings` is gone
 - [x] The emailed link opens the draft's preview on Admin → Themes with focus on its heading and the draft's Enable and Delete; signed out, sign-in returns there (D-318)
 - [x] The teacher: the personal notice `themeDecided` under "Your themes" and an email (its own switch, default on) when an administrator enables or deletes their draft; nothing for an administrator's own draft
 - [x] The helpers `notifyThemeApproval` and `notifyThemeDecision` for S59, S61 and S62b
@@ -807,6 +807,20 @@ Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief)
 - [x] Claude reviews of the stage (correctness, UI and accessibility gate); the lows fixed, the dispatch question above left to the owner
 - [ ] Fable review
 - [ ] Check both emails in real Gmail, Apple Mail and Outlook inboxes in English and Turkish
+
+## S56i Email preferences (Theming 2, 2026-12-03)
+
+Decision D-352, requirement THM-14 (provisional number, see the Theming 2 brief); no migration. A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
+
+- [x] One registry `EMAIL_KINDS` of every email the app sends (required account mail, optional kinds with a per-account switch and default); every sender of an optional kind asks `mayEmail` (the notification sink `mayQueueEmail`), and only `server/lib/emails.ts` reads and writes the switches (source-scan tests)
+- [x] The Emails page for teachers (`/teacher/emails`) and administrators (`/admin/emails`): the optional emails with switches that save at once, the daily email's hour and names switch, the always-sent emails with the reason, the `OffHint`s with a link to where they are fixed; linked from Profile, the notification settings and Admin → Notifications, which no longer carry email switches
+- [x] Stored choices kept: the older switches stay in `notifications.settings`, the new ones in `emails.settings`; the older notification settings request still works and writes through the registry
+- [x] "Stop these emails" and "Choose your emails" in every optional email's footer, the RFC 8058 headers, the signed per-account, per-kind token (the page's link with the token in the fragment), the public confirmation page that changes nothing until its button is pressed, the access class `emailLink`, the same answer for every token, rate limit, audit row `email.stop`
+- [x] Server, client and end-to-end tests with fake mail, EN and TR
+- [x] Claude reviews of the stage (correctness, UI and accessibility gate) and their fixes
+- [ ] The edge lets the one-click POST through: `/api/email/stop` exempt from the country rule and an Access Bypass on the test site and production (OPERATIONS → "Email choices and the stop link"), done with the first deploy that contains S56i and checked from abroad
+- [ ] A person checks the one-click button and the footer link in real Gmail and Outlook inboxes (and Apple Mail), English and Turkish
+- [ ] Fable review
 
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)

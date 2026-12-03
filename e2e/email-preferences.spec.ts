@@ -70,23 +70,26 @@ test('the stop link of a captured email switches that email off; the page brings
     const mail = await waitForMail(ADMIN_MAIL, before + 1);
     expect(mail.subject).toBe('Class Compass: a theme waits for your approval');
     // The footer's two links and the RFC 8058 headers, all for this one email and this account.
-    const stop = /https?:\/\/\S+\/email-stop\?t=[A-Za-z0-9._-]+/u.exec(mail.text)![0];
+    // The token is in the fragment (never sent to the server when the link is opened, D-352).
+    const stop = /https?:\/\/\S+\/email-stop#t=[A-Za-z0-9._-]+/u.exec(mail.text)![0];
     expect(mail.text).toContain(`Stop these emails: ${stop}`);
     expect(mail.text).toMatch(/Choose your emails: https?:\/\/\S+\/admin\/emails/u);
-    const token = new URL(stop).searchParams.get('t')!;
+    const token = new URLSearchParams(new URL(stop).hash.slice(1)).get('t')!;
     expect(token.split('.')[1]).toBe('themeApproval');
     expect(mail.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     expect(new URL(/^<(.+)>$/u.exec(mail.headers!['List-Unsubscribe']!)![1]!).searchParams.get('t')).toBe(token);
 
     // Signed out, on a phone: opening the link shows the question and changes nothing.
     const out = await outCtx.newPage();
-    await out.goto(new URL(stop).pathname + new URL(stop).search);
+    await out.goto(new URL(stop).pathname + new URL(stop).hash);
     await expect(out.getByRole('heading', { name: 'Stop these emails?' })).toBeVisible();
     await expect(out.getByText('The emails this link is for: A theme waits for approval')).toBeVisible();
     expect(await switchOf(admin, 'themeApproval')).toBe(true);
     expect(await seriousViolations(out)).toEqual([]);
     await out.getByRole('button', { name: 'Stop these emails' }).click();
     await expect(out.getByTestId('email-stop-done')).toBeVisible();
+    // The focus moves to the result (a keyboard or screen reader user hears it, D-352).
+    await expect(out.getByTestId('email-stop-done')).toBeFocused();
     await expect.poll(() => switchOf(admin, 'themeApproval')).toBe(false);
     // Only that email: the sign-in summary stays on.
     expect(await switchOf(admin, 'signInSummary')).toBe(true);

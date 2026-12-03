@@ -253,40 +253,59 @@ function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
   // request without them keeps what is stored.
   const [draft, setDraft] = useState<Pick<NotificationSettings, 'categories'>>({ categories: initial.categories });
   const setCat = (c: NotificationCategory, on: boolean) => setDraft((d) => ({ ...d, categories: { ...d.categories, [c]: on } }));
+  const navigate = useNavigate();
+  const save = () => run(() => call(C.setNotificationSettings, draft), { success: t('notifications.toast.saved'), invalidate: [NOTIFICATIONS_KEY] });
+  // The Emails link sits after the form and its Save button. A teacher who follows it with unsaved category
+  // changes (natural when the Emails page says an email needs a category) has them saved first, so the round
+  // trip through the Emails page never drops them (S56i review).
+  const dirty = JSON.stringify(draft.categories) !== JSON.stringify(initial.categories);
   return (
-    <form
-      className="cc-stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void run(() => call(C.setNotificationSettings, draft), { success: t('notifications.toast.saved'), invalidate: [NOTIFICATIONS_KEY] });
-      }}
-    >
-      <section className="cc-card cc-stack">
-        <h2 className="cc-h2">{t('notifications.settings.title')}</h2>
-        <p className="cc-muted">{t('notifications.settings.hint')}</p>
-        {NOTIFICATION_GROUP_KEYS.map((g) => (
-          <fieldset key={g} className="cc-fieldset cc-stack">
-            <legend className="cc-h3">{t(`notifications.group.${g}`)}</legend>
-            {(NOTIFICATION_GROUPS[g] as readonly NotificationCategory[]).map((c) => (
-              <Toggle key={c} label={t(`notifications.category.${c}` as MessageKey)} isSelected={categoryOn(draft, c)} onChange={(v) => setCat(c, v)} />
-            ))}
-          </fieldset>
-        ))}
-      </section>
+    <div className="cc-stack">
+      <form
+        className="cc-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <section className="cc-card cc-stack">
+          <h2 className="cc-h2">{t('notifications.settings.title')}</h2>
+          <p className="cc-muted">{t('notifications.settings.hint')}</p>
+          {NOTIFICATION_GROUP_KEYS.map((g) => (
+            <fieldset key={g} className="cc-fieldset cc-stack">
+              <legend className="cc-h3">{t(`notifications.group.${g}`)}</legend>
+              {(NOTIFICATION_GROUPS[g] as readonly NotificationCategory[]).map((c) => (
+                <Toggle key={c} label={t(`notifications.category.${c}` as MessageKey)} isSelected={categoryOn(draft, c)} onChange={(v) => setCat(c, v)} />
+              ))}
+            </fieldset>
+          ))}
+        </section>
+        <div>
+          <Button type="submit" variant="primary">
+            {t('notifications.settings.save')}
+          </Button>
+        </div>
+      </form>
       <section className="cc-card cc-stack" aria-labelledby="notification-emails" data-testid="notification-emails">
         <h2 className="cc-h2" id="notification-emails">{t('emails.title')}</h2>
         <p className="cc-muted">{t('emails.notificationsHint')}</p>
         <div>
-          <Link to="/teacher/$page" params={{ page: 'emails' }} className={buttonClass('secondary')}>
+          <Link
+            to="/teacher/$page"
+            params={{ page: 'emails' }}
+            className={buttonClass('secondary')}
+            onClick={(e) => {
+              if (!dirty) return;
+              e.preventDefault();
+              void save().then((saved) => {
+                if (saved) void navigate({ to: '/teacher/$page', params: { page: 'emails' } });
+              });
+            }}
+          >
             {t('emails.open')}
           </Link>
         </div>
       </section>
-      <div>
-        <Button type="submit" variant="primary">
-          {t('notifications.settings.save')}
-        </Button>
-      </div>
-    </form>
+    </div>
   );
 }

@@ -8,6 +8,8 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailsView } from '../../src/shared/contracts/emails.ts';
@@ -15,7 +17,6 @@ import type { Locale } from '../../src/shared/i18n/index.ts';
 
 let view: EmailsView;
 const calls: Array<{ method: string; path: string; input: Record<string, unknown> }> = [];
-let search: Record<string, unknown> = {};
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: (ep: { path: string; method: string }, input: Record<string, unknown>) => {
@@ -25,13 +26,14 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 }));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  useSearch: () => search,
-  Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => <a href={to.replace('$page', params?.page ?? '')}>{children}</a>,
+  Link: ({ children, to, params, hash }: { children: ReactNode; to: string; params?: Record<string, string>; hash?: string }) => <a href={`${to.replace('$page', params?.page ?? '')}${hash ? `#${hash}` : ''}`}>{children}</a>,
 }));
 
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { ME_KEY } = await import('../../src/client/lib/session.ts');
-const { EmailsPage } = await import('../../src/client/routes/Emails.tsx');
+const { EmailsPage, MAIL_HELP_ANCHOR } = await import('../../src/client/routes/Emails.tsx');
+const { parseMarkdown } = await import('../../src/client/help/markdown.ts');
+const ROOT = path.join(import.meta.dirname, '..', '..');
 const { EmailStopPage } = await import('../../src/client/routes/EmailStop.tsx');
 const { en } = await import('../../src/shared/i18n/areas/staff/en.ts');
 const { tr } = await import('../../src/shared/i18n/areas/staff/tr.ts');
@@ -57,7 +59,7 @@ function wrap(node: ReactNode, locale: Locale = 'en', role: 'teacher' | 'admin' 
 beforeEach(() => {
   view = teacherView();
   calls.length = 0;
-  search = {};
+  history.replaceState(null, '', '/');
 });
 afterEach(() => {
   cleanup();
@@ -103,14 +105,28 @@ describe('the Emails page (S56i, D-352; THM-14)', () => {
     const hint = await screen.findByTestId('emails-no-address');
     expect(hint.textContent).toContain(tr['emails.noAddress']);
     expect(hint.textContent).toContain(tr['offHint.who.profile']);
-    expect(within(hint).getByRole('link').getAttribute('href')).toBe('/teacher/profile');
+    // Whole sentences and a link with its own label after them (no bare punctuation around a link).
+    expect(hint.textContent).toBe(`${tr['emails.noAddress']} ${tr['offHint.who.profile']} ${tr['emails.openProfile']}`);
+    expect(within(hint).getByRole('link', { name: tr['emails.openProfile'] }).getAttribute('href')).toBe('/teacher/profile');
     cleanup();
     view = { ...teacherView(), hasEmail: false, emailReady: false };
     wrap(<EmailsPage />, 'en', 'admin');
     const off = await screen.findByTestId('emails-no-mail');
-    expect(off.textContent).toContain(en['emails.noMail']);
-    expect(off.textContent).toContain(en['offHint.who.server']);
+    expect(off.textContent).toBe(`${en['emails.noMail']} ${en['offHint.who.server']} ${en['emails.mailHelp']}`);
+    // An administrator gets the admin guide's section on outgoing mail.
+    expect(within(off).getByRole('link', { name: en['emails.mailHelp'] }).getAttribute('href')).toBe('/help#email-smtp');
     expect(screen.queryByTestId('emails-no-address')).toBeNull();
+    cleanup();
+    // A teacher has nothing to fix there: the sentence names the server's operator, no link.
+    wrap(<EmailsPage />, 'en');
+    expect(within(await screen.findByTestId('emails-no-mail')).queryByRole('link')).toBeNull();
+  });
+
+  it("links to the admin guide's outgoing mail heading in both languages", () => {
+    for (const [locale, file] of [['en', 'docs/guides/en/admin.md'], ['tr', 'docs/guides/tr/admin.md']] as const) {
+      const anchors = parseMarkdown(readFileSync(path.join(ROOT, file), 'utf8')).flatMap((b) => (b.kind === 'heading' ? [b.id] : []));
+      expect(anchors, file).toContain(MAIL_HELP_ANCHOR[locale]);
+    }
   });
 });
 
@@ -118,25 +134,33 @@ describe('the stop page (S56i, D-352)', () => {
   it.each([['en', en], ['tr', tr]] as const)('changes nothing when it opens; its button POSTs without cookies (%s)', async (locale, m) => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
-    search = { t: '0190f0f0-0000-7000-8000-000000000001.digest.signature' };
+    // The token is in the fragment (never sent to the server when the link opens); the page takes it out of the address.
+    history.replaceState(null, '', '/email-stop#t=0190f0f0-0000-7000-8000-000000000001.digest.signature');
     wrap(<EmailStopPage />, locale);
+    await waitFor(() => expect(window.location.hash).toBe(''));
     expect(screen.getByRole('heading', { name: m['emailStop.title'] })).toBeTruthy();
     expect(screen.getByText(m['emailStop.kind'].replace('{kind}', m['emails.kind.digest']))).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: m['emailStop.button'] }));
-    expect(await screen.findByTestId('email-stop-done')).toBeTruthy();
+    const done = await screen.findByTestId('email-stop-done');
     expect(screen.getByText(m['emailStop.doneBody'])).toBeTruthy();
+    // The focus moves to the result: the pressed button is gone, so keyboard and screen reader users land on it.
+    await waitFor(() => expect(document.activeElement).toBe(done));
     expect(fetch).toHaveBeenCalledWith('/api/email/stop?t=0190f0f0-0000-7000-8000-000000000001.digest.signature', expect.objectContaining({ method: 'POST', credentials: 'omit' }));
     expect(screen.getByRole('link', { name: m['emails.open'] }).getAttribute('href')).toBe('/emails');
   });
 
   it('a link that names no kind gets the same calm page; a failed request says so', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
-    search = { t: 'garbage' };
+    history.replaceState(null, '', '/email-stop#t=garbage');
     wrap(<EmailStopPage />);
     expect(screen.queryByText(/The emails this link is for/u)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    const button = screen.getByRole('button', { name: en['emailStop.button'] });
+    button.focus();
+    fireEvent.click(button);
     expect(await screen.findByText(en['emailStop.failed'])).toBeTruthy();
+    // The button stays enabled while the request runs, so the focus is not dropped.
+    expect(document.activeElement).toBe(button);
   });
 });

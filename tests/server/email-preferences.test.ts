@@ -65,7 +65,7 @@ describe('the email registry covers every sender (S56i, D-352; THM-14)', () => {
     expect([...rendered].sort()).toEqual([...OPTIONAL_EMAIL_KINDS].sort());
   });
 
-  it('only the senders above hand mail to the mailer, and none of them reads an email switch by hand', () => {
+  it('only the senders above hand mail to the mailer', () => {
     const senders = sources.filter((f) => /mailer!?\.send\(|\bsendQuietly\(/u.test(readFileSync(f, 'utf8'))).map(rel).sort();
     expect(senders).toEqual([
       'src/server/modules/auth/emailSignIn.ts',
@@ -75,10 +75,17 @@ describe('the email registry covers every sender (S56i, D-352; THM-14)', () => {
       'src/server/modules/notifications/signInSummary.ts',
       'src/server/modules/notifications/themeEmails.ts',
     ]);
-    // The optional senders read their switches through mayEmail only (the registry's homes, D-352).
-    for (const f of senders.filter((x) => x.startsWith('src/server/modules/notifications/'))) {
-      expect(readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/lessonAutoEndedEmail|themeApprovalEmail|themeDecidedEmail|digest\.enabled/u);
-    }
+  });
+
+  it('no server file but lib/emails.ts names an email switch or the digest settings (one reader and writer, D-352)', () => {
+    // Senders, the notification sink that queues the lesson-end job and every settings endpoint go through
+    // emailChoices / setEmailChoices / mayEmail / mayQueueEmail / digestDetails / setDigestDetails.
+    const field = /lessonAutoEndedEmail|themeApprovalEmail|themeDecidedEmail|\w\.digest\.(?:enabled|hour|includeNames)\b|\bdigest:\s*\{|\.\.\.\w+\.digest\b/u;
+    const naming = sources.map(rel).filter((f) => f !== 'src/server/lib/emails.ts' && field.test(readFileSync(path.join(ROOT, f), 'utf8')));
+    expect(naming).toEqual([]);
+    expect(readFileSync(path.join(ROOT, 'src/server/lib/emails.ts'), 'utf8')).toMatch(field);
+    // The notification sink queues the lesson-end email's job only when the registry says yes.
+    expect(readFileSync(path.join(ROOT, 'src/server/modules/notifications/writer.ts'), 'utf8')).toMatch(/mayQueueEmail\(deps\.db, userId, 'lessonAutoEnded'\)/u);
   });
 
   it('required kinds are for both roles and default on; optional kinds name roles, a default and a known category', () => {
@@ -142,7 +149,9 @@ describe('mayEmail and the stored switches (S56i, D-352)', () => {
     expect(mayEmail(env.deps, teacher.id, 'digest')).toBeNull();
     const lesson = mayEmail(env.deps, teacher.id, 'lessonAutoEnded')!;
     expect(lesson).toMatchObject({ kind: 'lessonAutoEnded', userId: teacher.id, to: 'mira@example.org', locale: 'en' });
-    expect(lesson.links.stop).toMatch(new RegExp(`^${TEST_ORIGIN}/email-stop\\?t=`, 'u'));
+    // The page's token is in the fragment (never sent to the server or a log); only the RFC 8058 address has it in the query.
+    expect(lesson.links.stop).toMatch(new RegExp(`^${TEST_ORIGIN}/email-stop#t=`, 'u'));
+    expect(new URL(lesson.links.stop).search).toBe('');
     expect(lesson.links.oneClick).toMatch(new RegExp(`^${TEST_ORIGIN}/api/email/stop\\?t=`, 'u'));
     expect(lesson.links.choose).toBe(`${TEST_ORIGIN}/teacher/emails`);
     // Another role's kind: never.
@@ -283,7 +292,7 @@ describe('the signed stop link (S56i, D-352)', () => {
     // Opening the link (a person, or a link scanner) changes nothing.
     const got = await env.app.inject({ method: 'GET', url: `/api/email/stop?t=${encodeURIComponent(token)}` });
     expect(got.statusCode).toBe(303);
-    expect(got.headers.location).toBe(`/email-stop?t=${encodeURIComponent(token)}`);
+    expect(got.headers.location).toBe(`/email-stop#t=${encodeURIComponent(token)}`);
     expect(emailChoices(env.db, teacher.id)).toEqual(before);
     expect(stopsOf(teacher.id)).toHaveLength(0);
     // The RFC 8058 one-click POST: no cookie, no CSRF header, a form body.
@@ -327,6 +336,23 @@ describe('the signed stop link (S56i, D-352)', () => {
     expect(emailChoices(env.db, teacher.id).digest).toBe(false);
   });
 
+  it("the token alone decides which account changes: another account's session cookie is ignored", async () => {
+    const token = stopToken(pepper, teacher.id, 'lessonAutoEnded');
+    const adminBefore = emailChoices(env.db, admin.id);
+    const [teacherRows, adminRows] = [stopsOf(teacher.id).length, stopsOf(admin.id).length];
+    // The administrator's browser, with its session cookie and without the CSRF header, posts the teacher's link.
+    const cookie = [...a.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+    expect(cookie).not.toBe('');
+    const r = await env.app.inject({ method: 'POST', url: `/api/email/stop?t=${encodeURIComponent(token)}`, headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' });
+    expect([r.statusCode, r.json()]).toEqual([200, { ok: true }]);
+    expect(emailChoices(env.db, teacher.id).lessonAutoEnded).toBe(false);
+    expect(emailChoices(env.db, admin.id)).toEqual(adminBefore);
+    // The audit row names the token's account and the system as the actor, never the session's account.
+    expect(stopsOf(teacher.id)).toHaveLength(teacherRows + 1);
+    expect(stopsOf(teacher.id).at(-1)).toMatchObject({ actorType: 'system', actorId: null });
+    expect(stopsOf(admin.id)).toHaveLength(adminRows);
+  });
+
   it('is rate-limited per address', async () => {
     const limited = await makeEnv({}, { mailer: null });
     try {
@@ -368,7 +394,7 @@ describe('footer links and RFC 8058 headers (S56i, D-352)', () => {
       expect(mail.html).toContain(`>${stop}</a>`);
       expect(mail.html).toContain(`href="${links.choose}"`);
       // The token names this kind and this account only.
-      expect(readStopToken(config.SECRET_PEPPER, new URL(links.stop).searchParams.get('t')!)).toEqual({ userId: id, kind });
+      expect(readStopToken(config.SECRET_PEPPER, new URLSearchParams(new URL(links.stop).hash.slice(1)).get('t')!)).toEqual({ userId: id, kind });
     }
   });
 

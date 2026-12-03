@@ -1,6 +1,8 @@
 /**
  * Email choices and the signed stop link (S56i, D-352). The registry is `shared/emails.ts`; this file is the
- * only reader and writer of the switches and the only maker of stop links:
+ * only reader and writer of the switches (and of the digest's hour and names switch) and the only maker of
+ * stop links. `tests/server/email-preferences.test.ts` scans `src/server` for any other file that names a
+ * switch field.
  *
  * - `emailChoices(db, userId)`: the switch of every optional kind for the account. The digest, lesson and
  *   theme switches stay in `notifications.settings` (their home before S56i: nothing moves, nothing resets,
@@ -8,6 +10,11 @@
  *   reads its registry default.
  * - `setEmailChoices(db, userId, patch, now)`: writes each changed switch to its home, keeping everything
  *   else stored in both settings (unknown keys of a later version included). Call it inside a transaction.
+ * - `digestDetails` / `setDigestDetails`: the daily email's hour and names switch (teachers).
+ * - `setEmailChoicesFromNotificationSettings`: the email fields an older notification settings request still
+ *   carries, written through `setEmailChoices`.
+ * - `mayQueueEmail(db, userId, kind)`: the same yes or no as `mayEmail` without the links, for a writer that
+ *   only queues a job (the lesson-end email, queued inside the notification sink).
  * - `mayEmail(deps, userId, kind)`: asked by every sender of an optional kind before it queues mail. Yes
  *   only for an active account of a role the kind is for, with an address, the switch on and (when the kind
  *   names one) the notification category on. The answer carries the address, the language and the links the
@@ -18,7 +25,7 @@
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import { EMAIL_KINDS, EMAIL_STOP_API, EMAIL_STOP_PAGE, EMAILS_PAGE, isOptionalEmailKind, OPTIONAL_EMAIL_KINDS, type EmailRole, type OptionalEmailKind } from '../../shared/emails.ts';
-import { categoryOn, type NotificationSettings } from '../../shared/notifications.ts';
+import { categoryOn, type DigestSettings, type NotificationSettings, type NotificationSettingsInput } from '../../shared/notifications.ts';
 import type { Db } from '../db/client.ts';
 import { users } from '../db/schema.ts';
 import { timingSafeEqualStr, tokenHash } from './crypto.ts';
@@ -74,10 +81,36 @@ export function setEmailChoices(db: Db, userId: string, patch: Partial<Record<Op
   return changed;
 }
 
+/** The daily email's hour and names switch (its on/off switch is the optional kind `digest`). */
+export type DigestDetails = Pick<DigestSettings, 'hour' | 'includeNames'>;
+
+export function digestDetails(db: Db, userId: string): DigestDetails {
+  const { hour, includeNames } = getUserSetting(db, userId, 'notifications.settings').digest;
+  return { hour, includeNames };
+}
+
+/** Writes the fields given; the switch and everything else stored is kept. Call it inside a transaction. */
+export function setDigestDetails(db: Db, userId: string, patch: Partial<DigestDetails>, now: number): void {
+  if (patch.hour === undefined && patch.includeNames === undefined) return;
+  const stored = getUserSetting(db, userId, 'notifications.settings');
+  const digest = { ...stored.digest, ...(patch.hour !== undefined ? { hour: patch.hour } : {}), ...(patch.includeNames !== undefined ? { includeNames: patch.includeNames } : {}) };
+  setUserSetting(db, userId, 'notifications.settings', { ...stored, digest }, now);
+}
+
+/**
+ * The email fields an older notification settings request may still carry (the page sent them before S56i;
+ * scripts and a page cached before the update may still): written through the registry like the Emails page's
+ * switches. A field left out keeps its stored value.
+ */
+export function setEmailChoicesFromNotificationSettings(db: Db, userId: string, input: Pick<NotificationSettingsInput, 'digest' | 'lessonAutoEndedEmail' | 'themeDecidedEmail'>, now: number): void {
+  setEmailChoices(db, userId, { digest: input.digest?.enabled, lessonAutoEnded: input.lessonAutoEndedEmail, themeDecided: input.themeDecidedEmail }, now);
+  if (input.digest) setDigestDetails(db, userId, input.digest, now);
+}
+
 declare const LINKS: unique symbol;
 /** The footer links and the RFC 8058 address of one optional email (made only by `emailLinks`). */
 export interface EmailLinks {
-  /** The confirmation page (public, a button that POSTs): "Stop these emails". */
+  /** The confirmation page (public, a button that POSTs): "Stop these emails", the token in the fragment (`#t=`). */
   readonly stop: string;
   /** The address for `List-Unsubscribe` (an RFC 8058 one-click POST switches the kind off; a GET leads to the page). */
   readonly oneClick: string;
@@ -111,8 +144,10 @@ export function readStopToken(pepper: string, token: string): { userId: string; 
 export function emailLinks(config: EmailLinkConfig, userId: string, role: EmailRole, kind: OptionalEmailKind): EmailLinks {
   const origin = config.origins.main;
   const token = stopToken(config.SECRET_PEPPER, userId, kind);
+  // The page's token is in the fragment, so opening the link never sends it to the server or into a log; only
+  // the RFC 8058 address carries it in the query, because a mail provider's POST must (D-352).
   const stop = new URL(EMAIL_STOP_PAGE, origin);
-  stop.searchParams.set('t', token);
+  stop.hash = new URLSearchParams({ t: token }).toString();
   const oneClick = new URL(EMAIL_STOP_API, origin);
   oneClick.searchParams.set('t', token);
   return { stop: stop.href, oneClick: oneClick.href, choose: new URL(EMAILS_PAGE[role], origin).href } as EmailLinks;
@@ -128,17 +163,29 @@ export interface EmailPermit {
   links: EmailLinks;
 }
 
+type Recipient = { id: string; email: string; role: EmailRole; locale: Locale; displayName: string };
+
+/** The account, when an email of this kind may go to it (see `mayEmail`); null otherwise. */
+function recipientOf(db: Db, userId: string, kind: OptionalEmailKind): Recipient | null {
+  const user = db.select({ id: users.id, email: users.email, role: users.role, locale: users.locale, displayName: users.displayName }).from(users)
+    .where(and(eq(users.id, userId), isNull(users.disabledAt))).get();
+  const spec = EMAIL_KINDS[kind];
+  if (!user?.email || !(spec.roles as readonly EmailRole[]).includes(user.role)) return null;
+  if (!emailChoices(db, userId)[kind]) return null;
+  if (spec.category && !categoryOn(getUserSetting(db, userId, 'notifications.settings'), spec.category)) return null;
+  return { ...user, email: user.email };
+}
+
+/** The same yes or no as `mayEmail`, without the links: for a writer that queues a job whose sender asks `mayEmail` again. */
+export const mayQueueEmail = (db: Db, userId: string, kind: OptionalEmailKind): boolean => recipientOf(db, userId, kind) !== null;
+
 /**
  * Asked by every sender of an optional kind before it queues mail (and again right before a deferred send).
  * Null when the account is gone, disabled, of another role or without an address, or when the switch or the
  * kind's notification category is off. It never says why.
  */
 export function mayEmail(deps: { db: Db; config: EmailLinkConfig }, userId: string, kind: OptionalEmailKind): EmailPermit | null {
-  const user = deps.db.select({ id: users.id, email: users.email, role: users.role, locale: users.locale, displayName: users.displayName }).from(users)
-    .where(and(eq(users.id, userId), isNull(users.disabledAt))).get();
-  const spec = EMAIL_KINDS[kind];
-  if (!user?.email || !(spec.roles as readonly EmailRole[]).includes(user.role)) return null;
-  if (!emailChoices(deps.db, userId)[kind]) return null;
-  if (spec.category && !categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), spec.category)) return null;
+  const user = recipientOf(deps.db, userId, kind);
+  if (!user) return null;
   return { kind, userId, to: user.email, locale: user.locale, displayName: user.displayName, links: emailLinks(deps.config, user.id, user.role, kind) };
 }

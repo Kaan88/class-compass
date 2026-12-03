@@ -27,6 +27,7 @@ import { tx, type Db } from '../../db/client.ts';
 import { evidence, goalEntries, goals, lessons, notifications, studentAchievements, teachingContexts } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
+import { setEmailChoicesFromNotificationSettings } from '../../lib/emails.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { privilegesOfGives } from '../classPoints/steps.ts';
 import { canFillIn, lessonFillInUntil } from '../lessons/service.ts';
@@ -281,18 +282,13 @@ export const getSettings = (ctx: RequestContext) => settingsView(ctx, getUserSet
 export function setSettings(ctx: RequestContext, input: NotificationSettingsInput) {
   const userId = requireUser(ctx).id;
   return tx(ctx.db, () => {
-    // An email switch the request leaves out keeps its stored value (S56h, D-351; since S56i, D-352, the
-    // switches are on the Emails page and this page sends the categories only).
+    const now = ctx.now();
+    // The categories here; everything else stored is kept.
     const stored = getUserSetting(ctx.db, userId, 'notifications.settings');
-    const settings: NotificationSettings = {
-      ...input,
-      // S56i (D-352): the digest is chosen on the Emails page; this page's request leaves it out.
-      digest: input.digest ?? stored.digest,
-      lessonAutoEndedEmail: input.lessonAutoEndedEmail ?? stored.lessonAutoEndedEmail,
-      themeApprovalEmail: input.themeApprovalEmail ?? stored.themeApprovalEmail,
-      themeDecidedEmail: input.themeDecidedEmail ?? stored.themeDecidedEmail,
-    };
-    setUserSetting(ctx.db, userId, 'notifications.settings', settings, ctx.now());
-    return settingsView(ctx, settings);
+    setUserSetting(ctx.db, userId, 'notifications.settings', { ...stored, categories: input.categories }, now);
+    // S56i (D-352): the email switches are on the Emails page; an older request that still sends them is
+    // written through the email registry, and one that leaves them out keeps them.
+    setEmailChoicesFromNotificationSettings(ctx.db, userId, input, now);
+    return settingsView(ctx, getUserSetting(ctx.db, userId, 'notifications.settings'));
   });
 }

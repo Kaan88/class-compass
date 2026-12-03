@@ -19,9 +19,9 @@ import { tx } from '../../db/client.ts';
 import { users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
-import { emailChoices, readStopToken, setEmailChoices } from '../../lib/emails.ts';
+import { digestDetails, emailChoices, readStopToken, setDigestDetails, setEmailChoices } from '../../lib/emails.ts';
 import { AppError } from '../../lib/errors.ts';
-import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
+import { getUserSetting } from '../../lib/userSettings.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 
@@ -39,7 +39,7 @@ function view(ctx: RequestContext, userId: string, role: EmailRole, email: strin
         categoryOff: category && !categoryOn(notificationSettings, category) ? category : null,
       };
     }),
-    digest: role === 'teacher' ? { hour: notificationSettings.digest.hour, includeNames: notificationSettings.digest.includeNames } : null,
+    digest: role === 'teacher' ? digestDetails(ctx.db, userId) : null,
     hasEmail: Boolean(email),
     emailReady: Boolean(ctx.mailer),
   };
@@ -60,11 +60,8 @@ export function setEmails(ctx: RequestContext, input: In<typeof C.setEmails>): C
   return tx(ctx.db, () => {
     const now = ctx.now();
     setEmailChoices(ctx.db, user.id, patch, now);
-    if (input.digest && (input.digest.hour !== undefined || input.digest.includeNames !== undefined)) {
-      // Read after the switches were written: the digest's switch lives in the same setting.
-      const stored = getUserSetting(ctx.db, user.id, 'notifications.settings');
-      setUserSetting(ctx.db, user.id, 'notifications.settings', { ...stored, digest: { ...stored.digest, ...input.digest } }, now);
-    }
+    // After the switches: the digest's switch lives in the same stored setting, and both keep the rest.
+    if (input.digest) setDigestDetails(ctx.db, user.id, input.digest, now);
     return view(ctx, user.id, user.role, user.email);
   });
 }

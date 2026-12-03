@@ -31,7 +31,10 @@ test('a proposed theme reaches the administrator by email and notice; the teache
   const adminBefore = mailsTo(ADMIN_MAIL).length;
   const teacherBefore = mailsTo(TEACHER_MAIL).length;
   try {
-    expect((await api(admin, 'GET', '/api/admin/notification-settings')).body).toMatchObject({ themeApprovalEmail: true, emailReady: true, hasEmail: true });
+    // The switch is on the Emails page (S56i, D-352).
+    const emails = (await api(admin, 'GET', '/api/account/emails')).body as { kinds: Array<{ kind: string; on: boolean }>; emailReady: boolean; hasEmail: boolean };
+    expect(emails).toMatchObject({ emailReady: true, hasEmail: true });
+    expect(emails.kinds.find((k) => k.kind === 'themeApproval')?.on).toBe(true);
     // The administrator has Admin → Themes open before the proposal: the page keeps a list without the draft.
     await admin.goto('/admin/themes');
     await expect(admin.getByTestId('admin-themes')).toBeVisible();

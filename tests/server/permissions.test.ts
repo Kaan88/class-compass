@@ -189,9 +189,12 @@ describe('permission matrix over all endpoints', () => {
     for (const c of [new Client(env), a]) {
       const got = await c.get('/api/email/stop?t=not-a-token');
       expect(got.status).toBe(303);
-      expect(got.headers.location).toBe('/email-stop?t=not-a-token');
-      // An RFC 8058 one-click POST: no cookie, no CSRF header, a form body.
-      const posted = await env.app.inject({ method: 'POST', url: '/api/email/stop?t=not-a-token', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' });
+      expect(got.headers.location).toBe('/email-stop#t=not-a-token');
+      // An RFC 8058 one-click POST: no CSRF header, a form body, and the client's cookie when it has one (signed
+      // out: none; signed in: the session, which is never read).
+      const cookie = [...c.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+      expect(Boolean(cookie)).toBe(c === a);
+      const posted = await env.app.inject({ method: 'POST', url: '/api/email/stop?t=not-a-token', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, payload: 'List-Unsubscribe=One-Click' });
       expect(posted.statusCode).toBe(200);
       expect(posted.json()).toEqual({ ok: true });
     }

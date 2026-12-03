@@ -3760,6 +3760,8 @@ export const en = {
   'emails.saved': 'Email settings saved',
   'emails.noAddress': 'Your account has no email address, so no email can reach you.',
   'emails.noMail': 'Outgoing email is not set up for this school, so no email is sent yet.',
+  'emails.openProfile': 'Open your profile',
+  'emails.mailHelp': 'How outgoing email is set up',
   'emails.open': 'Choose your emails',
   'emails.profileHint': 'Which emails Class Compass sends you, and which of them you can switch off.',
   'emails.notificationsHint': 'The daily email and the other emails are chosen on the Emails page.',

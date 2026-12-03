@@ -24,7 +24,7 @@ import { sortByName } from '../../../shared/text/turkish.ts';
 import { notificationDigests, notifications, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { renderEmail, type EmailBlock } from '../../lib/emailTemplate.ts';
-import { mayEmail, type EmailLinks } from '../../lib/emails.ts';
+import { digestDetails, mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
 import { getSchoolSettings } from '../school/policy.ts';
@@ -177,9 +177,10 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
     await yieldToEventLoop();
     if (!u.email) continue;
     const settings = getUserSetting(deps.db, u.id, 'notifications.settings');
-    // The digest's switch through the email registry (S56i, D-352); its hour stays in the notification settings.
+    // The digest's switch, hour and names switch through the email registry (S56i, D-352).
     const permit = mayEmail(deps, u.id, 'digest');
-    if (!permit || hour < settings.digest.hour) continue;
+    const details = digestDetails(deps.db, u.id);
+    if (!permit || hour < details.hour) continue;
     if (deps.db.select().from(notificationDigests).where(and(eq(notificationDigests.userId, u.id), eq(notificationDigests.localDate, today))).get()) continue;
     // Since the last digest that went out or found nothing (a failed one is mailed again next time),
     // at most a week back; the last 24 hours for the first one.
@@ -213,7 +214,7 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
       continue;
     }
     try {
-      await mailer.send({ to: permit.to, ...digestMail(permit.locale, u.displayName, content, settings.digest.includeNames, deps.config.origins.main, permit.links) });
+      await mailer.send({ to: permit.to, ...digestMail(permit.locale, u.displayName, content, details.includeNames, deps.config.origins.main, permit.links) });
       markDigested(deps, content.covered);
       setStatus('sent');
       result.sent += 1;

@@ -5,14 +5,14 @@
  * - `notifyThemeApproval`: a theme waits for an administrator's approval (today a teacher's proposal,
  *   `proposeTheme`; later S59's pending revisions, S61's generated themes and S62b's drafts made by AI
  *   tools). Every active administrator but the actor gets the notice `themeApproval` (about the theme
- *   key), and each one with an email address and "Email me when a theme waits for approval" on gets ONE
+ *   key), and each one with an email address and "A theme waits for approval" on (the Emails page) gets ONE
  *   email per waiting draft: an administrator whose notice about this key was written since it started
  *   waiting (`waitingSince`; a caller passes the start of the wait, so a later revision of a draft that
  *   still waits passes the same time) gets no second email, even after reading the first notice.
  * - `notifyThemeDecision`: an administrator approved (enabled) or declined (deleted) a teacher's draft.
  *   The teacher who proposed it gets the personal notice `themeDecided` (about the decision's audit
- *   record, which holds the theme's name and the outcome) and, with the category and "Email me when my
- *   theme is approved or declined" on, an email. Nothing when the administrator decides their own draft.
+ *   record, which holds the theme's name and the outcome) and, with the category and "Decisions about
+ *   themes you proposed" on (the Emails page), an email. Nothing when the administrator decides their own draft.
  *   The administrators' `themeApproval` notices about the key are marked read (`resolveThemeApproval`).
  *
  * Mail leaves after the commit, as D-315 does: the helpers only queue (in memory); the dispatch runs once
@@ -116,7 +116,7 @@ export function notifyThemeApproval(deps: Deps, e: ThemeApprovalEvent): void {
   notify(deps, { category: 'themeApproval', studentId: null, subjectId: null, entity: 'custom_theme', entityId: e.themeKey, actorUserId: e.actorUserId });
   for (const userId of admins) {
     if (told.has(userId)) continue;
-    // An address and "Email me when a theme waits for approval" on (the email registry, S56i, D-352).
+    // An address and "A theme waits for approval" on (the email registry and the Emails page, S56i, D-352).
     if (mayEmail(deps, userId, 'themeApproval')) queue(deps, { kind: 'approval', userId, themeKey: e.themeKey, waitingSince: e.waitingSince });
   }
 }

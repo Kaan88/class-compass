@@ -4,13 +4,15 @@
  * it is switched (the daily email also its hour and the names switch); the ones that are always sent are listed
  * apart with the reason. A page of its own, linked from Profile, the notification settings and Admin →
  * Notifications, because Profile is one long page without tabs (D-352). An account without an address, or a
- * school without outgoing mail, gets an `OffHint` at the top. Every query is `['sensitive', …]`.
+ * school without outgoing mail, gets an `OffHint` at the top with a link to where it is fixed (Profile; for an
+ * administrator the guide's section on outgoing mail). Every query is `['sensitive', …]`.
  */
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { z } from 'zod';
 import * as E from '../../shared/contracts/emails.ts';
 import { EMAIL_KINDS, type OptionalEmailKind } from '../../shared/emails.ts';
+import type { Locale } from '../../shared/i18n/index.ts';
 import { call } from '../lib/api.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { useMe } from '../lib/session.ts';
@@ -19,10 +21,12 @@ import { Select, Toggle } from '../ui/Fields.tsx';
 import { OffHint } from '../ui/OffHint.tsx';
 
 export const EMAILS_KEY = ['sensitive', 'emails'] as const;
+/** The admin guide's "Email (SMTP)" heading anchor in each language (`tests/client/emails-page.test.tsx` checks both). */
+export const MAIL_HELP_ANCHOR: Readonly<Record<Locale, string>> = { en: 'email-smtp', tr: 'e-posta-smtp' };
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 export function EmailsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const me = useMe();
   const run = useRun();
   const q = useQuery({ queryKey: EMAILS_KEY, queryFn: () => call(E.getEmails, {}) });
@@ -36,12 +40,36 @@ export function EmailsPage() {
       <h1 className="cc-h1">{t('emails.title')}</h1>
       <p className="cc-muted">{t('emails.intro')}</p>
       {v && !v.emailReady ? (
-        <OffHint who="server" testId="emails-no-mail">{t('emails.noMail')}</OffHint>
+        // Administrators get the guide's section on outgoing mail; a teacher has nothing to fix (the who-sentence
+        // names the server's operator).
+        <OffHint
+          who="server"
+          testId="emails-no-mail"
+          action={
+            me?.role === 'admin' ? (
+              <Link to="/help" search={{ guide: 'admin', lang: locale }} hash={MAIL_HELP_ANCHOR[locale]}>
+                {t('emails.mailHelp')}
+              </Link>
+            ) : null
+          }
+        >
+          {t('emails.noMail')}
+        </OffHint>
       ) : v && !v.hasEmail ? (
-        <OffHint who="profile" testId="emails-no-address">
-          {t('emails.noAddress')}{' '}
-          {me?.role === 'admin' ? <Link to="/admin/profile">{t('teacher.profile')}</Link> : <Link to="/teacher/$page" params={{ page: 'profile' }}>{t('teacher.profile')}</Link>}
-          .
+        <OffHint
+          who="profile"
+          testId="emails-no-address"
+          action={
+            me?.role === 'admin' ? (
+              <Link to="/admin/profile">{t('emails.openProfile')}</Link>
+            ) : (
+              <Link to="/teacher/$page" params={{ page: 'profile' }}>
+                {t('emails.openProfile')}
+              </Link>
+            )
+          }
+        >
+          {t('emails.noAddress')}
         </OffHint>
       ) : null}
       {v ? (

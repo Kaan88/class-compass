@@ -53,6 +53,9 @@ const rowsOf = (userId: string, category: 'themeApproval' | 'themeDecided') =>
   env.db.select().from(notifications).where(and(eq(notifications.userId, userId), eq(notifications.category, category))).all();
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/gu)].map((m) => m[1]!.replaceAll('&amp;', '&'));
 
+/** The administrator's theme approval switch in an Emails page view (S56i, D-352). */
+const themeApprovalOn = (view: { kinds: Array<{ kind: string; on: boolean }> }) => view.kinds.find((k) => k.kind === 'themeApproval')?.on;
+
 /** Four more administrators beside root.admin: Turkish with an address, no address, disabled, switch off. */
 async function admins() {
   setUser(s.adminUser.id, { email: 'root.admin@example.org', locale: 'en' });
@@ -65,7 +68,8 @@ async function admins() {
   setUser(quiet.id, { email: 'quiet.admin@example.org' });
   const quietClient = new Client(env);
   await quietClient.login('quiet.admin');
-  expect(await ok(quietClient.put('/api/admin/notification-settings', { themeApprovalEmail: false }))).toEqual({ themeApprovalEmail: false, emailReady: true, hasEmail: true });
+  // The switch is on the Emails page (S56i, D-352).
+  expect(themeApprovalOn(await ok(quietClient.put('/api/account/emails', { kinds: { themeApproval: false } })))).toBe(false);
   return { tr, noAddress, disabled, quiet, quietClient };
 }
 
@@ -120,10 +124,9 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
     const gone = (await ok(s.admin.get('/api/admin/notifications'))).items[0];
     expect(gone.theme).toEqual({ key: 'teacher-autumn', name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' }, status: null });
     expect(gone.person).toEqual({ id: s.ayse.id, displayName: 'Test ayse.teacher' });
-    // Teachers cannot read the administrators' notices or switch.
+    // Teachers cannot read the administrators' notices or set their switch (S56i, D-352: the Emails page refuses another role's kind).
     expect((await s.teacherA.get('/api/admin/notifications')).status).toBe(403);
-    expect((await s.teacherA.get('/api/admin/notification-settings')).status).toBe(403);
-    expect((await s.teacherA.put('/api/admin/notification-settings', { themeApprovalEmail: false })).status).toBe(403);
+    expect((await s.teacherA.put('/api/account/emails', { kinds: { themeApproval: false } })).status).toBe(403);
   });
 
   it('one email per waiting draft: a repeated event for the same wait, an administrator replacing the draft or reading the notice sends none', async () => {
@@ -193,17 +196,22 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
     setUser(s.adminUser.id, { email: 'root.admin@example.org' });
     await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith('teacher-autumn') }));
     expect(rowsOf(s.adminUser.id, 'themeApproval')).toHaveLength(1);
-    expect(await ok(s.admin.get('/api/admin/notification-settings'))).toEqual({ themeApprovalEmail: true, emailReady: false, hasEmail: true });
+    expect(await ok(s.admin.get('/api/account/emails'))).toMatchObject({ emailReady: false, hasEmail: true });
+    expect(themeApprovalOn(await ok(s.admin.get('/api/account/emails')))).toBe(true);
     expect(await mails()).toEqual([]);
   });
 });
 
 describe("the administrator's email switch (S56h, D-351)", () => {
   it('defaults to on, is stored per account, and a teacher-side save never resets it', async () => {
-    expect(await ok(s.admin.get('/api/admin/notification-settings'))).toEqual({ themeApprovalEmail: true, emailReady: true, hasEmail: false });
-    expect(await ok(s.admin.put('/api/admin/notification-settings', { themeApprovalEmail: false }))).toMatchObject({ themeApprovalEmail: false });
-    expect((await s.admin.put('/api/admin/notification-settings', { themeApprovalEmail: 'no' })).status).toBe(400);
-    expect((await ok(s.admin.get('/api/admin/notification-settings'))).themeApprovalEmail).toBe(false);
+    // Since S56i (D-352) on the Emails page; the S56h endpoint pair is gone.
+    const view = await ok(s.admin.get('/api/account/emails'));
+    expect(view).toMatchObject({ emailReady: true, hasEmail: false });
+    expect(themeApprovalOn(view)).toBe(true);
+    expect(themeApprovalOn(await ok(s.admin.put('/api/account/emails', { kinds: { themeApproval: false } })))).toBe(false);
+    expect((await s.admin.put('/api/account/emails', { kinds: { themeApproval: 'no' } })).status).toBe(400);
+    expect(themeApprovalOn(await ok(s.admin.get('/api/account/emails')))).toBe(false);
+    expect((await s.admin.get('/api/admin/notification-settings')).status).toBe(404);
     // The teacher's own settings keep both theme email switches when a save leaves them out.
     const before = await ok(s.teacherA.get('/api/teacher/notification-settings'));
     expect(before).toMatchObject({ themeDecidedEmail: true, lessonAutoEndedEmail: true });

@@ -1,8 +1,8 @@
 /**
  * Teacher notification endpoints (S14e3, D-155): the page, the bell count (ETag/304, polled every
  * 60 s while visible), mark read and the settings. All `teacher` access: 423 while locked. Below them the
- * same three for the notices administrators get (S40, D-228), `admin` access, and the administrator's
- * theme approval email switch (S56h, D-351).
+ * same three for the notices administrators get (S40, D-228), `admin` access. Every email switch, the
+ * administrator's theme approval email (S56h, D-351) included, is on the Emails page (S56i, D-352).
  */
 import type { FastifyInstance } from 'fastify';
 import * as E from '../../../shared/contracts/emails.ts';
@@ -11,7 +11,7 @@ import { EMAIL_STOP_PAGE } from '../../../shared/emails.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { rawRoute, route } from '../../lib/http.ts';
 import { getEmails, setEmails, stopFromLink } from './emailPreferences.ts';
-import { adminCountWithEtag, getAdminNotificationSettings, listAdminNotifications, markAdminNotificationsRead, setAdminNotificationSettings } from './adminService.ts';
+import { adminCountWithEtag, listAdminNotifications, markAdminNotificationsRead } from './adminService.ts';
 import { countWithEtag, getSettings, listNotifications, markRead, setSettings } from './service.ts';
 
 export function registerNotificationRoutes(app: FastifyInstance, deps: AppDeps) {
@@ -34,9 +34,6 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: AppDeps) 
     return { unread };
   });
   route(app, deps, C.markAdminNotificationsRead, (ctx, input) => markAdminNotificationsRead(ctx, input));
-  // The administrator's theme approval email switch (S56h, D-351).
-  route(app, deps, C.getAdminNotificationSettings, (ctx) => getAdminNotificationSettings(ctx));
-  route(app, deps, C.setAdminNotificationSettings, (ctx, input) => setAdminNotificationSettings(ctx, input));
   // The Emails page of teachers and administrators (S56i, D-352).
   route(app, deps, E.getEmails, (ctx) => getEmails(ctx));
   route(app, deps, E.setEmails, (ctx, input) => setEmails(ctx, input));
@@ -57,9 +54,10 @@ const STOP_RATE_LIMIT = { max: 30, timeWindow: '1 minute' };
 function registerEmailStop(app: FastifyInstance, deps: AppDeps) {
   void app.register(async (s) => {
     s.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: STOP_FORM_MAX_BYTES }, (_req, _body, done) => done(null, {}));
-    // A person who opens the List-Unsubscribe address lands on the confirmation page; a GET never changes anything.
+    // A person who opens the List-Unsubscribe address lands on the confirmation page (the token moves to the
+    // fragment, as in the footer link); a GET never changes anything.
     rawRoute(s, deps, E.emailStopRedirect, (_ctx, input, { reply }) => {
-      const page = input.t ? `${EMAIL_STOP_PAGE}?${new URLSearchParams({ t: input.t }).toString()}` : EMAIL_STOP_PAGE;
+      const page = input.t ? `${EMAIL_STOP_PAGE}#${new URLSearchParams({ t: input.t }).toString()}` : EMAIL_STOP_PAGE;
       void reply.header('Referrer-Policy', 'no-referrer').redirect(page, 303);
       return {};
     }, { rateLimit: STOP_RATE_LIMIT });

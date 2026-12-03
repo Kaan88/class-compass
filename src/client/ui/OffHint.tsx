@@ -25,13 +25,15 @@ const WHO: Record<OffHintWho, MessageKey> = {
   server: 'offHint.who.server',
 };
 
-export function OffHint({ who = 'admin', children, testId }: { who?: OffHintWho; children: ReactNode; testId?: string }) {
+/** `action`: a link to where it is fixed, after the two sentences; its label is a translated phrase of its own (S56i, D-352). */
+export function OffHint({ who = 'admin', children, testId, action }: { who?: OffHintWho; children: ReactNode; testId?: string; action?: ReactNode }) {
   const { t } = useI18n();
   return (
     <p className="cc-off-hint" role="note" data-testid={testId ?? 'off-hint'}>
       <IconLock />
       <span>
         {children} {t(WHO[who])}
+        {action ? <> {action}</> : null}
       </span>
     </p>
   );

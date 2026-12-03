@@ -16,15 +16,10 @@ import { en, tr } from '../messages.ts';
 const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
 const SCHOOL_ZONE = 'Pacific/Auckland';
 let items: AdminNotificationItem[] = [];
-let settings = { themeApprovalEmail: true, emailReady: true, hasEmail: true };
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
     calls.push({ path: ep.path, input });
-    if (ep.path === '/api/admin/notification-settings') {
-      if (ep.method === 'PUT') settings = { ...settings, themeApprovalEmail: input.themeApprovalEmail as boolean };
-      return settings;
-    }
     if (ep.path === '/api/admin/notifications') return { items, unread: items.filter((i) => !i.read).length, truncated: false, timezone: SCHOOL_ZONE };
     const ids = input.ids as string[] | undefined;
     items = items.map((i) => (input.all || ids?.includes(i.id) ? { ...i, read: true } : i));
@@ -68,7 +63,6 @@ afterEach(() => {
   clearAllToasts();
   calls.length = 0;
   items = [];
-  settings = { themeApprovalEmail: true, emailReady: true, hasEmail: true };
 });
 
 describe('Admin → Notifications (S40, D-228)', () => {

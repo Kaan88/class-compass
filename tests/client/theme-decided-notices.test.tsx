@@ -15,6 +15,7 @@ import type { Locale } from '../../src/shared/i18n/index.ts';
 import { en, tr } from '../messages.ts';
 
 const calls: Array<{ path: string; method: string; input: Record<string, unknown> }> = [];
+const navigate = vi.fn(() => Promise.resolve());
 let items: NotificationItem[] = [];
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
@@ -28,8 +29,12 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 }));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  useNavigate: () => () => Promise.resolve(),
-  Link: ({ to, params, children }: { to: string; params?: { page?: string }; children: ReactNode }) => <a href={params?.page ? to.replace('$page', params.page) : to}>{children}</a>,
+  useNavigate: () => navigate,
+  Link: ({ to, params, children, onClick }: { to: string; params?: { page?: string }; children: ReactNode; onClick?: (e: { preventDefault: () => void }) => void }) => (
+    <a href={params?.page ? to.replace('$page', params.page) : to} onClick={(e) => (onClick ? onClick(e) : e.preventDefault())}>
+      {children}
+    </a>
+  ),
 }));
 
 const { NotificationsPage } = await import('../../src/client/modules/notifications/NotificationsPage.tsx');
@@ -96,5 +101,18 @@ describe('"Your themes" on the teacher notifications page (S56h, D-351)', () => 
     fireEvent.click(screen.getByRole('button', { name: en['notifications.settings.save'] }));
     // The categories only: the email switches and the digest stay as stored.
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && Object.keys(c.input).join() === 'categories' && (c.input.categories as Record<string, boolean>).themeDecided === false)).toBe(true));
+  });
+
+  it('the Emails link is outside the form, and following it with unsaved category changes saves them first (S56i review)', async () => {
+    calls.length = 0;
+    navigate.mockClear();
+    render(wrap('en', 'settings'));
+    const category = await screen.findByRole('switch', { name: new RegExp(en['notifications.category.themeDecided'], 'u') });
+    expect(screen.getByTestId('notification-emails').closest('form')).toBeNull();
+    fireEvent.click(category);
+    fireEvent.click(within(screen.getByTestId('notification-emails')).getByRole('link', { name: en['emails.open'] }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/teacher/$page', params: { page: 'emails' } }));
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/api/teacher/notification-settings');
+    expect((put?.input.categories as Record<string, boolean> | undefined)?.themeDecided).toBe(false);
   });
 });

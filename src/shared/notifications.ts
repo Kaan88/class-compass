@@ -218,24 +218,29 @@ export type DigestSettings = z.infer<typeof DigestSettings>;
 export const DEFAULT_DIGEST_SETTINGS: DigestSettings = { enabled: false, hour: 16, includeNames: false };
 
 /**
- * Stored per teacher (user setting `notifications.settings`). Categories not stored use `DEFAULT_ON`.
- * S56i (D-352): the email switches below (and `digest`) are read and written through the email registry
- * (`server/lib/emails.ts`) and shown on the Emails page; a request that leaves one out keeps its stored value.
+ * What the notification settings page sends: the categories. S56i (D-352): the email fields are still accepted
+ * from an older page or script, and the server writes them through the email registry (`server/lib/emails.ts`);
+ * a request that leaves one out keeps its stored value. The administrator's theme approval switch is not taken
+ * here (it is on the Emails page).
  */
 export const NotificationSettingsInput = z.object({
   categories: z.partialRecord(NotificationCategory, z.boolean()),
   digest: DigestSettings.optional(),
   lessonAutoEndedEmail: z.boolean().optional(),
-  /** S56h (D-351): administrators: email me when a theme waits for approval (default on). */
-  themeApprovalEmail: z.boolean().optional(),
   /** S56h (D-351): teachers: email me when my theme draft is approved or declined (default on). */
   themeDecidedEmail: z.boolean().optional(),
 });
 export type NotificationSettingsInput = z.infer<typeof NotificationSettingsInput>;
 
+/**
+ * Stored per account (user setting `notifications.settings`). Categories not stored use `DEFAULT_ON`. The email
+ * switches (and the digest's hour and names switch) are read and written only through the email registry
+ * (`server/lib/emails.ts`, S56i, D-352); they stay here, where they were before S56i, so nothing stored moves.
+ */
 export const NotificationSettings = NotificationSettingsInput.extend({
   digest: DigestSettings.default(DEFAULT_DIGEST_SETTINGS),
   lessonAutoEndedEmail: z.boolean().default(true),
+  /** S56h (D-351): administrators: email me when a theme waits for approval (default on). */
   themeApprovalEmail: z.boolean().default(true),
   themeDecidedEmail: z.boolean().default(true),
 });

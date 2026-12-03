@@ -58,7 +58,7 @@ export const setEmails = endpoint({
 /** The token as the link carries it (`?t=`). A missing or malformed one gets the same answer as a bad one. */
 const StopInput = z.object({ t: z.string().max(400).optional() });
 
-/** A GET of the `List-Unsubscribe` address (a person opening it): a 303 to the confirmation page, never a change. */
+/** A GET of the `List-Unsubscribe` address (a person opening it): a 303 to the confirmation page (token in the fragment), never a change. */
 export const emailStopRedirect = endpoint({
   method: 'GET',
   path: EMAIL_STOP_API,

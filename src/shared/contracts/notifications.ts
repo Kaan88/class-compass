@@ -174,32 +174,3 @@ export const markAdminNotificationsRead = endpoint({
   input: z.union([z.object({ ids: z.array(Id).min(1).max(500) }), z.object({ all: z.literal(true) })]),
   output: z.object({ ok: z.literal(true), unread: z.number().int() }),
 });
-
-/**
- * The administrator's own notification settings (S56h, D-351), shown on Admin → Notifications: one email
- * switch, "Email me when a theme waits for approval" (default on). The in-app notices have no switch.
- */
-export const AdminNotificationSettings = z.object({
-  themeApprovalEmail: z.boolean(),
-  /** The school sends email (SMTP configured). */
-  emailReady: z.boolean(),
-  /** The account has an email address. */
-  hasEmail: z.boolean(),
-});
-export type AdminNotificationSettings = z.infer<typeof AdminNotificationSettings>;
-
-export const getAdminNotificationSettings = endpoint({
-  method: 'GET',
-  path: '/api/admin/notification-settings',
-  access: 'admin',
-  input: Empty,
-  output: AdminNotificationSettings,
-});
-
-export const setAdminNotificationSettings = endpoint({
-  method: 'PUT',
-  path: '/api/admin/notification-settings',
-  access: 'admin',
-  input: z.object({ themeApprovalEmail: z.boolean() }),
-  output: AdminNotificationSettings,
-});

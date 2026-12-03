@@ -3,7 +3,7 @@
  * notices (`writer.ts`), read here by the signed-in administrator only (`admin` access). A row holds
  * an account id only for categories about a person; that name is read now. No address is stored or shown.
  * A theme that waits for approval (S56h, D-351) holds the theme key; its name, state and proposing teacher are
- * read now. The administrator's one setting (the theme approval email) is read and written here too.
+ * read now. The administrator's email switches are on the Emails page (S56i, D-352: `emailPreferences.ts`).
  */
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -11,11 +11,9 @@ import type * as C from '../../../shared/contracts/notifications.ts';
 import type { AdminNotificationItem } from '../../../shared/contracts/notifications.ts';
 import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, isAdminCategory, type AdminCategory } from '../../../shared/notifications.ts';
 import { SIGN_IN_EVENT_KINDS } from '../../../shared/signInAlerts.ts';
-import { tx } from '../../db/client.ts';
 import { auditEvents, customThemes, notifications, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
-import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -133,24 +131,4 @@ export function markAdminNotificationsRead(ctx: RequestContext, input: In<typeof
   const where = 'ids' in input ? and(mine(uid, true), inArray(notifications.id, [...new Set(input.ids)])) : mine(uid, true);
   ctx.db.update(notifications).set({ readAt: ctx.now() }).where(where).run();
   return { ok: true as const, unread: adminUnreadCount(ctx, uid) };
-}
-
-function adminSettingsView(ctx: RequestContext, themeApprovalEmail: boolean): C.AdminNotificationSettings {
-  const user = requireUser(ctx);
-  return { themeApprovalEmail, emailReady: Boolean(ctx.mailer), hasEmail: Boolean(user.email) };
-}
-
-/** The administrator's email switch (S56h, D-351), stored in their `notifications.settings` (default on). */
-export function getAdminNotificationSettings(ctx: RequestContext): C.AdminNotificationSettings {
-  return adminSettingsView(ctx, getUserSetting(ctx.db, requireUser(ctx).id, 'notifications.settings').themeApprovalEmail);
-}
-
-export function setAdminNotificationSettings(ctx: RequestContext, input: In<typeof C.setAdminNotificationSettings>): C.AdminNotificationSettings {
-  const userId = requireUser(ctx).id;
-  return tx(ctx.db, () => {
-    // Only this switch changes; everything else stored for the account is kept.
-    const stored = getUserSetting(ctx.db, userId, 'notifications.settings');
-    setUserSetting(ctx.db, userId, 'notifications.settings', { ...stored, themeApprovalEmail: input.themeApprovalEmail }, ctx.now());
-    return adminSettingsView(ctx, input.themeApprovalEmail);
-  });
 }

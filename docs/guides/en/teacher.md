@@ -606,7 +606,7 @@ On the **Notifications** page:
 - An email that belongs to a kind of notification is sent only while that notification is on as well. If it is off, the page says so under the switch, with a link to **Notification settings**.
 - **Always sent** lists the emails that let you sign in and keep your account safe: **Sign-in links and codes** (and password reset links), **Invitation**, **Confirmation codes** and **Email address changes**. They come only when something happens to your account, and they cannot be switched off.
 - Every email you can switch off ends with **Stop these emails** and **Choose your emails**. **Stop these emails** opens a short page (no sign-in needed) that asks first: press **Stop these emails** there and only that kind of email stops. Your mail program may also show its own unsubscribe button for these emails; it does the same. To get them again, switch them back on here after signing in.
-- If your account has no email address, or the school has not set up outgoing email, the top of the page says so. Add an address under **Profile and PIN** → **Email address**.
+- If your account has no email address, or the school has not set up outgoing email, the top of the page says so. Add an address under **Profile and PIN** → **Email address** (the hint's **Open your profile** link goes there).
 
 ## Assistant
 
