@@ -1042,6 +1042,8 @@ pictures, never uploaded ones (THM-11).
 
 **Deploy.** Nothing visible until S63b; test site after review.
 
+**Done (2026-12-03, branch `s63a-flags`).** `scripts/flag-pictures.ts` (`npm run gen:flag-pictures`), six lossless WebP files (Turkish flag, `wave` and `pole`, flag heights 96/192/384) with `catalogue.ts` and `index.ts` in `src/client/themes/flags/`, `tests/scripts/flag-pictures.test.ts`, THM-12, D-349, ASSETS row, THEMING "National flags". Open: a person reads the regulation's usage rules and colour (D-349 records the builder's reading), the owner's verdict on the sheets (`--review`, composited onto the Explorer and Strawberry Milk mockups at 1536×703), the projector check.
+
 ### S63b Flags in packages
 - A slot may name an app flag (`{ from: 'flag', flag: 'tr', look: 'wave' | 'pole' }`) for the band, a celebration ornament or beside the scene; drawn only in free zones (S56c), upright, never ambient, never under text.
 - The publish tick (S59) reads "no flags except app flags from S63"; an app flag slot never trips the reviewer's `flag` answer (section 1.1).
