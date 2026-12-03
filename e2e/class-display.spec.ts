@@ -55,11 +55,12 @@ test('teacher class display: theme, quote of the day, weather hidden offline', a
 
 /**
  * Simple look (S56f, D-330, THM-7): the class switch reaches the classroom board and the class's
- * student pages as `data-deco="calm"` on <html>. Until S58a it changes only picture themes, so its
+ * student pages as `data-deco="simple"` on <html> (the value of S56a's D-323), and leaving the classroom
+ * puts the teacher area back to `theme`. Until S58a it changes only picture themes, so its
  * switch is hidden on Class settings while the class has an old theme (every theme on main before the
  * S57 stages); the value is set through the API here. Turned off again in `finally` (shared server).
  */
-test('Simple look: the classroom and the student page draw at Calm; the switch hides for an old theme', async ({ browser }) => {
+test('Simple look: the classroom and the student page draw at Calm, the teacher area does not; the switch hides for an old theme', async ({ browser }) => {
   const ctx = await browser.newContext();
   const teacher = await ctx.newPage();
   const officeCtx = await browser.newContext();
@@ -87,12 +88,17 @@ test('Simple look: the classroom and the student page draw at Calm; the switch h
     expect(on.status).toBe(200);
     expect(on.body.simpleLook).toBe(true);
     await teacher.reload();
-    await expect(teacher.locator('html')).toHaveAttribute('data-deco', 'calm');
+    await expect(teacher.locator('html')).toHaveAttribute('data-deco', 'simple');
     await expect(teacher.locator('html')).toHaveAttribute('data-theme', /.+/);
+
+    // Leaving the classroom (in the app, no reload) puts the teacher area back to the theme's own level.
+    await teacher.getByRole('button', { name: 'Teacher area' }).click();
+    await expect(teacher).toHaveURL(/\/teacher/);
+    await expect(teacher.locator('html')).toHaveAttribute('data-deco', 'theme');
 
     // The child's page follows the quietest class.
     await phone.goto(link);
-    await expect(phone.locator('html')).toHaveAttribute('data-deco', 'calm');
+    await expect(phone.locator('html')).toHaveAttribute('data-deco', 'simple');
 
     // Class settings: the switch is not offered while 3-A has an old theme (D-330, until S58a).
     await office.goto('/teacher/classes');
@@ -102,8 +108,8 @@ test('Simple look: the classroom and the student page draw at Calm; the switch h
     await expect(section.getByRole('switch', { name: 'Simple look' })).toHaveCount(0);
 
     expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook: false })).status).toBe(200);
-    await teacher.reload();
-    await expect(teacher.locator('html')).toHaveAttribute('data-deco', 'theme');
+    await phone.reload();
+    await expect(phone.locator('html')).toHaveAttribute('data-deco', 'theme');
   } finally {
     if (classId) await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook: false });
     await ctx.close();

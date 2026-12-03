@@ -31,9 +31,9 @@ export interface DisplayState {
    */
   classScreen: boolean;
   /**
-   * Simple look (S56f, D-330, THM-7): the class (classroom) or one of the child's classes (student
-   * page) tones its theme down to the Calm decoration level. `data-deco` on <html> says so: `calm`
-   * while it is on, `theme` (the theme's own level) otherwise. Off outside those screens.
+   * The class's Simple look (S56a model, D-323; the switch and its value come with S56f, D-330): tones
+   * any picture theme down to Calm (`useDecoLevel`). Mirrored as `<html data-deco="simple">`; v1 themes
+   * draw the same either way.
    */
   simpleLook: boolean;
 }
@@ -57,7 +57,9 @@ function apply() {
   html.dataset.theme = state.theme;
   html.dataset.motion = state.classAnimations ? 'on' : 'off';
   html.dataset.sounds = state.classSounds && state.deviceSounds ? 'on' : 'off';
-  html.dataset.deco = state.simpleLook ? 'calm' : 'theme';
+  // S56a (D-323): the class's Simple look. Components gate their own slots (useDecoLevel); CSS may read
+  // this for engine rules, never as a blanket hide.
+  html.dataset.deco = state.simpleLook ? 'simple' : 'theme';
   html.lang = state.locale;
   html.style.setProperty('--cc-text-scale', String(Math.min(200, Math.max(80, state.textScale)) / 100));
   // For layout rules that only change at a large text size (the admin top bar on a phone, S14i).

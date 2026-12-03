@@ -521,7 +521,9 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
           timezone: d.timezone.trim() || null,
           soundsEnabled: d.soundsEnabled,
           animationsEnabled: d.animationsEnabled,
-          simpleLook: d.simpleLook,
+          // Simple look goes only when it was changed (S56f, D-330), like the theme: its switch is hidden for an
+          // old theme, and a value a teacher set after this dialog opened must not be put back by an unrelated save.
+          simpleLook: cls && d.simpleLook === cls.simpleLook ? undefined : d.simpleLook,
           mainLanguage: d.mainLanguage,
           secondLanguageEnabled: d.secondLanguageEnabled,
           studentPage: d.studentPage,
@@ -554,7 +556,7 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
       <StudentPageLanguageSelect value={d.studentPage} onChange={(v) => set({ studentPage: v })} />
       <Toggle label={t('classes.sounds')} isSelected={d.soundsEnabled} onChange={(v) => set({ soundsEnabled: v })} />
       <Toggle label={t('classes.animations')} description={t('classes.animationsHint')} isSelected={d.animationsEnabled} onChange={(v) => set({ animationsEnabled: v })} />
-      {/* Simple look (S56f, D-330): only for a picture theme until S58a; the stored value is sent back either way. */}
+      {/* Simple look (S56f, D-330): only for a picture theme until S58a; the stored value is kept either way. */}
       {simpleLookApplies(themeOf(d.theme)) ? (
         <Toggle label={t('classDisplay.simpleLook')} description={t('classDisplay.simpleLookHint')} isSelected={d.simpleLook} onChange={(v) => set({ simpleLook: v })} />
       ) : null}

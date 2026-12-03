@@ -404,7 +404,8 @@ export function updateClass(ctx: RequestContext, input: In<typeof C.updateClass>
     if (input.timezone !== undefined) patch.timezone = input.timezone;
     if (input.soundsEnabled !== undefined) patch.soundsEnabled = input.soundsEnabled;
     if (input.animationsEnabled !== undefined) patch.animationsEnabled = input.animationsEnabled;
-    if (input.simpleLook !== undefined) patch.simpleLook = input.simpleLook;
+    // Only a real change is written and audited (S56f, D-330), like the theme above.
+    if (input.simpleLook !== undefined && input.simpleLook !== c.simpleLook) patch.simpleLook = input.simpleLook;
     if (input.mainLanguage !== undefined) patch.mainLanguage = input.mainLanguage;
     if (input.secondLanguageEnabled !== undefined) patch.secondLanguageEnabled = input.secondLanguageEnabled;
     if (input.studentPage !== undefined) Object.assign(patch, studentPagePatch(input.studentPage));

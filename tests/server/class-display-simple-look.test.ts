@@ -4,6 +4,7 @@
  * class editor; the classroom list and the AI tool `list_my_classes` carry it; the student page
  * follows the quietest class; the year rollover copies it. Fictional data only.
  */
+import { v7 } from 'uuid';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
@@ -61,12 +62,16 @@ describe('Simple look on the class (THM-7, D-330)', () => {
     const updated = rows("select before_json, after_json from audit_events where action = 'class.update' and entity_id = ?", made.id)[0]!;
     expect(JSON.parse(String(updated.before_json))).toEqual({ simpleLook: true });
     expect(JSON.parse(String(updated.after_json))).toEqual({ simpleLook: false });
+    // An unchanged value is neither written nor audited (the editor sends it only when changed, too).
+    await ok(s.admin.patch(`/api/admin/classes/${made.id}`, { name: '4-D', simpleLook: false }));
+    const renamed = rows("select before_json, after_json from audit_events where action = 'class.update' and entity_id = ? order by rowid", made.id).at(-1)!;
+    expect(JSON.parse(String(renamed.after_json))).toEqual({ name: '4-D' });
     // Teachers cannot use the administrator's class editor.
     expect((await s.teacherA.patch(`/api/admin/classes/${s.c3a.id}`, { simpleLook: true })).status).toBe(403);
     expect((await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { simpleLook: 1 })).status).toBe(400);
   });
 
-  it('the student page follows the quietest class: on when the class has Simple look on (STU-2)', async () => {
+  it('the student page follows the class of a child in one class; another class does not reach it (STU-2, THM-7)', async () => {
     env = await makeEnv();
     const s = await buildSchool(env);
     const ada = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Ada Kurgu' });
@@ -77,6 +82,29 @@ describe('Simple look on the class (THM-7, D-330)', () => {
     // Another class's switch does not reach a child who is not in it.
     await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { simpleLook: false }));
     await ok(s.admin.patch(`/api/admin/classes/${s.c3b.id}`, { simpleLook: true }));
+    expect((await ok(phone.get('/api/student/page'))).display).toMatchObject({ simpleLook: false });
+  });
+
+  it('a child in two classes: one class with Simple look on is enough, the opposite of motion and sound (STU-2, THM-7)', async () => {
+    env = await makeEnv();
+    const s = await buildSchool(env);
+    const ece = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Ece Kurgu' });
+    // A second current enrolment, in 3-B (only one open enrolment per year, so this one has a later end date).
+    env.db.$client
+      .prepare("insert into enrolments (id, student_id, class_id, school_year_id, from_date, to_date, reason, created_at) values (?, ?, ?, ?, '2026-09-01', '2027-06-30', 'added', ?)")
+      .run(v7(), ece.id, s.c3b.id, s.year.id, env.clock.now());
+    const phone = await openLink(env, await linkUrl(s.teacherA, s.c3a.id, ece.id));
+    expect((await ok(phone.get('/api/student/page'))).className).toBe('3-A, 3-B');
+    expect((await ok(phone.get('/api/student/page'))).display).toMatchObject({ animations: true, sounds: true, simpleLook: false });
+    // 3-B: Simple look on, motion and sound off; 3-A keeps everything as it was.
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3b.id}`, { simpleLook: true, animationsEnabled: false, soundsEnabled: false }));
+    expect((await ok(phone.get('/api/student/page'))).display).toMatchObject({ animations: false, sounds: false, simpleLook: true });
+    // The other way round: only 3-A has it on.
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3b.id}`, { simpleLook: false }));
+    await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { simpleLook: true }));
+    expect((await ok(phone.get('/api/student/page'))).display).toMatchObject({ simpleLook: true });
+    // Neither.
+    await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { simpleLook: false }));
     expect((await ok(phone.get('/api/student/page'))).display).toMatchObject({ simpleLook: false });
   });
 
