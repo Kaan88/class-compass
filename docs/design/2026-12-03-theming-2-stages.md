@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a built (waiting for review; see its Done note). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56f, S56h, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -466,7 +466,7 @@ key** (S56g does) and changes nothing a teacher sees.
 
 **Deploy.** Test site after review; nothing visible changes. Production may take it (main stays deployable, section 5.2).
 
-**Done (S56a, 2026-12-03, waiting for review).** Built as scoped, with these choices: the hue threshold is **50°** and Strawberry Milk's pair is candidate D (accent #b52488 / #911c6d, danger #ab3516 / #892407; the candidates and the reasons are in D-322, the sheet in the S56a review folder); the derived-only pairs are tested for every built-in and example but not yet enforced by the package validator (with the hue rule at S58a); `e2e/theme-builtins.spec.ts` does not read `acceptance.ts` yet (no theme folder has one before S56g); the review tool shoots board and close-up screens only, the other kinds are listed with the stage that brings them.
+**Done (S56a, 2026-12-03, waiting for review).** Built as scoped, with these choices: the hue threshold is **50°** and Strawberry Milk's pair is candidate D (accent #b52488 / #911c6d, danger #ab3516 / #892407; the candidates and the reasons are in D-322, the sheet in the S56a review folder); the derived-only pairs are tested for every built-in and example but not yet enforced by the package validator (with the hue rule at S58a); `e2e/theme-builtins.spec.ts` reads every `acceptance.ts` and checks each picture theme's pattern and scene on the board (skipped until the first S57 folder; skeletons are refused for writes and checked in Vitest); the review tool shoots the board, close-up, End lesson, empty state and picker screens, and lists the celebration and free rectangle (S56c), the student phone (S56d: it needs the test-only signal on the student page's boot response) and the hall board (owner sign-off in S57) with the stage that brings them.
 
 ---
 

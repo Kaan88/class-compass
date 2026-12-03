@@ -781,7 +781,7 @@ device or the owner's look stays open until a person did it.
 - [x] `data-cc-solid` markers and `SOLID_SELECTOR` on the classroom, student page and hall board components with text or controls
 - [x] `areas/theming.ts`, `styles/themes/{base,frame,placement,surfaces}.css`, the `acceptance.ts` model and its data-driven test
 - [x] Theme review tool (`npm run theme:review`, `e2e/review/`, sheets outside the repo, test-only `testHooks` signal) with the smoke sheet of the Deep Sea Calm fixture
-- [ ] `e2e/theme-builtins.spec.ts` reads the acceptance files (when S56g and S57 add them)
+- [x] `e2e/theme-builtins.spec.ts` reads the acceptance files and checks each picture theme's pattern and scene on the board (skipped until an S57 folder exists; skeletons are checked in Vitest)
 - [ ] Linux visual comparison in CI when the change reaches main
 
 **S56g Keys and skeletons** (D-321)
