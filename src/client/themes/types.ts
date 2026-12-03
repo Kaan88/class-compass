@@ -13,6 +13,7 @@ import type { AmbientSpec, ResolvedFrame, SceneAnchor, SceneFit, SceneSmallScree
 import type { Animation } from '../../shared/themePackage/motion.ts';
 import type { ThemePackageSounds } from '../../shared/themePackage/schema.ts';
 import type { MascotPictures } from './mascots/index.tsx';
+import type { FrameSpec } from './pictures/outline.ts';
 import { SOUND_EVENTS, type ColorToken, type IllustrationName, type MascotPose, type MotionName, type SoundEvent, type ThemeColors, type ThemeSoundPack } from '../../shared/themePackage/tokens.ts';
 
 /*
@@ -125,8 +126,18 @@ export interface ThemePictures {
   scene: string;
   pattern: string;
   corner: string;
-  edge: string;
-  header: string;
+  cornerSoft: string;
+  /** The frame engine's declaration (radius, edge preset, border, trim, shadow, corner boxes). */
+  frame: FrameSpec;
+  texture: string;
+  band: string;
+  counterOn: string;
+  counterOff: string;
+  /** Decoration level the theme starts at (an app-defined set of slots). */
+  level: 'calm' | 'balanced' | 'full';
+  /** Frosted-glass card fills (semi-transparent surface with backdrop blur). */
+  glass: boolean;
+  btnRadius: string;
   ambient: ReadonlyArray<{ src: string; kind: 'drift' | 'rise'; size: number }>;
   celebration: readonly string[];
 }

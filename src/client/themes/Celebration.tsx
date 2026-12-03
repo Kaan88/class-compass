@@ -105,8 +105,11 @@ function PictureBurst({ sprites }: { sprites: readonly string[] }) {
   return (
     <div className="cc-pic-burst" aria-hidden="true">
       {Array.from({ length: n }, (_, i) => {
-        const a = (i / n) * Math.PI * 2 + 0.3;
-        const d = 22 + (i % 4) * 9;
+        // Round 2: the pieces fly in the side bands (left and right 12% of the screen), never over the middle.
+        const left = i % 2 === 0;
+        const band = 38 + (i % 5) * 2.2;
+        const dxv = (left ? -1 : 1) * band;
+        const dyv = -34 + ((i * 7) % 9) * 9;
         return (
           <img
             key={i}
@@ -114,7 +117,7 @@ function PictureBurst({ sprites }: { sprites: readonly string[] }) {
             alt=""
             draggable={false}
             className="cc-pic-burst__sprite"
-            style={{ ['--dx' as string]: `${Math.cos(a) * d * 1.5}vw`, ['--dy' as string]: `${Math.sin(a) * d * 0.9 - 8}vh`, width: 56 + (i % 3) * 14, animationDelay: `${(i % 6) * 70}ms` }}
+            style={{ ['--dx' as string]: `${dxv}vw`, ['--dy' as string]: `${dyv}vh`, width: 56 + (i % 3) * 14, animationDelay: `${(i % 6) * 70}ms` }}
           />
         );
       })}

@@ -25,6 +25,8 @@ import type { FrameSurface, ResolvedFrame } from '../../shared/themePackage/engi
 import type { ColorToken } from '../../shared/themePackage/tokens.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { useTheme } from '../themes/index.tsx';
+import { decoLevel, glassOn } from '../themes/pictures/level.ts';
+import { OutlineFrame } from '../themes/pictures/OutlineFrame.tsx';
 
 const tok = (t: ColorToken) => `var(--cc-${t})`;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -399,6 +401,36 @@ function Corners({ f }: { f: ResolvedFrame }) {
  * only, drawn by app.css from `<html data-frame-cards="<edge>">` (with the edge colour in
  * `--cc-frame-edge`). Mounted once by the root layout for the document theme.
  */
+/** SPIKE: sets the picture theme's flags and image variables on <html>; CSS (app.css, "themes drawn as pictures") does the rest. */
+function PictureFlags() {
+  const pics = useTheme().pictures;
+  const key = pics ? pics.texture : '';
+  useEffect(() => {
+    const html = document.documentElement;
+    const names = ['--cc-pic-texture', '--cc-pic-band', '--cc-pic-counter-on', '--cc-pic-counter-off', '--cc-pic-btn-radius'];
+    const clear = () => {
+      delete html.dataset.picDeco;
+      delete html.dataset.picGlass;
+      for (const n of names) html.style.removeProperty(n);
+    };
+    if (!pics) {
+      clear();
+      return;
+    }
+    const url = (u: string) => `url(${u})`;
+    html.dataset.picDeco = decoLevel(pics);
+    if (glassOn(pics)) html.dataset.picGlass = '';
+    else delete html.dataset.picGlass;
+    html.style.setProperty('--cc-pic-texture', url(pics.texture));
+    html.style.setProperty('--cc-pic-band', url(pics.band));
+    html.style.setProperty('--cc-pic-counter-on', url(pics.counterOn));
+    html.style.setProperty('--cc-pic-counter-off', url(pics.counterOff));
+    html.style.setProperty('--cc-pic-btn-radius', pics.btnRadius);
+    return clear;
+  }, [key]);
+  return null;
+}
+
 export function FrameDocumentFlags() {
   const f = useTheme().frame;
   const edge = f && f.apply.includes('cards') && f.edge !== 'none' ? f.edge : null;
@@ -420,7 +452,7 @@ export function FrameDocumentFlags() {
     },
     [],
   );
-  return null;
+  return <PictureFlags />;
 }
 
 /**
@@ -430,25 +462,15 @@ export function FrameDocumentFlags() {
  */
 export function FrameOverlay({ surface, boxKey, theme }: { surface: FrameSurface; boxKey?: BoxKey; theme?: ThemeKey }) {
   const def = useTheme(theme);
-  const f = def.frame;
-  // SPIKE: a theme drawn as pictures: a repeating edge strip on top, a corner ornament, a header strip.
+  // SPIKE round 2: picture themes use the frame engine (OutlineFrame): board boxes with a card and dialogs only.
+  // Student cards, the top bar and the dock get no frame pieces.
   const pics = def.pictures;
   if (pics) {
-    if (surface === 'topBar') return <span className="cc-frame cc-frame--under cc-pic-header" style={{ backgroundImage: `url(${pics.header})` }} aria-hidden="true" />;
-    if (surface !== 'boardBoxes' && surface !== 'studentCards' && surface !== 'dialogs') return null;
-    const small = surface === 'studentCards';
-    return (
-      <>
-        <span className={`cc-frame cc-frame--over cc-pic-edge${small ? ' cc-pic-edge--card' : ''}`} style={{ backgroundImage: `url(${pics.edge})` }} aria-hidden="true" />
-        {small ? null : (
-          <>
-            <img src={pics.corner} alt="" aria-hidden="true" draggable={false} className="cc-frame cc-frame--over cc-frame--detail cc-frame__corner cc-frame__corner--top-right cc-pic-corner" />
-            <img src={pics.corner} alt="" aria-hidden="true" draggable={false} className="cc-frame cc-frame--over cc-frame--detail cc-frame__corner cc-frame__corner--bottom-left cc-pic-corner" />
-          </>
-        )}
-      </>
-    );
+    if (surface !== 'boardBoxes' && surface !== 'dialogs') return null;
+    if (decoLevel(pics) === 'calm') return null;
+    return <OutlineFrame pics={pics} boxKey={boxKey} dialog={surface === 'dialogs'} />;
   }
+  const f = def.frame;
   if (!f || !f.apply.includes(surface)) return null;
   // Student cards are small: the edge only (mockup); ordinary cards too. The top bar has its own
   // content right up to its corners (the class name, Teacher area): the edge only, so a corner never

@@ -9749,13 +9749,12 @@ html[data-cursor='off'] * {
   }
 }
 
-/* ---- SPIKE: themes drawn as pictures ---- */
-.cc-pic-edge { left: 10px; width: calc(100% - 20px); top: -6px; height: 14px; background-repeat: repeat-x; background-size: auto 14px; background-position: left top; }
-.cc-pic-edge--card { left: 4px; width: calc(100% - 8px); top: -5px; height: 9px; background-size: auto 9px; }
-.cc-modal > .cc-pic-edge { top: 0; left: 0; width: 100%; }
-.cc-pic-corner { width: 26px; height: 26px; object-fit: contain; }
-.cc-pic-header { left: 0; right: 0; top: 0; bottom: 0; background-repeat: no-repeat; background-size: 100% 100%; opacity: 0.9; }
-.cc-classroom-bar:has(> .cc-pic-header) { position: relative; isolation: isolate; }
+/* ---- SPIKE round 2: themes drawn as pictures (decoration level and frame option on <html>) ---- */
+/* Shape (Calm and up): button shape from the theme. */
+html[data-pic-deco] .cc-btn { border-radius: var(--cc-pic-btn-radius, var(--cc-radius-sm)); }
+/* Calm: colours and pattern only; no mascot or illustration pictures. */
+html[data-pic-deco='calm'] :is(.cc-mascot, .cc-illustration) { display: none; }
+/* Ambient sprites */
 .cc-pic-ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; transition: opacity 400ms ease-out; }
 .cc-pic-ambient.cc-ambient--contained { position: absolute; }
 body:has(.cc-celebration) .cc-pic-ambient { opacity: 0.3; }
@@ -9764,6 +9763,45 @@ body:has(.cc-celebration) .cc-pic-ambient { opacity: 0.3; }
 .cc-pic-sprite--rise { bottom: 0; animation-name: cc-pic-rise; }
 @keyframes cc-pic-drift { 0% { transform: translate(-10vw, 0) rotate(-4deg); } 25% { transform: translate(25vw, -2.5vh) rotate(3deg); } 50% { transform: translate(60vw, 1.5vh) rotate(-3deg); } 75% { transform: translate(90vw, -2vh) rotate(3deg); } 100% { transform: translate(112vw, 0) rotate(-4deg); } }
 @keyframes cc-pic-rise { 0% { transform: translate(0, 10vh); } 33% { transform: translate(2.5vw, -35vh); } 66% { transform: translate(-2.5vw, -75vh); } 100% { transform: translate(0, -115vh); } }
+/* Celebration burst */
 .cc-pic-burst { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.cc-pic-burst__sprite { position: absolute; left: 50%; top: 45%; height: auto; opacity: 0; animation: cc-pic-burst 2.2s ease-out both; }
+.cc-pic-burst__sprite { position: absolute; left: 50%; top: 55%; height: auto; opacity: 0; animation: cc-pic-burst 2.2s ease-out both; }
 @keyframes cc-pic-burst { 0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; } 15% { opacity: 1; } 70% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1) rotate(180deg); opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 14vh)) scale(0.9) rotate(260deg); opacity: 0; } }
+
+/* Full: card textures (about 55% of the surface colour over the texture), on every card and student card. */
+html[data-pic-deco='full'] :is(.cc-card, .cc-student-card) {
+  background-image: linear-gradient(color-mix(in srgb, var(--cc-surface) 35%, transparent), color-mix(in srgb, var(--cc-surface) 35%, transparent)), var(--cc-pic-texture);
+  background-size: auto, 256px 256px;
+}
+/* Frosted glass (Deep Sea, on request): a semi-transparent surface with backdrop blur over the scene. */
+html[data-pic-deco='full'][data-pic-glass] :is(.cc-lesson-box__body > .cc-card, .cc-lesson-box__body > .cc-counter-panel > .cc-card, .cc-student-card) {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--cc-surface) 78%, transparent);
+  backdrop-filter: blur(10px) saturate(1.15);
+}
+/* Full: the top band is the whole top bar background; the art keeps its right edge when scaled. */
+html[data-pic-deco='full'] .cc-classroom-bar {
+  background: var(--cc-pic-band) right center / cover no-repeat, var(--cc-surface);
+}
+/* Full: themed counter pieces on the class counter row (empty and filled differ in shape). */
+html[data-pic-deco='full'] .cc-lesson-box__body .cc-counterbar:not(.cc-student-card .cc-counterbar) .cc-counterbar__segments { gap: 0.15rem; flex: 0 1 auto; min-width: 0; }
+html[data-pic-deco='full'] .cc-lesson-box__body .cc-counterbar:not(.cc-student-card .cc-counterbar) .cc-counterbar__seg {
+  flex: 0 1 30px;
+  width: 30px;
+  height: 30px;
+  min-width: 0;
+  flex-shrink: 1;
+  border: 0;
+  border-radius: 0;
+  background: var(--cc-pic-counter-off) center / contain no-repeat;
+}
+html[data-pic-deco='full'] .cc-lesson-box__body .cc-counterbar:not(.cc-student-card .cc-counterbar) .cc-counterbar__seg[data-on] { background-image: var(--cc-pic-counter-on); }
+
+/* Frame engine (OutlineFrame): the clip, border, shadow and trim all come from ONE path per box (--cc-outline-clip). The card's
+   own border, radius and shadow step aside where the engine draws them. */
+[data-pic-outline] > .cc-lesson-box__body > :is(.cc-card, .cc-counter-panel > .cc-card) { clip-path: var(--cc-outline-clip); border-color: transparent; border-radius: 0; box-shadow: none; }
+.cc-lesson-box[data-pic-outline] { filter: var(--cc-outline-shadow); }
+.cc-modal[data-pic-outline] { clip-path: var(--cc-outline-clip); border-color: transparent; border-radius: 0; box-shadow: none; }
+.cc-pic-outline { left: 0; top: 0; z-index: 1; overflow: visible; }
+.cc-pic-accent { z-index: -1; object-fit: contain; }
+:is(.cc-lesson-box, .cc-modal):has(:focus-visible) > .cc-pic-outline .cc-pic-trimline { opacity: 0; }

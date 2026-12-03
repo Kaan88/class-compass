@@ -12,6 +12,7 @@ import { useEffect, useSyncExternalStore, type CSSProperties } from 'react';
 import { scenePreserveAspectRatio } from '../../shared/themePackage/engine.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { useTheme } from './index.tsx';
+import { decoLevel } from './pictures/level.ts';
 import type { ThemeDefinition, ThemeSceneLayer } from './types.ts';
 
 /** The phone breakpoint of the app (the `max-width: 40rem` block of app.css). */
@@ -72,7 +73,8 @@ export function sceneLayers(def: Pick<ThemeDefinition, 'scene'>, small: boolean)
 export function ThemeScene({ theme, contained = false, documentFlag = false }: { theme?: ThemeKey; contained?: boolean; documentFlag?: boolean }) {
   const def = useTheme(theme);
   const small = useSmallScreen();
-  const layers = sceneLayers(def, small);
+  // SPIKE: Calm shows no scene.
+  const layers = def.pictures && decoLevel(def.pictures) === 'calm' ? [] : sceneLayers(def, small);
   const on = layers.length > 0;
   useEffect(() => {
     if (!documentFlag || typeof document === 'undefined') return;

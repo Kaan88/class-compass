@@ -21,6 +21,7 @@ import type { ThemeKey } from '../../shared/themes.ts';
 import { useDisplay, useReducedMotion } from '../lib/display.ts';
 import { motionMode, useTheme } from './index.tsx';
 import type { ThemeDefinition } from './types.ts';
+import { decoLevel } from './pictures/level.ts';
 
 /** Highest backing-store ratio of the ambient canvas (the classroom PC's 1.25 is below it). */
 export const AMBIENT_MAX_DPR = 2;
@@ -213,7 +214,7 @@ export function ThemeAmbient({ theme, contained = false, motion }: { theme?: The
     return startAmbient(canvas, spec, mode);
     // The spec object may be rebuilt with the same content; restart only when it really changed.
   }, [specKey, mode, def.key]);
-  if (def.pictures) return mode === 'full' ? <PictureAmbient sprites={def.pictures.ambient} contained={contained} /> : null;
+  if (def.pictures) return mode === 'full' && decoLevel(def.pictures) === 'full' ? <PictureAmbient sprites={def.pictures.ambient} contained={contained} /> : null;
   if (!spec) return null;
   return <canvas ref={ref} className={`cc-ambient${contained ? ' cc-ambient--contained' : ''}`} aria-hidden="true" data-testid="theme-ambient" data-mode={mode} data-preset={spec.preset} />;
 }
