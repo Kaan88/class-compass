@@ -4,14 +4,15 @@
  * cloth look only darkens and lightens (no hue shift), moves each column as a whole (never stretched) by a
  * few percent, and every stored file stays inside its byte limit.
  */
-import { readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
-  CLOTH, FLAG_DIR, TR_FLAG_RED, TR_FLAG_TABLE, clothAmplitude, clothLight, clothOffset, clothSource, flagColourAt,
-  renderFlag, repositoryRoots, reviewFolder, shade, turkishFlagGeometry, turkishFlagSvg,
+  CLOTH, FLAG_DIR, REVIEW_BOARDS, SLEEVE, TR_FLAG_RED, TR_FLAG_TABLE, clothAmplitude, clothLight, clothOffset, clothSource,
+  flagColourAt, inPolygon, parseFlagArgs, renderFlag, renderFlagRaw, repositoryRoots, reviewFolder, shade, turkishFlagGeometry,
+  turkishFlagSvg,
 } from '../../scripts/flag-pictures.ts';
 import {
   FLAG_HEIGHTS, FLAG_KEYS, FLAG_LOOKS, FLAG_MAX_BYTES, FLAG_WAVE_AMPLITUDE, flagBox, flagFileName, flagHeightFor,
@@ -133,6 +134,20 @@ describe('THM-12 cloth procedure', () => {
   });
 });
 
+describe('THM-12 the emblem keeps its form', () => {
+  it('the cloth tilts the star by at most about 12 degrees (D-349 states it), in both looks', () => {
+    const g = turkishFlagGeometry(1);
+    const du = 1e-4;
+    let worst = 0;
+    for (const look of FLAG_LOOKS)
+      for (let u = g.star.cx - g.star.r; u <= g.star.cx + g.star.r; u += 0.002) {
+        const slope = (clothOffset(look, u + du, g.length) - clothOffset(look, u - du, g.length)) / (2 * du);
+        worst = Math.max(worst, Math.abs(slope));
+      }
+    expect((Math.atan(worst) * 180) / Math.PI).toBeLessThanOrEqual(12);
+  });
+});
+
 describe('THM-12 stored flag pictures', () => {
   const expected = FLAG_KEYS.flatMap((k) => FLAG_LOOKS.flatMap((l) => FLAG_HEIGHTS.map((h) => ({ k, l, h, file: flagFileName(k, l, h) }))));
 
@@ -239,10 +254,31 @@ describe('THM-12 stored flag pictures', () => {
           if (flagColourAt(g, u, v) !== 'white') continue;
           const { dark } = clothLight(look, u, v, g.length);
           const grey = shade([255, 255, 255], dark * CLOTH.whiteFold, 0)[0];
-          // The star (towards the fly) gets no fold shadow at all, only the bottom edge's fall.
-          if (u > 0.7) expect(dark - CLOTH.fall * v, `${look} star ${u.toFixed(3)},${v.toFixed(3)}`).toBeLessThan(1e-9);
+          // The star (every pixel of it, from its hoist point on) gets no fold shadow at all, only the bottom edge's fall.
+          if (inPolygon(g.star.points, u, v)) expect(dark - CLOTH.fall * v, `${look} star ${u.toFixed(3)},${v.toFixed(3)}`).toBeLessThan(1e-9);
           expect(grey, `${look} ${u.toFixed(3)},${v.toFixed(3)}`).toBeGreaterThanOrEqual(225);
         }
+  });
+
+  it("the pole look's white sleeve has a visible edge on a light surface, and stays white in its middle", () => {
+    for (const h of FLAG_HEIGHTS) {
+      const raw = renderFlagRaw('tr', 'pole', h);
+      const box = flagBox('tr', 'pole');
+      const at = (u: number, v: number) => {
+        const i = (Math.floor((v - box.top) * h) * raw.width + Math.floor((u - box.left) * h)) * 4;
+        return [raw.data[i]!, raw.data[i + 1]!, raw.data[i + 2]!, raw.data[i + 3]!];
+      };
+      const mid = -1 / 60;
+      // Middle of the sleeve: white.
+      expect(Math.min(...at(mid, 0.5).slice(0, 3)), `${h} middle`).toBeGreaterThanOrEqual(245);
+      // Its top and bottom rim: a neutral hairline, darker than a cream surface (#f7f3ea).
+      for (const v of [0.5 / h, 1 - 0.5 / h]) {
+        const px = at(mid, v);
+        expect(Math.max(...px.slice(0, 3)) - Math.min(...px.slice(0, 3)), `${h} rim ${v}`).toBeLessThanOrEqual(1);
+        expect(px[0]!, `${h} rim ${v}`).toBeLessThanOrEqual(225);
+      }
+    }
+    expect(SLEEVE.rimDark).toBeLessThan(0.5);
   });
 
   it('the files are what the script draws today (no hand edits), at every size', { timeout: 120_000 }, async () => {
@@ -271,7 +307,8 @@ describe('THM-12 stored flag pictures', () => {
 });
 
 describe('THM-12 review sheets stay out of the repository', () => {
-  it('refuses a review folder inside the checkout or the main checkout, and accepts one outside', () => {
+  // Each call without `roots` asks git; a loaded machine needs more than the default 5 s.
+  it('refuses a review folder inside the checkout or the main checkout, and accepts one outside', { timeout: 30_000 }, () => {
     const roots = repositoryRoots();
     expect(roots[0]).toBe(path.resolve(FLAG_DIR, '..', '..', '..', '..'));
     for (const root of roots) {
@@ -284,5 +321,32 @@ describe('THM-12 review sheets stay out of the repository', () => {
     expect(() => reviewFolder(path.join(main, 'sheets'), [worktree, main])).toThrow(/outside the repository/u);
     expect(reviewFolder(path.join(os.tmpdir(), 'cc-review-S63a'), [worktree, main])).toBe(path.join(os.tmpdir(), 'cc-review-S63a'));
     expect(reviewFolder(path.join(os.tmpdir(), 'cc-review-S63a'))).toBe(path.join(os.tmpdir(), 'cc-review-S63a'));
+    // A folder inside whose name starts with two dots is still inside.
+    for (const root of roots) expect(() => reviewFolder(path.join(root, '..sheets'), roots)).toThrow(/outside the repository/u);
+    expect(() => reviewFolder(path.join(main, '..sheets'), [worktree, main])).toThrow(/outside the repository/u);
+    // The parent folder itself is outside.
+    expect(reviewFolder(path.dirname(main), [main])).toBe(path.dirname(main));
+  });
+
+  it('the command line refuses a missing value, an unknown option and a review without its mockups', { timeout: 30_000 }, () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'cc-flag-args-'));
+    try {
+      const sheets = path.join(tmp, 'sheets');
+      expect(parseFlagArgs([], {})).toEqual({ out: undefined, review: undefined, mockups: undefined });
+      expect(() => parseFlagArgs(['--review'], {})).toThrow();
+      expect(() => parseFlagArgs(['--out'], {})).toThrow();
+      expect(() => parseFlagArgs(['--review', '--mockups', tmp], {})).toThrow();
+      expect(() => parseFlagArgs(['--review='], {})).toThrow(/needs a value/u);
+      expect(() => parseFlagArgs(['--sheets', sheets], {})).toThrow();
+      expect(() => parseFlagArgs(['--review', sheets], {})).toThrow(/mockup root/u);
+      // An empty mockup root: every missing mockup is an error before anything is written.
+      expect(() => parseFlagArgs(['--review', sheets, '--mockups', tmp], {})).toThrow(/mockup missing/u);
+      expect(() => parseFlagArgs(['--review', sheets], { CC_MOCKUP_DIR: tmp })).toThrow(/mockup missing/u);
+      // Inside the checkout: refused.
+      expect(() => parseFlagArgs(['--review', path.join(FLAG_DIR, 'sheets'), '--mockups', tmp], {})).toThrow(/outside the repository/u);
+      expect(REVIEW_BOARDS.map((b) => b.name)).toEqual(['explorer', 'strawberry-milk']);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

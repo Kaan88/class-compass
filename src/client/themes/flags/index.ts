@@ -5,8 +5,10 @@
  * `alt` (a flag carries meaning) and never under text or controls.
  *
  * Usage rules every caller keeps (D-349): show the picture whole and at its own aspect (no crop, no
- * stretch, no `object-fit: cover`), never tinted, filtered, mirrored, rotated or animated, nothing drawn or
- * written over it, never as a floor, footer strip or background pattern.
+ * stretch, no `object-fit: cover`), never tinted, filtered, faded, mirrored, rotated or animated (in a
+ * celebration it appears and goes without a transition), nothing drawn or written over it, never under text
+ * or controls, never as a floor, footer strip or background pattern. No package places a flag until a person
+ * has checked these rules against the regulation (D-349).
  */
 import trWave96 from './tr-wave-96.webp';
 import trWave192 from './tr-wave-192.webp';
