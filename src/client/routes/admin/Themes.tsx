@@ -9,7 +9,7 @@
  * colours, presets and numbers become tokens, art goes through the SVG sanitiser and `SvgTree`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearch } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
@@ -420,12 +420,23 @@ function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string })
   );
 }
 
-/** Every preview of one theme: classroom, student home, board, mascot and art, celebration, sounds, contrast. */
-export function ThemePackagePreview({ themeKey, onClose }: { themeKey: string; onClose?: () => void }) {
+/**
+ * Every preview of one theme: classroom, student home, board, mascot and art, celebration, sounds, contrast.
+ * `focusOnOpen` (S56h, D-351: opened from a theme approval email or notice) scrolls the preview into view and
+ * moves keyboard focus to its heading; `actions` sit beside the heading (the draft's Enable and Delete).
+ */
+export function ThemePackagePreview({ themeKey, onClose, focusOnOpen = false, actions }: { themeKey: string; onClose?: () => void; focusOnOpen?: boolean; actions?: ReactNode }) {
   const { t } = useI18n();
   useCustomThemesVersion();
   const def = themeOf(themeKey);
   const labels = useThemeLabels(def);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const h = heading.current;
+    if (!focusOnOpen || !h) return;
+    h.focus({ preventScroll: true });
+    h.closest('section')?.scrollIntoView?.({ block: 'start' });
+  }, [focusOnOpen, themeKey]);
   const [celebrate, setCelebrate] = useState(0);
   // The preview's own Motion on/off (S17a): starts like this device (off with reduced motion).
   const [motion, setMotion] = useState<AmbientMode>(() => (motionMode(getDisplay()) === 'full' ? 'full' : 'still'));
@@ -440,9 +451,10 @@ export function ThemePackagePreview({ themeKey, onClose }: { themeKey: string; o
   return (
     <section className="cc-card cc-stack" aria-labelledby="theme-preview-title" data-testid="theme-package-preview">
       <div className="cc-row cc-theme-preview-head">
-        <h3 className="cc-h3" id="theme-preview-title">
+        <h3 className="cc-h3" id="theme-preview-title" ref={heading} tabIndex={-1}>
           {t('themes.preview.heading', { name: labels.name })}
         </h3>
+        {actions}
         {onClose ? <Button onPress={onClose}>{t('themes.preview.close')}</Button> : null}
       </div>
       <p className="cc-muted">{labels.description}</p>
@@ -612,22 +624,36 @@ export function ThemesPage() {
   const q = useQuery({ queryKey: THEMES_KEY, queryFn: () => call(Th.listCustomThemes, {}) });
   const [shown, setShown] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Summary | null>(null);
-  // `?draft=<key>` (S56h, D-351): the theme approval email and notice open that theme's preview.
+  // `?draft=<key>` (S56h, D-351): the theme approval email and notice open that theme's preview, with focus
+  // on its heading and the draft's Enable and Delete beside it. The parameter is then taken out of the
+  // address (so a reload or the administrator's own delete does not read as "no longer here").
   const { draft } = useSearch({ strict: false }) as { draft?: string };
+  const navigate = useNavigate();
   const opened = useRef<string | null>(null);
+  /** The draft the link opened (its preview takes focus and shows the decision buttons). */
+  const [fromLink, setFromLink] = useState<string | null>(null);
+  /** The key the link named when the theme was already gone. */
+  const [draftGone, setDraftGone] = useState<string | null>(null);
 
-  const showPreview = async (key: string, scroll = false) => {
+  const showPreview = async (key: string, fromDraftLink = false) => {
     const r = await run(() => call(Th.getCustomTheme, { key }));
     if (r && registerThemePackage(r.package, 'preview', previewKey(key))) {
       setShown(previewKey(key));
-      if (scroll) requestAnimationFrame(() => document.querySelector('[data-testid="theme-package-preview"]')?.scrollIntoView({ block: 'start' }));
+      setFromLink(fromDraftLink ? key : null);
     }
   };
-  const draftMissing = Boolean(draft && q.data && !q.data.themes.some((x) => x.key === draft));
   useEffect(() => {
-    if (!draft || !q.data || opened.current === draft) return;
+    if (!draft) {
+      // The link is taken out of the address once handled: a later link to the same draft opens it again.
+      opened.current = null;
+      return;
+    }
+    if (!q.data || opened.current === draft) return;
     opened.current = draft;
     if (q.data.themes.some((x) => x.key === draft)) void showPreview(draft, true);
+    else setDraftGone(draft);
+    // Keep the scroll position: the preview has just scrolled itself into view.
+    void navigate({ to: '/admin/themes', search: {}, replace: true, resetScroll: false });
     // Once per `draft`, when the list is there (`showPreview` is a new function on every render).
   }, [draft, q.data]);
   const exportBuiltin = (def: ThemeDefinition) => {
@@ -644,11 +670,12 @@ export function ThemesPage() {
     if (done && !enable) removeCustomTheme(s.key);
   };
   const themes = q.data?.themes ?? [];
+  const linked = fromLink ? themes.find((x) => x.key === fromLink) : undefined;
   return (
     <main className="cc-page cc-stack" data-testid="admin-themes">
       <h1 className="cc-h1">{t('themes.title')}</h1>
       <p className="cc-muted">{t('themes.intro')}</p>
-      {draftMissing ? <Alert kind="warning">{t('themes.draftGone', { key: draft ?? '' })}</Alert> : null}
+      {draftGone ? <Alert kind="warning">{t('themes.draftGone', { key: draftGone })}</Alert> : null}
 
       <section className="cc-card cc-stack" aria-labelledby="builtin-themes-title">
         <h2 className="cc-h2" id="builtin-themes-title">
@@ -739,7 +766,24 @@ export function ThemesPage() {
         />
       </section>
 
-      {shown ? <ThemePackagePreview themeKey={shown} onClose={() => setShown(null)} /> : null}
+      {shown ? (
+        <ThemePackagePreview
+          themeKey={shown}
+          onClose={() => setShown(null)}
+          focusOnOpen={fromLink !== null && shown === previewKey(fromLink)}
+          actions={linked && shown === previewKey(linked.key) && linked.status === 'draft' ? (
+            <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
+              <Button size="small" variant="primary" onPress={() => void setStatus(linked, true)} data-testid="theme-preview-enable">
+                {t('themes.action.enable')}
+              </Button>
+              <Button size="small" variant="danger" onPress={() => setDeleting(linked)} data-testid="theme-preview-delete">
+                <IconTrash />
+                {t('themes.action.delete')}
+              </Button>
+            </div>
+          ) : null}
+        />
+      ) : null}
 
       <ImportPanel onSaved={(key) => void showPreview(key)} />
 
@@ -757,6 +801,7 @@ export function ThemesPage() {
           removeCustomTheme(key);
           removeCustomTheme(previewKey(key));
           if (shown === previewKey(key)) setShown(null);
+          if (fromLink === key) setFromLink(null);
           setDeleting(null);
           await qc.invalidateQueries({ queryKey: THEMES_KEY });
           await qc.invalidateQueries({ queryKey: AVAILABLE_THEMES_KEY });

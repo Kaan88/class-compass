@@ -20,7 +20,8 @@
  * the audit record exists, so the write committed; the account is still active with an address and the
  * switch on; the draft still waits). There is no job table: a process that stops between the commit and
  * the send loses that email (the in-app notice stays), and a failed send is not retried (as D-231). One
- * send attempt per queued job, never two.
+ * send attempt per queued job, never two. A failed attempt logs the fixed code `theme_email_failed` (never
+ * an address or the SMTP error) through the reporter `main.ts` sets, as D-231's summary does.
  *
  * The emails use the shared layout (D-316) in the recipient's language and carry the theme's name and the
  * proposing teacher's name only: never the package, a picture or anything a student made. Their links stay
@@ -68,6 +69,12 @@ type Deps = Pick<AppDeps, 'db' | 'now' | 'config' | 'mailer'>;
 
 const inFlight = new Set<Promise<void>>();
 
+/** Where a failed send is reported: a fixed code only. `main.ts` points it at the app logger. */
+let reportFailure: (code: 'theme_email_failed') => void = (code) => console.warn(`theme email: ${code}`);
+export function setThemeEmailReporter(report: (code: 'theme_email_failed') => void): void {
+  reportFailure = report;
+}
+
 /** Tests: resolves when every queued theme email was tried. */
 export async function themeEmailsIdle(): Promise<void> {
   while (inFlight.size) await Promise.allSettled([...inFlight]);
@@ -80,7 +87,8 @@ function queue(deps: Deps, job: Job): void {
     setImmediate(() => {
       void send(deps, job)
         .catch(() => {
-          // One attempt only (D-351). The address and the error stay out of logs and the database.
+          // One attempt only (D-351). A fixed code: the address and the error stay out of logs and the database.
+          reportFailure('theme_email_failed');
         })
         .finally(resolve);
     });

@@ -793,6 +793,19 @@ Decision D-344; THM-9; migration `0053_s60_picture_connection` (seven added colu
 - [ ] A monthly money ceiling (needs real prices)
 - [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
 
+## S56h Theme approval emails (owner 2026-12-03)
+
+Decision D-351, requirement THM-13 (provisional number, see the Theming 2 brief). A short section of its own until the Theming 2 section is on main.
+
+- [x] Administrators: the notice `themeApproval` and one email per waiting draft (shared layout, the administrator's language, theme and teacher names only, one button to the draft), with the switch "Email me when a theme waits for approval" (default on) on Admin → Notifications
+- [x] The emailed link opens the draft's preview on Admin → Themes with focus on its heading and the draft's Enable and Delete; signed out, sign-in returns there (D-318)
+- [x] The teacher: the personal notice `themeDecided` under "Your themes" and an email (its own switch, default on) when an administrator enables or deletes their draft; nothing for an administrator's own draft
+- [x] The helpers `notifyThemeApproval` and `notifyThemeDecision` for S59, S61 and S62b
+- [x] Server, client and end-to-end tests with fake mail, EN and TR
+- [x] Mail is sent after the write with one attempt, logged as `theme_email_failed` when it fails; no job table, so a restart between the write and the send loses that email (the notice stays) — the owner has not yet accepted this against the brief's "as D-315 does"
+- [ ] Review of the stage
+- [ ] Check both emails in real Gmail, Apple Mail and Outlook inboxes in English and Turkish
+
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
 - [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money

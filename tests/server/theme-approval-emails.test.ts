@@ -16,7 +16,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tx } from '../../src/server/db/client.ts';
 import { customThemes, notifications, users } from '../../src/server/db/schema.ts';
 import { createFileMailer } from '../../src/server/lib/mailer.ts';
-import { notifyThemeApproval, themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
+import { digestContent } from '../../src/server/modules/notifications/digest.ts';
+import { notifyThemeApproval, setThemeEmailReporter, themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
 import { Client, makeEnv, seedUser, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 
@@ -114,9 +115,11 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
     const after = await ok(s.admin.get('/api/admin/notifications'));
     expect(after.items[0]).toMatchObject({ read: true, theme: { status: 'enabled' } });
     expect(after.unread).toBe(0);
-    // Once deleted, the notice still reads, with no name and no state.
+    // Once deleted, the notice still reads: no state, but the name and the proposer from the audit records.
     await ok(s.admin.req('DELETE', '/api/admin/themes/teacher-autumn', { confirm: 'teacher-autumn' }));
-    expect((await ok(s.admin.get('/api/admin/notifications'))).items[0].theme).toEqual({ key: 'teacher-autumn', name: null, status: null });
+    const gone = (await ok(s.admin.get('/api/admin/notifications'))).items[0];
+    expect(gone.theme).toEqual({ key: 'teacher-autumn', name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' }, status: null });
+    expect(gone.person).toEqual({ id: s.ayse.id, displayName: 'Test ayse.teacher' });
     // Teachers cannot read the administrators' notices or switch.
     expect((await s.teacherA.get('/api/admin/notifications')).status).toBe(403);
     expect((await s.teacherA.get('/api/admin/notification-settings')).status).toBe(403);
@@ -162,6 +165,25 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
     expect(mail!.html).not.toContain('<b onmouseover');
     expect(mail!.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(mail!.text).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  it('a failed send is tried once and logs the fixed code theme_email_failed, never the address or the error (D-351)', async () => {
+    await env.app.close();
+    let attempts = 0;
+    env = await makeEnv({}, { mailer: { send: () => { attempts += 1; return Promise.reject(new Error('smtp down for root.admin@example.org')); } } });
+    s = await buildSchool(env);
+    setUser(s.adminUser.id, { email: 'root.admin@example.org' });
+    const codes: unknown[][] = [];
+    setThemeEmailReporter((...args: unknown[]) => void codes.push(args));
+    try {
+      await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith('teacher-autumn') }));
+      await themeEmailsIdle();
+      expect(attempts).toBe(1);
+      expect(codes).toEqual([['theme_email_failed']]);
+      expect(rowsOf(s.adminUser.id, 'themeApproval')).toHaveLength(1);
+    } finally {
+      setThemeEmailReporter(() => {});
+    }
   });
 
   it('works without a mailer: the notice is written and nothing is sent', async () => {
@@ -248,6 +270,16 @@ describe('the teacher hears the decision (S56h, D-351, THM-13)', () => {
     await ok(s.admin.req('DELETE', '/api/admin/themes/left-school', { confirm: 'left-school' }));
     expect(rowsOf(s.mehmet.id, 'themeDecided')).toEqual([]);
     expect(await mails()).toEqual([]);
+  });
+
+  it('the daily digest counts the decision like any notice the teacher has on, as it counts lessonAutoEnded (D-351)', async () => {
+    await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith('teacher-autumn') }));
+    env.clock.advance(60_000);
+    await ok(s.admin.post('/api/admin/themes/teacher-autumn/enable'));
+    const content = digestContent(env.deps, s.ayse.id, 0);
+    expect(content.byCategory).toEqual({ themeDecided: 1 });
+    expect(content.byStudent).toEqual([]);
+    expect(digestContent(env.deps, s.mehmet.id, 0).total).toBe(0);
   });
 
   it("nothing when the administrator decides their own draft or one an administrator imported", async () => {

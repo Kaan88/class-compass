@@ -12,7 +12,7 @@ import type { AdminNotificationItem } from '../../../shared/contracts/notificati
 import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, isAdminCategory, type AdminCategory } from '../../../shared/notifications.ts';
 import { SIGN_IN_EVENT_KINDS } from '../../../shared/signInAlerts.ts';
 import { tx } from '../../db/client.ts';
-import { customThemes, notifications, signInSummaries, users } from '../../db/schema.ts';
+import { auditEvents, customThemes, notifications, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
@@ -46,17 +46,40 @@ export const ADMIN_DETAILS: Readonly<Record<AdminCategory, ((deps: Pick<AppDeps,
 
 const ThemeName = z.object({ en: z.string(), tr: z.string() }).partial();
 
-/** `themeApproval` rows (S56h, D-351): each theme as it is now and the teacher who proposed it. */
+const DeletedName = z.object({ name: z.object({ en: z.string(), tr: z.string() }) });
+
+/**
+ * `themeApproval` rows (S56h, D-351): each theme as it is now and the teacher who proposed it. A deleted
+ * theme has no state; its name comes from its latest `theme.delete` record and the proposer from its
+ * latest `theme.propose` record, so a declined draft's notice still says what it was and who asked.
+ */
 function themesOf(db: Pick<AppDeps, 'db'>['db'], rows: readonly Row[]) {
   const keys = [...new Set(rows.flatMap((r) => (r.category === 'themeApproval' && r.entityId ? [r.entityId] : [])))];
-  const themes = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, createdBy: customThemes.createdBy }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
+  const live = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, createdBy: customThemes.createdBy }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
+  const themes: Array<{ key: string; status: (typeof live)[number]['status'] | null; name: { en?: string; tr?: string } | null; createdBy: string | null }> = live.map((t) => ({
+    key: t.key, status: t.status, createdBy: t.createdBy, name: ThemeName.safeParse((t.packageJson as { name?: unknown }).name).data ?? null,
+  }));
+  const goneKeys = keys.filter((k) => !live.some((t) => t.key === k));
+  if (goneKeys.length) {
+    // Newest first: the first record per key is the latest one.
+    const records = db.select({ action: auditEvents.action, entityId: auditEvents.entityId, actorType: auditEvents.actorType, actorId: auditEvents.actorId, beforeJson: auditEvents.beforeJson }).from(auditEvents)
+      .where(and(eq(auditEvents.entity, 'custom_theme'), inArray(auditEvents.entityId, goneKeys), inArray(auditEvents.action, ['theme.propose', 'theme.delete'])))
+      .orderBy(desc(auditEvents.at), desc(auditEvents.id)).all();
+    for (const key of goneKeys) {
+      const deleted = records.find((r) => r.entityId === key && r.action === 'theme.delete');
+      const proposed = records.find((r) => r.entityId === key && r.action === 'theme.propose');
+      let name: { en: string; tr: string } | null = null;
+      try {
+        name = DeletedName.safeParse(JSON.parse(deleted?.beforeJson ?? 'null')).data?.name ?? null;
+      } catch {
+        // An unreadable record: the notice shows the key.
+      }
+      themes.push({ key, status: null, name, createdBy: proposed?.actorType === 'user' ? proposed.actorId : null });
+    }
+  }
   const ids = [...new Set(themes.flatMap((t) => (t.createdBy ? [t.createdBy] : [])))];
   const teachers = new Map((ids.length ? db.select({ id: users.id, displayName: users.displayName, role: users.role }).from(users).where(inArray(users.id, ids)).all() : []).filter((u) => u.role === 'teacher').map((u) => [u.id, { id: u.id, displayName: u.displayName }]));
-  return new Map(themes.map((t) => [t.key, {
-    name: ThemeName.safeParse((t.packageJson as { name?: unknown }).name).data ?? null,
-    status: t.status,
-    proposer: (t.createdBy ? teachers.get(t.createdBy) : undefined) ?? null,
-  }]));
+  return new Map(themes.map((t) => [t.key, { name: t.name, status: t.status, proposer: (t.createdBy ? teachers.get(t.createdBy) : undefined) ?? null }]));
 }
 
 /** Rows an administrator sees at most on the page (newest first). */

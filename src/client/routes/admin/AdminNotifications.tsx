@@ -149,7 +149,7 @@ export function AdminNotificationsPage() {
                   {view.hint ? <p className="cc-muted">{t(view.hint)}</p> : null}
                   {view.aboutTheme && i.theme ? (
                     <>
-                      <p className="cc-notifications__snippet">{t('notifications.admin.themeName', { theme: (i.theme.name && pickText(i.theme.name, locale)) || i.theme.key })}</p>
+                      <p data-testid="admin-notification-theme">{t('notifications.admin.themeName', { theme: (i.theme.name && pickText(i.theme.name, locale)) || i.theme.key })}</p>
                       <p className="cc-muted">{t(`notifications.admin.themeState.${i.theme.status ?? 'gone'}`)}</p>
                     </>
                   ) : null}

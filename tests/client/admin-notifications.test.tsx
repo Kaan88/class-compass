@@ -196,7 +196,12 @@ describe('A theme waits for approval (S56h, D-351; THM-13)', () => {
     ];
     render(wrap('en'));
     const [enabled, gone] = (await screen.findAllByTestId('admin-notification-item')).map((r) => within(r));
+    // The title never contradicts the state line under it: it says who proposed, not that it still waits.
+    expect(enabled!.getByText(en['notifications.adminItem.themeApproval'].replace('{name}', 'Deniz Öğretmen'))).toBeTruthy();
+    expect(enabled!.queryByText(/waits for/u)).toBeNull();
     expect(enabled!.getByText(en['notifications.admin.themeState.enabled'])).toBeTruthy();
+    // The theme's name is plain text, not the italic snippet style used for a student's own words.
+    expect(enabled!.getByTestId('admin-notification-theme').className).not.toContain('snippet');
     expect(enabled!.getByRole('link', { name: en['notifications.admin.openThemes'] }).getAttribute('href')).toBe('/admin/themes');
     expect(gone!.getByText(en['notifications.adminItem.themeApprovalUnknown'])).toBeTruthy();
     expect(gone!.getByText(en['notifications.admin.themeName'].replace('{theme}', 'old-draft'))).toBeTruthy();

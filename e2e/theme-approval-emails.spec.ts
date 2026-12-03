@@ -1,7 +1,8 @@
 /**
  * Theme approvals by email (S56h, D-351; THM-13) in the browser, with the e2e server's file mailbox
  * (CC_TEST_MAIL_DIR, test-only). The English teacher proposes a theme; the administrator gets an email
- * whose button opens Admin → Themes with the draft's preview open, and a notice on Admin → Notifications
+ * whose button opens Admin → Themes with the draft's preview open (signed out: after signing in, D-318; the
+ * preview's heading takes focus and holds the draft's Enable and Delete), and a notice on Admin → Notifications
  * beside the "Email me when a theme waits for approval" switch. Enabling the draft emails the teacher, whose
  * notifications page lists it under "Your themes" with a button to Class settings. The theme is deleted
  * and both notices are marked read in `finally`. Fictional demo data only.
@@ -9,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { api, login } from './helpers.ts';
+import { api, login, PASSWORD, submitSignIn } from './helpers.ts';
 import { mailsTo, waitForMail } from './mail.ts';
 
 const KEY = 'e2e-harvest-draft';
@@ -38,25 +39,47 @@ test('a proposed theme reaches the administrator by email and notice; the teache
     expect(mail.text).toContain('Deniz Akın (English)');
     const link = /https?:\/\/\S+\/admin\/themes\?draft=[A-Za-z0-9-]+/u.exec(mail.text)![0];
     expect(new URL(link).searchParams.get('draft')).toBe(KEY);
-    await admin.goto(new URL(link).pathname + new URL(link).search);
+    const linkPath = new URL(link).pathname + new URL(link).search;
+
+    // Signed out (a fresh browser), the button leads through sign-in and back to the draft (D-318).
+    const outCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const out = await outCtx.newPage();
+      await out.goto(linkPath);
+      await expect(out).toHaveURL(/\/login\?next=/u);
+      await out.getByLabel('Username').fill('admin');
+      await out.getByLabel('Password').fill(PASSWORD);
+      await submitSignIn(out);
+      const outPreview = out.getByTestId('theme-package-preview');
+      await expect(outPreview).toBeVisible();
+      await expect(outPreview.getByRole('heading', { name: 'Preview: E2E Harvest' })).toBeFocused();
+      await expect(out.getByTestId('theme-preview-decide')).toBeVisible();
+    } finally {
+      await outCtx.close();
+    }
+
+    await admin.goto(linkPath);
     const preview = admin.getByTestId('theme-package-preview');
     await expect(preview).toBeVisible();
-    await expect(preview.getByRole('heading', { name: 'Preview: E2E Harvest' })).toBeVisible();
+    await expect(preview.getByRole('heading', { name: 'Preview: E2E Harvest' })).toBeFocused();
+    await expect(preview.getByTestId('theme-preview-enable')).toBeInViewport();
+    // The link is taken out of the address once the draft is open.
+    await expect(admin).toHaveURL(/\/admin\/themes$/u);
     await expect(admin.getByTestId(`theme-proposed-${KEY}`)).toContainText('Deniz Akın (English)');
 
     // The notice on Admin → Notifications, with the switch below the list.
     await admin.goto('/admin/notifications');
     const row = admin.getByTestId('admin-notification-item').filter({ hasText: 'E2E Harvest' });
-    await expect(row).toContainText('Deniz Akın (English) proposed a theme that waits for your approval');
+    await expect(row).toContainText('Deniz Akın (English) proposed a theme');
     await expect(row).toContainText('Still waiting');
     await expect(row.getByRole('link', { name: 'Open the draft' })).toHaveAttribute('href', `/admin/themes?draft=${KEY}`);
     const settings = admin.getByTestId('admin-notification-settings');
     await expect(settings.getByRole('switch', { name: /Email me when a theme waits for approval/u })).toBeChecked();
 
-    // Approve on Admin → Themes: the teacher gets an email and a notice in "Your themes".
+    // Approve from the draft's preview: the teacher gets an email and a notice in "Your themes".
     await row.getByRole('link', { name: 'Open the draft' }).click();
-    await expect(admin).toHaveURL(new RegExp(`/admin/themes\\?draft=${KEY}`, 'u'));
-    await admin.getByTestId(`theme-enable-${KEY}`).click();
+    await admin.getByTestId('theme-preview-enable').click();
+    await expect(admin.getByTestId('theme-preview-decide')).toHaveCount(0);
     const decided = await waitForMail(TEACHER_MAIL, teacherBefore + 1);
     expect(decided.subject).toBe('Class Compass: your theme was approved');
     expect(decided.text).toContain('E2E Harvest');

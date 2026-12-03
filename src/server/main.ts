@@ -11,6 +11,7 @@ import { SOURCE_SWEEP_MS, sweepUnusedImportSources } from './modules/import/swee
 import { LESSON_SWEEP_MS, sweepForgottenLessons } from './modules/lessons/autoEnd.ts';
 import { setSettleErrorReporter } from './modules/lessons/service.ts';
 import { runNotificationTick, TICK_MS as NOTIFICATION_TICK_MS } from './modules/notifications/digest.ts';
+import { setThemeEmailReporter } from './modules/notifications/themeEmails.ts';
 import { flushSignInEvents, SIGN_IN_FLUSH_MS } from './modules/auth/signInAlerts.ts';
 import { migrateWithSnapshot, writeServerLock } from './ops/backup.ts';
 
@@ -33,6 +34,8 @@ const sweepExports = () => void cleanupExpiredExports(config, Date.now()).catch(
 sweepExports();
 const exportSweep = setInterval(sweepExports, 5 * 60_000);
 exportSweep.unref();
+// A theme approval or decision email that could not be sent (S56h, D-351): a fixed code, no address.
+setThemeEmailReporter((code) => app.log.warn({ code }, 'theme email'));
 // Notifications every 5 minutes: teacher digest, admin sign-in summary and retention.
 let notificationTickRunning = false;
 const notificationTick = () => {

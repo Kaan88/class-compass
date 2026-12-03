@@ -120,12 +120,14 @@ export const AdminNotificationItem = z.object({
   category: z.enum(ADMIN_CATEGORIES),
   /**
    * The account the notice is about (a category whose rule has `aboutPerson`), or for `themeApproval` the
-   * teacher who proposed the theme; null for the others and when it no longer exists.
+   * teacher who proposed the theme (from its proposal record once the theme is deleted); null for the others
+   * and when it no longer exists.
    */
   person: z.object({ id: z.string(), displayName: z.string() }).nullable(),
   /**
-   * `themeApproval` (S56h, D-351): the theme as it is now: its key, its name (null once deleted) and its
-   * status (`draft` = still waiting; null once deleted). Null for every other category.
+   * `themeApproval` (S56h, D-351): the theme as it is now: its key, its name (once deleted, the name its
+   * deletion record kept; null if none) and its status (`draft` = still waiting; null once deleted). Null
+   * for every other category.
    */
   theme: z.object({ key: z.string(), name: LocalizedText.nullable(), status: z.enum(['draft', 'enabled', 'disabled']).nullable() }).nullable(),
   /** The school day it is about (school timezone), for the daily categories. */
