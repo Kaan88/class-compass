@@ -80,8 +80,10 @@ export function renderEmail(origin: string, content: EmailContent): { subject: s
       case 'button': {
         const href = escape(urlOf(block.url));
         const label = escape(block.label);
+        // Outlook's VML button needs a fixed width: about 9.5 px per character of 16 px bold text plus padding.
+        const msoWidth = Math.min(520, Math.max(200, Math.round(block.label.length * 9.5 + 48)));
         return `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding:2px 0 20px;">
-          <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="height:46px;v-text-anchor:middle;width:276px;" arcsize="16%" stroke="f" fillcolor="${ACCENT}"><w:anchorlock/><center style="color:#ffffff;font-family:Segoe UI,Arial,sans-serif;font-size:16px;font-weight:bold;">${label}</center></v:roundrect><![endif]-->
+          <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="height:46px;v-text-anchor:middle;width:${msoWidth}px;" arcsize="16%" stroke="f" fillcolor="${ACCENT}"><w:anchorlock/><center style="color:#ffffff;font-family:Segoe UI,Arial,sans-serif;font-size:16px;font-weight:bold;">${label}</center></v:roundrect><![endif]-->
           <!--[if !mso]><!--><a href="${href}" style="display:inline-block;background:${ACCENT};color:#ffffff;border-radius:8px;padding:12px 20px;font-size:16px;line-height:22px;font-weight:700;text-decoration:none;text-align:center;overflow-wrap:anywhere;">${label}</a><!--<![endif]-->
         </td></tr></table>`;
       }
