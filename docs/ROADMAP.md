@@ -771,6 +771,14 @@ Decision D-349; THM-12. A Claude builder, three Claude reviews; Fable review ope
 - [ ] The owner's verdict on the flag review sheets
 - [ ] Flags checked on the classroom projector
 
+## S56f Simple look (Theming 2, 2026-12-03)
+
+Decision D-330; brief `docs/design/2026-12-03-theming-2-stages.md` → S56f. S56a moves these boxes into its Theming 2 section.
+
+- [x] `classes.simple_look` (an added column, default off) in the Display page and the admin class editor, audited as `class.display`, copied by the year rollover, in `list_my_classes` and `list_classes`
+- [x] The classroom and the student page get `data-deco="simple"` (the student page follows the quietest class); the switch shows only for picture themes until S58a
+- [ ] A Full theme draws as Calm with Simple look on (e2e) and the visual gate against `A/shots4/deepsea-level-calm.png`: wait for S56a's `useDecoLevel` and S57b
+
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
 - [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money
