@@ -36,6 +36,7 @@ import { notify, resolveNotifications } from '../../lib/notify.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { isPinUnlocked } from '../../lib/http.ts';
 import { attendanceStamp, dailyFor, lessonAttendanceCounts, markAllPresentCore, rosterWithAttendance, setDailyCore } from '../attendance/service.ts';
+import { dispatchLessonAutoEndEmail } from '../notifications/lessonEmails.ts';
 import { closedDatesBetween, closureOn } from '../school/closures.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
@@ -325,6 +326,7 @@ export function settleLesson(deps: AppDeps, row: LessonRow | string): LessonRow 
       audit(deps.db, SYSTEM, { action: 'lesson.auto_end', entity: 'lesson', entityId: lesson.id, after: { contextId: lesson.contextId, localDate: lesson.localDate, endedAt: endAt, stageReached: ended.stageIndex, skippedSteps: skipped } }, now);
       closeLessonNotices(deps, lesson.id, ['lessonStillRunning']);
       notify(deps, { category: 'lessonAutoEnded', studentId: null, subjectId: null, contextId: lesson.contextId, entity: 'lesson', entityId: lesson.id });
+      dispatchLessonAutoEndEmail(deps, lesson.id);
       return ended;
     }
     if (due === 'remind') {

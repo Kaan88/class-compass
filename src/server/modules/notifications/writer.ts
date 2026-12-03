@@ -18,7 +18,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { NotificationCategory } from '../../../shared/notifications.ts';
 import { isIsoDate, localDate } from '../../../domain/dates.ts';
 import { ADMIN_CATEGORY_RULES, CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate, type AdminCategory, type AdminCategoryRule } from '../../../shared/notifications.ts';
-import { classes, notifications, subjects, teachingContexts, users } from '../../db/schema.ts';
+import { classes, lessonAutoEndEmails, notifications, subjects, teachingContexts, users } from '../../db/schema.ts';
 import { newId } from '../../lib/crypto.ts';
 import type { NotifyDeps, NotifyEvent } from '../../lib/notify.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
@@ -139,7 +139,14 @@ export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
   const date = localDate(now, getSchoolSettings(deps.db).timezone);
   const add = Math.max(1, Math.floor(e.count ?? 1));
   for (const [userId, c] of recipients) {
-    if (!categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) continue;
+    const settings = getUserSetting(deps.db, userId, 'notifications.settings');
+    if (!categoryOn(settings, e.category)) continue;
+    if (e.category === 'lessonAutoEnded' && e.entity === 'lesson' && e.entityId && settings.lessonAutoEndedEmail) {
+      const recipient = deps.db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get();
+      if (recipient?.email) {
+        deps.db.insert(lessonAutoEndEmails).values({ lessonId: e.entityId, userId, status: 'pending' }).onConflictDoNothing().run();
+      }
+    }
     const existing = isAggregate(e.category) && e.studentId !== null
       ? deps.db
           .select()

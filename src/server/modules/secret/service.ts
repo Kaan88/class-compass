@@ -24,6 +24,7 @@ import { pickFair, seededRank } from '../../../domain/rotation.ts';
 import type * as C from '../../../shared/contracts/secret.ts';
 import { SECRET_DEFAULT_COUNT, SECRET_MAX_COUNT, type RevealedSelection, type SecretDrawResult, type SecretLessonState, type SecretReveal } from '../../../shared/contracts/secret.ts';
 import { initials, sortByName } from '../../../shared/text/turkish.ts';
+import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { lessons, secretRounds, secretSelections, students, teachingContexts } from '../../db/schema.ts';
 import { emitStudentActivity } from '../../lib/activity.ts';
@@ -477,6 +478,17 @@ export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<ty
 
 /** `canApplyLate` of the step: the late answers are accepted only under the one late rule (`mayFillInSecret`). */
 export const secretCanApplyLate = (ctx: RequestContext, lesson: LessonRow): boolean => mayFillInSecret(ctx, lesson);
+
+/** The round needs a reveal or a result. Only the step label leaves this module. */
+export function missingSecretEmailStep(db: Db, lesson: LessonRow): MessageKey | null {
+  const round = liveRound(db, lesson.id);
+  if (!round?.selectedCount) return null;
+  if (round.revealedAt === null) return 'email.lesson.step.secretReveal';
+  const missing = db.select({ id: secretSelections.id }).from(secretSelections)
+    .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.status, 'revealed'), isNull(secretSelections.outcome)))
+    .get();
+  return missing ? 'email.lesson.step.secretResults' : null;
+}
 
 /**
  * Lesson close hook (D-010): a round that was never revealed (abandoned lesson, or the module was

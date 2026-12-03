@@ -1871,6 +1871,21 @@ export const notificationDigests = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.localDate] })],
 );
 
+/** Automatic-end mail jobs and attempt markers (D-315). No address or mail content is stored. */
+export const lessonAutoEndEmails = sqliteTable(
+  'lesson_auto_end_emails',
+  {
+    lessonId: text('lesson_id').notNull().references(() => lessons.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['pending', 'sending', 'sent', 'failed', 'skipped'] }).notNull(),
+    attemptedAt: integer('attempted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.lessonId, t.userId] }),
+    index('lesson_auto_end_emails_pending').on(t.lessonId).where(sql`status = 'pending'`),
+  ],
+);
+
 /**
  * Counters of failed sign-ins and lockouts (S43, D-231): one row per hour (`bucket`, the start of the
  * hour in epoch milliseconds) and kind, with a number. Nothing about who: no address, login, IP or

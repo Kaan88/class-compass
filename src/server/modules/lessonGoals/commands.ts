@@ -6,7 +6,7 @@ import { LessonGoalCommands, LessonGoalEndInput, LessonGoalStartInput } from '..
 import { command } from '../../lib/commands.ts';
 import { endLessonStep } from '../lessons/endSteps.ts';
 import { startLessonStep } from '../lessons/startSteps.ts';
-import { applyEndGoal, applyStartGoal, lessonHasGoal, setGoal } from './service.ts';
+import { applyEndGoal, applyStartGoal, goalOf, lessonHasGoal, setGoal } from './service.ts';
 
 /** Listed in the manifest; registered once by installModules() (D-069). */
 export const lessonGoalsCommands = [command({ type: 'lessonGoals.set', payload: LessonGoalCommands['lessonGoals.set'], handle: (ctx, p, meta) => setGoal(ctx, p, meta) })];
@@ -15,4 +15,7 @@ export const lessonGoalsCommands = [command({ type: 'lessonGoals.set', payload: 
 export const lessonGoalStartStep = startLessonStep({ key: 'lessonGoal', module: 'lessonGoals', order: 85, input: LessonGoalStartInput, apply: (ctx, lesson, data, info) => applyStartGoal(ctx, lesson, data, info) });
 
 /** Before the core reflection (100), after the module steps about students (40–70). Only with a goal. */
-export const lessonGoalEndStep = endLessonStep({ key: 'lessonGoal', module: 'lessonGoals', order: 90, input: LessonGoalEndInput, when: lessonHasGoal, apply: applyEndGoal });
+export const lessonGoalEndStep = endLessonStep({
+  key: 'lessonGoal', module: 'lessonGoals', order: 90, input: LessonGoalEndInput, when: lessonHasGoal, apply: applyEndGoal,
+  missingEmailStep: (db, lesson) => goalOf(db, lesson.id)?.outcome === null ? 'email.lesson.step.goal' : null,
+});

@@ -6,4 +6,4 @@
  */
 import '../../shared/i18n/areas/staff.ts';
 
-export { pickText, translate, type Locale } from '../../shared/i18n/index.ts';
+export { formatDate, pickText, translate, type Locale } from '../../shared/i18n/index.ts';

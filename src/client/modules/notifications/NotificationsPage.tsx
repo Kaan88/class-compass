@@ -8,7 +8,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import * as C from '../../../shared/contracts/notifications.ts';
 import type { NotificationItem, NotificationSettingsView } from '../../../shared/contracts/notifications.ts';
 import { formatDate, pickText, type MessageKey } from '../../../shared/i18n/index.ts';
@@ -233,8 +233,9 @@ function NotificationSettingsForm() {
 function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
   const { t } = useI18n();
   const run = useRun();
-  const [draft, setDraft] = useState<NotificationSettings>({ categories: initial.categories, digest: initial.digest });
-  useEffect(() => setDraft({ categories: initial.categories, digest: initial.digest }), [initial]);
+  const [draft, setDraft] = useState<NotificationSettings>({
+    categories: initial.categories, digest: initial.digest, lessonAutoEndedEmail: initial.lessonAutoEndedEmail,
+  });
   const setCat = (c: NotificationCategory, on: boolean) => setDraft((d) => ({ ...d, categories: { ...d.categories, [c]: on } }));
   const setDigest = (patch: Partial<NotificationSettings['digest']>) => setDraft((d) => ({ ...d, digest: { ...d.digest, ...patch } }));
   return (
@@ -258,24 +259,33 @@ function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
         ))}
       </section>
       <section className="cc-card cc-stack">
-        <h2 className="cc-h2">{t('notifications.settings.digest')}</h2>
-        <p className="cc-muted">{t('notifications.settings.digestHint')}</p>
+        <h2 className="cc-h2">{t('notifications.settings.email')}</h2>
         {!initial.hasEmail ? <Alert kind="warning">{t('notifications.settings.noEmail')}</Alert> : !initial.emailReady ? <Alert kind="warning">{t('notifications.settings.noMail')}</Alert> : null}
-        <Toggle label={t('notifications.settings.digestOn')} isSelected={draft.digest.enabled} onChange={(v) => setDigest({ enabled: v })} />
-        <Select
-          label={t('notifications.settings.hour')}
-          value={String(draft.digest.hour)}
-          onChange={(v) => setDigest({ hour: Number(v) })}
-          disabled={!draft.digest.enabled}
-          items={HOURS.map((h) => ({ id: String(h), label: `${String(h).padStart(2, '0')}:00` }))}
-        />
         <Toggle
-          label={t('notifications.settings.includeNames')}
-          description={t('notifications.settings.includeNamesHint')}
-          isSelected={draft.digest.includeNames}
-          isDisabled={!draft.digest.enabled}
-          onChange={(v) => setDigest({ includeNames: v })}
+          label={t('notifications.settings.lessonAutoEndedEmail')}
+          description={t('notifications.settings.lessonAutoEndedEmailHint')}
+          isSelected={draft.lessonAutoEndedEmail}
+          onChange={(v) => setDraft((d) => ({ ...d, lessonAutoEndedEmail: v }))}
         />
+        <fieldset className="cc-fieldset cc-stack">
+          <legend className="cc-h3">{t('notifications.settings.digest')}</legend>
+          <p className="cc-muted">{t('notifications.settings.digestHint')}</p>
+          <Toggle label={t('notifications.settings.digestOn')} isSelected={draft.digest.enabled} onChange={(v) => setDigest({ enabled: v })} />
+          <Select
+            label={t('notifications.settings.hour')}
+            value={String(draft.digest.hour)}
+            onChange={(v) => setDigest({ hour: Number(v) })}
+            disabled={!draft.digest.enabled}
+            items={HOURS.map((h) => ({ id: String(h), label: `${String(h).padStart(2, '0')}:00` }))}
+          />
+          <Toggle
+            label={t('notifications.settings.includeNames')}
+            description={t('notifications.settings.includeNamesHint')}
+            isSelected={draft.digest.includeNames}
+            isDisabled={!draft.digest.enabled}
+            onChange={(v) => setDigest({ includeNames: v })}
+          />
+        </fieldset>
       </section>
       <div>
         <Button type="submit" variant="primary">

@@ -6,6 +6,7 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  html: string;
 }
 
 /** Outgoing mail. Injected through AppDeps so tests use a fake transport (D-015). */
@@ -38,7 +39,7 @@ export function createSmtpMailer(config: Config): Mailer {
   const transport = nodemailer.createTransport(smtpTransportOptions(config));
   return {
     async send(msg) {
-      await transport.sendMail({ from: config.SMTP_FROM || config.SMTP_USER, to: msg.to, subject: msg.subject, text: msg.text });
+      await transport.sendMail({ from: config.SMTP_FROM || config.SMTP_USER, ...msg });
     },
   };
 }
@@ -48,7 +49,7 @@ export const emailResetEnabled = (deps: Pick<AppDeps, 'config' | 'mailer'>) => B
 
 /**
  * Test-only fake transport for the e2e server (S13b): each email becomes one JSON file in `dir`
- * (`<time>-<n>.json` with to/subject/text). Used only when NODE_ENV=test and CC_TEST_MAIL_DIR is set;
+ * (`<time>-<n>.json` with to/subject/text/html). Used only when NODE_ENV=test and CC_TEST_MAIL_DIR is set;
  * no real SMTP is ever contacted by tests.
  */
 export function createFileMailer(dir: string): Mailer {

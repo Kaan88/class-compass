@@ -358,6 +358,13 @@
       "when": 1796228267350,
       "tag": "0050_s51_character_art",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1796290194217,
+      "tag": "0051_s54_lesson_emails",
+      "breakpoints": true
     }
   ]
 }

@@ -86,7 +86,9 @@ describe('changing the own email address (S35, D-214)', () => {
     const mail = mailer.sent[0]!;
     expect(mail.to).toBe('ayse.new@school.example');
     expect(mail.subject).toContain('confirm your new email address');
-    expect(mail.text).not.toContain('http');
+    // D-316: the footer may link to profile settings. The code remains the only proof.
+    expect(mail.text.match(/https?:\/\/\S+/gu)).toEqual([`${env.config.origins.main}/teacher/profile`]);
+    expect(mail.html).toContain(codeFrom(mail.text));
     // Nothing has changed yet; Profile can offer the code form again after a reload (masked address).
     expect(await ok(s.teacherA.get(OWN))).toEqual({ email: 'ayse@school.example', pendingTo: 'a***@school.example' });
 
@@ -95,13 +97,15 @@ describe('changing the own email address (S35, D-214)', () => {
     expect(me).not.toHaveProperty('email');
     expect(await ok(s.teacherA.get(OWN))).toEqual({ email: 'ayse.new@school.example', pendingTo: null });
     expect(row(s.ayse.id).emailVerifiedAt).toBe(env.clock.now());
-    // The notice to the old address: no link, no new address.
+    // Only a settings link. The old address must never receive the new address or proof.
     expect(mailer.sent).toHaveLength(2);
     const notice = mailer.sent[1]!;
     expect(notice.to).toBe('ayse@school.example');
     expect(notice.subject).toContain('was changed');
     expect(notice.text).toContain('administrator');
-    expect(notice.text).not.toMatch(/https?:|ayse\.new|\d{6}/u);
+    expect(notice.text.match(/https?:\/\/\S+/gu)).toEqual([`${env.config.origins.main}/teacher/profile`]);
+    expect(notice.text + notice.html).not.toMatch(/ayse\.new|#token=/u);
+    expect(notice.text).not.toMatch(/\n\d{6}\n/u);
     // Audited with the old and the new address (as the administrator's edit records them), never the code.
     const entry = env.db.$client.prepare("select before_json b, after_json a from audit_events where action = 'auth.email_change'").all() as Array<{ b: string; a: string }>;
     expect(entry).toHaveLength(1);

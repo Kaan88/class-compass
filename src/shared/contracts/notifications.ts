@@ -8,7 +8,7 @@
  * current word lists would block. No private notes, no Secret Student data, no blocked words.
  */
 import { z } from 'zod';
-import { ADMIN_CATEGORIES, NotificationCategory, NotificationGroup, NotificationSettings, NOTIFICATION_ENTITIES } from '../notifications.ts';
+import { ADMIN_CATEGORIES, NotificationCategory, NotificationGroup, NotificationSettings, NotificationSettingsInput, NOTIFICATION_ENTITIES } from '../notifications.ts';
 import { LocalizedText, endpoint, Empty } from './define.ts';
 import { Id, TimeZone } from './school.ts';
 
@@ -98,7 +98,7 @@ export const setNotificationSettings = endpoint({
   method: 'PUT',
   path: '/api/teacher/notification-settings',
   access: 'teacher',
-  input: NotificationSettings,
+  input: NotificationSettingsInput,
   output: NotificationSettingsView,
 });
 

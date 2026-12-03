@@ -489,12 +489,18 @@ export function assistantStamp(ctx: RequestContext, context: ContextRow): string
 }
 
 /** End Lesson step 'assistantThanks' (optional). */
+/** The same eligibility for the thank-you write and the reminder about a missing thank-you. */
+export function unthankedAssistant(db: Db, lesson: LessonRow): AssignmentRow | undefined {
+  // No assistant on a closure day (a make-up lesson, D-186).
+  if (closedDatesBetween(db, lesson.localDate, lesson.localDate).has(lesson.localDate)) return;
+  const row = getAssignment(db, lesson.contextId, lesson.localDate);
+  return row && effective(row) && !row.thankedAt ? row : undefined;
+}
+
 export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<typeof C.AssistantEndStepInput>): void {
   if (!data.thanked) return;
-  // No assistant on a closure day (a make-up lesson, D-186).
-  if (closedDatesBetween(ctx.db, lesson.localDate, lesson.localDate).has(lesson.localDate)) return;
-  const row = getAssignment(ctx.db, lesson.contextId, lesson.localDate);
-  if (!row || !effective(row) || row.thankedAt) return;
+  const row = unthankedAssistant(ctx.db, lesson);
+  if (!row) return;
   const now = ctx.now();
   ctx.db
     .update(assistantAssignments)

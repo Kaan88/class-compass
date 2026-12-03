@@ -741,6 +741,13 @@ The creator stays; every part is now a picture layer from the owner's set. Decis
 - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (only win32 regenerated)
 - [ ] Test site, then production only on the owner's word
 
+## S54 Unfinished-lesson emails and the HTML email layout (owner 2026-12-03)
+
+- [x] Email the current teacher shortly after a lesson ends by itself, with the actual fill-in deadline, applicable missing steps and the teacher-area link (D-315).
+- [x] Add the default-on teacher preference and a persistent one-attempt claim per lesson and teacher. Cover recipient, privacy, localization, failure and duplicate suppression with fake mail (D-315).
+- [x] Use the shared HTML and plain-text layout for all app mail, with fictional EN and TR previews at both widths and in both colour schemes (D-316).
+- [ ] Check delivery and rendering in real Gmail, Apple Mail and Outlook inboxes in both languages, including dark mode and the Outlook button.
+
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
 - [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money

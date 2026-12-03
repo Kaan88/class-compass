@@ -6,7 +6,7 @@
 import { SecretCommands, SecretEndStepInput } from '../../../shared/contracts/secret.ts';
 import { command } from '../../lib/commands.ts';
 import { endLessonStep } from '../lessons/endSteps.ts';
-import { draw, endStep, recordOutcome, redactSecretReplay, redraw, reveal, secretCanApplyLate } from './service.ts';
+import { draw, endStep, missingSecretEmailStep, recordOutcome, redactSecretReplay, redraw, reveal, secretCanApplyLate } from './service.ts';
 
 /** Listed in the manifest; registered once by installModules() (D-069). */
 export const secretCommands = [
@@ -27,5 +27,6 @@ export const secretEndStep = endLessonStep({
   input: SecretEndStepInput,
   apply: endStep,
   canApplyLate: secretCanApplyLate,
+  missingEmailStep: missingSecretEmailStep,
   hasAnswer: (data) => Boolean((data as { outcomes?: unknown[] }).outcomes?.length),
 });

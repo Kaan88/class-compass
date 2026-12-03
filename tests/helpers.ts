@@ -35,6 +35,7 @@ export interface TestEnv {
 export class FakeMailer implements Mailer {
   sent: MailMessage[] = [];
   async send(msg: MailMessage) {
+    if (!msg.text.trim() || !msg.html.startsWith('<!doctype html>')) throw new Error('D-316: outgoing app mail must have both layout parts');
     this.sent.push(msg);
   }
 }

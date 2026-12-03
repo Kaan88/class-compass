@@ -20,6 +20,7 @@ import { flushSignInEvents, hasQueuedBefore } from '../auth/signInAlerts.ts';
 import { tx } from '../../db/client.ts';
 import { notifications, signInEvents, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
+import { renderEmail } from '../../lib/emailTemplate.ts';
 import { newId } from '../../lib/crypto.ts';
 import { translate, type Locale } from '../../lib/i18n.ts';
 import { notify } from '../../lib/notify.ts';
@@ -93,14 +94,27 @@ export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, l
   });
 }
 
-/** The plain-text email: counts by kind and the window, nothing about who; in the administrator's language. */
-function signInSummaryMail(locale: Locale, s: SummaryContent & { timezone: string }, link: string) {
+/** Counts by kind and the window, in the administrator's language. */
+export function signInSummaryMail(locale: Locale, s: SummaryContent & { timezone: string }, origin: string) {
   const format = dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: s.timezone, ...SIGN_IN_WINDOW_DATE_OPTIONS });
-  const lines = SIGN_IN_EVENT_KINDS.filter((k) => s.counts[k]).map((k) => `- ${translate(locale, `signInAlert.kind.${k}`, { count: s.counts[k]! })}`);
-  return {
+  const lines = SIGN_IN_EVENT_KINDS.filter((k) => s.counts[k]).map((k) => translate(locale, `signInAlert.kind.${k}`, { count: s.counts[k]! }));
+  const heading = translate(locale, 'email.signInSummary.heading');
+  const link = new URL('/admin/notifications', origin).href;
+  return renderEmail(origin, {
+    locale,
     subject: translate(locale, 'email.signInSummary.subject'),
-    text: translate(locale, 'email.signInSummary.body', { total: s.total, from: format.format(s.window.from), to: format.format(s.window.to), lines: lines.join('\n'), link }),
-  };
+    heading, preheader: heading,
+    blocks: [
+      { kind: 'paragraph', text: translate(locale, 'email.signInSummary.intro', { total: s.total, from: format.format(s.window.from), to: format.format(s.window.to) }) },
+      { kind: 'list', items: lines },
+      { kind: 'paragraph', text: translate(locale, 'email.signInSummary.countsOnly') },
+      { kind: 'button', label: translate(locale, 'email.notifications.action'), url: link },
+    ],
+    footer: {
+      reason: translate(locale, 'email.signInSummary.reason'),
+      settings: { label: translate(locale, 'email.profile.action'), url: new URL('/admin/profile', origin).href },
+    },
+  });
 }
 
 /** Email each eligible recipient once. Log codes only, never a recipient address or SMTP error. */
@@ -111,7 +125,6 @@ export async function mailSignInSummary(deps: AppDeps, summary: SignInSummaryRes
     log('signin_summary_mail_off');
     return;
   }
-  const link = `${deps.config.origins.main}/admin/notifications`;
   for (const id of summary.recipients) {
     await yieldToEventLoop();
     // An address, role or preference may have changed while a previous send was in flight.
@@ -120,9 +133,8 @@ export async function mailSignInSummary(deps: AppDeps, summary: SignInSummaryRes
     // Only an address a mail has proven (an administrator's edit leaves it unverified until then): the
     // counts go nowhere else. The in-app notice does not depend on it (second review, 2026-11-30).
     if (!admin?.email || admin.verifiedAt === null || !categoryOn(getUserSetting(deps.db, id, 'notifications.settings'), 'signInAlert')) continue;
-    const mail = signInSummaryMail(admin.locale, summary, link);
     try {
-      await mailer.send({ to: admin.email, ...mail });
+      await mailer.send({ to: admin.email, ...signInSummaryMail(admin.locale, summary, deps.config.origins.main) });
     } catch {
       log('signin_summary_mail_failed');
     }

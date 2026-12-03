@@ -5,7 +5,7 @@ import type { Db } from '../../db/client.ts';
 import { authAttempts, mcpTokens, oneTimeTokens, sessions, users } from '../../db/schema.ts';
 import { revokeOAuthForUser } from '../mcp/oauth/store.ts';
 import { tx } from '../../db/client.ts';
-import { translate } from '../../lib/i18n.ts';
+import { authEmail } from '../../lib/authEmail.ts';
 import { emailResetEnabled } from '../../lib/mailer.ts';
 import { audit } from '../../lib/audit.ts';
 import type { AppDeps, Actor, SessionRow, UserRow } from '../../lib/context.ts';
@@ -567,12 +567,10 @@ export function requestPasswordReset(deps: AppDeps, emailInput: string): void {
     });
     if (!sent) continue;
     const link = `${new URL(deps.config.PUBLIC_ORIGIN).origin}/reset-password#token=${token}`;
-    const locale = user.locale;
     void deps
       .mailer!.send({
         to: user.email!,
-        subject: translate(locale, 'email.reset.subject'),
-        text: translate(locale, 'email.reset.body', { name: user.displayName, link }),
+        ...authEmail(deps.config.origins.main, user, { kind: 'reset', link }),
       })
       .catch(() => {
         /* delivery failures are not reported to the requester (no enumeration) */

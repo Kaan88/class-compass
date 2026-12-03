@@ -16,10 +16,10 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { NotificationItem, NotificationSettingsView } from '../../../shared/contracts/notifications.ts';
-import { CATEGORY_MODULE, groupOf, isGiveEntity, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettings } from '../../../shared/notifications.ts';
+import { CATEGORY_MODULE, groupOf, isGiveEntity, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettings, type NotificationSettingsInput } from '../../../shared/notifications.ts';
 import { findRiskyWord } from '../../../shared/text/textQuality.ts';
 import { sortByName } from '../../../shared/text/turkish.ts';
-import type { Db } from '../../db/client.ts';
+import { tx, type Db } from '../../db/client.ts';
 import { evidence, goalEntries, goals, lessons, notifications, studentAchievements, teachingContexts } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
@@ -260,7 +260,12 @@ function settingsView(ctx: RequestContext, s: NotificationSettings): Notificatio
 
 export const getSettings = (ctx: RequestContext) => settingsView(ctx, getUserSetting(ctx.db, requireUser(ctx).id, 'notifications.settings'));
 
-export function setSettings(ctx: RequestContext, input: NotificationSettings) {
-  setUserSetting(ctx.db, requireUser(ctx).id, 'notifications.settings', input, ctx.now());
-  return getSettings(ctx);
+export function setSettings(ctx: RequestContext, input: NotificationSettingsInput) {
+  const userId = requireUser(ctx).id;
+  return tx(ctx.db, () => {
+    const lessonAutoEndedEmail = input.lessonAutoEndedEmail ?? getUserSetting(ctx.db, userId, 'notifications.settings').lessonAutoEndedEmail;
+    const settings = { ...input, lessonAutoEndedEmail };
+    setUserSetting(ctx.db, userId, 'notifications.settings', settings, ctx.now());
+    return settingsView(ctx, settings);
+  });
 }

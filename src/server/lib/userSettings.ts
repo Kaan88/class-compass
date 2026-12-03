@@ -31,7 +31,7 @@ export const USER_SETTINGS = {
   'reports.defaultView.teacher': setting(ViewRef, DEFAULT_VIEW_REF),
   /** The same for the admin area's "By class and subject" reports. */
   'reports.defaultView.admin': setting(ViewRef, DEFAULT_VIEW_REF),
-  /** S14e3 (D-155): which notification categories the teacher gets, and the daily email digest (off by default). */
+  /** Notification categories, daily digest (off by default), and automatic-end email (on by default). */
   'notifications.settings': setting(NotificationSettings, DEFAULT_NOTIFICATION_SETTINGS),
   /** S16c (D-165): the last classroom screen seen by this account (removable module `displayInfo`; not a preference, account metadata only the admin sees). */
   'displayInfo.lastSeen': setting(DisplayInfoRecord, EMPTY_DISPLAY_INFO),
@@ -59,7 +59,7 @@ export function getUserSetting<K extends UserSettingKey>(db: Db, userId: string,
 }
 
 /** Validates and stores the value (throws a ZodError on an invalid value: a programming error). */
-export function setUserSetting<K extends UserSettingKey>(db: Db, userId: string, key: K, value: UserSettingValue<K>, now: number): void {
+export function setUserSetting<K extends UserSettingKey>(db: Db, userId: string, key: K, value: z.input<(typeof USER_SETTINGS)[K]['schema']>, now: number): void {
   const valid = USER_SETTINGS[key].schema.parse(value);
   db.insert(userSettings)
     .values({ userId, key, valueJson: valid, updatedAt: now })

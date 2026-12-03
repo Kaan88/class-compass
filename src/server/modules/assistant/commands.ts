@@ -4,9 +4,12 @@ import { command } from '../../lib/commands.ts';
 import { assistantStartStep as applyStartStep, checkDuty } from './duties.ts';
 import { endLessonStep } from '../lessons/endSteps.ts';
 import { startLessonStep } from '../lessons/startSteps.ts';
-import { endStep } from './service.ts';
+import { endStep, unthankedAssistant } from './service.ts';
 
-export const assistantEndStep = endLessonStep({ key: 'assistantThanks', module: 'assistant', order: 60, input: AssistantEndStepInput, apply: endStep });
+export const assistantEndStep = endLessonStep({
+  key: 'assistantThanks', module: 'assistant', order: 60, input: AssistantEndStepInput, apply: endStep,
+  missingEmailStep: (db, lesson) => unthankedAssistant(db, lesson) ? 'email.lesson.step.assistant' : null,
+});
 
 /** Duty ticks given on the Start Lesson screen (S14b, D-149); per-day data, so also on a resumed lesson. */
 export const assistantStartStep = startLessonStep({ key: 'assistant', module: 'assistant', order: 20, input: AssistantStartStepInput, onResume: true, apply: (ctx, lesson, data, info) => applyStartStep(ctx, lesson, data, info) });

@@ -28,7 +28,7 @@
  */
 import crypto from 'node:crypto';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
-import { translate } from '../../lib/i18n.ts';
+import { authEmail } from '../../lib/authEmail.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { authAttempts, oneTimeTokens, sessions, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
@@ -36,7 +36,7 @@ import type { Actor, AppDeps, SessionRow, UserRow } from '../../lib/context.ts';
 import { hashPassword, newId, openSecret, randomToken, sealSecret, timingSafeEqualStr, tokenHash } from '../../lib/crypto.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { notify } from '../../lib/notify.ts';
-import { emailResetEnabled } from '../../lib/mailer.ts';
+import { emailResetEnabled, type MailMessage } from '../../lib/mailer.ts';
 import { markLockRefusal, recordSignInEvent } from './signInAlerts.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { CHOICE_TTL_MS, MAX_CHOICES, type Choice, type SignedIn } from './providerSignIn.ts';
@@ -58,8 +58,8 @@ const origin = (deps: AppDeps) => new URL(deps.config.PUBLIC_ORIGIN).origin;
 const hashOf = (deps: AppDeps, purpose: string, value: string) => tokenHash(deps.config.SECRET_PEPPER, `${purpose}:${value}`);
 const newCode = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 
-function sendQuietly(deps: AppDeps, to: string, subject: string, text: string) {
-  void deps.mailer!.send({ to, subject, text }).catch(() => {
+function sendQuietly(deps: AppDeps, to: string, mail: Omit<MailMessage, 'to'>) {
+  void deps.mailer!.send({ to, ...mail }).catch(() => {
     /* delivery failures are not reported (no enumeration); the admin can always copy an invite link */
   });
 }
@@ -173,7 +173,7 @@ export function issueInvite(deps: AppDeps, user: UserRow, actor: Actor): InviteO
   });
   const link = `${origin(deps)}/invite#token=${token}`;
   if (willEmail) {
-    sendQuietly(deps, user.email!, translate(user.locale, 'email.invite.subject'), translate(user.locale, 'email.invite.body', { name: user.displayName, link, login: user.login }));
+    sendQuietly(deps, user.email!, authEmail(origin(deps), user, { kind: 'invite', link, login: user.login }));
   }
   return { link, expiresAt, emailed: willEmail };
 }
@@ -291,7 +291,6 @@ function reserveCodeRow(deps: AppDeps, user: UserRow, kind: CodeKind, tokenValue
 }
 
 function issueSignIn(deps: AppDeps, user: UserRow, requestId: string, binding: string, mail: Mail, to = user.email!): string | null {
-  const withLink = mail === 'signin';
   const kind = KIND_OF[mail];
   const now = deps.now();
   const token = randomToken();
@@ -299,8 +298,7 @@ function issueSignIn(deps: AppDeps, user: UserRow, requestId: string, binding: s
   const ok = tx(deps.db, () => reserveCodeRow(deps, user, kind, token, code, binding, now));
   if (!ok) return null;
   const link = `${origin(deps)}/signin-link#token=${token}`;
-  const body = withLink ? translate(user.locale, 'email.signin.body', { name: user.displayName, link, code }) : translate(user.locale, `email.${mail}.body`, { name: user.displayName, code });
-  sendQuietly(deps, to, translate(user.locale, `email.${mail}.subject`), body);
+  sendQuietly(deps, to, authEmail(origin(deps), user, mail === 'signin' ? { kind: mail, link, code } : { kind: mail, code }));
   return requestId;
 }
 
@@ -330,8 +328,7 @@ function issueSharedSignIn(deps: AppDeps, accounts: UserRow[], requestId: string
   const first = got[0];
   if (!first) return 0;
   const link = `${origin(deps)}/signin-link#token=${token}`;
-  const body = got.length === 1 ? translate(first.locale, 'email.signin.body', { name: first.displayName, link, code }) : translate(first.locale, 'email.signin.bodyChoose', { link, code });
-  sendQuietly(deps, first.email!, translate(first.locale, 'email.signin.subject'), body);
+  sendQuietly(deps, first.email!, authEmail(origin(deps), first, { kind: 'signin', link, code, choose: got.length > 1 }));
   return got.length;
 }
 
@@ -699,7 +696,7 @@ export function confirmEmailChange(deps: AppDeps, user: UserRow, session: Sessio
     return { ok: true as const, oldEmail };
   });
   if (!checked.ok) throw new AppError('UNAUTHENTICATED', 'Wrong or expired code', { reason: 'SIGNIN_CODE_INVALID', attemptsLeft: checked.attemptsLeft });
-  if (checked.oldEmail) sendQuietly(deps, checked.oldEmail, translate(user.locale, 'email.emailchanged.subject'), translate(user.locale, 'email.emailchanged.body', { name: user.displayName }));
+  if (checked.oldEmail) sendQuietly(deps, checked.oldEmail, authEmail(origin(deps), user, { kind: 'emailchanged' }));
   return meOf(deps, user.id, session.id);
 }
 

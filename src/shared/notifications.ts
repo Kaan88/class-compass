@@ -190,15 +190,22 @@ export const DigestSettings = z.object({
 export type DigestSettings = z.infer<typeof DigestSettings>;
 
 /** Stored per teacher (user setting `notifications.settings`). Categories not stored use `DEFAULT_ON`. */
-export const NotificationSettings = z.object({
+export const NotificationSettingsInput = z.object({
   categories: z.partialRecord(NotificationCategory, z.boolean()),
   digest: DigestSettings,
+  lessonAutoEndedEmail: z.boolean().optional(),
+});
+export type NotificationSettingsInput = z.infer<typeof NotificationSettingsInput>;
+
+export const NotificationSettings = NotificationSettingsInput.extend({
+  lessonAutoEndedEmail: z.boolean().default(true),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   categories: {},
   digest: { enabled: false, hour: 16, includeNames: false },
+  lessonAutoEndedEmail: true,
 };
 
 /** Is the category on for these settings (stored value, else the default)? */

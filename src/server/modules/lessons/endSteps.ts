@@ -13,6 +13,7 @@ import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ReflectionStepInput } from '../../../shared/contracts/lessons.ts';
 import type { ContextModule } from '../../../shared/contracts/school.ts';
+import type { MessageKey } from '../../../shared/i18n/index.ts';
 import type { Db } from '../../db/client.ts';
 import { lessons } from '../../db/schema.ts';
 import type { RequestContext } from '../../lib/context.ts';
@@ -46,6 +47,8 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
    * step key was sent at all (every step is sent by the screen, empty or not).
    */
   hasAnswer?: (data: z.infer<S>) => boolean;
+  /** A translated label for a still-missing record. Return only a key, never the record itself. */
+  missingEmailStep?: (db: Db, lesson: LessonRow) => MessageKey | null;
 }
 
 const steps: EndLessonStep[] = [];
@@ -70,6 +73,7 @@ export const reflectionStep = endLessonStep({
   module: null,
   order: 100,
   input: ReflectionStepInput,
+  missingEmailStep: (_db, lesson) => lesson.reflectionJson ? null : 'email.lesson.step.reflection',
   apply: (ctx, lesson, data) => {
     const note = data.note?.trim() ? data.note.trim() : null;
     ctx.db

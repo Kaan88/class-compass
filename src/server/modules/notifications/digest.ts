@@ -6,7 +6,7 @@
  *    digests, so a digest counts them.
  * 2. Daily email digest, off by default: once a day per teacher (an active teacher account with an
  *    email address and the digest switched on), after the teacher's chosen hour in the school
- *    timezone, a plain-text email in the teacher's language with COUNTS ONLY: how many unread
+ *    timezone, an email in the teacher's language with COUNTS ONLY: how many unread
  *    notifications of each kind arrived since the last digest (at most a week back; the last 24 hours
  *    for the first one), after the same access check as the page. A row that keeps collecting while
  *    unread counts only its new part (`count - digestedCount`); a digest that went out moves
@@ -23,11 +23,13 @@ import { translate, type Locale } from '../../lib/i18n.ts';
 import { sortByName } from '../../../shared/text/turkish.ts';
 import { notificationDigests, notifications, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
+import { renderEmail, type EmailBlock } from '../../lib/emailTemplate.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { visibleRows } from './service.ts';
 import { notifyGoalsDueSoon } from './goalsDueSoon.ts';
+import { sendLessonAutoEndEmails } from './lessonEmails.ts';
 import { mailSignInSummary, runSignInSummary } from './signInSummary.ts';
 
 export const TICK_MS = 5 * 60_000;
@@ -108,20 +110,43 @@ function markDigested(deps: Pick<AppDeps, 'db'>, covered: DigestContent['covered
   }
 }
 
-/** The plain-text email (counts only; names only when `includeNames`). */
-export function digestMail(locale: Locale, name: string, content: DigestContent, includeNames: boolean, link: string) {
+/** Counts only by default. Names appear only when the teacher opted in. */
+export function digestMail(locale: Locale, name: string, content: DigestContent, includeNames: boolean, origin: string) {
   const T = (key: string, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  const lines = NOTIFICATION_CATEGORIES.filter((c) => content.byCategory[c]).map((c) => `- ${T(`notifications.category.${c}`)}: ${content.byCategory[c]}`);
-  const students = includeNames && content.byStudent.length > 0 ? `${T('notifications.digest.byStudent')}\n${content.byStudent.map((s) => `- ${s.fullName}: ${s.count}`).join('\n')}\n\n` : '';
-  return {
+  const link = new URL('/teacher/notifications', origin).href;
+  const lines = NOTIFICATION_CATEGORIES.filter((c) => content.byCategory[c]).map((c) => `${T(`notifications.category.${c}`)}: ${content.byCategory[c]}`);
+  const blocks: EmailBlock[] = [
+    { kind: 'paragraph', text: T('email.greeting', { name }) },
+    { kind: 'paragraph', text: T('notifications.digest.intro') },
+    { kind: 'list', items: lines },
+  ];
+  if (includeNames && content.byStudent.length) {
+    blocks.push({ kind: 'list', heading: T('notifications.digest.byStudent'), items: content.byStudent.map((s) => `${s.fullName}: ${s.count}`) });
+  }
+  blocks.push(
+    { kind: 'paragraph', text: T('notifications.digest.openHint') },
+    { kind: 'button', label: T('email.notifications.action'), url: link },
+  );
+  const heading = T('notifications.digest.heading');
+  return renderEmail(origin, {
+    locale,
     subject: T('notifications.digest.subject', { count: content.total }),
-    text: T('notifications.digest.body', { name, lines: lines.join('\n'), students, link }),
-  };
+    heading, preheader: heading, blocks,
+    footer: {
+      reason: T('notifications.digest.reason'),
+      settings: { label: T('email.notificationSettings.action'), url: `${link}?tab=settings` },
+    },
+  });
 }
 
 /** One tick: purge, then the digests that are due. Resolves when every due mail was tried. */
 export async function runNotificationTick(deps: AppDeps, log: (code: string) => void = () => {}): Promise<{ purged: number; sent: number; empty: number; failed: number }> {
   const purged = await purgeNotifications(deps);
+  try {
+    await sendLessonAutoEndEmails(deps);
+  } catch {
+    log('lesson_auto_end_mail_tick_failed');
+  }
   try {
     notifyGoalsDueSoon(deps);
   } catch {
@@ -186,9 +211,8 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
       result.empty += 1;
       continue;
     }
-    const mail = digestMail(u.locale, u.displayName, content, settings.digest.includeNames, `${deps.config.origins.main}/teacher/notifications`);
     try {
-      await mailer.send({ to: u.email, subject: mail.subject, text: mail.text });
+      await mailer.send({ to: u.email, ...digestMail(u.locale, u.displayName, content, settings.digest.includeNames, deps.config.origins.main) });
       markDigested(deps, content.covered);
       setStatus('sent');
       result.sent += 1;
