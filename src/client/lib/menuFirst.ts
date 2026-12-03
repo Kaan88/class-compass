@@ -43,7 +43,13 @@ export function rememberPinDestination(next: string) {
   const href = safeNext(next);
   if (!href) return;
   const url = new URL(href, 'https://example.org');
-  const path = /^\/teacher(?:\/([^/]+))?\/?$/iu.exec(decodeURI(url.pathname));
+  let pathname: string;
+  try {
+    pathname = decodeURI(url.pathname);
+  } catch {
+    return; // A malformed escape in a link: no Continue button, never a broken lock screen.
+  }
+  const path = /^\/teacher(?:\/([^/]+))?\/?$/iu.exec(pathname);
   if (!path) return;
   const page = path[1];
   const { fillIn } = defaultParseSearch(url.search) as Record<string, unknown>;
