@@ -3418,15 +3418,16 @@ html:has(.cc-classroom) {
 }
 /* There the tag stands inside the name's column (not over the card's padding): the first line leaves its whole width. */
 .cc-lesson-board .cc-student-grid[data-corner][data-fit='snug']:not([data-fit-name='across']) .cc-student-card__name-text::before {
-  width: calc(var(--cc-card-tag-w) + 0.1rem);
+  width: calc(var(--cc-card-tag-w) + 0.2rem);
 }
 .cc-lesson-board .cc-student-grid[data-corner]:is(:not([data-fit]), [data-fit-name='across'], [data-fit='tight'], [data-fit='snug']) .cc-student-card__name-text {
   overflow-wrap: break-word;
+  text-wrap: wrap;
 }
 .cc-lesson-board .cc-student-grid[data-corner]:is(:not([data-fit]), [data-fit-name='across'], [data-fit='tight'], [data-fit='snug']) .cc-student-card__name-text::before {
   content: '';
   float: right;
-  width: calc(var(--cc-card-tag-w) - var(--cc-card-pad-x, 0.5rem) + 0.1rem);
+  width: calc(var(--cc-card-tag-w) - var(--cc-card-pad-x, 0.5rem) + 0.2rem);
   height: 1lh;
 }
 /* The lowest steps leave no room above a card for a theme's top trim (a drift's cap reached 10px over
