@@ -18,7 +18,7 @@ brief is silent, the addendum and then the merged design apply.
 **Numbers reserved here.**
 - Stages **S56a to S64** (the last stage on the ROADMAP is S55). S56g (keys and skeletons) runs in wave 1
   although its letter comes last.
-- Decisions **D-320 to D-351** (D-351: S56h, added 2026-12-03), with **D-352 to D-354** spare (the last used is D-319). Renumber only if
+- Decisions **D-320 to D-352** (D-351: S56h, D-352: S56i, added 2026-12-03), with **D-353 and D-354** spare (the last used is D-319). Renumber only if
   main already took a number; say so in the commit.
 - Requirements **THM-7 to THM-12** (new; THM-2 is reworded).
 - Migrations: five stages add one (S56f, S58a, S59, S60, S61). Each takes the next free number at
@@ -317,6 +317,7 @@ Do not merge or cherry-pick the spike. Port by reading.
 | **S56e** Art pipeline and precache | `theme-pictures.ts`, per-slot quality, byte-limit tests, no inlining, worker precache | S56a | S56b–d, f, g | `scripts/theme-pictures.ts`, `scripts/appWorker.ts`, `vite.config.ts`, their tests | no | D-329 | S–M / low |
 | **S56f** Simple look | `classes.simple_look`, Display switch, rollover, student page rule, MCP output | main | S56a–e, g | `school/service.ts`, `contracts/{school,goals}.ts`, `links/{page,studentPageSettings}.ts`, `maintenance/rollover.ts`, `routes/Classroom.tsx` (the `setDisplay` line), `routes/teacher/ClassDisplay.tsx`, `routes/admin/School.tsx`, `schema.ts` (classes), `areas/staff/{en,tr}.ts` (its strings), `e2e/class-display.spec.ts` | yes | D-330 | S / low |
 | **S56h** Theme approval emails | Admin category and email when a theme waits for approval, the teacher's decision email, `notifyThemeApproval` helper | main | wave 0 and 1 | `shared/notifications.ts` (two categories), `modules/notifications/**`, `modules/themes/service.ts` (propose, status and delete lines only), `lib/userSettings.ts`, the admin notices page, `areas/staff/{en,tr}.ts` (its strings) | only if needed | D-351 | S / low |
+| **S56i** Email preferences | One `EMAIL_KINDS` registry and `mayEmail`, an Emails page for teachers and admins, signed one-click stop link with POST confirmation and RFC 8058 headers, stored switches kept | S56h | waves 0 and 1 | `src/shared/emails.ts` (new), `lib/emailTemplate.ts` (footer), `lib/mailer.ts` (headers), the senders' `mayEmail` lines, `lib/userSettings.ts`, Profile and notification settings pages, a public stop page, `areas/staff/{en,tr}.ts` (its strings), guides | no | D-352 | M / low-medium |
 | **S57a** Explorer | Explorer remade on pictures; Compy moves into the folder | S56b–g | S57b–f | `themes/explorer/**`, `themes/mascots/compy*`, `scripts/mascot-pictures.ts`, its baselines (board pair plus the seven Explorer-driven pairs, section 5.3) and `docs/examples/explorer.theme.json` | no | D-331 | M / medium |
 | **S57b** Deep Sea | | S56b–g | S57a, c–f | `themes/deepsea/**`, its baseline pair and example | no | D-332 | S–M / medium |
 | **S57c** Football | | S56b–g | others | `themes/football/**`, its baseline pair and example | no | D-333 | S–M / medium-high (never rendered) |
@@ -692,6 +693,37 @@ and are precached sensibly.
 
 **Deploy.** Test site after review; production with the next production deploy on the owner's word.
 
+### S56i Email preferences page and one-click unsubscribe (owner 2026-12-03)
+
+**Goal.** The owner: "since these emailing stuff is getting to be many, have page to subscribe and unsubscribe from these, for both teacher and admin". One place where a teacher or an administrator sees every email the app may send them and switches each optional one on or off. Every optional email can also be stopped from the email itself.
+
+**Starts after S56h is on main** (it folds S56h's two switches in).
+
+**Today's emails** (check the code; this list is the starting point, not the truth):
+- `lib/authEmail.ts`: sign-in link and code, invite, method and policy codes, email change and "email changed". These are **always sent** (security and account); the page lists them as such, with the reason, and with no switch.
+- `notifications/digest.ts`: the teacher's daily digest (off by default, its hour). Switch in `notifications.settings`.
+- `notifications/lessonEmails.ts`: the lesson that ended by itself (D-315, on by default). Switch in `notifications.settings`.
+- `notifications/signInSummary.ts`: the administrators' daily sign-in summary (D-231). No switch today.
+- S56h: the administrators' theme approval email and the teacher's theme decision email.
+
+**Scope**
+- **One registry** `EMAIL_KINDS` in `src/shared/` (key, which roles get it, default, `required` for security and account mail, a translated name and one-line description). Every sender asks one server helper (`mayEmail(db, user, kind)`) before it queues mail; a test fails when a `renderEmail` caller sends an optional kind without asking it. New email kinds in later stages (S59, S61, S62b and beyond) add a registry entry and nothing else.
+- **Stored choices are kept.** The digest and lesson-email switches keep reading `notifications.settings` (or move into one `emails.settings` value through a normaliser that copies the stored choices, never resetting them: the S49 lesson, D-289). The digest's hour stays where it is and shows on the new page beside its switch.
+- **The page.** Teacher area and admin area: Profile gets an "Emails" tab (or a page linked from Profile, the notification settings and the admin notices page, whichever fits the existing navigation better; record the choice). Every kind for the account's role: name, description, switch, "always sent" kinds listed apart. If the account has no email address, or the school has no mail set up, an `OffHint` says so and links to where that is fixed. Touch targets, keyboard, screen reader labels, EN and TR.
+- **One-click unsubscribe from the email.** Every optional email's footer gets "Stop these emails" (this kind only) and "Choose your emails" (the page). The stop link carries a signed token (HMAC with the server secret, bound to the account and the kind, no expiry needed, revocable by a secret rotation). It opens a small public confirmation page (no sign-in) with a button that POSTs, so link scanners cannot unsubscribe anyone by fetching the link. The mail also gets `List-Unsubscribe` (the HTTPS URL) and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058), so Gmail and Outlook show their own button. The endpoint is an `endpoint()` contract with the narrowest access class that fits a signed token (CONVENTIONS lists them), rate-limited, and it writes an audit row. It never says whether an account exists; a bad token gets the same calm page.
+- **Re-subscribing** only from the signed-in page.
+- `docs/guides/{en,tr}/teacher.md` and `admin.md`: an "Emails" section with the list.
+
+**Tests.** The registry covers every `renderEmail` caller (a test that greps the senders, or a typed sender wrapper that needs a kind); `mayEmail` per role, default, stored value and required kind; the normaliser keeps old stored switches (both values, missing keys); the page's contract (own account only, allow-listed output); the token (wrong kind, wrong account, tampered, other server secret), the GET confirmation never changes anything, the POST does, both work signed out; the headers on every optional email and absent on required ones; audit row; EN/TR strings; `e2e`: a teacher switches the digest off on the page and on again; the stop link from a captured email (file transport) switches one kind off.
+
+**Docs and ROADMAP.** CONVENTIONS: "A new email kind is an `EMAIL_KINDS` entry and goes through `mayEmail`; optional emails carry the stop link and the RFC 8058 headers." ARCHITECTURE (emails). A ROADMAP box.
+
+**Decisions.** **D-352** Email preferences: one registry, required versus optional kinds, the page, the signed stop link with a POST confirmation and the RFC 8058 headers, stored choices kept.
+
+**Migration.** None expected (settings are `user_settings` rows).
+
+**Deploy.** Test site after review; production with the next production deploy on the owner's word.
+
 ### S57a–f The six built-ins (one worktree each)
 
 **Shared scope for every theme stage**
@@ -868,7 +900,7 @@ the SVG-fragment path is gone completely.
 
 **Goal.** A stored theme carries pictures: import, preview, publish, serve, back up, cache offline.
 
-**Scope** - When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision.
+**Scope** - When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision. Any new email kind is an `EMAIL_KINDS` entry through `mayEmail` (S56i, D-352).
 (merged design 3.2, without the conversion and without "a renderer beside SVG")
 - Manifest v2 (`THEME_PACKAGE_VERSION = 2`) and `.cctheme` zip (limits counted while inflating; `yauzl` as in `classPoints/characterBatch.ts`). v1 recolour files still import (art dropped with a warning).
 - `custom_themes` gains `format_version`, `manifest_json`, `revision`, `published_revision` (added columns). Recolour packages created since the switchover read as v2 without pictures.
@@ -926,7 +958,7 @@ Ships dark.
 rejects or publishes, and nothing identifying ever leaves the school.
 
 **Scope**
-- When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision.
+- When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision. Any new email kind is an `EMAIL_KINDS` entry through `mayEmail` (S56i, D-352).
 - `theme_jobs` (ordered by a counter, D-058) and `theme_generations` (provenance); the idempotency row exists before dispatch; "cost uncertain" counts against the budget; a restart never re-dispatches a paid call.
 - Post-processing in a worker thread (sharp): alpha or key, trim, shared crop for poses, seam repair for tiles, encode; OCR text check (existing tesseract) as a warning.
 - **"Nothing identifying leaves" (THM-10):** prompts are composed by the server from fixed templates per slot and level plus a capped plain subject line and the theme's own style note. **Every free-text field that reaches a prompt** (the subject line, the style note, and the theme name or description if a template uses them) is capped and passes the name scrub against **all students and staff, the school name and class names** (a new `NAME_IN_PROMPT` check, built in this stage) in both student-data modes, and the pseudonym refusal. No user, school or class identifier in any provider call. References only pictures generated in the same build or built-in pictures, never an upload. The exact prompt is shown before sending.
