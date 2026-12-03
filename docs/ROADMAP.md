@@ -762,6 +762,15 @@ Decision D-317.
 - [x] All 38 Windows visual comparisons passed against the existing baselines
 - [ ] Linux visual comparison in CI when the change reaches main
 
+## S63a Flag pictures (Theming 2, 2026-12-03)
+
+Decision D-349; THM-12. A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). S56a moves these boxes into the Theming 2 section when it lands.
+
+- [x] The Turkish flag from the official geometry with a cloth look (`wave` and `pole`, flag heights 96, 192 and 384), rendered at build time by `scripts/flag-pictures.ts` as lossless WebP files in `src/client/themes/flags/`, with tests that the files match the script
+- [ ] A person has read the Turkish Flag Regulation and confirmed or corrected D-349: the usage rules, the red #E30A17, and the two geometry readings (E measured between the circles' hoist-side points; L = 1.5 G without the sleeve M). Blocks S63b
+- [ ] The owner's verdict on the flag review sheets
+- [ ] Flags checked on the classroom projector
+
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
 - [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money
