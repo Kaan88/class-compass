@@ -16,7 +16,6 @@ import {
   READY_MADE,
   SKIN_TONES,
   coloursClash,
-  disallowedAccessories,
   storableAvatar,
   type AvatarColour,
   type AvatarSpecValue,
@@ -42,9 +41,7 @@ const eyeColour: PickerPart = { key: 'eyeColor', kind: 'eye', options: EYE_COLOU
 export function pickerParts(spec: AvatarSpecValue): PickerPart[] {
   if (spec.type === 'creature') {
     const c = CREATURE_PARTS;
-    // A species the art has no mount for (a backpack on a cat) is not offered the accessory (S53).
-    const accessories = c.accessory.filter((a) => !disallowedAccessories(spec.species).includes(a));
-    return [colour('color'), part('eyes', c.eyes), eyeColour, part('mouth', c.mouth), part('hat', c.hat), part('accessory', accessories), colour('accentColor'), part('bg', c.bg), colour('bgColor')];
+    return [colour('color'), part('eyes', c.eyes), eyeColour, part('mouth', c.mouth), part('hat', c.hat), part('accessory', c.accessory), colour('accentColor'), part('bg', c.bg), colour('bgColor')];
   }
   const p = PERSON_PARTS;
   return [
@@ -87,16 +84,15 @@ export function setPart(spec: AvatarSpecValue, key: string, value: string): Avat
   if (spec.type === 'creature' && key === 'family') {
     const family = value as CreatureFamily;
     const species = CREATURE_FAMILIES[family] as readonly string[];
-    if (species.includes(spec.species)) return storableAvatar({ ...spec, family });
+    if (species.includes(spec.species)) return { ...spec, family };
     const old = CREATURE_FAMILIES[spec.family] as readonly string[];
-    return storableAvatar({ ...spec, family, species: species[Math.max(0, old.indexOf(spec.species))] ?? species[0]! });
+    return { ...spec, family, species: species[Math.max(0, old.indexOf(spec.species))] ?? species[0]! };
   }
   if (spec.type === 'creature' && key === 'species') {
     const family = CREATURE_FAMILY_KEYS.find((f) => (CREATURE_FAMILIES[f] as readonly string[]).includes(value)) ?? spec.family;
-    return storableAvatar({ ...spec, family, species: value });
+    return { ...spec, family, species: value };
   }
   const next = { ...spec, [key]: value } as AvatarSpecValue;
-  // Never keep a hidden accessory the new character cannot wear (the picker does not offer it any more).
   return storableAvatar(next);
 }
 

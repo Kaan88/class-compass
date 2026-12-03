@@ -62,11 +62,8 @@ export const CreatureSpec = z
 export const AvatarSpec = z.union([PersonSpec, CreatureSpec]) as unknown as z.ZodType<AvatarSpecValue>;
 export type AvatarSpec = AvatarSpecValue;
 /**
- * What a write stores (S53 review): the creator's options only. A retired hair key or an accessory the species
- * cannot wear is read from stored rows (the output keeps `AvatarSpec`), but never written: a write that holds
- * one is saved as `storableAvatar` makes it (retired hair as long hair, no hidden backpack), never refused, so
- * a page still open on an older build and a student's own generated avatar (which may carry a backpack the
- * species cannot wear) always save.
+ * What a write stores (S53, D-311): `storableAvatar` saves retired hair as long hair. The output keeps
+ * `AvatarSpec` so older stored rows still read.
  */
 export const WritableAvatarSpec = AvatarSpec.transform((s) => storableAvatar(s));
 

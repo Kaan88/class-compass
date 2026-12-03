@@ -15,7 +15,7 @@ import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { en } from '../../src/shared/i18n/en.ts';
 import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
 import { clashesWith, familyOrder, pickerParts, readyMadeGroups, setPart, surpriseOptions } from '../../src/client/student/avatarPicker.ts';
-import { AVATAR_COLOURS, CREATURE_FAMILY_KEYS, EYE_COLOURS, PERSON_PARTS, READY_MADE, TR_WITH, coloursClash, describeAvatar, type CreatureSpec, type PersonSpec } from '../../src/shared/avatars.ts';
+import { ALL_SPECIES, AVATAR_COLOURS, CREATURE_FAMILY_KEYS, EYE_COLOURS, PERSON_PARTS, READY_MADE, TR_WITH, coloursClash, describeAvatar, type CreatureSpec, type PersonSpec } from '../../src/shared/avatars.ts';
 import { COLOUR_NAMES, OPTION_NAMES } from '../../src/shared/avatars.ts';
 
 afterEach(cleanup);
@@ -23,12 +23,16 @@ afterEach(cleanup);
 const cat: CreatureSpec = { v: 1, type: 'creature', family: 'animals', species: 'bunny', color: 'blue', eyes: 'dots', mouth: 'smile', hat: 'cap', accessory: 'scarf', accentColor: 'red', bg: 'circle', bgColor: 'yellow' };
 
 describe('picker logic', () => {
-  it('switching to a species with no back mount clears a hidden backpack; one with a mount keeps it (S53 review)', () => {
+  it('keeps the backpack when changing the species, family or colour (S55, D-317)', () => {
     const rex: CreatureSpec = { ...cat, family: 'dinosaurs', species: 'rex', accessory: 'backpack' };
-    expect(setPart(rex, 'species', 'bunny')).toMatchObject({ species: 'bunny', accessory: 'none' });
-    expect(setPart(rex, 'family', 'animals')).toMatchObject({ accessory: 'none' });
+    expect(setPart(rex, 'species', 'bunny')).toMatchObject({ species: 'bunny', accessory: 'backpack' });
+    expect(setPart(rex, 'family', 'animals')).toMatchObject({ accessory: 'backpack' });
     expect(setPart(rex, 'species', 'dragon')).toMatchObject({ species: 'dragon', accessory: 'backpack' });
-    expect(setPart({ ...rex, species: 'bunny', family: 'animals' }, 'color', 'red')).toMatchObject({ accessory: 'none' });
+    expect(setPart({ ...rex, species: 'bunny', family: 'animals' }, 'color', 'red')).toMatchObject({ accessory: 'backpack' });
+  });
+
+  it('offers a backpack for every creature species (UX-7, S55)', () => {
+    for (const species of ALL_SPECIES) expect(pickerParts(setPart(cat, 'species', species)).find((p) => p.key === 'accessory')?.options, species).toContain('backpack');
   });
 
   it('groups all 120 ready-made avatars by family in the theme order; nothing is hidden', () => {
@@ -85,11 +89,9 @@ describe('eye colour and the retired hair (S53, D-310, D-311)', () => {
     }
   });
 
-  it('hijab and headscarf are not offered; a creature species with no back mount is not offered a backpack', () => {
+  it('hijab and headscarf are not offered', () => {
     expect(pickerParts(person).find((p) => p.key === 'hair')!.options).not.toEqual(expect.arrayContaining(['hijab']));
     expect(pickerParts(person).find((p) => p.key === 'hair')!.options).not.toEqual(expect.arrayContaining(['headscarf']));
-    expect(pickerParts(cat).find((p) => p.key === 'accessory')!.options).not.toContain('backpack');
-    expect(pickerParts({ ...cat, family: 'dinosaurs', species: 'rex' }).find((p) => p.key === 'accessory')!.options).toContain('backpack');
   });
 
   it('the creator shows the eye colour swatches with their names in English and Turkish, and a stored hijab opens as long hair', async () => {

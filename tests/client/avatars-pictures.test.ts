@@ -13,6 +13,8 @@ import {
   ACCEPTED_HAIR,
   ALL_SPECIES,
   AVATAR_COLOURS,
+  CREATURE_FAMILIES,
+  CREATURE_FAMILY_KEYS,
   DEFAULT_EYE_COLOUR,
   EYE_COLOURS,
   EYE_COLOUR_NAMES,
@@ -24,8 +26,6 @@ import {
   SKIN_TONES,
   coloursClash,
   describeAvatar,
-  disallowedAccessories,
-  effectiveAccessory,
   generatedAvatar,
   normaliseAvatar,
   randomCreature,
@@ -98,6 +98,7 @@ describe('the spec: eye colour and the retired hair (D-310, D-311)', () => {
 
   it('Randomise draws an eye colour, never a body on its own or a near background colour, never a hat colour near either (1,000 draws each)', () => {
     const seen = new Set<string>();
+    const packedSpecies = new Set<string>();
     for (let seed = 1; seed <= 1000; seed++) {
       const p = randomPerson(seededRandom(seed));
       const c = randomCreature(seededRandom(seed + 5000));
@@ -106,44 +107,51 @@ describe('the spec: eye colour and the retired hair (D-310, D-311)', () => {
       expect(coloursClash(p.topColor, p.bgColor), JSON.stringify(p)).toBe(false);
       expect(coloursClash(c.color, c.bgColor), JSON.stringify(c)).toBe(false);
       expect(coloursClash(p.accentColor, p.topColor) || coloursClash(p.accentColor, p.bgColor)).toBe(false);
-      // A species that cannot wear a backpack is never given one.
-      expect(disallowedAccessories(c.species)).not.toContain(c.accessory);
+      if (c.accessory === 'backpack') packedSpecies.add(c.species);
     }
     expect([...seen].sort()).toEqual([...EYE_COLOURS].sort());
-  });
-
-  it('a species with no back mount shows and names no backpack, whatever a stored or frozen spec holds', () => {
-    const cat = creature({ accessory: 'backpack', eyeColor: 'blue' });
-    expect(effectiveAccessory(cat)).toBe('none');
-    expect(ops(cat).some((o) => o.f === 'accessory-backpack')).toBe(false);
-    expect(describeAvatar(cat, 'en')).toBe('Orange cat with blue eyes');
-    const rex = creature({ family: 'dinosaurs', species: 'rex', accessory: 'backpack' });
-    expect(effectiveAccessory(rex)).toBe('backpack');
-    expect(ops(rex).some((o) => o.f === 'accessory-backpack')).toBe(true);
-    for (const species of ALL_SPECIES) expect(disallowedAccessories(species), species).toEqual(MANIFEST.species[species]!.disallowedAccessories);
+    expect(packedSpecies).toContain('fish');
   });
 });
 
-describe('a backpack that is not drawn is never named (S53 review M3, D-312)', () => {
-  const drawn = (spec: PersonSpec | CreatureSpec) => ops(spec).some((o) => o.f === 'accessory-backpack');
-  it('for every ready-made avatar and 3,000 generated ones the name says backpack exactly when the picture shows one', () => {
-    let readyLost = 0;
-    let generatedLost = 0;
-    const all: CreatureSpec[] = [...READY_MADE, ...Array.from({ length: 3000 }, (_, i) => generatedAvatar(`pupil-${i}`))];
-    all.forEach((spec, i) => {
-      const shows = drawn(spec);
-      expect(describeAvatar(spec, 'en').includes('backpack'), JSON.stringify(spec)).toBe(shows);
-      expect(describeAvatar(spec, 'tr').includes('sırt çantalı'), JSON.stringify(spec)).toBe(shows);
-      expect(shows, JSON.stringify(spec)).toBe(spec.accessory === 'backpack' && !disallowedAccessories(spec.species).includes('backpack'));
-      if (spec.accessory === 'backpack' && !shows) {
-        if (i < READY_MADE.length) readyLost++;
-        else generatedLost++;
+describe('backpack fitting and accessible names (S55, D-317)', () => {
+  it('names the backpack exactly when drawn for people, every species, and ready-made and generated avatars', () => {
+    const creatures = CREATURE_FAMILY_KEYS.flatMap((family) => CREATURE_FAMILIES[family].flatMap((species) => [
+      creature({ family, species, accessory: 'none' }), creature({ family, species, accessory: 'backpack' }),
+    ]));
+    const all = [person(), person({ accessory: 'backpack' }), ...creatures, ...READY_MADE, ...Array.from({ length: 3000 }, (_, i) => generatedAvatar(`pupil-${i}`))];
+    for (const spec of all) {
+      const shows = ops(spec).some((o) => o.f === 'accessory-backpack');
+      expect(shows, spec.type === 'creature' ? spec.species : spec.type).toBe(spec.accessory === 'backpack');
+      expect(describeAvatar(spec, 'en').includes('backpack')).toBe(shows);
+      expect(describeAvatar(spec, 'tr').includes('sırt çantalı')).toBe(shows);
+    }
+  });
+
+  it('draws exactly one mounted pack per species and registers the 24 straps above the body details', () => {
+    const rear = ['cat', 'bear', 'bunny', 'horns', 'fluffy', 'round', 'antenna', 'bigHead', 'apple', 'carrot', 'strawberry', 'astronaut', 'pilot', 'starKid'];
+    const withoutStrap = ['rex', 'spikes', 'longNeck', 'dragon', 'unicorn', 'phoenix'];
+    for (const species of ALL_SPECIES) {
+      const back = MANIFEST.species[species]!.anchors.back;
+      expect(back, species).toBeTruthy();
+      const state = stateOf(creature({ species, accessory: 'backpack', hat: 'cap' }));
+      const plan = planOf({ ...state, accessory: ['backpack', 'headphones'] }).ops;
+      const packs = plan.filter((o) => o.f === 'accessory-backpack');
+      expect(packs, species).toHaveLength(1);
+      const pack = packs[0]!;
+      expect(pack, species).toMatchObject({ source: MANIFEST.template.accessoryAnchors.back, target: [back.x, back.y], sx: back.scale, sy: back.scaleY ?? back.scale, angle: back.rotate });
+      const body = plan.findIndex((o) => o.f === `creature-${species}`);
+      expect(plan.indexOf(pack) < body, species).toBe(rear.includes(species));
+      const straps = plan.filter((o) => o.f.startsWith('accessory-backpack-'));
+      expect(straps, species).toHaveLength(withoutStrap.includes(species) ? 0 : 1);
+      for (const strap of straps) {
+        expect(strap, species).toMatchObject({ f: `accessory-backpack-${species}-strap`, source: [0, 0], target: [0, 0], sx: 1, sy: 1, angle: 0, tint: pack.tint });
+        const at = plan.indexOf(strap);
+        const details = plan.findIndex((o) => o.f === `creature-${species}-details`);
+        expect(at, species).toBeGreaterThan(Math.max(body, details));
+        expect(at, species).toBeLessThan(plan.findIndex((o) => o.f.startsWith('eyes-')));
       }
-    });
-    // The numbers D-312 states: 6 of the 120 ready-made avatars; about one generated avatar in 19.
-    expect(readyLost).toBe(6);
-    expect(generatedLost / 3000).toBeGreaterThan(0.03);
-    expect(generatedLost / 3000).toBeLessThan(0.08);
+    }
   });
 });
 
@@ -356,12 +364,6 @@ describe('placement maths (the art manifest, D-309)', () => {
       expect(medal.length, species).toBeGreaterThan(0);
       for (const m of medal) expect(m.angle, `${species} medal stays upright`).toBe(0);
     }
-    // Backpacks: on the five back mounts, with their own rotation.
-    for (const species of ['rex', 'spikes', 'longNeck', 'dragon', 'unicorn']) {
-      const pack = ops(creature({ species, family: 'dinosaurs', accessory: 'backpack' })).find((o) => o.f === 'accessory-backpack')!;
-      expect(pack.target, species).toEqual([MANIFEST.species[species]!.anchors.back!.x, MANIFEST.species[species]!.anchors.back!.y]);
-      expect(pack.angle, species).toBe(MANIFEST.species[species]!.anchors.back!.rotate);
-    }
   });
 
   it('person hats and accessories use the person anchors with no scaling, and free props stay in canvas space', () => {
@@ -399,8 +401,9 @@ describe('the art manifest agrees with the catalogue and the files (D-309)', () 
 
   it('every layer has its WebP file and the folder holds exactly the layers (no strays)', () => {
     const files = readdirSync(layerDir).filter((f) => f.endsWith('.webp')).sort();
-    expect(files).toEqual(MANIFEST.layers.map((l) => `${l.f}.webp`).sort());
-    expect(MANIFEST.layers).toHaveLength(229);
+    expect(files).toEqual([...new Set(MANIFEST.layers.map((l) => `${l.f}.webp`))].sort());
+    expect(files).toHaveLength(253);
+    expect(MANIFEST.layers.filter((l) => l.f === 'accessory-backpack')).toHaveLength(3);
     for (const l of MANIFEST.layers) expect(existsSync(join(layerDir, `${l.f}.webp`)), l.f).toBe(true);
   });
 

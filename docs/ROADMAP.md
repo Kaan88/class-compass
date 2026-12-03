@@ -736,7 +736,8 @@ The creator stays; every part is now a picture layer from the owner's set. Decis
 - [x] The SVG avatar code (`AvatarArt.tsx` 1,362 lines) and its tests are replaced; precache of the layers in the staff app's worker
 - [x] Tests: `tests/client/avatars-pictures.test.ts`, picker, defaults and badges tests; `e2e/avatar-fixtures.spec.ts` against the 54 approved renders (worst MAD 1.48, worst share 0.16 %)
 - [ ] Real-device check of avatars on the classroom display, a phone and the hall board, light and dark, in a few themes (owner)
-- [ ] Turkish eye-colour names confirmed by a native speaker; owner confirms the two simplifications of D-309 (no body rim, no hat edge) and **the consequence of D-312 (review M3):** 6 of the 120 ready-made avatars (horns, boxy, antennae, astronaut, starKid, basketball) and about 5.4 % of generated avatars lose the backpack they had, because their species has no back mount in the art; keep it, or ask for back mounts for these species
+- [ ] Turkish eye-colour names confirmed by a native speaker and the two simplifications of D-309 confirmed by the owner (no body rim or hat edge)
+- [x] Owner resolved the backpack question in S55 (D-317). Backpacks are visible again wherever the avatar spec already includes one.
 - [x] Review fixes (renderer queue that survives a failed draw and skips stale jobs, smaller cache on small devices, retry when online, stricter avatar writes, golden eye colours, plan-level face colour tests, face-box pixel metric, stale docs); rollback note for `eyeColor` in OPERATIONS and D-310
 - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (only win32 regenerated)
 - [ ] Test site, then production only on the owner's word
@@ -747,6 +748,17 @@ The creator stays; every part is now a picture layer from the owner's set. Decis
 - [x] Add the default-on teacher preference and a persistent one-attempt claim per lesson and teacher. Cover recipient, privacy, localization, failure and duplicate suppression with fake mail (D-315).
 - [x] Use the shared HTML and plain-text layout for all app mail, with fictional EN and TR previews at both widths and in both colour schemes (D-316).
 - [ ] Check delivery and rendering in real Gmail, Apple Mail and Outlook inboxes in both languages, including dark mode and the Outlook button.
+
+## S55 Backpacks for every species (owner 2026-12-03)
+
+Decision D-317.
+
+- [x] Back mounts for all 30 creature species, with 24 registered strap layers and composition in the art manifest's order
+- [x] All species offer, save, draw and name the backpack in English and Turkish
+- [x] 59 reference fixtures pass, including five new fittings from `compose.py`, and all avatar end-to-end checks pass
+- [x] Reviewed the 240 px and 48 px sheets against the supplied proofs and checked the fish accessory row at 390 × 844 @2× in Chromium
+- [x] All 38 Windows visual comparisons passed against the existing baselines
+- [ ] Linux visual comparison in CI when the change reaches main
 
 ## Later (not started): theme packages with pictures and generated sounds (owner 2026-12-02)
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)

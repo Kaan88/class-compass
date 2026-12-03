@@ -1,7 +1,7 @@
 /**
  * Picture fixture page (/dev/avatar-fixtures, signed-in users only; S53, D-313). `e2e/avatar-fixtures.spec.ts`
- * calls `window.__ccAvatarFixture(state, px)` for each of the owner's 54 approved renders (the manifest's own
- * options, which include the forehead eye of a person the creator cannot make), reads the pixels back and
+ * calls `window.__ccAvatarFixture(state, px)` for the owner's approved renders and S55 backpack fittings (the
+ * manifest's own options, including the forehead eye of a person), reads the pixels back and
  * compares them with the approved pictures. Draws with the manifest's own palette (the colours the renders were made with), whatever theme is active. Catalogue keys only; no student data.
  */
 import { useEffect } from 'react';

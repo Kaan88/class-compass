@@ -50,6 +50,8 @@ The app ships no font: it uses the device's own (`src/shared/themePackage/preset
 |---|---|---|
 | Open-Meteo (`api.open-meteo.com`) | Current weather at the school's coordinates (D-106), cached 30 minutes | Free for non-commercial use, no key; only coordinates are sent |
 
-## Avatar pictures (S53)
+## Avatar pictures (S53, S55)
 
 The 229 avatar layers in `src/client/avatars/layers/` are the owner's "elementary" set (original art made for Class Compass in the style of the Class Points characters, owned by the owner; no third-party art). Converted from the 1024 px PNGs by `npm run gen:avatar-layers -- <folder>` (`scripts/avatar-layers.ts`); the PNG sources are not kept in the repository. The 54 fixtures in `e2e/fixtures/avatars/` are the owner's approved page renders.
+
+S55 adds 24 species-specific backpack strap layers from GPT image work reviewed by the lead. They share the elementary set's origin and ownership and ship through the same conversion, for 253 WebP files in all. Five additional fixtures were rendered from the patched source manifest with the art set's `compose.py`.

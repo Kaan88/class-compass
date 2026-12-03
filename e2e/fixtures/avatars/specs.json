@@ -1140,5 +1140,96 @@
    "background": "circle",
    "thirdEye": false
   }
+ },
+ {
+  "name": "backpack-cat",
+  "state": {
+   "type": "creature",
+   "species": "cat",
+   "creatureColor": "orange",
+   "eyes": "round",
+   "eyeColor": "green",
+   "mouth": "smile",
+   "hat": "cap",
+   "accessory": "backpack",
+   "accentColor": "blue",
+   "bgColor": "mint",
+   "background": "circle",
+   "thirdEye": false
+  }
+ },
+ {
+  "name": "backpack-boxy",
+  "state": {
+   "type": "creature",
+   "species": "boxy",
+   "creatureColor": "orange",
+   "eyes": "dots",
+   "eyeColor": "brown",
+   "mouth": "cat",
+   "hat": "none",
+   "accessory": "backpack",
+   "accentColor": "teal",
+   "bgColor": "navy",
+   "background": "circle",
+   "thirdEye": false
+  }
+ },
+ {
+  "name": "backpack-fish",
+  "state": {
+   "type": "creature",
+   "species": "fish",
+   "creatureColor": "teal",
+   "eyes": "wink",
+   "eyeColor": "blue",
+   "mouth": "calm",
+   "hat": "none",
+   "accessory": [
+    "backpack",
+    "headphones"
+   ],
+   "accentColor": "orange",
+   "bgColor": "yellow",
+   "background": "circle",
+   "thirdEye": false
+  }
+ },
+ {
+  "name": "backpack-phoenix",
+  "state": {
+   "type": "creature",
+   "species": "phoenix",
+   "creatureColor": "red",
+   "eyes": "round",
+   "eyeColor": "honey",
+   "mouth": "grin",
+   "hat": "none",
+   "accessory": "backpack",
+   "accentColor": "teal",
+   "bgColor": "mint",
+   "background": "circle",
+   "thirdEye": false
+  }
+ },
+ {
+  "name": "backpack-pilot",
+  "state": {
+   "type": "creature",
+   "species": "pilot",
+   "creatureColor": "yellow",
+   "eyes": "wink",
+   "eyeColor": "hazel",
+   "mouth": "grin",
+   "hat": "none",
+   "accessory": [
+    "backpack",
+    "headphones"
+   ],
+   "accentColor": "blue",
+   "bgColor": "teal",
+   "background": "circle",
+   "thirdEye": false
+  }
  }
 ]

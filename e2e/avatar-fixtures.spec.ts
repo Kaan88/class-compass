@@ -1,7 +1,7 @@
 /**
  * Avatar picture fixtures (S53, D-313): the real renderer (canvas, WebP layers, the manifest palette) draws the
- * owner's 54 approved renders (24 children and 30 creatures, `e2e/fixtures/avatars/`, made by the reference
- * compositor of the elementary art set) and the pixels are compared with the approved pictures.
+ * owner's 54 approved renders (24 children and 30 creatures) and five S55 backpack fittings. The pixels are
+ * compared with `e2e/fixtures/avatars/`, rendered by the reference compositor of the elementary art set.
  *
  * Metric (both pictures flattened on white, 320 x 320):
  *   - MAD: the mean absolute difference of the R, G and B bytes over all pixels (0 to 255);
@@ -34,7 +34,7 @@ async function flat(input: Buffer): Promise<{ data: Buffer; ch: number }> {
   return { data, ch: info.channels };
 }
 
-test('the picture renderer matches the 54 approved renders (D-313)', async ({ page }) => {
+test(`the picture renderer matches ${FIXTURES.length} reference renders (D-313, D-317)`, async ({ page }) => {
   test.setTimeout(180_000);
   await login(page, 'english');
   await page.goto('/dev/avatar-fixtures');

@@ -48,7 +48,7 @@ export const MASCOT_PICTURE = new RegExp('^assets/(?:' + MASCOT_BASES.map(escape
 
 /**
  * Hashed built avatar layer pictures (S53, D-309): built from `src/client/avatars/layers/`, like the mascots.
- * All 229 (about 2.2 MB once per build) are precached: the classroom board draws every child's avatar, a part
+ * All 253 (including the S55 backpack straps) are precached: the classroom board draws every child's avatar, a part
  * a child picks later may be any of them, and a layer missing offline would leave a hole in an avatar.
  */
 const AVATAR_DIR = fileURLToPath(new URL('../src/client/avatars/layers/', import.meta.url));

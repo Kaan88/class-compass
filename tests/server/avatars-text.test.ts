@@ -2,7 +2,7 @@
  * Student avatars (S13c items 9–11, D-124) and student text checks (item 12, D-123). Fictional data only.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { READY_MADE, effectiveAccessory, generatedAvatar, lockedPartsOf, randomPerson, seededRandom, storableAvatar, type PersonSpec } from '../../src/shared/avatars.ts';
+import { READY_MADE, generatedAvatar, lockedPartsOf, randomPerson, seededRandom, storableAvatar, type PersonSpec } from '../../src/shared/avatars.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { multipart } from '../import-fixtures.ts';
@@ -53,23 +53,25 @@ describe('avatars (items 9–11)', () => {
     expect(auditCount('avatar.set')).toBe(2);
   });
 
-  it('a write stores only what the creator offers: retired hair is saved as long hair and a backpack on a species with no back mount is dropped, never refused (S53 review); stored values still read', async () => {
+  it('saves retired hair as long and preserves backpacks on formerly unsupported species (S55, D-317)', async () => {
     const own = plainPerson();
     for (const hair of ['hijab', 'headscarf']) expect((await ok(adaPhone.put('/api/student/avatar', { spec: { ...own, hair } }))).spec, hair).toEqual({ ...own, hair: 'long' });
-    const packed = READY_MADE.find((r) => lockedPartsOf(r).length === 0 && r.accessory === 'backpack' && effectiveAccessory(r) === 'none')!;
-    expect(packed).toBeDefined();
-    expect((await ok(adaPhone.put('/api/student/avatar', { spec: packed }))).spec).toEqual({ ...packed, accessory: 'none' });
-    // What the creator sends (already without the hidden backpack) is saved the same way.
-    expect((await ok(adaPhone.put('/api/student/avatar', { spec: storableAvatar(packed) }))).spec).toEqual({ ...packed, accessory: 'none' });
-    // A row stored before the rule (retired hair, an old backpack) is still read and returned as it is.
+    const packed = READY_MADE.find((r) => r.species === 'boxy' && r.accessory === 'backpack' && lockedPartsOf(r).length === 0)!;
+    expect((await ok(adaPhone.put('/api/student/avatar', { spec: packed }))).spec).toEqual(packed);
+    const fish = { ...packed, family: 'sea', species: 'fish' } as const;
+    expect((await ok(adaPhone.put('/api/student/avatar', { spec: storableAvatar(fish) }))).spec).toEqual(fish);
+    expect((await ok(adaPhone.get('/api/student/page'))).avatar.spec).toEqual(fish);
+    // A row stored before the fitting update still reads as stored, including if it has no eye colour.
     env.db.$client.prepare('update students set avatar_json = ? where id = ?').run(JSON.stringify({ ...own, hair: 'hijab' }), bora.id);
     expect((await ok(boraPhone.get('/api/student/page'))).avatar.spec.hair).toBe('hijab');
+    const olderFish = { ...fish, eyeColor: undefined };
+    env.db.$client.prepare('update students set avatar_json = ? where id = ?').run(JSON.stringify(olderFish), bora.id);
+    expect((await ok(boraPhone.get('/api/student/page'))).avatar.spec).toEqual(olderFish);
     expect(auditCount('avatar.set')).toBe(4);
     // A student's own generated avatar always saves, whatever species it is.
-    const hidden = Array.from({ length: 2000 }, (_, i) => generatedAvatar(`gen-${i}`)).find((g) => g.accessory === 'backpack' && effectiveAccessory(g) === 'none')!;
-    expect(hidden).toBeDefined();
-    for (const g of [hidden, ...Array.from({ length: 20 }, (_, i) => generatedAvatar(`any-${i}`))]) {
-      expect((await adaPhone.put('/api/student/avatar', { spec: g })).status, JSON.stringify(g)).toBe(200);
+    const packedDefault = Array.from({ length: 2000 }, (_, i) => generatedAvatar(`gen-${i}`)).find((g) => g.species === 'fish' && g.accessory === 'backpack')!;
+    for (const g of [packedDefault, ...Array.from({ length: 20 }, (_, i) => generatedAvatar(`any-${i}`))]) {
+      expect((await ok(adaPhone.put('/api/student/avatar', { spec: g }))).spec).toEqual(g);
     }
   });
 

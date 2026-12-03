@@ -304,6 +304,22 @@ describe('the build of the worker (D-190)', () => {
     for (const f of files) expect(MASCOT_PICTURE.test(`assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`), f).toBe(true);
   });
 
+  it('precaches the lazy avatar renderer and every packaged avatar layer, including all 24 S55 straps', () => {
+    const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'avatars', 'layers');
+    const pictures = readdirSync(dir).filter((f) => f.endsWith('.webp')).map((f) => `assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`);
+    expect(pictures.filter((f) => /accessory-backpack-.+-strap-/u.test(f))).toHaveLength(24);
+    const render = 'assets/render-Ab1_x.js';
+    const withAvatars = {
+      ...bundle,
+      'assets/School-1.js': chunk('assets/School-1.js', 'School', { imports: ['assets/vendor-1.js'], dynamicImports: [render] }),
+      [render]: chunk(render, 'render'),
+      ...Object.fromEntries(pictures.map((fileName) => [fileName, { type: 'asset' as const, fileName }])),
+    };
+    const list = precacheList(withAvatars);
+    expect(list).toContain(`/${render}`);
+    expect(list.filter((f) => f.endsWith('.webp'))).toEqual(pictures.map((f) => `/${f}`).sort());
+  });
+
   it('has a build id that changes with the files and the worker code', () => {
     const id = buildIdOf(bundle, 'code');
     expect(id).toMatch(/^[0-9a-f]{16}$/u);

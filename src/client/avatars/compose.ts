@@ -10,7 +10,7 @@
  * placed at each species' anchors; hats, headphones, scarves, medals and backpacks at the species'
  * hat, head, neck and back points, with the layers above the hat (ears, horns, mane) simply later in `z`.
  */
-import { DEFAULT_EYE_COLOUR, RETIRED_HAIR, coloursClash, disallowedAccessories, type AvatarColour, type AvatarSpecValue, type EyeColour, type HairColour } from '../../shared/avatars.ts';
+import { DEFAULT_EYE_COLOUR, RETIRED_HAIR, coloursClash, type AvatarColour, type AvatarSpecValue, type EyeColour, type HairColour } from '../../shared/avatars.ts';
 import manifest from './layers.json' with { type: 'json' };
 
 // ---------------------------------------------------------------- the manifest
@@ -31,8 +31,7 @@ interface SpeciesFit {
   mouthCenter: Point;
   mouthScale: number;
   hat: Anchor;
-  anchors: { head: Anchor | null; neck: Anchor | null; back: Anchor | null };
-  disallowedAccessories: string[];
+  anchors: { head: Anchor | null; neck: Anchor | null; back: Anchor };
 }
 export interface LayerDef {
   f: string;
@@ -294,16 +293,11 @@ function placements(layer: LayerDef, state: State, fit: SpeciesFit | null): Arra
   return [ZERO];
 }
 
-/**
- * The plan of an avatar in a palette. A layer that cannot be placed (a backpack on a species with no back mount) is left out.
- * An accessory a species may not wear is dropped before matching, so a frozen avatar with one shows none.
- */
+/** The plan of an avatar in a palette, including the manifest's draw order for each backpack mount and strap. */
 export function planOf(input: State, palette: AvatarPalette = MANIFEST_PALETTE): Plan {
   const state: State = { ...input };
   const creature = state.type === 'creature';
   const fit = creature ? M.species[state.species!]! : null;
-  const accessories = (Array.isArray(state.accessory) ? state.accessory : [state.accessory]).filter((a) => !(creature && disallowedAccessories(state.species!).includes(a)));
-  state.accessory = accessories.length ? accessories : 'none';
   if (fit && state.thirdEye && !fit.thirdEye) state.thirdEye = false;
 
   const body = (creature ? state.creatureColor : state.topColor)!;

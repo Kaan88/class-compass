@@ -156,16 +156,6 @@ export type PersonPart = keyof typeof PERSON_PARTS;
 export const ACCEPTED_HAIR = [...PERSON_PARTS.hair, ...RETIRED_HAIR] as const;
 export type HairKey = (typeof ACCEPTED_HAIR)[number];
 
-/**
- * Accessories a species cannot wear (the art has no back mount for a backpack on them). Frozen and stored
- * avatars may still hold one: it is not drawn and not named (`effectiveAccessory`), and the creator does
- * not offer it. The same table is in the art manifest (`tests/client/avatars-pictures.test.ts` compares).
- */
-const PACK_WEARERS = ['rex', 'spikes', 'longNeck', 'dragon', 'unicorn'];
-export function disallowedAccessories(species: string): readonly string[] {
-  return PACK_WEARERS.includes(species) ? [] : ['backpack'];
-}
-
 /** Creature families (item 9) as the other "character type" in the same creator (item 11). */
 export const CREATURE_FAMILIES = {
   animals: ['cat', 'bear', 'bunny'],
@@ -460,19 +450,9 @@ export function normaliseAvatar<T extends AvatarSpecValue>(spec: T): T {
   return { ...spec, ...(retired ? { hair: 'long' } : {}), eyeColor: spec.eyeColor ?? DEFAULT_EYE_COLOUR };
 }
 
-/** The accessory that is really drawn and named: a species that cannot wear it has none. */
-export const effectiveAccessory = (spec: AvatarSpecValue): (typeof PERSON_PARTS.accessory)[number] =>
-  spec.type === 'creature' && disallowedAccessories(spec.species).includes(spec.accessory) ? 'none' : spec.accessory;
-
-/**
- * A spec as it is written (S53 review): what the creator would offer. A retired hair key becomes `long` and an
- * accessory the species cannot wear becomes `none`; a frozen ready-made avatar with a backpack on a species with
- * no back mount is saved without it. `studentSetAvatar` refuses what this would change, so every sender uses it.
- */
+/** A spec as it is written (S53, D-311). A retired hair key becomes `long`. */
 export function storableAvatar<T extends AvatarSpecValue>(spec: T): T {
-  const hair = spec.type === 'person' && (RETIRED_HAIR as readonly string[]).includes(spec.hair) ? { hair: 'long' } : {};
-  const accessory = effectiveAccessory(spec) === spec.accessory ? {} : { accessory: 'none' };
-  return Object.keys(hair).length || Object.keys(accessory).length ? ({ ...spec, ...hair, ...accessory } as T) : spec;
+  return spec.type === 'person' && (RETIRED_HAIR as readonly string[]).includes(spec.hair) ? { ...spec, hair: 'long' } : spec;
 }
 
 const pick = <T,>(xs: readonly T[], rnd: () => number): T => xs[Math.floor(rnd() * xs.length)]!;
@@ -536,7 +516,7 @@ function drawCreature(rnd: () => number, family?: CreatureFamily): CreatureSpec 
     eyes: pick(c.eyes, rnd),
     mouth: pick(c.mouth, rnd),
     hat: rnd() < 0.6 ? 'none' : pick(withoutLocked('hat', c.hat), rnd),
-    accessory: rnd() < 0.6 ? 'none' : pick(withoutLocked('accessory', c.accessory).filter((a) => !disallowedAccessories(species).includes(a)), rnd),
+    accessory: rnd() < 0.6 ? 'none' : pick(withoutLocked('accessory', c.accessory), rnd),
     accentColor: pick(AVATAR_COLOURS, rnd),
     bg: pick(withoutLocked('bg', c.bg), rnd),
     bgColor: pick(AVATAR_COLOURS, rnd),
@@ -612,7 +592,7 @@ const listTr = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')}
 function describeTr(spec: AvatarSpecValue): string {
   const withs = (keys: string[]) => keys.map((k) => TR_WITH[k] ?? '').filter(Boolean);
   const eyes = TR_EYES[spec.eyeColor ?? DEFAULT_EYE_COLOUR];
-  const extras = [`hat.${spec.hat}`, `accessory.${effectiveAccessory(spec)}`, ...(spec.type === 'person' ? [`glasses.${spec.glasses}`, `pet.${spec.pet}`] : [])];
+  const extras = [`hat.${spec.hat}`, `accessory.${spec.accessory}`, ...(spec.type === 'person' ? [`glasses.${spec.glasses}`, `pet.${spec.pet}`] : [])];
   if (spec.type === 'creature') {
     const tail = `${COLOUR_NAMES[spec.color].tr} ${nameOf(`species.${spec.species}`, 'tr')}`;
     return capital(`${listTr([eyes, ...withs(extras)])} ${tail}`, 'tr');
@@ -628,7 +608,7 @@ export function describeAvatar(value: AvatarSpecValue, locale: 'en' | 'tr'): str
   const eyes = `${EYE_COLOUR_NAMES[spec.eyeColor ?? DEFAULT_EYE_COLOUR].en} eyes`;
   const extras: string[] = [];
   if (spec.hat !== 'none') extras.push(nameOf(`hat.${spec.hat}`, locale));
-  const accessory = effectiveAccessory(spec);
+  const { accessory } = spec;
   if (accessory !== 'none') extras.push(nameOf(`accessory.${accessory}`, locale));
   if (spec.type === 'person') {
     if (spec.glasses !== 'none') extras.push(nameOf(`glasses.${spec.glasses}`, locale));

@@ -42,9 +42,15 @@ const manifest = JSON.parse(readFileSync(join(src, 'manifest.json'), 'utf8')) as
 const layers = (manifest.layers as SourceLayer[]).slice().sort((a, b) => a.zIndex - b.zIndex || a.orderWithinZ - b.orderWithinZ);
 if (manifest.canvas.size[0] !== 1024 || manifest.canvas.size[1] !== 1024) throw new Error('the layers must be 1024 x 1024');
 
-const names = layers.map((l) => l.file.replace(/\.png$/u, ''));
-const missing = layers.filter((l) => !readdirSync(src).includes(l.file));
-if (missing.length) throw new Error(`missing layer files: ${missing.map((l) => l.file).join(', ')}`);
+// Several draw records can share one bitmap (the backpack's person, front and rear placements).
+const bitmaps = new Map<string, SourceLayer>();
+const sourceFiles = new Set(readdirSync(src));
+for (const layer of layers) {
+  if (!sourceFiles.has(layer.file)) throw new Error(`missing layer file: ${layer.file}`);
+  const bitmap = bitmaps.get(layer.file);
+  if (bitmap && layer.box.some((n, i) => n !== bitmap.box[i])) throw new Error(`inconsistent crop for ${layer.file}`);
+  bitmaps.set(layer.file, layer);
+}
 
 const compact = {
   version: 1,
@@ -94,14 +100,17 @@ const compact = {
         mouthScale: s.mouthScale,
         hat: s.hat,
         anchors: s.anchors,
-        disallowedAccessories: s.disallowedAccessories,
       },
     ]),
   ),
   mouthMap: manifest.mouthMap,
   rotationByAccessory: manifest.rules.rotationByAccessory,
   eyeColors: manifest.options.eyeColor,
-  layers: [] as unknown[],
+  layers: layers.map((l) => ({
+    f: l.file.replace(/\.png$/u, ''), part: l.part, key: l.key, z: l.zIndex, o: l.orderWithinZ,
+    tint: l.tint, opacity: l.opacity, when: l.when, place: l.placement,
+    x: Math.floor(l.box[0] / 2) * 2, y: Math.floor(l.box[1] / 2) * 2,
+  })),
 };
 
 let total = 0;
@@ -109,7 +118,7 @@ if (!check) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 }
-for (const [i, l] of layers.entries()) {
+for (const l of bitmaps.values()) {
   const [left, top, right, bottom] = l.box;
   // Crop in 512-space on whole pixels that cover the 1024-space box.
   const x0 = Math.floor(left / 2);
@@ -123,8 +132,7 @@ for (const [i, l] of layers.entries()) {
     .webp({ lossless: true, effort: 6 })
     .toBuffer();
   total += buf.length;
-  if (!check) writeFileSync(join(outDir, `${names[i]}.webp`), buf);
-  compact.layers.push({ f: names[i], part: l.part, key: l.key, z: l.zIndex, o: l.orderWithinZ, tint: l.tint, opacity: l.opacity, when: l.when, place: l.placement, x: x0 * 2, y: y0 * 2 });
+  if (!check) writeFileSync(join(outDir, l.file.replace(/\.png$/u, '.webp')), buf);
 }
 if (!check) writeFileSync(join(root, 'layers.json'), JSON.stringify(compact) + '\n');
-console.log(`${layers.length} layers, ${(total / 1024).toFixed(0)} KB as WebP${check ? ' (check only: converted in memory, nothing compared, nothing written)' : ''}`);
+console.log(`${bitmaps.size} layer files, ${layers.length} draw records, ${(total / 1024).toFixed(0)} KB as WebP${check ? ' (check only: converted in memory, nothing compared, nothing written)' : ''}`);

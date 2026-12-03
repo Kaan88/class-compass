@@ -208,6 +208,8 @@ describe('Docker build context and image layout (S14i)', () => {
     const needed = ['package.json', 'package-lock.json', 'vite.config.ts', 'index.html', 'student.html', 'scorer.html', 'board.html', 'scripts/student-budget.ts', 'scripts/prepare-ocr.ts'];
     for (const m of read('vite.config.ts').matchAll(/from '(\.\/[^']+)'/gu)) needed.push(m[1]!.slice(2));
     for (const m of read('package.json').matchAll(/node (scripts\/[\w-]+\.ts)/gu)) needed.push(m[1]!);
+    // Vite and the staff worker both enumerate the avatar layer files, including the S55 straps.
+    needed.push('src/client/avatars/layers.json', ...filesIn('src/client/avatars/layers', '.webp'));
     // Help bundles the guides at build time (src/client/help/guides.ts).
     const help = read('src/client/help/guides.ts');
     expect(help).toContain("import.meta.glob<string>('../../../docs/guides/*/*.md'");
