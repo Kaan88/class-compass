@@ -42,7 +42,9 @@ export function toOklch(hex: string): Oklch {
 
 /** OKLCH → `#rrggbb`. Out-of-gamut colours lose chroma (same lightness and hue) until they fit. */
 export function oklchToHex({ l, c, h }: Oklch): string {
-  for (let chroma = c; ; chroma = Math.max(0, chroma - 0.002)) {
+  // A colour that did not parse (NaN) must never spin the loop below: it becomes black.
+  if (![l, c, h].every(Number.isFinite)) return '#000000';
+  for (let chroma = Math.max(0, c); ; chroma = Math.max(0, chroma - 0.002)) {
     const a = chroma * Math.cos((h * Math.PI) / 180);
     const b = chroma * Math.sin((h * Math.PI) / 180);
     const L = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;

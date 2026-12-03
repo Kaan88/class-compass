@@ -131,4 +131,11 @@ describe('OKLCH maths (S56a)', () => {
     expect(hueDistance(350, 10)).toBe(20);
     expect(hueDistance(10, 350)).toBe(20);
   });
+
+  it('never loops on a colour that did not parse (the stylesheet computes the scrim for every package)', () => {
+    expect(oklchToHex({ l: Number.NaN, c: Number.NaN, h: Number.NaN })).toBe('#000000');
+    expect(oklchToHex({ l: 0.5, c: Number.POSITIVE_INFINITY, h: 10 })).toBe('#000000');
+    const d = derivedOnlyColors({ bg: 'not-a-colour', surface: '#ffffff' });
+    expect(d['celebration-scrim']).toMatch(/^#[0-9a-f]{8}$/u);
+  });
 });
