@@ -292,6 +292,7 @@ Başarıyı verdikten hemen sonra ekranın altındaki mesaj birkaç saniye **Ger
 ### Sesler ve kutlamalar
 
 - **Sınıf ayarları** → **Sınıf ekranı**: **Tema**, **Ses düzeyi** ve **Dene** ile **Sesler**, **Animasyonlar**, **Günün sözü** ve **Süre bittiğinde**: **“Time’s up!” de** (bilgisayar İngilizce söyler; bilgisayarda İngilizce ses yoksa zil çalar), **Kendi kaydım**, **Zil** ya da **Sessiz**.
+- **Sade görünüm** (Sınıf ekranı; resimli temalarda gösterilir): daha sakin bir ekran. Tema renklerini korur, ama büyük resimlerini, çerçevelerini ve hareketli süslerini sınıf ekranında da sınıfın öğrencilerinin sayfalarında da göstermez. Yeni öğretim yılında sınıfla birlikte kalır.
 - **Kendi kaydım**: **Profil ve PIN** → **Süre doldu kaydım** bölümünde en fazla 5 saniyelik bir kayıt yapın ya da bir ses dosyası seçin.
 - **Bu cihazda sesler** (sınıf ekranının üst çubuğu → **Ekran**) yalnızca bu cihazın sesini kapatır.
 - Tarayıcılar sesi ancak biri ekrana dokunduktan ya da bir tuşa bastıktan sonra çalar. O zamana kadar üst çubukta **Ses kapalı · Sesi aç** görünür; ona dokunun (herhangi bir dokunuş da olur), kısa bir deneme sesi çalar. Yine de bir şey duymuyorsanız **Ekran** → **Ses kontrolü**'nü açın: neyin eksik olduğunu söyler (sınıf ya da bu cihaz için sesler kapalı, ses düzeyi 0, tarayıcı dokunuş bekliyor), **Son ses**'i gösterir, **Sesi dene** düğmesi vardır ve **Tanılama bilgisini kopyala** ayrıntıları Sınıf Pusulası'yla ilgilenen kişiye göndermeniz için kopyalar. Bilgisayarın kendi ses düzeyini ve hoparlörünü de kontrol edin.

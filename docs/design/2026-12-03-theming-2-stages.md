@@ -670,6 +670,8 @@ and are precached sensibly.
 
 **Deploy.** Test site after review. Teachers see it with Release 1; production may take the code earlier (hidden for v1 themes).
 
+**Done (2026-12-03, branch `s56f-simple-look`, not yet merged).** Column, contracts, Display switch, admin editor, rollover, student page ("the quietest class decides": on when any class of the child has it on), the teacher panel's read-only line, `list_my_classes` and `list_classes` booleans, `data-deco` in `lib/display.ts`, D-330, guides and ARCHITECTURE. The migration is generated at the final rebase (an added column, `ALTER TABLE classes ADD simple_look integer DEFAULT false NOT NULL`, checked in a scratch copy). Open: the e2e check that a **Full** theme draws as Calm and the visual gate against `A/shots4/deepsea-level-calm.png` wait for a picture theme on main (S56a's `useDecoLevel` and S57b); until then the e2e spec checks `data-deco` and that the switch is hidden for an old theme. THM-7 is written by S56a.
+
 ---
 
 ### S56h Theme approval emails (owner 2026-12-03)
