@@ -728,6 +728,8 @@ and are precached sensibly.
 
 **Deploy.** Test site after review; production with the next production deploy on the owner's word.
 
+**Done (S56i build, 2026-12-04).** Built as scoped, no migration. The registry is `EMAIL_KINDS` (`src/shared/emails.ts`); `mayEmail`, the switches and the stop token live in `src/server/lib/emails.ts`. Choices recorded in D-352: the Emails page is a page of its own (`/teacher/emails`, `/admin/emails`), linked from a card on Profile, the teacher's notification settings and Admin → Notifications, which no longer carry email switches (Profile is one long page without tabs); nothing stored moves (the digest, lesson and theme switches stay in `notifications.settings`, the sign-in summary's new switch is in `emails.settings`); the stop endpoint has a new access class `emailLink` (the twelfth), because `public` reads the cookie and asks for the CSRF header, which an RFC 8058 POST never sends. Required kinds go to the address their flow names and do not ask `mayEmail`. New requirement **THM-14, provisional** (the brief reserved THM-7 to THM-12 and S56h took 13): the integrator renumbers it if needed. The Theming 2 ROADMAP section is not on main yet: the integrator adds the S56i box (or S56a moves it in). Changes outside the listed hot files: `lib/http.ts` and `contracts/define.ts` (the access class), `tests/server/permissions.test.ts`, `routes/admin/AdminNotifications.tsx`, `router.tsx`, `core/manifest.tsx`, `ui/OffHint.tsx` (`who: 'profile' | 'server'`), `scripts/email-previews.ts`, `e2e/mail.ts`. Review box open.
+
 ### S57a–f The six built-ins (one worktree each)
 
 **Shared scope for every theme stage**

@@ -3734,7 +3734,7 @@ export const tr = {
   'emails.kind.signInSummary': 'Günlük giriş özeti',
   'emails.kind.signInSummary.hint': 'Son özetten bu yana başarısız girişlerin ve duraklatılan hesapların sayıları. Kimin denediği asla yer almaz.',
   'emails.kind.signIn': 'Giriş bağlantıları ve kodları',
-  'emails.kind.signIn.hint': 'E-postayla giriş yaparken istediğiniz bağlantı ve kod ile parola sıfırlama bağlantıları.',
+  'emails.kind.signIn.hint': 'E-postayla giriş yaparken istediğiniz bağlantı ve kod ile şifre sıfırlama bağlantıları.',
   'emails.kind.invite': 'Davet',
   'emails.kind.invite.hint': 'Yeni bir hesabı kuran bağlantı.',
   'emails.kind.securityCode': 'Onay kodları',

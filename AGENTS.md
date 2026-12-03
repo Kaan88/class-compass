@@ -27,7 +27,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 
 1. **Follow `docs/CONVENTIONS.md` exactly.** It is short and every rule is there for a reason.
 2. **Erasable TypeScript only** (no `enum`, `namespace`, parameter properties); relative imports end in `.ts` / `.tsx`; `import type` for types.
-3. **Every endpoint is a contract** (`endpoint({ method, path, access, input, output })`) registered with `route()`. Pick the right access class (CONVENTIONS lists all eleven; `teacher`, `admin` and `account` are PIN-gated in classroom mode; `mcp` takes a bearer token only and no other class accepts one); output schemas are allow-lists; check ownership in services with the school policy helpers (`src/server/modules/school/policy.ts`: `assertOwnsContext`, `assertTeachesClass`, and `assertClassWritable` / `assertYearWritable` before any write) and gate module data with `assertModuleEnabled` (school-wide modules: `isModuleAvailable`).
+3. **Every endpoint is a contract** (`endpoint({ method, path, access, input, output })`) registered with `route()`. Pick the right access class (CONVENTIONS lists all twelve; `teacher`, `admin` and `account` are PIN-gated in classroom mode; `mcp` takes a bearer token only and no other class accepts one); output schemas are allow-lists; check ownership in services with the school policy helpers (`src/server/modules/school/policy.ts`: `assertOwnsContext`, `assertTeachesClass`, and `assertClassWritable` / `assertYearWritable` before any write) and gate module data with `assertModuleEnabled` (school-wide modules: `isModuleAvailable`).
 4. **Classroom writes go through outbox commands**; important edits write `audit()` in the same transaction; time comes from `ctx.now()`; take a user id from the actor with `actorUserId(ctx.actor)`, because an AI tool acts as `{ type: 'mcp', … }`.
 5. **Every string in English and Turkish** (`en.ts` and `tr.ts` of the right dictionary: the main one only for what the student page shows, otherwise `areas/staff/` or an area file, D-182; natural Turkish, not word-for-word). No literal text in JSX.
 6. **Colours only as semantic tokens** (`var(--cc-*)`); never branch on a theme key; status never by colour alone; touch targets ≥ `var(--cc-touch)`; respect reduced motion and the sound switches.
@@ -44,6 +44,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 | A new module (server and client manifests, scaffold, checklist) | `docs/EXTENDING.md` → "Add a module" |
 | A box or dock button on the classroom board | EXTENDING → client manifest `dashboardSlots`; CONVENTIONS → "Classroom board" |
 | A step in Start or End Lesson | EXTENDING → `startSteps` / `endSteps` (server and client) |
+| An email the app sends (a new kind, a switch, the stop link) | CONVENTIONS → HTTP API, "Emails" (`EMAIL_KINDS` in `src/shared/emails.ts`, `mayEmail` in `src/server/lib/emails.ts`; D-352) |
 | Something a teacher should be notified about | EXTENDING → `notificationSink`; CONVENTIONS → "Teacher notifications" (`notify()` from `src/server/lib/notify.ts`) |
 | An item on the classroom student card | EXTENDING → `classroomCard`; CONVENTIONS → "Classroom student card" |
 | A teacher page in the menu | EXTENDING → client manifest `teacherPages` (`group`, `setupTab`, `module`) |
