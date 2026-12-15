@@ -33,21 +33,10 @@ permissions:
 
 jobs:
   check:
-    runs-on: >-
-      ${{ fromJSON(
-        vars.KWEB_VM_ENABLED == 'true' && github.repository == 'Kaan88/class-compass' &&
-        github.actor == 'Kaan88' && github.triggering_actor == 'Kaan88' &&
-        (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
-         github.event_name == 'schedule' ||
-         (github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'Kaan88')) &&
-        '["self-hosted","kweb-vm","linux"]' || '["ubuntu-latest"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -60,21 +49,10 @@ jobs:
 
   check-windows:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: >-
-      ${{ fromJSON(
-        vars.KWEB_VM_ENABLED == 'true' && github.repository == 'Kaan88/class-compass' &&
-        github.actor == 'Kaan88' && github.triggering_actor == 'Kaan88' &&
-        (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
-         github.event_name == 'schedule' ||
-         (github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'Kaan88')) &&
-        '["self-hosted","kweb-vm","windows"]' || '["windows-latest"]') }}
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
