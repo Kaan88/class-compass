@@ -425,14 +425,16 @@ export function callTheme(ctx: RequestContext, input: { chatId: string; messageI
 }
 
 /**
- * `error_code` of an answer: its failure code, if any, then its note with the refused thinking level
- * (`OUT_OF_TOKENS EFFORT_REFUSED:max`; D-358). `level` null: no note.
+ * `error_code` of an answer: its failure code, if any, then its note with the thinking level it is about
+ * (`OUT_OF_TOKENS EFFORT_REFUSED:max`; D-358).
  */
-export const answerCode = (failure: string | null, level: AiEffort | null): string | null => [failure, level && `EFFORT_REFUSED:${level}`].filter(Boolean).join(' ') || null;
+export const answerCode = (failure: string | null, note: StoredNote | null): string | null => [failure, note].filter(Boolean).join(' ') || null;
+/** A note as it is stored: what is said, and about which level. */
+export type StoredNote = `${AssistantNote}:${AiEffort}`;
 
-/** Whether this chat already said that this model refused this level: it is said once per chat (D-358). */
-export const saidRefused = (rows: MessageRow[], connectionId: string, model: string, level: AiEffort): boolean =>
-  rows.some((r) => r.role === 'assistant' && r.connectionId === connectionId && r.model === model && (r.errorCode ?? '').split(' ').includes(`EFFORT_REFUSED:${level}`));
+/** Whether this chat already said this about this model: it is said once per chat (D-358). */
+export const alreadySaid = (rows: MessageRow[], connectionId: string, model: string, note: StoredNote): boolean =>
+  rows.some((r) => r.role === 'assistant' && r.connectionId === connectionId && r.model === model && (r.errorCode ?? '').split(' ').includes(note));
 
 function noteOf(r: MessageRow): { errorCode: string | null; note?: AssistantNote } {
   const parts = (r.errorCode ?? '').split(' ').filter(Boolean);

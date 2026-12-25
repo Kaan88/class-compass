@@ -1021,9 +1021,9 @@ function MessageItem({
         </div>
       ))}
       {/* The chosen thinking level was not used: said on the answer itself, once per chat and level (the server decides; D-358). */}
-      {message.note === "EFFORT_REFUSED" ? (
+      {message.note ? (
         <p className="cc-muted cc-assistant__note" data-testid="assistant-effort-note">
-          {t("assistantChat.note.effortRefused")}
+          {t(message.note === "EFFORT_REFUSED" ? "assistantChat.note.effortRefused" : "assistantChat.note.effortLeftOut")}
         </p>
       ) : null}
       {message.status === "cancelled" ? (

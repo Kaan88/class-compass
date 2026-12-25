@@ -5,10 +5,10 @@
  */
 import type http from 'node:http';
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AiEffort } from '../../src/shared/aiConnections.ts';
 import { aiConnections, assistantChats } from '../../src/server/db/schema.ts';
-import { effortRefusalOf, refusalHint } from '../../src/server/modules/aiConnections/adapters/repair.ts';
+import { effortRefusalOf, otherCauseOf, refusalHint } from '../../src/server/modules/aiConnections/adapters/repair.ts';
 import { recordEfforts, recordTest } from '../../src/server/modules/aiConnections/service.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { FAKE_KEYS, FakeProvider, type Recorded } from '../ai-fake.ts';
@@ -34,6 +34,11 @@ afterAll(async () => {
   await settleRuns(env.app);
   await fake.close();
   await env.app.close();
+});
+// The message limit is per address: each test writes from its own.
+let address = 0;
+beforeEach(() => {
+  s.teacherA.ip = `192.0.2.${(address += 1)}`;
 });
 afterEach(async () => {
   await settleRuns(env.app);
@@ -155,9 +160,10 @@ function marked(id: string, level: AiEffort | null) {
   if (level) recordEfforts(env.db, rowOf(id), 'm', { accepted: ['low', level], refused: [], form: rowOf(id).type === 'anthropic' ? 'adaptive' : null });
 }
 const newChat = async (connectionId: string) => (await ok(s.teacherA.post(`${API}/chats`, { connectionId, model: 'm' }))).id as string;
-async function chatOn(type: Type, level: AiEffort) {
+/** `tested` false: the test had not asked about this level ("not tried"). */
+async function chatOn(type: Type, level: AiEffort, tested = true) {
   const id = await connect(type);
-  marked(id, level);
+  marked(id, tested ? level : 'low');
   await choose(id, level);
   return { id, chatId: await newChat(id) };
 }
@@ -236,16 +242,19 @@ describe('D-358: a chat says once that the level was not used', () => {
 });
 
 describe('D-358: what was really refused', () => {
-  const run = async (turns: Turn[]) => {
-    const { id, chatId } = await chatOn('openai', 'max');
+  const run = async (turns: Turn[], tested = true) => {
+    const { id, chatId } = await chatOn('openai', 'max', tested);
     const seen = script(fake, turns);
     const end = endOf(await ask(chatId, 'Hello'));
-    return { id, seen, end, last: (await answers(chatId)).at(-1) };
+    return { id, chatId, seen, end, last: (await answers(chatId)).at(-1) };
   };
+  /** A model that takes no level and at most `limit` output tokens, and says neither. */
+  const strict = (limit: number): Turn => (body) =>
+    body.reasoning_effort || body.max_completion_tokens > limit ? { status: 400, error: { code: 400, message: 'Provider returned error' } } : { text: 'Hi.' };
 
   it('a refusal in words we do not know: once without the level; it works, so the level is marked and it is said', async () => {
     await withAssistant(async () => {
-      const r = await run([() => OTHER, () => ({ text: 'Hi.' })]);
+      const r = await run([() => OTHER, () => ({ text: 'Hi.' })], false);
       expect(r.end).toMatchObject({ end: 'complete' });
       expect(sentOf(r.seen)).toEqual([
         ['max', 65_536],
@@ -256,7 +265,7 @@ describe('D-358: what was really refused', () => {
     });
   });
 
-  it('an error that has nothing to do with the level: the level goes back, nothing is blamed or said, one extra request', async () => {
+  it('an error that has nothing to do with the level: each limit is asked with and without the level, nothing is blamed or said', async () => {
     await withAssistant(async () => {
       const always = await run([() => OTHER]);
       expect(always.end).toMatchObject({ end: 'error', reason: 'PROVIDER_ERROR' });
@@ -264,9 +273,13 @@ describe('D-358: what was really refused', () => {
         ['max', 65_536],
         [null, 65_536],
         ['max', 32_768],
+        [null, 32_768],
         ['max', 16_384],
+        [null, 16_384],
         ['max', 8192],
+        [null, 8192],
         ['max', 4096],
+        [null, 4096],
       ]);
       expect(always.last).toMatchObject({ status: 'error', errorCode: 'PROVIDER_ERROR' });
       expect(always.last.note).toBeUndefined();
@@ -284,6 +297,133 @@ describe('D-358: what was really refused', () => {
     });
   });
 
+  it('level and limit both refused in unknown words: the answer arrives, the level is marked, the next message sends none', async () => {
+    await withAssistant(async () => {
+      const r = await run([strict(16_384)], false);
+      expect(r.end).toMatchObject({ end: 'complete' });
+      expect(sentOf(r.seen)).toEqual([
+        ['max', 65_536],
+        [null, 65_536],
+        ['max', 32_768],
+        [null, 32_768],
+        ['max', 16_384],
+        [null, 16_384],
+      ]);
+      expect(r.last).toMatchObject({ text: 'Hi.', status: 'complete', note: 'EFFORT_REFUSED' });
+      expect(await stateOf(r.id, 'max')).toBe('refused');
+      const next = script(fake, [strict(16_384)]);
+      expect((await ask(r.chatId, 'And now?')).filter((e) => e.type === 'note')).toHaveLength(0);
+      expect(sentOf(next)).toEqual([
+        [null, 65_536],
+        [null, 32_768],
+        [null, 16_384],
+      ]);
+      expect((await answers(r.chatId)).map((m) => m.note ?? null)).toEqual(['EFFORT_REFUSED', null]);
+    });
+  });
+
+  it('the same model with a limit that needs no halving: two requests, then one', async () => {
+    await withAssistant(async () => {
+      const r = await run([strict(65_536)], false);
+      expect(sentOf(r.seen)).toEqual([
+        ['max', 65_536],
+        [null, 65_536],
+      ]);
+      expect(await stateOf(r.id, 'max')).toBe('refused');
+      const next = script(fake, [strict(65_536)]);
+      await ask(r.chatId, 'And now?');
+      expect(sentOf(next)).toEqual([[null, 65_536]]);
+      expect((await answers(r.chatId)).map((m) => m.note ?? null)).toEqual(['EFFORT_REFUSED', null]);
+    });
+  });
+
+  it('a passing error that names another cause: nothing is stored, the level comes back with the next message, one true note', async () => {
+    await withAssistant(async () => {
+      for (const error of [
+        { type: 'invalid_request_error', message: 'Your credit balance is too low.' },
+        { type: 'invalid_request_error', message: "Invalid schema for function 'class_roster'." },
+        { type: 'invalid_request_error', code: 'content_policy_violation', message: 'Rejected.' },
+        { type: 'invalid_request_error', message: 'Your prompt was flagged as potentially violating our usage policy.' },
+        { type: 'invalid_request_error', param: 'messages[1].content', message: 'Not valid.' },
+      ]) {
+        const refused = { status: 400, error };
+        const r = await run([() => refused, () => ({ text: 'Hi.' }), () => refused, () => ({ text: 'Again.' })], false);
+        await ask(r.chatId, 'And now?');
+        expect(sentOf(r.seen), JSON.stringify(error)).toEqual([
+          ['max', 65_536],
+          [null, 65_536],
+          ['max', 65_536],
+          [null, 65_536],
+        ]);
+        expect((await answers(r.chatId)).map((m) => [m.text, m.note ?? null])).toEqual([
+          ['Hi.', 'EFFORT_LEFT_OUT'],
+          ['Again.', null],
+        ]);
+        expect(await stateOf(r.id, 'max'), JSON.stringify(error)).toBe('untried');
+      }
+    });
+  });
+
+  it('an error that names the limit or the length: the smaller limit first, with the level; nothing is stored or said', async () => {
+    await withAssistant(async () => {
+      for (const error of [
+        { type: 'invalid_request_error', message: 'max_tokens is too large: 65536.' },
+        { type: 'invalid_request_error', code: 'context_length_exceeded', message: 'Too long.' },
+        { type: 'invalid_request_error', message: 'This model has a maximum context length of 40000 tokens.' },
+      ]) {
+        const r = await run([() => ({ status: 400, error }), () => ({ text: 'Hi.' })], false);
+        expect(sentOf(r.seen), JSON.stringify(error)).toEqual([
+          ['max', 65_536],
+          ['max', 32_768],
+        ]);
+        expect(r.last).toMatchObject({ text: 'Hi.', status: 'complete' });
+        expect(r.last.note).toBeUndefined();
+        expect(await stateOf(r.id, 'max')).toBe('untried');
+      }
+      // At the smallest limit the level is still left out once, so such words cannot make every chat fail.
+      const r = await run([(b) => (b.reasoning_effort ? { status: 400, error: { message: 'max_tokens does not fit.' } } : { text: 'Hi.' })], false);
+      expect(sentOf(r.seen)).toEqual([
+        ['max', 65_536],
+        ['max', 32_768],
+        ['max', 16_384],
+        ['max', 8192],
+        ['max', 4096],
+        [null, 4096],
+      ]);
+      expect(r.last).toMatchObject({ text: 'Hi.', note: 'EFFORT_LEFT_OUT' });
+    });
+  });
+
+  it('a level the test accepted is not turned into a refused one by a guess; it stays out for the rest of the run', async () => {
+    await withAssistant(async () => {
+      const r = await run([() => OTHER, () => ({ calls: [{ name: 'class_roster', args: { contextId: s.ctxA.id } }] }), () => ({ text: 'Three children.' })]);
+      expect(r.end).toMatchObject({ end: 'complete' });
+      expect(sentOf(r.seen)).toEqual([
+        ['max', 65_536],
+        [null, 65_536],
+        [null, 65_536],
+      ]);
+      expect((await answers(r.chatId)).map((m) => m.note ?? null)).toEqual(['EFFORT_LEFT_OUT', null]);
+      expect(await stateOf(r.id, 'max')).toBe('accepted');
+      // Named by the provider it is refused, whatever the test had found.
+      const named = await run([() => REFUSED, () => ({ text: 'Hi.' })]);
+      expect(await stateOf(named.id, 'max')).toBe('refused');
+    });
+  });
+
+  it('which hints name another cause than the level', () => {
+    const of = (f: Partial<Parameters<typeof refusalHint>[0]>) => otherCauseOf(refusalHint({ type: 'invalid_request_error', message: '', ...f }));
+    expect(otherCauseOf(null)).toBeNull();
+    expect(of({ message: 'Provider returned error' })).toBeNull();
+    expect(of({ code: 'unsupported_value', message: 'No.' })).toBeNull();
+    expect(of({ field: 'reasoning_effort', message: 'No.' })).toBeNull();
+    expect(of({ field: 'generationConfig', message: 'No.' })).toBeNull();
+    expect(of({ message: 'thinking is not possible here' })).toBeNull();
+    expect(of({ field: 'max_completion_tokens', message: 'No.' })).toBe('limit');
+    expect(of({ field: 'tools[0].function', message: 'No.' })).toBe('other');
+    expect(of({ code: 'insufficient_quota', message: 'No.' })).toBe('other');
+  });
+
   it('a named refusal, then the limit refused too: only the halving helped, so the level is not marked', async () => {
     await withAssistant(async () => {
       const r = await run([() => REFUSED, () => OTHER, () => ({ text: 'Hi.' })]);
@@ -298,31 +438,69 @@ describe('D-358: what was really refused', () => {
   });
 });
 
+/** An Anthropic reply that thinks (signature `sig-<n>`) and looks at the roster. */
+function think(res: http.ServerResponse, n: number) {
+  const block = (index: number, content_block: unknown, ...deltas: unknown[]) => [{ type: 'content_block_start', index, content_block }, ...deltas.map((delta) => ({ type: 'content_block_delta', index, delta })), { type: 'content_block_stop', index }];
+  const evs = [
+    { type: 'message_start', message: { usage: { input_tokens: 5, output_tokens: 1 } } },
+    ...block(0, { type: 'thinking', thinking: '', signature: '' }, { type: 'thinking_delta', thinking: 'Plan.' }, { type: 'signature_delta', signature: `sig-${n}` }),
+    ...block(1, { type: 'tool_use', id: `toolu_${n}`, name: 'class_roster', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ contextId: s.ctxA.id }) }),
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 9 } },
+    { type: 'message_stop' },
+  ];
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  res.end(evs.map((d) => `event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`).join(''));
+}
+
+describe('D-358: the most requests one round can send', () => {
+  it('everything refused after a tool step with thinking, and one early end: twelve, then the error; the tool ran once', async () => {
+    await withAssistant(async () => {
+      const { id, chatId } = await chatOn('anthropic', 'high');
+      const seen: Recorded[] = [];
+      fake.override = (r, res) => {
+        if (r.path !== '/v1/messages') return false;
+        seen.push(r);
+        if (seen.length === 1) think(res, 1);
+        else if (seen.length === 3) {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 5, output_tokens: 1 } } })}\n\n`);
+        } else fail(res, 400, { type: 'invalid_request_error', message: 'No.' });
+        return true;
+      };
+      expect(endOf(await ask(chatId, 'Who is in 3-A?'))).toMatchObject({ end: 'error', reason: 'PROVIDER_ERROR' });
+      const second = seen.slice(1);
+      expect(second.map((r) => [r.body.output_config?.effort ?? null, r.body.max_tokens, JSON.stringify(r.body).includes('sig-1')])).toEqual([
+        ['high', 65_536, true],
+        ['high', 65_536, false],
+        ['high', 65_536, false],
+        [null, 65_536, false],
+        ...[32_768, 16_384, 8192, 4096].flatMap((n) => [
+          ['high', n, false],
+          [null, n, false],
+        ]),
+      ]);
+      expect(second).toHaveLength(12);
+      const all = await answers(chatId);
+      expect(all).toHaveLength(2);
+      expect(all[1]).toMatchObject({ status: 'error', errorCode: 'PROVIDER_ERROR' });
+      expect(all[1].note).toBeUndefined();
+      expect(second.at(-1)!.body.messages).toEqual(second[1]!.body.messages);
+      expect(await stateOf(id, 'high')).toBe('accepted');
+    });
+  });
+});
+
 describe('D-358: Anthropic thinking and the system prompt', () => {
   it('a system prompt that changes during the run: the thinking written under the old one stays out', async () => {
     await withAssistant(async () => {
       const { chatId } = await chatOn('anthropic', 'high');
       const seen: Recorded[] = [];
-      let n = 0;
-      const think = (res: http.ServerResponse) => {
-        n += 1;
-        const block = (index: number, content_block: unknown, ...deltas: unknown[]) => [{ type: 'content_block_start', index, content_block }, ...deltas.map((delta) => ({ type: 'content_block_delta', index, delta })), { type: 'content_block_stop', index }];
-        const evs = [
-          { type: 'message_start', message: { usage: { input_tokens: 5, output_tokens: 1 } } },
-          ...block(0, { type: 'thinking', thinking: '', signature: '' }, { type: 'thinking_delta', thinking: 'Plan.' }, { type: 'signature_delta', signature: `sig-${n}` }),
-          ...block(1, { type: 'tool_use', id: `toolu_${n}`, name: 'class_roster', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ contextId: s.ctxA.id }) }),
-          { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 9 } },
-          { type: 'message_stop' },
-        ];
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.end(evs.map((d) => `event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`).join(''));
-      };
       fake.override = (r, res) => {
         if (r.path !== '/v1/messages') return false;
         seen.push(r);
         // Before the second reply a summary is stored, as a long chat gets one: the next system prompt holds it.
         if (seen.length === 2) env.db.update(assistantChats).set({ summary: 'The teacher asked about 3-A.', summarySeq: 0 }).where(eq(assistantChats.id, chatId)).run();
-        if (seen.length <= 2) think(res);
+        if (seen.length <= 2) think(res, seen.length);
         else fake.answer({ ...r, body: { ...r.body, tools: undefined } }, res);
         return true;
       };

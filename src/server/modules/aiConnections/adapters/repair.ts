@@ -47,6 +47,7 @@ const REFUSAL_KINDS: Array<[RegExp, string]> = [
   [/credit balance|billing|quota/iu, 'BILLING'],
   [/input_schema|json schema|function.{0,30}(?:parameters|schema)|(?:tool|function).{0,30}schema|invalid schema/iu, 'TOOL_SCHEMA'],
   [/roles must alternate|first message|must be a user turn|turn order|interleav\w*|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
+  [/content (?:management |safety )?polic(?:y|ies)|usage polic(?:y|ies)|content.?filter|flagged (?:as|by|for)/iu, 'CONTENT_POLICY'],
   [/reasoning_content|reasoning[_.]effort|output_config|thinking[ _]?(?:block|is not|mode|budget|level)|(?:extended|adaptive) thinking|support thinking|(?:think|reasoning) value/iu, 'REASONING'],
 ];
 
@@ -132,6 +133,25 @@ export function refusalHint(f: RefusalFacts): string {
   const named = pathOf(/at '([^']{1,80})'/u.exec(message)?.[1]);
   const path = pathOf(f.field) ?? pathOf(f.leadingPath?.exec(message)?.[0]) ?? named ?? undefined;
   return [type, code && code !== type ? code : '', kind, path].filter(Boolean).join(' ');
+}
+
+/** Codes that name a cause which is not the thinking level (`otherCauseOf`). */
+const OTHER_CAUSE_CODES = new Set([
+  'string_above_max_length', 'array_above_max_length', 'invalid_prompt', 'empty_array', 'invalid_function_parameters', 'tool_use_failed', 'rate_limit_exceeded', 'insufficient_quota',
+  'moderation_blocked', 'moderation_flagged', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
+]);
+const LIMIT_CAUSE = /^(?:PROMPT_TOO_LONG|MAX_TOKENS|context_length_exceeded|max_tokens|max_completion_tokens|(?:generation_?config\.)?maxOutputTokens)$/iu;
+const OTHER_KINDS = new Set(REFUSAL_KINDS.map(([, kind]) => kind).filter((kind) => kind !== 'REASONING'));
+/**
+ * Whether a `refusalHint` names a cause other than the thinking level (D-358): `limit` when it is the output
+ * limit or the length of the request (a smaller limit can help), `other` for anything else it names (billing, a
+ * tool's schema, a content policy, a field that has nothing to do with thinking), null when it names none.
+ */
+export function otherCauseOf(hint: string | null): 'limit' | 'other' | null {
+  const words = (hint ?? '').split(' ');
+  if (words.some((w) => LIMIT_CAUSE.test(w))) return 'limit';
+  const aboutThinking = (w: string) => /thinking|reasoning|effort|output_config/iu.test(w) || /^generation_?config$/iu.test(w);
+  return words.some((w) => OTHER_KINDS.has(w) || OTHER_CAUSE_CODES.has(w) || (pathOf(w) === w && !aboutThinking(w))) ? 'other' : null;
 }
 
 /**
