@@ -891,7 +891,15 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] S57d: the owner signs off Arena's first hall board render
 - [ ] S57d: the owner looks at Arena on the classroom PC and projector ("matches or improves"; the pattern is fainter than in the other picture themes so that the court keeps its colours, D-334)
 - [ ] S57e Pop stage (stronger student strip)
-- [ ] S57f Strawberry Milk (scallop, candyStripe, star; the D-322 accent and danger pair)
+- [x] S57f Strawberry Milk (D-336; scallop, candyStripe, star, the D-322 accent and danger pair; built, tested and compared with the mockups by the builder agent, waiting for review)
+- [x] S57f: the handover from an imported theme stored under the key, rehearsed on one fictional database before and after the change (class, open lesson, student page, offline, pickers, Admin → Themes)
+- [ ] S57f: an independent review of the build and its sheets
+- [ ] S57f: the Linux baselines of `classroom-strawberry-milk-en` (display and phone)
+- [ ] S57f: a student strip with the rainbow and the sun near its middle (new art; today a crop of the scene's left side, without the sun)
+- [ ] S57f: the candy stripe on the top edge is uneven, because the trim follows the lobes (D-324, D-336): the owner decides whether the engine draws it straight there
+- [ ] S57f: the owner signs off Strawberry Milk's first hall board render
+- [ ] S57f: the owner looks at Strawberry Milk on the classroom PC and projector ("matches or improves"; above all the 3 px scallop)
+- [ ] S57f: before production gets it, the owner sees old and new side by side and says when (OPERATIONS → "Before S57f reaches such a site")
 - [ ] New lock screen, threshold and start lesson illustrations for each theme (today the theme's own mascot pose stands in)
 - [ ] The owner signs off each theme's first hall board render (one box per theme in the theme's stage)
 - [ ] The owner sees all six on the test site, at each level and with Simple look, before S58a starts ("matches or improves")

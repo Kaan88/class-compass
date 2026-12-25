@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S57f, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -882,6 +882,8 @@ and are precached sensibly.
   3. The built-in beside the package on the same board: the teacher's classes change from one to the other at the deploy, so the owner sees both first.
   4. OPERATIONS → "Before S57f reaches such a site" is still true, and the owner is told which classes change. The `custom_themes` row stays until S58a, because a rollback needs it.
 - **D-336** Strawberry Milk built-in: the field table above, the accent and danger pair, scallop values.
+
+**Done (S57f, 2026-12-26, waiting for review).** Built as scoped, with no engine change; settings, the field table's outcome and the differences from the mockups are in D-336. For the reviewer: the scene has `sceneEdges` like Football's; the student strip is the left 62 % of the scene (`stripPart`), because the bottom crop changes nothing, and it lacks the sun: a good strip needs new art; the candy stripe looks uneven on the top edge, because the trim follows the lobes (a question for the owner, ROADMAP). **Handover** (points 1 to 4 above) rehearsed on one fictional database and one browser profile with the owner's package stored and chosen: the class keeps its key and its open lesson, the screen shows the built-in at the first load, also offline (where the imported theme fell back to the default theme after a reload), the student page follows, the package's row stays with its note and "Used by" 0, and every picker offers the theme once.
 
 ---
 
