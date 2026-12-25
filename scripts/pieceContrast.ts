@@ -18,7 +18,7 @@ import type { ThemeColors } from '../src/shared/themePackage/tokens.ts';
 type Rgb = [number, number, number];
 /** Room round the piece for its line. */
 const PAD = 4;
-/** How far in from the edge a colour still draws the edge. */
+/** How far from an edge pixel a colour still draws the edge, along it too: gaps of up to about 4 px count as seen (D-328). */
 const REACH = 2;
 
 export interface PieceOutline {

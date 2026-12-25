@@ -13,14 +13,14 @@ import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { homeSlots, slotOfBuiltFile } from '../../e2e/pictureFixture.ts';
 import { BoardApp } from '../../src/client/board/BoardApp.tsx';
 import { setDisplay } from '../../src/client/lib/display.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { readTestSignal } from '../../src/client/lib/testSignal.ts';
-import { NewCounterForm } from '../../src/client/routes/teacher/Counters.tsx';
+import { CounterEditor, NewCounterForm } from '../../src/client/routes/teacher/Counters.tsx';
 import { ScorerApp } from '../../src/client/scorer/ScorerApp.tsx';
 import StudentStrip from '../../src/client/student/StudentStrip.tsx';
 import { ThemeStrip } from '../../src/client/student/StudentApp.tsx';
@@ -382,6 +382,32 @@ describe('the line under a counter’s Colour (D-328)', () => {
     expect(hint({ theme: 'explorer' })).toBe(false);
     pictureTheme('balanced');
     expect(hint({})).toBe(false);
+  });
+
+  it('goes away for an “Each student” counter, which has no bar, in the new and the edit form', () => {
+    pictureTheme('full');
+    const counter = { id: 'n1', contextId: 'c1', kind: 'custom', labels: { main: { en: 'Kind words' }, supporting: {}, individual: { en: 'Kind words' } }, scope: 'student', barSegments: 10, resetPeriod: 'week', thresholds: [], responses: [], activeResponseId: null, colour: 'teal', archived: false, createdAt: 0 } as const;
+    const line = translate('en', 'counters.colourHint');
+    const forms = [
+      { form: <NewCounterForm contextId="c1" onDone={() => undefined} />, first: true },
+      { form: <CounterEditor counter={{ ...counter, thresholds: [], responses: [] }} onDone={() => undefined} />, first: false },
+    ];
+    for (const { form, first } of forms) {
+      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+      client.setQueryData(['classroom', 'contexts'], context({}));
+      render(
+        <QueryClientProvider client={client}>
+          <I18nProvider locale="en">{form}</I18nProvider>
+        </QueryClientProvider>,
+      );
+      const choose = (value: string) => fireEvent.change(screen.getByLabelText(translate('en', 'counters.scope')), { target: { value } });
+      expect(screen.queryByText(line) !== null).toBe(first);
+      choose('lesson');
+      expect(screen.queryByText(line)).not.toBeNull();
+      choose('student');
+      expect(screen.queryByText(line)).toBeNull();
+      cleanup();
+    }
   });
 });
 

@@ -46,13 +46,14 @@ function useContexts() {
 /**
  * The line under Colour (S56d, D-328): only when the class's theme draws its own counter pieces, which the chosen
  * colour does not change. A v1 theme, a theme below Full and a class with Simple look show the colour, so no line.
+ * Nor for an "Each student" counter: it has no bar on the classroom screen.
  */
-function useColourHint(contextId: string): string | undefined {
+function useColourHint(contextId: string, scope: CounterScope): string | undefined {
   const { t } = useI18n();
   const q = useQuery({ queryKey: CONTEXTS_KEY, queryFn: () => call(School.myContexts, {}) });
   const ctx = q.data?.contexts.find((c) => c.id === contextId);
   const theme = useTheme(ctx?.theme);
-  return ctx && counterPieces(theme, decoLevelOf(theme, ctx.simpleLook)) ? t('counters.colourHint') : undefined;
+  return scope !== 'student' && ctx && counterPieces(theme, decoLevelOf(theme, ctx.simpleLook)) ? t('counters.colourHint') : undefined;
 }
 
 const scopeKey = (s: CounterScope) => `counters.scope.${s}` as MessageKey;
@@ -120,13 +121,13 @@ const parseLevels = (ls: string[]) => {
   return validThresholds(nums) ? nums : null;
 };
 
-function CounterEditor({ counter, onDone }: { counter: Cn.CounterConfig; onDone: () => void }) {
+export function CounterEditor({ counter, onDone }: { counter: Cn.CounterConfig; onDone: () => void }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const locales = useEditorLocales([counter.contextId]);
-  const colourHint = useColourHint(counter.contextId);
-  const colourHintId = useId();
   const [d, setD] = useState<Draft>(() => draftOf(counter));
+  const colourHint = useColourHint(counter.contextId, d.scope);
+  const colourHintId = useId();
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const setResponse = (i: number, patch: Partial<ResponseDraft>) => set({ responses: d.responses.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   const segments = parseSegments(d.segments);
@@ -252,11 +253,11 @@ export function NewCounterForm({ contextId, onDone }: { contextId: string; onDon
   const { t } = useI18n();
   const run = useRun();
   const locales = useEditorLocales([contextId]);
-  const colourHint = useColourHint(contextId);
-  const colourHintId = useId();
   const [en, setEn] = useState('');
   const [tr, setTr] = useState('');
   const [scope, setScope] = useState<CounterScope>('both');
+  const colourHint = useColourHint(contextId, scope);
+  const colourHintId = useId();
   const [segments, setSegments] = useState('10');
   const [period, setPeriod] = useState<ResetPeriod>('week');
   const [colour, setColour] = useState<CounterColour>('teal');
