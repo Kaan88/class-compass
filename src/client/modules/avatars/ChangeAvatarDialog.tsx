@@ -1,0 +1,89 @@
+/**
+ * "Change avatar" on the teacher's Avatars page (D-355): the student page's avatar creator in a dialog,
+ * with words for a teacher acting for a child. It also works while changes are paused for the class. A
+ * save that fails keeps the dialog and the avatar being made and says why beside the buttons; while the
+ * child's own picture is in use the creator says that the class keeps seeing it.
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AvatarSpecValue } from '../../../shared/avatars.ts';
+import * as Av from '../../../shared/contracts/avatars.ts';
+import { AVATARS_KEY } from '../../avatars/AvatarDirectory.tsx';
+import { AvatarCreator, useAvatarDraft } from '../../avatars/AvatarCreator.tsx';
+import { call } from '../../lib/api.ts';
+import { errorText, reasonOf } from '../../lib/errors.ts';
+import { useI18n } from '../../lib/i18n.tsx';
+import { SENSITIVE } from '../../lib/queryClient.ts';
+import { showToast } from '../../lib/toast.ts';
+import { Button } from '../../ui/Button.tsx';
+import { Modal } from '../../ui/Dialog.tsx';
+import { Alert } from '../../ui/Feedback.tsx';
+import './changeAvatar.css';
+
+interface Student {
+  id: string;
+  name: string;
+}
+
+function Editor({ student, info, onSaved }: { student: Student; info: Av.TeacherStudentAvatar; onSaved: () => void }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { name } = student;
+  const making = useAvatarDraft(info.spec ?? info.generated);
+  const save = useMutation({
+    mutationFn: (spec: AvatarSpecValue) => call(Av.setStudentAvatar, { studentId: student.id, spec }),
+    // Offline it fails at once and says so, instead of waiting unseen for the connection.
+    networkMode: 'always',
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: AVATARS_KEY });
+      showToast({ message: t(r.pictureInUse ? 'avatar.teacher.savedForLater' : 'avatar.teacher.saved', { name }), kind: 'success' });
+      onSaved();
+    },
+  });
+  return (
+    <AvatarCreator
+      making={making}
+      earned={info.earned}
+      pictureInUse={info.pictureInUse}
+      name={name}
+      words={{
+        makeOwn: t('avatar.teacher.makeOwn'),
+        save: t('avatar.teacher.save'),
+        unlockWith: (badge) => t('avatar.teacher.unlockWith', { badge }),
+        pictureInUse: t('avatar.teacher.pictureInUse', { name }),
+      }}
+      saving={save.isPending}
+      onSave={(spec) => save.mutate(spec)}
+      problem={save.isError ? <Alert>{reasonOf(save.error) === 'AVATAR_PART_LOCKED' ? t('avatar.teacher.partLocked') : errorText(t, save.error)}</Alert> : null}
+    />
+  );
+}
+
+export function ChangeAvatarDialog({ student, onClose }: { student: Student; onClose: () => void }) {
+  const { t } = useI18n();
+  // Never from the cache: the creator starts from the avatar as it is now.
+  const q = useQuery({
+    queryKey: [SENSITIVE, 'teacher', 'studentAvatar', student.id],
+    queryFn: () => call(Av.getStudentAvatar, { studentId: student.id }),
+    gcTime: 0,
+  });
+  return (
+    <Modal isOpen onOpenChange={(open) => (open ? null : onClose())} title={t('avatar.teacher.title', { name: student.name })} size="wide" closeButton outsideCloses={false} testId="change-avatar">
+      <div className="cc-change-avatar">
+        {q.data ? (
+          <Editor student={student} info={q.data} onSaved={onClose} />
+        ) : q.isError ? (
+          <div className="cc-stack">
+            <Alert>{errorText(t, q.error)}</Alert>
+            <span>
+              <Button onPress={() => void q.refetch()}>{t('attention.retry')}</Button>
+            </span>
+          </div>
+        ) : (
+          <p className="cc-muted" role="status">
+            {t('common.loading')}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

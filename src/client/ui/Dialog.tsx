@@ -20,6 +20,7 @@ export function Modal({
   size = 'normal',
   testId,
   closeButton = false,
+  outsideCloses = true,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,6 +36,8 @@ export function Modal({
   testId?: string;
   /** A Close button next to the title, for long dialogs whose own buttons are at the end (D-139). */
   closeButton?: boolean;
+  /** False for a long editor: a stray touch beside it must not throw the work away (D-355). Escape and Close still close it. */
+  outsideCloses?: boolean;
 }) {
   const { t } = useI18n();
   const heading = (
@@ -43,7 +46,7 @@ export function Modal({
     </Heading>
   );
   return (
-    <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={dismissable} isKeyboardDismissDisabled={!dismissable} className={`cc-modal-overlay cc-modal-overlay--${size}`}>
+    <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={dismissable && outsideCloses} isKeyboardDismissDisabled={!dismissable} className={`cc-modal-overlay cc-modal-overlay--${size}`}>
       <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId}>
         {/* Theme frame (S17a, D-166), drawn inside the dialog's top edge; not on full-screen views. */}
         {size === 'normal' || size === 'wide' ? <FrameOverlay surface="dialogs" /> : null}

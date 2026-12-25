@@ -1,0 +1,31 @@
+/* The teacher's avatar editor (D-355): the shared creator in a wide dialog. Save stays in reach at the
+   bottom while the parts scroll; on a screen with room the preview stays at the top too. On a low
+   screen and at a large text size both would leave too little to scroll, so they move with the rest.
+   Tokens only. */
+@media (min-height: 30rem) {
+  :root:not([data-text='large']) .cc-change-avatar .cc-avatar-creator__foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-block: 0.75rem;
+    background: var(--cc-surface);
+    border-top: 1px solid var(--cc-border);
+  }
+  /* A choice reached with the keyboard is never left under the parts that stay in place. */
+  :root:not([data-text='large']) .cc-modal:has(.cc-change-avatar) {
+    scroll-padding-block: 1rem 10rem;
+  }
+}
+@media (min-width: 60rem) and (min-height: 40rem) {
+  :root:not([data-text='large']) .cc-change-avatar .cc-avatar-preview {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-block: 0.5rem;
+    background: var(--cc-surface);
+    border-bottom: 1px solid var(--cc-border);
+  }
+  :root:not([data-text='large']) .cc-modal:has(.cc-change-avatar) {
+    scroll-padding-block: 13rem 6rem;
+  }
+}
