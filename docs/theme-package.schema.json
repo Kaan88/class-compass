@@ -92,7 +92,8 @@
         "classroom",
         "deepsea",
         "football",
-        "arena"
+        "arena",
+        "strawberry-milk"
       ],
       "description": "Built-in theme that supplies missing art and colour tokens added after this package was made."
     },
@@ -2047,7 +2048,8 @@
             "classroom",
             "deepsea",
             "football",
-            "arena"
+            "arena",
+            "strawberry-milk"
           ]
         }
       },

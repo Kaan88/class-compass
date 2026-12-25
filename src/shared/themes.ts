@@ -34,7 +34,6 @@ export const isBuiltinTheme = isThemeKey;
  */
 export const SKELETON_KEYS: readonly BuiltinThemeKey[] = [
   'popstage',
-  'strawberry-milk',
 ];
 /** Is this a built-in theme that is still a hidden skeleton? */
 export const isSkeletonTheme = (v: string): boolean => (SKELETON_KEYS as readonly string[]).includes(v);

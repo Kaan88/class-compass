@@ -14,7 +14,7 @@
     "en": "Pamuk the bunny",
     "tr": "Tavşan Pamuk"
   },
-  "base": "classroom",
+  "base": "strawberry-milk",
   "colors": {
     "bg": "#fff0f6",
     "surface": "#ffffff",
@@ -27,7 +27,7 @@
     "accent-strong": "#911c6d",
     "accent-soft": "#ffdfef",
     "accent-text": "#ffffff",
-    "focus": "#0f7a6b",
+    "focus": "#3a1f3c",
     "success": "#17733f",
     "success-soft": "#dcf3e5",
     "warning": "#8a5100",
@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0,
-  "patternOpacity": 0.08,
+  "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
       "preset": "hop",

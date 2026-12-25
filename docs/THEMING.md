@@ -166,7 +166,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#244a3c` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
 | `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#ebddab` | `#efe2f7` | `#dfe7fb` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
 | `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
-| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#173d36` | `#182440` | `#b25e00` | `#0f7a6b` |
+| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#173d36` | `#182440` | `#b25e00` | `#3a1f3c` |
 | `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
 | `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |
 | `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` | `#80571b` | `#855114` | `#805015` | `#805311` | `#8a5100` |
@@ -389,15 +389,16 @@ definitions by `npm run docs:theme-examples`, and `tests/docs/theme-examples.tes
 built-in theme changes and the files were not regenerated (D-164). Run it after changing a built-in
 theme's colours, typography, shape, motion or sounds.
 
-[deepsea](examples/deepsea.theme.json), [football](examples/football.theme.json) and [arena](examples/arena.theme.json)
-are the same export of **picture themes** (S57b, D-332; S57c, D-333; S57d, D-334). A package has no field for a picture theme's frame, so each file has its theme's
+[deepsea](examples/deepsea.theme.json), [football](examples/football.theme.json), [arena](examples/arena.theme.json) and
+[strawberry-milk](examples/strawberry-milk.theme.json)
+are the same export of **picture themes** (S57b, D-332; S57c, D-333; S57d, D-334; S57f, D-336). A package has no field for a picture theme's frame, so each file has its theme's
 colours, shapes, motion and sounds, no frame, and the pictures of its base as the drawn slots a package can show.
 
-The files of `popstage` and `strawberry-milk` are **skeletons** (S56g,
-D-321): the palettes of coming built-in themes, without pictures or a frame. Those themes cannot be
-chosen, exported or used as a `base` yet, so do not start a package from them. The token table above
-shows their colours too. A theme the school had already imported under one of these keys stays in use
-until the built-in is finished; a new package cannot take such a key.
+The file of `popstage` is a **skeleton** (S56g,
+D-321): the palette of a coming built-in theme, without pictures or a frame. That theme cannot be
+chosen, exported or used as a `base` yet, so do not start a package from it. The token table above
+shows its colours too. A theme the school had already imported under such a key stays in use
+until the built-in is finished; a new package cannot take the key.
 
 [peppermint-snow-day](examples/peppermint-snow-day.theme.json) (S17a, D-166) is the example of the
 theme engine: a reindeer mascot and snowy pictures, a three-layer village scene (far hills, fir trees,

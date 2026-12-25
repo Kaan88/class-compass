@@ -1,9 +1,11 @@
 /**
- * Strawberry Milk: the palette of a hidden skeleton (S56g, D-321), the teacher's own theme package with
- * the accent and danger pair of D-322 (candidate D, a proposal the owner has not confirmed yet): the
- * source's raspberry was too close in hue to danger. Tokens not listed here equal the shared base, as in
- * the source. Every WCAG pair and the accent hue rule are tested. Colour literals live only here.
+ * Strawberry Milk (S57f, D-336): palette, typography, shape and frame. The colours of the teacher's own theme
+ * package, with the accent and danger pair of D-322 (its raspberry was too close in hue to danger, and the two
+ * are only just over the rule now: change neither) and a focus ring in the colour of the text. Tokens not listed
+ * here equal the shared base, as in the source. Every WCAG pair and the accent hue rule are tested. Colour
+ * literals live only here.
  */
+import type { ThemeOutline } from '../../../shared/themePackage/frame.ts';
 import { FONT_PRESETS, SHADOW_PRESETS } from '../../../shared/themePackage/presets.ts';
 import { baseAvatar, baseIcons, baseShape, baseTypography, themeColors } from '../base.ts';
 import type { ThemeAvatar, ThemeIcons, ThemeShape, ThemeTypography } from '../types.ts';
@@ -19,7 +21,8 @@ export const colors = themeColors({
   accent: '#b52488',
   'accent-strong': '#911c6d',
   'accent-soft': '#ffdfef',
-  focus: '#0f7a6b',
+  // The dark line of the text: the source's green ring is lost on the leaves and the hills of the scene.
+  focus: '#3a1f3c',
   danger: '#ab3516',
   'danger-strong': '#892407',
   overlay: '#3a1f3c8c',
@@ -43,7 +46,7 @@ export const colors = themeColors({
   'art-ground': '#c9f0dd',
 });
 
-/** The plain part of the art folder's top band (D-322: a built-in may set the derived token). */
+/** The top bar takes the band picture's own ground, so the picture's fades have nothing to hide. */
 export const derivedTokens = { band: '#fff0f6' };
 
 export const typography: ThemeTypography = {
@@ -65,3 +68,18 @@ export const shape: ThemeShape = {
 
 export const avatar: ThemeAvatar = baseAvatar;
 export const icons: ThemeIcons = baseIcons;
+
+/** Icing lobes on the big boxes and dialogs, a candy stripe on the lesson card and the timer, a star at the corner (D-324). */
+export const outline: ThemeOutline = {
+  radius: 22,
+  edge: 'scallop',
+  amp: 3,
+  ampSmall: 2,
+  border: { weight: 2, token: 'border', strongWeight: 3, strongToken: 'border-strong' },
+  shadow: 'cushion',
+  shadowDialog: 'floating',
+  trim: { preset: 'candyStripe', token: 'accent', token2: 'surface', weight: 2.5, opacity: 0.58, offset: 6 },
+  trimOn: ['routine', 'core.timer'],
+  // A small star tucked behind the corner: moved outwards, so that most of it shows (about 6 px above the edge).
+  cornerAccent: { boxes: ['routine', 'core.timer', 'counters'], dialogs: ['normal', 'wide'], side: 'right', size: 27, dx: -6, dy: -6 },
+};
