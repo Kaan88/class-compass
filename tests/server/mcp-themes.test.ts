@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ASSISTANT_RESULT_MAX, assistantTools } from '../../src/server/modules/mcp/assistant.ts';
-import { linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
+import { exampleKeys, linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
 import { SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS } from '../../src/shared/themes.ts';
 import { CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
 import { COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
@@ -98,7 +98,10 @@ describe('hidden skeletons and the AI tools (S56g, D-321)', () => {
 
   it('the Assistant does not hand out a skeleton example', async () => {
     const guide = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
-    for (const key of SKELETON_KEYS) await expect(Promise.resolve().then(() => guide.run({} as never, { part: 'example', exampleKey: key }))).rejects.toThrow(/Examples: animals, classroom, explorer, ocean, peppermint-snow-day$/u);
+    // A theme an S57 stage finishes joins the list by itself.
+    const offered = exampleKeys().filter((k) => !(SKELETON_KEYS as readonly string[]).includes(k));
+    expect(offered).toEqual(expect.arrayContaining(['explorer', 'ocean', 'peppermint-snow-day']));
+    for (const key of SKELETON_KEYS) await expect(Promise.resolve().then(() => guide.run({} as never, { part: 'example', exampleKey: key }))).rejects.toThrow(new RegExp(`Examples: ${offered.join(', ')}$`, 'u'));
   });
 
   it('the theming guide parts still fit one Assistant result', async () => {

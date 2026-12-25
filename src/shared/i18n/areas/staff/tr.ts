@@ -248,6 +248,7 @@ export const tr = {
   'themes.delete.title': '"{name}" teması silinsin mi?',
   'themes.delete.description': 'Onu kullanan sınıflar ({count}) "{theme}" temasına geçer. Bu geri alınamaz; yeniden gerekebilecekse önce temayı dışa aktarın.',
   'themes.delete.descriptionBoard': 'Onu kullanan sınıflar ({count}) ve Süper Konuşmacılar panosu "{theme}" temasına geçer. Bu geri alınamaz; yeniden gerekebilecekse önce temayı dışa aktarın.',
+  'themes.delete.reservedKey': '"{key}" anahtarı yerleşik bir temaya ayrıldığı için bu tema aynı anahtarla yeniden içe aktarılamaz.',
   'themes.off.picker': 'Seçili tema "{key}" şu anda kullanılamadığı için varsayılan tema gösteriliyor. Seçim saklanır ve tema yeniden kullanılabilirse geri gelir; burada başka bir tema seçerseniz onun yerine geçer.',
   'themes.off.label': '{key} (kapalı)',
   'themes.export.copyName': '{name} (kopya)',

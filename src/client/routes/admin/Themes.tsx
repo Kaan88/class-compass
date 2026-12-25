@@ -15,7 +15,7 @@ import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
 import { OPTION_NAMES } from '../../../shared/avatars.ts';
-import { builtinWins, DEFAULT_THEME } from '../../../shared/themes.ts';
+import { builtinWins, DEFAULT_THEME, isSkeletonTheme } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { PACKAGE_LIMITS, SCENE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { ApiError, call } from '../../lib/api.ts';
@@ -871,7 +871,13 @@ export function ThemesPage() {
         isOpen={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={t('themes.delete.title', { name: deleting?.name[locale] ?? '' })}
-        description={t(deleting?.board ? 'themes.delete.descriptionBoard' : 'themes.delete.description', { count: deleting?.classCount ?? 0, theme: translate(locale, `theme.${DEFAULT_THEME}`) })}
+        description={[
+          t(deleting?.board ? 'themes.delete.descriptionBoard' : 'themes.delete.description', { count: deleting?.classCount ?? 0, theme: translate(locale, `theme.${DEFAULT_THEME}`) }),
+          // S56g (D-321): a new package under a built-in's key is refused, so an export does not bring this one back.
+          deleting && isSkeletonTheme(deleting.key) ? t('themes.delete.reservedKey', { key: deleting.key }) : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         confirmText={deleting?.key ?? ''}
         actionLabel={t('themes.action.delete')}
         onConfirm={async () => {

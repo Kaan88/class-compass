@@ -251,6 +251,7 @@ export const en = {
   'themes.delete.title': 'Delete the theme "{name}"?',
   'themes.delete.description': 'Classes using it ({count}) move to the "{theme}" theme. This cannot be undone; export the theme first if you may need it again.',
   'themes.delete.descriptionBoard': 'Classes using it ({count}) and the Super Speakers board move to the "{theme}" theme. This cannot be undone; export the theme first if you may need it again.',
+  'themes.delete.reservedKey': 'The key "{key}" is reserved for a built-in theme, so this theme cannot be imported again under it.',
   'themes.off.picker': 'The chosen theme "{key}" cannot be used at the moment, so the default theme is shown. The choice is kept and comes back if the theme can be used again; choosing a theme here replaces it.',
   'themes.off.label': '{key} (switched off)',
   'themes.export.copyName': '{name} (copy)',

@@ -283,10 +283,22 @@ describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
     expect(within(decide).getByTestId('theme-preview-delete')).toBeTruthy();
   });
 
+  it.each([['en', en], ['tr', tr]] as const)('deleting a package under a hidden skeleton’s key warns that it cannot be imported again; another package’s dialog does not (%s)', async (locale, messages) => {
+    const [reserved] = SKELETON_KEYS;
+    for (const key of [KEY, ...(reserved ? [reserved] : [])]) {
+      themes = [summary({ key, status: 'enabled' })];
+      render(wrap(locale));
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(messages['themes.action.delete'], 'u') }));
+      const text = (await screen.findByRole('alertdialog')).textContent;
+      expect(text.includes(messages['themes.delete.reservedKey'].replace('{key}', key))).toBe(key !== KEY);
+      cleanup();
+    }
+  });
+
   it('a package stored under a hidden skeleton’s key is an ordinary imported theme: no note, Disable or Enable as usual', async () => {
     themes = SKELETON_KEYS.map((key, i) => summary({ key, status: i % 2 ? 'enabled' : 'disabled' }));
     render(wrap('en'));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: new RegExp(en['themes.action.delete'], 'u') })).toHaveLength(SKELETON_KEYS.length));
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: new RegExp(en['themes.action.delete'], 'u') })).toHaveLength(SKELETON_KEYS.length));
     for (const key of SKELETON_KEYS) expect(screen.queryByTestId(`theme-builtin-key-${key}`), key).toBeNull();
     expect(screen.queryAllByRole('button', { name: en['themes.action.disable'] })).toHaveLength(themes.filter((x) => x.status === 'enabled').length);
     expect(screen.queryAllByRole('button', { name: en['themes.action.enable'] })).toHaveLength(themes.filter((x) => x.status === 'disabled').length);
