@@ -11,9 +11,11 @@
     background: var(--cc-surface);
     border-top: 1px solid var(--cc-border);
   }
-  /* A choice reached with the keyboard is never left under the parts that stay in place. */
-  :root:not([data-text='large']) .cc-modal:has(.cc-change-avatar) {
-    scroll-padding-block: 1rem 10rem;
+  /* A choice reached with the keyboard is never left under the parts that stay in place.
+     The browser scrolls to the choice's hidden input, at its top, so the room below is the Save bar and
+     the tallest choice. Both selectors, because a framed dialog scrolls in its inner part (D-325). */
+  :root:not([data-text='large']) :is(.cc-modal, .cc-modal__scroll):has(.cc-change-avatar) {
+    scroll-padding-block: 1rem 12rem;
   }
 }
 @media (min-width: 60rem) and (min-height: 40rem) {
@@ -25,7 +27,7 @@
     background: var(--cc-surface);
     border-bottom: 1px solid var(--cc-border);
   }
-  :root:not([data-text='large']) .cc-modal:has(.cc-change-avatar) {
-    scroll-padding-block: 13rem 6rem;
+  :root:not([data-text='large']) :is(.cc-modal, .cc-modal__scroll):has(.cc-change-avatar) {
+    scroll-padding-block: 13rem 12rem;
   }
 }

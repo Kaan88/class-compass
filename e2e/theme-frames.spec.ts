@@ -10,12 +10,17 @@
  * 3. A dialog is clipped to the outline and stays so while it scrolls; it opens centred on the screen.
  * 4. Forced colours and print: no frame, no accent, the plain card with its border.
  * 5. axe on the board and a dialog. A v1 theme has none of it.
+ * 6. The review's faults (2026-12-25): a dialog's border is never covered by what scrolls; an accent never
+ *    makes a scroll bar (with classic scroll bars) and never lies on a control of a narrow window; the avatar
+ *    editor keeps the focused choice clear in a framed dialog; a finished timer's fill and border; a panel
+ *    that scrolls in its box; what lies beside the floating dock can be touched.
  */
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import sharp from 'sharp';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { BOX_CATALOGUE, BOX_KEYS, layoutIssues, type BoxKey, type ClassroomLayout } from '../src/shared/classroomLayout.ts';
+import { DEFAULT_THEME } from '../src/shared/themes.ts';
 import { api, ensurePin, login } from './helpers.ts';
 import { FIXTURES, type ReviewPatchJson } from './review/fixtures.ts';
 
@@ -57,9 +62,9 @@ async function endActiveLessons(page: Page) {
 }
 
 /** The classroom of 3-A on a display whose theme is patched into `patch` at `level` (null: the class's own v1 theme). */
-async function openBoard(browser: Browser, o: { patch: ReviewPatchJson | null; level?: Level; layout?: ClassroomLayout; viewport?: { width: number; height: number } }) {
+async function openBoard(browser: Browser, o: { patch: ReviewPatchJson | null; level?: Level; layout?: ClassroomLayout; viewport?: { width: number; height: number }; baseURL?: string }) {
   const corner = await sharp({ create: { width: 96, height: 96, channels: 4, background: '#ff6a00' } }).png().toBuffer();
-  const ctx = await browser.newContext({ viewport: o.viewport ?? { width: 1536, height: 864 }, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ ...(o.baseURL ? { baseURL: o.baseURL } : {}), viewport: o.viewport ?? { width: 1536, height: 864 }, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const { patch, layout } = o;
   if (patch)
     await ctx.route('**/api/auth/me', async (route) => {
@@ -99,6 +104,22 @@ const tokenRgb = (page: Page, name: string) =>
     c.fillRect(0, 0, 1, 1);
     return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
   }, name);
+
+const still = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+/** The Deep Sea outline without shadows, with these fields changed. */
+const plainWith = (outline: Record<string, unknown>): ReviewPatchJson => ({ ...PLAIN, outline: { ...PLAIN.outline, ...outline } });
+const accent = (box: BoxKey, side: 'left' | 'right', size = 44, dx = 0, dy = 0) => ({ boxes: [box], dialogs: [], side, size, dx, dy });
+/** The share of the columns between the round corners in which one of the rows `ys` shows `colour`. */
+function columnsWith(at: (x: number, y: number) => readonly number[], r: Rect, ys: readonly number[], colour: readonly number[]): number {
+  let seen = 0;
+  let all = 0;
+  for (let x = r.x + 30; x < r.x + r.width - 30; x++) {
+    all++;
+    if (ys.some((y) => far(at(x, y), colour) < 60)) seen++;
+  }
+  return seen / all;
+}
+const rows = (from: number, to: number) => Array.from({ length: Math.floor((to - from) * 2) }, (_, i) => from + i / 2);
 
 async function axe(page: Page, selector: string) {
   const r = await new AxeBuilder({ page }).include(selector).analyze();
@@ -380,6 +401,263 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
       expect(await plain.p.locator('.cc-modal__scroll').evaluate((el) => getComputedStyle(el).display)).toBe('contents');
     } finally {
       await plain.ctx.close();
+    }
+  });
+
+  test('the border of a dialog is whole while its content scrolls under it, and what the keyboard reaches stays off it', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { ctx, p } = await openBoard(browser, { patch: plainWith({ border: { weight: 1, token: 'border', strongWeight: 3, strongToken: 'border-strong' } }), layout: boardWith(true), viewport: { width: 1536, height: 420 } });
+    try {
+      const border = await tokenRgb(p, '--cc-border-strong');
+      const check = async (dialog: Locator, name: string, scrolls: boolean) => {
+        await expect(dialog).toHaveAttribute('data-cc-framed', '');
+        await still(p);
+        const scroller = dialog.locator(':scope > .cc-modal__scroll');
+        const room = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
+        if (scrolls) expect(room, `${name} scrolls on this short screen`).toBeGreaterThan(20);
+        for (const y of [...new Set([0, Math.round(room / 2), room])]) {
+          await scroller.evaluate((el, top) => el.scrollTo(0, top), y);
+          const r = (await dialog.boundingBox())!;
+          const at = await pixels(p, r);
+          // The top border follows the wave (5 px deep); the bottom one is straight.
+          expect(columnsWith(at, r, rows(r.y, r.y + 8), border), `${name} scrolled to ${y}: top border`).toBeGreaterThan(0.97);
+          expect(columnsWith(at, r, rows(r.y + r.height - 3, r.y + r.height), border), `${name} scrolled to ${y}: bottom border`).toBeGreaterThan(0.97);
+        }
+      };
+      await p.getByRole('button', { name: "Change today's focus" }).click();
+      const wide = p.locator('.cc-modal--wide');
+      await expect(wide.getByRole('button', { name: 'Cancel' })).toBeVisible();
+      await expect(wide.getByText('Loading')).toHaveCount(0);
+      await check(wide, 'the wide dialog', false);
+      await p.keyboard.press('Escape');
+      await expect(wide).toHaveCount(0);
+      await p.getByTestId('timer').getByRole('button', { name: 'Set time' }).click();
+      const keypad = p.getByTestId('timer-keypad');
+      await check(keypad, 'the normal dialog', true);
+      // From the end of the content back to a key above: its ring (6 px) is below the wave (5 px).
+      const key = keypad.getByRole('button', { name: '1', exact: true });
+      await keypad.getByRole('button', { name: '2', exact: true }).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      await p.keyboard.press('Shift+Tab');
+      await expect(key).toBeFocused();
+      expect((await key.boundingBox())!.y - (await keypad.boundingBox())!.y).toBeGreaterThanOrEqual(11);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('an accent never makes the board scroll sideways, with scroll bars that take room (Windows)', async ({ baseURL }) => {
+    test.setTimeout(180_000);
+    // Playwright hides scroll bars; a classroom PC shows them. An own browser without that switch.
+    const own = await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--hide-scrollbars'] });
+    const deepSea = accent('core.timer', 'right');
+    // The timer last in its row, at the board's right edge. Every box that is on has its place: the board
+    // adds a missing one, and then the counters move beside the timer.
+    const layout: ClassroomLayout = {
+      version: 1,
+      rows: [
+        { h: 3, boxes: [{ key: 'routine', w: 8 }, { key: 'core.timer', w: 4 }] },
+        { h: 1, boxes: [{ key: 'focus', w: 3 }, { key: 'lessonGoal', w: 3 }, { key: 'counters', w: 3 }, { key: 'classPointsBoard', w: 3 }] },
+        { h: 7, boxes: [{ key: 'core.students', w: 12 }] },
+        { h: 1, boxes: [{ key: 'core.dock', w: 12 }] },
+      ],
+      dock: ['attendance'],
+    };
+    expect(layoutIssues(layout)).toEqual([]);
+    const largest = { edge: 'straight', radius: 0, cornerAccent: accent('core.timer', 'right', 56, -12, -12) };
+    try {
+      for (const [name, outline, viewport] of [
+        ['Deep Sea', { cornerAccent: deepSea }, { width: 1536, height: 703 }],
+        ['Deep Sea, rows that scroll', { cornerAccent: deepSea }, { width: 1536, height: 420 }],
+        ['the largest accent', largest, { width: 1920, height: 1080 }],
+        ['the largest accent', largest, { width: 1280, height: 720 }],
+        ['the largest accent on the left', { ...largest, cornerAccent: accent('routine', 'left', 56, -12, -12) }, { width: 1536, height: 703 }],
+      ] as const) {
+        const { ctx, p } = await openBoard(own, { patch: plainWith(outline), layout, viewport, baseURL });
+        try {
+          const what = `${name} at ${viewport.width}×${viewport.height}`;
+          await expect(p.locator('.cc-lesson-board__rows .cc-outline__accent'), what).toBeVisible();
+          const m = await p.evaluate(() => {
+            const probe = document.createElement('div');
+            probe.style.cssText = 'position: fixed; width: 100px; height: 100px; overflow: scroll;';
+            document.body.append(probe);
+            const bar = probe.offsetHeight - probe.clientHeight;
+            probe.remove();
+            const el = document.querySelector<HTMLElement>('.cc-lesson-board__rows')!;
+            const doc = document.documentElement;
+            const [a, r] = [document.querySelector('.cc-lesson-board__rows .cc-outline__accent')!.getBoundingClientRect(), el.getBoundingClientRect()];
+            return { past: Math.max(a.right - (r.left + el.clientWidth), r.left - a.left), bar, scrollW: el.scrollWidth, clientW: el.clientWidth, offsetH: el.offsetHeight, clientH: el.clientHeight, docScrollW: doc.scrollWidth, docW: doc.clientWidth };
+          });
+          expect(m.bar, 'this browser has scroll bars that take room').toBeGreaterThan(5);
+          expect(m.past, `${what}: the accent reaches past the edge`).toBeGreaterThan(name.startsWith('the largest') ? 10 : 0);
+          expect(m.scrollW, `${what}: nothing to scroll sideways`).toBeLessThanOrEqual(m.clientW);
+          expect(m.offsetH, `${what}: no bar takes height`).toBe(m.clientH);
+          expect(m.docScrollW, `${what}: nor does the page`).toBeLessThanOrEqual(m.docW);
+        } finally {
+          await ctx.close();
+        }
+      }
+    } finally {
+      await own.close();
+    }
+  });
+
+  test('in a narrow window no accent lies on a control', async ({ browser }) => {
+    test.setTimeout(120_000);
+    for (const width of [700, 820, 1024]) {
+      const { ctx, p } = await openBoard(browser, { patch: { ...FIXTURES.explorer, pictures: { 'frame.cornerAccent': '/__review-art/test/corner.png' } }, viewport: { width, height: 1180 } });
+      try {
+        await expect(p.locator('[data-box="routine"] > .cc-outline')).toBeVisible();
+        const hits = await p.evaluate(() => {
+          const seen = (el: Element) => el.getClientRects().length > 0;
+          const accents = [...document.querySelectorAll('.cc-outline__accent')].filter(seen).map((el) => el.getBoundingClientRect());
+          return [...document.querySelectorAll('.cc-classroom :is(button, a, input)')]
+            .filter(seen)
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return accents.some((a) => a.left < r.right && r.left < a.right && a.top < r.bottom && r.top < a.bottom);
+            })
+            .map((el) => el.textContent?.trim());
+        });
+        expect(hits, `${width} px`).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('the avatar editor keeps the focused choice clear of its preview and Save bar, in a framed dialog and a plain one', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${c3A.id}/roster`)).body.students as Array<{ fullName: string }>;
+    // On the low screen only the Save bar stays in place.
+    for (const [framed, height] of [[true, 864], [false, 864], [true, 600], [false, 600]] as const) {
+      const ctx = await browser.newContext({ viewport: { width: 1536, height }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+      try {
+        // The teacher area shows the default theme.
+        if (framed)
+          await ctx.route('**/api/auth/me', async (route) => {
+            const res = await route.fetch();
+            return route.fulfill({ response: res, json: { ...((await res.json()) as object), review: { level: 'balanced', patches: { [DEFAULT_THEME]: PLAIN } } } });
+          });
+        await ctx.route('**/__review-art/**', (route) => route.fulfill({ status: 404, body: '' }));
+        const p = await ctx.newPage();
+        await login(p, 'english');
+        await ensurePin(p);
+        await p.goto(`/teacher/avatars?classId=${c3A.classId}`);
+        await p.getByRole('button', { name: `Change avatar: ${roster[3]!.fullName}` }).click();
+        const dialog = p.getByTestId('change-avatar');
+        const creator = dialog.getByTestId('avatar-creator');
+        await creator.getByRole('button', { name: 'Make part by part' }).click();
+        await creator.getByTestId('avatar-type-person').click();
+        await still(p);
+        await expect(p.locator('.cc-modal[data-cc-framed]')).toHaveCount(framed ? 1 : 0);
+        if (height === 864) await expect(creator.locator('.cc-avatar-preview')).toHaveCSS('position', 'sticky');
+        await creator.getByTestId('avatar-type-person').focus();
+        let checked = 0;
+        let scrolled = 0;
+        for (const key of ['Tab', 'Shift+Tab'])
+          for (let i = 0; i < 25; i++) {
+            await p.keyboard.press(key);
+            const f = await creator.evaluate((root) => {
+              const a = document.activeElement as HTMLElement | null;
+              if (!a || !root.contains(a) || a.closest('.cc-avatar-preview, .cc-avatar-creator__foot')) return null;
+              const el = a.closest('label') ?? a;
+              const r = el.getBoundingClientRect();
+              const box = (el.closest('.cc-modal__scroll') as HTMLElement).getClientRects().length ? el.closest('.cc-modal__scroll')! : el.closest('.cc-modal')!;
+              return { name: (a.getAttribute('aria-label') ?? el.textContent ?? '').trim(), top: r.top, bottom: r.bottom, preview: root.querySelector('.cc-avatar-preview')!.getBoundingClientRect().bottom, foot: root.querySelector('.cc-avatar-creator__foot')!.getBoundingClientRect().top, dialog: box.getBoundingClientRect().top, scroll: box.scrollTop };
+            });
+            if (!f) continue;
+            checked++;
+            scrolled = Math.max(scrolled, f.scroll);
+            const what = `${framed ? 'framed' : 'plain'} at ${height}, ${key} ${i}: "${f.name}"`;
+            expect(f.top, `${what} is below the preview`).toBeGreaterThanOrEqual((height === 864 ? f.preview : f.dialog) - 0.5);
+            expect(f.bottom, `${what} is above the Save bar`).toBeLessThanOrEqual(f.foot + 0.5);
+          }
+        expect(checked, 'choices reached with the keyboard').toBeGreaterThan(10);
+        expect(scrolled, 'the dialog scrolled on the way').toBeGreaterThan(100);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('a finished timer: the frame has its fill and its 4 px border, all of it on the card', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { ctx, p } = await openBoard(browser, { patch: PLAIN });
+    try {
+      await p.addStyleTag({ content: DARK_PAGE });
+      const box = p.locator('[data-box="core.timer"]');
+      const [page, warning, soft] = [await tokenRgb(p, '--cc-bg'), await tokenRgb(p, '--cc-warning'), await tokenRgb(p, '--cc-warning-soft')];
+      const left = async () => {
+        const r = (await box.boundingBox())!;
+        const at = await pixels(p, { ...r, x: r.x - 6, width: 40 });
+        return (dx: number) => at(r.x + dx, r.y + r.height / 2);
+      };
+      expect(far((await left())(2.5), warning), 'not before').toBeGreaterThan(60);
+      await command('lesson.timer.set', { durationMs: 1000 });
+      await command('lesson.timer.start', {});
+      await expect(box.locator('.cc-timer[data-finished]')).toBeVisible({ timeout: 20_000 });
+      await still(p);
+      const at = await left();
+      expect(far(at(-1), page), 'nothing of the border lies outside the card').toBeLessThan(40);
+      for (const dx of [1, 2, 3]) expect(far(at(dx), warning), `the border, ${dx} px in`).toBeLessThan(40);
+      for (const dx of [8.5, 9.5]) expect(far(at(dx), soft), `the fill, ${dx} px in`).toBeLessThan(12);
+      // Measured now: the finished card says "Time is up" on a line of its own.
+      const r = (await box.boundingBox())!;
+      const bottom = await pixels(p, { ...r, y: r.y + r.height - 12, height: 18 });
+      expect(columnsWith(bottom, r, [r.y + r.height - 2], warning), 'the border below').toBeGreaterThan(0.97);
+      expect(columnsWith(bottom, r, [r.y + r.height + 1.5], page), 'the page under it').toBeGreaterThan(0.97);
+    } finally {
+      await command('lesson.timer.reset', {});
+      await ctx.close();
+    }
+  });
+
+  test('a panel that scrolls in its box stays off the border and the trim; beside the floating dock the board takes touches', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { ctx, p } = await openBoard(browser, { patch: plainWith({ trimOn: ['groups'], border: { weight: 3, token: 'border-strong' } }), layout: boardWith(true), viewport: { width: 1536, height: 1080 } });
+    try {
+      const border = await tokenRgb(p, '--cc-border-strong');
+      const box = p.locator('[data-box="groups"]');
+      const body = box.locator(':scope > .cc-lesson-box__body');
+      const card = body.locator(':scope > .cc-card');
+      const before = (await card.boundingBox())!;
+      const r = (await box.boundingBox())!;
+      expect(Math.abs(before.y - r.y), 'the panel starts where its box starts').toBeLessThanOrEqual(0.5);
+      // The room above and below costs no panel its place: what fits without a frame does not scroll with one.
+      const over = (page: Page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.cc-lesson-box[data-fill]')].map((b) => [b.dataset.box!, b.firstElementChild!.scrollHeight - b.firstElementChild!.clientHeight])));
+      const calm = await openBoard(browser, { patch: PLAIN, level: 'calm', layout: boardWith(true), viewport: { width: 1536, height: 1080 } });
+      const without = await over(calm.p).finally(() => calm.ctx.close());
+      const framed = await over(p);
+      expect(Object.values(without), 'some of these panels fit').toContain(0);
+      for (const [key, px] of Object.entries(framed)) expect(Math.abs(px - without[key]!), `${key}: scrolls ${px} px, ${without[key]} px without a frame`).toBeLessThanOrEqual(1);
+      // A long panel, black to its edges.
+      await card.evaluate((el) => {
+        const long = document.createElement('div');
+        long.style.cssText = 'flex: none; height: 900px; background: #000;';
+        el.append(long);
+      });
+      const room = await body.evaluate((el) => el.scrollHeight - el.clientHeight);
+      expect(room).toBeGreaterThan(300);
+      await body.evaluate((el) => el.scrollTo(0, 300));
+      const at = await pixels(p, r);
+      expect(columnsWith(at, r, [r.y + r.height - 1.5], border), 'the bottom border').toBeGreaterThan(0.97);
+      expect(columnsWith(at, r, rows(r.y + r.height - 7.5, r.y + r.height), [0, 0, 0]), 'no content on border or trim').toBe(0);
+      await body.evaluate((el, y) => el.scrollTo(0, y), room);
+      const last = await card.evaluate((el) => el.lastElementChild!.getBoundingClientRect().bottom);
+      expect(r.y + r.height - last, 'scrolled to its end, the last line stands clear of the trim').toBeGreaterThanOrEqual(8);
+
+      const beside = await p.evaluate(() => {
+        const dock = document.querySelector('.cc-dock')!.getBoundingClientRect();
+        const row = document.querySelector('[data-dock-row]')!.getBoundingClientRect();
+        const hit = (x: number, y: number) => document.elementFromPoint(x, y);
+        const y = dock.top + dock.height / 2;
+        const end = document.querySelector('.cc-dock__end')!.getBoundingClientRect();
+        return { gap: dock.left - row.left, left: Boolean(hit(dock.left - 20, y)?.closest('[data-dock-row]')), right: Boolean(hit(dock.right + 20, y)?.closest('[data-dock-row]')), dock: Boolean(hit(end.left + end.width / 2, end.top + end.height / 2)?.closest('.cc-dock__end')) };
+      });
+      expect(beside.gap).toBeGreaterThan(40);
+      expect({ left: beside.left, right: beside.right, dock: beside.dock }).toEqual({ left: false, right: false, dock: true });
+    } finally {
+      await ctx.close();
     }
   });
 });

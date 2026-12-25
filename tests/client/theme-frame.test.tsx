@@ -262,10 +262,19 @@ describe('the box owns the surface (D-325)', () => {
   });
 
   it('never clips, filters or transforms a box or its content', () => {
-    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
-      if (!/(?:^|[\s;])(?:clip-path|filter|transform|perspective|will-change|contain|backdrop-filter)\s*:/u.test(body!)) continue;
-      expect(selector!.trim(), 'only the layers and the scrolling part of a dialog').toMatch(/^\.cc-outline(?:__|\[)|\.cc-modal__scroll$/u);
-    }
+    const forbidden = /(?:^|[\s;])(?:(?:clip-path|filter|transform|perspective|will-change|contain|backdrop-filter)\s*:|overflow(?:-[xy]|-inline|-block)?\s*:[^;]*\b(?:hidden|clip)\b)/u;
+    // Only the layers and the scrolling part of a dialog: the last element of the selector is one of them.
+    const allowed = /(?:^|[\s>])(?:\.cc-outline(?:__[a-z-]+)?(?:\[[^\]]+\])*|\.cc-modal__scroll)$/u;
+    /** Every selector of a list (commas inside `:is(…)` do not split). */
+    const each = (list: string) => list.split(/,(?![^()]*\))/u).map((s) => s.trim());
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)].filter(([, , body]) => forbidden.test(body!));
+    expect(rules.length, 'the scan finds the rules of the layers').toBeGreaterThan(3);
+    for (const [, list] of rules) for (const selector of each(list!)) expect(selector).toMatch(allowed);
+    // The scan itself: later parts of a list and overflow count.
+    expect(each('.cc-outline__surface, [data-cc-framed] > :is(.a, .b)')).toEqual(['.cc-outline__surface', '[data-cc-framed] > :is(.a, .b)']);
+    for (const bad of ['overflow: hidden', 'overflow-x: clip', 'overflow: auto hidden', 'filter: none']) expect(forbidden.test(` ${bad};`), bad).toBe(true);
+    for (const fine of ['overflow: visible', 'overflow: auto', 'container-type: normal']) expect(forbidden.test(` ${fine};`), fine).toBe(false);
+    for (const box of ['[data-cc-framed]', '.cc-lesson-box[data-cc-framed] > .cc-lesson-box__body', '.cc-outline ~ .cc-card']) expect(box).not.toMatch(allowed);
   });
 });
 

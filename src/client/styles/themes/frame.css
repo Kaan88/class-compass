@@ -56,13 +56,16 @@
     border-radius: 0;
     clip-path: var(--cc-outline-clip);
   }
+  /* The border runs on the outline itself at twice its weight and is cut by the same outline as the surface:
+     its inner half is what shows, so border and surface end at the same place at every weight. */
   .cc-outline__lines {
-    overflow: visible;
+    clip-path: var(--cc-outline-clip);
     fill: none;
   }
   .cc-outline__border {
     stroke: var(--cc-outline-signal, var(--cc-outline-line));
-    stroke-width: var(--cc-outline-signal-weight, var(--cc-outline-weight));
+    stroke-width: calc(2 * var(--cc-outline-signal-weight, var(--cc-outline-weight)));
+    stroke-linejoin: round;
   }
   .cc-outline__trim {
     transition: opacity 120ms ease-out;
@@ -71,10 +74,20 @@
   [data-cc-framed]:has(:focus-visible) > .cc-outline .cc-outline__trim {
     opacity: 0;
   }
-  /* The corner accent: centred on the corner arc, behind the surface, so it is half tucked away. */
+  /* The corner accent: centred on the corner arc, behind the surface, so it is half tucked away. It stands
+     in a room that is wider than the box by `--cc-outline-room` on both sides and cuts what goes further, so
+     it never makes anything scroll sideways. 3rem is more than the largest accent of OUTLINE_LIMITS needs. */
+  .cc-outline {
+    --cc-outline-room: 3rem;
+  }
+  .cc-outline__accent-room {
+    position: absolute;
+    inset: 0 calc(-1 * var(--cc-outline-room));
+    z-index: -2;
+    overflow-x: clip;
+  }
   .cc-outline__accent {
     position: absolute;
-    z-index: -2;
     display: block;
     max-width: none;
     object-fit: contain;
@@ -84,10 +97,15 @@
     transform: scaleX(-1);
   }
   /* Room for the accent and the shadow above and beside the first row: the rows scroll and would cut them.
-     Taken from the page's own padding and gap, as for the v1 frames: no size on the board changes. */
+     Taken from the page's own padding and gap: no size on the board changes. The sides are the page's whole
+     padding (up to the screen's edge), and an accent's room ends there too: with classic scroll bars an
+     accent that reached further made the rows scroll sideways and the bar took height from the board. */
   .cc-lesson-board__rows:has([data-cc-framed]) {
-    margin: -0.75rem -0.9rem 0;
-    padding: 0.75rem 0.9rem 0;
+    margin: -0.75rem -1rem 0;
+    padding: 0.75rem 1rem 0;
+  }
+  .cc-lesson-board__rows .cc-outline {
+    --cc-outline-room: 1rem;
   }
 
   /* The box owns the surface: the module's own root card is transparent in it (same padding, and its
@@ -107,15 +125,20 @@
     --cc-outline-signal-weight: 4px;
   }
   /* Nothing sits in the wave (at most 5 px, D-324). The cards' own top padding is larger, except the Class
-     Points line; a panel that scrolls in its box scrolls below the wave, with its padding where it was. */
+     Points line; a panel that scrolls in its box scrolls between the wave and the bottom's border and trim, with its
+     padding where it was. */
   .cc-lesson-box[data-cc-framed] > .cc-lesson-box__body > .cc-card.cc-points-board {
     padding-top: max(0.2rem, 5px);
   }
   .cc-lesson-box[data-cc-framed][data-fill] > .cc-lesson-box__body {
-    border-top: 5px solid transparent;
+    border: solid transparent;
+    /* Below: past the trim (6 px in, 2.5 px wide at most, D-324). */
+    border-width: 5px 0 8px;
   }
   .cc-lesson-box[data-cc-framed][data-fill] > .cc-lesson-box__body > .cc-card {
     margin-top: -5px;
+    /* Not a negative margin here: the card would still count to the box's edge and a short panel would scroll. */
+    padding-bottom: max(0px, 0.6rem - 8px);
   }
   /* A frame needs a card to own: a module that shows only a quiet button ("Choose a topic", "Set a goal",
      "Show panel") gets none. */
@@ -138,6 +161,13 @@
     min-height: 0;
     overflow: auto;
     clip-path: var(--cc-outline-clip);
+    /* What the keyboard reaches stops below the wave and off the border, with its whole focus ring. */
+    scroll-padding-block: 12px;
+  }
+  /* The border is over the part that scrolls: its scroll cue and the button row that stays at the bottom are
+     painted up to the edge and would cover it. A dialog has no trim, so nothing else comes to the front. */
+  .cc-modal[data-cc-framed] > .cc-outline > .cc-outline__lines {
+    z-index: 1;
   }
   /* The scroll cue of a wide dialog (D-139), on the part that scrolls. */
   .cc-modal--wide[data-cc-framed] > .cc-modal__scroll {
@@ -148,6 +178,13 @@
       radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--cc-text) 22%, transparent), transparent) center bottom / 100% 0.9rem no-repeat scroll;
   }
 
+  /* Up to 64rem the board scrolls with the page, so nothing cuts an accent of the first row: it would lie
+     on the buttons of the class switcher above it. */
+  @media (max-width: 64rem) {
+    .cc-lesson-board__rows .cc-outline__accent {
+      display: none;
+    }
+  }
   /* Phones: the edge only, as with the v1 frames (trim and corner are detail). */
   @media (max-width: 40rem) {
     .cc-outline__trim,
@@ -164,10 +201,13 @@
   .cc-lesson-row[data-dock-row][data-dock-float] {
     justify-content: center;
     background: transparent;
+    /* The row is as wide as the board and lies over what scrolls under it: only the dock takes touches. */
+    pointer-events: none;
   }
   .cc-lesson-row[data-dock-float] > .cc-lesson-box[data-box='core.dock'] {
     flex: 0 1 auto;
     container-type: normal;
+    pointer-events: auto;
   }
   .cc-lesson-row[data-dock-float] > .cc-lesson-box[data-box='core.dock'] .cc-dock__spacer {
     flex: 0 0 0.75rem;
