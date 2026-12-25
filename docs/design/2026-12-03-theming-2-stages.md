@@ -836,7 +836,8 @@ and are precached sensibly.
 **Done (S57c, 2026-12-25, waiting for review).** Built as scoped, with no engine change; settings, reasons and differences from the mockups are in D-333. For the reviewer and the next stages:
 - **Edge:** softWave 3 px was kept. The sheet with softWave and `straight` side by side is with the builder's review sheets, not in the repository; the owner has not chosen yet.
 - **`stripPosition` is worth checking in every theme:** a phone shows most of the scene, a wide student page only a third of its height, so the default 70 can show plain ground there.
-- **Goals:** both show at 1536 px with 19 students. With 40 children the cards cover the right one.
+- **Goals:** both show whole at 1536×703 with 19 students. With 40 children the cards cover the right one. At 16:9 (1536×864, 1920×1080, the hall board) and at 1440×787 the scene is cut at the sides (`object-fit: cover`, `styles/themes/base.css`), so only a part of each goal is left: for the owner's look.
+- **Fault found in the hall board, not fixed here (every theme, older than this stage):** with reduced motion the names of a place shared by many shrink to the smallest size (about 4 px at 1080p). The rule for reduced motion (`app.css`) gives every element a 0.01 ms transition, so `useFitText` (`src/client/board/BoardApp.tsx`) always measures the size before. Smallest fix: `transition: none !important` on `.cc-board__names` and everything in it, with a test.
 - **Open:** the owner's look at the edge, the first hall board render and the theme on the projector; the Linux baselines of its board pair.
 
 #### S57d Arena

@@ -880,6 +880,8 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] S57c: an independent review of the build and its sheets
 - [ ] S57c: the Linux baselines of `classroom-football-en` (display and phone)
 - [ ] S57c: the owner chooses the lesson card's edge, 3 px softWave (built) or straight, from the sheet that shows both
+- [ ] S57c: the owner decides about the goals on 16:9 screens, where the scene is cut at the sides (D-333)
+- [ ] Hall board: with reduced motion the names of a place shared by many shrink to about 4 px, in every theme (found in S57c, see its Done note)
 - [ ] S57c: the owner signs off Football's first hall board render
 - [ ] S57c: the owner looks at Football on the classroom PC and projector ("matches or improves")
 - [ ] S57d Arena
