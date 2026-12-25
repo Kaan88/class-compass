@@ -16,7 +16,7 @@ let instance: Outbox | null = null;
 export interface CommandInvalidation {
   prefix: string;
   keys: (op: OutboxOp) => QueryKey[];
-  /** Its success also takes an earlier refused command of the same type and lesson off "Needs attention" (`settles` in outbox.ts). */
+  /** It holds the whole answer for its lesson: a refused one made earlier leaves "Needs attention" (`settles` in outbox.ts). */
   settles?: (op: OutboxOp) => boolean;
 }
 const invalidations: CommandInvalidation[] = [];

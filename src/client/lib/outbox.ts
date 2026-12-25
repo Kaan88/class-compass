@@ -42,7 +42,12 @@ export interface OutboxOp {
   attempts: number;
   error?: OutboxError | undefined;
   createdAt: number;
+  /** The `seq` it was first queued under. A retry gets a new `seq` (it is sent last) but stays as old as it was made. */
+  madeSeq?: number | undefined;
 }
+
+/** When the teacher made it, by the queue's own counter (never a clock): which of two saves is the newer one. */
+const madeOrder = (op: OutboxOp) => op.madeSeq ?? op.seq!;
 
 export interface OutboxError {
   code: string;
@@ -112,7 +117,11 @@ export interface OutboxOptions {
   classify?: (err: unknown) => FailureKind;
   /** The signed-in account at start (usually set later with `setOwner`). */
   owner?: string | null;
-  /** True for a command that settles its lesson: once it is accepted, an earlier refused one of the same type and lesson has nothing left to say and is dropped (D-356). */
+  /**
+   * True for a command that holds the whole answer for its lesson (D-356): once it is accepted or refused, a refused one of
+   * the same type, lesson and owner that was made earlier has nothing left to say and is dropped. So one refused entry
+   * per lesson stays, always the newest. Waiting commands are never dropped.
+   */
   settles?: (op: OutboxOp) => boolean;
   /** Serialise sending across browser tabs (Web Locks); optional. */
   lock?: <T>(fn: () => Promise<T>) => Promise<T>;
@@ -158,8 +167,12 @@ export interface Outbox {
   stop(): void;
   /** Try to send now (single-flight: concurrent calls share one run). */
   flush(): Promise<void>;
-  /** Re-queue a rejected command under a NEW opId (the old one is recorded as rejected on the server). Ignored unless `isRetryable` and owned. */
-  retry(opId: string): Promise<void>;
+  /**
+   * Re-queue a rejected command under a NEW opId (the old one is recorded as rejected on the server). Ignored unless
+   * `isRetryable` and owned. Where a newer one settles the same lesson, that one is sent instead. Resolves with the opId
+   * that is on its way, or null.
+   */
+  retry(opId: string): Promise<string | null>;
   dismiss(opId: string): Promise<void>;
   /** After signing in again (as `ownerId`, which becomes the owner). */
   resume(ownerId?: string): Promise<void>;
@@ -255,6 +268,23 @@ export function createOutbox(opts: OutboxOptions): Outbox {
     setStatus({ failures, retryAt: now() + delay });
   }
 
+  /** The commands of the same type, lesson and owner. */
+  const sameLesson = (op: OutboxOp) => db.ops.filter((o) => o.type === op.type && o.lessonId === op.lessonId && o.ownerId === op.ownerId).toArray();
+  const settles = (op: OutboxOp) => Boolean(op.lessonId && opts.settles?.(op));
+  const dropSeqs = (ops: OutboxOp[]) => db.ops.bulkDelete(ops.map((o) => o.seq!));
+  /** The refused ones that were made before `op`. */
+  const refusedBefore = async (op: OutboxOp) => (await sameLesson(op)).filter((o) => o.state === 'rejected' && madeOrder(o) < madeOrder(op));
+
+  /** Keep a refused command for the tray; of several that settle one lesson only the newest (in one step, so a reload never finds a half). */
+  const refuse = (op: OutboxOp, error: OutboxError, attempts: number) =>
+    db.transaction('rw', db.ops, async () => {
+      await db.ops.update(op.seq!, { state: 'rejected', error, attempts });
+      if (settles(op)) await dropSeqs(await refusedBefore(op));
+      if (!op.lessonId) return;
+      const newer = (await sameLesson(op)).some((o) => o.state === 'rejected' && madeOrder(o) > madeOrder(op) && settles(o));
+      if (newer) await db.ops.delete(op.seq!);
+    });
+
   /** Send pending commands in order until the queue is empty or sending must pause. */
   async function drain() {
     while (canSend()) {
@@ -282,7 +312,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
           const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : 'REJECTED';
           const reason = reasonOf(err);
           const error: OutboxError = { code, message, ...(reason ? { reason } : {}) };
-          await db.ops.bulkUpdate(batch.map((o) => ({ key: o.seq!, changes: { state: 'rejected' as const, error } })));
+          for (const o of batch) await refuse(o, error, o.attempts);
           await refresh();
           continue;
         }
@@ -302,13 +332,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
         }
         if (r.ok) {
           // Before the command itself goes: a screen that follows it must hear of its success at once, not first see it gone.
-          if (op.lessonId && opts.settles?.(op)) {
-            await db.ops
-              .where('state')
-              .equals('rejected')
-              .filter((o) => o.type === op.type && o.lessonId === op.lessonId && o.ownerId === op.ownerId && o.seq! < op.seq!)
-              .delete();
-          }
+          if (settles(op)) await dropSeqs(await refusedBefore(op));
           await db.ops.delete(op.seq!);
           successListeners.forEach((l) => {
             try {
@@ -320,7 +344,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
         } else if (DROP_WHEN_REFUSED.has(op.type)) {
           await db.ops.delete(op.seq!);
         } else {
-          await db.ops.update(op.seq!, { state: 'rejected', error: r.error ?? { code: 'REJECTED', message: 'Rejected' }, attempts: op.attempts + 1 });
+          await refuse(op, r.error ?? { code: 'REJECTED', message: 'Rejected' }, op.attempts + 1);
         }
       }
       setStatus({ failures: 0, lastSavedAt: now() });
@@ -421,15 +445,24 @@ export function createOutbox(opts: OutboxOptions): Outbox {
     setOwner,
     getOwner: () => owner,
     async retry(opId) {
-      const op = await db.ops.where('opId').equals(opId).first();
-      if (!op || op.state !== 'rejected' || !mine(op) || !isRetryable(op)) return;
-      await db.transaction('rw', db.ops, async () => {
+      const sent = await db.transaction('rw', db.ops, async () => {
+        let op = await db.ops.where('opId').equals(opId).first();
+        if (!op || op.state !== 'rejected' || !mine(op)) return null;
+        const asked = op;
+        const newer = op.lessonId ? (await sameLesson(op)).filter((o) => madeOrder(o) > madeOrder(asked) && settles(o)) : [];
+        // A newer save of the lesson is never overtaken by an older one: that one goes, and it settles this one.
+        if (newer.length) op = newer.reduce((a, b) => (madeOrder(b) > madeOrder(a) ? b : a));
+        if (op.state === 'pending') return op.opId;
+        if (!isRetryable(op)) return null;
         await db.ops.delete(op.seq!);
-        const { seq: _seq, error: _error, ...rest } = op;
-        await db.ops.add({ ...rest, opId: newOpId(), state: 'pending', attempts: 0, clientTime: now() });
+        const { seq, error: _error, ...rest } = op;
+        const next = newOpId();
+        await db.ops.add({ ...rest, opId: next, state: 'pending', attempts: 0, clientTime: now(), madeSeq: rest.madeSeq ?? seq });
+        return next;
       });
       await refresh();
-      void kick();
+      if (sent) void kick();
+      return sent;
     },
     async dismiss(opId) {
       // Only the owner can drop their own commands; another teacher's parked commands are untouchable.

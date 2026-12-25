@@ -4466,7 +4466,10 @@ html:has(.cc-classroom) {
 [data-testid='end-lesson'] label :is(input, [tabindex]) {
   scroll-margin-block-end: calc(var(--cc-end-pinned, 6.5rem) + 6rem);
 }
-[data-testid='end-lesson'] .cc-end-actions > .cc-btn {
+/* What is pinned itself needs no room: the whole row, or only the main button (then the ways back need it like any control). */
+[data-testid='end-lesson'] > .cc-end-actions > .cc-push-right,
+[data-testid='end-lesson'].cc-end-cover > .cc-end-actions > .cc-btn,
+:root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
   scroll-margin-block: 0;
 }
 /* A part that just appeared ignores presses for a moment (END_PART_GUARD_MS): its buttons look not ready until then,

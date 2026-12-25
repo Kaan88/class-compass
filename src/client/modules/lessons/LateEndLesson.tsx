@@ -17,9 +17,11 @@ import type { LessonSummary } from "../../../shared/contracts/lessons.ts";
 import { call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
+import { useOutboxStatus } from "../../lib/outbox-client.ts";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import {
+  draftOfEnd,
   EndLessonFlow,
   LessonSummaryView,
   type EndDraft,
@@ -57,6 +59,18 @@ export function LateEndLesson({
   /** The save that waits in the outbox (its opId), and why it was refused when it was sent at last. */
   const [queued, setQueued] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  // An earlier save of this lesson that was refused and is still on this device: the page opens with its
+  // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
+  const { rejected } = useOutboxStatus();
+  const touched = useRef(false);
+  const kept = useRef<(typeof rejected)[number] | undefined>(undefined);
+  if (!touched.current)
+    kept.current = rejected.findLast(
+      (o) => o.type === "lesson.end" && o.lessonId === lessonId,
+    );
+  const touch = () => {
+    touched.current = true;
+  };
   const saved = useRef(onSaved);
   saved.current = onSaved;
   // Followed to its end (D-356): a save that was refused later (the screen was locked by then) brings the
@@ -153,9 +167,16 @@ export function LateEndLesson({
     );
   }
   return (
-    <div ref={box} className="cc-stack">
+    <div
+      ref={box}
+      className="cc-stack"
+      onPointerDownCapture={touch}
+      onKeyDownCapture={touch}
+      onClickCapture={touch}
+    >
       <LessonStateOverride.Provider value={override}>
         <EndLessonFlow
+          key={kept.current?.opId ?? "empty"}
           context={{
             id: d.contextId,
             className: d.className,
@@ -171,8 +192,12 @@ export function LateEndLesson({
             teacherPartOnly: d.teacherPartOnly,
             refused,
           }}
-          draft={draft}
-          onDraft={(fn) => setDraft((x) => fn(x))}
+          draft={draft ?? (kept.current ? draftOfEnd(kept.current.payload) : null)}
+          onDraft={(fn) =>
+            setDraft((x) =>
+              fn(x ?? (kept.current ? draftOfEnd(kept.current.payload) : null)),
+            )
+          }
           onCancel={onClose}
           onEnded={(summary) => {
             onSaved();

@@ -30,14 +30,14 @@ import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
 import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft, type EndPart } from '../modules/lessons/EndLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
-import { serverNow, useActiveLessons, useLessonState, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
+import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
 import { emptyStartDraft, QueuedStartCard, StartLessonFlow, StartWarmup, type StartDraft } from '../modules/lessons/StartLesson.tsx';
 import { useClassroomScreen } from '../lib/appWorker.ts';
 import { setClassroomOpen } from '../lib/offlineClassroom.ts';
 import { FullscreenButton } from '../modules/lessons/fullscreen.tsx';
 import { preloadTimeUp } from '../modules/lessons/timeUp.ts';
 import { BigButton, Button, buttonClass } from '../ui/Button.tsx';
-import { EmptyState, OutboxAttentionTray, OutboxSaveBadge, registerCommandDescription } from '../ui/Feedback.tsx';
+import { EmptyState, OutboxAttentionTray, OutboxLockedNote, OutboxSaveBadge, registerCommandDescription } from '../ui/Feedback.tsx';
 import { Toggle } from '../ui/Fields.tsx';
 import { IconCalendar, IconCloudOff, IconLock, IconPlay } from '../ui/icons.tsx';
 import { ClassSwitcher } from '../ui/Layout.tsx';
@@ -301,6 +301,7 @@ function ClassroomScreen({
           key={queuedEnd.opId}
           context={active}
           opId={queuedEnd.opId}
+          onTakenBack={(draft) => setMode(contextId, { kind: 'idle', kept: { lessonId, draft } })}
           onEnded={(summary) => {
             setMode(contextId, { kind: 'summary', lessonId, summary });
             void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
@@ -385,7 +386,7 @@ function ClassroomScreen({
         {active ? (
           <>
             {list.length > 1 ? <ClassSwitcher contexts={list} activeId={active.id} onSwitch={switchTo} inProgress={inProgress} /> : null}
-            <OutboxAttentionTray lockedText={t('lessonFillIn.lockedBoard')} />
+            <OutboxAttentionTray remove={(op) => endRemoveWords(op, t)} />
             {outbox.online ? null : (
               <p className="cc-offline-note" role="status" data-testid="offline-note" data-cc-solid="">
                 <IconCloudOff />
@@ -395,6 +396,8 @@ function ClassroomScreen({
             {/* S37 (D-218): a lesson that may be forgotten; floats above the dock, takes no height from the board. */}
             {lesson?.overdue && lessonRunning && mode.kind !== 'ending' ? <OverdueNote lesson={lesson} timezone={active.timezone} /> : null}
             {body()}
+            {/* Below the start screen or the summary, so it moves nothing; never over or beside a running lesson's board, where the save badge in the top bar says it. */}
+            {!lesson && (mode.kind === 'idle' || mode.kind === 'summary') ? <OutboxLockedNote text={t('lessonFillIn.lockedBoard')} /> : null}
           </>
         ) : null}
       </main>

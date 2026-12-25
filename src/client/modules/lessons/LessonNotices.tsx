@@ -20,7 +20,7 @@
  * Words and an icon carry the state, never colour alone; buttons are touch targets; nothing moves.
  * Times are shown in the class's timezone.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import * as L from '../../../shared/contracts/lessons.ts';
@@ -29,18 +29,20 @@ import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import type { OutboxOp } from '../../lib/outbox.ts';
 import { getOutbox } from '../../lib/outbox-client.ts';
+import { freshMe } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { Button, buttonClass } from '../../ui/Button.tsx';
 import { OutboxAttentionTray } from '../../ui/Feedback.tsx';
 import { IconClock, IconStop } from '../../ui/icons.tsx';
 import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
+import { PinDialog } from '../../ui/PinDialog.tsx';
 import { NOTIFICATIONS_KEY } from '../notifications/Bell.tsx';
 import { fillInDay } from './EndLesson.tsx';
 import { LateEndLesson } from './LateEndLesson.tsx';
 import { StillTeachingButton } from './StillTeachingButton.tsx';
 import { classLabel } from './labels.ts';
-import { LESSON_NOTICES_KEY } from './lessonClient.ts';
+import { awaitCommand, endRemoveWords, LESSON_NOTICES_KEY } from './lessonClient.ts';
 
 export { LESSON_NOTICES_KEY };
 
@@ -59,6 +61,12 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
       if (op.type === 'lesson.end') showToast({ message: t('save.saved'), kind: 'success' });
     });
   }, [fillIn, t]);
+  /** The entry that waits for the PIN: the screen was locked again when it was sent. */
+  const [locked, setLocked] = useState<string | null>(null);
+  const sendAgain = async (opId: string) => {
+    const sent = await getOutbox().retry(opId);
+    if (sent) awaitCommand(sent).catch((err: unknown) => err instanceof Error && err.message === 'LESSON_FILL_IN_LOCKED' && setLocked(sent));
+  };
   if (fillIn) {
     return (
       <LateEndLesson
@@ -79,7 +87,29 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
     const n = known.find((x) => x.lessonId === op.lessonId);
     return t('command.inClass', { cls: n ? classLabel(n, locale) : t('command.unknownClass'), action: t('command.lesson.end') });
   };
-  const refused = q.isPending ? null : <OutboxAttentionTray only={(op) => op.type === 'lesson.end'} describe={describe} lockedText={t('lessonFillIn.lockedRetry')} unlocked />;
+  const refused = q.isPending ? null : (
+    <>
+      <OutboxAttentionTray
+        only={(op) => op.type === 'lesson.end'}
+        describe={describe}
+        lockedText={t('lessonFillIn.lockedRetry')}
+        explain={t('lessonFillIn.refusedExplain')}
+        remove={(op) => endRemoveWords(op, t)}
+        onRetry={(id) => void sendAgain(id)}
+      />
+      {locked ? (
+        <PinDialog
+          isOpen
+          onOpenChange={(open) => (open ? undefined : setLocked(null))}
+          title={t('pin.title')}
+          onUnlocked={() => {
+            void freshMe(qc).catch(() => null);
+            void sendAgain(locked);
+          }}
+        />
+      ) : null}
+    </>
+  );
   if (!data || !known.length) return refused;
   const time = (at: number, tz: string) => formatDate(at, locale, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const day = (at: number, tz: string) => formatDate(at, locale, tz, { weekday: 'long', day: 'numeric', month: 'long' });

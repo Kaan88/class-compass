@@ -63,9 +63,9 @@ async function tabNeverHidden(page: Page, where: string) {
       const flow = document.querySelector('[data-testid="end-lesson"]')!;
       if (!flow.contains(el)) return null;
       const bar = flow.querySelector('.cc-end-actions')!;
-      if (bar.contains(el)) return { name: el.textContent, hidden: false };
-      // At large text only the main button is pinned.
+      // Where only the main button is pinned, the other buttons of the row are controls like any other.
       const pinned = getComputedStyle(bar).display === 'contents' ? bar.querySelector('.cc-push-right')! : bar;
+      if (pinned.contains(el)) return { name: el.textContent, hidden: false };
       // A switch keeps its real input out of sight: its label is what is seen.
       const box = (el.closest('label') ?? el).getBoundingClientRect();
       const top = pinned.getBoundingClientRect().top;
@@ -320,7 +320,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
         await page.getByRole('button', { name: T('pin.unlock'), exact: true }).click();
       };
       /** The fill-in page in classroom mode, answered, and Save after the screen was locked elsewhere. */
-      const saveLocked = async (lessonId: string) => {
+      const saveLocked = async (lessonId: string, note = NOTE) => {
         await page.goto('/classroom');
         await expect(page.getByTestId('classroom-shell')).toBeVisible();
         await page.goto('/teacher');
@@ -329,7 +329,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
         const flow = page.getByTestId('end-lesson');
         await flow.getByTestId('secret-reveal-card').first().getByRole('radio', { name: T('secret.outcome.goal_met') }).click();
         await flow.getByRole('radio', { name: T('reflection.rating.3') }).click();
-        await flow.getByLabel(T('reflection.note')).last().fill(NOTE);
+        await flow.getByLabel(T('reflection.note')).last().fill(note);
         expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
         await flow.getByRole('button', { name: T('common.save'), exact: true }).click();
         await expect(flow.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
@@ -364,23 +364,80 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(page.getByTestId('no-lesson')).toContainText('3-A');
       await expect(tray).toHaveCount(0);
 
-      // 2. She leaves the page: the classroom screen says where to go, without a Try again and without an answer.
+      // Where the controls of the classroom screen stand without an entry, at the display's and a phone's size.
+      const sizes = [{ width: 1536, height: 703 }, { width: 390, height: 844 }];
+      const places = async (name: string) => {
+        const out = [];
+        for (const size of sizes) {
+          await page.setViewportSize(size);
+          await laidOut(page);
+          out.push(await page.getByRole('button', { name, exact: true }).boundingBox());
+        }
+        return out;
+      };
+      const openClass = async () => {
+        await page.goto('/classroom');
+        // (The screen speaks the language of the class that is open.)
+        await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
+      };
+      const note = page.getByTestId('outbox-locked-note');
+
+      // 2. She corrects the note, saves again (still locked) and leaves the page: one line on the classroom screen,
+      // nothing to press on it, no answer, and the buttons do not move.
       const second = await waitingLesson();
-      await saveLocked(second);
-      await page.goto('/classroom');
-      // (The screen speaks the language of the class that is open.)
-      await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
-      await expect(tray).toContainText(T('lessonFillIn.lockedBoard'));
-      await expect(tray.getByRole('button', { name: T('attention.retry') })).toHaveCount(0);
+      await openClass();
+      await expect(page.getByTestId('no-lesson')).toBeVisible();
+      const x = (b: Array<{ x: number; width: number; height: number } | null>) => b.map((p) => p && [p.x, p.width, p.height]);
+      const quiet = await places(T('lesson.start'));
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const again = await saveLocked(second, 'A first try');
+      await again.getByLabel(T('reflection.note')).last().fill(NOTE);
+      await again.getByRole('button', { name: T('common.save'), exact: true }).click();
+      await expect(again.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
+      await openClass();
+      await expect(note).toHaveText(T('lessonFillIn.lockedBoard'));
+      await expect(note.getByRole('button')).toHaveCount(0);
+      await expect(tray).toHaveCount(0);
       const html = await page.locator('body').innerHTML();
-      for (const word of [NOTE, T('secret.outcome.goal_met'), T('reflection.rating.3')]) expect(html).not.toContain(word);
-      if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-8-board-tray.png`) });
-      // After the PIN the teacher menu offers it, and it works.
+      for (const word of [NOTE, 'A first try', T('secret.outcome.goal_met'), T('reflection.rating.3')]) expect(html).not.toContain(word);
+      const withNote = await places(T('lesson.start'));
+      expect(x(withNote)).toEqual(x(quiet));
+      expect(withNote[0]!.y, 'the note moves nothing on the display').toBe(quiet[0]!.y);
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        await laidOut(page);
+        const [n, b] = [(await note.boundingBox())!, (await page.getByTestId('no-lesson').boundingBox())!];
+        expect(n.y, 'the note stands below the start card').toBeGreaterThanOrEqual(b.y + b.height);
+        if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-8-board-note-${size.width}.png`) });
+      }
+      // On the board of a running lesson there is no box at all.
+      const { lessonId: running } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+      await openClass();
+      await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        await expect(note).toHaveCount(0);
+        await expect(tray).toHaveCount(0);
+        if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-8-lesson-${size.width}.png`) });
+      }
+      await command(page, 'lesson.end', ctx.id, { lessonId: running, steps: {} });
+      await page.setViewportSize({ width: 1280, height: 800 });
+
+      // After the PIN the teacher menu has one entry, the corrected one. Deleting it asks first.
       await page.goto('/teacher');
       await unlock();
+      await expect(tray.getByRole('listitem')).toHaveCount(1);
       await expect(tray).toContainText(T('lessonFillIn.lockedRetry'));
+      await tray.getByRole('button', { name: T('lessonFillIn.deleteKept') }).click();
+      await expect(tray.getByTestId('inline-confirm')).toContainText(T('lessonFillIn.deleteKeptConfirm'));
+      if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-9-menu-delete.png`) });
+      await tray.getByRole('button', { name: T('common.cancel') }).click();
       if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-9-menu-tray.png`) });
+      // Locked again meanwhile: Try again asks for the PIN right there, then the corrected text is saved.
+      expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
       await tray.getByRole('button', { name: T('attention.retry') }).click();
+      await expect(page.getByTestId('pin-dialog')).toBeVisible();
+      await unlock();
       await expect(tray).toHaveCount(0);
       await expect(page.locator(`a[href*="${second}"]`)).toHaveCount(0);
       await saved(second);

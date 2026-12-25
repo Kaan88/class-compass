@@ -172,6 +172,14 @@ export const fillInDay = (until: number, locale: Locale, timezone: string): stri
 /** Values typed into the End Lesson steps so far; kept by the classroom page per class and lesson (LES-4). */
 export type EndDraft = Record<string, unknown>;
 
+/** The answers of an end that waits or was refused, as the steps hold them: she goes on from what she typed. */
+export function draftOfEnd(payload: unknown): EndDraft {
+  const draft: EndDraft = Object.fromEntries(Object.entries((payload as { steps?: EndDraft } | null)?.steps ?? {}).filter(([, v]) => v !== null));
+  const r = draft.reflection as { rating?: number | null; note?: string | null } | undefined;
+  if (r) draft.reflection = { rating: r.rating ?? null, note: r.note ?? '' } satisfies ReflectionValue;
+  return draft;
+}
+
 /** Where End Lesson is (D-356): the class part, the cover between the parts, the teacher part. */
 export type EndPart = 'class' | 'cover' | 'teacher';
 
@@ -499,9 +507,10 @@ function CoverHead({ heading, contextId, classSteps }: { heading: RefObject<HTML
  * A lesson end that waits in the outbox (S26b, D-190): this device is offline, so the end is saved
  * here and sent when the connection returns; then the summary appears. Shown instead of the board,
  * also after a reload offline (the device copy still shows the lesson running, and anything done on
- * that board would be refused once the end is sent). While offline the teacher can take it back.
+ * that board would be refused once the end is sent). While offline the teacher can take it back; what
+ * she had typed goes back into End Lesson (`onTakenBack`).
  */
-export function QueuedEndCard({ context, opId, onEnded }: { context: ClassroomContext; opId: string; onEnded: (summary: LessonSummary | null) => void }) {
+export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context: ClassroomContext; opId: string; onEnded: (summary: LessonSummary | null) => void; onTakenBack: (draft: EndDraft) => void }) {
   const { t, locale } = useI18n();
   const label = classLabel(context, locale);
   const status = useOutboxStatus();
@@ -538,8 +547,14 @@ export function QueuedEndCard({ context, opId, onEnded }: { context: ClassroomCo
             isDisabled={cancelling}
             onPress={() => {
               setCancelling(true);
-              void getOutbox()
-                .dismiss(opId)
+              const box = getOutbox();
+              void box
+                .all()
+                .then((ops) => {
+                  const op = ops.find((o) => o.opId === opId);
+                  if (op) onTakenBack(draftOfEnd(op.payload));
+                  return box.dismiss(opId);
+                })
                 .finally(() => setCancelling(false));
             }}
           >

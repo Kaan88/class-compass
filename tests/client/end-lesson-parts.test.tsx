@@ -26,6 +26,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 const queued: Array<{ type: string; payload: any }> = [];
 const calls: string[] = [];
 const retried: string[] = [];
+const dismissed: string[] = [];
 const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; type?: string; lessonId?: string; contextId?: string; payload?: unknown; error: { code: string; reason: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
 const listeners = new Set<() => void>();
 vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
@@ -43,6 +44,10 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
     onSuccess: () => () => {},
     retry: (opId: string) => {
       retried.push(opId);
+      return Promise.resolve(`${opId}-again`);
+    },
+    dismiss: (opId: string) => {
+      dismissed.push(opId);
       return Promise.resolve();
     },
   }),
@@ -65,7 +70,7 @@ type Part = import('../../src/client/modules/lessons/EndLesson.tsx').EndPart;
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
 const { LessonNotices, LESSON_NOTICES_KEY } = await import('../../src/client/modules/lessons/LessonNotices.tsx');
 const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
-const { OutboxAttentionTray } = await import('../../src/client/ui/Feedback.tsx');
+const { OutboxAttentionTray, OutboxLockedNote } = await import('../../src/client/ui/Feedback.tsx');
 const { secretFillInKey, secretKey } = await import('../../src/client/modules/secret/SecretPanel.tsx');
 
 const tz = 'Europe/Istanbul';
@@ -124,6 +129,7 @@ beforeEach(() => {
   status.rejected = [];
   queued.length = 0;
   retried.length = 0;
+  dismissed.length = 0;
   calls.length = 0;
   moves.length = 0;
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity, refetchInterval: false, refetchOnMount: false } });
@@ -368,7 +374,42 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(queued[1]).toEqual(queued[0]);
     });
 
-    it('a save refused on a locked screen: the class display offers no Try again and shows nothing private; the teacher menu offers it', () => {
+    it('the fill-in page opens with the answers of a refused save that is still on this device, so Save never replaces them by an empty form', async () => {
+      const lesson = lessonWith(ALL, { status: 'ended', endedAt });
+      queryClient.setQueryData(lessonFillInKey('lesson-1'), { state: state(lesson), contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, timezone: tz, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), notAvailable: [], teacherPartOnly: true });
+      queryClient.setQueryData(secretFillInKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [{ ...reveal.selections[0]!, outcome: null, note: null }] } });
+      const entry = (lessonId: string, rating: number) => ({
+        opId: `op-${lessonId}`, type: 'lesson.end', lessonId, contextId: 'ctx-3a', error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' },
+        payload: { steps: { secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: 'Kept note' }] }, reflection: { rating, note: null } } },
+      });
+      status.rejected = [entry('lesson-1', 2), entry('lesson-2', 4)];
+      wrap(locale, <LateEndLesson lessonId="lesson-1" onClose={() => {}} onSaved={() => {}} />);
+      expect(screen.getByRole('radio', { name: m['secret.outcome.goal_met'] }).getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByRole('radio', { name: m['reflection.rating.2'] }).getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByDisplayValue('Kept note')).toBeTruthy();
+      press(m['common.save']);
+      await waitFor(() => expect(queued).toHaveLength(1));
+      expect(queued[0]!.payload.steps).toMatchObject({ secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: 'Kept note' }] }, reflection: { rating: 2, note: null } });
+    });
+
+    it('Try again in the teacher menu while the screen is locked again asks for the PIN there and sends it once more', async () => {
+      status.rejected = [{ opId: 'op-9', type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', payload: { steps: {} }, error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } }];
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
+      wrap(locale, <LessonNotices />);
+      fireEvent.click(screen.getByRole('button', { name: m['attention.retry'] }));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        status.rejected = [{ ...status.rejected[0]!, opId: 'op-9-again' }];
+        for (const fn of [...listeners]) fn();
+      });
+      const dialog = await screen.findByTestId('pin-dialog');
+      fireEvent.change(within(dialog).getByLabelText(m['pin.enter']), { target: { value: '2468' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: m['pin.unlock'] }));
+      await waitFor(() => expect(retried).toEqual(['op-9', 'op-9-again']));
+    });
+
+    it('a save refused on a locked screen: the class display has one calm line with nothing to press and nothing private; the teacher menu sends or deletes it', () => {
       status.rejected = [
         {
           opId: 'op-9', type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' },
@@ -376,10 +417,18 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         },
         { opId: 'op-8', type: 'counter.add', lessonId: 'lesson-1', contextId: 'ctx-3a', error: { code: 'CONFLICT', reason: 'LESSON_ENDED' } },
       ];
-      wrap(locale, <OutboxAttentionTray lockedText={m['lessonFillIn.lockedBoard']} />);
-      const entry = screen.getByText(m['lessonFillIn.lockedBoard']).closest('li')!;
-      expect(within(entry).getAllByRole('button').map((b) => b.textContent)).toEqual([m['attention.dismiss']]);
-      expect(screen.getAllByRole('button', { name: m['attention.retry'] })).toHaveLength(1); // the other entry keeps its own
+      wrap(
+        locale,
+        <>
+          <OutboxAttentionTray />
+          <OutboxLockedNote text={m['lessonFillIn.lockedBoard']} />
+        </>,
+      );
+      const line = screen.getByTestId('outbox-locked-note');
+      expect(line.textContent).toBe(m['lessonFillIn.lockedBoard']);
+      expect(line.querySelector('button, a')).toBeNull();
+      // The other entry keeps its own two buttons; the locked one has none anywhere.
+      expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([m['attention.retry'], m['attention.dismiss']]);
       for (const p of [...PRIVATE, 'A private remark', 'Ece Deniz Kaya', 'sel-1', 'goal_met']) expect(document.body.innerHTML).not.toContain(p);
       cleanup();
 
@@ -393,6 +442,15 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(screen.getAllByRole('button', { name: m['attention.retry'] })).toHaveLength(1);
       fireEvent.click(within(own).getByRole('button', { name: m['attention.retry'] }));
       expect(retried).toEqual(['op-9']);
+      // Deleting says so, asks first, and Cancel keeps it.
+      expect(within(own).queryByRole('button', { name: m['attention.dismiss'] })).toBeNull();
+      fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      expect(within(own).getByTestId('inline-confirm').textContent).toContain(m['lessonFillIn.deleteKeptConfirm']);
+      fireEvent.click(within(own).getByRole('button', { name: m['common.cancel'] }));
+      expect(dismissed).toEqual([]);
+      fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      expect(dismissed).toEqual(['op-9']);
     });
 
     it('the teacher menu names a waiting teacher part, opens it, and Leave it empty asks first, then hides it', async () => {

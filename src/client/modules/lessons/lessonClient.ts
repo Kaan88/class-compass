@@ -15,7 +15,9 @@ import { submitCommands } from '../../../shared/contracts/commands.ts';
 import * as L from '../../../shared/contracts/lessons.ts';
 import type { LessonCommandPayload, LessonCommandType, LessonState } from '../../../shared/contracts/lessons.ts';
 import { call, callConditional } from '../../lib/api.ts';
+import type { OutboxOp } from '../../lib/outbox.ts';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
+import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { queryClient } from '../../lib/queryClient.ts';
 
 export type LessonStateData = z.infer<typeof L.getLessonState.output>;
@@ -174,10 +176,18 @@ export function useLessonGroups(contextId: string, roster: readonly { id: string
 /** Refresh what a lesson command touches once the server accepted it. */
 const refreshFor = (contextId: string | undefined): QueryKey[] =>
   contextId ? [lessonKey(contextId), ['classroom', 'roster', contextId], activeLessonsKey] : [['classroom', 'lesson'], ['classroom', 'roster'], activeLessonsKey];
+/**
+ * An end answers its whole lesson unless it leaves a step for later (sent as null, Finish later, D-356): that one never
+ * replaces an earlier end whose answers wait to be saved.
+ */
+const answersLesson = (op: OutboxOp) => op.type === 'lesson.end' && !Object.values((op.payload as { steps?: Record<string, unknown> } | null)?.steps ?? {}).includes(null);
+/** The words for deleting a refused end: it holds what the teacher typed. */
+export const endRemoveWords = (op: OutboxOp, t: (key: MessageKey) => string) =>
+  op.type === 'lesson.end' ? { label: t('lessonFillIn.deleteKept'), question: t('lessonFillIn.deleteKeptConfirm'), cancel: t('common.cancel') } : undefined;
 /** The teacher menu's notices about lessons (`LessonNotices`): an accepted end takes its lesson off them. */
 export const LESSON_NOTICES_KEY = ['sensitive', 'lessonNotices'] as const;
 /** Listed in the lessons and attendance manifests. */
-export const lessonInvalidation: CommandInvalidation = { prefix: 'lesson.', keys: (op) => [...refreshFor(op.contextId), ...(op.type === 'lesson.end' ? [LESSON_NOTICES_KEY] : [])], settles: (op) => op.type === 'lesson.end' };
+export const lessonInvalidation: CommandInvalidation = { prefix: 'lesson.', keys: (op) => [...refreshFor(op.contextId), ...(op.type === 'lesson.end' ? [LESSON_NOTICES_KEY] : [])], settles: answersLesson };
 export const attendanceInvalidation: CommandInvalidation = { prefix: 'attendance.', keys: (op) => refreshFor(op.contextId) };
 
 /** Change the cached lesson state right away (optimistic). The ETag is dropped so the next poll is a full read. */

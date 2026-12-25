@@ -6,7 +6,7 @@
  * only when the server cannot be reached.
  */
 import 'fake-indexeddb/auto';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -162,20 +162,22 @@ describe('a lesson end that waits (review of S26b, D-190)', () => {
   });
 
   it('offline: says the end is saved, and lets the teacher go back to the lesson', async () => {
-    ops = [endOp()];
+    ops = [{ ...endOp(), payload: { contextId: 'ctx1', lessonId: 'l1', steps: { lessonGoal: null, reflection: { rating: 3, note: 'Typed offline' } } } }];
     resetStatus({ online: false, pending: 1 });
-    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} />);
+    const takenBack = vi.fn();
+    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={takenBack} />);
     expect(screen.getByTestId('queued-end').textContent).toContain(en['lesson.queuedEnd.offline']);
     fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
-    await act(async () => undefined);
-    expect(dismissed).toEqual(['op-end']);
+    await waitFor(() => expect(dismissed).toEqual(['op-end']));
+    // What she had typed goes back into End Lesson (D-356).
+    expect(takenBack).toHaveBeenCalledWith({ reflection: { rating: 3, note: 'Typed offline' } });
   });
 
   it('online again: shows the summary once the server accepted the end', async () => {
     ops = [endOp()];
     resetStatus({ online: true, sending: true, pending: 1 });
     const onEnded = vi.fn();
-    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={onEnded} />);
+    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={onEnded} onTakenBack={() => undefined} />);
     expect(screen.getByTestId('queued-end').textContent).toContain(en['lesson.queuedEnd.sending']);
     expect(screen.queryByRole('button', { name: en['lesson.queuedEnd.cancel'] })).toBeNull();
     await act(async () => succeed('op-end', { lessonId: 'l1' }));
