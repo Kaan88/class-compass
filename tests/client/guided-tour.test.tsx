@@ -547,6 +547,8 @@ describe('the place of the note', () => {
     const sheet = { width: 359, height: 260 };
     expect(atEdge({ left: 20, top: 100, width: 300, height: 60 }, sheet, phone, 8).top).toBe(812 - 260 - 8);
     expect(atEdge({ left: 20, top: 700, width: 300, height: 60 }, sheet, phone, 8).top).toBe(8);
+    // As the page gives them: a DOMRect has getters only, which a spread would lose.
+    expect(atEdge(new DOMRect(20, 700, 300, 60), new DOMRect(0, 0, 359, 260), phone, 8).top).toBe(8);
     // It may grow into the room its control leaves free, never below its title and three lines (180 here).
     expect([100, 400, 700].map((h) => noteHeight(h, 180, 800))).toEqual([560, 368, 180]);
   });

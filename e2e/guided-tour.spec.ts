@@ -2,7 +2,8 @@
  * The guided tour (D-359; UX-3, UX-4) for a new teacher, a new administrator and a child on the first visit,
  * in English and Turkish, at 1366×768 and on a phone, also at 200 % text. Every stop: its control is on the
  * screen, marked by the ring and not under the note; the note is inside the screen and has the focus; axe
- * finds nothing serious. The people and the classes are made here (fictional) and are switched off, erased
+ * finds nothing serious. On short screens (200 % text on a small phone, a phone turned round) three lines of the
+ * note can be read and the control's top part shows. The people and the classes are made here (fictional) and are switched off, erased
  * and archived in `finally`; the demo accounts are never asked. TOUR_SHOTS=<folder> also saves a picture of
  * every stop.
  */
@@ -16,8 +17,8 @@ const WORDS = {
   en: { show: 'Show me', later: 'Not now', next: 'Next', done: 'Done', skip: 'Skip the tour', help: 'Help', again: 'Show the tour', childAgain: 'Show me around my page' },
   tr: { show: 'Göster', later: 'Şimdi değil', next: 'İleri', done: 'Tamam', skip: 'Turu geç', help: 'Yardım', again: 'Turu göster', childAgain: 'Sayfamı bana gezdir' },
 } as const;
-const TEACHER_STOPS = ['setup', 'profile', 'classroom', 'page-reports', 'help'];
-const ADMIN_STOPS = ['add-class', 'add-account', 'assignments', 'import', 'help'];
+const TEACHER_STOPS = ['profile', 'setup', 'classroom', 'page-reports', 'help'];
+const ADMIN_STOPS = ['years', 'add-class', 'add-account', 'assignments', 'import', 'help'];
 
 const isPhone = () => test.info().project.name === 'mobile';
 const device = () => (isPhone() ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1366, height: 768 } });
@@ -56,6 +57,72 @@ const placeProblems = (page: Page) =>
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth) out.push('sideways scroll');
     return out;
   });
+
+/** Short screens: what the reviews of D-359 found covered or unreadable. */
+const SHORT = [
+  { width: 390, height: 664, scale: 2 },
+  { width: 360, height: 740, scale: 2 },
+  { width: 360, height: 640, scale: 2 },
+  { width: 844, height: 390, scale: 1 },
+  { width: 667, height: 375, scale: 1 },
+];
+
+/** On a short screen: the title and three lines of the words can be read, and the control (or its top part) is free. */
+const shortProblems = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const note = document.querySelector<HTMLElement>('[data-testid="tour"]')!;
+    const target = [...document.querySelectorAll(`[data-tour="${note.dataset.stop}"]`)].find((e) => e.getBoundingClientRect().width > 0);
+    if (!target) return ['no control'];
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    const n = note.getBoundingClientRect();
+    const t = target.getBoundingClientRect();
+    if (n.left < 0 || n.top < 0 || n.right > w + 0.5 || n.bottom > h + 0.5) out.push(`note off the screen: ${JSON.stringify(n)}`);
+    const text = note.querySelector('.cc-tour__text')!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    // Lines that lie inside the note and are what a finger would hit there (not under the buttons).
+    const lines = [...range.getClientRects()];
+    const seen = lines.filter((l) => l.top >= n.top && l.bottom <= n.bottom && text.contains(document.elementFromPoint(l.left + Math.min(20, l.width / 2), l.top + l.height / 2)));
+    if (seen.length < Math.min(3, lines.length)) out.push(`${seen.length} of ${lines.length} lines to read`);
+    const beside = n.left >= t.right || t.left >= n.right;
+    const top = beside || n.top > t.top ? Math.max(0, t.top) : Math.max(0, t.top, n.bottom);
+    const bottom = beside || n.top <= t.top ? Math.min(h, t.bottom) : Math.min(h, t.bottom, n.top);
+    const free = Math.round(bottom - top);
+    // All of it, or, where it is taller than the room above three lines of large words, a good part from its top.
+    const need = Math.min(t.height, h * 0.28);
+    if (free < need - 1 || t.top < -1) out.push(`${free} of ${Math.round(t.height)} px of the control to see (top ${Math.round(t.top)})`);
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) out.push('sideways scroll');
+    return out;
+  });
+
+/** Every stop on every short screen; the tour is running at its first stop and is skipped at the end. */
+async function shortScreens(page: Page, lang: Lang, name: string) {
+  const usual = page.viewportSize()!;
+  const problems: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const note = page.getByTestId('tour');
+    const stop = (await note.getAttribute('data-stop'))!;
+    for (const s of SHORT) {
+      await page.setViewportSize({ width: s.width, height: s.height });
+      await setTextScale(page, s.scale);
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+      await page.waitForTimeout(150);
+      for (const p of await shortProblems(page)) problems.push(`${name} ${stop} ${s.width}x${s.height}@${s.scale}: ${p}`);
+      const dir = process.env.TOUR_SHOTS;
+      if (dir) await page.screenshot({ path: path.join(dir, `short-${name}-${i + 1}-${stop}-${s.width}x${s.height}.png`), scale: 'css' });
+    }
+    await page.setViewportSize(usual);
+    await setTextScale(page, 1);
+    const next = note.getByRole('button', { name: WORDS[lang].next, exact: true });
+    if (!(await next.count())) break;
+    await next.click();
+    await expect(note).not.toHaveAttribute('data-stop', stop);
+  }
+  expect(problems).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('tour')).toHaveCount(0);
+}
 
 /** Walks the whole tour with the keyboard and returns the stops. */
 async function walk(page: Page, lang: Lang, name: string, axe = true): Promise<string[]> {
@@ -113,15 +180,27 @@ for (const lang of ['en', 'tr'] as const) {
     try {
       for (const [role, home, stops] of [['teacher', '/teacher', TEACHER_STOPS], ['admin', '/admin', ADMIN_STOPS]] as const) {
         const { page, user } = await newAccount(admin, browser, contexts, made, role, lang);
+        // The server's answer about a running lesson comes late: nothing moves when the offer appears.
+        await page.route('**/api/classroom/lessons/active*', async (r) => {
+          await new Promise((done) => setTimeout(done, 600));
+          await r.continue();
+        });
         await page.goto(home);
         const offer = page.getByTestId('tour-offer');
+        const first = page.locator(`[data-tour="${role === 'teacher' ? 'classroom' : 'add-class'}"]`);
+        await expect(first).toBeVisible();
+        if (role === 'teacher') await expect(page.getByTestId('tour-offer-waiting')).toBeAttached();
+        const before = (await first.boundingBox())!.y;
         await expect(offer).toBeVisible();
+        expect((await first.boundingBox())!.y, 'the page jumped').toBeCloseTo(before, 0);
+        await page.unroute('**/api/classroom/lessons/active*');
         await expect(page.getByTestId('tour')).toHaveCount(0);
         expect(await seriousViolations(page), `${role}: offer`).toEqual([]);
         await shot(page, `${role}-${lang}-0-offer`);
         await offer.getByRole('button', { name: w.show }).click();
         expect(await walk(page, lang, `${role}-${lang}`)).toEqual(stops);
         await expect(page.locator('h1')).toBeFocused();
+        await expect(page.locator('h1')).toBeInViewport();
 
         // Asked once: neither here nor on another device.
         await page.reload();
@@ -143,8 +222,22 @@ for (const lang of ['en', 'tr'] as const) {
         await page.getByRole('link', { name: w.help, exact: true }).first().click();
         await page.getByRole('button', { name: w.again }).click();
         await expect(page.getByTestId('tour')).toBeFocused();
+
+        // The control the note points at is used in mid-tour: back on the page, the tour goes on after it.
+        await page.locator(`[data-tour="${stops[0]}"]`).click();
+        await expect(page).not.toHaveURL(new RegExp(`${home}$`, 'u'));
+        await expect(page.getByTestId('tour')).toHaveCount(0);
+        await page.goBack();
+        await expect(page.getByTestId('tour')).toHaveAttribute('data-stop', stops[1]!);
         await page.keyboard.press('Escape');
         await expect(page.getByTestId('tour')).toHaveCount(0);
+
+        if (isPhone()) {
+          await page.getByRole('link', { name: w.help, exact: true }).first().click();
+          await page.getByRole('button', { name: w.again }).click();
+          await expect(page.getByTestId('tour')).toBeFocused();
+          await shortScreens(page, lang, `${role}-${lang}`);
+        }
       }
     } finally {
       for (const c of contexts) await c.close();
@@ -194,6 +287,7 @@ for (const lang of ['en', 'tr'] as const) {
         const stops = await walk(p, lang, `child-${layout}-${lang}`);
         expect(stops).toEqual(['new-goal', 'tile', 'listen', 'help']);
         await expect(p.locator('#student-screen-title')).toBeFocused();
+        await expect(p.locator('#student-screen-title')).toBeInViewport();
 
         await p.reload();
         await expect(p.locator('#student-screen-title')).toBeVisible();
@@ -207,6 +301,67 @@ for (const lang of ['en', 'tr'] as const) {
         await setTextScale(p, 2);
         await p.getByRole('button', { name: w.childAgain }).click();
         expect(await walk(p, lang, `child-${layout}-${lang}-large`, false)).toEqual(stops);
+
+        await setTextScale(p, 1);
+
+        // With a goal the first stop is the goal. A tile used in mid-tour, and the note is there again on home.
+        const goals = (await api(p, 'GET', '/api/student/page')).body.subjects[0].sections.find((s: { key: string }) => s.key === 'goals').data;
+        expect((await api(p, 'POST', '/api/student/goals', { subjectId: english.id, categoryId: goals.categories[0].id, text: lang === 'tr' ? 'Her hafta kısa bir kitap okuyacağım.' : 'I will read a short book every week.' })).status).toBe(200);
+        await p.reload();
+        const again = async () => {
+          await p.getByRole('button', { name: w.help, exact: true }).click();
+          await p.getByRole('button', { name: w.childAgain }).click();
+          await expect(p.getByTestId('tour')).toBeFocused();
+        };
+        await again();
+        const note = p.getByTestId('tour');
+        await expect(note).toHaveAttribute('data-stop', 'goal');
+        expect(await placeProblems(p)).toEqual([]);
+        await shot(p, `child-${layout}-${lang}-1-goal`);
+        await note.getByRole('button', { name: w.next, exact: true }).click();
+        await expect(note).toHaveAttribute('data-stop', 'tile');
+        await p.locator('[data-tour="tile"]').click();
+        await expect(p.getByTestId('student-back')).toBeVisible();
+        await expect(note).toHaveCount(0);
+        await p.getByTestId('student-back').click();
+        await expect(note).toHaveAttribute('data-stop', 'listen');
+
+        // Listen reads the note, not the page behind it.
+        await p.evaluate(() => {
+          const said: string[] = [];
+          Object.assign(window, { said });
+          window.SpeechSynthesisUtterance = class {
+            constructor(text: string) {
+              said.push(text);
+            }
+          } as unknown as typeof SpeechSynthesisUtterance;
+        });
+        const words = [await note.getByRole('heading').innerText(), await note.locator('.cc-tour__text').innerText()];
+        await p.getByTestId('student-listen').click();
+        await expect.poll(() => p.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(words);
+        await expect(p.getByTestId('student-listen')).toHaveAttribute('aria-pressed', 'true');
+        await note.getByRole('button', { name: w.next, exact: true }).click();
+        await expect(p.getByTestId('student-listen')).toHaveAttribute('aria-pressed', 'false');
+        await p.keyboard.press('Escape');
+
+        if (isPhone()) {
+          await again();
+          await shortScreens(p, lang, `child-${layout}-${lang}`);
+        }
+
+        // The tour's files do not come: Help says so, and the next tap loads all of them, the style too.
+        if (layout === 'simple') {
+          let lost = true;
+          await p.route(/\/assets\/(StudentTour|Tour)-/u, (r) => (lost ? r.abort() : r.continue()));
+          await p.reload();
+          await p.getByRole('button', { name: w.help, exact: true }).click();
+          await p.getByRole('button', { name: w.childAgain }).click();
+          await expect(p.getByTestId('help-panel').getByRole('alert')).toBeVisible();
+          lost = false;
+          await p.getByRole('button', { name: w.childAgain }).click();
+          await expect(note).toHaveCSS('position', 'fixed');
+          await p.keyboard.press('Escape');
+        }
 
         // The teacher looks at another child's page in their own browser: not a child's first visit.
         const look = await teacher.context().newPage();
