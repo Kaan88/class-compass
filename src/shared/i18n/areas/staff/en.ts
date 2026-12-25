@@ -2338,7 +2338,7 @@ export const en = {
   'phone.no': 'No',
   'phone.approved': 'Yes sent. Your name appears on that screen in a moment.',
   'phone.approvedHint': 'Not your screen? Sign it out here at once. Later you can do it in Profile, under “Where you are signed in”.',
-  'phone.approvedTitle': 'You said yes',
+  'phone.approvedTitle': 'Approved',
   'phone.screenSignedIn': 'That screen is signed in now.',
   'phone.notCollected': 'That screen did not answer in time, so nobody was signed in. Show a new code there and scan it.',
   'phone.outcomeUnknown': 'This phone could not find out whether that screen signed in. Look at the screen, or in Profile under “Where you are signed in”.',

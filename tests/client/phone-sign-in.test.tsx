@@ -350,6 +350,20 @@ describe('the page on the phone', () => {
     expect(document.activeElement).toBe(screen.getByTestId('approve-done'));
   });
 
+  it('while the answer is on its way it says so, keeps the focus and ignores a second press', async () => {
+    const s = server({ [INSPECT]: { body: { ...REQUEST, proof: 'none' } }, [APPROVE]: 'silent' });
+    page();
+    fireEvent.click(await screen.findByRole('checkbox'));
+    const yes = button(en['phone.yes']);
+    yes.focus();
+    fireEvent.click(yes);
+    await waitFor(() => expect(screen.getByText(en['common.loading'])).toBeTruthy());
+    expect(document.activeElement).toBe(yes);
+    fireEvent.click(yes);
+    fireEvent.click(button(en['phone.no']));
+    expect(s.calls.map((c) => c.path)).toEqual([INSPECT, APPROVE]);
+  });
+
   it('no needs neither, ends the request and says that nobody was signed in', async () => {
     const s = server({ [INSPECT]: { body: REQUEST }, [DENY]: { body: { ok: true } } });
     page();

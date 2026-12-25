@@ -2335,7 +2335,7 @@ export const tr = {
   'phone.no': 'Hayır',
   'phone.approved': 'Onayınız gönderildi. Birazdan o ekranda adınız görünür.',
   'phone.approvedHint': 'Ekran sizin değilse oturumu hemen buradan kapatın. Daha sonra Profil’deki “Oturumunuzun açık olduğu yerler” bölümünden de kapatabilirsiniz.',
-  'phone.approvedTitle': '“Evet” dediniz',
+  'phone.approvedTitle': 'Onaylandı',
   'phone.screenSignedIn': 'O ekranda oturumunuz açıldı.',
   'phone.notCollected': 'O ekran zamanında yanıt vermedi, kimsenin oturumu açılmadı. Ekranda yeni bir kod gösterip onu okutun.',
   'phone.outcomeUnknown': 'Bu telefon, o ekranda oturum açılıp açılmadığını öğrenemedi. Ekrana ya da Profil’deki “Oturumunuzun açık olduğu yerler” bölümüne bakın.',

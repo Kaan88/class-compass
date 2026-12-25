@@ -183,12 +183,13 @@ function Approved({ token }: { token: string }) {
   const mayUndo = outcome === 'waiting' || outcome === 'signed_in' || outcome === 'unknown';
   return (
     // The focus moves with the button that goes away.
-    <Result key={undone ? 'undone' : 'yes'} title={t('phone.approvedTitle')} testid="approve-done" state={undone ? 'undone' : outcome}>
+    <Result key={undone ? 'undone' : 'yes'} title={t(undone || failed || outcome === 'signed_out' ? 'phone.approveTitle' : 'phone.approvedTitle')} testid="approve-done" state={undone ? 'undone' : outcome}>
       <Alert kind={failed ? 'warning' : 'success'}>{t(text[outcome])}</Alert>
       {undone ? <p>{t('phone.undoneHint')}</p> : mayUndo ? <p>{t('phone.approvedHint')}</p> : null}
       {error ? <Alert>{error}</Alert> : null}
+      {busy ? <Sending /> : null}
       {mayUndo ? (
-        <Button variant="danger-outline" size="big" isPending={busy} onPress={() => void undo()}>
+        <Button variant="danger-outline" size="big" onPress={() => void undo()}>
           {t('phone.undo')}
         </Button>
       ) : null}
@@ -209,6 +210,16 @@ function Result({ title, testid, state, children }: { title: string; testid: str
         {children}
       </div>
     </AuthCard>
+  );
+}
+
+/** An answer is on its way. */
+function Sending() {
+  const { t } = useI18n();
+  return (
+    <p className="cc-muted" role="status">
+      {t('common.loading')}
+    </p>
   );
 }
 
@@ -371,13 +382,14 @@ function Ask({ me, token, request, onRequest, onDone }: { me: Me; token: string;
         )}
         {notice ? <Alert>{notice.text}</Alert> : null}
         {typeof notice?.signOutIn === 'number' ? <Alert kind="warning">{t('pin.signOutWarning', { count: notice.signOutIn })}</Alert> : null}
-        {/* Never grey without a reason; `isPending` keeps the focus while the answer is on its way. */}
+        {busy ? <Sending /> : null}
+        {/* Never grey: a button that goes grey loses the focus. `answer` ignores a second press. */}
         {proof === 'signin' ? null : (
-          <Button type="submit" variant="primary" size="big" isPending={busy}>
+          <Button type="submit" variant="primary" size="big">
             {t('phone.yes')}
           </Button>
         )}
-        <Button size="big" isPending={busy} onPress={() => void answer(() => call(Phone.denyPhoneSignIn, { token }), { kind: 'refused' })}>
+        <Button size="big" onPress={() => void answer(() => call(Phone.denyPhoneSignIn, { token }), { kind: 'refused' })}>
           {t('phone.no')}
         </Button>
       </form>

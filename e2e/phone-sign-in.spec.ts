@@ -22,10 +22,10 @@ const CLOCK = process.env.CC_TEST_CLOCK_FILE ?? path.join(os.tmpdir(), `cc-e2e-c
 const SHOTS = process.env.PHONE_SHOTS_DIR;
 const PHONE_FIELD = /^(Your PIN|PIN kodunuz)/u;
 
-const shot = async (page: Page, name: string) => {
+const shot = async (page: Page, name: string, fullPage = true) => {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true, scale: 'css' });
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage, scale: 'css' });
 };
 const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
 async function axe(page: Page) {
@@ -123,6 +123,9 @@ for (const [lang, m, locale] of [['en', en, 'en-GB'], ['tr', tr, 'tr-TR']] as co
     phone.on('request', (r) => requested.push(r.url()));
     try {
       await screen.goto('/login');
+      // The button is in the window of a classroom laptop without scrolling, whole, like the main button above it.
+      await expect(screen.getByRole('button', { name: m['phone.signIn'] })).toBeInViewport({ ratio: 1 });
+      await shot(screen, `screen-login-${lang}`, false);
       const shown = await showCode(screen, m);
       await fits(screen, true);
       await axe(screen);
@@ -136,6 +139,9 @@ for (const [lang, m, locale] of [['en', en, 'en-GB'], ['tr', tr, 'tr-TR']] as co
       await expect(phone).toHaveURL(/\/login\?next=%2Fapprove-screen$/u);
       // The phone does not offer itself to itself.
       await expect(phone.getByRole('button', { name: m['phone.signIn'] })).toHaveCount(0);
+      await expect(phone.getByTestId('signin-for-screen')).toHaveText(m['phone.signInFirst']);
+      await fits(phone);
+      await shot(phone, `phone-login-${lang}`);
       await phone.getByLabel(/^(Username|Kullanıcı adı)$/u).fill('english');
       await phone.getByLabel(/^(Password|Şifre)$/u).fill(PASSWORD);
       await submitSignIn(phone);
@@ -145,18 +151,25 @@ for (const [lang, m, locale] of [['en', en, 'en-GB'], ['tr', tr, 'tr-TR']] as co
         await phone.reload();
       }
       await expect(phone.getByTestId('phone-code')).toHaveText(shown.code);
-      await expect(phone.getByRole('button', { name: m['phone.yes'] })).toBeDisabled();
       await fits(phone);
       await axe(phone);
       await shot(phone, `phone-ask-${lang}`);
+      // Yes without the tick: the page says what is missing and goes there.
+      await phone.getByRole('button', { name: m['phone.yes'] }).click();
+      await expect(phone.getByText(m['phone.tickFirst'].replace('{code}', shown.code))).toBeVisible();
+      await expect(phone.getByRole('checkbox')).toBeFocused();
+      await axe(phone);
+      await shot(phone, `phone-tick-first-${lang}`);
       // Opened, and nothing more: the screen still waits.
       await signedOut(screen);
 
       await sayYes(phone, m);
       await expect(phone.getByTestId('approve-done')).toBeVisible();
+      await expect(screen).toHaveURL(/\/teacher$/u);
+      await expect(phone.getByText(m['phone.screenSignedIn'])).toBeVisible();
+      await fits(phone);
       await axe(phone);
       await shot(phone, `phone-approved-${lang}`);
-      await expect(screen).toHaveURL(/\/teacher$/u);
       expect((await api(screen, 'GET', '/api/auth/me')).body.role).toBe('teacher');
       // The token was in no address that reached the server.
       const token = shown.url.split('#t=')[1]!;
@@ -235,6 +248,124 @@ test('no, a code that ran out, and the code of another screen: nobody is signed 
     fs.writeFileSync(CLOCK, '0');
     await screen.context().close();
     await other.context().close();
+    await phone.context().close();
+  }
+});
+
+for (const [lang, m, locale] of [['en', en, 'en-GB'], ['tr', tr, 'tr-TR']] as const) {
+  test(`"Not my screen" on the phone signs exactly that screen out (${lang})`, async ({ browser }) => {
+    await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });
+    const screen = await newScreen(browser, locale);
+    const phone = await newPhone(browser, locale);
+    try {
+      await login(phone, 'english');
+      await api(phone, 'PATCH', '/api/auth/preferences', { locale: lang });
+      const shown = await showCode(screen, m);
+      await phone.goto(shown.url);
+      await sayYes(phone, m);
+      await expect(phone.getByText(m['phone.screenSignedIn'])).toBeVisible();
+      expect((await api(screen, 'GET', '/api/auth/me')).status).toBe(200);
+      await phone.getByRole('button', { name: m['phone.undo'] }).click();
+      await expect(phone.getByText(m['phone.signedOut'])).toBeVisible();
+      await expect(phone.getByRole('button', { name: m['phone.undo'] })).toHaveCount(0);
+      await fits(phone);
+      await axe(phone);
+      await shot(phone, `phone-undone-${lang}`);
+      await signedOut(screen);
+      expect((await api(phone, 'GET', '/api/auth/me')).status).toBe(200);
+    } finally {
+      await api(phone, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+      await screen.context().close();
+      await phone.context().close();
+    }
+  });
+}
+
+test('a lost connection: the screen says so and goes on, and the phone offers to try again in the app’s language', async ({ browser }) => {
+  await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });
+  const screen = await newScreen(browser, 'tr-TR');
+  const phone = await newPhone(browser);
+  try {
+    const shown = await showCode(screen, tr);
+    await screen.route('**/api/auth/phone/collect', (r) => r.abort());
+    await expect(screen.getByText(tr['phone.lost'])).toBeVisible();
+    await fits(screen, true);
+    await axe(screen);
+    await shot(screen, 'screen-lost-tr');
+    await screen.unroute('**/api/auth/phone/collect');
+    await expect(screen.getByText(tr['phone.waiting'])).toBeVisible();
+
+    await login(phone, 'english');
+    // Not even the check of the session gets through.
+    await phone.route('**/api/auth/me', (r) => r.abort());
+    await phone.goto(shown.url);
+    await expect(phone.getByText(en['phone.notOpened'])).toBeVisible();
+    await expect(phone.getByText('Something went wrong')).toHaveCount(0);
+    await fits(phone);
+    await shot(phone, 'phone-not-opened-en');
+    await phone.unroute('**/api/auth/me');
+    await phone.getByRole('button', { name: en['phone.tryAgain'] }).click();
+    await expect(phone.getByTestId('phone-code')).toHaveText(shown.code);
+  } finally {
+    await screen.context().close();
+    await phone.context().close();
+  }
+});
+
+test('large text and narrow windows: the characters stay on one line, the box keeps its size, and a computer keeps the button', async ({ browser }) => {
+  await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });
+  // Both projects are touch boards; this computer has a mouse.
+  const screen = await (await browser.newContext({ hasTouch: false, isMobile: false, locale: 'en-GB' })).newPage();
+  const phone = await newPhone(browser);
+  try {
+    // 640 px wide with a mouse is a laptop at a high zoom, not a phone.
+    for (const width of [640, 768, 1536]) {
+      await screen.setViewportSize({ width, height: 703 });
+      await screen.goto('/login');
+      await expect(screen.getByRole('button', { name: en['phone.signIn'] })).toBeVisible();
+    }
+    const shown = await showCode(screen);
+    await login(phone, 'english');
+    // Twice the app's own size, which is not the browser's 16 px.
+    const large = async (page: Page) => page.addStyleTag({ content: `html { font-size: ${2 * (await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize)))}px !important; }` });
+    /** One line, inside its card. */
+    const oneLine = async (page: Page) => {
+      const code = await page.getByTestId('phone-code').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const card = el.closest('.cc-card')!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return { lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, inside: box.left >= card.left && box.right <= card.right, cut: el.scrollWidth - el.clientWidth, high: Number.parseFloat(getComputedStyle(el).fontSize) };
+      });
+      expect(code).toMatchObject({ lines: 1, inside: true });
+      expect(code.cut).toBeLessThanOrEqual(0);
+      return code.high;
+    };
+    for (const width of [360, 390]) {
+      await phone.setViewportSize({ width, height: 800 });
+      // The same address again would keep the document, and with it the larger text of the width before.
+      await phone.goto('about:blank');
+      await phone.goto(shown.url);
+      await expect(phone.getByTestId('phone-code')).toHaveText(shown.code);
+      const box = phone.getByRole('checkbox');
+      expect(await oneLine(phone)).toBeGreaterThanOrEqual(47);
+      const normal = (await box.boundingBox())!.width;
+      await large(phone);
+      expect(await oneLine(phone)).toBeGreaterThanOrEqual(47);
+      // The box grows with the text instead of shrinking to 13 px.
+      expect((await box.boundingBox())!.width).toBeGreaterThanOrEqual(1.9 * normal);
+      expect(normal).toBeGreaterThanOrEqual(19);
+      await phone.getByTestId('phone-code').scrollIntoViewIfNeeded();
+      await shot(phone, `phone-large-text-${width}-en`, false);
+      await box.scrollIntoViewIfNeeded();
+      await shot(phone, `phone-large-text-${width}-box-en`, false);
+    }
+    await large(screen);
+    await oneLine(screen);
+    await screen.setViewportSize({ width: 768, height: 703 });
+    await oneLine(screen);
+  } finally {
+    await screen.context().close();
     await phone.context().close();
   }
 });
