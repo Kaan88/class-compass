@@ -83,6 +83,12 @@
      it never makes anything scroll sideways. 3rem is more than the largest accent of OUTLINE_LIMITS needs. */
   .cc-outline {
     --cc-outline-room: 3rem;
+    --cc-outline-rise: 3rem;
+  }
+  /* On the board an accent rises no higher than the gap above its box: the rows cut what goes further in a straight
+     line, and over the first row stands the class switcher. It moves down behind its box instead. */
+  .cc-lesson-board__rows .cc-outline {
+    --cc-outline-rise: 0.65rem;
   }
   .cc-outline__accent-room {
     position: absolute;

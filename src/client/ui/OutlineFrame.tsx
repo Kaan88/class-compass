@@ -98,7 +98,7 @@ export function OutlineLayers({ outline: o, trim = false, dialog = false, accent
     <span ref={ref} className="cc-outline" aria-hidden="true" data-edge={o.edge} data-measured={size ? '' : undefined} style={vars}>
       {at ? (
         <span className="cc-outline__accent-room">
-          <img className="cc-outline__accent" src={accent!} alt="" width={at.size} height={at.size} style={{ left: `calc(var(--cc-outline-room) + ${at.left}px)`, top: at.top }} data-side={o.cornerAccent!.side} decoding="async" draggable={false} />
+          <img className="cc-outline__accent" src={accent!} alt="" width={at.size} height={at.size} style={{ left: `calc(var(--cc-outline-room) + ${at.left}px)`, top: `max(${at.top}px, -1 * var(--cc-outline-rise))` }} data-side={o.cornerAccent!.side} decoding="async" draggable={false} />
         </span>
       ) : null}
       <span className="cc-outline__shadow">
