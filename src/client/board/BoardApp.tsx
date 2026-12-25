@@ -123,19 +123,33 @@ const MIN_FIT = 0.2;
 
 /**
  * Shrinks the text of `ref` (through `--cc-fit`) until its content fits its box without scrolling,
- * and again when the window size changes. Every tied name stays on the board (D-133).
+ * and again when the window size changes. Every tied name stays on the board (D-133). `fine` then looks for the
+ * largest size between the last two steps (a crowded place, where a whole step is worth a pixel or two).
  */
-export function useFitText(ref: RefObject<HTMLElement | null>, key: string) {
+export function useFitText(ref: RefObject<HTMLElement | null>, key: string, fine = false) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const fits = (scale: number) => {
+      el.style.setProperty('--cc-fit', scale.toFixed(3));
+      return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+    };
     const fit = () => {
       let scale = 1;
-      el.style.setProperty('--cc-fit', '1');
-      while (scale > MIN_FIT && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
+      let tooBig = 1;
+      let ok = fits(scale);
+      while (!ok && scale > MIN_FIT) {
+        tooBig = scale;
         scale = Math.max(MIN_FIT, scale * 0.88);
-        el.style.setProperty('--cc-fit', scale.toFixed(3));
+        ok = fits(scale);
       }
+      if (!fine || !ok || scale === 1) return;
+      for (let i = 0; i < 4; i++) {
+        const middle = (scale + tooBig) / 2;
+        if (fits(middle)) scale = middle;
+        else tooBig = middle;
+      }
+      fits(scale);
     };
     fit();
     let live = true;
@@ -148,7 +162,7 @@ export function useFitText(ref: RefObject<HTMLElement | null>, key: string) {
       live = false;
       window.removeEventListener('resize', fit);
     };
-  }, [ref, key]);
+  }, [ref, key, fine]);
 }
 
 /**
@@ -161,7 +175,7 @@ function PlaceCard({ place, slot, changed, waiting }: { place: BoardPlace | unde
   const { t } = useI18n();
   const motion = useThemeMotion('threshold', changed);
   const names = useRef<HTMLUListElement>(null);
-  useFitText(names, place ? place.students.map((s) => s.id).join(',') : '');
+  useFitText(names, place ? place.students.map((s) => s.id).join(',') : '', placeDensity(place?.students.length ?? 0) === 'crowd');
   if (!place) {
     return (
       <li className={`cc-board__place cc-board__place--${slot} cc-board__place--empty`} data-testid={`board-place-${slot}`} data-empty="yes" data-cc-solid="">

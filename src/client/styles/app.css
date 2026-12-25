@@ -1090,6 +1090,22 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   font-size: 1.1em;
   line-height: 0.75;
 }
+/* Forced colours: every fill becomes the page's own colour, so a filled square looked like an empty one; it is
+   filled with the text colour. And the plate the browser paints behind text covered the border where a tightly
+   set name or count reaches the card's, "!" the meter's and the timer's digits their box's: these are drawn without it. */
+@media (forced-colors: active) {
+  .cc-level-meter > i[data-filled] {
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+  .cc-level-meter[data-level='3']::after,
+  .cc-student-card__name-text,
+  .cc-student-card__count,
+  .cc-timer__digits {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+}
 
 /* ------------------------------------------------------------------ counter bar & metrics */
 .cc-counterbar {
@@ -1113,6 +1129,13 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
 .cc-counterbar__seg[data-on] {
   background: var(--cc-segment-on);
   border-color: var(--cc-segment-edge, var(--cc-accent-strong));
+}
+/* The same for the class's squares: a filled one stays filled in forced colours. */
+@media (forced-colors: active) {
+  .cc-counterbar__seg[data-on] {
+    border-color: CanvasText;
+    background: CanvasText;
+  }
 }
 .cc-counterbar[data-colour='teal'] { --cc-segment-on: var(--cc-counter-teal); --cc-segment-edge: var(--cc-counter-teal-edge); }
 .cc-counterbar[data-colour='plum'] { --cc-segment-on: var(--cc-counter-plum); --cc-segment-edge: var(--cc-counter-plum-edge); }
@@ -1771,6 +1794,12 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
   display: block;
   overflow: visible;
   pointer-events: none;
+}
+/* No frame in forced colours, as in the picture themes: drawn in the theme's own colours, it covered the top border. */
+@media (forced-colors: active) {
+  .cc-frame {
+    display: none;
+  }
 }
 .cc-frame--over {
   z-index: 1;
@@ -2433,6 +2462,14 @@ html:has(.cc-classroom) {
   width: 0.95em;
   height: 0.95em;
   flex: none;
+}
+/* No plate behind the total in forced colours: it covered the card's border. */
+@media (forced-colors: active) {
+  .cc-student-card__tag {
+    forced-color-adjust: none;
+    background: Canvas;
+    color: CanvasText;
+  }
 }
 /* The band over the counter row: its containing block is the `meta` grid area, left of the + button in every layout,
    and taps pass through it. `placeJustGot` narrows it to the count, its period and the meter (offsets), so the
@@ -5234,6 +5271,19 @@ html:has(.cc-classroom) {
   font-size: 1.6rem;
   overflow-wrap: anywhere;
 }
+/* At a large text size the avatar leaves half a phone's line and the greeting broke inside words ("Hell / o"):
+   the words take a line of their own under the avatar when their longest word does not fit beside it, and a
+   word breaks only when that line is too short for it as well (D-286). */
+:root[data-text='large'] .cc-student__head {
+  flex-wrap: wrap;
+}
+:root[data-text='large'] .cc-student__who {
+  flex: 1 1 min-content;
+}
+:root[data-text='large'] .cc-student__who .cc-h1 {
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
 .cc-student__gone {
   align-items: center;
   text-align: center;
@@ -5737,6 +5787,12 @@ html:has(.cc-classroom) {
   width: 2rem;
   height: 2rem;
   color: var(--cc-on-strong);
+}
+/* Forced colours replace the coloured square behind the icon but keep a colour set on the svg itself. */
+@media (forced-colors: active) {
+  .cc-student-tile .cc-student-tile__icon svg {
+    color: CanvasText;
+  }
 }
 /* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words follow the
    screen's width (a tile is about half of it), between 1rem and the layout's size, so "achievements" and
@@ -7966,6 +8022,14 @@ html[data-cursor='off'] * {
   padding: 3vh 2.5vw;
   color: var(--cc-text);
   font-family: var(--cc-font);
+}
+/* The names are fitted by measuring them (useFitText): a measured size is the size itself, never a step of the
+   tiny transition the reduced-motion rule gives every property (read inside it, the old size never shrinks). */
+@media (prefers-reduced-motion: reduce) {
+  .cc-board,
+  .cc-board * {
+    transition: none !important;
+  }
 }
 .cc-board--message {
   display: flex;
