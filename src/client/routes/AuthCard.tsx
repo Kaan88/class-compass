@@ -17,7 +17,7 @@ export function AuthCard({ title, children, languageSwitch = true, wide = false 
   const { t, locale } = useI18n();
   const me = useMe();
   return (
-    <main className="cc-page" style={{ maxWidth: wide ? '64rem' : '32rem', position: 'relative' }}>
+    <main className={wide ? 'cc-page cc-auth--wide' : 'cc-page'} style={{ maxWidth: wide ? '64rem' : '32rem', position: 'relative' }}>
       <div className="cc-card cc-stack" style={{ position: 'relative', overflow: 'hidden', marginTop: wide ? 0 : '3rem' }}>
         <ThemeDecoration size={160} />
         {languageSwitch && !me ? (

@@ -1645,7 +1645,8 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   display: grid;
   gap: 0.75rem;
   margin: 0;
-  padding-inline-start: 1.5rem;
+  padding-inline-start: 1.6rem;
+  list-style: decimal;
   font-size: 1.15rem;
 }
 .cc-phone-code {
@@ -1665,6 +1666,17 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   font-weight: 800;
   letter-spacing: 0.14em;
   line-height: 1.1;
+}
+/* The whole card fits a classroom laptop's window (1536 x 703): the language switch sits beside the title. */
+@media (min-width: 52.01rem) {
+  .cc-page.cc-auth--wide {
+    padding-block: 1rem;
+  }
+  .cc-auth--wide .cc-auth__lang {
+    position: absolute;
+    inset-block-start: var(--cc-area-card-pad);
+    inset-inline-end: var(--cc-area-card-pad);
+  }
 }
 /* On a phone the button would offer the phone in the person's hand to itself. */
 @media (max-width: 40rem) {
