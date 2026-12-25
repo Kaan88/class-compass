@@ -285,15 +285,16 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
           style={anim.style}
           src={src}
           width={width}
-          height={width}
+          height={(width * 140) / 200}
           alt=""
           aria-hidden="true"
           decoding="async"
           draggable={false}
         />
       );
+    // A pose is square: it is as high as the illustration's 10:7 box (S56d, D-328), so the PIN pad stays in view.
     const pose = ILLUSTRATION_POSE_FALLBACK[slot];
-    return pose ? <Mascot theme={theme} pose={pose} size={width} motion={motion} /> : null;
+    return pose ? <Mascot theme={theme} pose={pose} size={Math.round((width * 140) / 200)} motion={motion} /> : null;
   }
   const Art = def.illustrations[name];
   return (

@@ -192,6 +192,13 @@ export interface ThemeDefinition {
   level?: DecoLevel;
   pictures?: ThemePictures;
   outline?: ThemeOutline;
+  /**
+   * S56d (D-328): how strongly the student page draws the theme's scene strip (its opacity, 0 to 1; a pale
+   * scene needs more) and which part of the strip its low box shows (0 the top, 100 the bottom). Left out:
+   * `STRIP_DEFAULTS` in `css.ts`.
+   */
+  stripStrength?: number;
+  stripPosition?: number;
   /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. */
   derivedTokens?: Partial<DerivedOnlyColors>;
   /**

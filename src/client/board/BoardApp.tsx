@@ -21,8 +21,10 @@ import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
 import { ApiError, call, callConditional } from '../lib/api.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
+import { readTestSignal } from '../lib/testSignal.ts';
 import { celebrate, CelebrationLayer } from '../themes/Celebration.tsx';
 import { useThemeMotion } from '../themes/index.tsx';
+import { ThemeScene } from '../themes/Scene.tsx';
 import { ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
 import { Avatar } from '../ui/Students.tsx';
 
@@ -348,11 +350,13 @@ export function BoardApp({ token }: { token: string | null }) {
   const { board, live } = useLiveBoard(phase === 'ready', gone);
   const locale: Locale = board?.language ?? 'en';
   useEffect(() => {
+    readTestSignal(board);
     if (board) setDisplay({ theme: board.theme, locale: board.language, classSounds: board.sound, classAnimations: true });
   }, [board]);
   useIdleCursor();
   return (
     <I18nProvider locale={locale}>
+      <ThemeScene picturesOnly documentFlag />
       <ThemeBackdrop />
       <Inner phase={phase} board={board} live={live} />
       <CelebrationLayer />

@@ -2,7 +2,8 @@
  * Review fixtures (S56a, D-323): definition patches that let the engine stages (S56b–d) gate on the
  * Explorer and Deep Sea values before any art is committed. Pictures point at `/__review-art/<folder>/<file>`,
  * which the review spec serves from the mockup folder (`CC_MOCKUP_DIR`; `_repo-mascots/` from the repo's
- * own mascot pictures). Values come from the brief's section 4.1 (the art notes), not from the spike.
+ * own mascot pictures; _strip/<folder>.webp is the folder's scene at the strip's 960×440, as the pipeline makes
+ * it, S56d). Values come from the brief's section 4.1 (the art notes), not from the spike.
  *
  * The client honours a patch only on a test server (`testHooks: true`, NODE_ENV=test); the patch is
  * parsed with the same strict schema as everywhere (`client/lib/testHooks.ts`). Fictional demo data only.
@@ -15,6 +16,8 @@ export interface ReviewPatchJson {
   shape?: { radius?: string; radiusSm?: string; radiusButton?: string; radiusStudent?: string; shadow?: string; shadowRaised?: string };
   typography?: { body?: string; display?: string; weightHeading?: number; weightDisplay?: number };
   patternOpacity?: number;
+  stripStrength?: number;
+  stripPosition?: number;
 }
 
 const art = (path: string) => `/__review-art/${path}`;
@@ -72,6 +75,7 @@ const deepsea: ReviewPatchJson = {
     'illustration.endLesson': art('deepsea/all-done.webp'),
     'illustration.celebration': art('deepsea/all-done.webp'),
     'scene.back': art('deepsea/scene-wide.webp'),
+    'scene.strip': art('_strip/deepsea.webp'),
     pattern: art('deepsea/pattern-tile.png'),
     texture: art('deepsea2/surface-texture.png'),
     topBand: art('deepsea2/top-band.png'),
@@ -106,6 +110,7 @@ const explorer: ReviewPatchJson = {
     'illustration.endLesson': art('explorer/all-done.png'),
     'illustration.celebration': art('explorer/all-done.png'),
     'scene.back': art('explorer/scene-wide.webp'),
+    'scene.strip': art('_strip/explorer.webp'),
     pattern: art('explorer/pattern-tile.png'),
     texture: art('explorer2/surface-texture.png'),
     topBand: art('explorer2/top-band.png'),
@@ -133,12 +138,16 @@ const strawberryMilk: ReviewPatchJson = {
     // A small sprite tucked behind the corner: moved outwards so that most of the star shows (about 6 px above the edge).
     cornerAccent: { boxes: ['routine', 'core.timer', 'counters'], dialogs: ['normal', 'wide'], side: 'right', size: 27, dx: -6, dy: -6 },
   },
+  // A pale scene, its rainbow and sun at 22 to 42 % of its height: from 50 % on the top edge's fade hides them.
+  stripStrength: 1,
+  stripPosition: 35,
   pictures: {
     ...poses('strawberry', 'pamuk'),
     'illustration.emptyState': art('strawberry/nothing-here-yet.webp'),
     'illustration.endLesson': art('strawberry/all-done.webp'),
     'illustration.celebration': art('strawberry/all-done.webp'),
     'scene.back': art('strawberry/scene-wide.webp'),
+    'scene.strip': art('_strip/strawberry.webp'),
     pattern: art('strawberry/pattern-tile.png'),
     texture: art('strawberry/surface-texture.png'),
     topBand: art('strawberry/top-band.png'),
@@ -152,3 +161,17 @@ const strawberryMilk: ReviewPatchJson = {
 
 /** Fixtures by the theme they stand for. */
 export const FIXTURES: Record<string, ReviewPatchJson> = { deepsea, explorer, 'strawberry-milk': strawberryMilk };
+
+/**
+ * The phone rows of the themes that have no fixture yet (S56d, D-328): only the student page's pictures, over the
+ * skeleton's own palette, with the strip values to start from. Each S57 stage replaces its line with the theme itself.
+ */
+const phoneOnly = (folder: string, name: string, strip: Pick<ReviewPatchJson, 'stripStrength' | 'stripPosition'> = {}): ReviewPatchJson => ({
+  pictures: { ...poses(folder, name), 'scene.strip': art(`_strip/${folder}.webp`), pattern: art(`${folder}/pattern-tile.png`) },
+  ...strip,
+});
+export const PHONE_FIXTURES: Record<string, ReviewPatchJson> = {
+  football: phoneOnly('football2', 'bramble'),
+  arena: phoneOnly('arena2', 'tavi'),
+  popstage: phoneOnly('popstage2', 'luma'),
+};

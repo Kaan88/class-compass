@@ -232,6 +232,25 @@ export function hueFailures(colors: Pick<ThemeColors, 'accent' | 'accent-strong'
   return out;
 }
 
+// ---------------------------------------------------------------- the surface texture (S56d, D-328)
+/**
+ * How much of a card's surface colour lies over the theme's texture tile at Full (the art notes ask for
+ * 40 to 50 % texture). `styles/themes/surfaces.css` draws the same number; a test keeps the two equal.
+ */
+export const TEXTURE_SURFACE_SHARE = 0.55;
+
+/**
+ * Every colour pair on `surface` that fails once the surface is a textured card, measured on the tile's
+ * least helpful pixel (`texture`: its darkest for dark text): the texture is the one picture under text.
+ */
+export function textureContrastFailures(colors: ThemeColors, texture: string): ContrastFailure[] {
+  const card = blendHex(colors.surface, TEXTURE_SURFACE_SHARE, texture);
+  return CONTRAST_PAIRS.filter((p) => p.bg === 'surface').flatMap((p) => {
+    const ratio = pairContrast(colors[p.fg], card);
+    return ratio < p.min ? [{ pair: `${p.fg} on a textured card (${p.why})`, fg: p.fg, bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min }] : [];
+  });
+}
+
 // ---------------------------------------------------------------- derived-only tokens (S56a, D-322)
 /**
  * Pairs of the derived-only tokens (computed, never listed in a package): the top bar text on `band`,

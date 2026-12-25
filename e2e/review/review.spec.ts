@@ -6,7 +6,7 @@
  *
  * How the theme is shown before its art is committed: a review fixture (`fixtures.ts`) patches a
  * definition (outline, level, pictures, colours) and a level is forced. Both travel on the signed-in
- * account's boot response (`GET /api/auth/me`), which this spec rewrites with `page.route`; the client
+ * account's boot response (`GET /api/auth/me`; for the phone screens the student page's, S56d), which this spec rewrites with `page.route`; the client
  * honours them only because the test server says `testHooks: true` (NODE_ENV=test). Pictures under
  * `/__review-art/` are served here from `CC_MOCKUP_DIR`. A theme key that is not registered yet (before
  * S56g) is shown on the Explorer key with the fixture's values.
@@ -32,9 +32,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { DEFAULT_THEME, drawnKey, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
-import { api, drawSkeleton, ensurePin, login, putClassTheme } from '../helpers.ts';
-import { FIXTURES, type ReviewPatchJson } from './fixtures.ts';
+import { api, drawSkeleton, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
+import { FIXTURES, PHONE_FIXTURES, type ReviewPatchJson } from './fixtures.ts';
 import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
@@ -109,16 +110,21 @@ async function reviewPage(browser: Browser, s: ReviewScreen, host: string, patch
   const ctx = await browser.newContext({ viewport: { width: s.viewport.width, height: s.viewport.height }, deviceScaleFactor: s.viewport.scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
   if (Number.isFinite(FIXED_NOW)) await ctx.clock.setFixedTime(FIXED_NOW);
   const review = { level: s.level, patches: patch ? { [drawnKey(host)]: patch } : {} };
-  await ctx.route('**/api/auth/me', async (route) => {
+  await ctx.route(/\/api\/(?:auth\/me|student\/page)$/u, async (route) => {
     const res = await route.fetch();
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || body.testHooks !== true) return route.fulfill({ response: res });
-    return route.fulfill({ response: res, json: { ...body, review } });
+    // A hidden skeleton cannot be the class's theme: the student page is given the key it is drawn under.
+    const theme = s.kind === 'phone' ? { theme: drawnKey(host) } : {};
+    return route.fulfill({ response: res, json: { ...body, ...theme, review } });
   });
   await ctx.route('**/__review-art/**', async (route) => {
     const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/__review-art\//u, ''));
-    const file = artFile(rel);
+    const strip = /^_strip\/([a-z0-9]+)\.webp$/u.exec(rel);
+    const file = artFile(strip ? `${strip[1]!}/scene-wide.webp` : rel);
     if (!file) return route.fulfill({ status: 404, body: '' });
+    // The student page's strip as the art pipeline makes it (S56e): the scene at the slot's size.
+    if (strip) return route.fulfill({ body: await sharp(file).resize(SLOTS['scene.strip'].size.w, SLOTS['scene.strip'].size.h, { fit: 'cover', position: 'bottom' }).webp({ quality: 90 }).toBuffer(), contentType: 'image/webp' });
     return route.fulfill({ path: file, contentType: file.endsWith('.png') ? 'image/png' : 'image/webp' });
   });
   return ctx;
@@ -191,7 +197,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
     test(s.id, async ({ browser }) => {
       test.skip(Boolean(s.needs), `${s.kind} is drawn by ${s.needs}`);
       test.skip(!SHOT_KINDS.has(s.kind), `${s.kind} is not shot yet`);
-      const patch = FIXTURES[s.theme];
+      const patch = FIXTURES[s.theme] ?? (s.kind === 'phone' ? PHONE_FIXTURES[s.theme] : undefined);
       const registered = (THEME_KEYS as readonly string[]).includes(s.theme);
       test.skip(!registered && !patch, `${s.theme} is neither registered nor a fixture`);
       // The empty state is a classroom with no class: the page shows the default theme, so the fixture is
@@ -206,8 +212,23 @@ test.describe('theme review sheets (S56a, D-323)', () => {
       await drawSkeleton(ctx, host);
       try {
         const page = await ctx.newPage();
-        await login(page, 'english');
         let shot: Buffer;
+        if (s.kind === 'phone') {
+          // The home of the mockups' student (the first of the class list), with a device voice for Listen.
+          await withVoices(ctx);
+          const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${c3A.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
+          await page.goto(await studentLinkUrl(teacher, c3A.classId, (roster.find((st) => st.fullName === 'Asya Şimşek') ?? roster[0]!).id));
+          await expect(page.getByTestId('student-page')).toBeVisible();
+          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(host));
+          await settle(page);
+          // The demo history has news for the child: its first visit plays a celebration over the page.
+          await expect(page.locator('.cc-celebration')).toHaveCount(0, { timeout: 15_000 });
+          shot = await page.screenshot();
+          const { missing } = await writeSheet(dir, s, shot, host);
+          if (missing.length) test.info().annotations.push({ type: 'missing mockup', description: missing.join(', ') });
+          return;
+        }
+        await login(page, 'english');
         if (s.kind === 'picker') {
           // The theme picker of the class's Display section (teacher area), the fixture on its host's card.
           await page.goto('/teacher/classes');

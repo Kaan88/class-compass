@@ -36,12 +36,11 @@ export const PHONE = { width: 390, height: 844, scale: 2 } as const;
 export const THEMES = ['explorer', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const;
 /**
  * Screen kinds the tool cannot shoot yet, with the stage that brings them: the celebration needs S56c's
- * e2e trigger, the phone needs the test-only signal on the student page's boot response (S56d), and the
- * hall board has no mockup (each theme's first render is the owner's, S57).
+ * e2e trigger, and the hall board has no mockup (each theme's first render is the owner's, S57).
  */
-const NEEDS: Partial<Record<ReviewKind, string>> = { celebration: 'S56c', freeRect: 'S56c', phone: 'S56d', hallBoard: 'S57 (owner sign-off)' };
+const NEEDS: Partial<Record<ReviewKind, string>> = { celebration: 'S56c', freeRect: 'S56c', hallBoard: 'S57 (owner sign-off)' };
 /** Kinds the spec shoots today. */
-export const SHOT_KINDS: ReadonlySet<ReviewKind> = new Set(['board', 'closeup', 'endLesson', 'emptyState', 'picker']);
+export const SHOT_KINDS: ReadonlySet<ReviewKind> = new Set(['board', 'closeup', 'phone', 'endLesson', 'emptyState', 'picker']);
 
 const row = (theme: string, kind: ReviewKind, level: ReviewLevel, refs: readonly string[], compare: ReviewScreen['compare'], counter: number, suffix = ''): ReviewScreen => ({
   id: `${theme}-${kind}-${level}${suffix}`,

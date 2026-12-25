@@ -35,6 +35,7 @@ import { pickText, translate, type Locale } from '../../shared/i18n/index.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
+import { readTestSignal } from '../lib/testSignal.ts';
 import { Button } from '../ui/Button.tsx';
 import { Toaster } from '../ui/Feedback.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
@@ -43,6 +44,7 @@ import { Avatar } from '../ui/Students.tsx';
 import { ThemeBackdrop } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
+import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { useStudentNav, type NavApi, type Screen } from './nav.ts';
@@ -64,6 +66,8 @@ export const SCREEN_TITLE_ID = 'student-screen-title';
 const HelpPanel = lazy(() => import('../help/HelpPanel.tsx'));
 // S24 (D-184): "Use my own picture" and its editor are lazy chunks (budget D-151).
 const AvatarPictureScreen = lazy(() => import('./AvatarPictureScreen.tsx'));
+// S56d (D-328): only a picture theme draws it. It is decoration: a chunk that cannot be loaded draws nothing.
+const StudentStrip = lazy(() => import('./StudentStrip.tsx').catch(() => ({ default: () => null })));
 
 export function readStudentLocale(): Locale {
   try {
@@ -339,6 +343,23 @@ function SavedLine({ text }: { text: string | null }) {
   ) : null;
 }
 
+/**
+ * The place of the theme's strip and idle mascot (S56d, D-328): the strip from Balanced, the mascot at Full. The
+ * box is there before its chunk has loaded, so the greeting under it never moves.
+ */
+export function ThemeStrip() {
+  const theme = useTheme();
+  const level = useDecoLevel();
+  const scene = slotPicture(theme, 'scene.strip', level);
+  const mascot = level === 'full' && slotPicture(theme, 'mascot.idle', level) !== null;
+  if (!scene && !mascot) return null;
+  return (
+    <Suspense fallback={<div className="cc-student-strip" aria-hidden="true" />}>
+      <StudentStrip scene={scene} mascot={mascot} />
+    </Suspense>
+  );
+}
+
 function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null; onLeave: () => void }) {
   const { t, locale } = useI18n();
   const subjectId = subject?.subjectId ?? null;
@@ -346,6 +367,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
   const homeGoal = goals?.goals.find((g) => g.id === goals.homeGoalId) ?? null;
   return (
     <>
+      <ThemeStrip />
       <header className="cc-row cc-student__head" data-cc-solid="">
         <Avatar
           name={page.student.fullName}
@@ -462,6 +484,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   const online = useOnline();
   const q = useQuery({ queryKey: STUDENT_PAGE_KEY, queryFn: () => call(studentPage, {}) });
   useEffect(() => {
+    readTestSignal(q.data);
     // The class switches are applied before anything is celebrated (the celebration effect below runs after this one).
     if (q.data) setDisplay({ theme: q.data.theme, classAnimations: q.data.display.animations, classSounds: q.data.display.sounds, soundVolume: q.data.display.soundVolume, simpleLook: q.data.display.simpleLook === true });
     if (q.data) onLanguage(q.data.language);

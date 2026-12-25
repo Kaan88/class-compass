@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import ts from 'typescript';
-import { checkBudget, serverOnlyLeftovers, STUDENT_BUDGET, studentFiles } from '../../scripts/student-budget.ts';
+import { checkBudget, earlyPictures, serverOnlyLeftovers, STUDENT_BUDGET, studentFiles } from '../../scripts/student-budget.ts';
+import { reachableFiles, ROOT, STUDENT_ENTRY } from '../../scripts/i18n-split.ts';
 import { stripMcpExposures } from '../../scripts/stripMcp.ts';
 
 let dir = '';
@@ -50,6 +51,35 @@ describe('student page size budget (D-151)', () => {
     expect(checkBudget(studentFiles(dir)).join(' ')).toMatch(/student entry \d+ B gzip is over the budget/u);
     expect(checkBudget(studentFiles(dir), { total: 100, entry: 1_000_000 }).join(' ')).toMatch(/student page total/u);
     expect(checkBudget([])).toEqual(['student.html loads no entry script']);
+  });
+});
+
+describe('theme pictures load only when a slot draws them (S56d, D-328)', () => {
+  it('reports a picture that would load with the page', () => {
+    fakeDist(2000);
+    const at = (name: string) => path.join(dir, 'assets', name);
+    // A URL in a script is only a name; a lazy file is not looked at.
+    fs.writeFileSync(at('vendor-x.js'), 'const strip="/assets/scene.strip-A1b2.webp";');
+    fs.writeFileSync(at('Help-lazy.js'), 'const x="data:image/webp;base64,AAAA";');
+    expect(earlyPictures(dir, studentFiles(dir))).toEqual([]);
+    fs.writeFileSync(at('app-x.css'), '.a{background:url(/assets/pattern-A1b2.webp)}');
+    expect(earlyPictures(dir, studentFiles(dir))).toEqual(['/assets/app-x.css names the picture /assets/pattern-A1b2.webp']);
+    fs.writeFileSync(at('app-x.css'), '.a{color:red}');
+    fs.writeFileSync(at('vendor-x.js'), 'const x="data:image/webp;base64,AAAA";');
+    expect(earlyPictures(dir, studentFiles(dir))).toEqual([expect.stringContaining('/assets/vendor-x.js carries picture bytes')]);
+    fs.writeFileSync(at('vendor-x.js'), '');
+    fs.appendFileSync(path.join(dir, 'student.html'), '<link rel="preload" as="image" href="/assets/scene.strip-A1b2.webp">');
+    expect(earlyPictures(dir, studentFiles(dir))).toEqual([expect.stringContaining('student.html loads a picture at once')]);
+  });
+
+  it('the student page imports no picture file itself, and its strip is a lazy chunk', () => {
+    const rel = (f: string) => path.relative(ROOT, f).replace(/\\/gu, '/');
+    const eager = reachableFiles(STUDENT_ENTRY, { lazy: false }).map(rel);
+    expect(eager).toContain('src/client/student/StudentApp.tsx');
+    expect(eager).not.toContain('src/client/student/StudentStrip.tsx');
+    expect(reachableFiles(STUDENT_ENTRY).map(rel)).toContain('src/client/student/StudentStrip.tsx');
+    const own = eager.filter((f) => f.startsWith('src/client/student/') && /\.tsx?$/u.test(f));
+    for (const f of own) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/(?:from|import)\s*\(?\s*['"][^'"]+\.(?:webp|png|jpe?g|avif|svg)/u);
   });
 });
 

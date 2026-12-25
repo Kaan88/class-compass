@@ -47,7 +47,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
       {compact ? null : (
         <div className="cc-stack" style={{ marginTop: '0.75rem' }}>
           <ThemeIllustration name="startLesson" width={200} />
-          <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} />
+          <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} pieces />
           <StudentCard student={SAMPLE} weeklyCount={2} level={1} onAdd={() => undefined} />
           <div className="cc-row">
             <Button variant="primary">{t('catalog.samplePrimary')}</Button>

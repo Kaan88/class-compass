@@ -617,6 +617,12 @@ the student page strip and mascot, illustration slots, the hall board backdrop.
 
 **Deploy.** Test site after review; production may take it (inert for v1 themes).
 
+**Done (S56d, 2026-12-25, waiting for review).** Built as scoped; details in D-328. Beside the scope: the review signal on the student page, hall board and scorer (the review tool now shoots the phone rows), `stripPosition` next to `stripStrength`, and `e2e/theme-surfaces.spec.ts` with a generated picture theme (`e2e/pictureFixture.ts`), so no test needs the art folder.
+- **For S56b:** a framed box owns the surface, so its layer has to read `var(--cc-surface-fill, var(--cc-surface))` as `.cc-card` does, or the texture is lost inside frames. The corner accent needs its own print and forced-colours rule.
+- **For S56c:** the band and the picture ambient need their own print and forced-colours rule (`@media print` hides scene, pattern, texture, strip and counter pictures here).
+- **For S57f (the rainbow and the sun of Strawberry Milk):** at the default strip position a phone shows neither. At strength 1 and position 35 (in the `strawberry-milk` fixture, `e2e/review/fixtures.ts`) both show, but faintly: they stand in the outer tenth of the scene, where the strip fades out. A strip of its own with the two nearer the middle would show them clearly.
+- **For S57c to S57e:** at the default values Football's and Pop stage's strips are strong; Arena's is mostly plain blue with the track along the bottom edge.
+
 ---
 
 ### S56e Art pipeline and precache

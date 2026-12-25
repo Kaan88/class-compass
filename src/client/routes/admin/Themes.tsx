@@ -228,7 +228,7 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
         <FrameOverlay surface="boardBoxes" boxKey="routine" />
         <div className="cc-card cc-stack cc-theme-sample__card">
           <strong>{t('themes.preview.sampleRoutine')}</strong>
-          <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} />
+          <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} pieces />
         </div>
       </div>
       <StudentGrid count={SAMPLE.length} label={t('themes.preview.classroom')}>

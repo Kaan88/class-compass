@@ -135,7 +135,8 @@ a {
   gap: var(--cc-area-row-gap);
 }
 .cc-card {
-  background: var(--cc-surface);
+  /* --cc-surface-fill: the surface with the theme's texture (S56d, D-328), set only where it draws. */
+  background: var(--cc-surface-fill, var(--cc-surface));
   border: var(--cc-border-width) solid var(--cc-border);
   border-radius: var(--cc-radius);
   padding: var(--cc-area-card-pad);
@@ -897,7 +898,7 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   /* The theme's student card shape (S56a, D-322): radiusStudent, or radius when the theme sets none. */
   border-radius: var(--cc-radius-student);
   border: var(--cc-border-width) solid var(--cc-border);
-  background: var(--cc-surface);
+  background: var(--cc-surface-fill, var(--cc-surface));
   min-height: 5.5rem;
   /* The corner tag and the "just got" line are drawn over the card (S46, D-242). */
   position: relative;

@@ -27,6 +27,9 @@ import { COLOR_TOKENS, MOTIONS, type MotionName, type ThemeDefinition } from './
 
 export const STYLE_ELEMENT_ID = 'cc-theme-tokens';
 
+/** The student page strip of a theme that sets neither value (S56d, D-328): `stripStrength` and `stripPosition`. */
+export const STRIP_DEFAULTS = { strength: 0.9, position: 70 } as const;
+
 /** CSS custom properties of one theme, as `[name, value]` pairs. */
 export function themeTokens(def: ThemeDefinition): Array<[string, string]> {
   const t = def.typography;
@@ -61,6 +64,9 @@ export function themeTokens(def: ThemeDefinition): Array<[string, string]> {
     // A big button keeps today's larger corner unless the theme gives buttons their own shape (a pill stays a pill).
     ['--cc-radius-button-big', s.radiusButton ?? 'var(--cc-radius)'],
     ['--cc-radius-student', s.radiusStudent ?? 'var(--cc-radius)'],
+    // S56d (D-328): the student page's scene strip.
+    ['--cc-strip-strength', String(def.stripStrength ?? STRIP_DEFAULTS.strength)],
+    ['--cc-strip-position', `${def.stripPosition ?? STRIP_DEFAULTS.position}%`],
   ];
 }
 

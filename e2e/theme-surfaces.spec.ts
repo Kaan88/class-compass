@@ -1,0 +1,193 @@
+/**
+ * Picture surfaces in the staff app and on the hall board (S56d, D-328; THM-7, UX-6), drawn with a generated
+ * picture theme (`pictureFixture.ts`) on the demo school:
+ * - the class counter: pieces of at least 28 px at Full, squares at Balanced, in forced colours and in print, all
+ *   in a row of the same height;
+ * - the texture is on the cards at Full only, and never in print or forced colours; axe clean on the board;
+ * - print of the board and of a report: no scene, pattern or texture;
+ * - the hall board and the scorer show the scene at their level, with every text on a surface; the hall board
+ *   still fits without scrolling; no scene on a phone.
+ * Fictional demo data only; the links made here are revoked and the module switch is put back.
+ */
+import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { api, ensurePin, login } from './helpers.ts';
+import { drawPictureTheme } from './pictureFixture.ts';
+
+type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
+const DISPLAY = { viewport: { width: 1536, height: 703 }, deviceScaleFactor: 1.25, hasTouch: true, reducedMotion: 'reduce' } as const;
+
+async function endActiveLessons(page: Page) {
+  const active = await api(page, 'GET', '/api/classroom/lessons/active');
+  for (const l of (active.body?.lessons ?? []) as Array<{ contextId: string; lessonId: string }>) {
+    await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.end', contextId: l.contextId, lessonId: l.lessonId, payload: { contextId: l.contextId, lessonId: l.lessonId, steps: {} } }] });
+  }
+}
+
+async function serious(page: Page) {
+  const r = await new AxeBuilder({ page }).analyze();
+  return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
+}
+
+/** The class counter as it is drawn: how many pieces show, the smallest, the row's height, and whether the squares show. */
+const counterLook = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector('.cc-counter__row .cc-counterbar__segments')!;
+    const shown = [...row.querySelectorAll('.cc-counterbar__piece')].map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0);
+    const seg = getComputedStyle(row.querySelector('.cc-counterbar__seg')!);
+    return { pieces: shown.length, smallest: Math.min(...shown.map((r) => Math.min(r.width, r.height))), height: Math.round(row.getBoundingClientRect().height), squares: seg.borderTopColor !== 'rgba(0, 0, 0, 0)' };
+  });
+const cardImage = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector('.cc-student-card')!).backgroundImage);
+
+async function openBoard(browser: Browser, level: 'balanced' | 'full') {
+  const ctx = await browser.newContext(DISPLAY);
+  await drawPictureTheme(ctx, { level });
+  const page = await ctx.newPage();
+  await login(page, 'english');
+  await page.goto('/classroom');
+  await page.getByRole('button', { name: /^3-A · English/u }).first().click();
+  await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+  await expect(page.locator('.cc-student-card').first()).toBeVisible();
+  await expect(page.getByTestId('theme-scene')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return { ctx, page };
+}
+
+test('the board: counter pieces and texture at Full; squares and plain cards at Balanced, in forced colours and in print', async ({ page: teacher, browser }) => {
+  test.setTimeout(120_000);
+  await login(teacher, 'english');
+  await ensurePin(teacher);
+  const c3A = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+  await endActiveLessons(teacher);
+  const started = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: c3A.id, payload: { contextId: c3A.id, othersPresent: true, attendance: [] } }] });
+  expect(started.body.results[0].ok).toBe(true);
+  try {
+    const balanced = await openBoard(browser, 'balanced');
+    const plain = await counterLook(balanced.page);
+    expect(plain).toMatchObject({ pieces: 0, squares: true });
+    expect(await cardImage(balanced.page)).toBe('none');
+    await balanced.ctx.close();
+
+    const { ctx, page } = await openBoard(browser, 'full');
+    try {
+      const full = await counterLook(page);
+      expect(full).toMatchObject({ pieces: 10, squares: false, height: plain.height });
+      expect(full.smallest).toBeGreaterThanOrEqual(27.9);
+      expect(await cardImage(page)).toContain('texture');
+      expect(await serious(page)).toEqual([]);
+
+      await page.emulateMedia({ forcedColors: 'active' });
+      expect(await counterLook(page)).toMatchObject({ pieces: 0, squares: true });
+      expect(await cardImage(page)).toBe('none');
+      await expect(page.getByTestId('theme-scene')).toBeHidden();
+
+      await page.emulateMedia({ forcedColors: 'none', media: 'print' });
+      expect(await counterLook(page)).toMatchObject({ pieces: 0, squares: true });
+      expect(await cardImage(page)).toBe('none');
+      await expect(page.getByTestId('theme-scene')).toBeHidden();
+      await expect(page.getByTestId('theme-pattern')).toBeHidden();
+    } finally {
+      await ctx.close();
+    }
+  } finally {
+    await endActiveLessons(teacher);
+  }
+});
+
+test('a report prints without theme pictures', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await drawPictureTheme(ctx, { level: 'full' });
+  const page = await ctx.newPage();
+  try {
+    await login(page, 'english');
+    await ensurePin(page);
+    await page.goto('/teacher/reports');
+    await page.getByLabel('Class and subject', { exact: true }).selectOption({ label: '3-B · English · 2026–2027' });
+    await expect(page.getByTestId('report')).toContainText('3-B · English');
+    await expect(page.getByTestId('theme-pattern')).toBeVisible();
+    // The texture belongs to the classroom screen: cards of the teacher area are plain on the screen too.
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-texture'))).toBe(false);
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.getByTestId('theme-pattern')).toBeHidden();
+    const pictures = await page.evaluate(() =>
+      [...document.querySelectorAll('*')].filter((el) => el.checkVisibility() && ((el as HTMLImageElement).currentSrc?.includes('__review-art') || getComputedStyle(el).backgroundImage.includes('__review-art'))).map((el) => `${el.tagName}.${el.getAttribute('class') ?? ''}`),
+    );
+    expect(pictures).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+/** Text on the hall board or the scorer with no opaque background between it and the scene. */
+const bareText = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const walk = document.createTreeWalker(document.querySelector('#root')!, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const el = n.parentElement!;
+      const r = el.getBoundingClientRect();
+      if (!n.textContent!.trim() || r.width < 2 || r.height < 2 || !el.checkVisibility()) continue;
+      let covered = false;
+      for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) if (/^rgb\(/u.test(getComputedStyle(p).backgroundColor)) covered = true;
+      if (!covered) out.push(n.textContent!.trim().slice(0, 40));
+    }
+    return out;
+  });
+
+test('the hall board and the scorer show the scene, every text on a surface', async ({ page: admin, browser }) => {
+  test.setTimeout(120_000);
+  await login(admin, 'admin');
+  const policy = '/api/admin/module-policies/superSpeakers';
+  const wasOn = (await api(admin, 'GET', '/api/admin/speakers')).body.enabled as boolean;
+  expect((await api(admin, 'PUT', policy, { availability: 'enabled' })).status).toBe(200);
+  const label = `Surfaces ${randomUUID().slice(0, 8)}`;
+  const boardLink = (await api(admin, 'POST', '/api/admin/speakers/displays', { label })).body as { id: string; url: string };
+  const scorerLink = (await api(admin, 'POST', '/api/admin/speakers/scorers', { label })).body as { id: string; url: string };
+  const theme = (await api(admin, 'GET', '/api/admin/speakers')).body.settings.theme as string;
+  const open = async (url: string, viewport: { width: number; height: number }, level: 'calm' | 'full') => {
+    const ctx = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+    await drawPictureTheme(ctx, { level, keys: [theme] });
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await expect(page.getByTestId('theme-pattern')).toBeVisible();
+    return { ctx, page };
+  };
+  const onColumn = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector('.cc-lang')!.parentElement!).backgroundColor === getComputedStyle(document.querySelector('.cc-scorer')!).backgroundColor);
+  try {
+    for (const viewport of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }]) {
+      const { ctx, page } = await open(boardLink.url, viewport, 'full');
+      await expect(page.getByTestId('board')).toBeVisible();
+      await expect(page.getByTestId('theme-scene')).toBeVisible();
+      await expect.poll(() => bareText(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1), 'fits without scrolling').toBe(true);
+      expect(await serious(page)).toEqual([]);
+      await page.emulateMedia({ media: 'print' });
+      await expect(page.getByTestId('theme-scene')).toBeHidden();
+      await ctx.close();
+    }
+    const calm = await open(boardLink.url, { width: 1280, height: 720 }, 'calm');
+    await expect(calm.page.getByTestId('board')).toBeVisible();
+    await expect(calm.page.getByTestId('theme-scene')).toHaveCount(0);
+    await calm.ctx.close();
+
+    const desk = await open(scorerLink.url, { width: 1280, height: 800 }, 'full');
+    await expect(desk.page.getByTestId('scorer-welcome')).toBeVisible();
+    await expect(desk.page.getByTestId('theme-scene')).toBeVisible();
+    await expect.poll(() => bareText(desk.page)).toEqual([]);
+    expect(await onColumn(desk.page), 'the language bar stands on the column').toBe(true);
+    await desk.page.getByTestId('scorer-start').click();
+    await expect(desk.page.getByTestId('scorer-search')).toBeVisible();
+    await expect.poll(() => bareText(desk.page)).toEqual([]);
+    expect(await serious(desk.page)).toEqual([]);
+    await desk.ctx.close();
+    const phone = await open(scorerLink.url, { width: 390, height: 844 }, 'full');
+    await expect(phone.page.getByTestId('scorer-welcome')).toBeVisible();
+    await expect(phone.page.getByTestId('theme-scene')).toHaveCount(0);
+    await phone.ctx.close();
+  } finally {
+    await api(admin, 'POST', `/api/admin/speakers/displays/${boardLink.id}/revoke`);
+    await api(admin, 'POST', `/api/admin/speakers/scorers/${scorerLink.id}/revoke`);
+    if (!wasOn) await api(admin, 'PUT', policy, { availability: 'disabled' });
+  }
+});

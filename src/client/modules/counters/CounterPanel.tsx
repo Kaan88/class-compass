@@ -184,7 +184,7 @@ function CounterCard({ context, lesson, counter }: { context: ClassroomContext; 
         </span>
       </div>
       <div className="cc-counter__row">
-        <CounterBar value={counter.barValue} max={counter.barSegments} label={main} colour={counter.colour} reached={counter.reached} />
+        <CounterBar value={counter.barValue} max={counter.barSegments} label={main} colour={counter.colour} reached={counter.reached} pieces />
         <Button
           size="big"
           aria-label={t('counter.addClass', { label: main })}

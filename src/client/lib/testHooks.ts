@@ -4,6 +4,8 @@
  * theme review tool (`e2e/review/`) adds it with `page.route` to force a decoration level on the board
  * and to patch theme definitions (outline, level, pictures under `/__review-art/`, colours). Anything
  * else, or anything that does not parse, is ignored. No localStorage switch, no window global.
+ * S56d (D-328): the student page, the hall board and the scorer have no account, so their first response
+ * carries the same signal; they load this file only then (`testSignal.ts`).
  */
 import { z } from 'zod';
 import { ThemeOutlineSchema } from '../../shared/themePackage/frame.ts';
@@ -31,6 +33,8 @@ const Patch = z
     shape: z.object({ radius: Length, radiusSm: Length, radiusButton: Length, radiusStudent: Length, shadow: Shadow, shadowRaised: Shadow }).partial().strict().optional(),
     typography: z.object({ body: Font, display: Font, weightHeading: Weight, weightDisplay: Weight }).partial().strict().optional(),
     patternOpacity: z.number().min(0).max(0.5).optional(),
+    stripStrength: z.number().min(0).max(1).optional(),
+    stripPosition: z.number().min(0).max(100).optional(),
   })
   .strict();
 export const ReviewHooks = z
@@ -42,7 +46,7 @@ export const ReviewHooks = z
 
 let last: string | null = null;
 
-/** Reads the boot response: honours `review` only when the server said `testHooks: true`. */
+/** Reads a boot response: honours `review` only when the server said `testHooks: true`. */
 export function acceptTestHooks(me: unknown): void {
   if (!me || typeof me !== 'object' || (me as { testHooks?: unknown }).testHooks !== true) return;
   const raw = (me as { review?: unknown }).review ?? {};
@@ -65,6 +69,8 @@ export function acceptTestHooks(me: unknown): void {
       ...(p.shape ? { shape: { ...p.shape, ...(p.shape.shadow ? { shadow: SHADOW_PRESETS[p.shape.shadow] } : {}), ...(p.shape.shadowRaised ? { shadowRaised: SHADOW_PRESETS[p.shape.shadowRaised] } : {}) } } : {}),
       ...(p.typography ? { typography: { ...p.typography, ...(p.typography.body ? { body: FONT_PRESETS[p.typography.body] } : {}), ...(p.typography.display ? { display: FONT_PRESETS[p.typography.display] } : {}) } } : {}),
       ...(p.patternOpacity !== undefined ? { patternOpacity: p.patternOpacity } : {}),
+      ...(p.stripStrength !== undefined ? { stripStrength: p.stripStrength } : {}),
+      ...(p.stripPosition !== undefined ? { stripPosition: p.stripPosition } : {}),
     });
   }
   setReviewState({ on: true, level: parsed.data.level ?? null, patches });

@@ -11,6 +11,7 @@ import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { useAvatarEntry } from '../avatars/context.ts';
 import { avatarHue, initials as initialsOf } from '../../shared/text/turkish.ts';
 import { useI18n } from '../lib/i18n.tsx';
+import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
 import { Button } from './Button.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { IconCheck, IconClock, IconMinus, IconNote, IconPlus, IconStar, IconUserOff } from './icons.tsx';
@@ -450,13 +451,55 @@ export function StudentGrid({ children, count, label, corner = false, digits = 2
   );
 }
 
+/** The smallest side of a counter piece, in CSS pixels: below it the two shapes no longer read apart (the art notes). */
+export const COUNTER_PIECE_MIN_PX = 28;
+
+/**
+ * Draws the pieces only where each gets at least `COUNTER_PIECE_MIN_PX` (a counter can have 30 steps); else the
+ * squares stay. The row is as wide either way, so this never changes its own answer.
+ */
+export function fitCounterPieces(row: HTMLElement): void {
+  row.toggleAttribute('data-pieces', row.clientWidth / Math.max(1, row.childElementCount) >= COUNTER_PIECE_MIN_PX);
+}
+
+/**
+ * The counter row as the theme's pieces (S56d, D-328). The squares are still in the markup and the pieces lie
+ * over them, so a narrow box, forced colours, print and a picture that cannot be loaded all show the squares.
+ */
+function CounterPieces({ segs, empty, filled }: { segs: boolean[]; empty: string; filled: string }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const urls = `${empty} ${filled}`;
+  const drawn = failed !== urls;
+  useLayoutFit(row, (el) => (drawn ? fitCounterPieces(el) : el.removeAttribute('data-pieces')), [segs.length, drawn]);
+  // Both shapes at once: the first tap swaps a piece without an empty moment.
+  useEffect(() => {
+    for (const src of [empty, filled]) new Image().src = src;
+  }, [empty, filled]);
+  return (
+    <div ref={row} className="cc-counterbar__segments cc-counterbar__segments--pictures" aria-hidden="true">
+      {segs.map((on, i) => (
+        <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined}>
+          {drawn ? <img className="cc-counterbar__piece" src={on ? filled : empty} alt="" decoding="async" draggable={false} onError={() => setFailed(urls)} /> : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * N segments + a numeric "x / N" label (CNT-1/2). Values above N stay readable (e.g. 12 / 10).
  * `colour` is a counter colour key mapped to semantic tokens in the stylesheet (never raw colours);
  * `reached` adds a heavier outline (pattern, not colour alone).
+ * `pieces` (S56d, D-328; THM-7): where the class sees the counter, a picture theme at Full draws its own
+ * empty and filled pieces, which differ in shape. Every other level, and every v1 theme, keeps the squares.
  */
-export function CounterBar({ value, max, label, colour = 'accent', reached = false }: { value: number; max: number; label: string; colour?: string; reached?: boolean }) {
+export function CounterBar({ value, max, label, colour = 'accent', reached = false, pieces = false }: { value: number; max: number; label: string; colour?: string; reached?: boolean; pieces?: boolean }) {
   const segs = Array.from({ length: Math.max(1, max) }, (_, i) => i < value);
+  const theme = useTheme();
+  const level = useDecoLevel();
+  const empty = pieces ? slotPicture(theme, 'counter.empty', level) : null;
+  const filled = pieces ? slotPicture(theme, 'counter.filled', level) : null;
   return (
     <div
       className="cc-counterbar"
@@ -469,11 +512,15 @@ export function CounterBar({ value, max, label, colour = 'accent', reached = fal
       data-colour={colour}
       data-reached={reached ? '' : undefined}
     >
-      <div className="cc-counterbar__segments" aria-hidden="true">
-        {segs.map((on, i) => (
-          <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined} />
-        ))}
-      </div>
+      {empty && filled ? (
+        <CounterPieces segs={segs} empty={empty} filled={filled} />
+      ) : (
+        <div className="cc-counterbar__segments" aria-hidden="true">
+          {segs.map((on, i) => (
+            <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined} />
+          ))}
+        </div>
+      )}
       <span className="cc-counterbar__label" aria-hidden="true">
         {value} / {max}
       </span>

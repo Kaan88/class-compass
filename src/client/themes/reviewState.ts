@@ -19,6 +19,8 @@ export interface ReviewPatch {
   shape?: Partial<Pick<ThemeShape, 'radius' | 'radiusSm' | 'radiusButton' | 'radiusStudent' | 'shadow' | 'shadowRaised'>>;
   typography?: Partial<Pick<ThemeTypography, 'body' | 'display' | 'weightHeading' | 'weightDisplay'>>;
   patternOpacity?: number;
+  stripStrength?: number;
+  stripPosition?: number;
 }
 
 interface ReviewState {
@@ -70,6 +72,8 @@ export function withReviewPatch(def: ThemeDefinition): ThemeDefinition {
     ...(patch.shape ? { shape: { ...def.shape, ...patch.shape } } : {}),
     ...(patch.typography ? { typography: { ...def.typography, ...patch.typography } } : {}),
     ...(patch.patternOpacity !== undefined ? { patternOpacity: patch.patternOpacity } : {}),
+    ...(patch.stripStrength !== undefined ? { stripStrength: patch.stripStrength } : {}),
+    ...(patch.stripPosition !== undefined ? { stripPosition: patch.stripPosition } : {}),
   };
   cache.set(def.key, { base: def, patch, out });
   return out;

@@ -815,9 +815,9 @@ device or the owner's look stays open until a person did it.
 - [ ] Visual gate: celebration moment, free rectangle, band and phone; negatives absent
 
 **S56d Picture surfaces** (D-328)
-- [ ] Counter pieces at Full, surface texture, student strip and idle mascot, app-sized illustration slots, hall board backdrop, print and forced colours
-- [ ] Student home picture budget measured in e2e (≤ 200 KB, celebration pictures lazy)
-- [ ] Visual gate: the level shots and the student phones
+- [x] Counter pieces at Full, surface texture, student strip and idle mascot, app-sized illustration slots, hall board backdrop, print and forced colours
+- [x] Student home picture budget measured in e2e (≤ 200 KB, celebration pictures lazy)
+- [x] Visual gate: the level shots and the student phones (surfaces only, with the review fixtures; frames, band and ambient are S56b's and S56c's; each theme's own look is S57)
 
 **S56e Art pipeline and precache** (D-329)
 - [x] `scripts/theme-pictures.ts` with per-slot quality; byte-limit tests; no inlining; precache policy

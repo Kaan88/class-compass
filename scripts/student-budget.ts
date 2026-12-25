@@ -5,8 +5,8 @@
  * Reads the built `dist/client/student.html` and adds up the gzip size of everything the page loads
  * before it can render: the entry script, every `modulepreload` chunk and the stylesheets (lazy chunks
  * such as Help are not counted; they load only when used). Fails (exit code 1) when the total or the
- * page's own entry chunk is over budget, or when a loaded file carries the AI tool metadata of the
- * shared contracts (server-only, S14i). Run by `npm run build` after `vite build`.
+ * page's own entry chunk is over budget, when a loaded file carries the AI tool metadata of the
+ * shared contracts (server-only, S14i), or when a picture would load with the page (S56d). Run by `npm run build` after `vite build`.
  *
  *   node scripts/student-budget.ts            check against the budget
  *   node scripts/student-budget.ts --report   print every file and its size too
@@ -69,6 +69,24 @@ export function serverOnlyLeftovers(dir: string, files: readonly BudgetFile[]): 
     .map((f) => `${f.path} carries AI tool metadata (mcp: {…}) from a shared contract; is scripts/stripMcp.ts in vite.config.ts?`);
 }
 
+/**
+ * Theme pictures stay out of what the page loads before it renders (S56d, D-328): the registry holds only
+ * their URLs, and a slot asks for its picture once it draws (`e2e/student-pictures.spec.ts` measures that).
+ * Returns every picture the page would load at once: a picture preload or an `<img>` in `student.html`, a
+ * picture file named in a stylesheet, or picture bytes inside a loaded script or stylesheet.
+ */
+export function earlyPictures(dir: string, files: readonly BudgetFile[]): string[] {
+  const out: string[] = [];
+  const html = readFileSync(join(dir, 'student.html'), 'utf8');
+  for (const m of html.matchAll(/<img\b[^>]*>|<link\b[^>]*\bas="image"[^>]*>/gu)) out.push(`student.html loads a picture at once: ${m[0].slice(0, 120)}`);
+  for (const f of files) {
+    const text = readFileSync(join(dir, f.path), 'utf8');
+    if (f.path.endsWith('.css')) for (const m of text.matchAll(/url\(\s*["']?([^"')]+\.(?:webp|png|jpe?g|avif))/giu)) out.push(`${f.path} names the picture ${m[1]!}`);
+    if (/data:image\/(?:webp|png|jpeg|avif)[;,]/u.test(text)) out.push(`${f.path} carries picture bytes (a data: URI)`);
+  }
+  return out;
+}
+
 export function checkBudget(files: readonly BudgetFile[], budget: { total: number; entry: number } = STUDENT_BUDGET): string[] {
   const problems: string[] = [];
   const total = files.reduce((n, f) => n + f.gzip, 0);
@@ -91,7 +109,7 @@ if (isMain) {
   const entry = files.filter((f) => f.entry).reduce((n, f) => n + f.gzip, 0);
   if (process.argv.includes('--report')) for (const f of [...files].sort((a, b) => b.gzip - a.gzip)) console.log(`${String(f.gzip).padStart(8)}  ${f.path}${f.entry ? '  (entry)' : ''}`);
   console.log(`student page: ${(total / 1000).toFixed(1)} kB gzip (budget ${STUDENT_BUDGET.total / 1000} kB), entry ${(entry / 1000).toFixed(1)} kB (budget ${STUDENT_BUDGET.entry / 1000} kB)`);
-  const problems = [...checkBudget(files), ...serverOnlyLeftovers(dir, files)];
+  const problems = [...checkBudget(files), ...serverOnlyLeftovers(dir, files), ...earlyPictures(dir, files)];
   for (const p of problems) console.error(`student-budget: ${p}`);
   if (problems.length) process.exit(1);
 }

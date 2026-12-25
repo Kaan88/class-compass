@@ -4,6 +4,7 @@ import * as C from '../../../shared/contracts/links.ts';
 import * as P from '../../../shared/contracts/studentPageSettings.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { currentStudentLinkId, route, STUDENT_SESSION_ABSOLUTE_MS, studentCookieName } from '../../lib/http.ts';
+import { testSignal } from '../../lib/testSignal.ts';
 import { onStudentCreated } from '../students/service.ts';
 import { studentPage as buildStudentPage } from './page.ts';
 import * as svc from './service.ts';
@@ -45,7 +46,7 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
     reply.clearCookie(studentCookieName(deps), { path: '/' });
     return { ok: true as const };
   });
-  route(app, deps, studentPage, (ctx) => buildStudentPage(ctx));
+  route(app, deps, studentPage, (ctx) => ({ ...buildStudentPage(ctx), ...testSignal(deps.config) }));
 
   // Teacher area (PIN-gated in classroom mode): show and print; emergency actions only (D-118).
   route(app, deps, C.classLinks, (ctx, input) => svc.classLinks(ctx, input.classId));

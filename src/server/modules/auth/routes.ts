@@ -11,6 +11,7 @@ import { executeCommand } from '../../lib/commands.ts';
 import { AppError } from '../../lib/errors.ts';
 import { rawRoute, route, sessionCookieName, type Handler } from '../../lib/http.ts';
 import { emailResetEnabled } from '../../lib/mailer.ts';
+import { testSignal } from '../../lib/testSignal.ts';
 import { setUserSetting } from '../../lib/userSettings.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { notFound } from '../../lib/errors.ts';
@@ -80,8 +81,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   });
 
   // S56a (D-323): the test-only signal for the theme review tool, never outside NODE_ENV=test.
-  const testHooks = deps.config.NODE_ENV === 'test' ? { testHooks: true as const } : {};
-  route(app, deps, C.me, (ctx) => ({ ...svc.toMe(ctx.db, requireUser(ctx), ctx.session!, ctx.now()), ...testHooks }));
+  route(app, deps, C.me, (ctx) => ({ ...svc.toMe(ctx.db, requireUser(ctx), ctx.session!, ctx.now()), ...testSignal(deps.config) }));
 
   // Both ask for the current password: a per-address limit besides the per-account count (S40, D-228).
   const reauthLimit = { rateLimit: { max: deps.config.reauthRateLimit, timeWindow: '15 minutes' } };

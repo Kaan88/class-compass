@@ -490,6 +490,8 @@ export const StudentPage = z.object({
   avatar: StudentAvatarInfo,
   /** S13c (D-123): the school's goal length limits, for the live check while typing (the server checks again). */
   textLimits: z.object({ minGoalWords: z.number().int(), minGoalLetters: z.number().int() }),
+  /** S56d (D-328): the theme review signal of `Me.testHooks`, for the page without an account. Only under `NODE_ENV=test`. */
+  testHooks: z.literal(true).optional(),
 });
 export type StudentPage = z.infer<typeof StudentPage>;
 
