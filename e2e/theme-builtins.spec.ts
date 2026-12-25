@@ -44,15 +44,21 @@ const SIZES = [
   { width: 375, height: 812, scale: 2, name: '375x812@2' },
 ] as const;
 
-/** What each built-in theme must show (the brief's choices, D-168). */
-const EXPECT: Record<'explorer' | 'animals' | 'classroom', { edge: string; trim: string; corner: string; ambient: boolean }> = {
-  explorer: { edge: 'torn', trim: '.cc-frame__stitch', corner: '.cc-frame__corner--top-right', ambient: false },
+/** What each v1 built-in theme must show (the brief's choices, D-168). A picture theme's looks are its acceptance data. */
+const EXPECT: Record<'animals' | 'classroom', { edge: string; trim: string; corner: string; ambient: boolean }> = {
   animals: { edge: 'none', trim: '.cc-frame__swag', corner: '.cc-frame__corner--top-left', ambient: true },
   classroom: { edge: 'scallop', trim: '.cc-frame__pencil', corner: '.cc-frame__corner--top-right', ambient: false },
 };
 
 /** The finished picture themes: their folder has `pictures.ts` (S57). */
 const PICTURE_THEMES = new Set<string>(THEME_KEYS.filter((k) => existsSync(join(import.meta.dirname, '..', 'src', 'client', 'themes', k, 'pictures.ts'))));
+
+/** The acceptance data of a picture theme, or null for any other theme. */
+async function acceptanceOf(theme: string): Promise<ThemeAcceptance | null> {
+  if (!PICTURE_THEMES.has(theme)) return null;
+  const file = join(import.meta.dirname, '..', 'src', 'client', 'themes', theme, 'acceptance.ts');
+  return ((await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance }).acceptance;
+}
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -278,6 +284,7 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
 
     // The looks: scene, frames and ambient. A hidden skeleton has none of them (S56g, D-321).
     for (const theme of [...SELECTABLE_THEME_KEYS, SNOW_KEY]) {
+      const acc = await acceptanceOf(theme);
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
       for (const size of SIZES) {
         for (const reduced of [false, true]) {
@@ -306,14 +313,24 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
             expect(await splitTabWords(page), `${theme} ${size.name} class tabs`).toEqual([]);
             expect(await cueOnCards(page), `${theme} ${size.name} more-students cue`).toEqual([]);
 
-            const exp = (EXPECT as Record<string, (typeof EXPECT)['explorer'] | undefined>)[theme];
+            const exp = (EXPECT as Record<string, (typeof EXPECT)['animals'] | undefined>)[theme];
             if (exp && !phone) {
               if (exp.edge !== 'none') expect(await page.locator(`.cc-lesson-box > .cc-frame__edge--${exp.edge}`).count(), `${theme} edge`).toBeGreaterThan(0);
               await expect(page.locator(`.cc-lesson-box[data-box="core.timer"] > ${exp.trim}`)).toHaveCount(1);
               expect(await page.locator(`.cc-lesson-box > ${exp.corner}`).count(), `${theme} corners`).toBeGreaterThan(0);
             }
+            if (acc && !phone) {
+              // The scene picture has really arrived, and the engine's frame is on the boxes the data names (S57a).
+              await expect.poll(() => page.locator('.cc-scene__picture').evaluate((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth), `${theme} scene picture`).toBe(1920);
+              if (acc.outline && acc.outline.trim !== 'none' && acc.outline.trimOn.includes('core.timer')) await expect(page.locator('.cc-lesson-box[data-box="core.timer"] .cc-outline__trim'), `${theme} trim`).not.toHaveCount(0);
+              for (const box of acc.outline?.cornerBoxes ?? []) if ((await page.locator(`.cc-lesson-box[data-box="${box}"]`).count()) > 0) await expect(page.locator(`.cc-lesson-box[data-box="${box}"] .cc-outline__accent`), `${theme} corner of ${box}`).toHaveCount(1);
+            }
             const ambient = page.getByTestId('theme-ambient');
-            if (exp?.ambient || theme === SNOW_KEY) {
+            if (acc) {
+              // Picture sprites move at Full only, and are not drawn at all with reduced motion (D-327).
+              if (!reduced && acc.level === 'full' && acc.slots.includes('ambient.sprites')) await expect(ambient).toHaveAttribute('data-running', 'true');
+              else await expect(ambient).toHaveCount(0);
+            } else if (exp?.ambient || theme === SNOW_KEY) {
               await expect(ambient).toHaveAttribute('data-mode', reduced ? 'still' : 'full');
               await expect(ambient).toHaveAttribute('data-running', reduced ? 'false' : 'true');
             } else if (exp) {

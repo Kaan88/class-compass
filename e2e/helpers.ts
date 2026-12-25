@@ -60,6 +60,14 @@ export async function ensurePin(page: Page) {
 export type DockPanel = 'classPoints' | 'assistant' | 'secret' | 'groups' | 'homework' | 'achievements' | 'counters' | 'routine' | 'focus';
 
 /**
+ * Waits until nothing on the page is still fading or sliding. Only the ambient layer is left out: the sprites
+ * of a picture theme drift for minutes behind the board (S56c, D-327), so they never settle.
+ */
+export async function settled(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || Boolean((a.effect as KeyframeEffect | null)?.target?.closest('.cc-ambient'))));
+}
+
+/**
  * Open a panel from the classroom board's dock (S14b, D-148): its button opens the panel full screen.
  * Returns the view (a dialog); close it with `closeDock`.
  */
@@ -68,7 +76,7 @@ export async function openDock(page: Page, panel: DockPanel) {
   const view = page.getByTestId(`dock-view-${panel}`);
   await expect(view).toBeVisible();
   // The dialog fades in: measuring (axe, positions) waits until it has finished.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   return view;
 }
 
