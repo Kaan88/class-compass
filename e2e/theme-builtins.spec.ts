@@ -98,7 +98,7 @@ async function stretchedEdges(page: Page) {
 
 /**
  * Corner ornaments drawn over a control or the class name (S17b review): every visible
- * `.cc-frame__corner` against every button, link, input and the class name on the board. A control is
+ * `.cc-frame__corner` and corner picture (`.cc-outline__accent`, S57b) against every button, link, input and the class name on the board. A control is
  * taken where it is in view: clipped to the box that scrolls it, and left out when less than half of
  * it is in view (S23b: the top few pixels of the cut row's card under "N more students below" peek
  * out at the box's bottom corner; that row is reached by the cue, not by those pixels).
@@ -109,12 +109,15 @@ async function cornersOnControls(page: Page) {
       const cs = getComputedStyle(el);
       return el.getClientRects().length > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0;
     };
-    const corners = [...document.querySelectorAll('.cc-frame__corner')].filter(visible);
+    const corners = [...document.querySelectorAll('.cc-frame__corner, .cc-outline__accent')].filter(visible);
     const targets = [...document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], .cc-classroom-bar__name')].filter(visible);
     const out: string[] = [];
     for (const c of corners) {
       const a = c.getBoundingClientRect();
+      // A corner picture lies behind the surface of its own box: it can only reach what is outside that box.
+      const own = c.matches('.cc-outline__accent') ? c.closest('.cc-lesson-box, .cc-modal') : null;
       for (const t of targets) {
+        if (own?.contains(t)) continue;
         let b = t.getBoundingClientRect();
         for (let p = t.parentElement; p; p = p.parentElement) {
           if (!/(auto|scroll|hidden|clip)/u.test(getComputedStyle(p).overflowY)) continue;
@@ -623,6 +626,31 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
         expect(drawn.patternLayer, `${acc.key}: pattern layer`).toBe(wantsPattern ? 1 : 0);
         expect(drawn.scenePicture, `${acc.key}: scene picture`).toBe(wantsScene ? 1 : 0);
         expect(drawn.svgScene, `${acc.key}: no v1 SVG scene`).toBe(0);
+        // The frame of each big box on the board (S57b): its edge, and the trim and corner picture only where the brief puts them.
+        const frames = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('.cc-lesson-box[data-cc-framed]')].flatMap((box) => {
+            const outline = box.querySelector<HTMLElement>(':scope > .cc-outline');
+            if (!outline || outline.getClientRects().length === 0) return [];
+            return [{ box: box.dataset.box!, edge: outline.dataset.edge, trim: outline.querySelector('.cc-outline__trim') !== null, corner: outline.querySelector('.cc-outline__accent') !== null }];
+          }),
+        );
+        if (acc.outline && acc.level !== 'calm') {
+          const o = acc.outline;
+          expect(frames.map((f) => f.box), `${acc.key}: framed boxes`).toEqual(expect.arrayContaining(['routine', 'core.timer', 'counters']));
+          for (const f of frames)
+            expect(f, `${acc.key}: frame of ${f.box}`).toEqual({
+              box: f.box,
+              edge: o.edge,
+              trim: o.trim !== 'none' && (o.trimOn as readonly string[]).includes(f.box),
+              corner: acc.level === 'full' && acc.slots.includes('frame.cornerAccent') && (o.cornerBoxes as readonly string[]).includes(f.box),
+            });
+        } else expect(frames, `${acc.key}: no frame`).toEqual([]);
+        // The ambient sprites, once movement is allowed (this display asks for less).
+        await expect(page.getByTestId('theme-ambient'), `${acc.key}: nothing moves under reduced motion`).toHaveCount(0);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const moves = acc.slots.includes('ambient.sprites') && acc.level === 'full';
+        await expect(page.getByTestId('theme-ambient'), `${acc.key}: ambient`).toHaveCount(moves ? 1 : 0);
+        if (moves) await expect(page.locator('.cc-ambient__sprite').first()).toBeAttached();
       } finally {
         await ctx.close();
       }

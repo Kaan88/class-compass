@@ -1,7 +1,7 @@
 /**
  * The classroom board (S14b, D-148; replaces the S13a rail of D-103/D-139). Fictional demo data only;
  * every setting this file changes (modules, class theme, class language, layouts) is put back.
- * 1. Module combinations x themes (13 x 3) at 1920x1080: facts over the board's boxes (`[data-box]`):
+ * 1. Module combinations x themes (14 x every theme a class can choose) at 1920x1080: facts over the board's boxes (`[data-box]`):
  *    no horizontal page scroll, no two boxes overlap, no empty or overflowing box, and a module that
  *    is off has neither a box nor a dock button. Screenshots go to test-results/layout/.
  * 2. Fit with the per-student reminder boxes on (the default since D-143): all 19 cards of 3-A on
@@ -25,13 +25,15 @@ import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
 import { api, closeDock, ensurePin, login, openDock, PIN, type DockPanel } from './helpers.ts';
 
 const MODULES = ['routines', 'attendance', 'counters', 'secretStudents', 'assistant', 'grouping', 'homework', 'goals', 'achievements', 'lessonGoals'] as const;
 type Module = (typeof MODULES)[number];
 /** The modules that are on in a class+subject nobody changed: Lesson goals is opt-in (S25d, D-188). */
 const DEFAULT_ON = MODULES.filter((m) => m !== 'lessonGoals');
-const THEMES = ['explorer', 'animals', 'classroom'] as const;
+/** Every theme a class can choose: a new one is checked as soon as it can be chosen. */
+const THEMES = SELECTABLE_THEME_KEYS;
 /** The board box (dashboard slot key) of each module that has one. */
 const BOX_OF: Partial<Record<Module, string>> = { routines: 'routine', attendance: 'attendance', counters: 'counters', secretStudents: 'secret', assistant: 'assistant', grouping: 'groups', homework: 'homework', achievements: 'achievements', lessonGoals: 'lessonGoal' };
 
@@ -152,7 +154,7 @@ async function onDevice(browser: Browser, page: Page, vp: (typeof VIEWPORTS)[num
 }
 
 test('module combinations x themes: the board holds (no overlap, no empty box, no horizontal scroll, no box of a module that is off)', async ({ page, browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(THEMES.length * 300_000);
   mkdirSync('test-results/layout', { recursive: true });
   await login(page, 'english');
   await ensurePin(page);

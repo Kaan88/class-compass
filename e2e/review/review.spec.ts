@@ -32,6 +32,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { themeOf } from '../../src/client/themes/registry.ts';
+import { FONT_PRESETS, presetName, SHADOW_PRESETS } from '../../src/shared/themePackage/presets.ts';
 import { SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { DEFAULT_THEME, drawnKey, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
 import { api, celebrateOn, drawSkeleton, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
@@ -71,15 +73,45 @@ const hostKey = (theme: string) => ((THEME_KEYS as readonly string[]).includes(t
  */
 const isFinished = (theme: string) => fs.existsSync(path.join(REPO, 'src', 'client', 'themes', theme, 'pictures.ts'));
 
+/** A theme's own picture under the review address (`_own-<key>/<file>`), served from its folder by `artFile`. */
+const OWN_ART = /^_own-([a-z-]+)$/u;
+const ownUrl = (key: string, url: string) => `/__review-art/_own-${key}/${path.basename(url)}`;
+/**
+ * A finished theme's committed definition as a patch, for a screen that shows it on another key (the empty state:
+ * a classroom without a class shows the default theme). The patch takes no translucent colours and no long decimals.
+ */
+function ownPatch(key: string): ReviewPatchJson {
+  const def = themeOf(key);
+  const px = (v: string) => (v.endsWith('rem') ? `${Math.round(Number.parseFloat(v) * 1600) / 100}px` : v);
+  const { shape, typography } = def;
+  return {
+    level: def.level,
+    outline: def.outline,
+    pictures: Object.fromEntries(Object.entries((def.pictures ?? {}) as Record<string, string | readonly string[]>).map(([slot, v]) => [slot, typeof v === 'string' ? ownUrl(key, v) : v.map((u) => ownUrl(key, u))])),
+    colors: Object.fromEntries(Object.entries(def.colors).filter(([, v]) => /^#[0-9a-f]{6}$/iu.test(v))),
+    shape: {
+      radius: px(shape.radius),
+      radiusSm: px(shape.radiusSm),
+      ...(shape.radiusButton ? { radiusButton: px(shape.radiusButton) } : {}),
+      ...(shape.radiusStudent ? { radiusStudent: px(shape.radiusStudent) } : {}),
+      shadow: presetName(SHADOW_PRESETS, shape.shadow),
+      shadowRaised: presetName(SHADOW_PRESETS, shape.shadowRaised),
+    },
+    typography: { body: presetName(FONT_PRESETS, typography.body), display: presetName(FONT_PRESETS, typography.display), weightHeading: typography.weightHeading, weightDisplay: typography.weightDisplay },
+    patternOpacity: def.patternOpacity,
+  } as ReviewPatchJson;
+}
+
 /** Why a sheet is shot on another theme's key, for its caption. */
 const hostNote = (s: ReviewScreen, host: string) =>
-  s.kind === 'emptyState' && isFinished(s.theme) ? `fixture on the ${host} key: a classroom without a class shows the default theme` : `shown on the ${host} key until ${s.theme} is finished`;
+  s.kind === 'emptyState' && isFinished(s.theme) ? `its own definition on the ${host} key: a classroom without a class shows the default theme` : `shown on the ${host} key until ${s.theme} is finished`;
 
 /** A file under the mockup root (or the repo's mascots), never outside them. */
 function artFile(rel: string): string | null {
   const [first, ...rest] = rel.split('/');
-  const root = first === '_repo-mascots' ? REPO_MASCOTS : MOCKUPS;
-  const file = path.resolve(root, first === '_repo-mascots' ? rest.join('/') : rel);
+  const own = OWN_ART.exec(first ?? '')?.[1];
+  const root = own ? path.join(REPO, 'src', 'client', 'themes', own, 'pictures') : first === '_repo-mascots' ? REPO_MASCOTS : MOCKUPS;
+  const file = path.resolve(root, own || first === '_repo-mascots' ? rest.join('/') : rel);
   const inside = path.relative(root, file);
   if (inside.startsWith('..') || path.isAbsolute(inside) || !fs.existsSync(file)) return null;
   return file;
@@ -207,8 +239,8 @@ test.describe('theme review sheets (S56a, D-323)', () => {
     test(s.id, async ({ browser }) => {
       test.skip(Boolean(s.needs), `${s.kind} is drawn by ${s.needs}`);
       test.skip(!SHOT_KINDS.has(s.kind), `${s.kind} is not shot yet`);
-      // The empty state keeps the fixture: it is drawn on the default theme's key.
-      const patch = isFinished(s.theme) && s.kind !== 'emptyState' ? undefined : (FIXTURES[s.theme] ?? (s.kind === 'phone' ? PHONE_FIXTURES[s.theme] : undefined));
+      // A finished theme is shot as committed; its empty state is drawn on the default theme's key, so it carries its own definition there.
+      const patch = isFinished(s.theme) ? (s.kind === 'emptyState' && s.theme !== DEFAULT_THEME ? ownPatch(s.theme) : undefined) : (FIXTURES[s.theme] ?? (s.kind === 'phone' ? PHONE_FIXTURES[s.theme] : undefined));
       const registered = (THEME_KEYS as readonly string[]).includes(s.theme);
       test.skip(!registered && !patch, `${s.theme} is neither registered nor a fixture`);
       // The empty state is a classroom with no class: the page shows the default theme, so the fixture is

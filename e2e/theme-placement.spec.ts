@@ -16,9 +16,14 @@
  * the board link are put back at the end.
  */
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 import { BAND_CLEAR, BAND_MIN_GAP, findFreeSpot, fitPlace, fontSteps, MOMENT_EDGE } from '../src/domain/themePlacement.ts';
+import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
+import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
 import { QUOTES_EN, QUOTES_TR } from '../src/shared/quotes.ts';
 import { api, celebrateOn, ensurePin, login, putClassTheme, reviewThemeOn, setTextScale, splitWords, studentLinkUrl } from './helpers.ts';
@@ -30,6 +35,9 @@ type Ctx = { id: string; classId: string; className: string; subjectName: { en: 
 type Box = { x: number; y: number; w: number; h: number };
 
 const THEME = 'explorer';
+const THEME_DIR = join(import.meta.dirname, '..', 'src', 'client', 'themes');
+/** The brief's classroom displays (section 6). */
+const BRIEF_BOARDS = [{ width: 1536, height: 703 }, { width: 1536, height: 864 }, { width: 1440, height: 787 }];
 const art = (name: string) => `/__review-art/test/${name}.png`;
 const PICTURES = {
   'mascot.idle': art('mascot'),
@@ -334,6 +342,7 @@ function textAndControlBoxes(page: Page): Promise<NamedBox[]> {
   return page.evaluate((solid) => {
     const CONTROL = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"]';
     const out: Array<{ x: number; y: number; w: number; h: number; name: string; onPage: boolean }> = [];
+    const pen = document.createElement('canvas').getContext('2d')!;
     const surface = (el: Element) => {
       const c = getComputedStyle(el).backgroundColor;
       return c !== 'transparent' && !/^rgba\(.*, 0(?:\.\d+)?\)$/u.test(c);
@@ -341,14 +350,33 @@ function textAndControlBoxes(page: Page): Promise<NamedBox[]> {
     for (const el of document.querySelectorAll<HTMLElement>(`${solid}, ${solid} *`)) {
       if (el.closest('svg, .cc-celebration, .cc-toast')) continue;
       const text = [...el.childNodes].filter((n): n is Text => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
-      const control = el.matches(CONTROL);
+      // A control that paints nothing of its own (the name on a student card) is checked by its words.
+      const control = el.matches(CONTROL) && (surface(el) || parseFloat(getComputedStyle(el).borderTopWidth) > 0 || !(el.textContent ?? '').trim());
       if ((!text.length && !control) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       let onPage = true;
       for (let p: Element | null = el; p && p !== document.body && onPage; p = p.parentElement) onPage = !surface(p);
       const lines = text.flatMap((n) => {
         const r = document.createRange();
         r.selectNodeContents(n);
-        return [...r.getClientRects()];
+        // From the highest letter to the lowest tail, not the font's whole height: that reaches past a tight line, into
+        // the rounded corner of a low card and even over the card's edge (S57b).
+        const cs = getComputedStyle(el);
+        pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const rects = [...r.getClientRects()];
+        const words: string[] = rects.map(() => '');
+        for (let i = 0; i < n.length && rects.length > 1; i++) {
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          const c = r.getClientRects()[0];
+          const at = c ? rects.findIndex((q) => Math.abs(q.top - c.top) < 1 && c.left >= q.left - 1 && c.right <= q.right + 1) : -1;
+          if (at >= 0) words[at] = words[at]! + n.data[i]!;
+        }
+        return rects.map((q, i) => {
+          const line = (words[i] || n.data).trim();
+          const m = pen.measureText(cs.textTransform === 'uppercase' ? line.toUpperCase() : line);
+          const base = q.top + (q.height * m.fontBoundingBoxAscent) / (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent);
+          return new DOMRect(q.left, base - m.actualBoundingBoxAscent, q.width, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
+        });
       });
       for (const r of control ? [el.getBoundingClientRect()] : lines) {
         // The corners outside a rounded control show what is behind it: they are not part of the control.
@@ -379,13 +407,25 @@ const pixels = async (page: Page): Promise<Pixels> => {
 };
 const pixel = (p: Pixels, x: number, y: number) => p.data.readUIntBE((y * p.width + x) * 3, 3);
 const differs = (a: Pixels, b: Pixels) => Buffer.compare(a.data, b.data) !== 0;
-/** The boxes with a different pixel inside. */
-function changed(a: Pixels, b: Pixels, boxes: readonly NamedBox[]): string[] {
+/**
+ * The boxes with a different pixel inside. `slack`: the most levels of a channel that count as the smoothing of an edge
+ * beside the text (a letter close to a card's rounded corner), as for the focus rings below; more is a leak.
+ */
+function changed(a: Pixels, b: Pixels, boxes: readonly NamedBox[], slack = 0): string[] {
   const out: string[] = [];
   for (const r of boxes) {
     let n = 0;
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (pixel(a, x, y) !== pixel(b, x, y)) n++;
-    if (n) out.push(`${r.name} at ${r.x},${r.y} ${r.w}×${r.h}: ${n} pixels`);
+    let most = 0;
+    for (let y = r.y; y < r.y + r.h; y++)
+      for (let x = r.x; x < r.x + r.w; x++) {
+        if (pixel(a, x, y) === pixel(b, x, y)) continue;
+        const at = (y * a.width + x) * 3;
+        const by = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[at + c]! - b.data[at + c]!)));
+        if (by <= slack) continue;
+        n++;
+        most = Math.max(most, by);
+      }
+    if (n) out.push(`${r.name} at ${r.x},${r.y} ${r.w}×${r.h}: ${n} pixels, at most ${most} of 255`);
   }
   return out;
 }
@@ -407,6 +447,13 @@ test.beforeAll(async ({ browser }) => {
   await putClassTheme(admin, classId, THEME);
   await admin.context().close();
 });
+/** Puts 3-A in `theme`. */
+async function classTheme(browser: Browser, theme: string) {
+  const admin = await (await browser.newContext()).newPage();
+  await login(admin, 'admin');
+  expect(await putClassTheme(admin, classId, theme), theme).toBe(true);
+  await admin.context().close();
+}
 test.afterAll(async ({ browser }) => {
   if (!original) return;
   const admin = await (await browser.newContext()).newPage();
@@ -994,6 +1041,10 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
     const d = await openBoard(ctx);
     const ambient = d.getByTestId('theme-ambient');
     await expect(ambient).toHaveAttribute('data-running', 'true');
+    // Every sprite goes on and on (S57b): the minifier once turned the shorthand into `animation: none`, and each crossed once.
+    const runs = await ambient.locator('.cc-ambient__sprite').evaluateAll((sprites) => sprites.map((s) => s.getAnimations().map((a) => ({ state: a.playState, endless: a.effect!.getTiming().iterations === Infinity, easing: getComputedStyle(s).animationTimingFunction }))));
+    expect(runs.length).toBeGreaterThan(0);
+    for (const run of runs) expect(run).toEqual([{ state: 'running', endless: true, easing: 'linear' }]);
     const clip = await ambient.evaluate((layer, solid) => {
       const free = new Path2D(/path\("([^"]+)"\)/u.exec(getComputedStyle(layer).clipPath)![1]!);
       const c = document.createElement('canvas').getContext('2d')!;
@@ -1034,8 +1085,22 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
   }
 });
 
-test('composite check: pictures change no pixel of a text, a control or a focus ring (THM-8)', async ({ page, browser }) => {
-  test.setTimeout(240_000);
+/** The finished picture themes (their folder has `pictures.ts`) and the slots each fills, from its acceptance data. */
+const FINISHED = SELECTABLE_THEME_KEYS.filter((k) => existsSync(join(THEME_DIR, k, 'pictures.ts')));
+const SPRITES = new Set(['ambient.sprites', 'celebration.sprites']);
+/** The theme as it is committed against itself with transparent pictures. The surface texture stays: it is the one picture meant to lie under text (its contrast is tested on its pixels). */
+async function ownPatches(p: Page, key: string): Promise<{ on: Record<string, unknown>; off: Record<string, unknown> }> {
+  const { acceptance } = (await import(pathToFileURL(join(THEME_DIR, key, 'acceptance.ts')).href)) as { acceptance: ThemeAcceptance };
+  const texture = await p.evaluate(() => /url\("([^"]+)"\)/u.exec(getComputedStyle(document.documentElement).getPropertyValue('--cc-pic-texture'))?.[1] ?? null);
+  const pictures: Record<string, string | string[]> = {};
+  for (const slot of acceptance.slots) if (slot !== 'texture') pictures[slot] = SPRITES.has(slot) ? [blank(art('sprite'))] : blank(art('mascot'));
+  if (texture) pictures.texture = texture;
+  return { on: {}, off: { [key]: { pictures } } };
+}
+
+for (const own of [null, ...FINISHED])
+test(`composite check${own ? `, ${own} as committed` : ''}: pictures change no pixel of a text, a control or a focus ring (THM-8)`, async ({ page, browser }) => {
+  test.setTimeout(own ? 480_000 : 240_000);
   await login(page, 'english');
   await startLesson(page);
   const roster = (await api(page, 'GET', `/api/classroom/contexts/${contextId}/roster`)).body.students as Array<{ id: string }>;
@@ -1046,8 +1111,9 @@ test('composite check: pictures change no pixel of a text, a control or a focus 
    * tile is its ground at every level (S56a, as in the v1 themes; its contrast is checked with the tokens).
    */
   const compare = async (p: Page, screen: string, ground: 'scene' | 'pattern') => {
+    const patches = own ? await ownPatches(p, own) : { on: { [THEME]: FULL }, off: { [THEME]: CLEAR } };
     const show = async (patch: typeof FULL | typeof CLEAR) => {
-      await reviewThemeOn(p, { [THEME]: patch });
+      await reviewThemeOn(p, patch === FULL ? patches.on : patches.off);
       await p.waitForTimeout(500);
       return pixels(p);
     };
@@ -1056,7 +1122,7 @@ test('composite check: pictures change no pixel of a text, a control or a focus 
     const on = await show(FULL);
     const off = await show(CLEAR);
     expect(differs(on, off), `${screen}: the pictures are really on`).toBe(true);
-    expect.soft(changed(on, off, boxes), `${screen}: texts and controls`).toEqual([]);
+    expect.soft(changed(on, off, boxes, own ? 8 : 0), `${screen}: texts and controls`).toEqual([]);
     // Focus rings: the pixels that are fully the ring's colour without pictures are so with them.
     const targets = (await p.locator('button:visible, a[href]:visible').all()).filter((_, i) => i % 6 === 0).slice(0, 6);
     for (const target of targets) {
@@ -1100,26 +1166,32 @@ test('composite check: pictures change no pixel of a text, a control or a focus 
   };
 
   try {
-    // The board with its band and its ambient sprites, the clock standing still.
-    const ctx = await pictureContext(browser, { ...BOARD, viewport: { width: 1920, height: 1080 } });
-    await ctx.clock.setFixedTime(new Date());
-    try {
-      const d = await openBoard(ctx);
-      await setQuote(d, 'Be kind.');
-      await expect(d.getByTestId('top-band')).toBeVisible();
-      await compare(d, 'classroom board', 'scene');
-      // During a celebration in a free place too.
-      await hideStudents(d);
-      await compareCelebration(d, 'classroom board in a celebration');
-    } finally {
-      await ctx.close();
+    if (own) await classTheme(browser, own);
+    // The board with its band and its ambient sprites, the clock standing still. A committed theme: at the brief's viewports.
+    for (const viewport of own ? BRIEF_BOARDS : [{ width: 1920, height: 1080 }]) {
+      const ctx = await pictureContext(browser, { ...BOARD, viewport });
+      await ctx.clock.setFixedTime(new Date());
+      try {
+        const d = await openBoard(ctx);
+        const board = `classroom board ${viewport.width}×${viewport.height}`;
+        await expect(d.locator('html')).toHaveAttribute('data-theme', own ?? THEME);
+        await setQuote(d, 'Be kind.');
+        if (!own) await expect(d.getByTestId('top-band')).toBeVisible();
+        await compare(d, board, 'scene');
+        // During a celebration in a free place too.
+        await hideStudents(d);
+        await compareCelebration(d, `${board} in a celebration`);
+      } finally {
+        await ctx.close();
+      }
     }
     const phone = await pictureContext(browser, PHONE);
     try {
       const p = await phone.newPage();
       await p.goto(url);
       await expect(p.getByTestId('student-page')).toBeVisible();
-      await reviewThemeOn(p, { [THEME]: FULL });
+      await expect(p.locator('html')).toHaveAttribute('data-theme', own ?? THEME);
+      await reviewThemeOn(p, own ? {} : { [THEME]: FULL });
       await settle(p);
       await expect(p.getByTestId('celebration')).toHaveCount(0);
       await compare(p, 'student page', 'pattern');
@@ -1130,6 +1202,7 @@ test('composite check: pictures change no pixel of a text, a control or a focus 
       await phone.close();
     }
   } finally {
+    if (own) await classTheme(browser, THEME);
     await endActiveLessons(page);
   }
 });
