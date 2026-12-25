@@ -690,3 +690,9 @@ Files are read on the school's own server only. Photos are read with text recogn
 ## Getting help
 
 **Help** in the teacher menu opens these guides in your interface language. **English | Türkçe** at the top switches the guide and the list of guides to the other language. On a phone the list of guides is folded into one line above the guide (**Guides: …**); tap it to open another guide. Tap a picture to open it full size. Your administrator has the [administrator guide](admin.md); students and parents have their own [guide](student.md).
+
+### The short tour
+
+The first time you open the teacher menu with a new account, a line asks **New here? See the main places in one minute.** Press **Show me** and a note points at one place after another: **Class setup**, **Profile and PIN**, **Open the classroom screen**, **Reports** and **Help**. **Next** and **Back** move through it; **Skip the tour** or the Esc key ends it. The page stays usable: you can press the button a note points at. **Not now** closes the line, and you are not asked again on any device.
+
+To see the tour again, open **Help** and press **Show the tour** under the guide's title. The tour is never shown in classroom mode or while one of your lessons is running, so the class does not see it. If your account is older than the tour, you are not asked, but **Show the tour** works for you too.

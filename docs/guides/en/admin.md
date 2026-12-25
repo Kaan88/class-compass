@@ -370,3 +370,5 @@ Backups are made automatically on the server (hourly local copies and a nightly 
 ## Getting help
 
 **Help** in the top bar opens these guides. Teachers have the [Teacher guide](teacher.md); the [Super Speakers guide](super-speakers.md) covers the school-wide points board.
+
+**The short tour.** A new administrator account is asked once, on the **Administration** page: **New here? See the main places in one minute.** **Show me** points at **Add classroom**, **Add a teacher account**, **Teaching assignments**, **Import students** and **Help**, one after another; **Skip the tour** or the Esc key ends it. To see it again, open **Help** and press **Show the tour** under the guide's title. Teachers you add get their own short tour on the teacher menu, and a child gets one on the first visit to their page. Accounts from before the tour are not asked. If you open a child's page yourself first, even to test the card, the child is not asked afterwards; they can still start the tour from **Help** on their page.

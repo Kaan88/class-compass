@@ -941,9 +941,10 @@ A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-re
 - [ ] Art path decided: converts every existing theme's art (the built-in themes and the imported packages and drafts on the servers; only one school uses themes today) to pictures, then removes the SVG-fragment art path completely (schema, validators, MCP and Assistant theme tools, docs, examples)
 - [ ] Sounds not decided: test LLM-written synthesised note cues (today's path) against generated audio files, then keep one or both
 
-## Later (not started): guided in-app tour (owner 2026-12-03)
+## Guided in-app tour (owner 2026-12-03)
 The owner: "no one reads docs". The Help guides stay, but a first-time user should learn the app inside it.
-- [ ] A short guided tour per role (teacher, administrator, student page) that points at the real controls on first use, can be skipped, and can be restarted from Help; EN and TR, keyboard and screen-reader friendly, respects reduced motion; never on the classroom screen during a lesson
+- [x] A short guided tour per role (teacher, administrator, student page) that points at the real controls on first use, can be skipped, and can be restarted from Help; EN and TR, keyboard and screen-reader friendly, respects reduced motion; never on the classroom screen during a lesson (D-359, no migration; `tests/server/guided-tour.test.ts`, `tests/client/guided-tour.test.tsx`, `e2e/guided-tour.spec.ts`)
+- [ ] The tour tried by a new teacher and by a child on their own device, and with a real screen reader (a person)
 
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)
 Decision D-201; no migration.

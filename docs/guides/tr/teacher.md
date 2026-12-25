@@ -691,3 +691,9 @@ Dosyalar yalnızca okulun kendi sunucusunda okunur. Fotoğraflar metin tanıma i
 ## Yardım
 
 Öğretmen menüsündeki **Yardım** bu kılavuzları arayüz dilinizde açar. Üstteki **English | Türkçe** kılavuzu ve kılavuz listesini diğer dile çevirir. Telefonda kılavuz listesi kılavuzun üstünde tek satıra katlanır (**Kılavuzlar: …**); başka bir kılavuz açmak için ona dokunun. Bir resmi tam boyutta açmak için resme dokunun. Yöneticinizin kendi [yönetici kılavuzu](admin.md) vardır; öğrenciler ve veliler için de ayrı bir [kılavuz](student.md) bulunur.
+
+### Kısa tur
+
+Yeni bir hesapla öğretmen menüsünü ilk açtığınızda bir satır size sorar: **Burada yeni misiniz? Önemli yerlere bir dakikada göz atın.** **Göster** düğmesine basın; bir not size sırayla şu yerleri gösterir: **Sınıf kurulumu**, **Profil ve PIN**, **Sınıf ekranını aç**, **Raporlar** ve **Yardım**. **İleri** ve **Geri** ile ilerler ya da geri dönersiniz; **Turu geç** düğmesi veya Esc tuşu turu bitirir. Sayfa bu sırada da çalışır: notun gösterdiği düğmeye basabilirsiniz. **Şimdi değil** satırı kapatır; hiçbir cihazda yeniden sorulmaz.
+
+Turu yeniden görmek için **Yardım** sayfasını açın ve kılavuz başlığının altındaki **Turu göster** düğmesine basın. Tur, sınıf modunda ve bir dersiniz sürerken hiç gösterilmez; böylece sınıf onu görmez. Hesabınız turdan önce açıldıysa size sorulmaz, ama **Turu göster** sizin için de çalışır.

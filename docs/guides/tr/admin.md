@@ -371,3 +371,5 @@ Yedekler sunucuda kendiliğinden alınır (bilgi işlem sorumlusunun ayarladığ
 ## Yardım
 
 Üst çubuktaki **Yardım** bu kılavuzları açar. Öğretmenler için [Öğretmen kılavuzu](teacher.md) vardır; [Süper Konuşmacılar kılavuzu](super-speakers.md) okul geneli puan panosunu anlatır.
+
+**Kısa tur.** Yeni bir yönetici hesabına **Yönetim** sayfasında bir kez sorulur: **Burada yeni misiniz? Önemli yerlere bir dakikada göz atın.** **Göster** düğmesi sırayla **Sınıf ekle**, **Öğretmen hesabı ekle**, **Ders görevlendirmeleri**, **Öğrenci aktar** ve **Yardım** düğmelerini gösterir; **Turu geç** düğmesi veya Esc tuşu turu bitirir. Yeniden görmek için **Yardım** sayfasını açın ve kılavuz başlığının altındaki **Turu göster** düğmesine basın. Eklediğiniz öğretmenlere öğretmen menüsünde, çocuklara da sayfalarını ilk açışlarında kendi kısa turları önerilir. Turdan önce açılmış hesaplara sorulmaz. Bir çocuğun sayfasını, kartı denemek için bile olsa, önce siz açarsanız çocuğa artık sorulmaz; çocuk turu kendi sayfasındaki **Yardım** bölümünden yine başlatabilir.
