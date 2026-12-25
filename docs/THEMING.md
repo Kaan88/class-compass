@@ -602,6 +602,9 @@ The presets and their default colour tokens (generated from `src/shared/themePac
 - A picture theme has no canvas: its `ambient.sprites` move slowly in the space around the boxes, at Full
   with full motion only, and are absent otherwise (S56c, D-327). The definition's optional `ambientPaths`
   says for each sprite whether it crosses sideways (`drift`) or upwards (`rise`).
+- A built-in picture theme with something important at the sides of its `scene.back` may give the optional `sceneEdges`
+  (S57c, D-333; `themes/types.ts`): the picture is drawn again at each side, cut along that outline, so a 16:9 or 4:3 screen
+  does not cut it off. It is not a field of theme packages.
 
 ### Sets
 

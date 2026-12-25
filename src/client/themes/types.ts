@@ -125,6 +125,22 @@ export interface ThemeSceneLayer {
   maxHeightVh?: number;
 }
 
+/**
+ * One point of a scene edge, in pixels of the 1920×879 scene picture. An x that depends on the screen is a list of
+ * `[shift, x]` stops, in rising order: `shift` is how much of the picture the screen cuts off on each side (0 at the
+ * picture's own ratio, 179 at 16:9, 374 at 4:3), and between two stops x moves evenly.
+ */
+export type SceneEdgePoint = readonly [x: number | readonly (readonly [shift: number, x: number])[], y: number];
+/**
+ * The inner outline of the scene's left and right part, from the top of the picture to its bottom. Each part is the
+ * same picture again, held at its side of the screen and cut along this line; the middle shows between them. The cut
+ * is sharp, so it follows the outline of an object in front, or lies where both sides look alike.
+ */
+export interface SceneEdges {
+  left: readonly SceneEdgePoint[];
+  right: readonly SceneEdgePoint[];
+}
+
 export interface ThemeScene {
   /** Back to front. */
   layers: readonly ThemeSceneLayer[];
@@ -199,6 +215,11 @@ export interface ThemeDefinition {
    */
   stripStrength?: number;
   stripPosition?: number;
+  /**
+   * S57c (D-333): keeps the outer parts of the `scene.back` picture on screen when the screen is taller than the
+   * picture's own ratio, where covering it would cut them off. Left out: one picture, as before.
+   */
+  sceneEdges?: SceneEdges;
   /** How each `ambient.sprites` picture moves, by its index (S56c, D-327): across the screen, or slowly up. Left out: across. */
   ambientPaths?: readonly ('drift' | 'rise')[];
   /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. */

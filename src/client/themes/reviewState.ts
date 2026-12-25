@@ -61,8 +61,8 @@ export function withReviewPatch(def: ThemeDefinition): ThemeDefinition {
   const hit = cache.get(def.key);
   if (hit && hit.base === def && hit.patch === patch) return hit.out;
   // A fixture that brings pictures stands for a picture theme, which has no v1 frame, SVG scene or
-  // canvas ambient: drop the host key's, so the sheet shows only what the v2 engine draws.
-  const { frame: _frame, scene: _scene, ambient: _ambient, ...rest } = def;
+  // canvas ambient: drop the host key's (and its scene edges, cut for its own picture), so the sheet shows only what the v2 engine draws.
+  const { frame: _frame, scene: _scene, ambient: _ambient, sceneEdges: _edges, ...rest } = def;
   const out: ThemeDefinition = {
     ...(patch.pictures ? rest : def),
     ...(patch.level ? { level: patch.level } : {}),
