@@ -79,7 +79,7 @@ describe('sceneEdges (S57c, D-333)', () => {
 
   it('every outline goes from the top to the bottom and the two sides never meet down to 13:10', () => {
     const themes = Object.values(THEMES).filter((d) => d.sceneEdges);
-    expect(themes.map((d) => d.key)).toEqual(['football']);
+    expect(themes.map((d) => d.key)).toEqual(['football', 'popstage']);
     const narrowest = (1920 - 879 * 1.3) / 2;
     for (const def of themes) {
       const { left, right } = def.sceneEdges!;

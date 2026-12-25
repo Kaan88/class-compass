@@ -33,7 +33,6 @@ export const isBuiltinTheme = isThemeKey;
  * on the built-in wins over such a package (`builtinWins`).
  */
 export const SKELETON_KEYS: readonly BuiltinThemeKey[] = [
-  'popstage',
   'strawberry-milk',
 ];
 /** Is this a built-in theme that is still a hidden skeleton? */
