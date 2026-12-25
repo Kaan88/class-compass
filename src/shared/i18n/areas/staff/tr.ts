@@ -2303,8 +2303,8 @@ export const tr = {
   'passkey.offerLater': 'Şimdi değil',
   'passkey.offerNever': 'Bir daha sorma',
   // Telefonla bir ekranda giriş (D-357).
-  'phone.signIn': 'Telefonunuzla giriş yapın',
-  'phone.title': 'Telefonunuzla giriş yapın',
+  'phone.signIn': 'Telefonla giriş yap',
+  'phone.title': 'Telefonla giriş',
   'phone.step1': 'Telefonunuzun kamerasını karekoda tutun ve çıkan bağlantıyı açın.',
   'phone.step2': 'Telefonunuzda aynı dört karakterin göründüğünü kontrol edin:',
   'phone.step3': 'Telefonunuzda “Evet, o ekranda oturum aç”a basın.',

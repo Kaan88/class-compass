@@ -1626,6 +1626,61 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   font-weight: 400;
   font-style: italic;
 }
+/* D-357: "Sign in with your phone". On the screen the QR code and the characters to compare are as big as the
+   window allows, so both can be read from a few metres; the code comes first when they stack. */
+.cc-phone-signin {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.5rem 2rem;
+  align-items: center;
+  outline: none;
+}
+.cc-phone-signin .cc-qr {
+  width: min(56vh, 27rem);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--cc-radius-sm);
+}
+.cc-phone-signin__steps {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  font-size: 1.15rem;
+}
+.cc-phone-code {
+  margin: 0.35rem 0 0;
+  text-align: center;
+}
+.cc-phone-code > [aria-hidden] {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.3rem 0.4rem 0.3rem 0.8rem;
+  border: 3px solid var(--cc-border-strong);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: clamp(3rem, 9vw, 5.5rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+}
+/* On a phone the button would offer the phone in the person's hand to itself. */
+@media (max-width: 40rem) {
+  .cc-phone-entry {
+    display: none;
+  }
+}
+@media (max-width: 52rem) {
+  .cc-phone-signin {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .cc-phone-signin .cc-qr {
+    width: min(100%, 24rem);
+  }
+}
 /* The invite page shows the new username on its own, in a box that is easy to read and copy. */
 .cc-auth__username {
   display: flex;

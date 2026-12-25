@@ -15,6 +15,7 @@ import { AuthCard } from './AuthCard.tsx';
 import { GoogleSignIn } from './GoogleSignIn.tsx';
 import type { AccountChoice } from './AccountChooser.tsx';
 import { PasskeyAutofill, PasskeyChoiceContext, PasskeyChooser, PasskeySignIn } from './Passkeys.tsx';
+import { PhoneSignInEntry, PhoneSignInPanel } from './PhoneSignIn.tsx';
 import { SsoSignIn } from './SsoSignIn.tsx';
 import { EmailLinkRequest, LinkDeadEnd, useFragmentToken } from './SignIn.tsx';
 import { homeFor } from './guards.ts';
@@ -36,6 +37,8 @@ export function LoginPage() {
   // `?mode=forgot` / `?mode=email-link` (from an expired link's page) opens that form at once.
   const [forgot, setForgot] = useState(search.mode === 'forgot');
   const [byEmail, setByEmail] = useState(search.mode === 'email-link');
+  // D-357: the QR code for a signed-in phone takes the card's place.
+  const [byPhone, setByPhone] = useState(false);
   // S48 (D-283): a passkey whose address other accounts share answers a list; it takes the card's place.
   const [passkeyChoices, setPasskeyChoices] = useState<AccountChoice[] | null>(null);
   const resetInfo = useQuery({ queryKey: ['public', 'reset-available'], queryFn: () => call(Auth.passwordResetAvailable, {}), staleTime: 60_000 });
@@ -81,6 +84,7 @@ export function LoginPage() {
   function signInCard() {
     if (forgot && resetInfo.data?.emailResetEnabled !== false) return <ForgotPassword onBack={back(() => setForgot(false))} />;
     if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
+    if (byPhone) return <PhoneSignInPanel onBack={() => setByPhone(false)} />;
     // Until the page knows how this school signs in, it draws no form: otherwise the password form shows
     // for a moment and is then taken away where passwords are off. If the answer cannot be had (no
     // connection), the form below is the fallback.
@@ -106,6 +110,7 @@ export function LoginPage() {
           </Button>
           {resetInfo.data.googleSignInEnabled ? <GoogleSignIn /> : null}
           {resetInfo.data.passkeysEnabled ? <PasskeySignIn /> : null}
+          {resetInfo.data.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
           {resetInfo.data.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
         </AuthCard>
       );
@@ -135,6 +140,7 @@ export function LoginPage() {
         ) : null}
         {resetInfo.data?.googleSignInEnabled ? <GoogleSignIn /> : null}
         {resetInfo.data?.passkeysEnabled ? <PasskeySignIn /> : null}
+        {resetInfo.data?.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
         {resetInfo.data?.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
       </AuthCard>
     );
