@@ -73,10 +73,11 @@ Listenin üstündeki **Şifreler** bölümünde bütün okul için tek bir kural
 
 ### Telefonla giriş
 
-**Telefonla giriş** sayesinde öğretmen, sınıfın önünde hiçbir şey yazmadan sınıf ekranında giriş yapar: ekranda bir karekod ve dört karakter görünür; öğretmen karekodu oturumu açık olan telefonuyla okutur, karakterleri karşılaştırır, PIN'ini telefonda yazar ve onay verir. Adımlar öğretmen kılavuzunda anlatılır.
+**Telefonla giriş** sayesinde öğretmen, sınıfın önünde hiçbir şey yazmadan sınıf ekranında giriş yapar: ekranda bir QR kod ve dört karakter görünür; öğretmen QR kodu oturumu açık olan telefonuyla okutur, karakterleri karşılaştırır, PIN'ini telefonda yazar ve onay verir. Adımlar öğretmen kılavuzunda anlatılır.
 
 - Siz **Öğretmenler telefonlarıyla giriş yapabilsin** seçeneğini açana kadar **kapalıdır**. Kapalıyken giriş sayfasında bu düğme görünmez.
-- **Önce bilinmesi gereken risk:** biri giriş sayfasını kendi bilgisayarında açıp oradaki kodu bir öğretmene gönderebilir. Öğretmen onay verirse o bilgisayarda öğretmenin hesabı açılır ve öğretmenin gördüğü her şey görülür. Telefon bu konuda uyarır, ama kodun hangi ekrandan geldiğini yalnızca öğretmen bilebilir. Bu yüzden açmadan önce öğretmenlerinize şunu söyleyin: yalnızca başında durduğunuz ekran için “Evet” deyin.
+- **Önce bilinmesi gereken risk:** biri giriş sayfasını kendi bilgisayarında açıp oradaki kodu bir öğretmene gönderebilir. Öğretmen onay verirse o bilgisayarda öğretmenin hesabı açılır: oradaki kişi öğretmenin gördüğü her şeyi görür, değiştirebilir ve öğrencilerin kalıcı bağlantılarını kopyalayabilir; bu bağlantılar oturum kapatıldıktan sonra da çalışır. Telefon bu konuda uyarır, ama kodun hangi ekrandan geldiğini yalnızca öğretmen bilebilir. Bu yüzden açmadan önce öğretmenlerinize şunu söyleyin: yalnızca başında durduğunuz ekran için “Evet” deyin.
+- **Bir öğretmen yanlış ekrana onay verdiyse:** öğretmen diğer tüm cihazlarda oturumunu kapatır, PIN'ini değiştirir ve sınıflarındaki öğrenciler için yeni bağlantı oluşturur (adımlar öğretmen kılavuzunda). Öğretmen bunu hemen yapamıyorsa siz yapın: **Hesaplar**'daki **PIN sil** öğretmenin oturumunu tüm cihazlarda kapatır; **Öğrenciler**'deki **Bağlantı** → **Acil durum** yeni bağlantı oluşturur. Ardından **Denetim kaydı**'ndan, onaydan sonra o hesapla nelerin değiştirildiğine bakın.
 - Yönetici hesapları bu yolu ne ekranda ne de telefonda kullanabilir.
 - Kapattığınızda henüz sonuçlanmamış bütün kodlar geçersiz olur. Oturumu zaten açık olan ekranlar açık kalır.
 - Şifreler açıkken de kapalıyken de çalışır. Telefonun Sınıf Pusulası'nı ekranla aynı adresten açabilmesi gerekir.

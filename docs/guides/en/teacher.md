@@ -42,13 +42,19 @@ A passkey lets you sign in with your fingerprint, your face or your device's scr
 If your school has switched this on, the sign-in page of a computer or board shows **Sign in with your phone**. You type nothing in front of the class: your phone, where you are already signed in, says yes.
 
 1. On the classroom screen press **Sign in with your phone**. A QR code and four large characters appear. They work for two minutes.
-2. Point your phone's camera at the code and open the link. If you are not signed in on the phone, sign in first; the page comes back by itself. If the code has run out by then, press **Show a new code** on the screen and scan again.
+2. Use a phone that is signed in to Class Compass: point its camera at the code and open the link. If you are not signed in there, sign in first; the page comes back by itself. If the code has run out by then, press **Show a new code** on the screen and scan again.
 3. Compare the four characters on the phone with the ones on the screen. If they are the same, tick **The screen in front of me shows …**.
 4. Type your PIN on the phone and press **Yes, sign in that screen**. The screen opens your start page. (If you signed in on the phone by email, Google or passkey in the last 15 minutes, no PIN is asked. An account without a PIN types its password.)
+5. Your phone then says whether that screen has signed in. If it did not answer within a few seconds, nobody was signed in: show a new code and scan again.
 
-- **Say yes only when you are standing at that screen and asked for the code yourself.** If somebody sends you such a code or a picture of it, press **No**: with your yes, their screen would be signed in as you.
+- **Say yes only when you are standing at that screen and asked for the code yourself.** If somebody sends you such a code or a picture of it, press **No**: with your yes, their screen would be signed in as you. Matching characters alone prove nothing: a copied page can show somebody else's code together with its characters.
 - If the characters differ, press **No** and show a new code.
-- Said yes by mistake? Open **Profile and PIN** → **Where you are signed in** on your phone and sign that browser out. Its row says **Signed in with a yes on a phone**.
+- **Said yes to a screen that is not yours?** Whoever sat there could see and change what you can, and could copy your students' permanent links, which keep working. So do all of this at once:
+  1. On your phone press **Not my screen: sign it out**. If that page is gone, go on with step 2.
+  2. Open **Profile and PIN** → **Where you are signed in** and press **Sign out everywhere else**.
+  3. Change your PIN under **Change your PIN**.
+  4. Make new links for the students of your classes (**Student links** → **Emergency** → **Make a new link**, one student at a time) and hand out the new cards.
+  5. Tell your administrator.
 - It works for teacher accounts only, and a device in classroom mode cannot say yes for another screen.
 - As after any sign-in, open the classroom screen before you leave the computer to the class, so that your PIN protects the teacher area.
 

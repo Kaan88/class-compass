@@ -41,14 +41,20 @@ Geçiş anahtarıyla parmak iziniz, yüzünüz ya da cihazınızın ekran kilidi
 
 Okulunuz bunu açtıysa bilgisayarın ya da tahtanın giriş sayfasında **Telefonla giriş yap** düğmesi bulunur. Sınıfın önünde hiçbir şey yazmazsınız: oturumunuzun açık olduğu telefonunuzda onay verirsiniz.
 
-1. Sınıf ekranında **Telefonla giriş yap**'a basın. Bir karekod ve dört büyük karakter görünür. Bunlar iki dakika geçerlidir.
-2. Telefonunuzun kamerasını karekoda tutun ve çıkan bağlantıyı açın. Telefonda oturumunuz açık değilse önce giriş yapın; sayfa kendiliğinden geri gelir. O sırada kodun süresi dolduysa ekranda **Yeni kod göster**'e basıp yeniden okutun.
+1. Sınıf ekranında **Telefonla giriş yap**'a basın. Bir QR kod ve dört büyük karakter görünür. Bunlar iki dakika geçerlidir.
+2. Sınıf Pusulası'nda oturumunuzun açık olduğu telefonun kamerasını koda tutun ve çıkan bağlantıyı açın. Telefonda oturumunuz açık değilse önce giriş yapın; sayfa kendiliğinden geri gelir. O sırada kodun süresi dolduysa ekranda **Yeni kod göster**'e basıp yeniden okutun.
 3. Telefondaki dört karakteri ekrandakilerle karşılaştırın. Aynıysa **Önümdeki ekranda … yazıyor** kutusunu işaretleyin.
 4. PIN'inizi telefonda yazın ve **Evet, o ekranda oturum aç**'a basın. Ekranda başlangıç sayfanız açılır. (Telefonda son 15 dakika içinde e-posta, Google ya da geçiş anahtarıyla giriş yaptıysanız PIN sorulmaz. PIN'i olmayan hesap şifresini yazar.)
+5. Telefonunuz, o ekranda oturumun açılıp açılmadığını söyler. Ekran birkaç saniye içinde yanıt vermezse kimsenin oturumu açılmaz: yeni bir kod gösterip yeniden okutun.
 
-- **Yalnızca o ekranın başındaysanız ve kodu kendiniz istediyseniz “Evet” deyin.** Biri size böyle bir kod ya da kodun fotoğrafını gönderirse **Hayır**'a basın: onay verirseniz onun ekranında sizin hesabınız açılır.
+- **Yalnızca o ekranın başındaysanız ve kodu kendiniz istediyseniz “Evet” deyin.** Biri size böyle bir kod ya da kodun fotoğrafını gönderirse **Hayır**'a basın: onay verirseniz onun ekranında sizin hesabınız açılır. Karakterlerin aynı olması tek başına bir şey kanıtlamaz: taklit bir sayfa, başkasının kodunu karakterleriyle birlikte gösterebilir.
 - Karakterler farklıysa **Hayır**'a basın ve yeni bir kod gösterin.
-- Yanlışlıkla onay mı verdiniz? Telefonunuzda **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümünü açıp o tarayıcının oturumunu kapatın. Satırında **Giriş yöntemi: telefondan onay** yazar.
+- **Sizin olmayan bir ekrana mı onay verdiniz?** O ekranın başındaki kişi sizin gördüğünüz her şeyi görüp değiştirebilir, öğrencilerinizin kalıcı bağlantılarını da kopyalayabilir; bu bağlantılar sonradan da çalışır. Bu yüzden hemen şunların hepsini yapın:
+  1. Telefonunuzda **Benim ekranım değil: oturumu kapat**'a basın. O sayfa artık açık değilse 2. adımdan devam edin.
+  2. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümünü açıp **Diğer tüm cihazlarda oturumu kapat**'a basın.
+  3. **PIN kodunuzu değiştirin** bölümünden PIN'inizi değiştirin.
+  4. Sınıflarınızdaki öğrenciler için yeni bağlantı oluşturun (**Öğrenci bağlantıları** → **Acil durum** → **Yeni bağlantı oluştur**, her öğrenci için ayrı ayrı) ve yeni kartları dağıtın.
+  5. Yöneticinize haber verin.
 - Bu yol yalnızca öğretmen hesapları içindir; sınıf modundaki bir cihaz başka bir ekran için onay veremez.
 - Her girişten sonra olduğu gibi, bilgisayarı sınıfa bırakmadan önce sınıf ekranını açın; böylece öğretmen alanını PIN'iniz korur.
 
