@@ -69,7 +69,7 @@ beforeEach(() => {
     const { pathname } = new URL(typeof r === 'string' ? r : r.url, ORIGIN);
     if (!online || refused.includes(pathname)) throw new TypeError('Failed to fetch');
     network.push(pathname);
-    return new Response(`bytes of ${pathname}`, { status: 200 });
+    return new Response(`bytes of ${pathname}`, { status: 200, headers: { 'content-type': 'image/webp' } });
   });
   vi.stubGlobal('requestIdleCallback', (cb: () => void) => setTimeout(cb, 0));
   vi.stubGlobal('cancelIdleCallback', (id: number) => clearTimeout(id));
@@ -83,9 +83,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function installed(build: string): Promise<Worker> {
+/** `themePictures`: the build's list; left empty, nothing is copied from older caches and the page must refill. */
+async function installed(build: string, themePictures: readonly string[] = []): Promise<Worker> {
   const w = fakeScope();
-  installWorker(w.scope as never, build, CRITICAL);
+  installWorker(w.scope as never, build, CRITICAL, themePictures);
   await w.lifecycle('install');
   return w;
 }
@@ -110,7 +111,7 @@ async function expectOffline(w: Worker) {
 }
 
 describe('the pictures of the theme in use stay available offline (S56e, D-329)', () => {
-  it('after an update that takes over without a reload: old worker to new worker', async () => {
+  it('after an update that takes over without a reload, even when nothing could be copied: old worker to new worker', async () => {
     pictureTheme('full');
     await takeOver(await installed('old'));
     // The page of the new build loads while the old worker still answers.
@@ -122,6 +123,40 @@ describe('the pictures of the theme in use stay available offline (S56e, D-329)'
     expect(caches.all.has(cacheNameOf('old'))).toBe(false);
     await waitFor(() => expect(cached('new')).toEqual(everything));
     await expectOffline(next);
+  });
+
+  it('after an update, for the theme of a class that is not on screen too, without a download', async () => {
+    const other = ['mascot.cheer', 'texture', 'celebration.sprites.0'].map((s) => P(`other-${s}`));
+    pictureTheme('full');
+    const old = await installed('old');
+    await takeOver(old);
+    for (const p of other) await old.fetchEvent(p, 'no-cors', '/classroom');
+    render(<Page />);
+    await waitFor(() => expect(cached('old')).toEqual([...everything, ...other].sort()));
+    const next = await installed('new', [...everything, ...other]);
+    network = [];
+    asked = [];
+    await takeOver(next);
+    await waitFor(() => expect([...asked].sort()).toEqual(everything));
+    await settle();
+    expect(network).toEqual([]);
+    expect(caches.all.has(cacheNameOf('old'))).toBe(false);
+    online = false;
+    for (const p of other) expect(await (await next.fetchEvent(p, 'no-cors', '/classroom'))!.text(), p).toBe(`bytes of ${p}`);
+    await expectOffline(next);
+  });
+
+  it('when the connection is lost during the refill and comes back', async () => {
+    pictureTheme('full');
+    await takeOver(await installed('one'));
+    online = false;
+    render(<Page />);
+    await waitFor(() => expect([...asked].sort()).toEqual(everything));
+    await settle();
+    expect(cached('one')).toEqual([...CRITICAL].sort());
+    online = true;
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(cached('one')).toEqual(everything));
   });
 
   it('on a first visit, once the worker controls the page', async () => {
@@ -159,6 +194,7 @@ describe('the pictures of the theme in use stay available offline (S56e, D-329)'
     cleanup();
     asked = [];
     await takeOver(sw.controller!);
+    act(() => void window.dispatchEvent(new Event('online')));
     await settle();
     expect(asked).toEqual([]);
   });

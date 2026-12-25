@@ -439,6 +439,9 @@ describe('theme pictures in the built client (S56e, D-329)', () => {
     const list = JSON.parse(/const CC_PRECACHE = (\[.*\]);/u.exec(worker)![1]!) as string[];
     const slots = list.filter((f) => f.endsWith('.webp')).map((f) => /\/assets\/(pattern|scene\.back|mascot\.idle|ambient\.sprites\.0)-/u.exec(f)?.[1]);
     expect(slots.sort()).toEqual(['mascot.idle', 'mascot.idle', 'pattern', 'scene.back', 'scene.back']);
+    // And it knows every theme picture of the build, to keep them from an older cache.
+    const known = JSON.parse(/const CC_THEME_PICTURES = (\[.*\]);/u.exec(worker)![1]!) as string[];
+    expect(known).toEqual(assets.filter((f) => f.endsWith('.webp')).map((f) => `/assets/${f}`).sort());
   });
 
   it('fail the build when the inlining rule is missing', { timeout: 60_000 }, async () => {

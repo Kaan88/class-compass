@@ -3,12 +3,11 @@
  * and the hall board have no picture cache.
  *
  * The app's worker installs with each theme's critical pictures and caches the others when they pass through
- * it. That alone loses them: a page loaded right after a deploy still runs under the old worker, so its
- * pictures go into the old build's cache, which the new worker deletes when it takes over without a reload;
- * and on a first visit there is no worker yet. So whenever a worker controls the page (now, and again when
- * another one takes over) the pictures the theme draws are fetched through it. What it already has costs no
- * network. `fetch()`, not `new Image()`: the browser may answer an image it already shows from memory,
- * without asking the worker.
+ * it. That alone misses some: on a first visit there is no worker yet, a pose may not have been drawn, and a
+ * new worker keeps from the old build's cache only what it could copy. So whenever a worker controls the page
+ * (now, and again when another one takes over) the pictures the theme draws are fetched through it, and once
+ * more when the connection comes back. What it already has costs no network. `fetch()`, not `new Image()`: the
+ * browser may answer an image it already shows from memory, without asking the worker.
  */
 import { useEffect } from 'react';
 import { drawsAt, SINGLE_PICTURE_SLOTS, SLOTS, SPRITE_SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
@@ -53,7 +52,7 @@ export function useKeepPictures(): void {
           // Read to the end: the worker stores a copy of the same stream.
           await (await fetch(url)).arrayBuffer();
         } catch {
-          // Offline or refused: the picture is cached when it is shown, or on the next page load.
+          // Offline or refused: asked for again when the connection is back, or cached when it is shown.
         }
       }
     };
@@ -64,8 +63,10 @@ export function useKeepPictures(): void {
     };
     keep();
     sw.addEventListener('controllerchange', keep);
+    window.addEventListener('online', keep);
     return () => {
       sw.removeEventListener('controllerchange', keep);
+      window.removeEventListener('online', keep);
       cancel();
       run += 1;
     };
