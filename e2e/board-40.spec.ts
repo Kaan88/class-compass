@@ -36,11 +36,27 @@
  * (CC_SHOTS_DIR to change it).
  */
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { api, ensurePin, login } from './helpers.ts';
 
 const SHOTS = process.env.CC_SHOTS_DIR ?? 'test-results/s27c';
+
+// A running lesson ends at local midnight (D-043, D-218), so a test never starts just before it: the server's test
+// clock then goes past midnight first, and back afterwards.
+const clockFile = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
+const LONGEST_TEST = 8 * 60_000;
+test.beforeEach(async () => {
+  const day = 24 * 3_600_000;
+  const left = day - ((Date.now() + 3 * 3_600_000) % day); // Istanbul, UTC+3
+  if (left > LONGEST_TEST) return;
+  fs.writeFileSync(clockFile, String(left + 1000));
+  await new Promise((done) => setTimeout(done, 400)); // the server reads the file every 200 ms
+});
+test.afterEach(() => fs.writeFileSync(clockFile, '0'));
 
 const SIZES = [
   { width: 1536, height: 703, scale: 1.25, name: '1536x703@1.25' },

@@ -13,7 +13,8 @@ async function contextOf(page: Page, className: string) {
   return ((await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === className && c.subjectName.en === 'English')!;
 }
 
-/** The lightest and the darkest pixel of an element differ this much (0 to 255): something is drawn there. */
+/** The lightest and the darkest pixel of an element differ this much (0 to 255): something is drawn there. At two pixels per
+    CSS pixel a thin line fills whole pixels wherever the tile lies; at one it may be spread over two, in a paler tone. */
 async function contrastIn(el: Locator) {
   const { channels } = await sharp(await el.screenshot()).greyscale().stats();
   return channels[0]!.max - channels[0]!.min;
@@ -28,7 +29,7 @@ test('the student page draws the picture of every home tile, Full and Simple', a
     const roster = (await api(page, 'GET', `/api/classroom/contexts/${c.id}/roster`)).body.students as Array<{ id: string }>;
     const url = await studentLinkUrl(page, c.classId, roster[0]!.id);
     for (const colorScheme of PALETTES) {
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, forcedColors: 'active', colorScheme, reducedMotion: 'reduce' });
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, forcedColors: 'active', colorScheme, reducedMotion: 'reduce' });
       try {
         const child = await ctx.newPage();
         await child.goto(url);
