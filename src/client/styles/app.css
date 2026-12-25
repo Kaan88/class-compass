@@ -4420,6 +4420,9 @@ html:has(.cc-classroom) {
 .cc-card[data-part='class'] .cc-reveal__name {
   font-size: 2rem;
 }
+.cc-card[data-part] .cc-reveal__list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+}
 .cc-card[data-part='class'] .cc-secret__count {
   font-size: 1.7rem;
 }
@@ -4440,8 +4443,10 @@ html:has(.cc-classroom) {
   max-width: 44rem;
   margin: 0;
 }
+/* The cover is short: nothing scrolls under its buttons, so they are not pinned over the choices. */
 .cc-end-cover > .cc-end-actions {
   align-self: stretch;
+  position: static;
 }
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
@@ -4452,6 +4457,23 @@ html:has(.cc-classroom) {
   padding: 0.6rem 0.5rem;
   background: var(--cc-surface);
   border-top: var(--cc-border-width) solid var(--cc-border);
+}
+/* On a phone the words matter more than the picture, and the pinned buttons leave room for the steps. */
+@media (max-width: 40rem) {
+  [data-part] > .cc-flow-head > .cc-illustration,
+  [data-part].cc-end-cover > .cc-illustration {
+    display: none;
+  }
+  .cc-end-actions {
+    gap: 0.5rem;
+  }
+  /* (Stronger than the page's phone rules at the end of this file.) */
+  .cc-page .cc-end-actions > .cc-btn {
+    flex: 1 1 auto;
+    min-height: var(--cc-touch);
+    padding-inline: 0.75rem;
+    font-size: 1.05rem;
+  }
 }
 .cc-reveal__outcome {
   min-height: var(--cc-touch);

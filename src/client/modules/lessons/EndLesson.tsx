@@ -124,7 +124,9 @@ export function EndLessonFlow({
     if (shownPart.current === part) return;
     shownPart.current = part;
     heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: 'center' });
+    // The cover whole if it fits, else from its heading, so its two choices are in view on a phone too.
+    if (part === 'cover') heading.current?.parentElement?.scrollIntoView?.({ block: 'nearest' });
+    heading.current?.scrollIntoView?.({ block: part === 'cover' ? 'nearest' : 'center' });
   }, [part]);
   const go = (next: EndPart) => {
     setError(null);

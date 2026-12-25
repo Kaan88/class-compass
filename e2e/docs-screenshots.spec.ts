@@ -24,7 +24,7 @@ import '../src/shared/i18n/areas/assistantChat.ts';
 import '../src/shared/i18n/areas/aiConnections.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, ensurePin, login, markThemeDecisionsRead, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, ensurePin, login, markThemeDecisionsRead, openDock, openTeacherPart, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 /** The POST that "New chat" sends (its response carries the new chat's id). */
 const isCreateChat = (r: Response) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/teacher/assistant-chat/chats';
@@ -553,6 +553,14 @@ for (const lang of ['en', 'tr'] as const) {
       await expect(tp.getByTestId('end-lesson')).toBeVisible();
       await tp.waitForTimeout(500);
       await shot(tp, lang, 'end-lesson');
+      // The cover and the teacher part (D-356), then back to the class part.
+      await tp.getByRole('button', { name: T('lesson.toCover') }).click();
+      await tp.waitForTimeout(300);
+      await shot(tp, lang, 'end-lesson-cover');
+      await tp.getByRole('button', { name: T('lesson.cover.continue') }).click();
+      await tp.waitForTimeout(300);
+      await shot(tp, lang, 'end-lesson-teacher');
+      await tp.getByRole('button', { name: T('lesson.toClassPart') }).click();
       // "Did we reach our goal?" with an answer chosen (the lesson is not saved here).
       const review = tp.getByTestId('lesson-goal-review');
       await expect(review).toContainText(goalText);
@@ -596,6 +604,7 @@ for (const lang of ['en', 'tr'] as const) {
       await tp.getByRole('button', { name: T('lesson.end'), exact: true }).click();
       await expect(tp.getByTestId('end-lesson')).toBeVisible();
       await tp.getByTestId('lesson-goal-review').getByRole('radio', { name: T('lessonGoals.outcome.reached') }).click();
+      await openTeacherPart(tp);
       await tp.getByRole('button', { name: T('lesson.saveAndEnd') }).click();
       const summary = tp.getByTestId('lesson-summary');
       await expect(summary.getByTestId('summary-goal')).toContainText(goalText);

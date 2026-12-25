@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, openTeacherPart } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -95,6 +95,7 @@ test('start a lesson with a goal, see it on the board, change it, answer it at t
     await review.getByRole('radio', { name: 'Yes, we did!' }).click();
     await expect(review.getByRole('radio', { name: 'Yes, we did!' })).toHaveAttribute('aria-checked', 'true');
     await axe(page, '[data-testid="lesson-goal-review"]');
+    await openTeacherPart(page);
     await end.getByRole('button', { name: 'Save and end lesson' }).click();
     await expect(page.getByTestId('lesson-summary')).toBeVisible();
     // The "Lesson saved" summary: the goal and the class's answer, in words (S28a, D-197).

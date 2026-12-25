@@ -78,6 +78,18 @@ export async function closeDock(page: Page, panel: DockPanel) {
   await expect(view).toHaveCount(0);
 }
 
+/**
+ * From an open End lesson to its teacher part (D-356): over the class part and the cover, in English or
+ * Turkish. A lesson without a class part is there already.
+ */
+export async function openTeacherPart(page: Page) {
+  const flow = page.getByTestId('end-lesson');
+  await expect(flow).toBeVisible();
+  if ((await flow.getAttribute('data-part')) === 'class') await flow.getByRole('button', { name: /^(Finish the class part|Sınıf bölümünü bitir)$/u }).click();
+  if ((await flow.getAttribute('data-part')) === 'cover') await flow.getByRole('button', { name: /^(Continue to the teacher part|Öğretmen bölümüne geç)$/u }).click();
+  await expect(flow).toHaveAttribute('data-part', 'teacher');
+}
+
 /** Visible text of the whole document (what a pupil could read on the display). */
 export const bodyText = (page: Page) => page.evaluate(() => document.body.innerText);
 

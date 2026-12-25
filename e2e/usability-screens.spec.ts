@@ -916,9 +916,7 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
       await expect(cards.first()).toBeVisible();
       await d.waitForTimeout(2500);
       await S('secret-reveal', 'revealed');
-      await cards.nth(0).getByRole('radio', { name: nm('Goal met') }).click();
       if ((await cards.count()) > 1) {
-        await cards.nth(1).getByRole('radio', { name: nm('Still practising') }).click();
         // The switch input is visually hidden: press its visible label ("Celebrate {name}").
         const celebrateLabel = new RegExp(`^(${[EN['secret.celebrate'], TR['secret.celebrate']].map((t) => esc(t ?? '').replace('\\{name\\}', '.+')).join('|')})$`, 'u');
         await cards.nth(1).getByText(celebrateLabel).click();
@@ -932,8 +930,18 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
       const wellDone = end.getByTestId('achievements-well-done');
       // The list holds automatic badges only; without one the step says "No new badges this lesson".
       const hasList = (await wellDone.count()) > 0;
-      await S('end-lesson', hasList ? 'outcomes-and-well-done-list' : 'outcomes-and-well-done-empty');
+      await S('end-lesson', hasList ? 'well-done-list' : 'well-done-empty');
     });
+    // The cover, then the teacher part with the results (D-356).
+    await end.getByRole('button', { name: nm('Finish the class part') }).click();
+    await S('end-lesson', 'cover');
+    await end.getByRole('button', { name: nm('Continue to the teacher part') }).click();
+    await step(`classroom secret results ${where}`, async () => {
+      const records = end.getByTestId('secret-records').getByTestId('secret-reveal-card');
+      await records.nth(0).getByRole('radio', { name: nm('Goal met') }).click();
+      if ((await records.count()) > 1) await records.nth(1).getByRole('radio', { name: nm('Still practising') }).click();
+    });
+    await S('end-lesson', 'teacher-part');
     await end.getByRole('button', { name: nm('Save and end lesson') }).click();
     await expect(d.getByTestId('lesson-summary')).toBeVisible();
     await S('end-lesson', 'summary');

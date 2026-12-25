@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { api, ensurePin, login, PIN } from './helpers.ts';
+import { api, ensurePin, login, openTeacherPart, PIN } from './helpers.ts';
 import { en } from '../tests/messages.ts';
 
 async function endActiveLessons(page: Page) {
@@ -203,6 +203,7 @@ test('End lesson offline, then a reload: the saved end shows, never the board; b
     // Offline: End lesson, Save and end. The end waits, shown as saved.
     await page.context().setOffline(true);
     await page.getByRole('button', { name: en['lesson.end'], exact: true }).click();
+    await openTeacherPart(page);
     await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
     const queued = page.getByTestId('queued-end');
     await expect(queued).toBeVisible();
