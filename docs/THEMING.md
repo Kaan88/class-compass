@@ -86,7 +86,7 @@ numbers; loosening one is a decision in DECISIONS.md):
 |---|---|
 | Package file | ≤ 512 KB; names ≤ 40 characters, descriptions ≤ 160; at most 30 imported themes per school |
 | One SVG picture | ≤ 400 elements, ≤ 20 KB, groups nested ≤ 12 deep |
-| Decoration / pattern opacity | ≤ 0.6 / ≤ 0.15; pattern tile 8–400 px |
+| Decoration / pattern opacity | ≤ 0.6 / ≤ 0.15 (≤ 0.3 for a built-in picture theme's tile, contrast measured on it); pattern tile 8–400 px |
 | Motion | 150–1500 ms, plays once, opacity turns at most 1×; reduced motion = fade only |
 | Sound cue length | ≤ 1200 ms; secretDrumroll, clapping, fireworks, fanfare, timeUp ≤ 2500 ms; ≤ 64 notes |
 | Sound note | gain ≤ 0.3; tones 150–2500 Hz (a glide may end at ≤ 3000 Hz); noise band ≤ 5000 Hz |
@@ -132,7 +132,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 5. **UI parts at 3:1.** `border-strong`, `focus`, `icon-accent`, `segment-on` and the counter colours
    on `surface`.
 6. **Art.** `deco-*`, `mascot-*`, `art-*` and `pattern` are decorative (no contrast rule) but stay
-   calm: decoration opacity ≤ 0.6, pattern ≤ 0.15.
+   calm: decoration opacity ≤ 0.6, pattern ≤ 0.15 (≤ 0.3 for the tile of a built-in picture theme).
 7. **Avatars and achievements.** `avatar-text` on every avatar hue (the theme's saturation and
    lightness), `badge-ink` on every badge fill. Usually copy them from the base theme.
 8. `print-ink` and `print-paper` are fixed black on white (D-120) and are not part of a package.

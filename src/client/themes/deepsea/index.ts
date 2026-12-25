@@ -51,7 +51,7 @@ export const deepseaTheme: ThemeDefinition = {
   avatar,
   icons,
   decoOpacity: 0,
-  patternOpacity: 0.15,
+  patternOpacity: 0.28,
   Mascot: Deniz,
   mascotPictures: DENIZ_PICTURES,
   Decoration: Nothing,

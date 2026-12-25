@@ -98,7 +98,7 @@ describe.each(THEME_LIST.map((d) => [d.key, d] as const))('theme %s', (_key, def
 
   it('fills its art: SVG or pictures in every slot of a v1 theme, the picture slots of a picture theme, nothing in a skeleton', () => {
     expect(def.decoOpacity).toBeLessThanOrEqual(ART_LIMITS.decoOpacityMax);
-    expect(def.patternOpacity).toBeLessThanOrEqual(ART_LIMITS.patternOpacityMax);
+    expect(def.patternOpacity).toBeLessThanOrEqual(kindOf(def) === 'picture' ? ART_LIMITS.picturePatternOpacityMax : ART_LIMITS.patternOpacityMax);
     expect(def.patternSize).toBeGreaterThan(0);
     if (kindOf(def) === 'skeleton') {
       expect([def.pictures, def.mascotPictures, def.scene, def.frame, def.outline, def.ambient]).toEqual(Array(6).fill(undefined));

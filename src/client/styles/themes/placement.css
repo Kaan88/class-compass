@@ -7,8 +7,9 @@
  * of them names two classes.
  */
 
-/* A picture theme's top bar has a fill token of its own (the surface colour unless a built-in sets it). */
-.cc-topbar.cc-classroom-bar[data-picture-theme] {
+/* At Full a picture theme's top bar has a fill token of its own (the surface colour unless a built-in sets it): the
+   ground of the band picture. Calm and Balanced draw no band and keep the surface. */
+.cc-topbar.cc-classroom-bar[data-band-fill] {
   background: var(--cc-band);
 }
 .cc-classroom-bar:has(> .cc-top-band) {
@@ -155,7 +156,10 @@
   position: absolute;
   max-width: none;
   opacity: 0.9;
-  animation: 80s linear infinite;
+  /* Longhands: the minifier turns a shorthand without a name into `animation: none`, and the repeat is lost. */
+  animation-duration: 80s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 .cc-ambient__sprite--drift {
   left: 0;

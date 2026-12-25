@@ -252,6 +252,18 @@ export function textureContrastFailures(colors: ThemeColors, texture: string): C
 }
 
 /**
+ * Every colour pair on the page colour that fails where the pattern tile lies under the text (S57b), measured on the
+ * tile's least helpful pixel (`pixel`, its colour; `opacity`, the theme's patternOpacity times the pixel's own alpha).
+ */
+export function patternContrastFailures(colors: ThemeColors, pixel: string, opacity: number): ContrastFailure[] {
+  const page = blendHex(pixel, opacity, colors.bg);
+  return CONTRAST_PAIRS.filter((p) => p.bg === 'bg').flatMap((p) => {
+    const ratio = pairContrast(colors[p.fg], page);
+    return ratio < p.min ? [{ pair: `${p.fg} on the pattern (${p.why})`, fg: p.fg, bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min }] : [];
+  });
+}
+
+/**
  * The thin line the engine draws round a counter piece at Full: `layers` drop shadows of `radius` px in `token`,
  * on top of each other. Pale art reaches 3:1 on the card with it, and dark art hardly changes.
  * `styles/themes/surfaces.css` draws the same; a test keeps the two equal, and `scripts/pieceContrast.ts`

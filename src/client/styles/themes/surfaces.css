@@ -16,6 +16,10 @@
       var(--cc-pic-texture) 0 0 / 256px 256px,
       var(--cc-surface);
   }
+  /* The heading line over the student cards is paper too, not only the cards under it. */
+  html[data-texture] .cc-lesson-board .cc-lesson-box[data-box='core.students'] .cc-students-box__head {
+    background: var(--cc-surface-fill);
+  }
 }
 
 /* ------------------------------------------------------------------ counter pieces (Full) */

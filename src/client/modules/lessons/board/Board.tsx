@@ -16,7 +16,7 @@ import { useCallback, useMemo, type ReactNode, type Ref } from 'react';
 import { BOX_CATALOGUE, effectiveLayout, storableLayout, type BoxKey, type ClassroomLayout } from '../../../../shared/classroomLayout.ts';
 import type { LessonState } from '../../../../shared/contracts/lessons.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
-import { useDecoLevel } from '../../../themes/index.tsx';
+import { useDecoLevel, useTheme } from '../../../themes/index.tsx';
 import { FrameOverlay } from '../../../ui/Frame.tsx';
 import { isFramedBox, useOutline } from '../../../ui/OutlineFrame.tsx';
 import { allBoardWatchers, availableBoxKeys, type ClassroomContext } from '../../registry.ts';
@@ -87,6 +87,7 @@ export function BoardRows({
   // floats. Neither while the layout is edited.
   const framed = useOutline() !== null && !editing;
   const floating = useDecoLevel() !== 'calm' && !editing;
+  const pictureTheme = Boolean(useTheme().pictures);
   return (
     <div
       ref={boardRef}
@@ -94,6 +95,7 @@ export function BoardRows({
       data-testid="lesson-dashboard"
       data-lesson-id={lesson.id}
       data-editing={editing ? '' : undefined}
+      data-picture-theme={pictureTheme ? '' : undefined}
       role="region"
       aria-label={t('classroom.dashboard')}
     >

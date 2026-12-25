@@ -3,7 +3,7 @@ import { themeLabelKey as sharedThemeLabelKey, type BuiltinThemeKey, type ThemeK
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { useAvailableThemes } from '../themes/custom.tsx';
-import { pickerThemes, ThemeProvider, themeOf, useThemeLabels, useThemeName } from '../themes/index.tsx';
+import { pickerThemes, slotPicture, ThemeProvider, themeOf, useDecoLevel, useThemeLabels, useThemeName } from '../themes/index.tsx';
 import { customThemesVersion, subscribeCustomThemes } from '../themes/registry.ts';
 import { Button } from './Button.tsx';
 import { Alert } from './Feedback.tsx';
@@ -28,6 +28,19 @@ export function ThemeNameLabel({ theme, switchedOff = false }: { theme: ThemeKey
 /** Fictional sample student used only in previews. */
 const SAMPLE = { id: 'sample-student-1', fullName: 'Ada Yıldız' };
 
+/**
+ * One of a picture theme's own pictures in the corner of its picker tile (S57b): the corner accent, or a crop of its
+ * scene when it has none. Clear of the name (base.css keeps the room); a drawn (v1) theme has `ThemeDecoration` there.
+ */
+function CornerPicture({ theme }: { theme: ThemeKey }) {
+  const def = themeOf(theme);
+  const level = useDecoLevel(theme);
+  const accent = slotPicture(def, 'frame.cornerAccent', level);
+  const src = accent ?? slotPicture(def, 'scene.back', level);
+  if (!src) return null;
+  return <img className="cc-preview__corner" data-crop={accent ? undefined : ''} src={src} alt="" aria-hidden="true" width={32} height={32} loading="lazy" decoding="async" draggable={false} />;
+}
+
 /** Live preview of a class theme: same controls and meanings in every theme (THM-3). */
 export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; compact?: boolean }) {
   const { t } = useI18n();
@@ -37,6 +50,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
   return (
     <ThemeProvider theme={def.key} className="cc-preview" testId={`theme-preview-${def.key}`}>
       <ThemeDecoration size={compact ? 90 : 140} />
+      {compact ? <CornerPicture theme={def.key} /> : null}
       <div className="cc-row">
         <Mascot size={compact ? 48 : 72} pose={compact ? 'idle' : 'cheer'} />
         <div>

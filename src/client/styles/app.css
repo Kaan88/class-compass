@@ -990,7 +990,7 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   min-width: 4rem;
   min-height: 4rem;
   font-size: 1.8rem;
-  border-radius: var(--cc-radius);
+  border-radius: var(--cc-radius-button-big);
 }
 /* Compact density for large classes (CRD-3): status row spans the card width, smaller + button. */
 .cc-student-grid[data-density='compact'] .cc-student-card {
@@ -1113,6 +1113,18 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
 .cc-counterbar__seg[data-on] {
   background: var(--cc-segment-on);
   border-color: var(--cc-segment-edge, var(--cc-accent-strong));
+}
+/* Forced colours replace both fills with the same one: system colours keep a filled square apart from an empty one. */
+@media (forced-colors: active) {
+  .cc-counterbar__seg {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .cc-counterbar__seg[data-on] {
+    border-color: CanvasText;
+    background: Highlight;
+  }
 }
 .cc-counterbar[data-colour='teal'] { --cc-segment-on: var(--cc-counter-teal); --cc-segment-edge: var(--cc-counter-teal-edge); }
 .cc-counterbar[data-colour='plum'] { --cc-segment-on: var(--cc-counter-plum); --cc-segment-edge: var(--cc-counter-plum-edge); }
@@ -3378,9 +3390,13 @@ html:has(.cc-classroom) {
   display: none;
 }
 /* Measured sizes are the sizes themselves, never a step of a transition (the reduced-motion rule gives
-   every property a tiny one, and a size read in the middle of it is the old size). */
+   every property a tiny one, and a size read in the middle of it is the old size). `*` alone leaves out the generated
+   boxes: the room the name keeps for the star tag is one (`::before` below), and it was measured at the width of the
+   layout tried before, so a name stayed on one line and ran under the tag. */
 .cc-lesson-board .cc-student-grid[data-fit-measuring],
-.cc-lesson-board .cc-student-grid[data-fit-measuring] * {
+.cc-lesson-board .cc-student-grid[data-fit-measuring] *,
+.cc-lesson-board .cc-student-grid[data-fit-measuring] *::before,
+.cc-lesson-board .cc-student-grid[data-fit-measuring] *::after {
   transition: none !important;
 }
 .cc-lesson-board .cc-student-grid[data-fit] {
@@ -3421,6 +3437,19 @@ html:has(.cc-classroom) {
     'name name add'
     'avatar meta add';
   column-gap: 0.35rem;
+}
+/* Here the avatar is right under the name's last line. Its ring is drawn 2px outside its box, and the marks under a
+   letter (Ş, ç, ğ) and the dotted underline reach about 0.1rem below the line: the avatar's own margins keep room for
+   both. The avatar and its margins are together as high as the count beside it, so the card is no higher. */
+.cc-lesson-board .cc-student-grid[data-fit='snug']:not([data-fit-name='across']) .cc-student-card .cc-avatar {
+  --cc-avatar-size: 1.125rem;
+  margin-block: calc(2px + 0.1rem) 2px;
+  border: 0;
+  font-size: 0.6rem;
+}
+/* On the lowest cards the second line of a name runs right under the tag: the tag ends above the dots of Ö and İ. */
+.cc-lesson-board .cc-student-grid[data-corner][data-fit='snug'] .cc-student-card__tag {
+  height: calc(var(--cc-card-tag-h) - 0.08 * var(--cc-card-name));
 }
 /* S46 (D-242): with the corner kept, the name's first line leaves room for the tag where the name runs to the card's
    right edge (across, tight, unfitted): a float one line high and as wide as the tag, so only the line beside the tag
@@ -7988,7 +8017,11 @@ html[data-cursor='off'] * {
   gap: calc(1vh * var(--cc-fit));
   flex: 0 1 auto;
   min-height: 0;
-  width: 100%;
+  /* The avatars' rings are drawn 2px outside them and the list cuts what sticks out: 3px of room on every side, taken
+     back outside the list, so the names keep their place and the fit its sizes. */
+  width: calc(100% + 6px);
+  margin: -3px;
+  padding: 3px;
   overflow: hidden;
 }
 .cc-board__student {

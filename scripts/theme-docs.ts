@@ -83,7 +83,7 @@ export function renderLimits(): string {
   const rows: Array<[string, string]> = [
     ['Package file', `≤ ${PACKAGE_LIMITS.maxBytes / 1024} KB; names ≤ ${PACKAGE_LIMITS.nameMax} characters, descriptions ≤ ${PACKAGE_LIMITS.descriptionMax}; at most ${PACKAGE_LIMITS.maxCustomThemes} imported themes per school`],
     ['One SVG picture', `≤ ${ART_LIMITS.svgMaxNodes} elements, ≤ ${ART_LIMITS.svgMaxBytes / 1024} KB, groups nested ≤ ${ART_LIMITS.svgMaxDepth} deep`],
-    ['Decoration / pattern opacity', `≤ ${ART_LIMITS.decoOpacityMax} / ≤ ${ART_LIMITS.patternOpacityMax}; pattern tile ${r(ART_LIMITS.patternSize, ' px')}`],
+    ['Decoration / pattern opacity', `≤ ${ART_LIMITS.decoOpacityMax} / ≤ ${ART_LIMITS.patternOpacityMax} (≤ ${ART_LIMITS.picturePatternOpacityMax} for a built-in picture theme's tile, contrast measured on it); pattern tile ${r(ART_LIMITS.patternSize, ' px')}`],
     ['Motion', `${MOTION_LIMITS.minMs}–${MOTION_LIMITS.maxMs} ms, plays once, opacity turns at most ${MOTION_LIMITS.maxOpacityTurns}×; reduced motion = fade only`],
     ['Sound cue length', `≤ ${S.shortCueMaxMs} ms; ${S.longEvents.join(', ')} ≤ ${S.longCueMaxMs} ms; ≤ ${S.maxNotesPerCue} notes`],
     ['Sound note', `gain ≤ ${S.noteGainCap}; tones ${S.toneMinHz}–${S.toneMaxHz} Hz (a glide may end at ≤ ${S.glideMaxHz} Hz); noise band ≤ ${S.noiseMaxHz} Hz`],

@@ -22,6 +22,7 @@ import { builtinWins, DEFAULT_THEME, isSkeletonTheme, type BuiltinThemeKey } fro
 import { presetMotion, presetOf, EASINGS, motionPresetNames, type Easing } from '../../shared/themePackage/motion.ts';
 import { FONT_PRESETS, presetName, SHADOW_PRESETS, type FontPreset, type ShadowPreset } from '../../shared/themePackage/presets.ts';
 import { StoredThemePackage, THEME_PACKAGE_FORMAT, THEME_PACKAGE_VERSION, type ThemePackage, type ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import { ART_LIMITS } from '../../shared/themePackage/limits.ts';
 import { makeSoundPack } from '../../shared/themePackage/sound.ts';
 import { PACKAGE_COLOR_TOKENS, type ThemeColors } from '../../shared/themePackage/tokens.ts';
 import { derivedColors, FIXED_COLORS, packageArt } from '../../shared/themePackage/art.ts';
@@ -212,7 +213,8 @@ export function packageFromDefinition(def: ThemeDefinition, opts: { key: string;
     avatar: { ...def.avatar },
     icons: { ...def.icons },
     decoOpacity: def.decoOpacity,
-    patternOpacity: def.patternOpacity,
+    // A picture theme's tile may be stronger than a package's (S57b).
+    patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax),
     motion: { celebrate: motion('celebrate'), threshold: motion('threshold') },
     sounds: def.sounds === null ? null : ((def.soundParams ?? null) as ThemePackageSounds | null),
     celebration: { colors: [...def.celebration.colors] },

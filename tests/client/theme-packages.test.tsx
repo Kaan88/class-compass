@@ -25,6 +25,7 @@ import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { parseSvg, SVG_ATTRIBUTES, SVG_ELEMENTS, svgToString, type SvgNode } from '../../src/shared/themePackage/svg.ts';
 import { contrastFailures, CONTRAST_PAIRS, pairContrast } from '../../src/shared/themePackage/contrast.ts';
 import { isDerivedPackageToken, PACKAGE_COLOR_TOKENS, TRANSLUCENT_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
+import { ART_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { SOUND_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { soundPackProblems } from '../../src/shared/themePackage/sound.ts';
@@ -228,7 +229,9 @@ describe('package validator', () => {
       // Package version 1 has no field for the button and student radii or the band, so they fall back (S56g).
       const own = new Set(['--cc-radius-button', '--cc-radius-button-big', '--cc-radius-student', '--cc-band'].filter(() => def.shape.radiusButton !== undefined || def.derivedTokens !== undefined));
       const kept = (d: typeof def) => themeTokens(d).filter(([n]) => !own.has(n));
-      expect(kept(back)).toEqual(kept({ ...def, key: back.key }));
+      // The tile of a built-in picture theme may be stronger than a package's pattern (S57b): it leaves at the package's limit.
+      expect(pkg.patternOpacity).toBeLessThanOrEqual(ART_LIMITS.patternOpacityMax);
+      expect(kept(back)).toEqual(kept({ ...def, key: back.key, patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax) }));
       expect(back.motion).toEqual(def.motion);
       expect(back.sounds).toEqual(def.sounds);
       // A built-in key is never accepted in a package.

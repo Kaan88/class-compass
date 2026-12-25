@@ -37,6 +37,26 @@ img.cc-mascot {
   pointer-events: none;
 }
 
+/* A picker tile's own picture (S57b): in the top corner, with the tile's text kept clear of it. */
+.cc-preview__corner {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-end: 0.25rem;
+  width: 2rem;
+  height: 2rem;
+  max-width: none;
+  object-fit: contain;
+  pointer-events: none;
+}
+.cc-preview__corner[data-crop] {
+  border-radius: var(--cc-radius-sm);
+  object-fit: cover;
+  object-position: 100% 100%;
+}
+.cc-preview.cc-preview:has(> .cc-preview__corner) {
+  padding-inline-end: 2.4rem;
+}
+
 /* Forced colours and print: no theme pictures behind content. */
 @media (forced-colors: active) {
   .cc-backdrop.cc-backdrop--picture,
