@@ -827,7 +827,7 @@ device or the owner's look stays open until a person did it.
 **S56f Simple look** (D-330; THM-7; migration 0052)
 - [x] `classes.simple_look` (an added column, default off) in the Display page and the admin class editor, audited as `class.display`, copied by the year rollover, in `list_my_classes` and `list_classes`
 - [x] The classroom and the student page get `data-deco="simple"` (the student page follows the quietest class); the switch shows only for picture themes until S58a
-- [ ] A Full theme draws as Calm with Simple look on (e2e) and the visual gate against `A/shots4/deepsea-level-calm.png`: wait for S56a's `useDecoLevel` and S57b
+- [x] A Full theme draws as Calm with Simple look on (`e2e/class-display.spec.ts`, with Deep Sea) and the visual gate against `A/shots4/deepsea-level-calm.png` (2026-12-25, S57b, by the builder agent; the + of the student cards is a rounded square, a circle in the mockup)
 
 **S56h Theme approval emails** (D-351; THM-13, a provisional number; no migration)
 A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`).
@@ -857,7 +857,9 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 
 **S57a–f The six built-ins** (D-331 to D-336)
 - [ ] S57a Explorer as a picture theme (Compy moves into the folder)
-- [ ] S57b Deep Sea
+- [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
+- [ ] S57b: the Linux baselines `classroom-deepsea-en` (display and phone) from the CI workflow after the push
+- [ ] S57b: the owner signs off Deep Sea's first hall board render
 - [ ] S57c Football (3 px softWave or straight: both in the sheet for the owner)
 - [ ] S57d Arena
 - [ ] S57e Pop stage (stronger student strip)
