@@ -6,7 +6,7 @@
  * has nothing to read, so the checker is proven on wrong pictures too.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp, { type Sharp } from 'sharp';
@@ -24,7 +24,8 @@ import viteConfig from '../../vite.config.ts';
 
 const dirs: string[] = [];
 const tempDir = () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'cc-theme-pictures-'));
+  // The real path: Windows may give the temporary folder by its short name (RUNNER~1), which Vite cannot match with its root.
+  const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'cc-theme-pictures-')));
   dirs.push(dir);
   return dir;
 };
