@@ -10,8 +10,10 @@ import { generatedAvatar, type AvatarSpecValue } from '../../shared/avatars.ts';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { useAvatarEntry } from '../avatars/context.ts';
 import { avatarHue, initials as initialsOf } from '../../shared/text/turkish.ts';
+import type { DecoLevel } from '../../shared/themePackage/slots.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
+import type { ThemeDefinition } from '../themes/types.ts';
 import { Button } from './Button.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { IconCheck, IconClock, IconMinus, IconNote, IconPlus, IconStar, IconUserOff } from './icons.tsx';
@@ -462,25 +464,51 @@ export function fitCounterPieces(row: HTMLElement): void {
   row.toggleAttribute('data-pieces', row.clientWidth / Math.max(1, row.childElementCount) >= COUNTER_PIECE_MIN_PX);
 }
 
+/** The theme's two counter pieces at `level`, or null: both shapes must be there, else the squares stay (S56d, D-328). */
+export function counterPieces(def: ThemeDefinition, level: DecoLevel): { empty: string; filled: string } | null {
+  const empty = slotPicture(def, 'counter.empty', level);
+  const filled = slotPicture(def, 'counter.filled', level);
+  return empty && filled ? { empty, filled } : null;
+}
+
+/** A count at its widest: two digits at least, because a count can pass its limit. Digits are all as wide (tabular). */
+export const widestCount = (max: number): number => 10 ** (Math.max(2, String(max).length) - 1);
+
+const loadPicture = (src: string) =>
+  new Promise<void>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error(src));
+    img.src = src;
+  });
+
 /**
  * The counter row as the theme's pieces (S56d, D-328). The squares are still in the markup and the pieces lie
- * over them, so a narrow box, forced colours, print and a picture that cannot be loaded all show the squares.
+ * over them, so a narrow box, forced colours and print all show the squares. So does a picture that is still
+ * loading or cannot be loaded: the row changes only when both shapes are there, and a tap swaps a piece without
+ * an empty moment (`decoding="sync"`).
  */
 function CounterPieces({ segs, empty, filled }: { segs: boolean[]; empty: string; filled: string }) {
   const row = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const urls = `${empty} ${filled}`;
-  const drawn = failed !== urls;
+  const drawn = loaded === urls;
   useLayoutFit(row, (el) => (drawn ? fitCounterPieces(el) : el.removeAttribute('data-pieces')), [segs.length, drawn]);
-  // Both shapes at once: the first tap swaps a piece without an empty moment.
   useEffect(() => {
-    for (const src of [empty, filled]) new Image().src = src;
+    let alive = true;
+    Promise.all([empty, filled].map(loadPicture)).then(
+      () => (alive ? setLoaded(`${empty} ${filled}`) : undefined),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
   }, [empty, filled]);
   return (
     <div ref={row} className="cc-counterbar__segments cc-counterbar__segments--pictures" aria-hidden="true">
       {segs.map((on, i) => (
         <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined}>
-          {drawn ? <img className="cc-counterbar__piece" src={on ? filled : empty} alt="" decoding="async" draggable={false} onError={() => setFailed(urls)} /> : null}
+          {drawn ? <img className="cc-counterbar__piece" src={on ? filled : empty} alt="" decoding="sync" draggable={false} onError={() => setLoaded(null)} /> : null}
         </span>
       ))}
     </div>
@@ -498,8 +526,10 @@ export function CounterBar({ value, max, label, colour = 'accent', reached = fal
   const segs = Array.from({ length: Math.max(1, max) }, (_, i) => i < value);
   const theme = useTheme();
   const level = useDecoLevel();
-  const empty = pieces ? slotPicture(theme, 'counter.empty', level) : null;
-  const filled = pieces ? slotPicture(theme, 'counter.filled', level) : null;
+  const own = pieces ? counterPieces(theme, level) : null;
+  // With pieces the label keeps the width of its widest text: "9 / 10" to "10 / 10" must not narrow the row and
+  // swap all pieces for squares in front of the class.
+  const widest = own ? `${widestCount(max)} / ${max}` : undefined;
   return (
     <div
       className="cc-counterbar"
@@ -512,8 +542,8 @@ export function CounterBar({ value, max, label, colour = 'accent', reached = fal
       data-colour={colour}
       data-reached={reached ? '' : undefined}
     >
-      {empty && filled ? (
-        <CounterPieces segs={segs} empty={empty} filled={filled} />
+      {own ? (
+        <CounterPieces segs={segs} empty={own.empty} filled={own.filled} />
       ) : (
         <div className="cc-counterbar__segments" aria-hidden="true">
           {segs.map((on, i) => (
@@ -521,7 +551,7 @@ export function CounterBar({ value, max, label, colour = 'accent', reached = fal
           ))}
         </div>
       )}
-      <span className="cc-counterbar__label" aria-hidden="true">
+      <span className="cc-counterbar__label" data-widest={widest} aria-hidden="true">
         {value} / {max}
       </span>
     </div>

@@ -251,6 +251,16 @@ export function textureContrastFailures(colors: ThemeColors, texture: string): C
   });
 }
 
+/**
+ * The thin line the engine draws round a counter piece at Full: `layers` drop shadows of `radius` px in `token`,
+ * on top of each other. Pale art reaches 3:1 on the card with it, and dark art hardly changes.
+ * `styles/themes/surfaces.css` draws the same; a test keeps the two equal, and `scripts/pieceContrast.ts`
+ * measures the drawn piece.
+ */
+export const PIECE_OUTLINE = { token: 'border-strong' as const satisfies ColorToken, radius: 0.5, layers: 3 };
+/** At least this share of the way round a piece must reach `AA_LARGE` (3:1) on the textured card. */
+export const PIECE_OUTLINE_SHARE = 0.9;
+
 // ---------------------------------------------------------------- derived-only tokens (S56a, D-322)
 /**
  * Pairs of the derived-only tokens (computed, never listed in a package): the top bar text on `band`,

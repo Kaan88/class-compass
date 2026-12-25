@@ -3,18 +3,25 @@
  * Picture surfaces (S56d, D-328; THM-7):
  * - counter pieces, the surface texture and the student page's idle mascot draw at Full only, the strip from
  *   Balanced; Simple look and every v1 theme draw none of them;
- * - the pieces need 28 px each, and the plain squares stay in the markup under them;
+ * - the pieces need 28 px each and both pictures loaded, and the plain squares stay in the markup under them;
  * - text on the textured card still passes every contrast pair of `surface`;
  * - illustrations keep the app's 10:7 box, and the scene of the hall board and the scorer is a picture or nothing;
  * - the review signal is honoured only next to `testHooks: true`.
  * The picture theme is a test patch over a built-in key (fictional URLs); fictional data only.
  */
+import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { homeSlots, slotOfBuiltFile } from '../../e2e/pictureFixture.ts';
+import { BoardApp } from '../../src/client/board/BoardApp.tsx';
 import { setDisplay } from '../../src/client/lib/display.ts';
+import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { readTestSignal } from '../../src/client/lib/testSignal.ts';
+import { NewCounterForm } from '../../src/client/routes/teacher/Counters.tsx';
+import { ScorerApp } from '../../src/client/scorer/ScorerApp.tsx';
 import StudentStrip from '../../src/client/student/StudentStrip.tsx';
 import { ThemeStrip } from '../../src/client/student/StudentApp.tsx';
 import { STRIP_DEFAULTS, themeTokens } from '../../src/client/themes/css.ts';
@@ -24,8 +31,10 @@ import { forcedDecoLevel, setReviewState, type ReviewPatch } from '../../src/cli
 import { ThemeScene } from '../../src/client/themes/Scene.tsx';
 import { SurfaceTexture } from '../../src/client/themes/SurfaceTexture.tsx';
 import { COUNTER_PIECE_MIN_PX, CounterBar, fitCounterPieces } from '../../src/client/ui/Students.tsx';
+import { translate } from '../../src/shared/i18n/index.ts';
 import { blendHex, contrast, TEXTURE_SURFACE_SHARE, textureContrastFailures } from '../../src/shared/themePackage/contrast.ts';
 import type { DecoLevel } from '../../src/shared/themePackage/slots.ts';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 
 const P = (name: string) => `/assets/${name}-T3st.webp`;
 const PICTURES = {
@@ -43,21 +52,48 @@ const LEVELS: readonly DecoLevel[] = ['calm', 'balanced', 'full'];
 /** `animals` as a picture theme at `level`; it is also the display's theme here. */
 const pictureTheme = (level: DecoLevel, extra: Partial<ReviewPatch> = {}) => setReviewState({ on: true, level: null, patches: new Map([['animals', { level, pictures: PICTURES, ...extra }]]) });
 
-beforeEach(() => setDisplay({ theme: 'animals', simpleLook: false }));
+/** Pictures the page asked for with `new Image()`: a test says when each arrives. */
+let asked: Array<{ src: string; onload?: () => void; onerror?: () => void }> = [];
+const arrive = (src: string, how: 'onload' | 'onerror' = 'onload') =>
+  act(async () => {
+    for (const img of asked) if (img.src === src) img[how]?.();
+  });
+
+beforeEach(() => {
+  asked = [];
+  vi.stubGlobal(
+    'Image',
+    class {
+      src = '';
+      constructor() {
+        asked.push(this);
+      }
+    },
+  );
+  setDisplay({ theme: 'animals', simpleLook: false });
+});
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   setReviewState({ on: false, level: null, patches: new Map() });
   setDisplay({ theme: 'explorer', simpleLook: false });
 });
 
 const Bar = () => <CounterBar value={4} max={10} label="Turkish reminders" pieces />;
+/** Draws the bar and lets both pieces arrive. */
+async function drawBar(bar = <Bar />) {
+  const r = render(bar);
+  await arrive(PICTURES['counter.empty']);
+  await arrive(PICTURES['counter.filled']);
+  return r;
+}
 const pieces = (root: HTMLElement) => [...root.querySelectorAll<HTMLImageElement>('.cc-counterbar__piece')].map((i) => i.getAttribute('src'));
 
 describe('counter pieces (THM-7)', () => {
-  it('draw at Full only, filled and empty as different pictures; the squares stay under them', () => {
+  it('draw at Full only, filled and empty as different pictures; the squares stay under them', async () => {
     for (const level of LEVELS) {
       pictureTheme(level);
-      const { container, unmount } = render(<Bar />);
+      const { container, unmount } = await drawBar();
       expect(pieces(container), level).toEqual(level === 'full' ? [...Array(4).fill(PICTURES['counter.filled']), ...Array(6).fill(PICTURES['counter.empty'])] : []);
       expect(container.querySelectorAll('.cc-counterbar__seg'), level).toHaveLength(10);
       expect(container.querySelectorAll('.cc-counterbar__seg[data-on]'), level).toHaveLength(4);
@@ -66,21 +102,22 @@ describe('counter pieces (THM-7)', () => {
     }
   });
 
-  it('never under Simple look, for a v1 theme, for one missing shape, or where the caller did not ask', () => {
+  it('never under Simple look, for a v1 theme, for one missing shape, or where the caller did not ask', async () => {
     pictureTheme('full');
     act(() => setDisplay({ simpleLook: true }));
-    expect(pieces(render(<Bar />).container)).toEqual([]);
+    expect(pieces((await drawBar()).container)).toEqual([]);
     act(() => setDisplay({ simpleLook: false }));
     cleanup();
-    expect(pieces(render(<CounterBar value={4} max={10} label="x" />).container)).toEqual([]);
+    expect(pieces((await drawBar(<CounterBar value={4} max={10} label="x" />)).container)).toEqual([]);
     cleanup();
     pictureTheme('full', { pictures: { 'counter.filled': PICTURES['counter.filled'] } });
-    expect(pieces(render(<Bar />).container)).toEqual([]);
+    expect(pieces((await drawBar()).container)).toEqual([]);
     cleanup();
     act(() => setDisplay({ theme: 'explorer' }));
-    const v1 = render(<Bar />).container.innerHTML;
+    const v1 = (await drawBar()).container.innerHTML;
     expect(v1).not.toContain('<img');
     expect(v1).not.toContain('--pictures');
+    expect(v1).not.toContain('data-widest');
   });
 
   it('need 28 px each: a long counter or a narrow box keeps the squares', () => {
@@ -97,13 +134,49 @@ describe('counter pieces (THM-7)', () => {
     expect(row(600, 30)).toBe(false);
   });
 
-  it('a picture that cannot be loaded leaves the squares', () => {
+  it('come only when both pictures have loaded: a slow, hanging or missing one leaves the squares', async () => {
+    // jsdom has no layout: every row is wide enough here.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    try {
+      pictureTheme('full');
+      const { container, unmount } = render(<Bar />);
+      const drawn = () => container.querySelector('[data-pieces]') !== null;
+      expect(drawn()).toBe(false);
+      await arrive(PICTURES['counter.empty']);
+      expect(drawn()).toBe(false);
+      expect(pieces(container)).toEqual([]);
+      await arrive(PICTURES['counter.filled']);
+      expect(drawn()).toBe(true);
+      expect(pieces(container)).toHaveLength(10);
+      // A piece that fails later takes the whole row back to squares.
+      fireEvent.error(container.querySelector('.cc-counterbar__piece')!);
+      expect(drawn()).toBe(false);
+      expect(pieces(container)).toEqual([]);
+      expect(container.querySelectorAll('.cc-counterbar__seg[data-on]')).toHaveLength(4);
+      unmount();
+
+      asked = [];
+      const missing = render(<Bar />);
+      await arrive(PICTURES['counter.empty']);
+      await arrive(PICTURES['counter.filled'], 'onerror');
+      expect(missing.container.querySelector('[data-pieces]')).toBeNull();
+      expect(pieces(missing.container)).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('the label keeps room for its widest text, so no tap narrows the row', () => {
     pictureTheme('full');
-    const { container } = render(<Bar />);
-    fireEvent.error(container.querySelector('.cc-counterbar__piece')!);
-    expect(pieces(container)).toEqual([]);
-    expect(container.querySelector('[data-pieces]')).toBeNull();
-    expect(container.querySelectorAll('.cc-counterbar__seg[data-on]')).toHaveLength(4);
+    const widest = (value: number, max: number) => {
+      const { container, unmount } = render(<CounterBar value={value} max={max} label="x" pieces />);
+      const w = container.querySelector('.cc-counterbar__label')!.getAttribute('data-widest');
+      unmount();
+      return w;
+    };
+    expect([0, 9, 10].map((v) => widest(v, 10))).toEqual(['10 / 10', '10 / 10', '10 / 10']);
+    // One past a one-digit limit is two digits.
+    expect([8, 9, 10].map((v) => widest(v, 9))).toEqual(['10 / 9', '10 / 9', '10 / 9']);
   });
 });
 
@@ -211,6 +284,112 @@ describe('illustration slots and scenes', () => {
     cleanup();
     expect(render(<ThemeScene theme={v1.key} picturesOnly documentFlag />).container.innerHTML).toBe('');
     expect(document.documentElement.hasAttribute('data-scene')).toBe(false);
+  });
+});
+
+describe('the scene of the hall board and the scorer waits for their data (D-328)', () => {
+  /** Every picture an `<img>` of the page was given, also one that was replaced at once. */
+  const watchPictures = () => {
+    const seen = new Set<string>();
+    const note = (n: Node) => {
+      if (n instanceof Element) for (const img of [n, ...n.querySelectorAll('img')]) if (img.getAttribute('src')) seen.add(img.getAttribute('src')!);
+    };
+    const mo = new MutationObserver((ms) => ms.forEach((m) => (m.type === 'attributes' ? seen.add(m.oldValue ?? '') : m.addedNodes.forEach(note), note(m.target))));
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'], attributeOldValue: true });
+    return { seen, stop: () => mo.disconnect() };
+  };
+  const OWN = P('scene-animals');
+  const DEFAULT = P('scene-default');
+  /** Both the default theme and the board's own are picture themes, as from S57 on. */
+  const bothThemes = () =>
+    setReviewState({
+      on: true,
+      level: null,
+      patches: new Map([
+        [DEFAULT_THEME, { level: 'full', pictures: { 'scene.back': DEFAULT } }],
+        ['animals', { level: 'full', pictures: { 'scene.back': OWN } }],
+      ]),
+    });
+  const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', etag: '"1"' } });
+
+  const BOARD = { version: '1', enabled: false, language: 'en', theme: 'animals', sound: false };
+  const ME = { id: 'sc1', locale: 'en', theme: 'animals', timezone: 'Europe/Istanbul', label: 'Hall', enabled: true, undoWindowMinutes: 5 };
+  const PAGES = {
+    board: { data: BOARD, page: () => <BoardApp token={null} /> },
+    scorer: {
+      data: ME,
+      page: () => (
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <ScorerApp token={null} installed={false} />
+        </QueryClientProvider>
+      ),
+    },
+  };
+
+  for (const [name, { data, page }] of Object.entries(PAGES)) {
+    it(`${name}: no scene before the data, then only its own theme's`, async () => {
+      let send: (r: Response) => void = () => undefined;
+      const first = new Promise<Response>((r) => (send = r));
+      vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => (/\/(?:board|me)$/u.test(String(url)) ? first : new Promise<Response>(() => undefined))));
+      setDisplay({ theme: DEFAULT_THEME });
+      bothThemes();
+      const watch = watchPictures();
+      try {
+        const { container } = render(page());
+        await act(async () => new Promise((r) => setTimeout(r, 20)));
+        expect(container.querySelector('.cc-scene')).toBeNull();
+        expect(document.documentElement.hasAttribute('data-scene')).toBe(false);
+        await act(async () => send(answer(data)));
+        await waitFor(() => expect(container.querySelector('.cc-scene img')?.getAttribute('src')).toBe(OWN));
+        expect([...watch.seen]).not.toContain(DEFAULT);
+      } finally {
+        watch.stop();
+      }
+    });
+  }
+
+  it('a theme that is not registered yet draws nothing, never the default theme’s scene', () => {
+    bothThemes();
+    expect(render(<ThemeScene picturesOnly theme={DEFAULT_THEME} />).container.innerHTML).toContain(DEFAULT);
+    cleanup();
+    expect(render(<ThemeScene theme={'imported-later' as never} picturesOnly documentFlag />).container.innerHTML).toBe('');
+  });
+});
+
+describe('the line under a counter’s Colour (D-328)', () => {
+  const context = (over: object) => ({ contexts: [{ id: 'c1', classId: 'k1', className: '3-A', subjectId: 's1', subjectName: { en: 'English' }, theme: 'animals', simpleLook: false, timezone: 'Europe/Istanbul', mainLanguage: 'en', secondLanguageEnabled: true, ...over }] });
+  const hint = (over: object, locale: 'en' | 'tr' = 'en') => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    client.setQueryData(['classroom', 'contexts'], context(over));
+    const { container, unmount } = render(
+      <QueryClientProvider client={client}>
+        <I18nProvider locale={locale}>
+          <NewCounterForm contextId="c1" onDone={() => undefined} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const text = container.textContent ?? '';
+    unmount();
+    return text.includes(translate(locale, 'counters.colourHint'));
+  };
+
+  it('shows only for a class whose theme draws its own pieces', () => {
+    pictureTheme('full');
+    expect(hint({})).toBe(true);
+    expect(hint({}, 'tr')).toBe(true);
+    expect(hint({ simpleLook: true })).toBe(false);
+    expect(hint({ theme: 'explorer' })).toBe(false);
+    pictureTheme('balanced');
+    expect(hint({})).toBe(false);
+  });
+});
+
+describe('the student page’s allowed pictures (e2e helper)', () => {
+  it('reads the slot from a built file, and allows only what the level draws', () => {
+    const url = (name: string) => `https://school.example/assets/${name}`;
+    expect(['scene.back-B1_x-9aZ.webp', 'scene.strip-B1xx9aZ0.webp', 'pattern--1xx9aZ0.webp', 'celebration.sprites.2-B1xx9aZ0.webp', 'compy-idle-B1xx9aZ0.webp', 'pattern.webp'].map((n) => slotOfBuiltFile(url(n)))).toEqual(['scene.back', 'scene.strip', 'pattern', 'celebration.sprites', null, null]);
+    expect([homeSlots('calm'), homeSlots('balanced'), homeSlots('full'), homeSlots('full', (s) => s !== 'scene.strip')]).toEqual([['pattern'], ['pattern', 'scene.strip'], ['mascot.idle', 'pattern', 'scene.strip'], ['mascot.idle', 'pattern']]);
   });
 });
 

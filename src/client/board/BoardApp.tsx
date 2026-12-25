@@ -356,7 +356,7 @@ export function BoardApp({ token }: { token: string | null }) {
   useIdleCursor();
   return (
     <I18nProvider locale={locale}>
-      <ThemeScene picturesOnly documentFlag />
+      {board ? <ThemeScene theme={board.theme} picturesOnly documentFlag /> : null}
       <ThemeBackdrop />
       <Inner phase={phase} board={board} live={live} />
       <CelebrationLayer />

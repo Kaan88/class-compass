@@ -596,7 +596,7 @@ the student page strip and mascot, illustration slots, the hall board backdrop.
 - Student page: lazy `StudentStrip` above the greeting (Balanced), the idle mascot in its own slot at Full; strip strength per theme (`stripStrength`); never behind text; `aria-hidden`.
 - Illustration slots sized by the app in `Feedback.tsx` (empty state), `Lock.tsx`, Start and End lesson.
 - Hall board (`BoardApp.tsx`, the backdrop lines) and scorer: backdrop from the board theme's scene at its level.
-- **Student picture budget, measured at run time:** `e2e/student-pictures.spec.ts` logs the image requests of the student home at 390×844 for each picture theme (fixtures until S57, then the six) at Balanced and Full: theme pictures ≤ 200 KB, none render-blocking, never the desktop scene; celebration pictures load only when a celebration fires and are not counted (they are checked to be absent from the first load). `scripts/student-budget.ts` keeps the static part: `StudentApp` imports no registry art statically.
+- **Student picture budget, measured at run time:** `e2e/student-pictures.spec.ts` logs the image requests of the student home at 390×844 for each picture theme (fixtures until S57, then the six) at Balanced and Full: theme pictures ≤ 200 KB, exactly the slots the level draws (so never the desktop scene); celebration pictures load only when a celebration fires and are not counted (they are checked to be absent from the first load). `scripts/student-budget.ts` keeps the static part: `StudentApp` imports no registry art statically, and nothing preloads a picture or names one in a stylesheet, so none is render-blocking.
 - `@media print` hides scene, band, texture, ambient, strip, accent and counters' pictures.
 
 **Out of scope.** Frames, placement, per-theme art.
@@ -622,6 +622,22 @@ the student page strip and mascot, illustration slots, the hall board backdrop.
 - **For S56c:** the band and the picture ambient need their own print and forced-colours rule (`@media print` hides scene, pattern, texture, strip and counter pictures here).
 - **For S57f (the rainbow and the sun of Strawberry Milk):** at the default strip position a phone shows neither. At strength 1 and position 35 (in the `strawberry-milk` fixture, `e2e/review/fixtures.ts`) both show, but faintly: they stand in the outer tenth of the scene, where the strip fades out. A strip of its own with the two nearer the middle would show them clearly.
 - **For S57c to S57e:** at the default values Football's and Pop stage's strips are strong; Arena's is mostly plain blue with the track along the bottom edge.
+- **For S57a to S57f (the counter pieces' contrast, review 2026-12-25):** no theme needs a darker outline in its art; the engine's thin line (D-328) is enough for all six. Measured on the source art with `scripts/pieceContrast.ts`: the share of the piece's outline with 3:1 on the textured card, at 28 / 32 / 36 px, and the middle contrast at 28 px. The rule is 90 % with the line. Should a design round change `border-strong`, `surface` or the texture, `tests/scripts/theme-counter.test.ts` says whether the pieces still pass.
+
+  | Theme | Piece | Art alone | With the engine's line |
+  |---|---|---|---|
+  | Explorer | empty | 0 / 3 / 48 %, 2.45:1 | 100 / 100 / 100 %, 5.01:1 |
+  | | filled | 100 / 100 / 100 %, 6.11:1 | 100 / 100 / 100 %, 6.51:1 |
+  | Deep Sea | empty | 0 / 18 / 69 %, 2.50:1 | 100 / 100 / 100 %, 3.99:1 |
+  | | filled | 43 / 80 / 100 %, 2.95:1 | 100 / 100 / 100 %, 5.24:1 |
+  | Football | empty | 100 / 100 / 100 %, 9.27:1 | 100 / 100 / 100 %, 9.29:1 |
+  | | filled | 100 / 100 / 100 %, 9.37:1 | 100 / 100 / 100 %, 8.87:1 |
+  | Arena | empty | 100 / 100 / 100 %, 4.59:1 | 100 / 100 / 100 %, 7.36:1 |
+  | | filled | 100 / 100 / 100 %, 8.76:1 | 100 / 100 / 100 %, 10.54:1 |
+  | Pop stage | empty | 100 / 100 / 100 %, 6.42:1 | 100 / 100 / 100 %, 7.38:1 |
+  | | filled | 100 / 100 / 100 %, 9.28:1 | 100 / 100 / 100 %, 9.43:1 |
+  | Strawberry Milk | empty | 0 / 6 / 4 %, 2.20:1 | 95 / 100 / 100 %, 4.18:1 |
+  | | filled | 65 / 76 / 70 %, 3.32:1 | 100 / 100 / 100 %, 4.71:1 |
 
 ---
 

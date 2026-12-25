@@ -878,6 +878,7 @@ export const en = {
   'counters.period.term': 'every term',
   'counters.period.never': 'never',
   'counters.colour': 'Colour',
+  'counters.colourHint': 'Colour: on the classroom screen this class’s theme shows its own pictures. The colour is seen where plain squares are shown.',
   'counters.colour.accent': 'Class theme colour',
   'counters.colour.teal': 'Teal',
   'counters.colour.plum': 'Plum',

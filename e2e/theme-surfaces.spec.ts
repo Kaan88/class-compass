@@ -2,7 +2,7 @@
  * Picture surfaces in the staff app and on the hall board (S56d, D-328; THM-7, UX-6), drawn with a generated
  * picture theme (`pictureFixture.ts`) on the demo school:
  * - the class counter: pieces of at least 28 px at Full, squares at Balanced, in forced colours and in print, all
- *   in a row of the same height;
+ *   in a row of the same height; at the class displays no piece lies over the next, at 9 of 10 and at the limit;
  * - the texture is on the cards at Full only, and never in print or forced colours; axe clean on the board;
  * - print of the board and of a report: no scene, pattern or texture;
  * - the hall board and the scorer show the scene at their level, with every text on a surface; the hall board
@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { api, ensurePin, login } from './helpers.ts';
 import { drawPictureTheme } from './pictureFixture.ts';
 
@@ -40,8 +40,8 @@ const counterLook = (page: Page) =>
   });
 const cardImage = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector('.cc-student-card')!).backgroundImage);
 
-async function openBoard(browser: Browser, level: 'balanced' | 'full') {
-  const ctx = await browser.newContext(DISPLAY);
+async function openBoard(browser: Browser, level: 'balanced' | 'full', display: Pick<BrowserContextOptions, 'viewport' | 'deviceScaleFactor'> = {}) {
+  const ctx = await browser.newContext({ ...DISPLAY, ...display });
   await drawPictureTheme(ctx, { level });
   const page = await ctx.newPage();
   await login(page, 'english');
@@ -92,6 +92,67 @@ test('the board: counter pieces and texture at Full; squares and plain cards at 
     }
   } finally {
     await endActiveLessons(teacher);
+  }
+});
+
+/** The counter's row and its pieces, and where a piece lies over the next one or past the row. */
+const pieceRow = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector('.cc-counter__row .cc-counterbar__segments')!;
+    const box = row.getBoundingClientRect();
+    const shown = [...row.querySelectorAll('.cc-counterbar__piece')].map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0);
+    return {
+      width: box.width,
+      pieces: shown.length,
+      smallest: Math.min(...shown.map((r) => r.width)),
+      over: shown.flatMap((r, i) => ((shown[i + 1] && r.right > shown[i + 1]!.left + 0.1) || r.left < box.left - 0.1 || r.right > box.right + 0.1 ? [i] : [])),
+    };
+  });
+
+test('ten pieces at the class displays, also beside Class Points: none over another or past the row, and the tap that reaches the limit changes nothing else', async ({ page: teacher, browser }) => {
+  test.setTimeout(240_000);
+  await login(teacher, 'english');
+  await ensurePin(teacher);
+  const c3A = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+  const modules = `/api/teacher/contexts/${c3A.id}/modules`;
+  const points = ((await api(teacher, 'GET', modules)).body.modules as Array<{ module: string; enabled: boolean; config: unknown }>).find((m) => m.module === 'classPoints');
+  const classPoints = async (enabled: boolean) => expect((await api(teacher, 'PUT', `${modules}/classPoints`, { enabled, config: points?.config ?? null })).status).toBe(200);
+  const command = (type: string, lessonId: string | null, payload: object) => ({ opId: randomUUID(), type, contextId: c3A.id, ...(lessonId ? { lessonId } : {}), payload: { contextId: c3A.id, ...(lessonId ? { lessonId } : {}), ...payload } });
+  const english = ((await api(teacher, 'GET', `/api/teacher/contexts/${c3A.id}/counters`)).body.counters as Array<{ id: string; kind: string }>).find((c) => c.kind === 'english_reminders')!;
+  /** A new lesson with the class counter at 9 of 10. */
+  const atNine = async () => {
+    await endActiveLessons(teacher);
+    const started = await api(teacher, 'POST', '/api/commands', { commands: [command('lesson.start', null, { othersPresent: true, attendance: [] })] });
+    const lessonId = started.body.results[0].result.lessonId as string;
+    const taps = await api(teacher, 'POST', '/api/commands', { commands: Array.from({ length: 9 }, () => command('counter.tap', lessonId, { counterId: english.id })) });
+    expect(taps.body.results.every((r: { ok: boolean }) => r.ok)).toBe(true);
+  };
+  try {
+    for (const beside of [false, true]) {
+      await classPoints(beside);
+      for (const [width, height, deviceScaleFactor] of [[1536, 703, 1.25], [1536, 864, 1.25], [1920, 1080, 1]] as const) {
+        const name = `${width}x${height}${beside ? ' beside Class Points' : ''}`;
+        await atNine();
+        const { ctx, page } = await openBoard(browser, 'full', { viewport: { width, height }, deviceScaleFactor });
+        try {
+          const count = page.getByTestId('counter-supporting');
+          await expect(count).toHaveText('9 / 10 Turkish reminders');
+          await expect(page.locator('[data-pieces]')).toHaveCount(1);
+          const nine = await pieceRow(page);
+          expect(nine, name).toMatchObject({ pieces: 10, over: [] });
+          expect(nine.smallest, name).toBeGreaterThanOrEqual(27.9);
+          await page.getByRole('button', { name: 'Class: add one to Our English Time' }).click();
+          await expect(count).toHaveText('10 / 10 Turkish reminders');
+          const ten = await pieceRow(page);
+          expect(ten, `${name}, at the limit`).toMatchObject({ pieces: 10, over: [], width: expect.closeTo(nine.width, 0), smallest: expect.closeTo(nine.smallest, 0) });
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+  } finally {
+    await endActiveLessons(teacher);
+    await classPoints(points?.enabled ?? false);
   }
 });
 

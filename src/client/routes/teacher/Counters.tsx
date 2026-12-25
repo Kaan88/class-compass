@@ -7,7 +7,7 @@
  * - History: per-student counts per week with explicit week ranges in the class timezone; counts
  *   only, no scores or rankings (RPT-5).
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { historyCell } from '../../../domain/counters.ts';
@@ -20,11 +20,12 @@ import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { SENSITIVE } from '../../lib/queryClient.ts';
 import { useRun } from '../../lib/useRun.ts';
+import { decoLevelOf, useTheme } from '../../themes/index.tsx';
 import { Button, buttonClass } from '../../ui/Button.tsx';
 import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconArchive, IconCalendar, IconPlus, IconX } from '../../ui/icons.tsx';
-import { Avatar, CounterBar, MetricCell } from '../../ui/Students.tsx';
+import { Avatar, CounterBar, counterPieces, MetricCell } from '../../ui/Students.tsx';
 import { StudentName } from '../../ui/StudentName.tsx';
 import { LangFields, useEditorLocales } from '../../ui/LangFields.tsx';
 import type { ClassLocale } from '../../../shared/classLanguage.ts';
@@ -40,6 +41,18 @@ function useContexts() {
   const q = useQuery({ queryKey: CONTEXTS_KEY, queryFn: () => call(School.myContexts, {}) });
   const items = (q.data?.contexts ?? []).map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}`, timezone: c.timezone }));
   return { q, items };
+}
+
+/**
+ * The line under Colour (S56d, D-328): only when the class's theme draws its own counter pieces, which the chosen
+ * colour does not change. A v1 theme, a theme below Full and a class with Simple look show the colour, so no line.
+ */
+function useColourHint(contextId: string): string | undefined {
+  const { t } = useI18n();
+  const q = useQuery({ queryKey: CONTEXTS_KEY, queryFn: () => call(School.myContexts, {}) });
+  const ctx = q.data?.contexts.find((c) => c.id === contextId);
+  const theme = useTheme(ctx?.theme);
+  return ctx && counterPieces(theme, decoLevelOf(theme, ctx.simpleLook)) ? t('counters.colourHint') : undefined;
 }
 
 const scopeKey = (s: CounterScope) => `counters.scope.${s}` as MessageKey;
@@ -111,6 +124,8 @@ function CounterEditor({ counter, onDone }: { counter: Cn.CounterConfig; onDone:
   const { t, locale } = useI18n();
   const run = useRun();
   const locales = useEditorLocales([counter.contextId]);
+  const colourHint = useColourHint(counter.contextId);
+  const colourHintId = useId();
   const [d, setD] = useState<Draft>(() => draftOf(counter));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const setResponse = (i: number, patch: Partial<ResponseDraft>) => set({ responses: d.responses.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
@@ -167,8 +182,13 @@ function CounterEditor({ counter, onDone }: { counter: Cn.CounterConfig; onDone:
         <Select label={t('counters.scope')} value={d.scope} onChange={(v) => set({ scope: v as CounterScope })} items={COUNTER_SCOPES.map((s) => ({ id: s, label: t(scopeKey(s)) }))} />
         <TextField label={t('counters.segments')} inputMode="numeric" value={d.segments} onChange={(segments) => set({ segments })} errorMessage={segments === null ? t('counters.segmentsInvalid') : null} />
         <Select label={t('counters.resetPeriod')} value={d.period} onChange={(v) => set({ period: v as ResetPeriod })} items={RESET_PERIODS.map((p) => ({ id: p, label: t(periodKey(p)) }))} />
-        <Select label={t('counters.colour')} value={d.colour} onChange={(v) => set({ colour: v as CounterColour })} items={COUNTER_COLOURS.map((c) => ({ id: c, label: t(colourKey(c)) }))} />
+        <Select label={t('counters.colour')} value={d.colour} onChange={(v) => set({ colour: v as CounterColour })} items={COUNTER_COLOURS.map((c) => ({ id: c, label: t(colourKey(c)) }))} describedBy={colourHint ? colourHintId : undefined} />
       </div>
+      {colourHint ? (
+        <p id={colourHintId} className="cc-field__hint">
+          {colourHint}
+        </p>
+      ) : null}
       <h3 className="cc-h2">{t('counters.levels')}</h3>
       <p className="cc-muted">{t('counters.levelsHint')}</p>
       <div className="cc-row" style={{ alignItems: 'flex-start' }}>
@@ -228,10 +248,12 @@ function CounterEditor({ counter, onDone }: { counter: Cn.CounterConfig; onDone:
   );
 }
 
-function NewCounterForm({ contextId, onDone }: { contextId: string; onDone: () => void }) {
+export function NewCounterForm({ contextId, onDone }: { contextId: string; onDone: () => void }) {
   const { t } = useI18n();
   const run = useRun();
   const locales = useEditorLocales([contextId]);
+  const colourHint = useColourHint(contextId);
+  const colourHintId = useId();
   const [en, setEn] = useState('');
   const [tr, setTr] = useState('');
   const [scope, setScope] = useState<CounterScope>('both');
@@ -260,8 +282,13 @@ function NewCounterForm({ contextId, onDone }: { contextId: string; onDone: () =
         <Select label={t('counters.scope')} value={scope} onChange={(v) => setScope(v as CounterScope)} items={COUNTER_SCOPES.map((s) => ({ id: s, label: t(scopeKey(s)) }))} />
         <TextField label={t('counters.segments')} inputMode="numeric" value={segments} onChange={setSegments} errorMessage={seg === null ? t('counters.segmentsInvalid') : null} />
         <Select label={t('counters.resetPeriod')} value={period} onChange={(v) => setPeriod(v as ResetPeriod)} items={RESET_PERIODS.map((p) => ({ id: p, label: t(periodKey(p)) }))} />
-        <Select label={t('counters.colour')} value={colour} onChange={(v) => setColour(v as CounterColour)} items={COUNTER_COLOURS.map((c) => ({ id: c, label: t(colourKey(c)) }))} />
+        <Select label={t('counters.colour')} value={colour} onChange={(v) => setColour(v as CounterColour)} items={COUNTER_COLOURS.map((c) => ({ id: c, label: t(colourKey(c)) }))} describedBy={colourHint ? colourHintId : undefined} />
       </div>
+      {colourHint ? (
+        <p id={colourHintId} className="cc-field__hint">
+          {colourHint}
+        </p>
+      ) : null}
       <p className="cc-muted">{t('counters.newHint')}</p>
       <div className="cc-dialog__actions">
         <Button onPress={onDone}>{t('common.cancel')}</Button>

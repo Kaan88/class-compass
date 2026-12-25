@@ -1,8 +1,8 @@
 /**
  * The student page of a picture theme on a phone (S56d, D-328; THM-7, UX-2, UX-6), at 390×844:
  * - the picture budget, measured from what the page asks for: at Balanced the strip and the pattern, at Full the
- *   idle mascot too, together at most 200 KB; none blocks the first render; never the classroom's scene, and no
- *   celebration picture. The review fixtures are measured with every slot at its byte limit (`pictureFixture.ts`),
+ *   idle mascot too, together at most 200 KB; nothing else, so never the classroom's scene and no
+ *   celebration picture (that none can hold back the first render is the build's check, `scripts/student-budget.ts`). The review fixtures are measured with every slot at its byte limit (`pictureFixture.ts`),
  *   every finished picture theme (from S57) with its own files;
  * - the strip and the mascot stand in the flow above the greeting and under no text; axe clean; with 200 % text in
  *   English and Turkish nothing runs off the side; hidden in print and in forced colours.
@@ -14,7 +14,7 @@ import { PICTURE_BUDGETS } from '../src/shared/themePackage/slots.ts';
 import { isSelectableTheme } from '../src/shared/themes.ts';
 import { THEMES } from '../src/client/themes/registry.ts';
 import { api, ensurePin, login, setTextScale, studentLinkUrl } from './helpers.ts';
-import { drawPictureTheme, slotOfUrl } from './pictureFixture.ts';
+import { drawPictureTheme, homeSlots, slotOfBuiltFile, slotOfUrl } from './pictureFixture.ts';
 import { FIXTURES } from './review/fixtures.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
@@ -54,26 +54,18 @@ async function openHome(browser: Browser, draw?: { fixture: string; level: Level
   return { ctx, page, pictures: () => Promise.all(loads) };
 }
 
-/** Pictures the browser held the first render back for. */
-const blocking = (page: Page) =>
-  page.evaluate(() =>
-    (performance.getEntriesByType('resource') as Array<PerformanceResourceTiming & { renderBlockingStatus?: string }>)
-      .filter((e) => /\.(?:webp|png|jpe?g|avif)(?:$|\?)/u.test(e.name) && e.renderBlockingStatus === 'blocking')
-      .map((e) => e.name),
-  );
 
 for (const fixture of Object.keys(FIXTURES))
   for (const level of ['balanced', 'full'] as const) {
     test(`${fixture} at ${level}: the home loads only its own pictures, within 200 KB (D-328)`, async ({ browser }) => {
-      const { ctx, page, pictures } = await openHome(browser, { fixture, level });
+      const { ctx, pictures } = await openHome(browser, { fixture, level });
       try {
         const theme = (await pictures()).flatMap((p) => (slotOfUrl(p.url) ? [{ slot: slotOfUrl(p.url)!, bytes: p.bytes }] : []));
         // Exactly these: no scene.back, no celebration pose or sprite, no classroom-only slot.
-        expect(theme.map((p) => p.slot).sort()).toEqual(level === 'full' ? ['mascot.idle', 'pattern', 'scene.strip'] : ['pattern', 'scene.strip']);
+        expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(level));
         const total = theme.reduce((n, p) => n + p.bytes, 0);
         expect(total).toBeGreaterThan(0);
         expect(total, `${Math.round(total / 1024)} KB of theme pictures`).toBeLessThanOrEqual(PICTURE_BUDGETS.studentHome);
-        expect(await blocking(page)).toEqual([]);
       } finally {
         await ctx.close();
       }
@@ -91,12 +83,9 @@ for (const def of Object.values(THEMES).filter((d) => d.pictures && isSelectable
       try {
         await expect(page.locator('html')).toHaveAttribute('data-theme', def.key);
         await expect(page.getByTestId('student-strip').locator('img').first()).toBeVisible();
-        // Built files are named `<slot>-<hash>.webp`.
-        const theme = (await pictures()).filter((p) => /\/(?:scene|mascot|pattern|texture|topBand|counter|frame|ambient|celebration|illustration)\b[^/]*\.webp$/u.test(p.url));
-        expect(theme.length).toBeGreaterThan(0);
-        expect(theme.filter((p) => /scene\.back|celebrat|counter|texture|topBand|frame\./u.test(p.url))).toEqual([]);
+        const theme = (await pictures()).flatMap((p) => (slotOfBuiltFile(p.url) ? [{ slot: slotOfBuiltFile(p.url)!, bytes: p.bytes }] : []));
+        expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(def.level ?? 'calm', (slot) => Boolean(def.pictures?.[slot])));
         expect(theme.reduce((n, p) => n + p.bytes, 0)).toBeLessThanOrEqual(PICTURE_BUDGETS.studentHome);
-        expect(await blocking(page)).toEqual([]);
       } finally {
         await ctx.close();
       }

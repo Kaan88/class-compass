@@ -875,6 +875,7 @@ export const tr = {
   'counters.period.term': 'her dönem',
   'counters.period.never': 'hiçbir zaman',
   'counters.colour': 'Renk',
+  'counters.colourHint': 'Renk: sınıf ekranında bu sınıfın teması kendi resimlerini gösterir. Renk, düz kareler gösterildiğinde görünür.',
   'counters.colour.accent': 'Sınıf temasının rengi',
   'counters.colour.teal': 'Deniz mavisi',
   'counters.colour.plum': 'Mor',

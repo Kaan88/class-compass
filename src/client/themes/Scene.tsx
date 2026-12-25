@@ -73,7 +73,8 @@ export function sceneLayers(def: Pick<ThemeDefinition, 'scene'>, small: boolean)
  * of fixed to the viewport. `documentFlag`: mark `<html data-scene>` while it is shown, so the page
  * styles give headings a scrim (only the root layout's scene does this, and those of the hall board and
  * the scorer). `picturesOnly` (S56d, D-328): those two pages never drew a v1 theme's SVG scene and still do
- * not; they show a picture theme's scene at its level.
+ * not; they show a picture theme's scene at its level. They mount it with `theme` once their data is there, and
+ * a theme that is not registered yet draws nothing, never the default theme's scene.
  */
 export function ThemeScene({ theme, contained = false, documentFlag = false, picturesOnly = false }: { theme?: ThemeKey; contained?: boolean; documentFlag?: boolean; picturesOnly?: boolean }) {
   const def = useTheme(theme);
@@ -81,7 +82,8 @@ export function ThemeScene({ theme, contained = false, documentFlag = false, pic
   const level = useDecoLevel(theme);
   // A picture theme never draws the v1 SVG scene layers: its scene is the `scene.back` slot or nothing.
   const layers = def.pictures || picturesOnly ? [] : sceneLayers(def, small);
-  const picture = def.pictures && !small ? slotPicture(def, 'scene.back', level) : null;
+  const known = !picturesOnly || !theme || def.key === theme;
+  const picture = def.pictures && !small && known ? slotPicture(def, 'scene.back', level) : null;
   const on = layers.length > 0 || picture !== null;
   useEffect(() => {
     if (!documentFlag || typeof document === 'undefined') return;

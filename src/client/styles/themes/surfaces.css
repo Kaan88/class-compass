@@ -22,26 +22,56 @@
 .cc-counterbar__piece {
   display: none;
 }
-/* The row keeps the height of the squares, so a level change moves nothing. `data-pieces`: each piece gets
-   at least 28 px (`fitCounterPieces`). */
+/* The label (and the count under the name, below) is as wide as its widest text, so a tap never changes the
+   row's width. */
+.cc-counterbar__label[data-widest]::after,
+.cc-counter:has(.cc-counterbar__segments--pictures) .cc-counter__supporting::after {
+  content: attr(data-widest);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.cc-counterbar:has(> .cc-counterbar__segments--pictures) {
+  gap: 0.75rem;
+}
+/* Beside another box (Class Points) the name's column is only as wide as its text, not a fixed 15rem: the ten
+   pieces then have their 28 px at 1536×864 too. A wider box has the room already. */
+@container (min-width: 34rem) and (max-width: 48rem) {
+  .cc-lesson-box .cc-counter:has(.cc-counterbar__segments--pictures) {
+    grid-template-columns: fit-content(15rem) minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+  .cc-lesson-box .cc-counter:has(.cc-counterbar__segments--pictures) > .cc-counter__head {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+}
+/* The row keeps the height of the squares, so a level change moves nothing. `data-pieces`: both pictures are
+   there and each piece gets at least 28 px (`fitCounterPieces`); it is never wider than its step. The thin
+   outline (PIECE_OUTLINE in shared/themePackage/contrast.ts, measured there) follows the piece's shape: pale
+   art reaches 3:1 on the card with it. */
 @media screen and (forced-colors: none) {
   .cc-counterbar__segments--pictures[data-pieces] {
     gap: 0;
   }
   .cc-counterbar__segments--pictures[data-pieces] > .cc-counterbar__seg {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     min-width: 0;
     border-color: transparent;
+    border-inline-width: 0;
     background: none;
   }
   .cc-counterbar__segments--pictures[data-pieces] .cc-counterbar__piece {
     display: block;
-    width: clamp(28px, 2rem, 36px);
+    width: min(100%, clamp(28px, 2rem, 36px));
     max-width: none;
     height: auto;
     aspect-ratio: 1;
     object-fit: contain;
+    filter: drop-shadow(0 0 0.5px var(--cc-border-strong)) drop-shadow(0 0 0.5px var(--cc-border-strong)) drop-shadow(0 0 0.5px var(--cc-border-strong));
     pointer-events: none;
   }
 }

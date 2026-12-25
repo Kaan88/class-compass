@@ -679,7 +679,7 @@ export function ScorerApp({ token, installed, mover = null }: { token: string | 
   else body = <Scorer me={me.data} installed={installed} welcome={state === 'ok'} onLeave={() => void leave()} mover={mover} />;
   return (
     <I18nProvider locale={locale}>
-      <ThemeScene picturesOnly documentFlag />
+      {me.data ? <ThemeScene theme={me.data.theme} picturesOnly documentFlag /> : null}
       <ThemeBackdrop />
       <div className="cc-student__bar">
         <LanguageSwitch locale={locale} onChange={change} />

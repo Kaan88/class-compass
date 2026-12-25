@@ -288,6 +288,12 @@ A picture theme (a definition with `pictures`, D-320) ships its art as WebP file
 5. Look at the student page on a phone (`npm run theme:review -- -g phone`). If the strip is too pale or shows the wrong part
    of the scene, set `stripStrength` (0 to 1) and `stripPosition` (0 the top, 100 the bottom) in the definition (D-328).
 
+6. Look at the class counter at Full. Both pieces must be seen from the back of the room: at 28, 32 and 36 px on the
+   textured card, at least 90 % of the way round each piece has 3:1 within 2 px of its edge. The engine's thin line in
+   `border-strong` round every piece counts and is enough for a drawn line of about 2:1; a paler piece needs a darker
+   outline in the art. `tests/scripts/theme-counter.test.ts` measures the committed files (D-328), and
+   `tests/scripts/theme-texture.test.ts` the text on the texture.
+
 The script writes nothing when a picture is over its limit, would be scaled up, or is a proof or frame piece
 (`_*`, `frame-edge*`, `frame-corner*`, `header-strip*`, `edge-mask*`, `inset-trim*`).
 `tests/scripts/theme-pictures.test.ts` checks the committed files, also against the theme's `THEME_ART` entry. The build

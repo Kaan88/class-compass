@@ -8,7 +8,7 @@
  */
 import sharp from 'sharp';
 import type { BrowserContext } from '@playwright/test';
-import { PICTURE_SLOTS, SLOTS, SPRITE_SLOTS, type PictureSlot } from '../src/shared/themePackage/slots.ts';
+import { drawsAt, PICTURE_SLOTS, SLOTS, SPRITE_SLOTS, type DecoLevel, type PictureSlot } from '../src/shared/themePackage/slots.ts';
 import { FIXTURES, type ReviewPatchJson } from './review/fixtures.ts';
 
 const BASE = '/__review-art/e2e/';
@@ -17,6 +17,16 @@ export const slotOfUrl = (url: string): PictureSlot | null => {
   const m = /\/__review-art\/e2e\/([A-Za-z.]+?)(?:\.\d)?\.webp$/u.exec(new URL(url).pathname);
   return m && (PICTURE_SLOTS as readonly string[]).includes(m[1]!) ? (m[1] as PictureSlot) : null;
 };
+
+/** The slot of a built theme picture (`<slot>-<hash>.webp`, `<slot>.<n>-<hash>.webp`), or null for any other file. */
+export const slotOfBuiltFile = (url: string): PictureSlot | null => {
+  const m = /\/([A-Za-z]+(?:\.[A-Za-z]+)?)(?:\.\d+)?-[\w-]{8}\.webp$/u.exec(new URL(url).pathname);
+  return m && (PICTURE_SLOTS as readonly string[]).includes(m[1]!) ? (m[1] as PictureSlot) : null;
+};
+
+/** Everything the student's home may ask for (D-328): these slots, where the level draws them and the theme has them. */
+export const homeSlots = (level: DecoLevel, has: (slot: PictureSlot) => boolean = () => true): PictureSlot[] =>
+  (['mascot.idle', 'pattern', 'scene.strip'] as const).filter((slot) => has(slot) && (slot === 'mascot.idle' ? level === 'full' : drawsAt(SLOTS[slot].level, level)));
 
 const SPRITES: readonly string[] = SPRITE_SLOTS;
 const pictures = Object.fromEntries(PICTURE_SLOTS.map((slot) => [slot, SPRITES.includes(slot) ? [`${BASE}${slot}.0.webp`] : `${BASE}${slot}.webp`]));
