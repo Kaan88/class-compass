@@ -54,7 +54,7 @@ If your school has switched this on, the sign-in page of a computer or board sho
   2. Open **Profile and PIN** → **Where you are signed in** and press **Sign out everywhere else**.
   3. Change your PIN under **Change your PIN**.
   4. Make new links for the students of your classes (**Student links** → **Emergency** → **Make a new link**, one student at a time) and hand out the new cards.
-  5. If your school lets teachers add their own AI connections, look under **Profile and PIN** → **My assistant connections** and delete any that you did not add.
+  5. Without your PIN (or, for an account without one, your password) nobody can add or change an AI connection of yours from such a screen. If somebody may know it and your school allows own connections, also look under **Profile and PIN** → **My assistant connections** and delete any that you did not add.
   6. Tell your administrator.
 - It works for teacher accounts only, and a device in classroom mode cannot say yes for another screen.
 - As after any sign-in, open the classroom screen before you leave the computer to the class, so that your PIN protects the teacher area.

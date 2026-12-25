@@ -54,7 +54,7 @@ Okulunuz bunu açtıysa bilgisayarın ya da tahtanın giriş sayfasında **Telef
   2. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümünü açıp **Diğer tüm cihazlarda oturumu kapat**'a basın.
   3. **PIN kodunuzu değiştirin** bölümünden PIN'inizi değiştirin.
   4. Sınıflarınızdaki öğrenciler için yeni bağlantı oluşturun (**Öğrenci bağlantıları** → **Acil durum** → **Yeni bağlantı oluştur**, her öğrenci için ayrı ayrı) ve yeni kartları dağıtın.
-  5. Okulunuz öğretmenlerin kendi yapay zekâ bağlantılarını eklemesine izin veriyorsa **Profil ve PIN** → **Asistan bağlantılarım** bölümüne bakın ve sizin eklemediğiniz bağlantıları silin.
+  5. PIN'inizi (PIN'i olmayan hesapta şifrenizi) bilmeyen biri, böyle bir ekrandan yapay zekâ bağlantılarınıza ekleme ya da değişiklik yapamaz. Birinin bunu biliyor olabileceğini düşünüyorsanız ve okulunuz öğretmenlerin kendi bağlantılarına izin veriyorsa **Profil ve PIN** → **Asistan bağlantılarım** bölümüne de bakın ve sizin eklemediğiniz bağlantıları silin.
   6. Yöneticinize haber verin.
 - Bu yol yalnızca öğretmen hesapları içindir; sınıf modundaki bir cihaz başka bir ekran için onay veremez.
 - Her girişten sonra olduğu gibi, bilgisayarı sınıfa bırakmadan önce sınıf ekranını açın; böylece öğretmen alanını PIN'iniz korur.
