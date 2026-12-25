@@ -5649,6 +5649,12 @@ html:has(.cc-classroom) {
   height: 2rem;
   color: var(--cc-on-strong);
 }
+/* Forced colours replace the coloured square behind the icon but keep a colour set on the svg itself. */
+@media (forced-colors: active) {
+  .cc-student-tile .cc-student-tile__icon svg {
+    color: CanvasText;
+  }
+}
 /* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words follow the
    screen's width (a tile is about half of it), between 1rem and the layout's size, so "achievements" and
    "başarılarım" fit on a line of their own also in a phone's wider system font; a word breaks only when
