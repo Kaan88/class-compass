@@ -12,6 +12,7 @@ import { presetMotion } from '../motion.ts';
 import { themeSounds } from '../soundPack.ts';
 import type { IllustrationName, MascotPose, ThemeDefinition } from '../types.ts';
 import { BRAMBLE_PICTURES, pictures } from './pictures.ts';
+import { sceneEdges } from './sceneEdges.ts';
 import { avatar, colors, derivedTokens, icons, outline, shape, typography } from './tokens.ts';
 
 /*
@@ -56,6 +57,8 @@ export const footballTheme: ThemeDefinition = {
   patternOpacity: 0.28,
   // On a wide screen the strip shows only a third of the scene's height: here the trees, the hills and a whole goal.
   stripPosition: 40,
+  // Both goals, the trees and the bunting stay on a 16:9 screen.
+  sceneEdges,
   Mascot: Bramble,
   mascotPictures: BRAMBLE_PICTURES,
   Decoration: Nothing,
