@@ -777,7 +777,7 @@ device or the owner's look stays open until a person did it.
 - [x] `ThemeDefinition` gains `level`, `pictures` and `outline` beside the v1 `frame`; the interim rule (a definition without `pictures` draws exactly as before)
 - [x] Derived-only tokens `band` and `celebration-scrim` (dark shade of the theme's own `bg`), contrast-checked for every built-in and example (drawn by S56c); shape tokens `radiusButton` and `radiusStudent`, read by the button and classroom student card rules
 - [x] Accent hue rule (50° in OKLCH against danger and warning, a builder proposal) with the six palettes as fixtures; Strawberry Milk's accent and danger pair proposed (option (a), candidate D, D-322)
-- [ ] The owner confirms the 50° threshold and Strawberry Milk's accent and danger pair from the candidates in D-322 (D at 344° lies outside the brief's 350–355°, 0.9° above the rule; A at 350° is inside it) (before S57f)
+- [x] (2026-12-25: the owner left the choice to the assistant; 50° and pair D kept, D-322) The owner confirms the 50° threshold and Strawberry Milk's accent and danger pair from the candidates in D-322 (D at 344° lies outside the brief's 350–355°, 0.9° above the rule; A at 350° is inside it) (before S57f)
 - [x] Renderer branches (`Mascot`, `ThemeIllustration`, `ThemeBackdrop`, scene) and the trusted picture emitter `pictureVars` with its allow-list
 - [x] `useDecoLevel()`, `DecoLevelScope`, `simpleLook` and `data-deco` in the display state
 - [x] `data-cc-solid` markers and `SOLID_SELECTOR` on the classroom (top bar and its Display popover, board, dock, the board's layout editor, Start and End lesson, every dialog surface), student page (Full and Simple) and hall board components with text or controls, checked by `e2e/solid-markers.spec.ts` (nothing visible outside a marked box on the screens it opens: Start lesson's steps, the board, the student card, the timer keypad, the Display popover, the PIN dialog and the layout editor, two dock panels, End lesson, the summary, the empty and lock screens, the student page, the hall board) and `tests/client/solid-markers.test.ts` (every card of the student page and Start and End lesson, every dialog and popover surface, the layout editor's toolbar, frame bars and dock list)
@@ -824,7 +824,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] The helpers `notifyThemeApproval` and `notifyThemeDecision` for S59, S61 and S62b
 - [x] Server, client and end-to-end tests with fake mail, EN and TR
 - [x] Mail is sent after the write with one attempt, logged as `theme_email_failed` when it fails; no job table, so a restart between the write and the send loses that email (the notice stays)
-- [ ] The owner accepts this in-memory dispatch against the brief's "dispatched after the commit as D-315 does", or a small job table like `lesson_auto_end_emails` (claim before send, recovery on the tick; migration at the final rebase) replaces it
+- [x] (2026-12-25: accepted, no job table) The owner accepts this in-memory dispatch against the brief's "dispatched after the commit as D-315 does", or a small job table like `lesson_auto_end_emails` (claim before send, recovery on the tick; migration at the final rebase) replaces it
 - [x] Claude reviews of the stage (correctness, UI and accessibility gate); the lows fixed, the dispatch question above left to the owner
 - [ ] Fable review
 - [ ] Check both emails in real Gmail, Apple Mail and Outlook inboxes in English and Turkish
