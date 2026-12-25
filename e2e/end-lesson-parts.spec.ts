@@ -15,7 +15,7 @@ import path from 'node:path';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (D-182).
 import '../tests/messages.ts';
-import { api, bodyText, endPartReady, ensurePin, login, openTeacherPart, PIN, setTextScale, wordBreaks } from './helpers.ts';
+import { api, endPartReady, ensurePin, login, openTeacherPart, PIN, setTextScale, wordBreaks } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const SIZES = [
@@ -48,6 +48,17 @@ async function openEnd(page: Page, ctx: Ctx, T: (k: MessageKey) => string) {
   await expect(page.getByTestId('end-lesson')).toHaveAttribute('data-part', 'class');
   return lessonId;
 }
+
+/**
+ * Everything on the page, also hidden and in accessible names, except the Quote of the day: its words are not ours, and
+ * "Good manners …" or "İyi bir soru …" holds the word for a rating. Only that one element is left out.
+ */
+const pageHtml = (page: Page) =>
+  page.evaluate(() => {
+    const copy = document.body.cloneNode(true) as HTMLElement;
+    for (const q of copy.querySelectorAll('[data-testid="quote-of-the-day"]')) q.remove();
+    return copy.innerHTML;
+  });
 
 /** After a new window or text size: the page has laid itself out and measured its pinned buttons (two frames). */
 const laidOut = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -236,7 +247,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(page.getByTestId('lesson-summary')).toBeVisible();
       await expect(page.getByTestId('summary-teacher-part')).toHaveText(T('summary.teacherPart.waiting'));
       await expect(page.getByTestId('summary-goal')).toContainText(T('lessonGoals.outcome.reached'));
-      expect(await bodyText(page)).not.toContain(T('secret.outcome.goal_met'));
+      expect(await pageHtml(page)).not.toContain(T('secret.outcome.goal_met'));
 
       // Later, in the teacher area: the waiting part, with the result recorded in class, and Save.
       const o = await office.newPage();
@@ -398,7 +409,11 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(note).toHaveText(T('lessonFillIn.lockedBoard'));
       await expect(note.getByRole('button')).toHaveCount(0);
       await expect(tray).toHaveCount(0);
-      const html = await page.locator('body').innerHTML();
+      // The quote of any day may hold one of these words: today's always does, and only the quote may.
+      const quote = page.getByTestId('quote-of-the-day').locator('blockquote');
+      await quote.evaluate((el, word) => (el.firstChild!.nodeValue = `${word}: ${el.textContent}`), T('reflection.rating.3'));
+      await expect(quote).toContainText(T('reflection.rating.3'));
+      const html = await pageHtml(page);
       for (const word of [NOTE, 'A first try', T('secret.outcome.goal_met'), T('reflection.rating.3')]) expect(html).not.toContain(word);
       const withNote = await places(T('lesson.start'));
       expect(x(withNote)).toEqual(x(quiet));
@@ -430,9 +445,32 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(tray).toContainText(T('lessonFillIn.lockedRetry'));
       await tray.getByRole('button', { name: T('lessonFillIn.deleteKept') }).click();
       await expect(tray.getByTestId('inline-confirm')).toContainText(T('lessonFillIn.deleteKeptConfirm'));
+      await expect(tray.getByRole('button', { name: T('attention.retry') })).toHaveCount(0);
       if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-9-menu-delete.png`) });
+      await page.waitForTimeout(800);
       await tray.getByRole('button', { name: T('common.cancel') }).click();
       if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-9-menu-tray.png`) });
+      // A double press (250 ms) on Delete answers, then on Cancel, neither sends nor deletes: the entry stays as it is.
+      const doublePress = async (name: string) => {
+        const b = (await tray.getByRole('button', { name }).boundingBox())!;
+        const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
+        await page.mouse.click(...at);
+        await page.waitForTimeout(250);
+        await page.mouse.click(...at);
+        await page.waitForTimeout(800);
+        await expect(tray.getByRole('listitem')).toHaveCount(1);
+        await expect(tray).toContainText(T('lessonFillIn.lockedRetry'));
+      };
+      for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        await laidOut(page);
+        await tray.scrollIntoViewIfNeeded();
+        await doublePress(T('lessonFillIn.deleteKept'));
+        await expect(tray.getByTestId('inline-confirm')).toBeVisible();
+        await doublePress(T('common.cancel'));
+        if (await tray.getByTestId('inline-confirm').isVisible()) await tray.getByRole('button', { name: T('common.cancel') }).click();
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
       // Locked again meanwhile: Try again asks for the PIN right there, then the corrected text is saved.
       expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
       await tray.getByRole('button', { name: T('attention.retry') }).click();

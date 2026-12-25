@@ -8,12 +8,12 @@
  * belongs to (`endPieces`); only the shown part is rendered. A part without a step is skipped; the cover
  * stands before every teacher part, and a teacher part that was left (another class) reopens at the cover.
  * From the cover the teacher continues, or ends the lesson with Finish later. A press just after a part
- * appeared is ignored (`END_PART_GUARD_MS`): it was meant for the part before.
+ * appeared is ignored (`usePressGuard`): it was meant for the part before.
  *
  * Save and end leaves full screen
  * when the teacher's "Full screen during lessons" is on (S18, D-167).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type DependencyList, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DependencyList, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as L from '../../../shared/contracts/lessons.ts';
 import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
@@ -28,7 +28,9 @@ import { Alert } from '../../ui/Feedback.tsx';
 import { IconCheck, IconClock, IconCloudOff, IconFace, IconFlag, IconLock, IconNext, IconPrev, IconStop, IconSync, IconTarget, IconUnlock, IconUp, IconUsers } from '../../ui/icons.tsx';
 import { PinDialog } from '../../ui/PinDialog.tsx';
 import { MetricCell } from '../../ui/Students.tsx';
+import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { useLayoutFit } from '../../ui/useLayoutFit.ts';
+import { usePressGuard } from '../../ui/usePressGuard.ts';
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
 import { playEvent } from '../../themes/index.tsx';
@@ -46,77 +48,6 @@ export const END_LESSON_KEEPALIVE_MS = 10 * 60_000;
  * teaching", so a screen left open does not keep a forgotten lesson alive; any input starts it again.
  */
 export const END_LESSON_IDLE_MS = 30 * 60_000;
-/**
- * How long a new part ignores presses (D-356): the second tap of a double tap on "Finish the class part" would
- * otherwise land on a button of the cover that moved under the finger, and Finish later cannot be undone.
- */
-export const END_PART_GUARD_MS = 700;
-
-/**
- * Ignores presses while a part is new: a tap or key that started in that time does nothing, wherever it lands and
- * whenever it ends, and a held Enter or Space never presses a button. The buttons stay enabled, so focus and the
- * keyboard order do not change; `settling` lets them look not ready meanwhile. Capture handlers of the flow's own
- * section.
- */
-function usePressGuard(section: RefObject<HTMLElement | null>, startsNew: boolean, noteInput: () => void) {
-  const shownAt = useRef(startsNew ? performance.now() : -Infinity);
-  const blocked = useRef(false);
-  const tooSoon = () => performance.now() - shownAt.current < END_PART_GUARD_MS;
-  /** Which new part this is, and the last one that has settled. */
-  const [shown, setShown] = useState(startsNew ? 1 : 0);
-  const [settled, setSettled] = useState(0);
-  useEffect(() => {
-    if (shown === 0) return;
-    const id = window.setTimeout(() => setSettled(shown), END_PART_GUARD_MS);
-    return () => window.clearTimeout(id);
-  }, [shown]);
-  // A press that ends without a click here (let go elsewhere, or taken over by a scroll) is over: it must not
-  // swallow the next one.
-  useEffect(() => {
-    const over = (e: Event) => {
-      if (e.type === 'pointercancel' || !section.current?.contains(e.target as Node | null)) blocked.current = false;
-    };
-    window.addEventListener('pointerup', over, true);
-    window.addEventListener('pointercancel', over, true);
-    return () => {
-      window.removeEventListener('pointerup', over, true);
-      window.removeEventListener('pointercancel', over, true);
-    };
-  }, [section]);
-  return {
-    settling: shown !== settled,
-    restart: () => {
-      shownAt.current = performance.now();
-      setShown((n) => n + 1);
-    },
-    handlers: {
-      onPointerDownCapture: (e: PointerEvent) => {
-        noteInput();
-        // Only the main button makes a click: a right click has nothing to block.
-        blocked.current = tooSoon() && !(e.button > 0);
-        if (blocked.current) e.stopPropagation();
-      },
-      onClickCapture: (e: MouseEvent) => {
-        if (blocked.current || tooSoon()) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        blocked.current = false;
-      },
-      onKeyDownCapture: (e: KeyboardEvent) => {
-        noteInput();
-        blocked.current = false;
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
-        if (e.repeat || tooSoon()) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      },
-    },
-  };
-}
-
 /**
  * The pinned buttons take one row or only the main one stays pinned (`data-pinned="main"`, app.css): two rows of
  * them would cover a third of a small screen. `--cc-end-pinned` is the height of what is pinned: a control that Tab
@@ -179,6 +110,33 @@ export function draftOfEnd(payload: unknown): EndDraft {
   if (r) draft.reflection = { rating: r.rating ?? null, note: r.note ?? '' } satisfies ReflectionValue;
   return draft;
 }
+
+/** Something was filled in: the step's value is no longer the one it starts with. */
+const answered = (u: EndStepUi, value: unknown) => value !== undefined && JSON.stringify(value) !== JSON.stringify(u.initial());
+
+/**
+ * The answers of several refused ends of one lesson, given oldest first (D-356): each step from the newest one that
+ * holds an answer to it, so an end that leaves steps for later (Finish later) never hides what was typed before.
+ * Null when none holds an answer.
+ */
+export function draftOfEnds(payloads: readonly unknown[]): EndDraft | null {
+  const draft: EndDraft = {};
+  for (const d of payloads.map(draftOfEnd)) for (const u of endStepUis(Object.keys(d))) if (answered(u, d[u.key])) draft[u.key] = d[u.key];
+  return Object.keys(draft).length ? draft : null;
+}
+
+/** An end's answers without those of the teacher part, and whether there were any: a step of the teacher's, or one that also asks the teacher. */
+function withoutTeacherPart(draft: EndDraft): { draft: EndDraft; dropped: boolean } {
+  const own = endStepUis(Object.keys(draft)).filter((u) => u.audience === 'teacher' || u.TeacherPart);
+  const keys = new Set(own.map((u) => u.key));
+  return { draft: Object.fromEntries(Object.entries(draft).filter(([k]) => !keys.has(k))), dropped: own.some((u) => answered(u, draft[u.key])) };
+}
+
+/**
+ * The ends sent since this page was loaded. Only their teacher part may come back on the class display: whoever stands
+ * there after a reload has not shown to be the teacher who typed it (D-356).
+ */
+export const endsOfThisVisit = new Set<string>();
 
 /** Where End Lesson is (D-356): the class part, the cover between the parts, the teacher part. */
 export type EndPart = 'class' | 'cover' | 'teacher';
@@ -275,7 +233,7 @@ export function EndLessonFlow({
   };
   /** The steps that are the teacher's alone: Finish later leaves them (sent as null), unless one was started. */
   const teacherOnly = uis.filter((u) => u.audience === 'teacher');
-  const teacherStarted = teacherOnly.some((u) => JSON.stringify(values[u.key]) !== JSON.stringify(u.initial()));
+  const teacherStarted = teacherOnly.some((u) => answered(u, values[u.key]));
 
   const prefs = useLessonPrefs();
   useEffect(() => {
@@ -315,6 +273,7 @@ export function EndLessonFlow({
     if (later) for (const u of teacherOnly) steps[u.key] = null;
     try {
       const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late?.teacherPartOnly ? { fillIn: true } : {}) });
+      endsOfThisVisit.add(opId);
       // Offline (D-190): the end waits in the outbox and the classroom shows it as saved.
       const outcome = await awaitOrQueued(opId);
       if (outcome.queued) {
@@ -508,13 +467,43 @@ function CoverHead({ heading, contextId, classSteps }: { heading: RefObject<HTML
  * here and sent when the connection returns; then the summary appears. Shown instead of the board,
  * also after a reload offline (the device copy still shows the lesson running, and anything done on
  * that board would be refused once the end is sent). While offline the teacher can take it back; what
- * she had typed goes back into End Lesson (`onTakenBack`).
+ * she had typed goes back into End Lesson (`onTakenBack`). After a reload that is the class part only: this
+ * is the class display and nobody gave a PIN, so an answered teacher part is dropped, and she is asked first (D-356).
  */
 export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context: ClassroomContext; opId: string; onEnded: (summary: LessonSummary | null) => void; onTakenBack: (draft: EndDraft) => void }) {
   const { t, locale } = useI18n();
   const label = classLabel(context, locale);
   const status = useOutboxStatus();
   const [cancelling, setCancelling] = useState(false);
+  /** Taking it back would delete an answered teacher part; null until the stored end has been read. */
+  const [drops, setDrops] = useState<boolean | null>(null);
+  /** What goes back into End Lesson, and whether something is left out. */
+  const back = async () => {
+    const op = (await getOutbox().all()).find((o) => o.opId === opId);
+    if (!op) return null;
+    const draft = draftOfEnd(op.payload);
+    return endsOfThisVisit.has(opId) ? { draft, dropped: false } : withoutTeacherPart(draft);
+  };
+  useEffect(() => {
+    let live = true;
+    // (An end that cannot be read is asked about too: nothing is dropped unasked.)
+    back().then(
+      (b) => live && setDrops(b?.dropped ?? false),
+      () => live && setDrops(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [opId]);
+  const takeBack = () => {
+    setCancelling(true);
+    void back()
+      .then((b) => {
+        if (b) onTakenBack(b.draft);
+        return getOutbox().dismiss(opId);
+      })
+      .finally(() => setCancelling(false));
+  };
 
   useEffect(() => {
     let live = true;
@@ -543,24 +532,17 @@ export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context
       <p role="status">{status.online ? t('lesson.queuedEnd.sending') : t('lesson.queuedEnd.offline')}</p>
       {canCancel ? (
         <div>
-          <Button
-            isDisabled={cancelling}
-            onPress={() => {
-              setCancelling(true);
-              const box = getOutbox();
-              void box
-                .all()
-                .then((ops) => {
-                  const op = ops.find((o) => o.opId === opId);
-                  if (op) onTakenBack(draftOfEnd(op.payload));
-                  return box.dismiss(opId);
-                })
-                .finally(() => setCancelling(false));
-            }}
-          >
-            <IconPrev />
-            {t('lesson.queuedEnd.cancel')}
-          </Button>
+          {drops ? (
+            <InlineConfirmButton isDisabled={cancelling} guarded message={t('lesson.queuedEnd.dropQuestion')} confirmLabel={t('lesson.queuedEnd.drop')} cancelLabel={t('common.cancel')} onConfirm={takeBack}>
+              <IconPrev />
+              {t('lesson.queuedEnd.cancel')}
+            </InlineConfirmButton>
+          ) : (
+            <Button isDisabled={cancelling || drops === null} onPress={takeBack}>
+              <IconPrev />
+              {t('lesson.queuedEnd.cancel')}
+            </Button>
+          )}
         </div>
       ) : null}
     </section>

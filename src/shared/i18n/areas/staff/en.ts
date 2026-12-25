@@ -631,6 +631,8 @@ export const en = {
   'lesson.queuedEnd.offline': 'No connection. The end of the lesson is saved on this device and is sent as soon as the connection returns; the summary appears then.',
   'lesson.queuedEnd.sending': 'Sending the end of the lesson…',
   'lesson.queuedEnd.cancel': 'Back to the lesson',
+  'lesson.queuedEnd.dropQuestion': 'Go back to the lesson? Your answers in the teacher part will be deleted. You can fill them in again when you end the lesson.',
+  'lesson.queuedEnd.drop': 'Delete and go back',
   'lesson.toast.started': 'Lesson started: {cls}',
   'lesson.toast.resumed': 'A lesson was already running in {cls}. It has been resumed.',
   'lesson.toast.ended': 'Lesson saved: {cls}',

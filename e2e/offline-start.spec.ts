@@ -170,6 +170,69 @@ test('opened offline after the teacher area was unlocked: back online, the teach
   }
 });
 
+test('Back to the lesson on an end saved offline: the reflection is still there in the same visit; after a reload it is not shown without a PIN, and she is asked first (D-356)', async ({ page }) => {
+  test.setTimeout(150_000);
+  const NOTE = 'A remark for the teacher only';
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  try {
+    await openClassroomWithCopy(page);
+    await page.getByRole('button', { name: 'Start lesson' }).click();
+    const start = page.getByTestId('start-lesson');
+    const begin = start.getByRole('button', { name: 'Begin lesson' });
+    for (let i = 0; i < 8 && !(await begin.isVisible()); i += 1) await start.getByRole('button', { name: 'Next', exact: true }).click();
+    await begin.click();
+    await expect(page.getByTestId('lesson-dashboard')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1_000);
+
+    await page.context().setOffline(true);
+    const flow = page.getByTestId('end-lesson');
+    const rating = flow.getByRole('radio', { name: en['reflection.rating.3'] });
+    const note = flow.getByLabel(en['reflection.note']).last();
+    const queued = page.getByTestId('queued-end');
+    const back = queued.getByRole('button', { name: en['lesson.queuedEnd.cancel'], exact: true });
+    const openEnd = async () => {
+      await page.getByRole('button', { name: en['lesson.end'], exact: true }).click();
+      await openTeacherPart(page);
+    };
+    await openEnd();
+    await rating.click();
+    await note.fill(NOTE);
+    await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
+
+    // The same visit: no question, everything is still there.
+    await back.click();
+    await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+    await openEnd();
+    await expect(rating).toHaveAttribute('aria-checked', 'true');
+    await expect(note).toHaveValue(NOTE);
+    await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
+    await expect(queued).toBeVisible();
+
+    // After a reload: asked first; Cancel keeps the end; then the teacher part is empty.
+    await page.reload();
+    await back.click();
+    await expect(queued.getByTestId('inline-confirm')).toContainText(en['lesson.queuedEnd.dropQuestion']);
+    expect(await page.locator('body').innerHTML()).not.toContain(NOTE);
+    await page.waitForTimeout(800);
+    await queued.getByRole('button', { name: en['common.cancel'] }).click();
+    expect(await outboxOps(page)).toEqual(['lesson.end:pending']);
+    await back.click();
+    await page.waitForTimeout(800);
+    await queued.getByRole('button', { name: en['lesson.queuedEnd.drop'] }).click();
+    await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+    expect(await outboxOps(page)).toEqual([]);
+    await openEnd();
+    await expect(flow.locator('[data-step="reflection"] [role="radio"][aria-checked="true"]')).toHaveCount(0);
+    await expect(note).toHaveValue('');
+    expect(await page.locator('body').innerHTML()).not.toContain(NOTE);
+  } finally {
+    await page.context().setOffline(false);
+    await endActiveLessons(page);
+  }
+});
+
 test('End lesson offline, then a reload: the saved end shows, never the board; back online it ends once (review of S26b)', async ({ page, browser }) => {
   test.setTimeout(150_000);
   await login(page, 'english');

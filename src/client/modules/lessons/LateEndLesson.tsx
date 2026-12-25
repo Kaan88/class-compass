@@ -17,11 +17,12 @@ import type { LessonSummary } from "../../../shared/contracts/lessons.ts";
 import { call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
+import { madeOrder } from "../../lib/outbox.ts";
 import { useOutboxStatus } from "../../lib/outbox-client.ts";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import {
-  draftOfEnd,
+  draftOfEnds,
   EndLessonFlow,
   LessonSummaryView,
   type EndDraft,
@@ -59,15 +60,23 @@ export function LateEndLesson({
   /** The save that waits in the outbox (its opId), and why it was refused when it was sent at last. */
   const [queued, setQueued] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
-  // An earlier save of this lesson that was refused and is still on this device: the page opens with its
+  // Earlier saves of this lesson that were refused and are still on this device: the page opens with their
   // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
   const { rejected } = useOutboxStatus();
   const touched = useRef(false);
-  const kept = useRef<(typeof rejected)[number] | undefined>(undefined);
-  if (!touched.current)
-    kept.current = rejected.findLast(
-      (o) => o.type === "lesson.end" && o.lessonId === lessonId,
-    );
+  const kept = useRef<{ key: string; draft: EndDraft | null }>({
+    key: "",
+    draft: null,
+  });
+  if (!touched.current) {
+    const ends = rejected
+      .filter((o) => o.type === "lesson.end" && o.lessonId === lessonId)
+      .sort((a, b) => madeOrder(a) - madeOrder(b));
+    kept.current = {
+      key: ends.map((o) => o.opId).join(" "),
+      draft: draftOfEnds(ends.map((o) => o.payload)),
+    };
+  }
   const touch = () => {
     touched.current = true;
   };
@@ -176,7 +185,7 @@ export function LateEndLesson({
     >
       <LessonStateOverride.Provider value={override}>
         <EndLessonFlow
-          key={kept.current?.opId ?? "empty"}
+          key={kept.current.key}
           context={{
             id: d.contextId,
             className: d.className,
@@ -192,12 +201,8 @@ export function LateEndLesson({
             teacherPartOnly: d.teacherPartOnly,
             refused,
           }}
-          draft={draft ?? (kept.current ? draftOfEnd(kept.current.payload) : null)}
-          onDraft={(fn) =>
-            setDraft((x) =>
-              fn(x ?? (kept.current ? draftOfEnd(kept.current.payload) : null)),
-            )
-          }
+          draft={draft ?? kept.current.draft}
+          onDraft={(fn) => setDraft((x) => fn(x ?? kept.current.draft))}
           onCancel={onClose}
           onEnded={(summary) => {
             onSaved();

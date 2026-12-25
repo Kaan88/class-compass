@@ -628,6 +628,8 @@ export const tr = {
   'lesson.queuedEnd.offline': 'Bağlantı yok. Dersin bitişi bu cihazda kaydedildi; bağlantı gelir gelmez gönderilecek ve özet o zaman görünecek.',
   'lesson.queuedEnd.sending': 'Dersin bitişi gönderiliyor…',
   'lesson.queuedEnd.cancel': 'Derse geri dön',
+  'lesson.queuedEnd.dropQuestion': 'Derse dönülsün mü? Öğretmen bölümünde doldurduklarınız silinir. Dersi bitirirken yeniden doldurabilirsiniz.',
+  'lesson.queuedEnd.drop': 'Sil ve derse dön',
   'lesson.toast.started': 'Ders başladı: {cls}',
   'lesson.toast.resumed': '{cls} sınıfında zaten bir ders sürüyordu. Kaldığı yerden devam ediyor.',
   'lesson.toast.ended': 'Ders kaydedildi: {cls}',

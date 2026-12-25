@@ -64,7 +64,8 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { purgeSensitive } = await import('../../src/client/lib/queryClient.ts');
-const { EndLessonFlow, END_PART_GUARD_MS, LessonSummaryView, teacherSummaryKey } = await import('../../src/client/modules/lessons/EndLesson.tsx');
+const { EndLessonFlow, LessonSummaryView, teacherSummaryKey } = await import('../../src/client/modules/lessons/EndLesson.tsx');
+const { PRESS_GUARD_MS } = await import('../../src/client/ui/usePressGuard.ts');
 type Draft = import('../../src/client/modules/lessons/EndLesson.tsx').EndDraft;
 type Part = import('../../src/client/modules/lessons/EndLesson.tsx').EndPart;
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
@@ -119,7 +120,7 @@ const flow = () => screen.getByTestId('end-lesson');
 let skew = 0;
 const pressAtOnce = (name: string) => fireEvent.click(within(flow()).getByRole('button', { name }));
 const press = (name: string) => {
-  skew += END_PART_GUARD_MS;
+  skew += PRESS_GUARD_MS;
   pressAtOnce(name);
 };
 
@@ -183,7 +184,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       fireEvent.click(screen.getByRole('radio', { name: m['lessonGoals.outcome.reached'] }));
       press(m['lesson.toCover']);
       press(m['lesson.cover.continue']);
-      skew += END_PART_GUARD_MS;
+      skew += PRESS_GUARD_MS;
       fireEvent.click(screen.getByRole('radio', { name: m['reflection.rating.4'] }));
       // Another class and back: the answers are kept, and nothing private is on the display until Continue.
       fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
@@ -226,7 +227,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       // A press that began too early counts as too early, however long it is held.
       const later = within(flow()).getByRole('button', { name: m['lesson.cover.later'] });
       fireEvent.pointerDown(later);
-      skew += END_PART_GUARD_MS;
+      skew += PRESS_GUARD_MS;
       fireEvent.click(later, { detail: 1 });
       // A held Enter is not a press, however late it arrives.
       expect(fireEvent.keyDown(later, { key: 'Enter', repeat: true })).toBe(false);
@@ -275,7 +276,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       // A key press after a pointer that never came up (its end was not reported) counts too.
       const good = screen.getByRole('radio', { name: m['reflection.rating.3'] });
       fireEvent.pointerDown(good);
-      skew += END_PART_GUARD_MS;
+      skew += PRESS_GUARD_MS;
       fireEvent.keyDown(good, { key: ' ' });
       fireEvent.click(good);
       expect(good.getAttribute('aria-checked')).toBe('true');
@@ -392,6 +393,28 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(queued[0]!.payload.steps).toMatchObject({ secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: 'Kept note' }] }, reflection: { rating: 2, note: null } });
     });
 
+    it('a Finish later refused after typed answers never hides them: the fill-in page takes each step from the newest save that answers it', async () => {
+      const lesson = lessonWith(ALL, { status: 'ended', endedAt });
+      queryClient.setQueryData(lessonFillInKey('lesson-1'), { state: state(lesson), contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, timezone: tz, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), notAvailable: [], teacherPartOnly: true });
+      queryClient.setQueryData(secretFillInKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [{ ...reveal.selections[0]!, outcome: null, note: null }] } });
+      const entry = (opId: string, seq: number, madeSeq: number | undefined, steps: unknown) => ({ opId, seq, madeSeq, type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' }, payload: { steps } });
+      const typed = { secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: 'Kept note' }] }, reflection: { rating: 2, note: 'Old words' } };
+      for (const rejected of [
+        [entry('typed', 1, undefined, typed), entry('later', 2, undefined, { secretStudents: {}, lessonGoal: { outcome: 'partly' }, reflection: null })],
+        // A retried save has the higher `seq`, but it was made first.
+        [entry('later', 2, undefined, { secretStudents: {}, reflection: null }), entry('typed', 3, 1, typed)],
+      ]) {
+        queued.length = 0;
+        status.rejected = rejected;
+        wrap(locale, <LateEndLesson lessonId="lesson-1" onClose={() => {}} onSaved={() => {}} />);
+        expect(screen.getByRole('radio', { name: m['reflection.rating.2'] }).getAttribute('aria-checked')).toBe('true');
+        press(m['common.save']);
+        await waitFor(() => expect(queued).toHaveLength(1));
+        expect(queued[0]!.payload.steps).toMatchObject(typed);
+        cleanup();
+      }
+    });
+
     it('Try again in the teacher menu while the screen is locked again asks for the PIN there and sends it once more', async () => {
       status.rejected = [{ opId: 'op-9', type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', payload: { steps: {} }, error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } }];
       queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
@@ -446,11 +469,22 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(within(own).queryByRole('button', { name: m['attention.dismiss'] })).toBeNull();
       fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       expect(within(own).getByTestId('inline-confirm').textContent).toContain(m['lessonFillIn.deleteKeptConfirm']);
+      // No Try again beside the question: it would slide under the second tap of a double tap and send instead.
+      const retry = () => within(own).queryByRole('button', { name: m['attention.retry'] });
+      expect(retry()).toBeNull();
+      skew += PRESS_GUARD_MS;
       fireEvent.click(within(own).getByRole('button', { name: m['common.cancel'] }));
       expect(dismissed).toEqual([]);
+      expect(retry()).toBeTruthy();
+      // The second tap never answers the question by itself; a later press does, and Try again stays away.
       fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      expect(dismissed).toEqual([]);
+      expect(within(own).getByTestId('inline-confirm')).toBeTruthy();
+      skew += PRESS_GUARD_MS;
       fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       expect(dismissed).toEqual(['op-9']);
+      expect(retry()).toBeNull();
     });
 
     it('the teacher menu names a waiting teacher part, opens it, and Leave it empty asks first, then hides it', async () => {
@@ -530,7 +564,7 @@ describe('a part without a step is skipped (CFG-1)', () => {
       expect(flow().textContent).toContain(m['lesson.teacherPart.note']);
       expect(within(flow()).queryByRole('button', { name: m['lesson.toClassPart'] })).toBeNull();
       expect(within(flow()).getByRole('button', { name: m['lesson.saveAndEnd'] })).toBeTruthy();
-      skew += END_PART_GUARD_MS;
+      skew += PRESS_GUARD_MS;
       fireEvent.change(within(flow()).getByRole('textbox'), { target: { value: 'A private remark' } });
       fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
       fireEvent.click(screen.getByRole('button', { name: 'switch class' }));

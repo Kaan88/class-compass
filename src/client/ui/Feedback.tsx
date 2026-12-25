@@ -170,30 +170,39 @@ export function NeedsAttentionTray({ items, onRetry, onDismiss, explain }: { ite
       <p className="cc-muted">{explain ?? t('attention.explain')}</p>
       <ul className="cc-stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {items.map((i) => (
-          <li key={i.id} className="cc-row cc-alert cc-alert--danger">
-            {/* S48 (D-286): the words keep at least 12rem before the buttons go under them. */}
-            <div className="cc-alert__text">
-              <div>{i.title}</div>
-              <div className="cc-muted">{i.detail}</div>
-            </div>
-            {i.canRetry === false ? null : (
-              <Button size="small" variant="primary" onPress={() => onRetry(i.id)}>
-                {t('attention.retry')}
-              </Button>
-            )}
-            {i.remove ? (
-              <InlineConfirmButton size="small" message={i.remove.question} confirmLabel={i.remove.label} cancelLabel={i.remove.cancel} onConfirm={() => onDismiss(i.id)}>
-                {i.remove.label}
-              </InlineConfirmButton>
-            ) : (
-              <Button size="small" onPress={() => onDismiss(i.id)}>
-                {t('attention.dismiss')}
-              </Button>
-            )}
-          </li>
+          <AttentionEntry key={i.id} item={i} onRetry={onRetry} onDismiss={onDismiss} />
         ))}
       </ul>
     </section>
+  );
+}
+
+function AttentionEntry({ item: i, onRetry, onDismiss }: { item: AttentionItem; onRetry: (id: string) => void; onDismiss: (id: string) => void }) {
+  const { t } = useI18n();
+  /** The delete question is open or was answered Yes: no Try again, which would slide under a second tap and send instead (D-356). */
+  const [removing, setRemoving] = useState(false);
+  return (
+    <li className="cc-row cc-alert cc-alert--danger">
+      {/* S48 (D-286): the words keep at least 12rem before the buttons go under them. */}
+      <div className="cc-alert__text">
+        <div>{i.title}</div>
+        <div className="cc-muted">{i.detail}</div>
+      </div>
+      {i.canRetry === false || removing ? null : (
+        <Button size="small" variant="primary" onPress={() => onRetry(i.id)}>
+          {t('attention.retry')}
+        </Button>
+      )}
+      {i.remove ? (
+        <InlineConfirmButton size="small" guarded onAsking={setRemoving} message={i.remove.question} confirmLabel={i.remove.label} cancelLabel={i.remove.cancel} onConfirm={() => onDismiss(i.id)}>
+          {i.remove.label}
+        </InlineConfirmButton>
+      ) : (
+        <Button size="small" onPress={() => onDismiss(i.id)}>
+          {t('attention.dismiss')}
+        </Button>
+      )}
+    </li>
   );
 }
 

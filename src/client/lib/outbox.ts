@@ -47,7 +47,7 @@ export interface OutboxOp {
 }
 
 /** When the teacher made it, by the queue's own counter (never a clock): which of two saves is the newer one. */
-const madeOrder = (op: OutboxOp) => op.madeSeq ?? op.seq!;
+export const madeOrder = (op: OutboxOp) => op.madeSeq ?? op.seq!;
 
 export interface OutboxError {
   code: string;

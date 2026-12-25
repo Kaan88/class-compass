@@ -4472,7 +4472,7 @@ html:has(.cc-classroom) {
 :root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
   scroll-margin-block: 0;
 }
-/* A part that just appeared ignores presses for a moment (END_PART_GUARD_MS): its buttons look not ready until then,
+/* A part that just appeared ignores presses for a moment (PRESS_GUARD_MS): its buttons look not ready until then,
    by a dashed edge too, not by paleness alone. They stay enabled, so focus stays where it is. */
 [data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']) {
   opacity: 0.55;
