@@ -877,8 +877,8 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
 - [ ] S57b: the owner signs off Deep Sea's first hall board render
 - [ ] S57c Football (3 px softWave or straight: both in the sheet for the owner)
-- [x] S57d Arena (D-334; built, tested and compared with the mockups by the builder agent, waiting for review)
-- [ ] S57d: an independent review of the build and its sheets
+- [x] S57d Arena (D-334; built, tested and compared with the mockups by the builder agent)
+- [x] S57d: an independent review of the build and its sheets (at 0327c567, nothing blocking; the student strip and the pattern strength were changed after it)
 - [ ] S57d: the Linux baselines of its two pictures, `classroom-arena-en` on display and phone
 - [ ] S57d: the owner signs off Arena's first hall board render
 - [ ] S57d: the owner looks at Arena on the classroom PC and projector ("matches or improves"; the pattern is fainter than in the other picture themes so that the court keeps its colours, D-334)

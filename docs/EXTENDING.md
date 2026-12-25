@@ -283,7 +283,8 @@ A picture theme (a definition with `pictures`, D-320) ships its art as WebP file
 
 3. Run it without `--out`. It writes `src/client/themes/<key>/pictures/<slot>.webp` (`<slot>.0.webp`, `<slot>.1.webp` …
    for sprites) and removes slot pictures the theme no longer has. `--strip top|center|bottom` picks the part of
-   the scene the student strip keeps when the two have different shapes.
+   the scene the student strip keeps when the two have different shapes. If the whole scene is too small to read on a phone,
+   give the theme's `THEME_ART` entry a `stripPart` (left, top and width as shares of the scene): the strip shows only that part.
 4. Import the files in the theme's `pictures.ts` and add the art's origin to `docs/ASSETS.md`.
 5. Look at the student page on a phone (`npm run theme:review -- -g phone`). If the strip is too pale or shows the wrong part
    of the scene, set `stripStrength` (0 to 1) and `stripPosition` (0 the top, 100 the bottom) in the definition (D-328).

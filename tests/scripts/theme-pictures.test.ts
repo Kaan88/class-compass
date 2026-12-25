@@ -14,7 +14,7 @@ import { build } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   artPath, buildThemePictures, committedPictures, encodeSlot, entryFileNames, entryProblems, parsePictureArgs, pictureProblems, REFUSED_NAMES,
-  runThemePictures, sharedCropBox, SLOT_QUALITY, slotBytes, THEME_ART, writePictures, type PictureFile, type StripCrop, type ThemeArt,
+  runThemePictures, sharedCropBox, SLOT_QUALITY, slotBytes, stripPartBox, THEME_ART, writePictures, type PictureFile, type StripCrop, type ThemeArt,
 } from '../../scripts/theme-pictures.ts';
 import { isThemeWebp, slotFileName, slotOfFile, themePictureOf } from '../../scripts/themePictureFiles.ts';
 import { appWorkerPlugin, THEME_PRECACHE_LIMIT } from '../../scripts/appWorker.ts';
@@ -341,6 +341,35 @@ describe('the pipeline on a generated art folder', () => {
     // Without --strip, the entry's own choice (this one's is the centre).
     expect(await strips()).toEqual(['green', 'green']);
     expect(await strips(undefined, { ...art, strip: 'bottom' })).toEqual(['green', 'blue']);
+  });
+
+  it('cuts the strip from the entry’s part of the scene, at the strip’s size, and changes no other picture (S57d, D-334)', { timeout: 60_000 }, async () => {
+    const { from, art } = await artFolder();
+    // Left half red, right half blue.
+    writeFileSync(path.join(from, 'scene.png'), await solid(1920, 1200).composite([{ input: { create: { width: 960, height: 1200, channels: 3, background: { r: 0, g: 0, b: 200 } } }, left: 960, top: 0 }]).png().toBuffer());
+    const whole = await buildThemePictures(art, from);
+    const part = await buildThemePictures({ ...art, stripPart: { left: 0.4, top: 0.3, width: 0.6 } }, from);
+    const strip = (list: typeof whole) => list.find((p) => p.slot === 'scene.strip')!.data;
+    const edge = async (data: Buffer) => {
+      const { data: px, info } = await sharp(data).raw().toBuffer({ resolveWithObject: true });
+      expect([info.width, info.height]).toEqual([960, 440]);
+      let x = 0;
+      while (px[x * info.channels]! > px[x * info.channels + 2]!) x++;
+      return x;
+    };
+    expect(Math.abs((await edge(strip(whole))) - 480)).toBeLessThanOrEqual(2);
+    // The part starts at 768 px and is 1152 px wide, so the middle of the scene lies at a sixth of the strip.
+    expect(Math.abs((await edge(strip(part))) - 160)).toBeLessThanOrEqual(2);
+    for (const p of whole.filter((x) => x.slot !== 'scene.strip')) expect(part.find((x) => x.name === p.name)!.data.equals(p.data), p.name).toBe(true);
+  });
+
+  it('refuses a strip part that leaves the scene or is smaller than the strip, and every theme’s own part fits', async () => {
+    const scene = { w: 3072, h: 1406 };
+    expect(stripPartBox(scene, { left: 0, top: 0.39, width: 0.6 })).toEqual({ left: 0, top: 548, width: 1843, height: 845 });
+    for (const bad of [{ left: 0.5, top: 0, width: 0.6 }, { left: 0, top: 0.5, width: 0.6 }, { left: -0.1, top: 0, width: 0.6 }, { left: 0, top: 0, width: 0 }]) expect(() => stripPartBox(scene, bad)).toThrow(/leaves the scene/u);
+    for (const art of Object.values(THEME_ART)) if (art.stripPart) expect(() => stripPartBox(scene, art.stripPart!)).not.toThrow();
+    const { from, art } = await artFolder();
+    await expect(buildThemePictures({ ...art, stripPart: { left: 0, top: 0, width: 0.4 } }, from)).rejects.toThrow(/nothing is scaled up/u);
   });
 
   it('stores a flat tile exactly', async () => {

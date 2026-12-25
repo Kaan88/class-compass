@@ -51,9 +51,9 @@ export const arenaTheme: ThemeDefinition = {
   avatar,
   icons,
   decoOpacity: 0,
-  // The tile is opaque and lies over the scene too: a stronger one makes the court pale (D-334).
-  patternOpacity: 0.12,
-  // The low strip shows the court's padded rail, not the empty floor above it.
+  // The tile is opaque and lies over the scene too: at 0.3 the court is pale (D-334).
+  patternOpacity: 0.2,
+  // The strip is the court's left side (`stripPart` in THEME_ART); a wide, low one shows its padded rail, not the floor.
   stripPosition: 92,
   Mascot: Tavi,
   mascotPictures: TAVI_PICTURES,

@@ -45,6 +45,13 @@ export const STRIP_CROPS = ['top', 'center', 'bottom'] as const;
 /** The part of the scene the strip keeps when their shapes differ. */
 export type StripCrop = (typeof STRIP_CROPS)[number];
 
+/** A part of the scene in the strip's own shape: its left and top corner and its width, as shares of the scene's width and height. */
+export interface StripPart {
+  left: number;
+  top: number;
+  width: number;
+}
+
 /** Where a theme's art is, relative to the art folder (`repo:` paths: relative to this repository). */
 export interface ThemeArt {
   /** The path of a pose, with `*` for its name. */
@@ -52,6 +59,8 @@ export interface ThemeArt {
   single: Partial<Record<Exclude<PictureSlot, `mascot.${MascotPose}` | 'scene.strip' | 'ambient.sprites' | 'celebration.sprites'>, string>>;
   /** Default of `--strip`. */
   strip: StripCrop;
+  /** Cut the strip from this part of the scene only, so that a phone sees its detail larger (D-334); `--strip` then changes nothing. */
+  stripPart?: StripPart;
   /** Store a texture too big to keep exactly in four dithered colours instead of lossy (chosen by eye, D-329). */
   fourColourTexture?: boolean;
   ambient: readonly string[];
@@ -59,7 +68,7 @@ export interface ThemeArt {
 }
 
 /** `one`: scene, pattern, illustrations, sprites; `two`: the second-pass band, texture, counters and corner. */
-function themeArt(one: string, two: string, o: { mascot: string; ambient: readonly string[]; celebration: readonly string[]; corner?: string; illustrations?: 'png' | 'webp'; strip?: StripCrop; fourColourTexture?: boolean }): ThemeArt {
+function themeArt(one: string, two: string, o: { mascot: string; ambient: readonly string[]; celebration: readonly string[]; corner?: string; illustrations?: 'png' | 'webp'; strip?: StripCrop; stripPart?: StripPart; fourColourTexture?: boolean }): ThemeArt {
   const ext = o.illustrations ?? 'webp';
   return {
     mascot: o.mascot,
@@ -76,6 +85,7 @@ function themeArt(one: string, two: string, o: { mascot: string; ambient: readon
       'frame.cornerAccent': `${two}/${o.corner ?? 'corner-accent'}.png`,
     },
     strip: o.strip ?? 'center',
+    stripPart: o.stripPart,
     fourColourTexture: o.fourColourTexture ?? false,
     ambient: o.ambient.map((n) => `${one}/ambient-${n}.png`),
     celebration: o.celebration.map((n) => `${one}/celebration-${n}.png`),
@@ -88,7 +98,7 @@ export const THEME_ART: Readonly<Record<string, ThemeArt>> = {
   explorer: themeArt('explorer', 'explorer2', { mascot: 'repo:src/client/themes/explorer/pictures/mascot.*.webp', corner: 'corner-soft', illustrations: 'png', ambient: ['plane', 'leaf', 'bird'], celebration: ['star', 'map-pin', 'compass', 'confetti'] }),
   deepsea: themeArt('deepsea', 'deepsea2', { mascot: 'deepsea/deniz-*.webp', corner: 'corner-soft', ambient: ['bubbles', 'fish', 'jellyfish'], celebration: ['starfish', 'shell', 'pearl', 'bubble-burst'] }),
   football: themeArt('football2', 'football2', { mascot: 'football2/bramble-*.webp', ambient: ['butterfly', 'daisy', 'leaf'], celebration: ['ball', 'glove', 'rosette', 'streamer'] }),
-  arena: themeArt('arena2', 'arena2', { mascot: 'arena2/tavi-*.webp', fourColourTexture: true, ambient: ['samara', 'skip-ball', 'slipstream'], celebration: ['bank-cup', 'streamer', 'spin-wheel', 'springboard'] }),
+  arena: themeArt('arena2', 'arena2', { mascot: 'arena2/tavi-*.webp', stripPart: { left: 0, top: 0.39, width: 0.6 }, fourColourTexture: true, ambient: ['samara', 'skip-ball', 'slipstream'], celebration: ['bank-cup', 'streamer', 'spin-wheel', 'springboard'] }),
   popstage: themeArt('popstage2', 'popstage2', { mascot: 'popstage2/luma-*.webp', ambient: ['bow', 'heart', 'twinkle'], celebration: ['star', 'heart', 'light-stick', 'confetti'] }),
   'strawberry-milk': themeArt('strawberry', 'strawberry', { mascot: 'strawberry/pamuk-*.webp', strip: 'bottom', fourColourTexture: true, ambient: ['daisy', 'heart', 'sparkle'], celebration: ['bow', 'ribbon', 'star', 'strawberries'] }),
 };
@@ -157,6 +167,15 @@ export async function sharedCropBox(poses: ReadonlyArray<string | Buffer>): Prom
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 const dims = (s: { w: number; h: number }) => `${s.w}×${s.h}`;
 
+/** The pixels of a strip part; refuses one that leaves the scene. */
+export function stripPartBox(scene: { w: number; h: number }, part: StripPart): { left: number; top: number; width: number; height: number } {
+  const { w, h } = SLOTS['scene.strip'].size;
+  const width = Math.round(scene.w * part.width);
+  const box = { left: Math.round(scene.w * part.left), top: Math.round(scene.h * part.top), width, height: Math.round((width * h) / w) };
+  if (width < 1 || box.left < 0 || box.top < 0 || box.left + box.width > scene.w || box.top + box.height > scene.h) throw new Error('scene.strip: the strip part leaves the scene');
+  return box;
+}
+
 /** Encodes one source for a slot: stored size, the slot's quality. Throws when the source cannot fill it. */
 export async function encodeSlot(slot: PictureSlot, source: string | Buffer, o: { crop?: CropBox; strip?: StripCrop; quality?: number; fourColours?: boolean } = {}): Promise<Buffer> {
   const spec: SlotSpec = SLOTS[slot];
@@ -218,7 +237,12 @@ export async function buildThemePictures(art: ThemeArt, from: string, strip: Str
 
   for (const [slot, rel] of Object.entries(art.single) as Array<[PictureSlot, string]>) add({ slot }, await encodeSlot(slot, artPath(from, rel), { fourColours: slot === 'texture' && art.fourColourTexture }));
   const scene = art.single['scene.back'];
-  if (scene) add({ slot: 'scene.strip' }, await encodeSlot('scene.strip', artPath(from, scene), { strip }));
+  if (scene) {
+    const file = artPath(from, scene);
+    const meta = await sharp(file).metadata();
+    const source = art.stripPart ? await sharp(file).extract(stripPartBox({ w: meta.width, h: meta.height }, art.stripPart)).png().toBuffer() : file;
+    add({ slot: 'scene.strip' }, await encodeSlot('scene.strip', source, { strip }));
+  }
   for (const [slot, list] of [['ambient.sprites', art.ambient], ['celebration.sprites', art.celebration]] as const)
     for (const [index, rel] of list.entries()) add({ slot, index }, await encodeSlot(slot, artPath(from, rel)));
   return out;
