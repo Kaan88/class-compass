@@ -200,6 +200,8 @@ export const LessonNotices = z.object({
   running: z.array(z.object({ ...NoticeLesson, autoEndAt: z.number(), timezone: z.string() })),
   /** Only while End Lesson can still be filled in: gone by itself after `fillInUntil` (the end of the next school day). */
   autoEnded: z.array(z.object({ ...NoticeLesson, endedAt: z.number(), fillInUntil: z.number(), timezone: z.string() })),
+  /** Lessons the teacher ended with Finish later (D-356): the teacher part waits, for as long as above. */
+  toFinish: z.array(z.object({ ...NoticeLesson, endedAt: z.number(), fillInUntil: z.number(), timezone: z.string() })),
 });
 export type LessonNotices = z.infer<typeof LessonNotices>;
 export const lessonNotices = endpoint({ method: 'GET', path: '/api/teacher/lesson-notices', access: 'teacher', background: true, input: z.object({}), output: LessonNotices });
@@ -229,6 +231,8 @@ export const lessonFillIn = endpoint({
     endedAt: z.number(),
     fillInUntil: z.number(),
     notAvailable: z.array(z.string().max(64)).max(32),
+    /** The teacher ended the lesson with Finish later (D-356): only the teacher part is offered. */
+    teacherPartOnly: z.boolean(),
   }),
 });
 
@@ -286,6 +290,10 @@ export const LessonCommands = {
   'lesson.timer.pause': z.object(LessonRef),
   'lesson.timer.reset': z.object(LessonRef),
   'lesson.timer.set': z.object({ ...LessonRef, durationMs: z.number().int().min(1000).max(MAX_TIMER_MS) }),
+  /**
+   * `steps`: the inputs of the End Lesson steps by key. The reflection sent as null = Finish later (D-356): the
+   * lesson ends and its teacher part waits in the teacher area; the same command fills it in afterwards.
+   */
   'lesson.end': z.object({ ...LessonRef, steps: z.record(z.string(), z.unknown()).default({}) }),
   /** "Still teaching" (S37, D-218): the forgotten-lesson reminder's button, and End Lesson while open. Activity only. */
   'lesson.stillTeaching': z.object(LessonRef),

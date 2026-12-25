@@ -47,6 +47,14 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
    * step key was sent at all (every step is sent by the screen, empty or not).
    */
   hasAnswer?: (data: z.infer<S>) => boolean;
+  /**
+   * Optional (D-356): what this step asks the TEACHER (End Lesson's second part) can be filled in after the
+   * teacher ended the lesson with Finish later. `whole`: the step is the teacher's alone; its input sent as
+   * `null` means left for later, so nothing is applied at the end. `answers`: the step also has a class
+   * part, so it always runs at the end; only its teacher answers may come later. Omitted: the step belongs
+   * to the class part and is never applied again.
+   */
+  teacherPart?: 'whole' | 'answers';
   /** A translated label for a still-missing record. Return only a key, never the record itself. */
   missingEmailStep?: (db: Db, lesson: LessonRow) => MessageKey | null;
 }
@@ -73,6 +81,7 @@ export const reflectionStep = endLessonStep({
   module: null,
   order: 100,
   input: ReflectionStepInput,
+  teacherPart: 'whole',
   missingEmailStep: (_db, lesson) => lesson.reflectionJson ? null : 'email.lesson.step.reflection',
   apply: (ctx, lesson, data) => {
     const note = data.note?.trim() ? data.note.trim() : null;

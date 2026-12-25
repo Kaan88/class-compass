@@ -209,13 +209,13 @@ describe('"Still teaching" and the reminder (S37, D-218; D-155)', () => {
     expect((await notices(s.teacherA)).running.map((x: any) => x.lessonId)).toEqual([a.lessonId]);
     env.clock.advance(LESSON_AUTO_END_AFTER_MS);
     sweepForgottenLessons(env.deps);
-    expect(await notices(s.teacherB)).toEqual({ running: [], autoEnded: [] });
+    expect(await notices(s.teacherB)).toEqual({ running: [], autoEnded: [], toFinish: [] });
     expect((await notices(s.teacherA)).autoEnded.map((x: any) => x.lessonId)).toEqual([a.lessonId]);
     expect(lessonNotifications(s.mehmet.id)).toEqual([]);
     expect((await s.teacherB.post(`/api/teacher/lesson-notices/${a.lessonId}/seen`, {})).status).toBe(404);
     expect((await s.admin.get('/api/teacher/lesson-notices')).status).toBe(403);
     await ok(s.admin.post(`/api/admin/teaching-contexts/${s.ctxA.id}/end`));
-    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: [] });
+    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: [], toFinish: [] });
     expect((await ok(s.teacherA.get('/api/teacher/notifications'))).items).toEqual([]);
   });
 
@@ -439,7 +439,7 @@ describe('the first deploy and robustness (S37, D-218)', () => {
     const ab = audits('lesson.abandon');
     expect(ab.map((x) => [x.entity_id, x.actor_type])).toEqual([[yesterday.lessonId, 'system']]);
     expect(JSON.parse(ab[0]!.after_json)).toMatchObject({ reason: 'before_auto_end' });
-    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: expect.not.arrayContaining([expect.objectContaining({ lessonId: yesterday.lessonId })]) });
+    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: expect.not.arrayContaining([expect.objectContaining({ lessonId: yesterday.lessonId })]), toFinish: [] });
     expect(lessonNotifications(s.ayse.id).filter((x) => x.entity_id === yesterday.lessonId && x.category === 'lessonAutoEnded')).toEqual([]);
     expect([row(old.lessonId).status, row(today.lessonId).status]).toEqual(['ended', 'ended']);
   });
