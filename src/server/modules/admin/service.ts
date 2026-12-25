@@ -16,6 +16,8 @@ import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { applyAdminPasswordReset } from '../auth/passwordReset.ts';
 import { createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
 import { applyEmailChange, emailLinkEnabled, inviteStatus, issueInvite, revokeEmailLinks, revokeInvite, sendPolicyCode, usePolicyCode } from '../auth/emailSignIn.ts';
+import { endPhoneApprovals } from '../auth/phoneApprovals.ts';
+import { endAllPhoneSignIns, phoneSignInEnabled } from '../auth/phoneSignIn.ts';
 import { emailLinkRequired, passwordBlocked, passwordsOff } from '../auth/signInPolicy.ts';
 import { invalidatePendingRegistrations, passkeyCount, removeAllPasskeys } from '../auth/passkeys.ts';
 
@@ -207,7 +209,21 @@ export function signInPolicy(ctx: RequestContext) {
       .sort((a, b) => compareNames(a.displayName, b.displayName))
       .map((u) => ({ id: u.id, displayName: u.displayName })),
     ownEmail: requireUser(ctx).email,
+    phoneSignIn: phoneSignInEnabled(ctx.db),
   };
+}
+
+/** "Sign in with your phone" for the school (D-357). Off ends every open request, also one already approved. */
+export function setPhoneSignIn(ctx: RequestContext, enabled: boolean) {
+  tx(ctx.db, () => {
+    const before = phoneSignInEnabled(ctx.db);
+    if (before === enabled) return;
+    const now = ctx.now();
+    ctx.db.update(schoolSettings).set({ phoneSignIn: enabled, updatedAt: now }).where(eq(schoolSettings.id, 1)).run();
+    if (!enabled) endAllPhoneSignIns(ctx.db);
+    audit(ctx.db, ctx.actor, { action: 'school.phone_sign_in', entity: 'school', before: { phoneSignIn: before }, after: { phoneSignIn: enabled } }, now);
+  });
+  return signInPolicy(ctx);
 }
 
 /** What must hold before passwords can be switched off: otherwise somebody is locked out. */
@@ -247,6 +263,7 @@ export function setPasswordsOff(ctx: RequestContext, on: boolean, code: string |
         invalidateResetTokens(ctx.db, u.id, now);
         if (!hasPassword(u)) continue; // an email-link account already, or an invite that is still open
         ctx.db.update(users).set({ signInMethod: 'email_link', passwordHash: '', mustChangePassword: false, updatedAt: now }).where(eq(users.id, u.id)).run();
+        endPhoneApprovals(ctx.db, u.id); // the open sessions stay, a yes nobody has collected does not
         revokeAllUserMcpTokens(ctx.db, ctx.actor, u.id, now, 'method_change');
         audit(ctx.db, ctx.actor, { action: 'auth.method_change', entity: 'user', entityId: u.id, before: { method: 'password' }, after: { method: 'email_link', reason: 'school_policy' } }, now);
         converted += 1;

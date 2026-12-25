@@ -1,0 +1,81 @@
+/* Only the sign-in page and the phone's approval page load this, so the student page does not carry it. */
+/* D-357: "Sign in with your phone". On the screen the QR code and the characters to compare are as big as the
+   window allows, so both can be read from a few metres; the code comes first when they stack. */
+.cc-phone-signin {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.5rem 2rem;
+  align-items: center;
+}
+.cc-phone-signin:focus {
+  outline: none;
+}
+.cc-phone-signin .cc-qr {
+  width: min(56vh, 27rem);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--cc-radius-sm);
+}
+.cc-phone-signin__steps {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding-inline-start: 1.6rem;
+  list-style: decimal;
+  font-size: 1.15rem;
+}
+.cc-phone-code {
+  container-type: inline-size;
+  margin: 0.35rem 0 0;
+  text-align: center;
+}
+.cc-phone-code > [aria-hidden] {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.05em 0.06em 0.05em 0.2em;
+  border: 3px solid var(--cc-border-strong);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  /* Always one line: box and characters are about 3.3 times as wide as the font size, so with large text on a
+     phone the width decides. */
+  font-size: min(clamp(3rem, 9vw, 5.5rem), 28cqi);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.cc-phone-same input {
+  flex: none;
+}
+/* The whole card fits a classroom laptop's window (1536 x 703): the language switch sits beside the title. */
+@media (min-width: 52.01rem) {
+  .cc-page.cc-auth--wide {
+    padding-block: 1rem;
+  }
+  .cc-auth--wide .cc-auth__lang {
+    position: absolute;
+    inset-block-start: var(--cc-area-card-pad);
+    inset-inline-end: var(--cc-area-card-pad);
+  }
+}
+/* On a phone the button would offer the phone in the person's hand to itself. A narrow window with a mouse is a
+   computer: a small window, or a laptop at 200 % zoom. */
+@media (max-width: 40rem) and (pointer: coarse) {
+  .cc-stack.cc-phone-entry {
+    display: none;
+  }
+}
+@media (max-width: 52rem) {
+  .cc-phone-signin {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .cc-phone-signin > .cc-stack {
+    width: 100%;
+  }
+  .cc-phone-signin .cc-qr {
+    width: min(100%, 24rem);
+  }
+}

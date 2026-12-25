@@ -30,6 +30,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AppDeps) {
     { rateLimit: { max: 10, timeWindow: '15 minutes' } },
   );
   route(app, deps, C.setSignInPolicy, (ctx, input) => svc.setPasswordsOff(ctx, input.passwordsOff, input.code), { rateLimit: { max: 20, timeWindow: '15 minutes' } });
+  route(app, deps, C.setPhoneSignIn, (ctx, input) => svc.setPhoneSignIn(ctx, input.enabled), { rateLimit: { max: 20, timeWindow: '15 minutes' } });
   route(app, deps, C.queryAudit, (ctx, input) => svc.queryAudit(ctx.db, input));
   route(app, deps, C.auditCodes, (ctx) => svc.auditCodes(ctx.db));
 }

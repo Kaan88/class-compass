@@ -37,6 +37,28 @@ Geçiş anahtarıyla parmak iziniz, yüzünüz ya da cihazınızın ekran kilidi
 - **Sınıf bilgisayarına** geçiş anahtarı eklemeyin: o bilgisayarın kilidini açabilen herkes sizin adınıza giriş yapabilir. Profil orada düğmeyi geri tutar ve nedenini söyler. Yine de o bilgisayarda telefonunuzdaki geçiş anahtarıyla **giriş yapabilirsiniz**: **Geçiş anahtarıyla giriş yap**'a basıp tarayıcının sunduğu telefon ya da QR kod seçeneğini kullanın.
 - **Cihazınızı mı kaybettiniz?** Başka bir cihazdan **Profil ve PIN** → **Geçiş anahtarları** altında o anahtarın yanındaki **Geçiş anahtarını kaldır**'a basın ya da yöneticinizden geçiş anahtarlarınızı kaldırmasını isteyin. Başka bir yolla (e-posta bağlantıları ya da şifrenizle) giriş yapmaya devam edebilirsiniz.
 
+### Sınıf ekranında telefonunuzla giriş yapmak
+
+Okulunuz bunu açtıysa bilgisayarın ya da tahtanın giriş sayfasında **Telefonla giriş yap** düğmesi bulunur. Sınıfın önünde hiçbir şey yazmazsınız: oturumunuzun açık olduğu telefonunuzda onay verirsiniz.
+
+1. Sınıf ekranında **Telefonla giriş yap**'a basın. Bir QR kod ve dört büyük karakter görünür. Bunlar iki dakika geçerlidir.
+2. Sınıf Pusulası'nda oturumunuzun açık olduğu telefonun kamerasını koda tutun ve çıkan bağlantıyı açın. Telefonda oturumunuz açık değilse önce giriş yapın; sayfa kendiliğinden geri gelir. O sırada kodun süresi dolduysa ekranda **Yeni kod göster**'e basıp yeniden okutun.
+3. Telefondaki dört karakteri ekrandakilerle karşılaştırın. Aynıysa **Önümdeki ekranda … yazıyor** kutusunu işaretleyin.
+4. PIN'inizi telefonda yazın ve **Evet, o ekranda oturum aç**'a basın. Ekranda başlangıç sayfanız açılır. (Telefonda son 15 dakika içinde e-posta, Google ya da geçiş anahtarıyla giriş yaptıysanız PIN sorulmaz. PIN'i olmayan hesap şifresini yazar.)
+5. Telefonunuz, o ekranda oturumun açılıp açılmadığını söyler. Ekran birkaç saniye içinde yanıt vermezse kimsenin oturumu açılmaz: yeni bir kod gösterip yeniden okutun.
+
+- **Yalnızca o ekranın başındaysanız ve kodu kendiniz istediyseniz “Evet” deyin.** Biri size böyle bir kod ya da kodun fotoğrafını gönderirse **Hayır**'a basın: onay verirseniz onun ekranında sizin hesabınız açılır. Karakterlerin aynı olması tek başına bir şey kanıtlamaz: taklit bir sayfa, başkasının kodunu karakterleriyle birlikte gösterebilir.
+- Karakterler farklıysa **Hayır**'a basın ve yeni bir kod gösterin.
+- **Sizin olmayan bir ekrana mı onay verdiniz?** O ekranın başındaki kişi sizin gördüğünüz her şeyi görüp değiştirebilir, öğrencilerinizin kalıcı bağlantılarını da kopyalayabilir; bu bağlantılar sonradan da çalışır. Bu yüzden hemen şunların hepsini yapın:
+  1. Telefonunuzda **Benim ekranım değil: oturumu kapat**'a basın. O sayfa artık açık değilse 2. adımdan devam edin. Bu arada telefonunuzdaki oturum kapatıldıysa telefon, o ekranda oturumunuzun hâlâ açık olabileceğini söyler: yeniden giriş yapıp **“Oturumunuzun açık olduğu yerler”i aç**'a basın.
+  2. **Profil ve PIN** → **Oturumunuzun açık olduğu yerler** bölümünü açıp **Diğer tüm cihazlarda oturumu kapat**'a basın.
+  3. **PIN kodunuzu değiştirin** bölümünden PIN'inizi değiştirin.
+  4. Sınıflarınızdaki öğrenciler için yeni bağlantı oluşturun (**Öğrenci bağlantıları** → **Acil durum** → **Yeni bağlantı oluştur**, her öğrenci için ayrı ayrı) ve yeni kartları dağıtın.
+  5. PIN'inizi (PIN'i olmayan hesapta şifrenizi) bilmeyen biri, böyle bir ekrandan yapay zekâ bağlantılarınıza ekleme ya da değişiklik yapamaz. Birinin bunu biliyor olabileceğini düşünüyorsanız ve okulunuz öğretmenlerin kendi bağlantılarına izin veriyorsa **Profil ve PIN** → **Asistan bağlantılarım** bölümüne de bakın ve sizin eklemediğiniz bağlantıları silin.
+  6. Yöneticinize haber verin.
+- Bu yol yalnızca öğretmen hesapları içindir; sınıf modundaki bir cihaz başka bir ekran için onay veremez.
+- Her girişten sonra olduğu gibi, bilgisayarı sınıfa bırakmadan önce sınıf ekranını açın; böylece öğretmen alanını PIN'iniz korur.
+
 ### E-posta adresiniz
 
 E-posta adresinizle giriş yaparsınız (bağlantı, kod, Google); bu yüzden **Profil ve PIN** → **E-posta adresi** bölümü adresinizi gösterir ve değiştirmenizi sağlar. Siz olduğunuzu doğrulayın (**Mevcut şifre** alanına şifrenizi yazın; şifreniz yoksa son 15 dakika içinde e-posta, Google ya da geçiş anahtarıyla giriş yapmış olun), **Yeni e-posta adresi** alanını doldurun ve **Yeni adrese kod gönder**'e basın. O e-postadaki **6 haneli kod**u 15 dakika içinde yazıp **Adresi değiştir**'e basın. Adres ancak o zaman değişir. O cihazda oturumunuz açık kalır; diğer cihazlarınızda oturum kapanır ve yapay zekâ aracı bağlantılarını yeniden kurmanız gerekir. Eski adresinize, adresin değiştirildiğini bildiren kısa bir e-posta gider; yöneticiler de (adresleri değil, yalnızca adınızı içeren) bir bildirim görür. Bu adımlarda art arda birkaç kez yanlış şifre yazarsanız yeniden denemeden önce bir dakika ya da daha uzun bekleyin. Okulda e-posta ayarlanmamışsa adresi yöneticiniz değiştirir.
@@ -49,6 +71,7 @@ Oturumunuz bir cihazda, 90 gün hiç kullanılmadıkça açık kalır (en çok b
 
 - Bir cihazın yanındaki **Oturumu kapat**, o tarayıcının oturumunu kapatır; yeniden giriş yapması gerekir. Hiçbir şey silinmez.
 - **Diğer tüm cihazlarda oturumu kapat** (önce sorar) bu cihaz dışındaki tüm tarayıcıların oturumunu kapatır. Cihaz kaybında ya da her gün kullanmadığınız bir bilgisayarda giriş yaptıktan sonra kullanın. Sizin adınıza açık bir sınıf ekranı varsa (satırında **Sınıf ekranı** yazar) onun oturumu da kapanır. Bu cihazdan çıkmak için her zamanki gibi menüdeki **Çıkış yap**'a basın.
+- Telefonunuzla oturum açtığınız bir ekranda **Oturumu kapat**, **Diğer tüm cihazlarda oturumu kapat** ve **Geçiş anahtarını kaldır** önce PIN'inizi (PIN'iniz yoksa şifrenizi) sorar; böylece o ekranın başındaki kimse telefonunuzdaki oturumu kapatamaz.
 - Oturumu kapatmak, oturumu sunucuda bitirir; tarayıcı okulun sunucusuna bir sonraki ulaşışında yeniden giriş yapmak zorunda kalır. Çevrimdışı bir sınıf ekranı, yeniden bağlanana ya da kopyanın süresi (en çok 7 gün) dolana kadar PIN kilitli sınıf kopyasını yine de açabilir; bu yüzden kaybolan ya da çalınan bir ekranda PIN'inizi de değiştirin.
 - Oturumu kapatmak, kaybolan cihazda kayıtlı bir geçiş anahtarını kaldırmaz: **Profil ve PIN** → **Geçiş anahtarları** bölümünden (ya da yöneticinizden isteyerek) kaldırın.
 - Yapay zekâ araçları için kişisel anahtarlar ayrı bir listedir (aynı sayfada **Yapay zekâ araçları**) ve etkilenmez: anahtarı olan bir cihaz kaybolduysa anahtarı orada iptal edin.

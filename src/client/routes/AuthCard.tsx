@@ -11,13 +11,14 @@ import { Mascot, ThemeDecoration } from '../ui/Mascot.tsx';
  * Signed out, the card offers English | Türkçe (remembered on this device, lib/signedOutLocale.ts).
  * Signed in (the forced password change) the account's own language applies (UX-4), so no switch;
  * the invite form passes `languageSwitch={false}` because it is shown in the invited account's language.
+ * `wide` (D-357): room for a QR code beside its steps on a classroom screen.
  */
-export function AuthCard({ title, children, languageSwitch = true }: { title: string; children: ReactNode; languageSwitch?: boolean }) {
+export function AuthCard({ title, children, languageSwitch = true, wide = false }: { title: string; children: ReactNode; languageSwitch?: boolean; wide?: boolean }) {
   const { t, locale } = useI18n();
   const me = useMe();
   return (
-    <main className="cc-page" style={{ maxWidth: '32rem', position: 'relative' }}>
-      <div className="cc-card cc-stack" style={{ position: 'relative', overflow: 'hidden', marginTop: '3rem' }}>
+    <main className={wide ? 'cc-page cc-auth--wide' : 'cc-page'} style={{ maxWidth: wide ? '64rem' : '32rem', position: 'relative' }}>
+      <div className="cc-card cc-stack" style={{ position: 'relative', overflow: 'hidden', marginTop: wide ? 0 : '3rem' }}>
         <ThemeDecoration size={160} />
         {languageSwitch && !me ? (
           <div className="cc-row cc-segmented cc-auth__lang" role="group" aria-label={t('language.label')} data-testid="auth-language">

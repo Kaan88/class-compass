@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import * as C from '../../../shared/contracts/auth.ts';
+import * as Own from '../../../shared/contracts/ownAccount.ts';
+import * as P from '../../../shared/contracts/phoneSignIn.ts';
 import { submitCommands } from '../../../shared/contracts/commands.ts';
 import type { SignInFailureKind } from '../../../shared/signInAlerts.ts';
 import { sessions, users } from '../../db/schema.ts';
@@ -19,6 +21,7 @@ import * as svc from './service.ts';
 import * as email from './emailSignIn.ts';
 import * as google from './google.ts';
 import * as passkey from './passkeys.ts';
+import * as phone from './phoneSignIn.ts';
 import { CHOICE_TTL_MS, type ProviderResult } from './providerSignIn.ts';
 import * as sso from './sso.ts';
 import { countSignInError } from './signInAlerts.ts';
@@ -141,7 +144,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     return freshMe(ctx);
   });
 
-  route(app, deps, C.passwordResetAvailable, (ctx) => ({ emailResetEnabled: emailResetEnabled(ctx), emailLinkEnabled: emailResetEnabled(ctx), passwordsOff: getSchoolSettings(ctx.db).passwordsOff, googleSignInEnabled: google.googleSignInEnabled(ctx), passkeysEnabled: passkey.passkeysEnabled(ctx), sso: sso.ssoPublicInfo(ctx), defaultLocale: getSchoolSettings(ctx.db).defaultLocale }));
+  route(app, deps, C.passwordResetAvailable, (ctx) => ({ emailResetEnabled: emailResetEnabled(ctx), emailLinkEnabled: emailResetEnabled(ctx), passwordsOff: getSchoolSettings(ctx.db).passwordsOff, googleSignInEnabled: google.googleSignInEnabled(ctx), passkeysEnabled: passkey.passkeysEnabled(ctx), phoneSignInEnabled: phone.phoneSignInEnabled(ctx.db), sso: sso.ssoPublicInfo(ctx), defaultLocale: getSchoolSettings(ctx.db).defaultLocale }));
   route(
     app,
     deps,
@@ -358,14 +361,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     return { ok: true as const };
   });
   // The person's own sessions (S39, D-227): only their own, never another person's.
-  route(app, deps, C.listOwnSessions, (ctx) => ({ sessions: svc.listOwnSessions(ctx.db, requireUser(ctx).id, ctx.session!.id, ctx.now()) }));
-  route(app, deps, C.endOwnSession, (ctx, input) => {
-    svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId);
+  // No limit per address here: somebody on the school's network could use it up and keep the owner from ending
+  // their session. Only a session made with a phone types a proof (D-357), and the PIN and the password have
+  // their own counts, per session and per account.
+  const proof = (ctx: RequestContext) => svc.proofOfPhoneSession(requireUser(ctx), ctx.session!, ctx.now());
+  route(app, deps, Own.listOwnSessions, (ctx) => ({ sessions: svc.listOwnSessions(ctx.db, requireUser(ctx).id, ctx.session!.id, ctx.now()), proof: proof(ctx) }));
+  route(app, deps, Own.endOwnSession, async (ctx, input) => {
+    await svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId, input);
     return { ok: true as const };
   });
-  route(app, deps, C.endOtherOwnSessions, (ctx, input) => ({ ended: svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!, input.currentSessionId) }));
+  route(app, deps, Own.endOtherOwnSessions, async (ctx, input) => ({ ended: await svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!, input.currentSessionId, input) }));
 
-  route(app, deps, C.listPasskeys, (ctx) => ({ passkeys: passkey.listPasskeys(ctx.db, requireUser(ctx).id) }));
+  route(app, deps, Own.listPasskeys, (ctx) => ({ passkeys: passkey.listPasskeys(ctx.db, requireUser(ctx).id), proof: proof(ctx) }));
   route(
     app,
     deps,
@@ -389,8 +396,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     },
     passkeyLimit,
   );
-  route(app, deps, C.removePasskey, (ctx, input) => {
-    passkey.removePasskey(ctx, requireUser(ctx), input.passkeyId);
+  route(app, deps, Own.removePasskey, async (ctx, input) => {
+    await passkey.removePasskey(ctx, requireUser(ctx), ctx.session!, input.passkeyId, input);
     return { ok: true as const };
   });
   route(
@@ -431,6 +438,71 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     }),
     passkeyLimit,
   );
+  // Signing in on a screen with the phone (D-357): the screen's secret lives only in this strict cookie, with the
+  // `__Host-` name in production, so no other site or subdomain can plant one (session fixation).
+  const phoneCookie = { path: '/', httpOnly: true, secure: deps.config.isProd, sameSite: 'strict' as const };
+  const phoneCookieName = phone.phoneCookieName(deps);
+  route(
+    app,
+    deps,
+    P.startPhoneSignIn,
+    (ctx, _i, { req, reply }) => {
+      const { secret, ...started } = phone.startPhoneSignIn(ctx, req.cookies?.[phoneCookieName]);
+      reply.setCookie(phoneCookieName, secret, { ...phoneCookie, maxAge: Math.floor(phone.PHONE_SIGN_IN_MS / 1000) });
+      return started;
+    },
+    { rateLimit: { max: phone.PHONE_STARTS_PER_ADDRESS, timeWindow: '15 minutes' } },
+  );
+  route(
+    app,
+    deps,
+    P.collectPhoneSignIn,
+    counted('phone', (ctx, input, { req, reply }) => {
+      const r = phone.collectPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId);
+      if (r.status === 'waiting') return r;
+      reply.clearCookie(phoneCookieName, phoneCookie);
+      if (r.status === 'denied') return r;
+      return { status: 'signed_in' as const, me: signedIn(ctx, reply, r.signedIn) };
+    }),
+    // A screen asks every two seconds and a school's screens share one address.
+    { rateLimit: { max: phone.PHONE_POLLS_PER_ADDRESS, timeWindow: '1 minute' } },
+  );
+  route(
+    app,
+    deps,
+    P.cancelPhoneSignIn,
+    (ctx, input, { req, reply }) => {
+      if (phone.cancelPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId)) reply.clearCookie(phoneCookieName, phoneCookie);
+      return { ok: true as const };
+    },
+    { rateLimit: { max: 2 * phone.PHONE_STARTS_PER_ADDRESS, timeWindow: '15 minutes' } },
+  );
+  const phoneAnswerLimit = { rateLimit: { max: phone.PHONE_ANSWERS_PER_ADDRESS, timeWindow: '15 minutes' } };
+  route(app, deps, P.inspectPhoneSignIn, (ctx, input) => phone.inspectPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token), phoneAnswerLimit);
+  route(
+    app,
+    deps,
+    P.approvePhoneSignIn,
+    async (ctx, input) => {
+      await phone.approvePhoneSignIn(ctx, requireUser(ctx), ctx.session!, input);
+      return { ok: true as const };
+    },
+    phoneAnswerLimit,
+  );
+  route(
+    app,
+    deps,
+    P.denyPhoneSignIn,
+    (ctx, input) => {
+      phone.denyPhoneSignIn(ctx, requireUser(ctx), input.token);
+      return { ok: true as const };
+    },
+    phoneAnswerLimit,
+  );
+  route(app, deps, P.phoneSignInOutcome, (ctx, input) => ({ outcome: phone.phoneSignInOutcome(ctx, requireUser(ctx), ctx.session!, input.token) }), {
+    rateLimit: { max: phone.PHONE_OUTCOMES_PER_ADDRESS, timeWindow: '15 minutes' },
+  });
+  route(app, deps, P.undoPhoneSignIn, (ctx, input) => ({ outcome: phone.undoPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token) }), phoneAnswerLimit);
   route(app, deps, C.switchToPassword, (ctx, input) =>
     email.switchToPassword(ctx, requireUser(ctx), ctx.session!, input.newPassword, svc.isFreshEmailSession(ctx.session!, ctx.now())),
   );

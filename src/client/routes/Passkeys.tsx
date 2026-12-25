@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Auth from '../../shared/contracts/auth.ts';
+import * as Own from '../../shared/contracts/ownAccount.ts';
 import { call } from '../lib/api.ts';
 import { CLASSROOM_DEVICE_KEY, isClassroomDevice } from '../lib/classroomDevice.ts';
 import { AUTOFILL_BACKOFF_MS, AUTOFILL_IDLE_MS, AUTOFILL_MAX_QUICK, AUTOFILL_QUICK_MS, AUTOFILL_REARM_MS, explicitSignIn, startBackoffMs, trackAutofillStart } from '../lib/passkeyAutofill.ts';
@@ -28,6 +29,7 @@ import { DialogActions, Modal } from '../ui/Dialog.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 import { AccountChooser, type AccountChoice } from './AccountChooser.tsx';
+import { useProof } from './Proof.tsx';
 import { EmailCodeForm } from './SignIn.tsx';
 import { useRememberSignInNext, useSignedIn } from './useSignedIn.ts';
 
@@ -400,7 +402,7 @@ export function PasskeysSection({ me }: { me: Me }) {
   const qc = useQueryClient();
   const list = useQuery({
     queryKey: PASSKEYS,
-    queryFn: () => call(Auth.listPasskeys, {}),
+    queryFn: () => call(Own.listPasskeys, {}),
   });
   const [held, setHeld] = useState(isClassroomDevice);
   const [name, setName] = useState('');
@@ -409,6 +411,8 @@ export function PasskeysSection({ me }: { me: Me }) {
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Passkey | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
+  // A session that a yes on a phone made removes a passkey only with the PIN or password (D-357).
+  const proof = useProof(list.data?.proof ?? 'none');
   // A password account asks for the password, unless the sign-in a moment ago (a passkey, the sign-in
   // server) already counts as the proof.
   const byPassword = me.signInMethod === 'password' && !me.reauthFresh;
@@ -439,7 +443,13 @@ export function PasskeysSection({ me }: { me: Me }) {
                   {p.backedUp ? ` · ${t('passkey.synced')}` : ''}
                 </div>
               </div>
-              <Button size="small" onPress={() => setRemoving(p)}>
+              <Button
+                size="small"
+                onPress={() => {
+                  proof.clear();
+                  setRemoving(p);
+                }}
+              >
                 {t('passkey.remove')}
               </Button>
             </li>
@@ -499,29 +509,40 @@ export function PasskeysSection({ me }: { me: Me }) {
       )}
       <Modal isOpen={removing !== null} onOpenChange={(o) => !o && setRemoving(null)} title={t('passkey.remove')}>
         <p>{t('passkey.removeExplain', { name: removing?.name ?? '' })}</p>
-        <DialogActions>
-          <Button onPress={() => setRemoving(null)}>{t('common.cancel')}</Button>
-          <Button
-            variant="danger"
-            isDisabled={removeBusy}
-            onPress={async () => {
-              const p = removing;
-              if (!p || removeBusy) return;
-              setRemoveBusy(true);
-              try {
-                await call(Auth.removePasskey, { passkeyId: p.id });
-                await refresh();
-                showToast({ message: t('passkey.removed'), kind: 'success' });
-              } catch (err) {
-                showToast({ message: errorText(t, err), kind: 'error' });
+        <form
+          className="cc-stack"
+          noValidate
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const p = removing;
+            if (!p || removeBusy || !proof.possible || proof.missing()) return;
+            setRemoveBusy(true);
+            try {
+              await call(Own.removePasskey, { passkeyId: p.id, ...proof.given });
+              await refresh();
+              showToast({ message: t('passkey.removed'), kind: 'success' });
+            } catch (err) {
+              if (proof.refused(err)) {
+                setRemoveBusy(false);
+                return void refresh();
               }
-              setRemoveBusy(false);
-              setRemoving(null);
-            }}
-          >
-            {t('passkey.remove')}
-          </Button>
-        </DialogActions>
+              showToast({ message: errorText(t, err), kind: 'error' });
+            }
+            setRemoveBusy(false);
+            proof.clear();
+            setRemoving(null);
+          }}
+        >
+          {proof.field}
+          <DialogActions>
+            <Button onPress={() => setRemoving(null)}>{t('common.cancel')}</Button>
+            {proof.possible ? (
+              <Button type="submit" variant="danger" isDisabled={removeBusy}>
+                {t('passkey.remove')}
+              </Button>
+            ) : null}
+          </DialogActions>
+        </form>
       </Modal>
     </section>
   );

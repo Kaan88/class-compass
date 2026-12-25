@@ -12,10 +12,13 @@ import { ChangePasswordPage, LoginPage, ResetPasswordPage } from './routes/Auth.
 import { ClassroomPage } from './routes/Classroom.tsx';
 import { InvitePage, SignInLinkPage } from './routes/SignIn.tsx';
 import { GoogleReturnPage } from './routes/GoogleSignIn.tsx';
+import { ApproveScreenError } from './routes/PhoneSignIn.tsx';
 import { SsoReturnPage } from './routes/SsoSignIn.tsx';
 import { PrivacyPage } from './help/PrivacyPage.tsx';
 import { OAuthConsentPage, type ConsentSearch } from './routes/OAuthConsent.tsx';
 import { AiConnectionReturnPage } from './routes/AiConnections.tsx';
+import { PHONE_APPROVE_PATH } from '../shared/contracts/phoneSignIn.ts';
+import { keepScreenToken, screenToken } from './lib/phoneApproval.ts';
 import { homeFor, requireClassroomSession, requireSession, type RouterContext } from './routes/guards.ts';
 import { NotFoundPage, RootLayout } from './routes/Root.tsx';
 import { allTeacherPages } from './modules/registry.ts';
@@ -40,6 +43,8 @@ const AdminStudentsPage = lazyRouteComponent(() => import('./routes/admin/Studen
 const AdminImportPage = lazyRouteComponent(() => import('./routes/admin/ImportAdmin.tsx'), 'AdminImportPage');
 const SuperSpeakersPage = lazyRouteComponent(() => import('./routes/admin/SuperSpeakers.tsx'), 'SuperSpeakersPage');
 const HolidaysPage = lazyRouteComponent(() => import('./routes/admin/Holidays.tsx'), 'HolidaysPage');
+// What a screen's QR code opens on the phone (D-357); loaded only then.
+const ApproveScreenPage = lazyRouteComponent(() => import('./routes/ApproveScreen.tsx'), 'ApproveScreenPage');
 // "Stop these emails" (S56i, D-352): public, opened from an email; loaded only then.
 const EmailStopPage = lazyRouteComponent(() => import('./routes/EmailStop.tsx'), 'EmailStopPage');
 const AdminNotificationsPage = lazyRouteComponent(() => import('./routes/admin/AdminNotifications.tsx'), 'AdminNotificationsPage');
@@ -220,6 +225,26 @@ const helpRoute = createRoute({
   component: HelpPage,
 });
 
+/**
+ * What a screen's QR code opens on the phone (D-357): `/approve-screen#t=<token>`. The token leaves the address
+ * before anything else, so the sign-in that may come first gets a plain `next`; opening the page approves nothing.
+ */
+const approveScreenRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: PHONE_APPROVE_PATH,
+  beforeLoad: async ({ context, location }) => {
+    if (keepScreenToken(location.hash)) throw redirect({ to: PHONE_APPROVE_PATH, hash: '', replace: true });
+    await requireSession({ context, location });
+    return { token: screenToken() };
+  },
+  errorComponent: function ApproveScreenFailed() {
+    return <ApproveScreenError onRetry={() => void router.invalidate()} />;
+  },
+  component: function ApproveScreenRoute() {
+    return <ApproveScreenPage token={approveScreenRoute.useRouteContext().token} />;
+  },
+});
+
 /** Where the operator's own sign-in server sends the browser back (S34, D-213). */
 const ssoReturnRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -307,6 +332,7 @@ const routeTree = rootRoute.addChildren([
   signInLinkRoute,
   googleReturnRoute,
   ssoReturnRoute,
+  approveScreenRoute,
   privacyRoute,
   emailStopRoute,
   emailsRoute,

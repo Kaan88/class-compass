@@ -10,6 +10,9 @@
  *
  * Thinking level (D-358): each model has a choice of how hard it thinks, with only the levels its test did
  * not see refused; refused ones are named, and an untested model shows the provider's default.
+ *
+ * On a screen that a yes on a phone signed in (D-357), adding, changing, testing or signing in one's own
+ * connection asks for the PIN or password first; deleting one does not.
  */
 import { useId, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -30,6 +33,7 @@ import {
   type AiEffort,
 } from '../../shared/aiConnections.ts';
 import * as C from '../../shared/contracts/aiConnections.ts';
+import type { Proof } from '../../shared/contracts/ownAccount.ts';
 import { call } from '../lib/api.ts';
 import { errorText } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
@@ -44,6 +48,7 @@ import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
 import { IconLock, IconPlus } from '../ui/icons.tsx';
 import { DataTable } from '../ui/Layout.tsx';
 import { ConsentGate } from './Lock.tsx';
+import { ProofDialog, useProof, type ProofForm } from './Proof.tsx';
 
 export const AI_CONN_ADMIN_KEY = ['sensitive', 'ai-connections', 'admin'] as const;
 export const AI_CONN_OWN_KEY = ['sensitive', 'ai-connections', 'own'] as const;
@@ -55,6 +60,9 @@ const API = {
   school: { key: AI_CONN_ADMIN_KEY, create: C.createAiConnection, update: C.updateAiConnection, del: C.deleteAiConnection, test: C.testAiConnection, oauth: C.startAiConnectionOAuth },
   personal: { key: AI_CONN_OWN_KEY, create: C.createOwnAiConnection, update: C.updateOwnAiConnection, del: C.deleteOwnAiConnection, test: C.testOwnAiConnection, oauth: C.startOwnAiConnectionOAuth },
 } as const;
+
+/** The scope's endpoints. The school's take the same calls without a proof, which is empty there. */
+const apiOf = (scope: Scope) => API[scope] as (typeof API)['personal'];
 
 const fmtNumber = (locale: string, n: number) => new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-GB').format(n);
 
@@ -109,8 +117,10 @@ function ConnectionForm({
   isOpen,
   onClose,
   chatgptAvailable,
+  needs,
 }: {
   scope: Scope;
+  needs: Proof;
   editing: C.AiConnectionView | null;
   isOpen: boolean;
   onClose: () => void;
@@ -132,7 +142,8 @@ function ConnectionForm({
   const [kvkk, setKvkk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const api = API[scope];
+  const proof = useProof(needs, { focusFirst: false });
+  const api = apiOf(scope);
   const takesKey = KEY_TYPES.includes(type);
   const keyLabel = editing
     ? t('aiConn.form.replaceKey')
@@ -141,8 +152,16 @@ function ConnectionForm({
       : type === 'openrouter'
         ? t('aiConn.form.apiKeyOpenRouter')
         : t('aiConn.form.apiKey');
+  const title = editing ? t('aiConn.editTitle', { name: editing.name }) : t('aiConn.addTitle');
+  // Only a new sign-in helps: say so before anything is typed.
+  if (!proof.possible)
+    return (
+      <Modal isOpen={isOpen} onOpenChange={(open) => !open && onClose()} title={title} testId="ai-conn-dialog" closeButton>
+        {proof.field}
+      </Modal>
+    );
   return (
-    <Modal isOpen={isOpen} onOpenChange={(open) => !open && onClose()} title={editing ? t('aiConn.editTitle', { name: editing.name }) : t('aiConn.addTitle')} testId="ai-conn-dialog" closeButton>
+    <Modal isOpen={isOpen} onOpenChange={(open) => !open && onClose()} title={title} testId="ai-conn-dialog" closeButton>
       <form
         className="cc-stack"
         onSubmit={async (e) => {
@@ -158,9 +177,10 @@ function ConnectionForm({
           if (!list.length) return setError(t('aiConn.form.modelsRequired'));
           if (b === undefined || d === undefined) return setError(t('aiConn.form.numberInvalid'));
           if (!editing && !kvkk) return setError(t('aiConn.form.kvkkRequired'));
+          if (proof.missing()) return;
           setBusy(true);
           try {
-            const common = { name: name.trim(), models: list, monthlyTokenBudget: b, dailyMessageLimit: d, ...(takesKey && apiKey.trim() ? { apiKey: apiKey.trim() } : {}) };
+            const common = { name: name.trim(), models: list, monthlyTokenBudget: b, dailyMessageLimit: d, ...(takesKey && apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...proof.given };
             const url = type === 'openaiCompatible' ? { baseUrl: baseUrl.trim(), localNetwork } : {};
             if (editing) await call(api.update, { connectionId: editing.id, ...common, ...url, enabled, ...(removeKey && !apiKey.trim() ? { removeSecret: true } : {}) } as never);
             else await call(api.create, { type, ...common, ...url, kvkkConfirmed: true } as never);
@@ -168,7 +188,9 @@ function ConnectionForm({
             showToast({ message: editing ? t('aiConn.saved') : t('aiConn.added'), kind: 'success' });
             onClose();
           } catch (err) {
-            setError(errorText(t, err));
+            // A refused proof is said at its field; what it needs may have changed (a PIN set or cleared meanwhile).
+            if (needs !== 'none' && proof.refused(err)) void qc.invalidateQueries({ queryKey: api.key });
+            else setError(errorText(t, err));
           } finally {
             setBusy(false);
           }
@@ -222,6 +244,7 @@ function ConnectionForm({
             </p>
           </div>
         )}
+        {proof.field}
         {error ? <Alert>{error}</Alert> : null}
         <DialogActions>
           <Button onPress={onClose}>{t('common.cancel')}</Button>
@@ -276,14 +299,27 @@ function keyText(t: T, c: C.AiConnectionView) {
   return c.secretSource === 'oauth' ? t('aiConn.key.oauth') : t('aiConn.key.pasted');
 }
 
-function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows: C.AiConnectionView[]; chatgptAvailable: boolean }) {
+/** One press that waits for the proof (D-357): what the dialog says and what it runs. */
+interface Asking {
+  title: string;
+  /** What was chosen, above the field. */
+  detail?: string;
+  action: string;
+  busyText?: string;
+  run: (given: ProofForm['given']) => Promise<void>;
+  onFailed: (err: unknown) => void;
+}
+
+function ConnectionsList({ scope, rows, chatgptAvailable, needs = 'none' }: { scope: Scope; rows: C.AiConnectionView[]; chatgptAvailable: boolean; needs?: Proof }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const qc = useQueryClient();
-  const api = API[scope];
+  const api = apiOf(scope);
   const [editing, setEditing] = useState<C.AiConnectionView | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const failed = (err: unknown) => showToast({ message: errorText(t, err), kind: 'error' });
   const n = (x: number) => fmtNumber(locale, x);
   const helpId = useId();
   // Levels chosen here and not yet in the loaded list (D-358): shown at once, and the select is never disabled, so
@@ -291,6 +327,22 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
   const [chosen, setChosen] = useState<Record<string, AiEffort | null>>({});
   const saves = useRef(new Map<string, { want: AiEffort | null }>());
   const setEffort = async (c: C.AiConnectionView, model: string, level: AiEffort | null) => {
+    if (needs !== 'none')
+      return setAsking({
+        title: t('aiConn.effort.label', { model }),
+        detail: level === null ? t('aiConn.effort.default') : t(`aiConn.effort.level.${level}` as const),
+        action: t('aiConn.form.save'),
+        run: async (given) => {
+          await call(api.update, { connectionId: c.id, effort: { model, level }, ...given });
+          showToast({ message: t('aiConn.effort.saved'), kind: 'success' });
+          await qc.invalidateQueries({ queryKey: api.key });
+        },
+        onFailed: (err) => {
+          failed(err);
+          // Another tab's test may have marked the level as refused.
+          void qc.invalidateQueries({ queryKey: api.key });
+        },
+      });
     const key = `${c.id}/${model}`;
     setChosen((x) => ({ ...x, [key]: level }));
     const running = saves.current.get(key);
@@ -319,6 +371,20 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
     setChosen(({ [key]: _, ...rest }) => rest);
   };
   const test = async (c: C.AiConnectionView, model: string) => {
+    if (needs !== 'none') {
+      setResult(null);
+      return setAsking({
+        title: t('aiConn.test', { model }),
+        action: t('aiConn.test', { model }),
+        busyText: t('aiConn.testing'),
+        run: async (given) => {
+          const r = await call(api.test, { connectionId: c.id, model, ...given });
+          setResult({ text: testResultText(t, model, r), ok: r.ok });
+          void qc.invalidateQueries({ queryKey: api.key });
+        },
+        onFailed: (err) => setResult({ text: errorText(t, err), ok: false }),
+      });
+    }
     setTesting(`${c.id}/${model}`);
     setResult(null);
     try {
@@ -346,11 +412,15 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
     }
   };
   const pictures = (r: C.AiConnectionView) => scope === 'school' && PICTURE_TYPES.includes(r.type);
-  const signIn = (c: C.AiConnectionView) =>
-    run(async () => {
-      const r = await call(api.oauth, { connectionId: c.id });
+  const signInText = (c: C.AiConnectionView) => (c.type === 'chatgpt' ? t('aiConn.connectChatgpt') : t('aiConn.connectOpenRouter'));
+  const signIn = (c: C.AiConnectionView) => {
+    const go = async (given: ProofForm['given']) => {
+      const r = await call(api.oauth, { connectionId: c.id, ...given });
       window.location.assign(r.authorizeUrl);
-    });
+    };
+    if (needs === 'none') return void run(() => go({}));
+    setAsking({ title: signInText(c), action: signInText(c), run: go, onFailed: failed });
+  };
   return (
     <>
       <DataTable
@@ -412,8 +482,8 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
             render: (r) => (
               <div className="cc-ai-actions">
                 {OAUTH_TYPES.includes(r.type) && (r.type !== 'chatgpt' || chatgptAvailable) ? (
-                  <Button size="small" variant={r.hasSecret ? 'secondary' : 'primary'} onPress={() => void signIn(r)}>
-                    {r.type === 'chatgpt' ? t('aiConn.connectChatgpt') : t('aiConn.connectOpenRouter')}
+                  <Button size="small" variant={r.hasSecret ? 'secondary' : 'primary'} onPress={() => signIn(r)}>
+                    {signInText(r)}
                   </Button>
                 ) : null}
                 <Button size="small" onPress={() => setEditing(r)}>
@@ -442,12 +512,30 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
       <p role="status" className="cc-ai-test" data-testid="ai-conn-test-result">
         {result?.text ?? ''}
       </p>
-      {editing ? <ConnectionForm key={editing.id} scope={scope} editing={editing} isOpen onClose={() => setEditing(null)} chatgptAvailable={chatgptAvailable} /> : null}
+      {editing ? <ConnectionForm key={editing.id} scope={scope} editing={editing} isOpen onClose={() => setEditing(null)} chatgptAvailable={chatgptAvailable} needs={needs} /> : null}
+      {asking ? (
+        <ProofDialog
+          needs={needs}
+          title={asking.title}
+          action={asking.action}
+          {...(asking.busyText ? { busyText: asking.busyText } : {})}
+          run={asking.run}
+          onFailed={asking.onFailed}
+          onRefused={() => void qc.invalidateQueries({ queryKey: api.key })}
+          onClose={() => setAsking(null)}
+        >
+          {asking.detail ? (
+            <p>
+              <strong>{asking.detail}</strong>
+            </p>
+          ) : null}
+        </ProofDialog>
+      ) : null}
     </>
   );
 }
 
-function AddButton({ scope, chatgptAvailable }: { scope: Scope; chatgptAvailable: boolean }) {
+function AddButton({ scope, chatgptAvailable, needs = 'none' }: { scope: Scope; chatgptAvailable: boolean; needs?: Proof }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [round, setRound] = useState(0);
@@ -470,6 +558,7 @@ function AddButton({ scope, chatgptAvailable }: { scope: Scope; chatgptAvailable
             setRound((r) => r + 1);
           }}
           chatgptAvailable={chatgptAvailable}
+          needs={needs}
         />
       ) : null}
     </>
@@ -668,14 +757,14 @@ export function OwnAiConnectionsSection() {
               <p className="cc-muted" style={{ margin: 0 }}>
                 {t('aiConn.own.intro')}
               </p>
-              <AddButton scope="personal" chatgptAvailable={data.chatgptAvailable} />
+              <AddButton scope="personal" chatgptAvailable={data.chatgptAvailable} needs={data.proof} />
             </>
           ) : (
             <OffHint who="adminAi" testId="ai-own-off-hint">
               {t('aiConn.own.off')}
             </OffHint>
           )}
-          {data.allowed || data.connections.length ? <ConnectionsList scope="personal" rows={data.connections} chatgptAvailable={data.chatgptAvailable} /> : null}
+          {data.allowed || data.connections.length ? <ConnectionsList scope="personal" rows={data.connections} chatgptAvailable={data.chatgptAvailable} needs={data.proof} /> : null}
         </>
       ) : null}
     </section>

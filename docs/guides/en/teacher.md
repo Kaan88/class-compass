@@ -37,6 +37,28 @@ A passkey lets you sign in with your fingerprint, your face or your device's scr
 - **On the classroom computer** do not add a passkey: anyone who can unlock that computer could then sign in as you. Profile holds the button back there and says why. You can still **sign in** on it with the passkey on your phone: press **Sign in with a passkey** and choose the phone or QR code option your browser offers.
 - **Lost a device?** Press **Remove passkey** next to it under **Profile and PIN** → **Passkeys** from another device, or ask your administrator to remove your passkeys. You can still sign in another way (email links, or your password).
 
+### Signing in on the classroom screen with your phone
+
+If your school has switched this on, the sign-in page of a computer or board shows **Sign in with your phone**. You type nothing in front of the class: your phone, where you are already signed in, says yes.
+
+1. On the classroom screen press **Sign in with your phone**. A QR code and four large characters appear. They work for two minutes.
+2. Use a phone that is signed in to Class Compass: point its camera at the code and open the link. If you are not signed in there, sign in first; the page comes back by itself. If the code has run out by then, press **Show a new code** on the screen and scan again.
+3. Compare the four characters on the phone with the ones on the screen. If they are the same, tick **The screen in front of me shows …**.
+4. Type your PIN on the phone and press **Yes, sign in that screen**. The screen opens your start page. (If you signed in on the phone by email, Google or passkey in the last 15 minutes, no PIN is asked. An account without a PIN types its password.)
+5. Your phone then says whether that screen has signed in. If it did not answer within a few seconds, nobody was signed in: show a new code and scan again.
+
+- **Say yes only when you are standing at that screen and asked for the code yourself.** If somebody sends you such a code or a picture of it, press **No**: with your yes, their screen would be signed in as you. Matching characters alone prove nothing: a copied page can show somebody else's code together with its characters.
+- If the characters differ, press **No** and show a new code.
+- **Said yes to a screen that is not yours?** Whoever sat there could see and change what you can, and could copy your students' permanent links, which keep working. So do all of this at once:
+  1. On your phone press **Not my screen: sign it out**. If that page is gone, go on with step 2. If your phone has been signed out meanwhile, it says that the screen may still be signed in: sign in again and press **Open “Where you are signed in”**.
+  2. Open **Profile and PIN** → **Where you are signed in** and press **Sign out everywhere else**.
+  3. Change your PIN under **Change your PIN**.
+  4. Make new links for the students of your classes (**Student links** → **Emergency** → **Make a new link**, one student at a time) and hand out the new cards.
+  5. Without your PIN (or, for an account without one, your password) nobody can add or change an AI connection of yours from such a screen. If somebody may know it and your school allows own connections, also look under **Profile and PIN** → **My assistant connections** and delete any that you did not add.
+  6. Tell your administrator.
+- It works for teacher accounts only, and a device in classroom mode cannot say yes for another screen.
+- As after any sign-in, open the classroom screen before you leave the computer to the class, so that your PIN protects the teacher area.
+
 ### Your email address
 
 You sign in with your email address (links, codes, Google), so **Profile and PIN** → **Email address** shows it and lets you change it. Confirm that it is you (type your **Current password**; without a password, sign in by email, Google or passkey in the last 15 minutes), type the **New email address** and press **Send a code to the new address**. Type the **6-digit code** from that email within 15 minutes and press **Change address**. Only then does the address change. You stay signed in on that device; your other devices are signed out, and AI tool connections must be made again. Your old address gets a short email saying that the address was changed, and the administrators see a notice (with your name, never the addresses). After several wrong passwords in a row at these steps, wait a minute or more before trying again. If the school has not set up email, your administrator changes the address.
@@ -49,6 +71,7 @@ You stay signed in on a device for 90 days without use (a year at most), so a lo
 
 - **Sign out** next to a device signs that browser out; it has to sign in again. Nothing is deleted.
 - **Sign out everywhere else** (it asks first) signs out every browser except this one. Use it after a lost device, or after signing in on a computer you do not use every day. A classroom screen signed in as you (its row says **Classroom screen**) is signed out too. To sign out of this device press **Sign out** in the menu as usual.
+- On a screen that you signed in with your phone, **Sign out**, **Sign out everywhere else** and **Remove passkey** ask for your PIN first (or your password if you have no PIN), so that nobody at that screen can sign your phone out.
 - Signing out ends the session on the server, so the browser has to sign in again the next time it reaches the school's server. A classroom screen that is offline can still open its PIN-locked copy of the classroom (kept for at most 7 days) until it reconnects or that copy expires, so for a lost or stolen screen also change your PIN.
 - Signing out does not remove a passkey saved on a lost device: remove it under **Profile and PIN** → **Passkeys** (or ask your administrator), as described there.
 - Personal tokens for AI tools are a separate list (**AI tools** on the same page) and are not affected: revoke them there if a device with a token was lost.

@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Access, Endpoint } from '../../shared/contracts/define.ts';
 import { sessions, users } from '../db/schema.ts';
+import { addressKey } from './address.ts';
 import { AppError } from './errors.ts';
 import { tokenHash } from './crypto.ts';
 import type { Actor, AppDeps, DisplayPrincipal, McpPrincipal, RequestContext, ScorerPrincipal, SessionRow, StudentPrincipal, UserRow } from './context.ts';
@@ -104,7 +105,11 @@ export function bearerOf(req: FastifyRequest): string | null {
 /** The User-Agent header, or null. */
 export const userAgentOf = (req: FastifyRequest): string | null => (typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null);
 
+/** Where a request comes from, only as the key of per-address limits: an IPv6 address counts as its /64 (`addressKey`). */
 export function clientIp(deps: AppDeps, req: FastifyRequest): string {
+  return addressKey(rawAddress(deps, req));
+}
+function rawAddress(deps: AppDeps, req: FastifyRequest): string {
   if (deps.config.TRUST_PROXY) {
     const cf = req.headers['cf-connecting-ip'];
     if (typeof cf === 'string' && cf) return cf;
