@@ -8379,6 +8379,9 @@ html[data-cursor='off'] * {
 .cc-help__main {
   min-width: 0;
 }
+.cc-help__tour {
+  margin: 0 0 0.75rem;
+}
 .cc-guide {
   background: var(--cc-surface);
   border: var(--cc-border-width) solid var(--cc-border);

@@ -27,6 +27,6 @@ export const coreClientManifest = defineClientModule({
     { key: 'students', path: 'students', labelKey: 'teacher.students', Icon: IconUsers, order: 30, group: 'setup', setupTab: 'classes', Component: TeacherStudentsPage },
     { key: 'import', path: 'import', labelKey: 'teacher.import', Icon: IconUpload, order: 35, group: 'setup', setupTab: 'classes', Component: ImportPage },
     // Statistics and reports of the teacher's own classes (S11, RPT-1..6).
-    { key: 'reports', path: 'reports', labelKey: 'teacher.reports', Icon: IconChart, order: 120, group: 'today', Component: TeacherReportsPage },
+    { key: 'reports', path: 'reports', labelKey: 'teacher.reports', Icon: IconChart, order: 120, group: 'today', tour: { order: 40, text: 'tour.teacher.reports' }, Component: TeacherReportsPage },
   ],
 });

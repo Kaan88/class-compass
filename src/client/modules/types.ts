@@ -267,6 +267,12 @@ export interface TeacherPage {
    * called on every render of the tile; null or 0 shows nothing. Behind the PIN gate like the menu.
    */
   useBadge?: () => number | null;
+  /**
+   * D-359: a stop of the teacher's guided tour at this page's tile on the teacher menu (`group: 'today'` pages
+   * only; the stop is left out while the tile is). The stop's title is `labelKey`. Core stops use the orders
+   * 10, 20, 30 and 90; the whole tour has at most 6 stops (test-enforced).
+   */
+  tour?: { order: number; text: MessageKey };
   Component: ComponentType<{ search: TeacherPageSearch }>;
 }
 

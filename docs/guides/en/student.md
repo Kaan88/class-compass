@@ -18,6 +18,8 @@ On a shared computer or tablet, press **Leave this page on this device** at the 
 
 **Help** is at the top of your page. If your class uses two languages, you can switch between **EN** (English) and **TR** (Türkçe) there too. **Listen** is there too, if your teacher left it on: see [Listen](#listen-and-when-something-goes-wrong). On every other screen the top of the page has **Back**, the round **Help** button, the language switch and the round **Listen** button, always in the same place.
 
+The first time you open your page, it asks: **New here? Let’s look around together.** Tap **Show me** to see what is on your page, or **Not now**. You can see it again: tap **Help**, then **Show me around my page**.
+
 ## The home screen
 
 Your page starts with your avatar, **Hello** and your name, and your class. Under it is **My goal**: the goal you are working on now (the one your teacher pinned for you, or your newest goal), with the face you chose last time. Tap it to open that goal. **All my goals** opens the list of all your goals. If you have no goal yet, the page says so and shows one next step: **Choose my first goal**, or **Your teacher will give you a goal.**

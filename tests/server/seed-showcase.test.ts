@@ -33,7 +33,7 @@ const tables = () => all(`select name from sqlite_master where type = 'table' an
 /** Row count of every table: "nothing was written" means none of them changed. */
 const counts = () => Object.fromEntries(tables().map((t) => [t, one(`select count(*) n from "${t}"`).n as number]));
 /** Every row of these tables by key, to show that the rows that were there are still the same. */
-const KEPT = ['users', 'classes', 'students', 'enrolments', 'teaching_contexts', 'lessons', 'goals', 'homework_assignments', 'class_point_events', 'class_point_reached', 'point_events', 'notifications', 'student_page_settings'];
+const KEPT = ['users', 'classes', 'students', 'enrolments', 'teaching_contexts', 'lessons', 'goals', 'homework_assignments', 'class_point_events', 'class_point_reached', 'point_events', 'notifications', 'student_page_settings', 'student_links'];
 /** Archives every Ember Dragon stage as it is made, as a teacher who put them away before the run would have (S51 review). */
 const archiveDemoCharacter = () => env.db.$client.exec(`create trigger archive_demo_character after insert on class_point_pictures
   when new.starter_key like 'ember-dragon-%' begin update class_point_pictures set archived_at = 1 where id = new.id; end`);
@@ -93,6 +93,11 @@ describe('seed:showcase', () => {
     const contexts = (await ok(teacher.get('/api/teacher/contexts'))).contexts as Array<{ id: string; classId: string; className: string; subjectName: { en: string } }>;
     expect(contexts.map((c) => `${c.className} ${c.subjectName.en}`).sort()).toEqual(['ODTÜ 2-A English', 'ODTÜ 3-A English', 'ODTÜ 3-A Mathematics', 'ODTÜ 4-A English']);
     expect(counts().students! - before.students!).toBe(16 + 20 + 22);
+    // D-359: classes in use, so no child of theirs is on a first visit; nobody else's link was made or touched.
+    const newChildren = all(`select student_id id from enrolments where class_id in (select id from classes where name like 'ODTÜ %')`).map((x) => x.id as string);
+    expect(newChildren).toHaveLength(58);
+    const links = all(`select student_id s, last_used_at used from student_links`);
+    for (const id of newChildren) expect(links.filter((l) => l.s === id).map((l) => l.used !== null), id).toEqual([true]);
     expect(r.history.contexts).toBe(4);
     expect(r.history.lessons).toBeGreaterThan(30);
     const ids = contexts.map((c) => c.id);

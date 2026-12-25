@@ -144,6 +144,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     return freshMe(ctx);
   });
 
+  // D-359: a preference of this account only (no audit row).
+  route(app, deps, C.answerTour, (ctx, input) => {
+    setUserSetting(ctx.db, requireUser(ctx).id, 'tour.offer', input.answer, ctx.now());
+    return { ok: true as const };
+  });
+
   route(app, deps, C.passwordResetAvailable, (ctx) => ({ emailResetEnabled: emailResetEnabled(ctx), emailLinkEnabled: emailResetEnabled(ctx), passwordsOff: getSchoolSettings(ctx.db).passwordsOff, googleSignInEnabled: google.googleSignInEnabled(ctx), passkeysEnabled: passkey.passkeysEnabled(ctx), phoneSignInEnabled: phone.phoneSignInEnabled(ctx.db), sso: sso.ssoPublicInfo(ctx), defaultLocale: getSchoolSettings(ctx.db).defaultLocale }));
   route(
     app,
