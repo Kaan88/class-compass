@@ -17,7 +17,7 @@ import { AdminHome } from '../../src/client/routes/admin/Admin.tsx';
 import { TeacherMenu } from '../../src/client/routes/teacher/Teacher.tsx';
 import { openLink } from '../../src/client/student/StudentApp.tsx';
 import StudentTour, { STUDENT_STOPS } from '../../src/client/student/StudentTour.tsx';
-import { atEdge, besideTarget, overlaps } from '../../src/client/tour/place.ts';
+import { atEdge, besideTarget, overlaps, sheetHeight } from '../../src/client/tour/place.ts';
 import { ADMIN_STOPS, teacherStops } from '../../src/client/tour/staffStops.ts';
 import { Tour } from '../../src/client/tour/Tour.tsx';
 import type { TourStop } from '../../src/client/tour/stops.ts';
@@ -339,7 +339,8 @@ describe('the place of the note', () => {
     const sheet = { width: 359, height: 260 };
     expect(atEdge({ left: 20, top: 100, width: 300, height: 60 }, sheet, phone, 8).top).toBe(812 - 260 - 8);
     expect(atEdge({ left: 20, top: 700, width: 300, height: 60 }, sheet, phone, 8).top).toBe(8);
-  });
+    // It may grow into the room its control leaves free.
+    expect([100, 400, 700].map((h) => sheetHeight(h, 800))).toEqual([560, 368, 368]);  });
 });
 
 describe('the student page', () => {

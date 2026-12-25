@@ -39,6 +39,9 @@ export function besideTarget(target: Box, note: Size, view: Size): Spot | null {
   return null;
 }
 
+/** The most a sheet may take of the screen's height beside a control: between 46 % and 70 %. */
+export const sheetHeight = (target: number, view: number) => Math.round(Math.max(view * 0.46, Math.min(view - target - 40, view * 0.7)));
+
 /** At the bottom edge (a phone, or no room beside the control); at the top edge when the bottom would cover the control. */
 export function atEdge(target: Box, note: Size, view: Size, inset: number): Spot {
   const left = Math.max(inset, (view.width - note.width) / 2);
