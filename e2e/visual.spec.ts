@@ -57,6 +57,14 @@ async function snap(page: Page, name: string, opts: { fullPage?: boolean } = {})
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
+  // The board's rows stand on fractions of a device pixel, and Chromium keeps the rounding of the moment it first drew
+  // them, while the board was still finding its place: the same settled board gave three different pictures (edges up
+  // to 1167 pixels). Hidden for two frames they are drawn anew where they stand now, the same every time.
+  const hidden = await page.addStyleTag({ content: '.cc-lesson-board__rows, .cc-lesson-board__rows * { visibility: hidden !important; }' });
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+  await frames();
+  await hidden.evaluate((tag) => (tag as Element).remove());
+  await frames();
   await expect(page).toHaveScreenshot(`${name}.png`, { mask: masks(page), fullPage: opts.fullPage ?? false });
 }
 
