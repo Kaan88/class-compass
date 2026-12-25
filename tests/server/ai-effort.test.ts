@@ -261,28 +261,42 @@ describe('D-358: Test connection finds the levels', () => {
     expect(sent.find((r) => r.body?.reasoning_effort)!.body.tools).toHaveLength(1);
     expect(byState(await viewOf(a))).toEqual({ accepted: ['low', 'medium', 'high', 'xhigh'], refused: ['minimal', 'max'], untried: [] });
     const b = await connect('openai', 'silent');
-    expect(levelsAsked(await during(() => test(b, 'silent')))).toEqual(['max', 'low']);
-    expect(byState(await viewOf(b))).toEqual({ accepted: ['low'], refused: ['max'], untried: ['minimal', 'medium', 'high', 'xhigh'] });
-    // With a chosen level, that one is asked.
-    await ok(choose(b, 'silent', 'high'));
     expect(levelsAsked(await during(() => test(b, 'silent')))).toEqual(['max', 'high']);
-    expect(byState(await viewOf(b)).accepted).toContain('high');
-    expect((await viewOf(b)).effort).toBe('high');
+    expect(byState(await viewOf(b))).toEqual({ accepted: ['high'], refused: ['max'], untried: ['minimal', 'low', 'medium', 'xhigh'] });
+    // With a chosen level, that one is asked.
+    await ok(choose(b, 'silent', 'low'));
+    expect(levelsAsked(await during(() => test(b, 'silent')))).toEqual(['max', 'low']);
+    expect(byState(await viewOf(b)).accepted).toContain('low');
+    // One chosen level refused does not mean that the model takes none.
+    await ok(choose(b, 'silent', 'minimal'));
+    expect(levelsAsked(await during(() => test(b, 'silent')))).toEqual(['max', 'minimal', 'high']);
+    expect(byState(await viewOf(b))).toEqual({ accepted: ['high'], refused: ['minimal', 'max'], untried: ['low', 'medium', 'xhigh'] });
+    expect((await viewOf(b)).effort).toBe('minimal');
     const c = await connect('openai', 'plain');
     // The model itself works: the test passes, only the levels are refused.
     expect(await test(c, 'plain')).toMatchObject({ ok: true, text: true, tools: true });
     expect(byState(await viewOf(c))).toMatchObject({ accepted: [], untried: [] });
   });
 
-  it('Gemini: levels, or a token budget for a model that takes no level (three questions at most)', async () => {
+  it('Gemini: levels, or a token budget for a model that takes no level; a budget question that fails keeps the earlier marks', async () => {
     const asked = (sent: Recorded[]) => sent.map((r) => r.body?.generationConfig?.thinkingConfig).filter(Boolean);
-    fake.effortRules = { 'gemini-new': { levels: ['low', 'medium', 'high'] }, 'gemini-old': { levels: [], budget: true } };
+    // `minimal` and `high` only: such models are on Google's list, so `low` is not the question to ask.
+    fake.effortRules = { 'gemini-new': { levels: ['minimal', 'high'] }, 'gemini-old': { levels: [], budget: true } };
     const a = await connect('gemini', 'gemini-new');
-    expect(asked(await during(() => test(a, 'gemini-new')))).toEqual([{ thinkingLevel: 'xhigh' }, { thinkingLevel: 'low' }]);
-    expect(byState(await viewOf(a))).toEqual({ accepted: ['low'], refused: ['xhigh'], untried: ['minimal', 'medium', 'high'] });
+    expect(asked(await during(() => test(a, 'gemini-new')))).toEqual([{ thinkingLevel: 'xhigh' }, { thinkingLevel: 'high' }]);
+    expect(byState(await viewOf(a))).toEqual({ accepted: ['high'], refused: ['xhigh'], untried: ['minimal', 'low', 'medium'] });
     const b = await connect('gemini', 'gemini-old');
-    expect(asked(await during(() => test(b, 'gemini-old')))).toEqual([{ thinkingLevel: 'xhigh' }, { thinkingLevel: 'low' }, { thinkingBudget: 1024 }]);
+    expect(asked(await during(() => test(b, 'gemini-old')))).toEqual([{ thinkingLevel: 'xhigh' }, { thinkingLevel: 'high' }, { thinkingBudget: 1024 }]);
     expect(byState(await viewOf(b))).toEqual({ accepted: ['low', 'medium', 'high'], refused: ['minimal', 'xhigh'], untried: [] });
+    expect(rowOf(b).modelsJson[0]!.effortForm).toBe('budget');
+    fake.override = (r, res) => {
+      if (!r.body?.generationConfig?.thinkingConfig?.thinkingBudget) return false;
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end('{}');
+      return true;
+    };
+    await test(b, 'gemini-old');
+    expect(byState(await viewOf(b)).accepted).toEqual(['low', 'medium', 'high']);
     expect(rowOf(b).modelsJson[0]!.effortForm).toBe('budget');
   });
 

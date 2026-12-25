@@ -5,10 +5,11 @@
  *   `GET /model/{author}/{slug}` → `reasoning.supported_efforts`): one request that costs nothing.
  * - OpenAI, Gemini and OpenAI-compatible servers publish nothing of the kind, so the model is asked, with
  *   the test tool in the request as in a chat. First the highest documented level, the one most often refused:
- *   a refusal costs nothing and often names every level that would do. When it names none, or another
- *   level is chosen, one more question with the chosen level (else `low`). Gemini gets a third when it
- *   refused both, with a token budget instead of a level (Gemini 2.5). Never one request per level: what was
- *   neither listed, accepted nor refused stays "not tried".
+ *   a refusal costs nothing and often names every level that would do. When it names none, one more
+ *   question with `high`, the level that every documented list of a model with levels has (several lists lack `low`,
+ *   `medium` or `minimal`). A chosen level is asked too. Gemini gets one more when it refused them all, with a
+ *   token budget instead of a level (Gemini 2.5). Never one request per level: what was neither
+ *   listed, accepted nor refused stays "not tried".
  *
  * Nothing here holds school data. A question that failed for another reason (a time limit, a busy
  * provider) says nothing about the levels: the earlier marks then stay.
@@ -28,6 +29,9 @@ export interface FoundEfforts {
 
 /** The output cap of a level question: room for a little thinking; a reply cut off by it still shows the level was accepted. */
 export const EFFORT_PROBE_MAX_TOKENS = 2048;
+
+/** The level asked after a refusal that named none: a model that refuses this one too takes no level. */
+const ORDINARY: AiEffort = 'high';
 
 /** Asks the model one tiny question with a level. Resolves when it was accepted; throws `AiCallError`. */
 export type AskEffort = (effort: EffortRequest, timeoutMs: number) => Promise<unknown>;
@@ -79,26 +83,29 @@ async function byAsking(row: ConnectionRow, chosen: AiEffort | null, ask: AskEff
   const first = await accepts({ level: top, form: null });
   if (first !== true && first.list) return listed(documented, first.list);
   (first === true ? accepted : refused).push(top);
-  const second = chosen && chosen !== top ? chosen : first === true ? null : 'low';
-  if (!second) return { accepted, refused, form: null };
+  // The chosen level, and after a refusal `ORDINARY`, unless the first answer already settled it.
+  const next = new Set<AiEffort>([...(chosen && chosen !== top ? [chosen] : []), ...(first === true ? [] : [ORDINARY])]);
   try {
-    const r = await accepts({ level: second, form: null });
-    if (r === true) return { accepted: [...accepted, second], refused, form: null };
-    if (r.list) return listed(documented, r.list);
-    refused.push(second);
-    // One of the two was accepted: the rest stays "not tried".
+    for (const level of next) {
+      const r = await accepts({ level, form: null });
+      if (r === true) return { accepted: [...accepted, level], refused, form: null };
+      if (r.list) return listed(documented, r.list);
+      refused.push(level);
+    }
+    // The highest was accepted: the rest stays "not tried".
     if (first === true) return { accepted, refused, form: null };
     if (row.type === 'gemini') {
       const b = await accepts({ level: 'low', form: 'budget' });
       // The three budgets of Google's table lie inside the documented range of every model that takes one.
       if (b === true) return listed(documented, ['low', 'medium', 'high'], 'budget');
     }
-    // Neither the highest nor an ordinary level, with the app's tools: this model takes none here.
+    // Neither the highest nor the ordinary level, with the app's tools: this model takes none here.
     return listed(documented, []);
   } catch (e) {
     if (!(e instanceof AiCallError)) throw e;
-    // The second question failed for another reason: what the first one showed still holds.
-    return { accepted, refused: refused.filter((x) => x === top), form: null };
+    // A later question failed for another reason: what the earlier ones showed still holds. A Gemini model
+    // that refused a level may be one that takes a budget: without that answer nothing is known.
+    return row.type === 'gemini' && first !== true ? null : { accepted, refused, form: null };
   }
 }
 
