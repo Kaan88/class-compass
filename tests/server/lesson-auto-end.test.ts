@@ -98,7 +98,7 @@ describe('a lesson in use is never cut off (S37, D-218)', () => {
     expect(a).toHaveLength(1);
     expect(a[0]).toMatchObject({ actor_type: 'system', actor_id: null, entity_id: lessonId });
     expect(JSON.parse(a[0]!.after_json)).toMatchObject({ endedAt: t0 + 100 * MIN, skippedSteps: expect.arrayContaining(['reflection']) });
-    expect(await summary(s.teacherA, lessonId)).toMatchObject({ status: 'ended', autoEnded: true, endedAt: t0 + 100 * MIN, reflection: null, stageReached: 3 });
+    expect(await summary(s.teacherA, lessonId)).toMatchObject({ status: 'ended', autoEnded: true, endedAt: t0 + 100 * MIN, teacherPart: null, stageReached: 3 });
     // The next Start Lesson is a normal one.
     const next = await start(s.teacherA, s.ctxA.id);
     expect((await state(s.teacherA, s.ctxA.id)).lesson).toMatchObject({ id: next.lessonId, status: 'active', overdue: false, stageIndex: 0 });
@@ -209,13 +209,13 @@ describe('"Still teaching" and the reminder (S37, D-218; D-155)', () => {
     expect((await notices(s.teacherA)).running.map((x: any) => x.lessonId)).toEqual([a.lessonId]);
     env.clock.advance(LESSON_AUTO_END_AFTER_MS);
     sweepForgottenLessons(env.deps);
-    expect(await notices(s.teacherB)).toEqual({ running: [], autoEnded: [] });
+    expect(await notices(s.teacherB)).toEqual({ running: [], autoEnded: [], toFinish: [] });
     expect((await notices(s.teacherA)).autoEnded.map((x: any) => x.lessonId)).toEqual([a.lessonId]);
     expect(lessonNotifications(s.mehmet.id)).toEqual([]);
     expect((await s.teacherB.post(`/api/teacher/lesson-notices/${a.lessonId}/seen`, {})).status).toBe(404);
     expect((await s.admin.get('/api/teacher/lesson-notices')).status).toBe(403);
     await ok(s.admin.post(`/api/admin/teaching-contexts/${s.ctxA.id}/end`));
-    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: [] });
+    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: [], toFinish: [] });
     expect((await ok(s.teacherA.get('/api/teacher/notifications'))).items).toEqual([]);
   });
 
@@ -274,7 +274,8 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
     sweepForgottenLessons(env.deps);
     expect(row(lessonId).status).toBe('active');
     const end = await endLesson(lessonId, { reflection: { rating: 4, note: 'They loved the song.' } });
-    expect(end).toMatchObject({ ok: true, result: { autoEnded: false, reflection: { rating: 4, note: 'They loved the song.' } } });
+    expect(end).toMatchObject({ ok: true, result: { autoEnded: false, teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 4, note: 'They loved the song.' });
     expect(row(lessonId)).toMatchObject({ ended_at: t0 + 140 * MIN, auto_ended_at: null });
   });
 
@@ -307,7 +308,8 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
       reflection: { rating: 4, note: 'A good lesson.' },
     };
     const late = await endLesson(lessonId, steps);
-    expect(late).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, notApplied: [], reflection: { rating: 4, note: 'A good lesson.' }, lessonGoal: { outcome: 'reached' } } });
+    expect(late).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, notApplied: [], teacherPart: 'saved', lessonGoal: { outcome: 'reached' } } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 4, note: 'A good lesson.' });
     expect(row(lessonId)).toMatchObject({ status: 'ended', ended_at: lastAct, auto_ended_at: null, auto_end_seen_at: null });
     // S42 (D-230, second review): saving never reveals: the round stays closed unrevealed unless the teacher pressed Reveal.
     expect(selections().every((x) => x.status === 'unrevealed_abandoned' && x.outcome === null)).toBe(true);
@@ -321,7 +323,7 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
     expect((await notices(s.teacherA)).autoEnded).toEqual([]);
     expect(lessonNotifications(s.ayse.id).every((x) => x.read_at !== null)).toBe(true);
     expect((await s.teacherA.post(`/api/teacher/lesson-notices/${lessonId}/seen`, {})).status).toBe(404);
-    expect(await summary(s.teacherA, lessonId)).toMatchObject({ autoEnded: false, reflection: { rating: 4 } });
+    expect(await summary(s.teacherA, lessonId)).toMatchObject({ autoEnded: false, teacherPart: 'saved' });
     // A second End Lesson (another device's queue) changes nothing.
     expect(await endLesson(lessonId, { reflection: { rating: 1 } })).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
     expect(JSON.parse(row(lessonId).reflection_json).rating).toBe(4);
@@ -333,7 +335,8 @@ describe('never throw away what the teacher did (S37, D-218)', () => {
     const { lessonId } = await start(s.teacherA, s.ctxA.id);
     env.clock.advance(LESSON_AUTO_END_AFTER_MS);
     sweepForgottenLessons(env.deps);
-    expect(await endLesson(lessonId, { reflection: { rating: 3 } })).toMatchObject({ ok: true, result: { autoEnded: false, notApplied: [], reflection: { rating: 3, note: null } } });
+    expect(await endLesson(lessonId, { reflection: { rating: 3 } })).toMatchObject({ ok: true, result: { autoEnded: false, notApplied: [], teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 3, note: null });
   });
 
   it('queued offline commands: made before the end they are accepted, made after it they are refused, and none throws', async () => {
@@ -439,7 +442,7 @@ describe('the first deploy and robustness (S37, D-218)', () => {
     const ab = audits('lesson.abandon');
     expect(ab.map((x) => [x.entity_id, x.actor_type])).toEqual([[yesterday.lessonId, 'system']]);
     expect(JSON.parse(ab[0]!.after_json)).toMatchObject({ reason: 'before_auto_end' });
-    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: expect.not.arrayContaining([expect.objectContaining({ lessonId: yesterday.lessonId })]) });
+    expect(await notices(s.teacherA)).toEqual({ running: [], autoEnded: expect.not.arrayContaining([expect.objectContaining({ lessonId: yesterday.lessonId })]), toFinish: [] });
     expect(lessonNotifications(s.ayse.id).filter((x) => x.entity_id === yesterday.lessonId && x.category === 'lessonAutoEnded')).toEqual([]);
     expect([row(old.lessonId).status, row(today.lessonId).status]).toEqual(['ended', 'ended']);
   });

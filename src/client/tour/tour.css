@@ -1,0 +1,103 @@
+/* The guided tour (D-359): a ring round the real control and a note beside it. The page stays usable, so
+   nothing here covers it: the ring lets every press through. */
+.cc-tour__ring {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 4px solid var(--cc-focus);
+  border-radius: calc(var(--cc-radius) + 6px);
+  /* A second line in the surface colour: the ring shows on any background. */
+  box-shadow: 0 0 0 4px var(--cc-surface);
+}
+.cc-tour {
+  position: fixed;
+  z-index: 41;
+  box-sizing: border-box;
+  /* Its greatest height and, at the side of a control, its width come from `shape` (Tour.tsx). */
+  --tour-pad: 1rem;
+  width: min(24rem, calc(100vw - 1.5rem));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: var(--tour-pad) 1.25rem;
+  border: 3px solid var(--cc-focus);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  box-shadow: var(--cc-shadow);
+  overflow-wrap: break-word;
+  animation: cc-fade-in 160ms ease-out 1;
+}
+/* The note's own border is its focus sign: it has the focus when it appears. */
+.cc-tour:focus {
+  outline: none;
+}
+.cc-tour__count,
+.cc-tour__title,
+.cc-tour__text {
+  margin: 0;
+}
+.cc-tour__count {
+  color: var(--cc-text-muted);
+}
+.cc-tour__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+/* With large text the words scroll and the buttons stay in sight, unless that would hide the words. */
+.cc-tour:not(.cc-tour--flow) .cc-tour__actions {
+  position: sticky;
+  bottom: calc(-1 * var(--tour-pad));
+  margin-bottom: calc(-1 * var(--tour-pad));
+  padding-block: 0.25rem var(--tour-pad);
+  background: var(--cc-surface);
+}
+/* The buttons are further down: a shade along the lower edge says so, and goes when the end is in sight. */
+.cc-tour--flow {
+  background:
+    linear-gradient(transparent, var(--cc-surface) 70%) bottom / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--cc-text-muted)) bottom / 100% 9px no-repeat scroll,
+    var(--cc-surface);
+}
+/* The note's parts keep their height when it is shorter than they are: it scrolls. */
+.cc-tour > * {
+  flex: none;
+}
+/* A phone, or large text on a small screen (rem follows the text size): a sheet along the edge. */
+.cc-tour--sheet {
+  width: calc(100vw - 16px);
+  --tour-pad: min(1rem, 18px);
+  padding-inline: min(1.25rem, 5vw);
+}
+/* A long title at 200 % text: no larger than the words under it. */
+.cc-tour--sheet .cc-tour__title {
+  font-size: min(1.4rem, 9vw);
+  line-height: 1.25;
+}
+/* The exception of D-359 to --cc-touch: at 200 % text the buttons grow with their words up to 72 px, not to
+   the whole scaled touch size (126 px): the text needs the room. At normal text the size is unchanged. */
+.cc-tour--sheet .cc-btn {
+  padding-inline: min(1.1rem, 4.5vw);
+  min-height: min(var(--cc-touch), 72px);
+}
+.cc-tour-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+.cc-tour-offer__text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+}
+@media print {
+  .cc-tour,
+  .cc-tour__ring,
+  .cc-tour-offer {
+    display: none;
+  }
+}

@@ -3,14 +3,14 @@
  * language, with a button back. Loaded with a dynamic import so these bundles stay small. Links to
  * other guides open them here.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
 import type { GuideId } from './guides.ts';
 import { GuideView } from './GuideView.tsx';
 
-/** `titleId`: the guide's h1 becomes the screen's title and gets the focus once loaded (student page, D-151). */
-export default function HelpPanel({ guide: first, onClose, titleId }: { guide: GuideId; onClose: () => void; titleId?: string }) {
+/** `titleId`: the guide's h1 becomes the screen's title and gets the focus once loaded (student page, D-151); `underTitle` stands under it. */
+export default function HelpPanel({ guide: first, onClose, titleId, underTitle }: { guide: GuideId; onClose: () => void; titleId?: string; underTitle?: ReactNode }) {
   const { t, locale } = useI18n();
   const [guide, setGuide] = useState<GuideId>(first);
   return (
@@ -18,7 +18,7 @@ export default function HelpPanel({ guide: first, onClose, titleId }: { guide: G
       <div>
         <Button onPress={onClose}>{t('help.close')}</Button>
       </div>
-      <GuideView guide={guide} locale={locale} titleId={titleId} links={{ href: () => '#', open: (g) => setGuide(g) }} />
+      <GuideView guide={guide} locale={locale} titleId={titleId} underTitle={underTitle} links={{ href: () => '#', open: (g) => setGuide(g) }} />
       <div>
         <Button onPress={onClose}>{t('help.close')}</Button>
       </div>

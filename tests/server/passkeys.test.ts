@@ -7,7 +7,7 @@
 import crypto from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { passkeys, sessions, users } from '../../src/server/db/schema.ts';
+import { passkeys, phoneSignIns, sessions, users } from '../../src/server/db/schema.ts';
 import { NEVER_EXPORTED } from '../../src/server/modules/maintenance/exports.ts';
 import { PASSKEY_REG_COOKIE, PASSKEY_SIGNIN_COOKIE, PASSKEYS_PER_ACCOUNT } from '../../src/server/modules/auth/passkeys.ts';
 import { Client, FakeMailer, makeEnv, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
@@ -134,6 +134,14 @@ describe('passkeys (S33, D-210)', () => {
     expect(reason(await new Client(env).post('/api/auth/passkeys/signin/start'))).toBe('PASSKEY_NOT_AVAILABLE');
   });
 
+  it('adding one ends a yes on the phone that no screen has collected (D-357), and nobody else’s', async () => {
+    const { s } = await school();
+    const now = env.clock.now();
+    for (const u of [s.ayse, s.mehmet]) env.db.insert(phoneSignIns).values({ id: `yes-${u.id}`, approveHash: `a-${u.id}`, screenHash: `s-${u.id}`, code: u.id.slice(-4), addressHash: 'x', status: 'approved', approvedBy: u.id, approverSessionId: 'x', approvedAt: now, createdAt: now, expiresAt: now + 60_000 }).run();
+    await addPasskey(s.teacherA);
+    const status = (id: string) => env.db.select().from(phoneSignIns).where(eq(phoneSignIns.id, `yes-${id}`)).get()!.status;
+    expect([status(s.ayse.id), status(s.mehmet.id)]).toEqual(['used', 'approved']);
+  });
   it('adding one needs re-authentication and asks for a discoverable key with user verification; only the public key is stored', async () => {
     const { s } = await school();
     expect((await new Client(env).post('/api/auth/passkeys/register/start', {})).status).toBe(401);

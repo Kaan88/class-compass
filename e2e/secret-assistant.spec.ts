@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
-import { api, closeDock, ensurePin, login, openDock, PIN } from './helpers.ts';
+import { api, closeDock, ensurePin, login, openDock, openTeacherPart, PIN } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -117,16 +117,24 @@ test('secret students: draw, refresh, nothing leaks before the reveal, reveal an
     }
     expect(captured.some((c) => c.url.endsWith('/api/commands'))).toBe(true);
 
-    // Outcomes (SEC-5): goal met for the first, still practising + a celebration for the second.
-    await cards.nth(0).getByRole('radio', { name: 'Goal met' }).click();
-    await expect(cards.nth(0).getByRole('radio', { name: 'Goal met' })).toHaveAttribute('aria-checked', 'true');
-    await cards.nth(1).getByRole('radio', { name: 'Still practising' }).click();
-    await expect(cards.nth(1).getByRole('radio', { name: 'Still practising' })).toHaveAttribute('aria-checked', 'true');
+    // The class part has no result and no note (D-356); a celebration for the second student.
+    await expect(end).not.toContainText('For your records');
+    await expect(end.getByRole('radio', { name: 'Goal met' })).toHaveCount(0);
     await cards.nth(1).getByText(`Celebrate ${revealedNames[1]}`).click();
     // The full-screen celebration (S13b, D-110) is triggered by this classroom action, not only from the catalog.
     await expect(page.getByTestId('celebration')).toBeVisible();
     await expect(page.getByTestId('celebration')).toContainText(`Well done, ${revealedNames[1]}!`);
     await expect(cards.nth(1).getByText(`Well done, ${revealedNames[1]}!`)).toBeVisible();
+    await expect(page.getByTestId('celebration')).toHaveCount(0, { timeout: 15_000 });
+
+    // Outcomes (SEC-5), in the teacher part behind the cover: goal met for the first, still practising for the second.
+    await openTeacherPart(page);
+    const records = end.getByTestId('secret-records').getByTestId('secret-reveal-card');
+    await records.nth(0).getByRole('radio', { name: 'Goal met' }).click();
+    await expect(records.nth(0).getByRole('radio', { name: 'Goal met' })).toHaveAttribute('aria-checked', 'true');
+    await records.nth(1).getByRole('radio', { name: 'Still practising' }).click();
+    await expect(records.nth(1).getByRole('radio', { name: 'Still practising' })).toHaveAttribute('aria-checked', 'true');
+    await axe(page, '[data-testid="end-lesson"]');
 
     // The reveal and outcomes are on the server.
     const lessonId = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons.find((l: { contextId: string }) => l.contextId === contextId).lessonId as string;

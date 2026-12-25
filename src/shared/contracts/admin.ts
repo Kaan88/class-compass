@@ -93,6 +93,8 @@ export const SignInPolicy = z.object({
   accountsWithPassword: z.number().int(),
   accountsWithoutEmail: z.array(z.object({ id: z.string(), displayName: z.string() })),
   ownEmail: z.string().nullable(),
+  /** D-357: teachers may sign in on a screen by scanning its QR code with their signed-in phone. */
+  phoneSignIn: z.boolean(),
 });
 export const getSignInPolicy = endpoint({ method: 'GET', path: '/api/admin/sign-in-policy', access: 'admin', input: Empty, output: SignInPolicy });
 /** Emails the administrator the code that `setSignInPolicy` needs to switch passwords off. */
@@ -110,6 +112,9 @@ export const setSignInPolicy = endpoint({
   input: z.object({ passwordsOff: z.boolean(), code: z.string().regex(/^\d{6}$/u).optional() }),
   output: SignInPolicy,
 });
+
+/** Switches "Sign in with your phone" on or off for the school (D-357); off also ends every open request. */
+export const setPhoneSignIn = endpoint({ method: 'PUT', path: '/api/admin/sign-in-policy/phone', access: 'admin', input: z.object({ enabled: z.boolean() }), output: SignInPolicy });
 
 // ---------------------------------------------------------------- audit log
 export const AuditItem = z.object({

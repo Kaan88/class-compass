@@ -37,6 +37,28 @@ A passkey lets you sign in with your fingerprint, your face or your device's scr
 - **On the classroom computer** do not add a passkey: anyone who can unlock that computer could then sign in as you. Profile holds the button back there and says why. You can still **sign in** on it with the passkey on your phone: press **Sign in with a passkey** and choose the phone or QR code option your browser offers.
 - **Lost a device?** Press **Remove passkey** next to it under **Profile and PIN** → **Passkeys** from another device, or ask your administrator to remove your passkeys. You can still sign in another way (email links, or your password).
 
+### Signing in on the classroom screen with your phone
+
+If your school has switched this on, the sign-in page of a computer or board shows **Sign in with your phone**. You type nothing in front of the class: your phone, where you are already signed in, says yes.
+
+1. On the classroom screen press **Sign in with your phone**. A QR code and four large characters appear. They work for two minutes.
+2. Use a phone that is signed in to Class Compass: point its camera at the code and open the link. If you are not signed in there, sign in first; the page comes back by itself. If the code has run out by then, press **Show a new code** on the screen and scan again.
+3. Compare the four characters on the phone with the ones on the screen. If they are the same, tick **The screen in front of me shows …**.
+4. Type your PIN on the phone and press **Yes, sign in that screen**. The screen opens your start page. (If you signed in on the phone by email, Google or passkey in the last 15 minutes, no PIN is asked. An account without a PIN types its password.)
+5. Your phone then says whether that screen has signed in. If it did not answer within a few seconds, nobody was signed in: show a new code and scan again.
+
+- **Say yes only when you are standing at that screen and asked for the code yourself.** If somebody sends you such a code or a picture of it, press **No**: with your yes, their screen would be signed in as you. Matching characters alone prove nothing: a copied page can show somebody else's code together with its characters.
+- If the characters differ, press **No** and show a new code.
+- **Said yes to a screen that is not yours?** Whoever sat there could see and change what you can, and could copy your students' permanent links, which keep working. So do all of this at once:
+  1. On your phone press **Not my screen: sign it out**. If that page is gone, go on with step 2. If your phone has been signed out meanwhile, it says that the screen may still be signed in: sign in again and press **Open “Where you are signed in”**.
+  2. Open **Profile and PIN** → **Where you are signed in** and press **Sign out everywhere else**.
+  3. Change your PIN under **Change your PIN**.
+  4. Make new links for the students of your classes (**Student links** → **Emergency** → **Make a new link**, one student at a time) and hand out the new cards.
+  5. Without your PIN (or, for an account without one, your password) nobody can add or change an AI connection of yours from such a screen. If somebody may know it and your school allows own connections, also look under **Profile and PIN** → **My assistant connections** and delete any that you did not add.
+  6. Tell your administrator.
+- It works for teacher accounts only, and a device in classroom mode cannot say yes for another screen.
+- As after any sign-in, open the classroom screen before you leave the computer to the class, so that your PIN protects the teacher area.
+
 ### Your email address
 
 You sign in with your email address (links, codes, Google), so **Profile and PIN** → **Email address** shows it and lets you change it. Confirm that it is you (type your **Current password**; without a password, sign in by email, Google or passkey in the last 15 minutes), type the **New email address** and press **Send a code to the new address**. Type the **6-digit code** from that email within 15 minutes and press **Change address**. Only then does the address change. You stay signed in on that device; your other devices are signed out, and AI tool connections must be made again. Your old address gets a short email saying that the address was changed, and the administrators see a notice (with your name, never the addresses). After several wrong passwords in a row at these steps, wait a minute or more before trying again. If the school has not set up email, your administrator changes the address.
@@ -49,6 +71,7 @@ You stay signed in on a device for 90 days without use (a year at most), so a lo
 
 - **Sign out** next to a device signs that browser out; it has to sign in again. Nothing is deleted.
 - **Sign out everywhere else** (it asks first) signs out every browser except this one. Use it after a lost device, or after signing in on a computer you do not use every day. A classroom screen signed in as you (its row says **Classroom screen**) is signed out too. To sign out of this device press **Sign out** in the menu as usual.
+- On a screen that you signed in with your phone, **Sign out**, **Sign out everywhere else** and **Remove passkey** ask for your PIN first (or your password if you have no PIN), so that nobody at that screen can sign your phone out.
 - Signing out ends the session on the server, so the browser has to sign in again the next time it reaches the school's server. A classroom screen that is offline can still open its PIN-locked copy of the classroom (kept for at most 7 days) until it reconnects or that copy expires, so for a lost or stolen screen also change your PIN.
 - Signing out does not remove a passkey saved on a lost device: remove it under **Profile and PIN** → **Passkeys** (or ask your administrator), as described there.
 - Personal tokens for AI tools are a separate list (**AI tools** on the same page) and are not affected: revoke them there if a device with a token was lost.
@@ -129,7 +152,7 @@ A lesson keeps running when you refresh the page or switch to another class and 
 If you have opened the classroom on a computer before (in the last 7 days), it also opens there with no connection, after a reload or after closing and reopening the browser. It shows your classes, the students' names and avatars and the lesson as this computer saved them last, with the note **No connection. This screen shows what this device saved last; changes wait here and are sent when the connection returns.**
 
 - **Start a lesson offline.** Press **Start lesson** and go through the steps as usual. The start cannot reach the server yet, so you see **Lesson start saved** with your class: the start is kept on this computer and sent as soon as the connection returns, and the lesson begins then. If the connection only returns on a later day, that start is not used (it would put yesterday's attendance on today): it appears under **Needs attention**, and you start the lesson again. Until then the board waits: attendance, points and the timer can be used once the lesson has begun. While you are still offline, **Do not start** takes the start back.
-- **End a lesson offline.** **End lesson** and **Save and end lesson** work as usual; you then see **Lesson end saved** with your class instead of the board, also after a reload. The end is sent as soon as the connection returns, and the summary appears then. While you are still offline, **Back to the lesson** takes the end back.
+- **End a lesson offline.** **End lesson** and **Save and end lesson** work as usual; you then see **Lesson end saved** with your class instead of the board, also after a reload. The end is sent as soon as the connection returns, and the summary appears then. While you are still offline, **Back to the lesson** takes the end back; what you had filled in is still there when you press **End lesson** again. If the page was reloaded in between, only the class part is still there, because the classroom screen shows your own answers to nobody without a PIN: if you had filled in the reflection, you are asked first, and **Delete and go back** deletes it.
 - **During a lesson** taps, attendance and the timer keep working when the Wi-Fi drops (see above); everything is sent in order when the connection returns.
 - **What needs a connection:** the teacher area (reports, setup, notes, Profile and PIN), signing in, the student page, and uploaded avatar pictures (shown only if this computer loaded them in the last hour; otherwise the drawn avatar appears). The PIN cannot be checked offline, so the teacher area stays locked, and once the connection returns, **Teacher area** asks for your PIN again.
 - **Privacy.** Only what the classroom screen shows is kept, and only on this computer. **Sign out** deletes it, and so does another teacher signing in on this computer; after 7 days without a connection it is not used any more.
@@ -137,19 +160,33 @@ If you have opened the classroom on a computer before (in the last 7 days), it a
 
 ### End a lesson
 
-Press **End lesson**. Depending on the modules, you go through:
+Press **End lesson**. It has two parts, because the class can see this screen. Which steps you get depends on the modules.
 
-- **Secret Students**: reveal the secret students and record their result (see [Secret Student](#secret-student)).
+**The class part** is for everyone:
+
+- **Secret Students**: reveal the secret students and celebrate them (see [Secret Student](#secret-student)).
 - **Thank the assistant**: tick the duties the assistant did today, then thank them.
 - **Well done!**: the automatic achievements earned this lesson, only if the class chose this in Achievements.
 - **Our goal**: only when the lesson has a goal. **Did we reach our goal?** **Yes, we did!**, **Partly** or **Not yet**. Answering is optional; tap the chosen answer again to clear it.
-- **Reflection**: **How did the lesson go?** (Tough, Okay, Good, Great) and an optional note for yourself.
 
-Press **Save and end lesson**. The summary **Lesson saved** shows the time, the routine stages reached and attendance, and with Lesson goals on, **Our goal**: today's goal with the class's answer (or "Not answered"). **Back to the lesson** cancels the end and returns to the running lesson.
+Press **Finish the class part**. The screen now says **The class part is done** and shows nothing private, so you can leave it up while you turn the projector off. On an interactive board that you cannot turn off, choose **Finish later**. If the secret students were not shown yet, the screen says that one step of the class part is still open. For a moment after the screen changes it ignores taps, so a double tap does nothing by accident. Then choose:
+
+- **Continue to the teacher part**: the results and notes of the secret students (**For your records**) and your **Reflection**: **How did the lesson go?** (Tough, Okay, Good, Great) with an optional note for yourself. Press **Save and end lesson**.
+- **Finish later**: the lesson ends now and the teacher part waits for you in the teacher menu (see below).
+
+If your class has no step for the class part, this screen comes first, with the title **The lesson is almost done**.
+
+**Class part** takes you back to the first part, and **Back to the lesson** returns to the running lesson. What you filled in stays while this page is open. If you go to another class and come back, the teacher part is behind this screen again, with your answers kept. The summary **Lesson saved** shows the time, the routine stages reached and attendance, and with Lesson goals on, **Our goal**: today's goal with the class's answer (or "Not answered"). About the teacher part it only says **Saved** or **Waiting in the teacher area**, because the class may still be looking.
+
+![The class part is done](../img/en/end-lesson-cover.png)
+
+![The teacher part](../img/en/end-lesson-teacher.png)
+
+**Filling in the teacher part later.** After **Finish later** the teacher menu lists the lesson under **Teacher parts waiting for you** until the end of the next school day. **Fill in the teacher part** opens the secret students' results and notes and the reflection; **Save** saves them. If the teacher area was locked when you saved, nothing is saved and your answers stay on the page: press **Unlock and save** and enter your PIN. If you left the page, the teacher menu shows the lesson under **Needs attention**: **Try again** there saves what you filled in last (on the same computer), after your PIN if the screen is locked again; **Delete answers** asks first, then deletes them for good. **Fill in the teacher part** also opens with those answers. The classroom screen only says that one part of a lesson is not saved yet; nobody can delete it there. **Leave it empty** asks first, then hides the notice for good; there is no other way to open the teacher part after that. What you do not fill in stays "not recorded". The class part (the thanks, the goal answer, the celebration) cannot be added or changed after the lesson has ended. **Finish later** is not offered once you have started the reflection: continue and save it.
 
 **If you forget to end a lesson.** A lesson you are using is never cut off: everything you do on the board (a stage, the timer, attendance, points, groups and so on) counts as activity. When a lesson is at least an hour and a half old and nothing has happened in it for 15 minutes, the teacher menu shows **Your lesson in … is still running since …** at the top, with the time it ends by itself if nothing happens, **End lesson** (it opens End lesson for that class) and **Still teaching**; the board shows the same note above its buttons with **Still teaching**, and the bell has one notification (once a lesson). **Still teaching** counts as activity and hides the note. It needs a connection: without one the button is unavailable and says **Not connected**, and it is never saved to be sent later. A lesson ends by itself only when it is at least two hours old **and** nothing has happened in it for 30 minutes, or at midnight at the latest. Nothing is filled in for you: the reflection, the secret students' reveal, the goal answer and the thanks to the assistant stay empty ("not recorded" in reports), and the lesson counts as ended at its last activity. The teacher menu then shows **The lesson in … on … ended by itself …** until you press **Got it** (on any device). While **End lesson** is open the lesson stays alive; if it ended anyway (for example the board was offline), your answers stay on the screen and **Save and end lesson** still saves them: everything is kept except the secret students' reveal, which can no longer happen on the board, and their results, which are saved only from an unlocked screen inside the time to fill in (the summary says so), and the notice goes away. Things the board did while offline before the end are kept too. The next **Begin lesson** works as usual. Reports count such a lesson as held and show how many ended by themselves.
 
-**Filling in a lesson that ended by itself.** You can still fill in End lesson for such a lesson until the end of the next school day (weekends and the school's holidays and breaks are skipped: a Friday lesson until Monday evening). The notice says until when and has **Fill in End Lesson**: it opens End lesson for that lesson right in the teacher menu (not on the classroom screen), with the reflection, the goal answer and the thanks to that day's assistant; the secret students' step is there too: if the lesson had a round, its names were never shown (the lesson ended by itself), so **Reveal the secret students** shows them now, in the teacher menu only (no countdown and no celebration, there is no class to show them to), and you record a result for each as far as you remember. If you save without pressing **Reveal the secret students**, the names stay hidden for good: saving never reveals them by itself. A device in classroom mode must be unlocked with your PIN for this step; if it was locked, or the time to fill in had passed when your answers arrived, the other answers are saved and the summary says the secret students' results were not. **Save and end lesson** saves it, the lesson then counts as ended by you and the notice goes away. **Got it** only hides the notice: until the deadline the lesson's notification on the **Notifications** page still has **Fill in End Lesson**. After the deadline the notice goes away by itself, the button is gone and what you did not fill in stays "not recorded".
+**Filling in a lesson that ended by itself.** You can still fill in End lesson for such a lesson until the end of the next school day (weekends and the school's holidays and breaks are skipped: a Friday lesson until Monday evening). The notice says until when and has **Fill in End Lesson**: it opens End lesson for that lesson right in the teacher menu (not on the classroom screen), with the reflection, the goal answer and the thanks to that day's assistant; the secret students' step is there too: if the lesson had a round, its names were never shown (the lesson ended by itself), so **Reveal the secret students** shows them now, in the teacher menu only (no countdown and no celebration, there is no class to show them to), and you record a result for each as far as you remember. If you save without pressing **Reveal the secret students**, the names stay hidden for good: saving never reveals them by itself. If the teacher area was locked when you saved, nothing is saved and the lesson stays open for filling in: your answers stay on the page, and **Unlock and save** saves them all after your PIN. If you left the page, they wait under **Needs attention** in the teacher menu, as described above. If you saved in time without a connection and your answers arrived only after the deadline, the other answers are saved and the summary says that the secret students' results were not. **Save and end lesson** saves it, the lesson then counts as ended by you and the notice goes away. **Got it** only hides the notice: until the deadline the lesson's notification on the **Notifications** page still has **Fill in End Lesson**. After the deadline the notice goes away by itself, the button is gone and what you did not fill in stays "not recorded".
 
 ![End lesson](../img/en/end-lesson.png)
 
@@ -269,8 +306,8 @@ Levels, pair rules ("should / should not work together") and their notes are **n
 
 1. During the lesson open **Secret Students** and press **Choose secret students**. Class Compass picks students who are present (2 by default; 1 to 10 on the **Secret Students** page). Nobody, not even you, sees who until the end of the lesson. **Choose again** puts them back and picks new ones.
 2. At **End lesson**, press **Reveal the secret students**. A short countdown with a drum roll plays (**Show at once** skips it).
-3. Under **For your records**, record a result for each: **Goal met**, **Still practising** or **Not assessed**, with an optional note.
-4. **Celebrate {name}** plays the celebration for that student.
+3. **Celebrate {name}** plays the celebration for that student.
+4. In the teacher part, under **For your records**, record a result for each: **Goal met** or **Still practising**, with an optional note. The class part never shows them. A badge that a child earns this way (such as "Secret star") is not announced to the class either.
 
 A chosen student who is absent is replaced; a student who was away keeps their turn for a later round.
 
@@ -667,3 +704,9 @@ Files are read on the school's own server only. Photos are read with text recogn
 ## Getting help
 
 **Help** in the teacher menu opens these guides in your interface language. **English | Türkçe** at the top switches the guide and the list of guides to the other language. On a phone the list of guides is folded into one line above the guide (**Guides: …**); tap it to open another guide. Tap a picture to open it full size. Your administrator has the [administrator guide](admin.md); students and parents have their own [guide](student.md).
+
+### The short tour
+
+The first time you open the teacher menu with a new account, a line asks **New here? See the main places in one minute.** Press **Show me** and a note points at one place after another: **Profile and PIN**, **Class setup**, **Open the classroom screen**, **Reports** and **Help**. **Next** and **Back** move through it; **Skip the tour** or the Esc key ends it. The page stays usable: you can press the button a note points at, and when you come back to the teacher menu the tour goes on with the next place. Loading the page anew ends it. **Not now** closes the line, and you are not asked again on any device.
+
+To see the tour again, open **Help** and press **Show the tour** under the guide's title. The tour is never shown in classroom mode or while one of your lessons is running, so the class does not see it. If your account is older than the tour, you are not asked, but **Show the tour** works for you too.

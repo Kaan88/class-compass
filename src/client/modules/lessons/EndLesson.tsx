@@ -1,28 +1,43 @@
 /**
  * End Lesson (LES-3): the screens of the End Lesson steps the server lists for this lesson (module
  * steps first, then the core reflection), then one 'lesson.end' command and a summary. Works with
- * every optional module switched off (only the reflection remains). Save and end leaves full screen
+ * every optional module switched off (only the reflection remains).
+ *
+ * Two parts (D-356), because the screen is a class display: what children should see, a neutral cover
+ * (the teacher turns the projector off), then the teacher's own records. Each step says which part it
+ * belongs to (`endPieces`); only the shown part is rendered. A part without a step is skipped; the cover
+ * stands before every teacher part, and a teacher part that was left (another class) reopens at the cover.
+ * From the cover the teacher continues, or ends the lesson with Finish later. A press just after a part
+ * appeared is ignored (`usePressGuard`): it was meant for the part before.
+ *
+ * Save and end leaves full screen
  * when the teacher's "Full screen during lessons" is on (S18, D-167).
  */
-import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState, type DependencyList, type RefObject } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as L from '../../../shared/contracts/lessons.ts';
-import type { LessonState, LessonSummary } from '../../../shared/contracts/lessons.ts';
+import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
 import { formatDate, hasMessage, pickText, type Locale, type MessageKey } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { getOutbox, useOutboxStatus } from '../../lib/outbox-client.ts';
+import { freshMe } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
-import { IconCheck, IconClock, IconCloudOff, IconFace, IconFlag, IconPrev, IconSync, IconTarget, IconUp } from '../../ui/icons.tsx';
+import { IconCheck, IconClock, IconCloudOff, IconFace, IconFlag, IconLock, IconNext, IconPrev, IconStop, IconSync, IconTarget, IconUnlock, IconUp, IconUsers } from '../../ui/icons.tsx';
+import { PinDialog } from '../../ui/PinDialog.tsx';
 import { MetricCell } from '../../ui/Students.tsx';
+import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
+import { useLayoutFit } from '../../ui/useLayoutFit.ts';
+import { usePressGuard } from '../../ui/usePressGuard.ts';
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
 import { playEvent } from '../../themes/index.tsx';
-import { awaitCommand, awaitOrQueued, sendKeepAlive, sendLessonCommand } from './lessonClient.ts';
+import { awaitCommand, awaitOrQueued, sendKeepAlive, sendLessonCommand, useLessonState } from './lessonClient.ts';
 import { exitLessonFullscreen, useLessonPrefs } from './fullscreen.tsx';
-import { endStepUis, type ClassroomContext } from '../registry.ts';
+import { endPieces, endStepUis, type ClassroomContext } from '../registry.ts';
+import type { EndStepUi } from '../types.ts';
 import type { ReflectionValue } from './ReflectionStep.tsx';
 
 
@@ -33,6 +48,50 @@ export const END_LESSON_KEEPALIVE_MS = 10 * 60_000;
  * teaching", so a screen left open does not keep a forgotten lesson alive; any input starts it again.
  */
 export const END_LESSON_IDLE_MS = 30 * 60_000;
+/**
+ * The pinned buttons take one row or only the main one stays pinned (`data-pinned="main"`, app.css): two rows of
+ * them would cover a third of a small screen. `--cc-end-pinned` is the height of what is pinned: a control that Tab
+ * reaches stops above it. Measured, because both depend on the width, the text size and the language.
+ */
+function fitPinned(section: HTMLElement) {
+  // Without transitions: with reduced motion every property has a very short one, and a size read right after a change is still the old one.
+  section.setAttribute('data-measuring', '');
+  section.removeAttribute('data-pinned');
+  const buttons = [...section.querySelectorAll<HTMLElement>(':scope > .cc-end-actions > .cc-btn')];
+  const first = buttons[0];
+  const wraps = first && first.offsetHeight > 0 && buttons.some((b) => b.offsetTop >= first.offsetTop + first.offsetHeight);
+  if (wraps && section.dataset.part !== 'cover') section.setAttribute('data-pinned', 'main');
+  measurePinned(section);
+  section.removeAttribute('data-measuring');
+}
+function measurePinned(section: HTMLElement) {
+  const bar = section.querySelector<HTMLElement>(':scope > .cc-end-actions');
+  // (A row that gave its box up has no height of its own: then the main button is what is pinned.)
+  const pinned = bar?.offsetHeight || (bar?.lastElementChild as HTMLElement | null | undefined)?.offsetHeight;
+  if (pinned) section.style.setProperty('--cc-end-pinned', `${pinned}px`);
+}
+/**
+ * `fitPinned` whenever its answer may change. On the classroom screen the root text size follows the window's height
+ * too, which `useLayoutFit` (width, fonts, display settings) does not see: the buttons' own size does.
+ */
+function usePinnedFit(section: RefObject<HTMLElement | null>, deps: DependencyList) {
+  useLayoutFit(section, fitPinned, deps);
+  useLayoutEffect(() => {
+    const el = section.current;
+    const bar = el?.querySelector(':scope > .cc-end-actions');
+    if (!el || !bar || typeof ResizeObserver === 'undefined') return;
+    const size = () => `${el.clientWidth}|${getComputedStyle(document.documentElement).fontSize}`;
+    let fitted = size();
+    const ro = new ResizeObserver(() => {
+      // The fit changes the buttons itself: it runs again only for another width or text size, so it cannot loop.
+      if (size() === fitted) return measurePinned(el);
+      fitted = size();
+      fitPinned(el);
+    });
+    for (const x of [bar, ...bar.children]) ro.observe(x);
+    return () => ro.disconnect();
+  }, deps);
+}
 
 /**
  * The last day End Lesson can be filled in, as a weekday and date (S37, D-218). `until` is the instant
@@ -44,6 +103,44 @@ export const fillInDay = (until: number, locale: Locale, timezone: string): stri
 /** Values typed into the End Lesson steps so far; kept by the classroom page per class and lesson (LES-4). */
 export type EndDraft = Record<string, unknown>;
 
+/** The answers of an end that waits or was refused, as the steps hold them: she goes on from what she typed. */
+export function draftOfEnd(payload: unknown): EndDraft {
+  const draft: EndDraft = Object.fromEntries(Object.entries((payload as { steps?: EndDraft } | null)?.steps ?? {}).filter(([, v]) => v !== null));
+  const r = draft.reflection as { rating?: number | null; note?: string | null } | undefined;
+  if (r) draft.reflection = { rating: r.rating ?? null, note: r.note ?? '' } satisfies ReflectionValue;
+  return draft;
+}
+
+/** Something was filled in: the step's value is no longer the one it starts with. */
+const answered = (u: EndStepUi, value: unknown) => value !== undefined && JSON.stringify(value) !== JSON.stringify(u.initial());
+
+/**
+ * The answers of several refused ends of one lesson, given oldest first (D-356): each step from the newest one that
+ * holds an answer to it, so an end that leaves steps for later (Finish later) never hides what was typed before.
+ * Null when none holds an answer.
+ */
+export function draftOfEnds(payloads: readonly unknown[]): EndDraft | null {
+  const draft: EndDraft = {};
+  for (const d of payloads.map(draftOfEnd)) for (const u of endStepUis(Object.keys(d))) if (answered(u, d[u.key])) draft[u.key] = d[u.key];
+  return Object.keys(draft).length ? draft : null;
+}
+
+/** An end's answers without those of the teacher part, and whether there were any: a step of the teacher's, or one that also asks the teacher. */
+function withoutTeacherPart(draft: EndDraft): { draft: EndDraft; dropped: boolean } {
+  const own = endStepUis(Object.keys(draft)).filter((u) => u.audience === 'teacher' || u.TeacherPart);
+  const keys = new Set(own.map((u) => u.key));
+  return { draft: Object.fromEntries(Object.entries(draft).filter(([k]) => !keys.has(k))), dropped: own.some((u) => answered(u, draft[u.key])) };
+}
+
+/**
+ * The ends sent since this page was loaded. Only their teacher part may come back on the class display: whoever stands
+ * there after a reload has not shown to be the teacher who typed it (D-356).
+ */
+export const endsOfThisVisit = new Set<string>();
+
+/** Where End Lesson is (D-356): the class part, the cover between the parts, the teacher part. */
+export type EndPart = 'class' | 'cover' | 'teacher';
+
 export function EndLessonFlow({
   context,
   lesson,
@@ -54,6 +151,8 @@ export function EndLessonFlow({
   onQueued,
   live,
   late,
+  part: startPart,
+  onPart,
 }: {
   context: Pick<ClassroomContext, 'id' | 'className' | 'subjectName'>;
   /** The lesson as it was when End Lesson opened (kept on screen if it ends underneath, S37). */
@@ -70,13 +169,17 @@ export function EndLessonFlow({
   onCancel: () => void;
   onEnded: (summary: LessonSummary | null) => void;
   /** The end could not be sent now and waits in the outbox (S26b, D-190). */
-  onQueued: () => void;
+  onQueued: (opId: string) => void;
   /**
    * Filling in a lesson that ended by itself, from the teacher area (S37, D-218): an intro with when it
    * ended and until when it can be filled in, and the steps that can no longer be applied
-   * (`canApplyLate` false) shown as not available instead of offered.
+   * (`canApplyLate` false) shown as not available instead of offered. `refused`: why a save that had waited in
+   * the outbox was refused at last (its reason), shown like a refusal at once.
    */
-  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string } | undefined;
+  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean; refused?: string | null } | undefined;
+  /** The part this class was at (kept by the classroom page like the draft, LES-4); absent = the first one. */
+  part?: EndPart | undefined;
+  onPart?: ((part: EndPart) => void) | undefined;
 }) {
   const { t, locale } = useI18n();
   const uis = endStepUis(lesson.endSteps);
@@ -93,8 +196,45 @@ export function EndLessonFlow({
     onDraft((d) => fn({ ...initial(), ...d }));
   };
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** Why the last save was refused (the server's reason, or another failure's message). */
+  const [refused, setRefused] = useState<string | null>(late?.refused ?? null);
+  const [pinOpen, setPinOpen] = useState(false);
+  const qc = useQueryClient();
   const label = classLabel(context, locale);
+
+  // Filling in later is the teacher's alone: one page, the whole End Lesson or only its teacher part.
+  const classPieces = late ? [] : endPieces(uis, 'class');
+  const teacherPieces = endPieces(uis, late && !late.teacherPartOnly ? 'all' : 'teacher');
+  const hasClassPart = classPieces.length > 0;
+  /** On the class display the cover stands before every teacher part, with or without a class part. */
+  const covered = !late && teacherPieces.length > 0;
+  // Reopened on the display (another class was shown meanwhile), a teacher part starts at the cover again.
+  const [chosen, setChosen] = useState<EndPart>(startPart === 'teacher' ? 'cover' : (startPart ?? 'class'));
+  const part: EndPart = covered ? (chosen === 'class' && !hasClassPart ? 'cover' : chosen) : hasClassPart ? 'class' : 'teacher';
+  const section = useRef<HTMLElement>(null);
+  const guard = usePressGuard(section, part === 'cover', noteInput);
+  usePinnedFit(section, [part, locale]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownPart = useRef(part);
+  // A new part is a new screen: focus (and a screen reader) starts at its heading, in view.
+  useLayoutEffect(() => {
+    if (shownPart.current === part) return;
+    shownPart.current = part;
+    guard.restart();
+    heading.current?.focus({ preventScroll: true });
+    // The cover whole if it fits, else from its heading, so its two choices are in view on a phone too.
+    if (part === 'cover') heading.current?.parentElement?.scrollIntoView?.({ block: 'nearest' });
+    heading.current?.scrollIntoView?.({ block: part === 'cover' ? 'nearest' : 'center' });
+  }, [part]);
+  const go = (next: EndPart) => {
+    setRefused(null);
+    setChosen(next);
+    onPart?.(next);
+  };
+  /** The steps that are the teacher's alone: Finish later leaves them (sent as null), unless one was started. */
+  const teacherOnly = uis.filter((u) => u.audience === 'teacher');
+  const teacherStarted = teacherOnly.some((u) => answered(u, values[u.key]));
+
   const prefs = useLessonPrefs();
   useEffect(() => {
     if (!live) return;
@@ -121,54 +261,155 @@ export function EndLessonFlow({
     };
   }, [live, context.id, lesson.id]);
 
-  const finish = async () => {
+  const finish = async (later = false) => {
     // S18 (D-167): Save and end leaves full screen (Back to lesson keeps it).
     exitLessonFullscreen(prefs);
     setBusy(true);
-    setError(null);
+    setRefused(null);
     playEvent('lessonEnd');
     const steps = { ...values };
     const r = steps.reflection as ReflectionValue | undefined;
     if (r) steps.reflection = { rating: r.rating, note: r.note.trim() ? r.note.trim() : null };
+    if (later) for (const u of teacherOnly) steps[u.key] = null;
     try {
-      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps });
+      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late ? { fillIn: true } : {}) });
+      endsOfThisVisit.add(opId);
       // Offline (D-190): the end waits in the outbox and the classroom shows it as saved.
       const outcome = await awaitOrQueued(opId);
       if (outcome.queued) {
-        onQueued();
+        onQueued(opId);
         return;
       }
       // From the teacher area (late) the note is teacher-area only; on the board it is classroom-safe.
       showToast({ message: t('lesson.toast.ended', { cls: label }), kind: 'success', scope: late ? 'sensitive' : 'classroom' });
       onEnded(outcome.result as LessonSummary | null);
     } catch (err) {
-      // A refusal with a reason of its own (the fill-in window closed, S37) says so; anything else as before.
-      const reason = err instanceof Error ? `error.${err.message}` : '';
-      setError(late && hasMessage(reason) ? t(reason as MessageKey) : t('lesson.endFailed'));
+      setRefused(err instanceof Error ? err.message : 'REJECTED');
       setBusy(false);
     }
   };
+  // A refusal with a reason of its own (the fill-in window closed, S37; ended on another device) says so; anything else as before.
+  const refusedText = refused === null ? null : (late || !live) && hasMessage(`error.${refused}`) ? t(`error.${refused}` as MessageKey) : t('lesson.endFailed');
+  // The reason and its button whole in view, above the pinned buttons.
+  const refusedBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (refused !== null) refusedBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [refused]);
+  /** In the teacher area the PIN is asked for right here, so the answers stay on the page (D-356). Never on the class display. */
+  const unlockHere = Boolean(late) && refused === 'LESSON_FILL_IN_LOCKED';
+
+  const endedUnderneath =
+    live || late ? null : (
+      <p className="cc-offline-note" role="status" data-testid="end-lesson-ended-underneath">
+        <IconClock />
+        <span>{t('lesson.endedUnderneath')}</span>
+      </p>
+    );
+  const progress = (
+    <>
+      {refusedText ? (
+        <div ref={refusedBox} className="cc-stack" data-testid="end-lesson-refused">
+          <Alert>{refusedText}</Alert>
+          {unlockHere ? (
+            <div>
+              <Button variant="primary" onPress={() => setPinOpen(true)}>
+                <IconUnlock />
+                {t('lessonFillIn.unlockSave')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {pinOpen ? (
+        <PinDialog
+          isOpen
+          onOpenChange={setPinOpen}
+          title={t('pin.title')}
+          onUnlocked={() => {
+            void freshMe(qc).catch(() => null);
+            void finish();
+          }}
+        />
+      ) : null}
+      {busy && !refusedText ? (
+        <p role="status" className="cc-muted">
+          {t('lesson.ending')}
+        </p>
+      ) : null}
+    </>
+  );
+  const backToLesson = (
+    <Button size="big" onPress={onCancel} isDisabled={busy}>
+      <IconPrev />
+      {t(late?.teacherPartOnly ? 'lessonFillIn.back' : 'lesson.backToLesson')}
+    </Button>
+  );
+  const toClassPart = (
+    <Button size="big" onPress={() => go('class')} isDisabled={busy}>
+      <IconUsers />
+      {t('lesson.toClassPart')}
+    </Button>
+  );
+
+  if (part === 'cover') {
+    // Neutral on purpose: no name, no step and no answer, so it may stay on the display.
+    return (
+      <section ref={section} className="cc-card cc-stack cc-end-cover" aria-labelledby="cc-end-title" data-testid="end-lesson" data-part="cover" data-settling={guard.settling || undefined} {...guard.handlers} data-cc-solid="">
+        <ThemeIllustration name="endLesson" width={110} />
+        <CoverHead heading={heading} contextId={context.id} classSteps={uis.filter((u) => u.audience === 'class')} />
+        <p className="cc-end-cover__body">{t(teacherStarted ? 'lesson.cover.body' : 'lesson.cover.bodyLater')}</p>
+        <div className="cc-row cc-end-cover__choices">
+          <Button size="big" variant="primary" onPress={() => go('teacher')} isDisabled={busy}>
+            <IconLock />
+            {t('lesson.cover.continue')}
+          </Button>
+          {teacherStarted ? null : (
+            <Button size="big" onPress={() => void finish(true)} isDisabled={busy} aria-describedby="cc-end-later">
+              <IconClock />
+              {t('lesson.cover.later')}
+            </Button>
+          )}
+        </div>
+        <p id="cc-end-later" className="cc-muted">
+          {t(teacherStarted ? 'lesson.cover.started' : 'lesson.cover.laterHint')}
+          {hasClassPart && !teacherStarted ? ` ${t('lesson.cover.laterHintClass')}` : null}
+        </p>
+        {endedUnderneath}
+        {progress}
+        <div className="cc-row cc-end-actions" data-testid="end-lesson-actions">
+          {backToLesson}
+          {hasClassPart ? toClassPart : null}
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <section className="cc-card cc-stack" aria-labelledby="cc-end-title" data-testid="end-lesson" onPointerDownCapture={noteInput} onKeyDownCapture={noteInput} data-cc-solid="">
+    <section ref={section} className="cc-card cc-stack" aria-labelledby="cc-end-title" data-testid="end-lesson" data-part={part} data-settling={guard.settling || undefined} {...guard.handlers} data-cc-solid="">
       <div className="cc-flow-head">
         <ThemeIllustration name="endLesson" width={150} />
-        <h2 id="cc-end-title" className="cc-h1">
-          {t('lesson.endTitle', { cls: label })}
+        <h2 id="cc-end-title" className="cc-h1" ref={heading} tabIndex={-1}>
+          {t(part === 'teacher' && (covered || late?.teacherPartOnly) ? 'lesson.teacherPart.title' : 'lesson.endTitle', { cls: label })}
         </h2>
       </div>
+      {part === 'teacher' && covered ? (
+        <p className="cc-row cc-muted">
+          <IconLock />
+          <span>{t('lesson.teacherPart.note')}</span>
+        </p>
+      ) : null}
       {late ? (
         <p className="cc-offline-note" role="status" data-testid="end-lesson-fill-in">
           <IconClock />
           <span>
-            {t('lessonFillIn.intro', {
+            {t(late.teacherPartOnly ? 'lessonFillIn.laterIntro' : 'lessonFillIn.intro', {
               time: formatDate(late.endedAt, locale, late.timezone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
               until: fillInDay(late.until, locale, late.timezone),
             })}
           </span>
         </p>
       ) : null}
-      {uis.map(({ key, title, Component }) => (
+      {(part === 'class' ? classPieces : teacherPieces).map(({ key, title, Component }) => (
         <section key={key} className="cc-stack" aria-label={t(title)} data-step={key}>
           <h3 className="cc-h2">{t(title)}</h3>
           {late?.notAvailable.includes(key) ? (
@@ -180,30 +421,44 @@ export function EndLessonFlow({
           )}
         </section>
       ))}
-      {live || late ? null : (
-        <p className="cc-offline-note" role="status" data-testid="end-lesson-ended-underneath">
-          <IconClock />
-          <span>{t('lesson.endedUnderneath')}</span>
-        </p>
-      )}
-      {error ? <Alert>{error}</Alert> : null}
-      {busy && !error ? (
-        <p role="status" className="cc-muted">
-          {t('lesson.ending')}
-        </p>
-      ) : null}
+      {endedUnderneath}
+      {progress}
       {/* Pinned to the bottom of the screen: Save is in reach however long the steps are (D-139). */}
       <div className="cc-row cc-end-actions" data-testid="end-lesson-actions">
-        <Button size="big" onPress={onCancel} isDisabled={busy}>
-          <IconPrev />
-          {t('lesson.backToLesson')}
-        </Button>
-        <Button size="big" variant="danger" className="cc-push-right" onPress={() => void finish()} isDisabled={busy}>
-          <IconFlag />
-          {t('lesson.saveAndEnd')}
-        </Button>
+        {backToLesson}
+        {part === 'teacher' && hasClassPart ? toClassPart : null}
+        {part === 'class' && covered ? (
+          <Button size="big" variant="primary" className="cc-push-right" onPress={() => go('cover')} isDisabled={busy}>
+            {t('lesson.toCover')}
+            <IconNext />
+          </Button>
+        ) : (
+          <Button size="big" variant={late?.teacherPartOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()} isDisabled={busy}>
+            {late?.teacherPartOnly ? <IconCheck /> : <IconFlag />}
+            {t(late?.teacherPartOnly ? 'common.save' : 'lesson.saveAndEnd')}
+          </Button>
+        )}
       </div>
     </section>
+  );
+}
+
+/** The cover's title: "done" only when nothing of the class part is still open (each step says so itself); which step it is stays unsaid. */
+function CoverHead({ heading, contextId, classSteps }: { heading: RefObject<HTMLHeadingElement | null>; contextId: string; classSteps: readonly EndStepUi[] }) {
+  const { t } = useI18n();
+  const state = useLessonState(contextId).data?.data;
+  const open = Boolean(state && classSteps.some((u) => u.stillOpen?.(state)));
+  return (
+    <>
+      <h2 id="cc-end-title" className="cc-h1" ref={heading} tabIndex={-1}>
+        {t(classSteps.length && !open ? 'lesson.cover.title' : 'lesson.cover.almost')}
+      </h2>
+      {open ? (
+        <p className="cc-end-cover__body" data-testid="end-cover-open">
+          {t('lesson.cover.openStep')}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -211,13 +466,44 @@ export function EndLessonFlow({
  * A lesson end that waits in the outbox (S26b, D-190): this device is offline, so the end is saved
  * here and sent when the connection returns; then the summary appears. Shown instead of the board,
  * also after a reload offline (the device copy still shows the lesson running, and anything done on
- * that board would be refused once the end is sent). While offline the teacher can take it back.
+ * that board would be refused once the end is sent). While offline the teacher can take it back; what
+ * she had typed goes back into End Lesson (`onTakenBack`). After a reload that is the class part only: this
+ * is the class display and nobody gave a PIN, so an answered teacher part is dropped, and she is asked first (D-356).
  */
-export function QueuedEndCard({ context, opId, onEnded }: { context: ClassroomContext; opId: string; onEnded: (summary: LessonSummary | null) => void }) {
+export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context: ClassroomContext; opId: string; onEnded: (summary: LessonSummary | null) => void; onTakenBack: (draft: EndDraft) => void }) {
   const { t, locale } = useI18n();
   const label = classLabel(context, locale);
   const status = useOutboxStatus();
   const [cancelling, setCancelling] = useState(false);
+  /** Taking it back would delete an answered teacher part; null until the stored end has been read. */
+  const [drops, setDrops] = useState<boolean | null>(null);
+  /** What goes back into End Lesson, and whether something is left out. */
+  const back = async () => {
+    const op = (await getOutbox().all()).find((o) => o.opId === opId);
+    if (!op) return null;
+    const draft = draftOfEnd(op.payload);
+    return endsOfThisVisit.has(opId) ? { draft, dropped: false } : withoutTeacherPart(draft);
+  };
+  useEffect(() => {
+    let live = true;
+    // (An end that cannot be read is asked about too: nothing is dropped unasked.)
+    back().then(
+      (b) => live && setDrops(b?.dropped ?? false),
+      () => live && setDrops(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [opId]);
+  const takeBack = () => {
+    setCancelling(true);
+    void back()
+      .then((b) => {
+        if (b) onTakenBack(b.draft);
+        return getOutbox().dismiss(opId);
+      })
+      .finally(() => setCancelling(false));
+  };
 
   useEffect(() => {
     let live = true;
@@ -246,18 +532,17 @@ export function QueuedEndCard({ context, opId, onEnded }: { context: ClassroomCo
       <p role="status">{status.online ? t('lesson.queuedEnd.sending') : t('lesson.queuedEnd.offline')}</p>
       {canCancel ? (
         <div>
-          <Button
-            isDisabled={cancelling}
-            onPress={() => {
-              setCancelling(true);
-              void getOutbox()
-                .dismiss(opId)
-                .finally(() => setCancelling(false));
-            }}
-          >
-            <IconPrev />
-            {t('lesson.queuedEnd.cancel')}
-          </Button>
+          {drops ? (
+            <InlineConfirmButton isDisabled={cancelling} guarded message={t('lesson.queuedEnd.dropQuestion')} confirmLabel={t('lesson.queuedEnd.drop')} cancelLabel={t('common.cancel')} onConfirm={takeBack}>
+              <IconPrev />
+              {t('lesson.queuedEnd.cancel')}
+            </InlineConfirmButton>
+          ) : (
+            <Button isDisabled={cancelling || drops === null} onPress={takeBack}>
+              <IconPrev />
+              {t('lesson.queuedEnd.cancel')}
+            </Button>
+          )}
         </div>
       ) : null}
     </section>
@@ -282,12 +567,37 @@ function GoalOutcome({ outcome }: { outcome: keyof typeof GOAL_OUTCOME_ICON | nu
 /**
  * After End Lesson: what was saved (LES-3), then back to the class picker. With Lesson goals on, today's
  * goal and the class's answer (S28a, D-197): the classroom sees it, so words only about the class, and
- * an unanswered goal reads "Not answered", never as a failure.
+ * an unanswered goal reads "Not answered", never as a failure. On the class display the teacher part is
+ * only named (saved, waiting or closed: D-356), and the classroom read holds nothing more (D-055). Its answers
+ * are shown in the teacher area alone (`audience`), from a teacher read under a sensitive key, so a lock clears them.
  */
-export function LessonSummaryView({ lessonId, timezone, initial, onDone }: { lessonId: string; timezone: string; initial: LessonSummary | null; onDone: () => void }) {
+export const teacherSummaryKey = (lessonId: string) => ['sensitive', 'lessonSummary', lessonId] as const;
+
+/** The state of the teacher part as words with an icon. An older server sends none: it knew only saved ends. */
+const TEACHER_PART_ICON = { saved: IconCheck, waiting: IconClock, closed: IconStop } as const;
+
+export function LessonSummaryView({
+  lessonId,
+  timezone,
+  initial,
+  onDone,
+  audience = 'class',
+}: {
+  lessonId: string;
+  timezone: string;
+  initial: LessonSummary | null;
+  onDone: () => void;
+  audience?: 'class' | 'teacher';
+}) {
   const { t, locale } = useI18n();
-  const q = useQuery({ queryKey: ['classroom', 'summary', lessonId], queryFn: () => call(L.lessonSummary, { lessonId }), ...(initial ? { initialData: initial } : {}) });
-  const s = q.data;
+  const board = useQuery({ queryKey: ['classroom', 'summary', lessonId], queryFn: () => call(L.lessonSummary, { lessonId }), ...(initial ? { initialData: initial } : {}), enabled: audience === 'class' });
+  const own = useQuery({ queryKey: teacherSummaryKey(lessonId), queryFn: () => call(L.teacherLessonSummary, { lessonId }), enabled: audience === 'teacher' });
+  const q = audience === 'teacher' ? own : board;
+  // What a late End Lesson could not save is known from its answer only.
+  const s: LessonSummary | undefined = audience === 'teacher' ? own.data && { ...own.data, ...(initial?.notApplied ? { notApplied: initial.notApplied } : {}) } : board.data;
+  const reflection: TeacherLessonSummary['reflection'] = (audience === 'teacher' && own.data?.reflection) || null;
+  const partState = audience === 'class' && s && !s.autoEnded && s.teacherPart !== null ? (s.teacherPart ?? 'saved') : null;
+  const PartIcon = partState ? TEACHER_PART_ICON[partState] : null;
   return (
     <section className="cc-card cc-stack" aria-labelledby="cc-summary-title" data-testid="lesson-summary" data-cc-solid="">
       <h2 id="cc-summary-title" className="cc-h1">
@@ -307,7 +617,7 @@ export function LessonSummaryView({ lessonId, timezone, initial, onDone }: { les
         </p>
       ) : null}
       {s?.notApplied?.includes('secretStudents') ? (
-        // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open.
+        // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open (a delayed end of the board, or one that arrived after the deadline).
         <p className="cc-offline-note" role="status" data-testid="summary-secret-not-saved">
           <IconClock />
           <span>{t('summary.secretNotSaved')}</span>
@@ -354,17 +664,22 @@ export function LessonSummaryView({ lessonId, timezone, initial, onDone }: { les
               </dd>
             </>
           ) : null}
-          <dt>{t('reflection.title')}</dt>
-          <dd className="cc-row">
-            {s.reflection?.rating ? (
+          <dt>{t(partState ? 'summary.teacherPart' : 'reflection.title')}</dt>
+          <dd className="cc-row" data-testid="summary-teacher-part">
+            {partState && PartIcon ? (
               <span className="cc-row">
-                <IconFace level={s.reflection.rating as 1 | 2 | 3 | 4} />
-                {t(`reflection.rating.${s.reflection.rating as 1 | 2 | 3 | 4}`)}
+                <PartIcon />
+                {t(`summary.teacherPart.${partState}`)}
+              </span>
+            ) : reflection?.rating ? (
+              <span className="cc-row">
+                <IconFace level={reflection.rating as 1 | 2 | 3 | 4} />
+                {t(`reflection.rating.${reflection.rating as 1 | 2 | 3 | 4}`)}
               </span>
             ) : (
               <span className="cc-muted">{t('reflection.none')}</span>
             )}
-            {s.reflection?.note ? <span>“{s.reflection.note}”</span> : null}
+            {reflection?.note ? <span>“{reflection.note}”</span> : null}
           </dd>
         </dl>
       ) : (

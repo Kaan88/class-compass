@@ -1109,6 +1109,22 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   font-size: 1.1em;
   line-height: 0.75;
 }
+/* Forced colours: every fill becomes the page's own colour, so a filled square looked like an empty one; it is
+   filled with the text colour. And the plate the browser paints behind text covered the border where a tightly
+   set name or count reaches the card's, "!" the meter's and the timer's digits their box's: these are drawn without it. */
+@media (forced-colors: active) {
+  .cc-level-meter > i[data-filled] {
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+  .cc-level-meter[data-level='3']::after,
+  .cc-student-card__name-text,
+  .cc-student-card__count,
+  .cc-timer__digits {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+}
 
 /* ------------------------------------------------------------------ counter bar & metrics */
 .cc-counterbar {
@@ -1142,7 +1158,7 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   }
   .cc-counterbar__seg[data-on] {
     border-color: CanvasText;
-    background: Highlight;
+    background: CanvasText;
   }
 }
 .cc-counterbar[data-colour='teal'] { --cc-segment-on: var(--cc-counter-teal); --cc-segment-edge: var(--cc-counter-teal-edge); }
@@ -1802,6 +1818,12 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
   display: block;
   overflow: visible;
   pointer-events: none;
+}
+/* No frame in forced colours, as in the picture themes: drawn in the theme's own colours, it covered the top border. */
+@media (forced-colors: active) {
+  .cc-frame {
+    display: none;
+  }
 }
 .cc-frame--over {
   z-index: 1;
@@ -2469,6 +2491,14 @@ html:has(.cc-classroom) {
   width: 0.95em;
   height: 0.95em;
   flex: none;
+}
+/* No plate behind the total in forced colours: it covered the card's border. */
+@media (forced-colors: active) {
+  .cc-student-card__tag {
+    forced-color-adjust: none;
+    background: Canvas;
+    color: CanvasText;
+  }
 }
 /* The band over the counter row: its containing block is the `meta` grid area, left of the + button in every layout,
    and taps pass through it. `placeJustGot` narrows it to the count, its period and the meter (offsets), so the
@@ -4471,6 +4501,44 @@ html:has(.cc-classroom) {
   font-weight: 700;
   color: var(--cc-text-muted);
 }
+/* End Lesson's class part (D-356): bigger words for the back row, with air between the steps. */
+[data-testid='end-lesson'][data-part='class'] {
+  gap: 1.25rem;
+}
+.cc-card[data-part='class'] [data-step] {
+  font-size: 1.2rem;
+}
+.cc-card[data-part='class'] .cc-reveal__name {
+  font-size: 2rem;
+}
+.cc-card[data-part] .cc-reveal__list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+}
+.cc-card[data-part='class'] .cc-secret__count {
+  font-size: 1.7rem;
+}
+/* The cover between the parts: one quiet message in the middle, the two ways on under it. */
+.cc-end-cover {
+  align-items: center;
+  text-align: center;
+}
+.cc-end-cover__body {
+  max-width: 40rem;
+  margin: 0;
+  font-size: 1.25rem;
+}
+.cc-end-cover__choices {
+  justify-content: center;
+}
+.cc-end-cover > .cc-muted {
+  max-width: 44rem;
+  margin: 0;
+}
+/* The cover is short: nothing scrolls under its buttons, so they are not pinned over the choices. */
+.cc-end-cover > .cc-end-actions {
+  align-self: stretch;
+  position: static;
+}
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
   position: sticky;
@@ -4480,6 +4548,70 @@ html:has(.cc-classroom) {
   padding: 0.6rem 0.5rem;
   background: var(--cc-surface);
   border-top: var(--cc-border-width) solid var(--cc-border);
+}
+/* Tab never leaves the focus under the pinned buttons: a control stops above them (their measured height). The input of
+   a switch or tick is out of sight in its label, which reaches further down (three lines of words on a phone). */
+[data-testid='end-lesson'] :is(button, input, textarea, select, a, label, [tabindex], [data-testid='end-lesson-refused']) {
+  scroll-margin-block: 1rem calc(var(--cc-end-pinned, 6.5rem) + 1rem);
+}
+[data-testid='end-lesson'] label :is(input, [tabindex]) {
+  scroll-margin-block-end: calc(var(--cc-end-pinned, 6.5rem) + 6rem);
+}
+/* What is pinned itself needs no room: the whole row, or only the main button (then the ways back need it like any control). */
+[data-testid='end-lesson'] > .cc-end-actions > .cc-push-right,
+[data-testid='end-lesson'].cc-end-cover > .cc-end-actions > .cc-btn,
+:root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
+  scroll-margin-block: 0;
+}
+/* A part that just appeared ignores presses for a moment (PRESS_GUARD_MS): its buttons look not ready until then,
+   by a dashed edge too, not by paleness alone. They stay enabled, so focus stays where it is. */
+[data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']) {
+  opacity: 0.55;
+  border-style: dashed;
+  cursor: progress;
+}
+[data-testid='end-lesson'][data-measuring] > .cc-end-actions,
+[data-testid='end-lesson'][data-measuring] > .cc-end-actions > .cc-btn {
+  transition-property: none !important;
+}
+/* With large text, or when the buttons do not fit in one row (data-pinned, measured), two or three rows of them would
+   cover the steps and the control that Tab reached: only the main one stays pinned, the ways back follow the steps.
+   (The row gives its box up, so the button sticks to the whole card.) */
+:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions {
+  display: contents;
+}
+:is(:root[data-text='large'] .cc-page .cc-end-actions, .cc-page .cc-card[data-pinned='main'] > .cc-end-actions) > .cc-btn {
+  min-height: var(--cc-touch);
+  padding-block: 0.3rem;
+  font-size: 1.05rem;
+}
+:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions > .cc-push-right {
+  position: sticky;
+  bottom: 0.25rem;
+  z-index: 3;
+  margin-inline-start: 0;
+  box-shadow: 0 0 0 0.4rem var(--cc-surface);
+}
+:root[data-text='large'] [data-part] > .cc-flow-head > .cc-illustration,
+:root[data-text='large'] [data-part].cc-end-cover > .cc-illustration {
+  display: none;
+}
+/* On a phone the words matter more than the picture, and the pinned buttons leave room for the steps. */
+@media (max-width: 40rem) {
+  [data-part] > .cc-flow-head > .cc-illustration,
+  [data-part].cc-end-cover > .cc-illustration {
+    display: none;
+  }
+  .cc-end-actions {
+    gap: 0.5rem;
+  }
+  /* (Stronger than the page's phone rules at the end of this file.) */
+  .cc-page .cc-end-actions > .cc-btn {
+    flex: 1 1 auto;
+    min-height: var(--cc-touch);
+    padding-inline: 0.75rem;
+    font-size: 1.05rem;
+  }
 }
 .cc-reveal__outcome {
   min-height: var(--cc-touch);
@@ -5193,6 +5325,19 @@ html:has(.cc-classroom) {
   font-size: 1.6rem;
   overflow-wrap: anywhere;
 }
+/* At a large text size the avatar leaves half a phone's line and the greeting broke inside words ("Hell / o"):
+   the words take a line of their own under the avatar when their longest word does not fit beside it, and a
+   word breaks only when that line is too short for it as well (D-286). */
+:root[data-text='large'] .cc-student__head {
+  flex-wrap: wrap;
+}
+:root[data-text='large'] .cc-student__who {
+  flex: 1 1 min-content;
+}
+:root[data-text='large'] .cc-student__who .cc-h1 {
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
 .cc-student__gone {
   align-items: center;
   text-align: center;
@@ -5697,6 +5842,12 @@ html:has(.cc-classroom) {
   width: 2rem;
   height: 2rem;
   color: var(--cc-on-strong);
+}
+/* Forced colours replace the coloured square behind the icon but keep a colour set on the svg itself. */
+@media (forced-colors: active) {
+  .cc-student-tile .cc-student-tile__icon svg {
+    color: CanvasText;
+  }
 }
 /* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words follow the
    screen's width (a tile is about half of it), between 1rem and the layout's size, so "achievements" and
@@ -7929,6 +8080,14 @@ html[data-cursor='off'] * {
   color: var(--cc-text);
   font-family: var(--cc-font);
 }
+/* The names are fitted by measuring them (useFitText): a measured size is the size itself, never a step of the
+   tiny transition the reduced-motion rule gives every property (read inside it, the old size never shrinks). */
+@media (prefers-reduced-motion: reduce) {
+  .cc-board,
+  .cc-board * {
+    transition: none !important;
+  }
+}
 .cc-board--message {
   display: flex;
   flex-direction: column;
@@ -8354,6 +8513,9 @@ html[data-cursor='off'] * {
 }
 .cc-help__main {
   min-width: 0;
+}
+.cc-help__tour {
+  margin: 0 0 0.75rem;
 }
 .cc-guide {
   background: var(--cc-surface);
@@ -9012,6 +9174,7 @@ html[data-cursor='off'] * {
   gap: var(--cc-area-row-gap);
 }
 .cc-lesson-notice__body {
+  flex: 1 1 auto;
   gap: 0.4rem;
   min-width: 0;
 }
@@ -9020,6 +9183,25 @@ html[data-cursor='off'] * {
   margin: 0;
 }
 .cc-lesson-notice__sub {
+  font-weight: 400;
+}
+/* D-356: the teacher parts left for later, one short row per lesson. */
+.cc-lesson-notice__rows {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-lesson-notice__rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+.cc-lesson-notice__row-text {
+  flex: 1 1 18rem;
+  min-width: 0;
   font-weight: 400;
 }
 /* S37 (D-218): the board's "still running" note floats above the dock at the right (the toaster's

@@ -18,6 +18,8 @@ Ortak kullanılan bir bilgisayarda ya da tablette işin bitince ana ekranın alt
 
 **Yardım** sayfanın üstündedir. Sınıfın iki dil kullanıyorsa oradan **EN** (English) ile **TR** (Türkçe) arasında da geçebilirsin. Öğretmenin açık bıraktıysa **Dinle** de oradadır: [Dinle](#dinle-ve-bir-şey-ters-gidince) bölümüne bak. Diğer bütün ekranlarda sayfanın üstünde hep aynı yerde **Geri**, yuvarlak **Yardım** düğmesi, dil seçimi ve yuvarlak **Dinle** düğmesi vardır.
 
+Sayfanı ilk açtığında sana sorar: **Burada yeni misin? Gel, sayfana birlikte bakalım.** Sayfanda neler olduğunu görmek için **Göster**, istemezsen **Şimdi değil** düğmesine dokun. Sonra yeniden görebilirsin: **Yardım** düğmesine, sonra **Sayfamı bana gezdir** düğmesine dokun.
+
 ## Ana ekran
 
 Sayfan avatarınla, **Merhaba** ve adınla, bir de sınıfınla başlar. Altında **Hedefim** vardır: şu anda üzerinde çalıştığın hedef (öğretmeninin senin için sabitlediği hedef ya da en yeni hedefin) ve geçen sefer seçtiğin yüz. Açmak için ona dokun. **Bütün hedeflerim** tüm hedeflerinin listesini açar. Henüz hedefin yoksa sayfa bunu söyler ve tek bir sonraki adım gösterir: **İlk hedefimi seç** ya da **Öğretmenin sana bir hedef verecek.**

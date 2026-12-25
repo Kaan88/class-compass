@@ -13,6 +13,9 @@ import type { RequestContext } from '../../lib/context.ts';
 import type { ClassroomCardInput } from '../manifest.ts';
 import { effectiveTimezone } from '../school/policy.ts';
 
+/** Is this badge about Secret Students: the built-in category, or a rule fed by them (a teacher's own badge too)? Never named beside a child on a classroom screen (the card, "Well done!"). */
+export const isSecretBadge = (d: { category: string; rule: unknown }): boolean => d.category === 'secret' || Boolean(d.rule && EVENT_SOURCE[(d.rule as AchievementRule).event] === 'secretStudents');
+
 /** How many awards the card shows. */
 export const CARD_RECENT_AWARDS = 4;
 
@@ -24,7 +27,7 @@ export function achievementsCard(ctx: RequestContext, input: ClassroomCardInput)
     .where(and(eq(studentAchievements.studentId, input.studentId), eq(studentAchievements.contextId, input.context.id), isNull(studentAchievements.revokedAt)))
     .orderBy(desc(studentAchievements.awardedAt))
     .all()
-    .filter((r) => r.category !== 'secret' && !(r.rule && EVENT_SOURCE[(r.rule as AchievementRule).event] === 'secretStudents'))
+    .filter((r) => !isSecretBadge(r))
     .slice(0, CARD_RECENT_AWARDS);
   if (!rows.length) return null;
   const tz = effectiveTimezone(ctx.db, input.cls);

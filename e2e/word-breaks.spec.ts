@@ -11,7 +11,7 @@
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, setTextScale, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
+import { api, ensurePin, login, setTextScale, splitWords, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
 
 type Lang = 'en' | 'tr';
 type Ctx = { id: string; classId: string; className: string; subjectId: string; subjectName: { en: string } };
@@ -227,6 +227,47 @@ test('at 200 % text on a 320 px phone in Turkish nothing scrolls sideways: the b
   }
 });
 
+test('at 200 % text on a phone the greeting keeps whole words: a word breaks only where a whole line is too short for it', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const teacher = await browser.newContext();
+  const tp = await teacher.newPage();
+  try {
+    await login(tp, 'english');
+    await ensurePin(tp);
+    for (const className of ['3-A', '2-D']) {
+      const c = await contextOf(tp, className);
+      const roster = (await api(tp, 'GET', `/api/classroom/contexts/${c.id}/roster`)).body.students as Array<{ id: string }>;
+      const link = await studentLinkUrl(tp, c.classId, roster[0]!.id);
+      // The last name is one word no phone line holds at this size: it must break, and stay on the screen.
+      for (const [fullName, tooLong] of [['Ayşe Öztürk', []], ['Barış Can Yıldız', []], ['Abdurrahmangazioğullarından', ['Abdurrahmangazioğullarından!']]] as const) {
+        const { ctx, page } = await newPhone(browser, 'en');
+        try {
+          await page.route('**/api/student/page', async (route) => {
+            const res = await route.fetch();
+            const body = (await res.json()) as { student: { fullName: string } };
+            body.student.fullName = fullName;
+            await route.fulfill({ response: res, json: body });
+          });
+          await page.goto(link);
+          await expect(page.getByRole('heading', { level: 1 })).toContainText(fullName);
+          for (const width of [390, 360]) {
+            await page.setViewportSize({ width, height: 844 });
+            await setTextScale(page, 2);
+            await settle(page);
+            const where = `${className}, ${fullName}, ${width} px`;
+            // `wordBreaks` leaves out words of more than 24 letters, `splitWords` does not.
+            expect(await splitWords(page, '.cc-student__who .cc-h1'), where).toEqual(tooLong);
+            expect(await sideways(page, '.cc-student__head, .cc-student__who, .cc-student__who .cc-h1'), where).toEqual([]);
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+  } finally {
+    await teacher.close();
+  }
+});
 test('the classroom board and the teacher menu on the classroom display keep whole words in every theme', async ({ browser }) => {
   test.setTimeout(SELECTABLE_THEME_KEYS.length * 90_000);
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true, timezoneId: 'Europe/Istanbul' });

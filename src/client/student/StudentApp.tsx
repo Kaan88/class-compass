@@ -52,6 +52,7 @@ import { useStudentNav, type NavApi, type Screen } from './nav.ts';
 import { couldNotReach, setSaveFailure, useSaveFailure } from './run.ts';
 import { SaveFailed } from './SaveFailed.tsx';
 import { useListenVoice } from './listenVoice.ts';
+import { importTour, type TourView } from './tourChunk.ts';
 import { NavLink } from './NavLink.tsx';
 import { DoneCard, homeOrder, preloadSimpleScreens, preloadWritingScreens, screensOf, tilesOf, type Tile } from './sections.tsx';
 import { GoalCard, NoGoals } from './screens/MyGoals.tsx';
@@ -67,6 +68,10 @@ export const SCREEN_TITLE_ID = 'student-screen-title';
 const HelpPanel = lazy(() => import('../help/HelpPanel.tsx'));
 // S24 (D-184): "Use my own picture" and its editor are lazy chunks (budget D-151).
 const AvatarPictureScreen = lazy(() => import('./AvatarPictureScreen.tsx'));
+// D-359: the short tour, on a child's first visit or from Help. Not `lazy`, which would keep a failed load for good:
+// a first visit then has no offer, and Help says so and loads it again on the next tap.
+let tourView: TourView | null = null;
+const loadTour = (): Promise<TourView> => importTour().then((view) => (tourView = view));
 // S56d (D-328): only a picture theme draws it. It is decoration: a chunk that cannot be loaded draws nothing.
 const StudentStrip = lazy(() => import('./StudentStrip.tsx').catch(() => ({ default: () => null })));
 
@@ -130,7 +135,7 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
   return (
     <div className="cc-student__bar">
       {place === 'home' ? (
-        <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onHelp}>
+        <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onHelp} data-tour="help">
           <IconHelp />
           <span className="cc-student__pill-word">{t('help.link')}</span>
         </Button>
@@ -199,7 +204,8 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
   if (!has) return null;
   const press = () => {
     if (reading) return halt();
-    const root = document.querySelector('[data-testid="student-page"]');
+    // While the tour is open its note is what the child is looking at: its title and words are read (D-359).
+    const root = document.querySelector('[data-testid="tour"]') ?? document.querySelector('[data-testid="student-page"]');
     if (!root) return;
     const mine = ++run.current;
     setReading(true);
@@ -225,6 +231,7 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
       aria-label={round ? t('student.listen') : undefined}
       onPress={press}
       data-testid="student-listen"
+      data-tour="listen"
     >
       <IconSound />
       {round ? null : <span className="cc-student__pill-word">{t('student.listen')}</span>}
@@ -309,12 +316,12 @@ function LeftPage() {
 }
 
 /** A tile on home: a real link to its screen; the points total with its star, or "{n} to do", on it (S47). */
-function TileLink({ tile, subject, go }: { tile: Tile; subject: string | null; go: NavApi['go'] }) {
+function TileLink({ tile, subject, go, tour }: { tile: Tile; subject: string | null; go: NavApi['go']; tour?: string | undefined }) {
   const { t } = useI18n();
   const mark = tile.mark;
   return (
     <li>
-      <NavLink to={{ screen: tile.screen, subject }} go={go} className="cc-menu-tile cc-student-tile" testId={`student-tile-${tile.screen}`}>
+      <NavLink to={{ screen: tile.screen, subject }} go={go} className="cc-menu-tile cc-student-tile" testId={`student-tile-${tile.screen}`} data-tour={tour}>
         {mark?.kind === 'points' ? (
           <span className="cc-student-tile__icon cc-student-tile__icon--points" aria-hidden="true">
             <IconStar />
@@ -361,7 +368,7 @@ export function ThemeStrip() {
   );
 }
 
-function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null; onLeave: () => void }) {
+function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave, tour }: { tour: ReactNode; page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null; onLeave: () => void }) {
   const { t, locale } = useI18n();
   const subjectId = subject?.subjectId ?? null;
   const goals = subject?.sections.find((s) => s.key === 'goals')?.data as StudentGoalsSection | undefined;
@@ -391,6 +398,7 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
         </div>
       </header>
       <SavedLine text={saved} />
+      {tour}
       {page.subjects.length > 1 ? (
         <div className="cc-student__subjects" role="group" aria-label={t('student.home.subject')} data-testid="student-subjects" data-cc-solid="">
           {page.subjects.map((s) => (
@@ -435,8 +443,8 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
             {t('student.home.tiles')}
           </h2>
           <ul className="cc-student-tiles">
-            {tiles.map((tile) => (
-              <TileLink key={tile.screen} tile={tile} subject={subjectId} go={go} />
+            {tiles.map((tile, i) => (
+              <TileLink key={tile.screen} tile={tile} subject={subjectId} go={go} tour={i === 0 ? 'tile' : undefined} />
             ))}
           </ul>
         </nav>
@@ -480,7 +488,7 @@ function ScreenFrame({ title, subjectName, saved, children }: { title: string; s
   );
 }
 
-function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
+function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boolean; onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
   const { t, locale } = useI18n();
   const online = useOnline();
   const q = useQuery({ queryKey: STUDENT_PAGE_KEY, queryFn: () => call(studentPage, {}) });
@@ -527,6 +535,52 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   // A save that could not be done belongs to the screen it was tried on (D-275).
   useEffect(() => setSaveFailure(null), [screen, step, card]);
   useEffect(() => () => setSaveFailure(null), []);
+  // The tour (D-359) belongs to home. The offer of the first visit is gone once the child has opened something;
+  // a tour that runs waits (in memory only: Page's own state) and goes on at the next stop back on home.
+  const [tour, setTour] = useState<'off' | 'offer' | 'run'>(firstVisit ? 'offer' : 'off');
+  const [tourAt, setTourAt] = useState<string | null>(null);
+  const [Tour, setTourView] = useState<TourView | null>(() => tourView);
+  const [tourFailed, setTourFailed] = useState(false);
+  const screenNow = useRef<Screen | null>(screen);
+  useEffect(() => {
+    if (screenNow.current === 'home' && screen !== 'home') setTour((s) => (s === 'offer' ? 'off' : s));
+    screenNow.current = screen;
+    setTourFailed(false);
+  }, [screen]);
+  useEffect(
+    () => () => {
+      screenNow.current = null;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (linkGone) setTour('off');
+  }, [linkGone]);
+  useEffect(() => {
+    if (!firstVisit) return;
+    let here = true;
+    void loadTour().then(
+      (view) => here && setTourView(() => view),
+      () => undefined,
+    );
+    return () => {
+      here = false;
+    };
+  }, [firstVisit]);
+  const startTour = () => {
+    setTourFailed(false);
+    void loadTour().then(
+      (view) => {
+        // The child has gone somewhere else while it was loading.
+        if (screenNow.current !== 'help') return;
+        setTourView(() => view);
+        setTourAt(null);
+        setTour('run');
+        nav.go({ screen: 'home', subject: nav.nav.subject });
+      },
+      () => setTourFailed(true),
+    );
+  };
   const help = () => nav.go({ screen: 'help', subject: nav.nav.subject });
   // Leave (D-275): the device forgets the session, then "You left your page". Only a request that got
   // no answer keeps the child here, with "You have not left yet." and Try again (S49, D-290: the
@@ -559,7 +613,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     window.addEventListener('online', again);
     return () => window.removeEventListener('online', again);
   }, [leaveWaiting]);
-  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}`} /> : null);
+  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}|${tour === 'run' ? tourAt : ''}`} /> : null);
   const bar = (place: 'home' | 'screen' | 'help' | 'none', listen = false) => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} listen={listenFor(listen, place !== 'home')} />;
   // No connection (D-275): the device says so, or the last refresh of the page could not reach the server.
   const offline = !online || q.error instanceof TypeError;
@@ -600,7 +654,19 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     content = (
       <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
         {/* The guide's h1 is this screen's title; it takes the focus when it has loaded (lazy). */}
-        <HelpPanel guide="student" onClose={() => nav.back()} titleId={SCREEN_TITLE_ID} />
+        <HelpPanel
+          guide="student"
+          onClose={() => nav.back()}
+          titleId={SCREEN_TITLE_ID}
+          underTitle={
+            <>
+              <Button variant="primary" className="cc-help__tour" onPress={startTour} data-testid="student-tour">
+                {t('tour.student.again')}
+              </Button>
+              {tourFailed ? <p role="alert">{t('tour.student.failed')}</p> : null}
+            </>
+          }
+        />
       </Suspense>
     );
   else if (screen === 'avatar' && avatarOn)
@@ -646,6 +712,9 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
         tiles={tiles}
         go={nav.go}
         saved={nav.saved}
+        tour={
+          tour === 'off' || !Tour ? null : <Tour running={tour === 'run'} homeId={SCREEN_TITLE_ID} after={tourAt} onStart={() => setTour('run')} onStop={setTourAt} onEnd={() => setTour('off')} />
+        }
         onSubject={(id) => {
           saveSubject(id);
           nav.go({ screen: 'home', subject: id }, { replace: true });
@@ -679,13 +748,16 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   );
 }
 
-/** Outcome of posting the link's token: only a 401 means the link itself is refused. */
-export type OpenResult = 'ok' | 'invalid' | 'retry';
+/** Outcome of posting the link's token: only a 401 means the link itself is refused; `first` is ok, on the child's first visit (D-359). */
+export type OpenResult = 'ok' | 'first' | 'invalid' | 'retry';
 
 export async function openLink(token: string): Promise<OpenResult> {
   try {
-    await call(exchangeStudentLink, { token });
-    return 'ok';
+    const opened = await call(exchangeStudentLink, { token });
+    if (!opened.firstVisit) return 'ok';
+    // Fetched beside the page itself, so the offer does not push the page down late.
+    void loadTour().catch(() => undefined);
+    return 'first';
   } catch (e) {
     return e instanceof ApiError && e.status === 401 ? 'invalid' : 'retry';
   }
@@ -763,7 +835,7 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
           <TryAgain onRetry={retry} />
         </>
       ) : (
-        <Page onLanguage={onLanguage} nav={nav} lang={lang} onLeft={onLeft} />
+        <Page onLanguage={onLanguage} nav={nav} lang={lang} onLeft={onLeft} firstVisit={state === 'first'} />
       )}
       <Toaster />
       {/* The student's own new achievements are celebrated on their page (S13c, D-122). */}

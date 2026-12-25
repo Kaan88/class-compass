@@ -6,11 +6,11 @@
  * only when the server cannot be reached.
  */
 import 'fake-indexeddb/auto';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { en } from '../messages.ts';
+import { en, tr } from '../messages.ts';
 import type { CommandResult } from '../../src/shared/contracts/commands.ts';
 import type { OutboxOp, OutboxStatus } from '../../src/client/lib/outbox.ts';
 
@@ -54,7 +54,9 @@ vi.mock('../../src/client/lib/session.ts', async (importOriginal) => ({
 
 const { awaitOrQueued, useQueuedEnd, useQueuedStart } = await import('../../src/client/modules/lessons/lessonClient.ts');
 const { QueuedStartCard } = await import('../../src/client/modules/lessons/StartLesson.tsx');
-const { QueuedEndCard } = await import('../../src/client/modules/lessons/EndLesson.tsx');
+const { endsOfThisVisit, QueuedEndCard } = await import('../../src/client/modules/lessons/EndLesson.tsx');
+const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
+const { PRESS_GUARD_MS } = await import('../../src/client/ui/usePressGuard.ts');
 const { clearAllToasts, useToasts } = await import('../../src/client/lib/toast.ts');
 const session = await import('../../src/client/lib/session.ts');
 const { requireClassroomSession } = await import('../../src/client/routes/guards.ts');
@@ -161,21 +163,83 @@ describe('a lesson end that waits (review of S26b, D-190)', () => {
     await expect(awaitOrQueued('op-end')).resolves.toEqual({ queued: true });
   });
 
-  it('offline: says the end is saved, and lets the teacher go back to the lesson', async () => {
-    ops = [endOp()];
-    resetStatus({ online: false, pending: 1 });
-    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} />);
-    expect(screen.getByTestId('queued-end').textContent).toContain(en['lesson.queuedEnd.offline']);
-    fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
-    await act(async () => undefined);
-    expect(dismissed).toEqual(['op-end']);
+  const answeredEnd = (reflection: unknown) => ({ ...endOp(), payload: { contextId: 'ctx1', lessonId: 'l1', steps: { secretStudents: {}, lessonGoal: { outcome: 'partly' }, reflection } } });
+
+  it('offline, in the same page visit: says the end is saved, and Back to the lesson brings back all she had typed (D-356)', async () => {
+    ops = [answeredEnd({ rating: 3, note: 'Typed offline' })];
+    endsOfThisVisit.add('op-end');
+    try {
+      resetStatus({ online: false, pending: 1 });
+      const takenBack = vi.fn();
+      wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={takenBack} />);
+      expect(screen.getByTestId('queued-end').textContent).toContain(en['lesson.queuedEnd.offline']);
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
+      await waitFor(() => expect(dismissed).toEqual(['op-end']));
+      expect(takenBack).toHaveBeenCalledWith({ secretStudents: {}, lessonGoal: { outcome: 'partly' }, reflection: { rating: 3, note: 'Typed offline' } });
+    } finally {
+      endsOfThisVisit.clear();
+    }
+  });
+
+  for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
+    it(`after a reload: a saved reflection does not come back on the class display, and she is asked before it goes (D-356, ${locale})`, async () => {
+      let skew = 0;
+      const now = performance.now.bind(performance);
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + skew);
+      try {
+        ops = [answeredEnd({ rating: 3, note: 'Typed offline' })];
+        resetStatus({ online: false, pending: 1 });
+        const takenBack = vi.fn();
+        wrap(
+          <I18nProvider locale={locale}>
+            <QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={takenBack} />
+          </I18nProvider>,
+        );
+        await act(async () => undefined);
+        const ask = () => fireEvent.click(screen.getByRole('button', { name: m['lesson.queuedEnd.cancel'] }));
+        ask();
+        expect(screen.getByTestId('inline-confirm').textContent).toContain(m['lesson.queuedEnd.dropQuestion']);
+        for (const p of ['Typed offline', m['reflection.rating.3'], m['reflection.title']]) expect(document.body.innerHTML).not.toContain(p);
+        // Cancel keeps the end as it is; the second tap of a double tap answers nothing.
+        skew += PRESS_GUARD_MS;
+        fireEvent.click(screen.getByRole('button', { name: m['common.cancel'] }));
+        ask();
+        fireEvent.click(screen.getByRole('button', { name: m['lesson.queuedEnd.drop'] }));
+        await act(async () => undefined);
+        expect(takenBack).not.toHaveBeenCalled();
+        expect(dismissed).toEqual([]);
+        skew += PRESS_GUARD_MS;
+        fireEvent.click(screen.getByRole('button', { name: m['lesson.queuedEnd.drop'] }));
+        await waitFor(() => expect(dismissed).toEqual(['op-end']));
+        expect(takenBack).toHaveBeenCalledWith({ lessonGoal: { outcome: 'partly' } });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+  }
+
+  it('after a reload without a reflection there is no question, and the class part comes back', async () => {
+    for (const reflection of [null, { rating: null, note: null }]) {
+      dismissed.length = 0;
+      ops = [answeredEnd(reflection)];
+      resetStatus({ online: false, pending: 1 });
+      const takenBack = vi.fn();
+      wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={takenBack} />);
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
+      expect(screen.queryByTestId('inline-confirm')).toBeNull();
+      await waitFor(() => expect(dismissed).toEqual(['op-end']));
+      expect(takenBack).toHaveBeenCalledWith({ lessonGoal: { outcome: 'partly' } });
+      cleanup();
+    }
   });
 
   it('online again: shows the summary once the server accepted the end', async () => {
     ops = [endOp()];
     resetStatus({ online: true, sending: true, pending: 1 });
     const onEnded = vi.fn();
-    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={onEnded} />);
+    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={onEnded} onTakenBack={() => undefined} />);
     expect(screen.getByTestId('queued-end').textContent).toContain(en['lesson.queuedEnd.sending']);
     expect(screen.queryByRole('button', { name: en['lesson.queuedEnd.cancel'] })).toBeNull();
     await act(async () => succeed('op-end', { lessonId: 'l1' }));

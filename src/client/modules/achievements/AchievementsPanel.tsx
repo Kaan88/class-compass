@@ -318,7 +318,7 @@ function WellDoneStep({ lesson }: { lesson: LessonState }) {
   );
 }
 
-export const achievementsEndStepUi = endStepUi<Record<string, never>>({ key: 'achievementsWellDone', title: 'achievements.wellDoneTitle', initial: () => ({}), Component: WellDoneStep });
+export const achievementsEndStepUi = endStepUi<Record<string, never>>({ key: 'achievementsWellDone', title: 'achievements.wellDoneTitle', audience: 'class', initial: () => ({}), Component: WellDoneStep });
 
 /**
  * S22c (D-177): this lesson's achievements on each classroom student card: a trophy and the number of

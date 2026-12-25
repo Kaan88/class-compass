@@ -10,14 +10,16 @@
  * running lessons are ended first, and the clock is put back in `finally`. Fictional demo data only.
  * S42 (D-230): the lesson has a Secret Students round the automatic end closes unrevealed; the fill-in
  * (`/teacher?fillIn=`) reveals it in the teacher area (no countdown, no celebration), records an outcome,
- * and the history then shows it as revealed.
+ * and the history then shows it as revealed. The first save arrives while the screen is locked: refused whole, then
+ * saved with all answers after Unlock and save.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { en } from '../tests/messages.ts';
+import { api, ensurePin, login, PIN } from './helpers.ts';
 
 const MIN = 60_000;
 const clockFile = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
@@ -131,8 +133,17 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await expect(step.getByTestId('secret-countdown')).toHaveCount(0);
     await cards.first().getByRole('radio', { name: 'Goal met' }).click();
     await expect(cards.first().getByRole('radio', { name: 'Goal met' })).toBeChecked();
+    await flow.getByRole('radio', { name: en['reflection.rating.3'] }).click();
+    // The screen was locked meanwhile: nothing is saved, the answers stay, and the PIN is asked for right there (D-230).
+    expect((await api(t, 'POST', '/api/classroom/enter', {})).status).toBe(200);
     await flow.getByRole('button', { name: 'Save and end lesson' }).click();
+    await expect(flow.getByRole('alert')).toContainText(en['error.LESSON_FILL_IN_LOCKED']);
+    expect((await api(page, 'GET', `/api/classroom/lessons/${lessonId}/summary`)).body).toMatchObject({ autoEnded: true, teacherPart: null });
+    await flow.getByRole('button', { name: en['lessonFillIn.unlockSave'] }).click();
+    await t.getByLabel(en['pin.enter']).fill(PIN);
+    await t.getByRole('button', { name: en['pin.unlock'], exact: true }).click();
     await expect(t.getByTestId('lesson-summary')).toBeVisible();
+    await expect(t.getByTestId('summary-teacher-part')).toContainText(en['reflection.rating.3']);
     await expect(t.getByTestId('summary-not-applied')).toHaveCount(0);
     await expect(t.getByTestId('summary-secret-not-saved')).toHaveCount(0);
     const history = (await api(t, 'GET', `/api/teacher/contexts/${ctx.id}/secret/history`)).body.rounds as Array<{ lessonId: string; state: string; selections: Array<{ outcome: string | null }> }>;

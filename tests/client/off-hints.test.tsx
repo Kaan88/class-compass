@@ -156,13 +156,13 @@ describe('S45 item 7: Avatars page and the own pictures switch', () => {
 describe('S45 item 7: Profile and teachers’ own assistant connections', () => {
   it('not allowed: a note says so and who can allow it; allowed: the Add button', async () => {
     const C = await import('../../src/shared/contracts/aiConnections.ts');
-    answers[key(C.ownAiConnections)] = { allowed: false, connections: [], schoolDefault: null, chatgptAvailable: false };
+    answers[key(C.ownAiConnections)] = { allowed: false, connections: [], schoolDefault: null, chatgptAvailable: false, proof: 'none' };
     wrap(<OwnAiConnectionsSection />);
     const hint = await screen.findByTestId('ai-own-off-hint');
     expect(within(hint).getByText(/An administrator can turn it on under AI tools\./u)).toBeTruthy();
     expect(screen.queryByTestId('ai-conn-add')).toBeNull();
     cleanup();
-    answers[key(C.ownAiConnections)] = { allowed: true, connections: [], schoolDefault: null, chatgptAvailable: false };
+    answers[key(C.ownAiConnections)] = { allowed: true, connections: [], schoolDefault: null, chatgptAvailable: false, proof: 'none' };
     wrap(<OwnAiConnectionsSection />);
     expect(await screen.findByTestId('ai-conn-add')).toBeTruthy();
     expect(screen.queryByTestId('ai-own-off-hint')).toBeNull();

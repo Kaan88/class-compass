@@ -126,6 +126,11 @@ describe('client module manifests', () => {
     const serverSteps = SERVER_MODULES.flatMap((m) => (m.endSteps ?? []).map((s) => s.key));
     expect(serverSteps.length).toBeGreaterThan(0);
     expect(endStepUis(serverSteps).map((s) => s.key)).toEqual(serverSteps);
+    // D-356: both sides agree on what belongs to the teacher part, so Finish later leaves exactly what can be filled in later.
+    for (const step of SERVER_MODULES.flatMap((m) => m.endSteps ?? [])) {
+      const ui = endStepUis([step.key])[0]!;
+      expect([step.key, ui.audience, Boolean(ui.TeacherPart)]).toEqual([step.key, step.teacherPart === 'whole' ? 'teacher' : 'class', step.teacherPart === 'answers']);
+    }
     const serverPolicies = new Set(SERVER_MODULES.flatMap((m) => (m.policyKey ? [m.policyKey] : [])));
     for (const m of CLIENT_MODULES) if (m.policyKey !== null) expect(serverPolicies.has(m.policyKey), m.key).toBe(true);
   });

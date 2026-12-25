@@ -6,7 +6,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, openTeacherPart } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -149,6 +149,7 @@ test('End Lesson drafts stay with their own class when switching (LES-4)', async
     // Open End Lesson in 3-A and type a reflection.
     await page.getByRole('button', { name: /3-A · English/ }).click();
     await page.getByRole('button', { name: 'End lesson', exact: true }).click();
+    await openTeacherPart(page);
     await end.getByRole('radio', { name: 'Great' }).click();
     await note.fill('Only for 3-A');
 
@@ -157,16 +158,32 @@ test('End Lesson drafts stay with their own class when switching (LES-4)', async
     await expect(page.getByTestId('class-banner-class')).toHaveText('3-B');
     await page.getByRole('button', { name: 'End lesson', exact: true }).click();
     await expect(end.getByRole('heading', { name: /3-B/ })).toBeVisible();
+    await openTeacherPart(page);
+    await expect(end.getByRole('heading', { name: /3-B/ })).toBeVisible();
     await expect(note).toHaveValue('');
     await expect(end.getByRole('radio', { name: 'Great' })).toHaveAttribute('aria-checked', 'false');
     await end.getByRole('radio', { name: 'Tough' }).click();
 
-    // Back to 3-A: its draft is still there, untouched by 3-B.
+    // Back to 3-A: the cover, nothing private on the display (D-356); its draft is still there, untouched by 3-B.
     await page.getByRole('button', { name: /3-A · English/ }).click();
+    await expect(page.getByTestId('class-banner-class')).toHaveText('3-A');
+    await expect(end).toHaveAttribute('data-part', 'cover');
+    await expect(note).toHaveCount(0);
+    expect(await page.content()).not.toContain('Only for 3-A');
+    await openTeacherPart(page);
     await expect(end.getByRole('heading', { name: /3-A/ })).toBeVisible();
     await expect(note).toHaveValue('Only for 3-A');
     await expect(end.getByRole('radio', { name: 'Great' })).toHaveAttribute('aria-checked', 'true');
     await expect(end.getByRole('radio', { name: 'Tough' })).toHaveAttribute('aria-checked', 'false');
+
+    // Back to the lesson and End lesson again: it starts at the class part, the answers are kept (D-356).
+    await end.getByRole('button', { name: 'Back to the lesson' }).click();
+    await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+    await page.getByRole('button', { name: 'End lesson', exact: true }).click();
+    await expect(end).toHaveAttribute('data-part', 'class');
+    await expect(note).toHaveCount(0);
+    await openTeacherPart(page);
+    await expect(note).toHaveValue('Only for 3-A');
   } finally {
     await endActiveLessons(page);
   }

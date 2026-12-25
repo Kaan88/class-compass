@@ -5,11 +5,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '../lib/i18n.tsx';
 import type { OutboxOp } from '../lib/outbox.ts';
-import { isRetryable, saveStateOf, type SaveState } from '../lib/outbox.ts';
+import { isRetryable, needsUnlock, saveStateOf, type SaveState } from '../lib/outbox.ts';
 import { commandErrorText } from '../lib/errors.ts';
 import { getOutbox, useOutboxStatus } from '../lib/outbox-client.ts';
 import { dismissToast, useToasts, type Toast } from '../lib/toast.ts';
 import { Button } from './Button.tsx';
+import { InlineConfirmButton } from './InlineConfirm.tsx';
 import { IconAlert, IconCheck, IconCloudOff, IconSync, IconUndo, IconX } from './icons.tsx';
 import { ThemeIllustration } from './Mascot.tsx';
 
@@ -147,10 +148,17 @@ export interface AttentionItem {
   detail: string;
   /** False when re-sending could apply the action twice: only Dismiss is offered. */
   canRetry?: boolean;
+  /** Set when the entry holds what somebody typed: removing it is a deletion, named so and asked first (D-356). */
+  remove?: RemoveWords | undefined;
+}
+export interface RemoveWords {
+  label: string;
+  question: string;
+  cancel: string;
 }
 
 /** Commands the server refused; never silently dropped (UX-11). */
-export function NeedsAttentionTray({ items, onRetry, onDismiss }: { items: AttentionItem[]; onRetry: (id: string) => void; onDismiss: (id: string) => void }) {
+export function NeedsAttentionTray({ items, onRetry, onDismiss, explain }: { items: AttentionItem[]; onRetry: (id: string) => void; onDismiss: (id: string) => void; explain?: string | undefined }) {
   const { t } = useI18n();
   if (items.length === 0) return null;
   return (
@@ -159,27 +167,42 @@ export function NeedsAttentionTray({ items, onRetry, onDismiss }: { items: Atten
         <IconAlert />
         {t('attention.title', { count: items.length })}
       </h2>
-      <p className="cc-muted">{t('attention.explain')}</p>
+      <p className="cc-muted">{explain ?? t('attention.explain')}</p>
       <ul className="cc-stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {items.map((i) => (
-          <li key={i.id} className="cc-row cc-alert cc-alert--danger">
-            {/* S48 (D-286): the words keep at least 12rem before the buttons go under them. */}
-            <div className="cc-alert__text">
-              <div>{i.title}</div>
-              <div className="cc-muted">{i.detail}</div>
-            </div>
-            {i.canRetry === false ? null : (
-              <Button size="small" variant="primary" onPress={() => onRetry(i.id)}>
-                {t('attention.retry')}
-              </Button>
-            )}
-            <Button size="small" onPress={() => onDismiss(i.id)}>
-              {t('attention.dismiss')}
-            </Button>
-          </li>
+          <AttentionEntry key={i.id} item={i} onRetry={onRetry} onDismiss={onDismiss} />
         ))}
       </ul>
     </section>
+  );
+}
+
+function AttentionEntry({ item: i, onRetry, onDismiss }: { item: AttentionItem; onRetry: (id: string) => void; onDismiss: (id: string) => void }) {
+  const { t } = useI18n();
+  /** The delete question is open or was answered Yes: no Try again, which would slide under a second tap and send instead (D-356). */
+  const [removing, setRemoving] = useState(false);
+  return (
+    <li className="cc-row cc-alert cc-alert--danger">
+      {/* S48 (D-286): the words keep at least 12rem before the buttons go under them. */}
+      <div className="cc-alert__text">
+        <div>{i.title}</div>
+        <div className="cc-muted">{i.detail}</div>
+      </div>
+      {i.canRetry === false || removing ? null : (
+        <Button size="small" variant="primary" onPress={() => onRetry(i.id)}>
+          {t('attention.retry')}
+        </Button>
+      )}
+      {i.remove ? (
+        <InlineConfirmButton size="small" guarded onAsking={setRemoving} message={i.remove.question} confirmLabel={i.remove.label} cancelLabel={i.remove.cancel} onConfirm={() => onDismiss(i.id)}>
+          {i.remove.label}
+        </InlineConfirmButton>
+      ) : (
+        <Button size="small" onPress={() => onDismiss(i.id)}>
+          {t('attention.dismiss')}
+        </Button>
+      )}
+    </li>
   );
 }
 
@@ -189,17 +212,52 @@ export function registerCommandDescription(type: string, fn: (op: OutboxOp) => s
   describers.set(type, fn);
 }
 
-/** NeedsAttentionTray bound to the outbox's rejected commands. */
-export function OutboxAttentionTray() {
+/**
+ * NeedsAttentionTray bound to the outbox's rejected commands. It names the class and the action, never what the
+ * command holds. A command refused because the teacher area was locked (`needsUnlock`, D-356) is never here on
+ * the classroom screen, where it cannot be sent and anybody could delete it (`OutboxLockedNote` instead). The
+ * teacher area shows it (`lockedText`), for the commands `only` picks. `remove`: the words for deleting a command
+ * that holds typed answers.
+ */
+export function OutboxAttentionTray({
+  only,
+  describe,
+  lockedText,
+  explain,
+  remove,
+  onRetry = (id) => void getOutbox().retry(id),
+}: {
+  only?: (op: OutboxOp) => boolean;
+  describe?: (op: OutboxOp) => string;
+  lockedText?: string;
+  explain?: string;
+  remove?: (op: OutboxOp) => RemoveWords | undefined;
+  onRetry?: (opId: string) => void;
+} = {}) {
   const { t } = useI18n();
   const status = useOutboxStatus();
-  const items = status.rejected.map((op) => ({
-    id: op.opId,
-    title: describers.get(op.type)?.(op) ?? t('attention.unknownAction', { type: op.type }),
-    detail: commandErrorText(t, op.error),
-    canRetry: isRetryable(op),
-  }));
-  return <NeedsAttentionTray items={items} onRetry={(id) => void getOutbox().retry(id)} onDismiss={(id) => void getOutbox().dismiss(id)} />;
+  const items = status.rejected
+    .filter((op) => (!only || only(op)) && (lockedText !== undefined || !needsUnlock(op)))
+    .map((op) => ({
+      id: op.opId,
+      title: (describe ?? describers.get(op.type))?.(op) ?? t('attention.unknownAction', { type: op.type }),
+      detail: needsUnlock(op) && lockedText ? lockedText : commandErrorText(t, op.error),
+      canRetry: isRetryable(op),
+      remove: remove?.(op),
+    }));
+  return <NeedsAttentionTray items={items} explain={explain} onRetry={onRetry} onDismiss={(id) => void getOutbox().dismiss(id)} />;
+}
+
+/** The classroom screen's one calm line about commands that wait for the teacher's PIN: nothing to press, nothing private (D-356). */
+export function OutboxLockedNote({ text }: { text: string }) {
+  const status = useOutboxStatus();
+  if (!status.rejected.some(needsUnlock)) return null;
+  return (
+    <p className="cc-offline-note" role="status" data-testid="outbox-locked-note" data-cc-solid="">
+      <IconAlert />
+      <span>{text}</span>
+    </p>
+  );
 }
 
 export function EmptyState({ title, body, action, mascot = true }: { title: string; body?: ReactNode; action?: ReactNode; mascot?: boolean }) {

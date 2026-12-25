@@ -163,7 +163,11 @@ export const LessonSummary = z.object({
   stageCount: z.number().int(),
   stageReached: z.number().int(),
   attendance: AttendanceCounts.nullable(),
-  reflection: Reflection.nullable(),
+  /**
+   * The teacher part (D-356), never its answers (D-055): saved, waiting in the teacher area, or closed (left for later
+   * and no longer possible to fill in). Null for a lesson that ended by itself or was abandoned.
+   */
+  teacherPart: z.enum(['saved', 'waiting', 'closed']).nullable(),
   /** Today's goal and the class's answer (S28a, D-197): null without a goal or while Lesson goals is off. */
   lessonGoal: LessonGoalState.nullable(),
   /**
@@ -182,6 +186,16 @@ export const lessonSummary = endpoint({
   access: 'classroom',
   input: z.object({ lessonId: Id }),
   output: LessonSummary,
+});
+/** The same summary with the teacher's own reflection: teacher area only (behind the PIN gate, D-055). An AI tool gets the note only on the lesson's own day. */
+export const TeacherLessonSummary = LessonSummary.extend({ reflection: Reflection.nullable() });
+export type TeacherLessonSummary = z.infer<typeof TeacherLessonSummary>;
+export const teacherLessonSummary = endpoint({
+  method: 'GET',
+  path: '/api/teacher/lessons/:lessonId/summary',
+  access: 'teacher',
+  input: z.object({ lessonId: Id }),
+  output: TeacherLessonSummary,
   mcp: { scope: 'reports:read', tool: 'lesson_summary', readOnly: true, description: 'One lesson of yours: class, subject, date, routine and how far it got, attendance counts, your own end-of-lesson reflection (rating and note) and, when Lesson goals is on, the goal sentence of the lesson with the answer of the class. Counts only for students.' },
 });
 
@@ -200,6 +214,8 @@ export const LessonNotices = z.object({
   running: z.array(z.object({ ...NoticeLesson, autoEndAt: z.number(), timezone: z.string() })),
   /** Only while End Lesson can still be filled in: gone by itself after `fillInUntil` (the end of the next school day). */
   autoEnded: z.array(z.object({ ...NoticeLesson, endedAt: z.number(), fillInUntil: z.number(), timezone: z.string() })),
+  /** Lessons the teacher ended with Finish later (D-356): the teacher part waits, for as long as above. */
+  toFinish: z.array(z.object({ ...NoticeLesson, endedAt: z.number(), fillInUntil: z.number(), timezone: z.string() })),
 });
 export type LessonNotices = z.infer<typeof LessonNotices>;
 export const lessonNotices = endpoint({ method: 'GET', path: '/api/teacher/lesson-notices', access: 'teacher', background: true, input: z.object({}), output: LessonNotices });
@@ -229,6 +245,8 @@ export const lessonFillIn = endpoint({
     endedAt: z.number(),
     fillInUntil: z.number(),
     notAvailable: z.array(z.string().max(64)).max(32),
+    /** The teacher ended the lesson with Finish later (D-356): only the teacher part is offered. */
+    teacherPartOnly: z.boolean(),
   }),
 });
 
@@ -286,7 +304,14 @@ export const LessonCommands = {
   'lesson.timer.pause': z.object(LessonRef),
   'lesson.timer.reset': z.object(LessonRef),
   'lesson.timer.set': z.object({ ...LessonRef, durationMs: z.number().int().min(1000).max(MAX_TIMER_MS) }),
-  'lesson.end': z.object({ ...LessonRef, steps: z.record(z.string(), z.unknown()).default({}) }),
+  /**
+   * `steps`: the inputs of the End Lesson steps by key. The reflection sent as null = Finish later (D-356): the
+   * lesson ends and its teacher part waits in the teacher area; the same command fills it in afterwards.
+   * `fillIn`: sent by the teacher area's fill-in page only, with every save. While the PIN is locked such a save is refused
+   * whole (LESSON_FILL_IN_LOCKED). An end without it was made on a lesson that was still running on that device (or by a
+   * client from before D-356): it is never lost to a lock, and an untouched reflection in it never closes a teacher part that waits.
+   */
+  'lesson.end': z.object({ ...LessonRef, steps: z.record(z.string(), z.unknown()).default({}), fillIn: z.boolean().optional() }),
   /** "Still teaching" (S37, D-218): the forgotten-lesson reminder's button, and End Lesson while open. Activity only. */
   'lesson.stillTeaching': z.object(LessonRef),
   /** Change today's topic(s) during the lesson (S13a, classroom-safe). */

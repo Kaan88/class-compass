@@ -6,24 +6,33 @@
  * normal End Lesson (`EndLessonFlow`) with that lesson's own state (`LessonStateOverride`), sent as the
  * normal 'lesson.end' command (the server's `lateEnd`); steps that can no longer be applied are shown
  * as not available. The window (until the end of the next school day) comes from the server; past it
- * the server answers LESSON_FILL_IN_CLOSED and this page says so.
+ * the server answers LESSON_FILL_IN_CLOSED and this page says so. A lesson the teacher ended with Finish
+ * later (D-356) opens here in the same way, with its teacher part only. A save that arrives while the PIN is
+ * locked is refused whole (D-230): the answers stay here, with Unlock and save.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as L from "../../../shared/contracts/lessons.ts";
 import type { LessonSummary } from "../../../shared/contracts/lessons.ts";
 import { call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
+import { madeOrder } from "../../lib/outbox.ts";
+import { useOutboxStatus } from "../../lib/outbox-client.ts";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import {
+  draftOfEnds,
   EndLessonFlow,
   LessonSummaryView,
   type EndDraft,
 } from "./EndLesson.tsx";
-import { LessonStateOverride, type LessonQueryData } from "./lessonClient.ts";
+import {
+  awaitCommand,
+  LessonStateOverride,
+  type LessonQueryData,
+} from "./lessonClient.ts";
 
 export const lessonFillInKey = (lessonId: string) =>
   ["sensitive", "lessonFillIn", lessonId] as const;
@@ -49,14 +58,64 @@ export function LateEndLesson({
   const [done, setDone] = useState<{ summary: LessonSummary | null } | null>(
     null,
   );
-  const [queued, setQueued] = useState(false);
+  /** The save that waits in the outbox (its opId), and why it was refused when it was sent at last. */
+  const [queued, setQueued] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  // Earlier saves of this lesson that were refused and are still on this device: the page opens with their
+  // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
+  const { rejected } = useOutboxStatus();
+  const touched = useRef(false);
+  const kept = useRef<{ key: string; draft: EndDraft | null }>({
+    key: "",
+    draft: null,
+  });
+  if (!touched.current) {
+    const ends = rejected
+      .filter((o) => o.type === "lesson.end" && o.lessonId === lessonId)
+      .sort((a, b) => madeOrder(a) - madeOrder(b));
+    kept.current = {
+      key: ends.map((o) => o.opId).join(" "),
+      draft: draftOfEnds(ends.map((o) => o.payload)),
+    };
+  }
+  const touch = () => {
+    touched.current = true;
+  };
+  const saved = useRef(onSaved);
+  saved.current = onSaved;
+  // Followed to its end (D-356): a save that was refused later (the screen was locked by then) brings the
+  // teacher back to her answers with the reason, instead of staying "saved on this device".
+  useEffect(() => {
+    if (!queued) return;
+    let live = true;
+    awaitCommand(queued).then(
+      (summary) => {
+        if (!live) return;
+        saved.current();
+        setQueued(null);
+        setDone({ summary: summary as LessonSummary | null });
+      },
+      (err: unknown) => {
+        if (!live) return;
+        setRefused(err instanceof Error ? err.message : "REJECTED");
+        setQueued(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [queued]);
   const d = q.data;
   // Opened by `?fillIn=` (a link from the notice or a notification): focus goes to the flow's heading.
   const box = useRef<HTMLDivElement>(null);
   const showingFlow = Boolean(d) && !done && !queued;
   useLayoutEffect(() => {
     if (!showingFlow) return;
-    const h = box.current?.querySelector<HTMLElement>("h2");
+    // After a refused save: at the reason, which stands beside Save.
+    const h =
+      box.current?.querySelector<HTMLElement>(
+        '[data-testid="end-lesson-refused"]',
+      ) ?? box.current?.querySelector<HTMLElement>("h2");
     if (!h) return;
     h.tabIndex = -1;
     h.focus();
@@ -104,6 +163,7 @@ export function LateEndLesson({
         lessonId={lessonId}
         timezone={d.timezone}
         initial={done.summary}
+        audience="teacher"
         onDone={onClose}
       />
     );
@@ -117,9 +177,16 @@ export function LateEndLesson({
     );
   }
   return (
-    <div ref={box}>
+    <div
+      ref={box}
+      className="cc-stack"
+      onPointerDownCapture={touch}
+      onKeyDownCapture={touch}
+      onClickCapture={touch}
+    >
       <LessonStateOverride.Provider value={override}>
         <EndLessonFlow
+          key={kept.current.key}
           context={{
             id: d.contextId,
             className: d.className,
@@ -132,15 +199,20 @@ export function LateEndLesson({
             endedAt: d.endedAt,
             until: d.fillInUntil,
             timezone: d.timezone,
+            teacherPartOnly: d.teacherPartOnly,
+            refused,
           }}
-          draft={draft}
-          onDraft={(fn) => setDraft((x) => fn(x))}
+          draft={draft ?? kept.current.draft}
+          onDraft={(fn) => setDraft((x) => fn(x ?? kept.current.draft))}
           onCancel={onClose}
           onEnded={(summary) => {
             onSaved();
             setDone({ summary });
           }}
-          onQueued={() => setQueued(true)}
+          onQueued={(opId) => {
+            setRefused(null);
+            setQueued(opId);
+          }}
         />
       </LessonStateOverride.Provider>
     </div>

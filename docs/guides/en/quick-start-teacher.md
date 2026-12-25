@@ -6,7 +6,7 @@ Your first lesson with Class Compass in five steps. The full [Teacher guide](tea
 2. **Set your PIN.** Teacher menu → **Profile and PIN** → **Set your PIN**: 4 to 8 digits. Without a PIN you cannot open the classroom screen. See [PIN and classroom lock](teacher.md#pin-and-classroom-lock).
 3. **Check your class.** Teacher menu → **Class setup** → **Class settings**: choose the class language and switch on the modules you want. Add your students with **Import a student list** (same tab) if your administrator has not done it.
 4. **Teach.** **Open the classroom screen**, check the class at the top (for example **3-A · English**), press **Start lesson**, go through the steps (tick what today's assistant has already done) and press **Begin lesson**. The routine and a big timer are at the top, the student cards in the middle and the **Lesson tools** buttons (attendance, assistant, groups, achievements…) at the bottom. If you hear nothing, tap **Sound is off · Turn sound on** in the top bar. **Teacher area** asks for your PIN, so the class never sees your pages on the projector.
-5. **End the lesson.** **End lesson** → reveal the secret students, tick the assistant's duties and thank them, add your reflection → **Save and end lesson**.
+5. **End the lesson.** **End lesson** → the class part: reveal the secret students, tick the assistant's duties and thank them → **Finish the class part**. Turn the projector off, then **Continue to the teacher part**: the secret students' results and your reflection → **Save and end lesson**. No time now? **Finish later** ends the lesson and keeps the teacher part for you in the teacher menu.
 
 Afterwards, in the teacher area:
 

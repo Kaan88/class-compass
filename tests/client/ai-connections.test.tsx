@@ -6,7 +6,8 @@
  * return page posts state and code only after the button press and clears the address bar; the area
  * dictionary gives the Turkish text. S60 (D-344, THM-9): Test pictures on a school connection that
  * makes pictures, the Theme pictures part (picture connection, teacher switch, budgets) and its note
- * while pictures cannot be made. Fictional data only.
+ * while pictures cannot be made. D-357: on a screen that a phone signed in, a teacher's own connections ask
+ * for the PIN or password first. Fictional data only.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,6 +40,7 @@ const { ME_KEY } = await import('../../src/client/lib/session.ts');
 const { AiConnectionsAdminSection, OwnAiConnectionsSection, AiConnectionReturnPage, testResultText, pictureTestText, modelMark } = await import('../../src/client/routes/AiConnections.tsx');
 const { translate } = await import('../../src/shared/i18n/index.ts');
 const { clearAllToasts, currentToasts } = await import('../../src/client/lib/toast.ts');
+const { ApiError } = await import('../../src/client/lib/api.ts');
 
 const FAKE_KEY = 'sk-fake-client-test-S19A';
 const conn = (over: Record<string, unknown> = {}) => ({
@@ -176,7 +178,7 @@ describe('Admin → AI tools → Assistant connections', () => {
 
 describe('Profile → My assistant connections', () => {
   it('while not allowed: the school default and the reason, no Add', async () => {
-    answers['GET /api/teacher/ai-connections'] = { allowed: false, connections: [], schoolDefault: { name: 'School server', type: 'openaiCompatible', model: 'local-small' }, chatgptAvailable: false };
+    answers['GET /api/teacher/ai-connections'] = { allowed: false, connections: [], schoolDefault: { name: 'School server', type: 'openaiCompatible', model: 'local-small' }, chatgptAvailable: false, proof: 'none' };
     wrap(<OwnAiConnectionsSection />);
     expect(await screen.findByText('Chosen by your school for the assistant: School server (local-small).')).toBeTruthy();
     // The chat is not built yet: the card says so instead of implying an assistant is in use.
@@ -189,12 +191,128 @@ describe('Profile → My assistant connections', () => {
   });
 
   it('when allowed: Add offers no address-based or unavailable kinds', async () => {
-    answers['GET /api/teacher/ai-connections'] = { allowed: true, connections: [], schoolDefault: null, chatgptAvailable: false };
+    answers['GET /api/teacher/ai-connections'] = { allowed: true, connections: [], schoolDefault: null, chatgptAvailable: false, proof: 'none' };
     wrap(<OwnAiConnectionsSection />);
     fireEvent.click(await screen.findByTestId('ai-conn-add'));
     const select = (await screen.findByLabelText('Kind of connection')) as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(['anthropic', 'openai', 'gemini', 'openrouter']);
     expect(screen.queryByLabelText(/Monthly budget/u)).toBeNull();
+  });
+});
+
+describe('My assistant connections on a screen that a yes on a phone signed in (D-357)', () => {
+  const wrongPin = () => new ApiError(401, 'UNAUTHENTICATED', 'x', { reason: 'WRONG_PIN', triesBeforePause: 3 });
+  const own = (proof: string) => ({
+    allowed: true,
+    connections: [
+      conn({
+        type: 'openrouter',
+        baseUrl: null,
+        localNetwork: false,
+        scope: 'personal',
+        models: [{ ...conn().models[0], efforts: [{ level: 'low', state: 'accepted' }, { level: 'high', state: 'accepted' }] }],
+      }),
+    ],
+    schoolDefault: null,
+    chatgptAvailable: false,
+    proof,
+  });
+  /** The calls that change or use a connection. */
+  const sent = () => calls.filter((c) => c.method !== 'GET').map((c) => [`${c.method} ${c.path.replace('/api/teacher/ai-connections', '')}`, c.input]);
+  const pinIn = (box: HTMLElement) => within(box).getByLabelText(/^Your PIN/u) as HTMLInputElement;
+
+  it('a test, a thinking level and the sign-in with the provider wait for the PIN; a wrong one is said and asked again', async () => {
+    answers['GET /api/teacher/ai-connections'] = own('pin');
+    const replies: Array<() => Promise<unknown>> = [() => Promise.reject(wrongPin()), () => Promise.resolve({ ok: true, text: true, tools: true, vision: true, failure: null, httpStatus: null, ms: 40 })];
+    answers['POST /api/teacher/ai-connections/:connectionId/test'] = () => replies.shift()!();
+    wrap(<OwnAiConnectionsSection />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test local-small' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Test local-small' });
+    expect(dialog.textContent).toContain('This device was signed in with a yes on a phone');
+    const go = within(dialog).getByRole('button', { name: 'Test local-small' });
+    fireEvent.click(go);
+    expect(within(dialog).getByRole('alert').textContent).toBe('Enter your PIN');
+    expect(sent()).toEqual([]);
+    fireEvent.change(pinIn(dialog), { target: { value: '0000' } });
+    fireEvent.click(go);
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/^Wrong PIN/u));
+    expect(pinIn(dialog).value).toBe('');
+    expect(document.activeElement).toBe(pinIn(dialog));
+    fireEvent.change(pinIn(dialog), { target: { value: '4829' } });
+    fireEvent.click(go);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('ai-conn-test-result').textContent).toBe('local-small: text works and tools work.');
+    expect(sent()).toEqual([
+      ['POST /:connectionId/test', { connectionId: 'c1', model: 'local-small', pin: '0000' }],
+      ['POST /:connectionId/test', { connectionId: 'c1', model: 'local-small', pin: '4829' }],
+    ]);
+
+    // The level: the dialog names the choice; Cancel sends nothing and the list still shows the stored one.
+    calls.length = 0;
+    const select = screen.getByLabelText('Thinking level of local-small') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'high' } });
+    dialog = await screen.findByRole('dialog', { name: 'Thinking level of local-small' });
+    expect(within(dialog).getByText('High')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect([select.value, sent()]).toEqual(['', []]);
+    fireEvent.change(select, { target: { value: 'high' } });
+    dialog = await screen.findByRole('dialog');
+    fireEvent.change(pinIn(dialog), { target: { value: '4829' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent()).toEqual([['PATCH /:connectionId', { connectionId: 'c1', effort: { model: 'local-small', level: 'high' }, pin: '4829' }]]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    calls.length = 0;
+    // The page leaves for the provider only after the server's answer; here it refuses, so nothing leaves.
+    answers['POST /api/teacher/ai-connections/:connectionId/oauth'] = new ApiError(429, 'PIN_LOCKED_OUT', 'x', { retryAfterMs: 299_400, attemptsBeforeSignOut: 4 });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect OpenRouter' }));
+    dialog = await screen.findByRole('dialog', { name: 'Connect OpenRouter' });
+    expect(sent()).toEqual([]);
+    fireEvent.change(pinIn(dialog), { target: { value: '4829' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Connect OpenRouter' }));
+    await waitFor(() => expect(dialog.textContent).toContain('5:00'));
+    expect(sent()).toEqual([['POST /:connectionId/oauth', { connectionId: 'c1', pin: '4829' }]]);
+  });
+
+  it('adding and editing ask in the form itself; a wrong PIN keeps what was typed', async () => {
+    answers['GET /api/teacher/ai-connections'] = own('pin');
+    const replies: Array<() => Promise<unknown>> = [() => Promise.reject(wrongPin()), () => Promise.resolve(conn())];
+    answers['POST /api/teacher/ai-connections'] = () => replies.shift()!();
+    wrap(<OwnAiConnectionsSection />);
+    fireEvent.click(await screen.findByTestId('ai-conn-add'));
+    const dialog = await screen.findByTestId('ai-conn-dialog');
+    expect(document.activeElement).not.toBe(pinIn(dialog));
+    fireEvent.change(within(dialog).getByLabelText(/^Name/u), { target: { value: 'My Claude' } });
+    fireEvent.change(within(dialog).getByLabelText(/API key/u), { target: { value: FAKE_KEY } });
+    fireEvent.change(within(dialog).getByLabelText(/Models, one per line/u), { target: { value: 'fake-model' } });
+    fireEvent.click(within(dialog).getByTestId('ai-conn-kvkk'));
+    fireEvent.change(pinIn(dialog), { target: { value: '0000' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/^Wrong PIN/u));
+    expect(document.activeElement).toBe(pinIn(dialog));
+    expect((within(dialog).getByLabelText(/API key/u) as HTMLInputElement).value).toBe(FAKE_KEY);
+    fireEvent.change(pinIn(dialog), { target: { value: '4829' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByTestId('ai-conn-dialog')).toBeNull());
+    expect(sent().map(([, input]) => (input as { pin: string }).pin)).toEqual(['0000', '4829']);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(pinIn(await screen.findByTestId('ai-conn-dialog'))).toBeTruthy();
+  });
+
+  it('with neither PIN nor password the dialogs only offer a new sign-in, in Turkish too; deleting asks for nothing', async () => {
+    answers['GET /api/teacher/ai-connections'] = own('signin');
+    wrap(<OwnAiConnectionsSection />, 'tr');
+    fireEvent.click(await screen.findByTestId('ai-conn-add'));
+    const dialog = await screen.findByTestId('ai-conn-dialog');
+    expect(within(dialog).getByRole('button', { name: 'Bu cihazda yeniden giriş yap' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Kaydet' })).toBeNull();
+    fireEvent.click(within(dialog).getByTestId('dialog-close'));
+    await waitFor(() => expect(screen.queryByTestId('ai-conn-dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Sil' }));
+    fireEvent.click(within(await screen.findByRole('group')).getByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(sent()).toEqual([['DELETE /:connectionId', { connectionId: 'c1' }]]));
   });
 });
 
@@ -468,6 +586,7 @@ describe('D-358: how hard a model thinks', () => {
       connections: [conn({ type: 'openai', baseUrl: null, localNetwork: false, scope: 'personal', models: [{ ...conn().models[0], efforts: state({ max: 'refused' }) }] })],
       schoolDefault: null,
       chatgptAvailable: false,
+      proof: 'none',
     };
     wrap(<OwnAiConnectionsSection />, 'tr');
     const select = (await screen.findByLabelText('local-small için düşünme düzeyi')) as HTMLSelectElement;

@@ -10,6 +10,8 @@ import { EmptyState } from '../../ui/Feedback.tsx';
 import { Select } from '../../ui/Fields.tsx';
 import { IconArchive, IconBell, IconBook, IconCalendar, IconChart, IconChat, IconDatabase, IconGlobe, IconImage, IconKey, IconList, IconSettings, IconShield, IconStar, IconSwap, IconUpload, IconUser, IconUsers } from '../../ui/icons.tsx';
 import { SensitiveGate } from '../Lock.tsx';
+import { ADMIN_STOPS } from '../../tour/staffStops.ts';
+import { StaffTour } from '../../tour/StaffTour.tsx';
 import { AdminBell } from '../../modules/notifications/Bell.tsx';
 
 export const ADMIN = ['sensitive', 'admin'] as const;
@@ -64,7 +66,7 @@ export function AdminLayout() {
             </Link>
             <div className="cc-topbar__actions">
               <AdminBell />
-              <Link to="/help" search={{ guide: 'admin', lang: me?.locale }} className={buttonClass('ghost')} data-testid="help-link">
+              <Link to="/help" search={{ guide: 'admin', lang: me?.locale }} className={buttonClass('ghost')} data-testid="help-link" data-tour="help">
                 {t('help.link')}
               </Link>
               <Button
@@ -120,25 +122,32 @@ function AdminSectionNav() {
   );
 }
 
+const ADMIN_TITLE_ID = 'admin-home-title';
+
 export function AdminHome() {
   const { t } = useI18n();
+  const me = useMe();
   return (
     <main className="cc-page cc-stack" data-testid="admin-home">
-      <h1 className="cc-h1">{t('admin.title')}</h1>
+      <h1 id={ADMIN_TITLE_ID} className="cc-h1" tabIndex={-1}>
+        {t('admin.title')}
+      </h1>
       <p className="cc-muted">{t('admin.intro')}</p>
+      {/* The guided tour's offer for a new account, and the tour (D-359). */}
+      {me ? <StaffTour me={me} stops={ADMIN_STOPS} homeId={ADMIN_TITLE_ID} /> : null}
       <div className="cc-row" data-testid="admin-quick-actions">
-        <Link to="/admin/classes" search={{ new: 1 }} className={buttonClass('primary', 'big')}>
+        <Link to="/admin/classes" search={{ new: 1 }} className={buttonClass('primary', 'big')} data-tour="add-class">
           <IconArchive />
           {t('admin.addClassroom')}
         </Link>
-        <Link to="/admin/users" className={buttonClass('secondary', 'big')}>
+        <Link to="/admin/users" className={buttonClass('secondary', 'big')} data-tour="add-account">
           <IconKey />
           {t('admin.addAccount')}
         </Link>
       </div>
       <div className="cc-menu-grid cc-menu-grid--compact">
         {SECTIONS.map((s) => (
-          <Link key={s.to} to={s.to} className="cc-menu-tile">
+          <Link key={s.to} to={s.to} className="cc-menu-tile" data-tour={s.to.slice('/admin/'.length)}>
             {s.icon}
             {t(s.key)}
           </Link>

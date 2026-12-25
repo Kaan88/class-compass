@@ -115,7 +115,7 @@ export function GoalCard({ goal, data, subjectId, go, hero = false }: { goal: Go
   const { t, locale } = useI18n();
   const face = lastFace(goal);
   return (
-    <NavLink to={{ screen: 'goal', subject: subjectId, goal: goal.id }} go={go} className={`cc-card cc-student-goalcard${hero ? ' cc-student-goalcard--hero' : ''}`} testId={hero ? 'student-home-goal' : 'student-goal-card'}>
+    <NavLink to={{ screen: 'goal', subject: subjectId, goal: goal.id }} go={go} className={`cc-card cc-student-goalcard${hero ? ' cc-student-goalcard--hero' : ''}`} testId={hero ? 'student-home-goal' : 'student-goal-card'} data-tour={hero ? 'goal' : undefined}>
       <GoalPicture goal={goal} data={data} />
       <span className="cc-stack cc-student-goalcard__text">
         <span className="cc-student__kicker">
@@ -159,7 +159,7 @@ export function NoGoals({ data, subjectId, go, canAdd }: { data: StudentGoalsSec
       </span>
       <p className="cc-student-empty__words">{t(later ? 'student.goals.noneOpen' : 'student.goals.none')}</p>
       {canAdd ? (
-        <Button variant="primary" size="big" onPress={() => go({ screen: 'newGoal', subject: subjectId })}>
+        <Button variant="primary" size="big" onPress={() => go({ screen: 'newGoal', subject: subjectId })} data-tour="new-goal">
           <IconPlus />
           {t(later ? 'student.goals.nextGoal' : 'student.goals.firstGoal')}
         </Button>

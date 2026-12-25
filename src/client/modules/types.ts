@@ -17,6 +17,7 @@ import type { ContextModule, MediaModule, PolicyKey } from '../../shared/modules
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import type { CommandInvalidation } from '../lib/outbox-client.ts';
 import type { StudentCardLine, StudentCardMark, StudentCardTag } from '../ui/Students.tsx';
+import type { LessonStateData } from './lessons/lessonClient.ts';
 
 export interface ClassroomContext {
   id: string;
@@ -136,12 +137,32 @@ export interface StartStep<V = unknown> {
   useWarmup?: (context: ClassroomContext, enabled: boolean) => void;
 }
 
+/**
+ * Who a piece of End Lesson is for (D-356): `class` = the first part, on the class display, which children
+ * see; `teacher` = the second part, behind a neutral cover: records, results, notes, anything private.
+ */
+export type EndStepAudience = 'class' | 'teacher';
+export type EndStepComponent<V> = ComponentType<{ lesson: LessonState; value: V; onChange: (v: V) => void }>;
+
 export interface EndStepUi<V = unknown> {
   /** Same key as the server step (`lesson.endSteps`); the server decides which steps run and in which order. */
   key: string;
   title: MessageKey;
+  /** The part `Component` is shown in. A `class` component never renders anything private, not even hidden or as an accessible name. */
+  audience: EndStepAudience;
   initial: () => V;
-  Component: ComponentType<{ lesson: LessonState; value: V; onChange: (v: V) => void }>;
+  Component: EndStepComponent<V>;
+  /**
+   * Only for a `class` step that also asks the teacher something: that half, shown in the teacher part. Both
+   * halves share the step's one value. Filling in a lesson later (`LessonStateOverride`) shows only this
+   * half, so there it must also offer what the class half does. The server step declares `teacherPart`.
+   */
+  TeacherPart?: EndStepComponent<V>;
+  /**
+   * Only for a `class` step: is something of it still to be done with the class? Then the cover does not say the class
+   * part is done and points back to it, without naming the step (D-356). A pure read of the lesson state.
+   */
+  stillOpen?: (state: LessonStateData) => boolean;
 }
 
 /** Extra props a module puts on every student card (S6: weekly count, level, + button). */
@@ -246,6 +267,12 @@ export interface TeacherPage {
    * called on every render of the tile; null or 0 shows nothing. Behind the PIN gate like the menu.
    */
   useBadge?: () => number | null;
+  /**
+   * D-359: a stop of the teacher's guided tour at this page's tile on the teacher menu (`group: 'today'` pages
+   * only; the stop is left out while the tile is). The stop's title is `labelKey`. Core stops use the orders
+   * 10, 20, 30 and 90; the whole tour has at most 6 stops (test-enforced).
+   */
+  tour?: { order: number; text: MessageKey };
   Component: ComponentType<{ search: TeacherPageSearch }>;
 }
 

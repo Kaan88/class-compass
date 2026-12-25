@@ -13,6 +13,8 @@ import { en, tr } from '../messages.ts';
 
 const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
 let hold: Promise<void> | null = null;
+/** What the next calls that take something away answer with; after the last one they work. */
+const refusals: Error[] = [];
 let listFails = false;
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
@@ -20,10 +22,15 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
     calls.push({ path: ep.path, input });
     if (listFails && ep.path === '/api/auth/sessions') throw new Error('The list could not be loaded');
     if (hold) await hold;
+    if (refusals.length && ep.path !== '/api/auth/sessions') throw refusals.shift()!;
     return ep.path.endsWith('end-others') ? { ended: 2 } : { ok: true };
   }),
 }));
 
+const navigate = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@tanstack/react-router', async (importOriginal) => ({ ...(await importOriginal<typeof import('@tanstack/react-router')>()), useNavigate: () => navigate }));
+
+const { ApiError } = await import('../../src/client/lib/api.ts');
 const { SessionsSection, OWN_SESSIONS } = await import('../../src/client/routes/Sessions.tsx');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 
@@ -53,6 +60,8 @@ function render1(data: unknown, locale: Locale = 'en') {
 afterEach(() => {
   cleanup();
   calls.length = 0;
+  refusals.length = 0;
+  window.location.hash = '';
   hold = null;
   listFails = false;
 });
@@ -125,6 +134,75 @@ describe('Profile: where you are signed in (S39, D-227)', () => {
     expect(within(rows[1]!).getByText(new RegExp(en['sessions.unknownDevice'], 'u'))).toBeTruthy();
     expect(within(rows[2]!).getByText(new RegExp(en['sessions.unknownDeviceHint'], 'u'))).toBeTruthy();
     expect(within(rows[2]!).queryByText(new RegExp(en['sessions.deviceUnavailable'], 'u'))).toBeNull();
+  });
+
+  describe('on a screen that a yes on a phone signed in (N1, D-357)', () => {
+    const wrongPin = (details: object) => new ApiError(401, 'UNAUTHENTICATED', 'x', { reason: 'WRONG_PIN', ...details });
+    const phoneRow = /^Sign out Safari on an iPhone or iPad, signed in .*2026/u;
+
+    it('one device: asks for the PIN first, says what is missing, keeps asking after a wrong one, then sends it', async () => {
+      refusals.push(wrongPin({ triesBeforePause: 3 }), new ApiError(429, 'PIN_LOCKED_OUT', 'x', { retryAfterMs: 299_400, attemptsBeforeSignOut: 4 }));
+      render1({ ...MINE, proof: 'pin' });
+      fireEvent.click(screen.getByRole('button', { name: phoneRow }));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('Safari on an iPhone or iPad');
+      expect(dialog.textContent).toContain(en['sessions.proofHint']);
+      expect(calls).toEqual([]);
+      const field = within(dialog).getByLabelText(new RegExp(`^${en['phone.pin']}`, 'u')) as HTMLInputElement;
+      const go = within(dialog).getByRole('button', { name: en['sessions.signOut'] });
+      fireEvent.click(go);
+      expect(within(dialog).getByRole('alert').textContent).toBe(en['pin.enter']);
+      expect(document.activeElement).toBe(field);
+      expect(calls).toEqual([]);
+      fireEvent.change(field, { target: { value: '0000' } });
+      fireEvent.click(go);
+      await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(`${en['pin.wrong']} ${en['pin.triesLeft_other'].replace('{count}', '3')}`));
+      expect(field.value).toBe('');
+      expect(document.activeElement).toBe(field);
+      fireEvent.change(field, { target: { value: '0000' } });
+      fireEvent.click(go);
+      await waitFor(() => expect(dialog.textContent).toContain(en['pin.tryAgainIn'].replace('{time}', '5:00')));
+      expect(dialog.textContent).toContain(en['pin.signOutWarning_other'].replace('{count}', '4'));
+      fireEvent.change(field, { target: { value: '4829' } });
+      fireEvent.click(go);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(calls.filter((c) => c.path.includes(':sessionId')).map((c) => c.input)).toEqual([{ sessionId: 's-phone', pin: '0000' }, { sessionId: 's-phone', pin: '0000' }, { sessionId: 's-phone', pin: '4829' }]);
+    });
+
+    it('everywhere else: the password where there is no PIN, in Turkish too, and never remembered', async () => {
+      render1({ ...MINE, proof: 'password' }, 'tr');
+      const open = () => fireEvent.click(screen.getByRole('button', { name: tr['sessions.signOutOthers'] }));
+      const field = () => screen.findByLabelText(new RegExp(`^${tr['phone.password']}`, 'u')) as Promise<HTMLInputElement>;
+      open();
+      fireEvent.change(await field(), { target: { value: 'fictional-password' } });
+      fireEvent.click(screen.getByRole('button', { name: tr['common.cancel'] }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      open();
+      expect((await field()).value).toBe('');
+      fireEvent.change(await field(), { target: { value: 'fictional-password' } });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: tr['sessions.signOutOthers'] }));
+      await waitFor(() => expect(calls).toContainEqual({ path: '/api/auth/sessions/end-others', input: { currentSessionId: 's-here', currentPassword: 'fictional-password' } }));
+    });
+
+    it('with neither, only a new sign-in on this device helps, and it comes back to Profile', async () => {
+      render1({ ...MINE, proof: 'signin' });
+      fireEvent.click(screen.getByRole('button', { name: en['sessions.signOutOthers'] }));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain(en['sessions.proofSignIn']);
+      expect(within(dialog).queryByRole('button', { name: en['sessions.signOutOthers'] })).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: en['sessions.proofSignInButton'] }));
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/login', search: { next: '/teacher/profile', mode: undefined } }));
+      expect(calls.map((c) => c.path)).toEqual(['/api/auth/logout']);
+    });
+  });
+
+  it('opened from the phone’s page (#sessions-title), the list has the focus; otherwise it leaves it alone (N1)', () => {
+    render1(MINE);
+    expect(document.activeElement).toBe(document.body);
+    cleanup();
+    window.location.hash = '#sessions-title';
+    render1(MINE);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: en['sessions.title'] }));
   });
 
   it('disables a row Sign out while its call runs, so a second press cannot meet a 404', async () => {

@@ -191,7 +191,7 @@ export function adminView(ctx: RequestContext): z.infer<typeof C.AiConnectionsAd
   };
 }
 
-export function ownView(ctx: RequestContext): z.infer<typeof C.OwnAiConnections> {
+export function ownView(ctx: RequestContext): Omit<z.infer<typeof C.OwnAiConnections>, 'proof'> {
   const user = requireUser(ctx);
   const s = connectionSettings(ctx.db);
   const def = s.defaultConnectionId ? ctx.db.select().from(aiConnections).where(and(eq(aiConnections.id, s.defaultConnectionId), isNull(aiConnections.deletedAt))).get() : undefined;

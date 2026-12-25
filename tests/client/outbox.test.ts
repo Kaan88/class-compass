@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CommandEnvelope, CommandResult } from '../../src/shared/contracts/commands.ts';
 import { en as enMain } from '../../src/shared/i18n/en.ts';
 import { tr as trMain } from '../../src/shared/i18n/tr.ts';
-import { backoffDelay,classifyFailure, createOutbox, isRetryable, saveStateOf, type Outbox, type OutboxOptions } from '../../src/client/lib/outbox.ts';
+import { backoffDelay,classifyFailure, createOutbox, isRetryable, needsUnlock, saveStateOf, type Outbox, type OutboxOptions } from '../../src/client/lib/outbox.ts';
 
 /** Fake /api/commands: idempotent by opId, records what was applied. */
 class FakeServer {
@@ -385,6 +385,171 @@ describe('command outbox', () => {
     expect(enMain['error.START_STALE']).toBeTruthy();
     expect(trMain['error.START_STALE']).toBeTruthy();
     expect(trMain['error.START_STALE']).not.toBe(enMain['error.START_STALE']);
+  });
+
+  it('an accepted lesson end drops the earlier refused one of the same lesson, and only that (D-356)', async () => {
+    const server = new FakeServer();
+    const box = make(server, { settles: (op) => op.type === 'lesson.end' });
+    await box.start();
+    server.reject.add('lesson.end').add('counter.add');
+    await box.enqueue('lesson.end', { n: 1 }, { lessonId: 'L1', contextId: 'C1' });
+    const other = await box.enqueue('lesson.end', { n: 2 }, { lessonId: 'L2', contextId: 'C2' });
+    const counter = await box.enqueue('counter.add', 1, { lessonId: 'L1', contextId: 'C1' });
+    await box.flush();
+    expect(box.getStatus().rejected).toHaveLength(3);
+    server.reject.clear();
+    await box.enqueue('lesson.end', { n: 3 }, { lessonId: 'L1', contextId: 'C1' });
+    await box.flush();
+    expect(box.getStatus().rejected.map((o) => o.opId)).toEqual([other, counter]);
+  });
+
+  describe('several refused ends of one lesson: only the newest stays, by the order they were made (D-356)', () => {
+    /** As the lessons module declares it: an end that leaves a step for later (null) does not answer the lesson. */
+    const settles = (op: { type: string; payload: unknown }) => op.type === 'lesson.end' && !Object.values((op.payload as { steps: Record<string, unknown> }).steps).includes(null);
+    const end = (box: Outbox, note: string | null, lessonId = 'L1') => box.enqueue('lesson.end', { steps: { reflection: note === null ? null : { note } } }, { lessonId, contextId: 'C1' });
+    const notes = (box: Outbox) => box.getStatus().rejected.map((o) => (o.payload as { steps: { reflection: { note: string } | null } }).steps.reflection?.note ?? null);
+    const locked = () => {
+      const server = new FakeServer();
+      server.reject.add('lesson.end');
+      return server;
+    };
+
+    it('a corrected save replaces the refused one, and Try again sends the corrected text', async () => {
+      const server = locked();
+      const box = make(server, { settles });
+      await box.start();
+      await end(box, 'old');
+      await box.flush();
+      await end(box, 'corrected');
+      await box.flush();
+      expect(notes(box)).toEqual(['corrected']);
+      server.reject.clear();
+      await box.retry(box.getStatus().rejected[0]!.opId);
+      await box.flush();
+      expect(server.applied.map((c) => (c.payload as any).steps.reflection.note)).toEqual(['corrected']);
+      expect(await box.all()).toEqual([]);
+    });
+
+    it('the same after a reload between the two, and after a retry in between, whatever the clocks say', async () => {
+      const server = locked();
+      const dbName = `test-outbox-reload-${++n}`;
+      const first = make(server, { settles, dbName, now: () => 9_000_000 });
+      await first.start();
+      await end(first, 'old');
+      await first.flush();
+      await first.retry(first.getStatus().rejected[0]!.opId);
+      await first.flush();
+      first.close();
+      const box = make(server, { settles, dbName, now: () => 5 });
+      await box.start();
+      expect(notes(box)).toEqual(['old']);
+      await end(box, 'corrected');
+      await box.flush();
+      expect(notes(box)).toEqual(['corrected']);
+    });
+
+    it('a retry never overtakes a newer save that waits: that one goes instead', async () => {
+      const server = locked();
+      let online = true;
+      const box = make(server, { settles, isOnline: () => online });
+      await box.start();
+      const old = await end(box, 'old');
+      await box.flush();
+      online = false;
+      const corrected = await end(box, 'corrected');
+      expect(await box.retry(old)).toBe(corrected);
+      expect((await box.all()).map((o) => `${(o.payload as any).steps.reflection.note}:${o.state}`)).toEqual(['old:rejected', 'corrected:pending']);
+      online = true;
+      await box.flush();
+      expect(notes(box)).toEqual(['corrected']);
+    });
+
+    it('the older one refused after the newer one: the older one goes, also when it was sent again meanwhile', async () => {
+      const server = locked();
+      const timers = new ManualTimers();
+      let online = true;
+      let withhold = false;
+      const box = make(server, {
+        settles,
+        isOnline: () => online,
+        schedule: timers.schedule,
+        // The answer to the older one is lost once, so the newer one is refused first.
+        send: async (cmds, who) => {
+          const results = await server.send(cmds, who);
+          if (!withhold) return results;
+          withhold = false;
+          return results.slice(1);
+        },
+      });
+      await box.start();
+      const old = await end(box, 'old');
+      await box.flush();
+      online = false;
+      await box.retry(old);
+      await end(box, 'newer');
+      online = true;
+      withhold = true;
+      await box.flush();
+      expect((await box.all()).map((o) => `${(o.payload as any).steps.reflection.note}:${o.state}`)).toEqual(['old:pending', 'newer:rejected']);
+      await timers.fireAll();
+      await box.flush();
+      expect(notes(box)).toEqual(['newer']);
+      expect(await box.all()).toHaveLength(1);
+    });
+    it('never touches another lesson, another type, another teacher or a waiting command', async () => {
+      const server = locked();
+      server.reject.add('counter.add');
+      let online = true;
+      const box = make(server, { settles, isOnline: () => online });
+      await box.start();
+      await end(box, 'other lesson', 'L2');
+      await box.enqueue('counter.add', { steps: {} }, { lessonId: 'L1', contextId: 'C1' });
+      await end(box, 'mine');
+      await box.flush();
+      await box.setOwner('teacher-b');
+      server.actor = 'teacher-b';
+      await end(box, 'theirs');
+      await box.flush();
+      online = false;
+      await end(box, 'waiting');
+      expect((await box.all()).map((o) => `${o.ownerId}:${o.type}:${o.lessonId}:${o.state}`)).toEqual([
+        'teacher-a:lesson.end:L2:rejected', 'teacher-a:counter.add:L1:rejected', 'teacher-a:lesson.end:L1:rejected', 'teacher-b:lesson.end:L1:rejected', 'teacher-b:lesson.end:L1:pending',
+      ]);
+    });
+
+    it('a retry stays as old as the save it repeats: refused again, it does not drop what was made after it', async () => {
+      const server = locked();
+      const box = make(server, { settles });
+      await box.start();
+      const typed = await end(box, 'typed');
+      await box.flush();
+      await end(box, null);
+      await box.flush();
+      await box.retry(typed);
+      await box.flush();
+      expect(notes(box)).toEqual([null, 'typed']);
+    });
+
+    it('Finish later, accepted or refused, never takes typed answers with it', async () => {
+      const server = locked();
+      const box = make(server, { settles });
+      await box.start();
+      await end(box, 'typed');
+      await box.flush();
+      await end(box, null);
+      await box.flush();
+      expect(notes(box)).toEqual(['typed', null]);
+      server.reject.clear();
+      await end(box, null);
+      await box.flush();
+      expect(notes(box)).toEqual(['typed', null]);
+    });
+  });
+
+  it('a save refused because the teacher area was locked can be sent again, but only after unlocking (D-356)', () => {
+    const op = (reason: string) => ({ opId: 'op-1', type: 'lesson.end', payload: {}, state: 'rejected', error: { code: 'CONFLICT', message: 'x', reason } }) as unknown as Parameters<typeof isRetryable>[0];
+    expect([isRetryable(op('LESSON_FILL_IN_LOCKED')), needsUnlock(op('LESSON_FILL_IN_LOCKED'))]).toEqual([true, true]);
+    expect(needsUnlock(op('LESSON_ENDED'))).toBe(false);
   });
 
   it('classifies failures by HTTP status', () => {
