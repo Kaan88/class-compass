@@ -14,12 +14,16 @@
  *   already are stored pictures (Compy, S52) are taken over byte for byte, never encoded twice.
  * - Nothing is scaled up, a tile must arrive at its stored size (resizing breaks its seam), and proofs and
  *   frame pieces (`REFUSED_NAMES`) are never shipped: frames are drawn by the engine.
- * - Everything is encoded and checked in memory first: on any problem nothing is written.
+ * - Everything is encoded and checked in memory first: on any problem nothing is written. The files are then
+ *   written under temporary names, renamed, and stale ones deleted last, so a failed write (a full disk)
+ *   leaves the old set as it was. Only a rename that fails halfway (a file open elsewhere) can leave old and
+ *   new pictures mixed: run it again.
  *
- * `pictureProblems` is the same check `tests/scripts/theme-pictures.test.ts` runs on the committed files.
+ * `pictureProblems` is the same check `tests/scripts/theme-pictures.test.ts` runs on the committed files; there
+ * `entryProblems` also compares their names with the theme's `THEME_ART` entry (no art folder needed).
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import sharp from 'sharp';
@@ -220,6 +224,26 @@ export async function buildThemePictures(art: ThemeArt, from: string, strip: Str
   return out;
 }
 
+/** The files a theme's entry produces, by name: what `buildThemePictures` writes, told without the art. */
+export function entryFileNames(art: ThemeArt): string[] {
+  const files: SlotFile[] = [
+    ...MASCOT_POSES.map((p) => ({ slot: `mascot.${p}` as const })),
+    ...(Object.keys(art.single) as PictureSlot[]).map((slot) => ({ slot })),
+    ...(art.single['scene.back'] ? [{ slot: 'scene.strip' as const }] : []),
+    ...art.ambient.map((_, index) => ({ slot: 'ambient.sprites' as const, index })),
+    ...art.celebration.map((_, index) => ({ slot: 'celebration.sprites' as const, index })),
+  ];
+  return files.map(slotFileName);
+}
+
+/** Pictures a theme's entry produces that are not there, and pictures it does not produce. */
+export function entryProblems(theme: string, files: readonly { name: string }[], table: Readonly<Record<string, ThemeArt>> = THEME_ART): string[] {
+  if (!Object.hasOwn(table, theme)) return [`${theme}: has pictures but no entry in THEME_ART`];
+  const expected = entryFileNames(table[theme]!);
+  const names = files.map((f) => f.name);
+  return [...expected.filter((n) => !names.includes(n)).map((n) => `${theme}: ${n} is missing`), ...names.filter((n) => !expected.includes(n)).map((n) => `${theme}: ${n} is not in its THEME_ART entry`)];
+}
+
 export interface PictureFile {
   name: string;
   data: Buffer;
@@ -286,12 +310,19 @@ export async function pictureProblems(theme: string, files: readonly PictureFile
   return out;
 }
 
-/** Writes the set and removes slot pictures it no longer has (never any other file). */
+/** Writes the set, then removes slot pictures it no longer has (never any other file). A failed write changes no picture. */
 export async function writePictures(dir: string, pictures: readonly PictureFile[]): Promise<void> {
   await mkdir(dir, { recursive: true });
+  const temporary = (name: string) => path.join(dir, `.${name}.tmp`);
+  try {
+    for (const p of pictures) await writeFile(temporary(p.name), p.data);
+    for (const p of pictures) await rename(temporary(p.name), path.join(dir, p.name));
+  } catch (e) {
+    for (const p of pictures) await rm(temporary(p.name), { force: true }).catch(() => undefined);
+    throw e;
+  }
   const names = new Set(pictures.map((p) => p.name));
   for (const old of await readdir(dir)) if (slotOfFile(old) && !names.has(old)) await rm(path.join(dir, old));
-  for (const p of pictures) await writeFile(path.join(dir, p.name), p.data);
 }
 
 export function parsePictureArgs(argv: string[]): { theme: string; from: string; strip?: StripCrop; out?: string } {

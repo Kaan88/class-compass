@@ -7,7 +7,7 @@
  *   of the worker code: a new build is a new worker, the same build the same worker) and `CC_PRECACHE`
  *   (every script and style the main entry can load, statically or lazily; never the student page's,
  *   the scorer's or the board's own files, never source maps), the avatar layers and the theme pictures
- *   the classroom needs offline (`themePrecache`). Other pictures are cached when first shown.
+ *   the classroom needs offline (`themePrecache`). Other pictures are cached when first asked for.
  * - `index.html` (only the main entry) gets `<meta name="cc-build" content="…">`, so the worker keeps
  *   only a page of its own build as the offline shell and the page knows its build.
  *
@@ -53,7 +53,8 @@ const isV1Mascot = (source: string) => /(?:^|\/)src\/client\/themes\/mascots\/[^
 /**
  * The theme pictures installed with the worker (S56e, D-329): the v1 mascots, and of every built-in picture
  * theme the critical set (scene, pattern, corner accent, idle mascot), because a class may change theme while
- * offline. The theme's other pictures are cached when first shown (`useWarmMascot` fetches the poses early).
+ * offline. The other pictures of the theme in use are fetched by the page whenever a worker takes control
+ * (`useKeepPictures`): a cache filled under the previous worker is deleted with it.
  * Chosen by source path: every theme uses the same slot file names. Fails the build when the critical sets
  * outgrow the limit, so the policy is decided again instead of every classroom computer downloading more.
  */

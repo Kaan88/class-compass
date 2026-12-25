@@ -272,8 +272,9 @@ A picture theme (a definition with `pictures`, D-320) ships its art as WebP file
 
 The script writes nothing when a picture is over its limit, would be scaled up, or is a proof or frame piece
 (`_*`, `frame-edge*`, `frame-corner*`, `header-strip*`, `edge-mask*`, `inset-trim*`).
-`tests/scripts/theme-pictures.test.ts` checks the committed files. The build keeps them as files (never base64) and
-the classroom's service worker precaches each theme's scene, pattern, corner accent and idle mascot.
+`tests/scripts/theme-pictures.test.ts` checks the committed files, also against the theme's `THEME_ART` entry. The build
+keeps them as files (never base64) and the classroom's service worker precaches each theme's scene, pattern, corner
+accent and idle mascot; the page fetches the other pictures of the theme in use into its cache (`useKeepPictures`).
 
 ### Theme hooks (S14g, D-158)
 

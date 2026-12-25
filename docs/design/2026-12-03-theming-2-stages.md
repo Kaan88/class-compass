@@ -650,11 +650,12 @@ and are precached sensibly.
   | Explorer | q100: contour lines, dashes and trees as in the source; no new seam (some contour lines already meet imperfectly at the source's own edge) | q100: grain and dark fibres kept; a tint shift under 1 of 255, seen only with raised contrast |
   | Deep Sea | exact | exact (q100 broke the wave lines) |
   | Football | exact; the ball across the edge joins | exact |
-  | Arena | exact; the streak across the edge joins | four colours: shading even, flecks kept, no seam (q100 showed faint patches at 1:1) |
+  | Arena | exact; the streak across the edge joins | four colours: shading even, no seam, but more dark flecks than the source (see below; q100 showed faint patches at 1:1) |
   | Pop stage | exact | exact |
   | Strawberry Milk | q100: hearts and dots as in the source, the paper slightly less even; no seam | four colours: mottling and grain kept, the flecks a little fainter, no seam (q100 showed patches with raised contrast) |
 
   Also compared at 1:1: parts of the Strawberry Milk, Deep Sea and Pop stage scenes (q90 against the source and q95: no difference seen) and Pamuk's thinking and sleepy poses (fur grain, thought bubbles and eyelids kept). The other pictures were looked at on reduced contact sheets only.
+- **For S57d: look at Arena's texture on the real board.** Its four-colour version has about twice the dark flecks of the source: 2,394 pixels against 1,212 (luminance under 249 of 255), clustered in the source's darker areas, because the dithering draws those areas with the darkest of its four colours. If they show on the cards, drop `fourColourTexture` for Arena (q100, faint patches) or have the source made lighter.
 - **For S56d and S57f: the bottom strip crop changes nothing.** The scene (3072×1406) and the strip (960×440) have the same shape, so every `--strip` value gives the whole scene to within 2 px. The rainbow and the sun are in the strip file, but they sit at 22 to 42 % of its height: S56d's display position (the spike showed a 100 px high box at 70 %) decides whether a phone shows them.
 - **For S57a:** use the pipeline's file names (`mascot.idle.webp` …), not `compy-*.webp`, in `explorer/pictures/` (the test refuses other names), and change Explorer's `mascot` line in `THEME_ART` when Compy's files move.
 

@@ -12,9 +12,12 @@
  *   (`/p`, `/p/app`, `/board`), the API, AI tools and OAuth are never answered here: the browser
  *   fetches them as if there were no worker;
  * - built files under `/assets/` (content-hashed, so a name never changes its content): cache first.
- *   The worker installs with every script and style of the main app of its build (CC_PRECACHE);
- *   pictures are added when first shown. The files of a page left alone (the student page, the hall
- *   board: the scope `/` still covers them) are fetched from the network and never stored;
+ *   The worker installs with CC_PRECACHE: every script and style of the main app of its build, every
+ *   avatar layer (D-309), the v1 mascots (D-305) and each picture theme's critical set (scene, pattern,
+ *   corner accent, idle mascot; D-329). Any other picture is added when it is first asked for; the page
+ *   asks for the rest of the theme in use each time a worker takes control (`themes/keepPictures.ts`).
+ *   The files of a page left alone (the student page, the hall board: the scope `/` still covers them)
+ *   are fetched from the network and never stored;
  * - nothing under `/api/` is ever cached or answered: lesson state, rosters and avatars that the board
  *   needs offline are kept by the page itself (`lib/offlineClassroom.ts`), cleared on sign-out.
  *

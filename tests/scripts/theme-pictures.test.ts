@@ -13,12 +13,12 @@ import sharp, { type Sharp } from 'sharp';
 import { build } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  artPath, buildThemePictures, committedPictures, encodeSlot, parsePictureArgs, pictureProblems, REFUSED_NAMES, runThemePictures,
-  sharedCropBox, SLOT_QUALITY, slotBytes, THEME_ART, type PictureFile, type ThemeArt,
+  artPath, buildThemePictures, committedPictures, encodeSlot, entryFileNames, entryProblems, parsePictureArgs, pictureProblems, REFUSED_NAMES,
+  runThemePictures, sharedCropBox, SLOT_QUALITY, slotBytes, THEME_ART, writePictures, type PictureFile, type StripCrop, type ThemeArt,
 } from '../../scripts/theme-pictures.ts';
 import { isThemeWebp, slotFileName, slotOfFile, themePictureOf } from '../../scripts/themePictureFiles.ts';
 import { appWorkerPlugin, THEME_PRECACHE_LIMIT } from '../../scripts/appWorker.ts';
-import { PICTURE_BUDGETS, PICTURE_SLOTS, SLOTS, type SlotSpec } from '../../src/shared/themePackage/slots.ts';
+import { PICTURE_BUDGETS, PICTURE_SLOTS, SLOTS, type PictureSlot, type SlotSpec } from '../../src/shared/themePackage/slots.ts';
 import { MASCOT_POSES } from '../../src/shared/themePackage/tokens.ts';
 import viteConfig from '../../vite.config.ts';
 
@@ -40,17 +40,42 @@ const figure = (w: number, h: number, box: { left: number; top: number; w: numbe
   sharp({ create: { width: w, height: h, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: { create: { width: box.w, height: box.h, channels: 3, background: c } }, left: box.left, top: box.top }]);
 const noise = (w: number, h: number) => sharp(randomBytes(w * h * 3), { raw: { width: w, height: h, channels: 3 } });
 const webp = (img: Sharp) => img.webp({ quality: 80 }).toBuffer();
+/** Soft random blotches, as drawn art has: lossy is the smaller encoding and every quality step changes the bytes. */
+const blotches = async (w: number, h: number) => sharp(await noise(Math.ceil(w / 8), Math.ceil(h / 8)).png().toBuffer()).resize(w, h, { fit: 'fill', kernel: 'cubic' });
+/** The same with a transparent rim. */
+const blotchCutout = async (size: number) =>
+  sharp(await (await blotches(size, size)).ensureAlpha().png().toBuffer()).composite([{ input: await cutout(size).png().toBuffer(), blend: 'dest-in' }]);
+/** Pale paper: mostly one tone, a quarter of the pixels in 64 others (a fixed sequence, so always the same size). */
+const paper = () => {
+  let seed = 1;
+  const next = () => (seed = (seed * 48271) % 2147483647);
+  const px = Buffer.alloc(512 * 512 * 3);
+  for (let i = 0; i < px.length; i += 3) px.fill(next() % 4 === 0 ? 190 + (next() % 64) : 250, i, i + 3);
+  return sharp(px, { raw: { width: 512, height: 512, channels: 3 } });
+};
+const colours = async (buf: Buffer) => {
+  const raw = await sharp(buf).removeAlpha().raw().toBuffer();
+  const seen = new Set<number>();
+  for (let i = 0; i < raw.length; i += 3) seen.add((raw[i]! << 16) | (raw[i + 1]! << 8) | raw[i + 2]!);
+  return seen.size;
+};
 const cutout = (size: number) => figure(size, size, { left: size / 4, top: size / 4, w: size / 2, h: size / 2 });
+
+/** The figure of each pose on its 1024² canvas: each in another place and of another height. */
+const POSE_BOXES = MASCOT_POSES.map((_, i) => ({ left: 250 + i * 60, top: 200 + i * 20, w: 300, h: 600 - i * 25 }));
+/** The scene in three bands, as rows of its 1200: red above, green, blue below. */
+const SCENE_BANDS = { red: 100, blue: 1100 };
 
 /** One small art folder: a whole theme, drawn here. */
 async function artFolder(): Promise<{ from: string; art: ThemeArt }> {
   const from = tempDir();
   const put = async (name: string, img: Sharp) => writeFileSync(path.join(from, name), await img.png().toBuffer());
-  for (const [i, pose] of MASCOT_POSES.entries()) await put(`bo-${pose}.png`, figure(1024, 1024, { left: 300 + i * 10, top: 200, w: 300, h: 600 - i * 20 }, { r: 40 * i, g: 90, b: 120 }));
+  for (const [i, pose] of MASCOT_POSES.entries()) await put(`bo-${pose}.png`, figure(1024, 1024, POSE_BOXES[i]!, { r: 40 * i, g: 90, b: 120 }));
   await put('empty.png', cutout(768));
   await put('done.png', cutout(768));
-  // The scene has the strip's width but more height, so the crop shows: top green, bottom blue.
-  await put('scene.png', solid(1920, 1200, { r: 0, g: 160, b: 0 }).composite([{ input: { create: { width: 1920, height: 300, channels: 3, background: { r: 0, g: 0, b: 200 } } }, left: 0, top: 900 }]));
+  // Taller than the strip's shape (880 of its 1200 rows fit), so every crop shows other bands.
+  const band = (top: number, height: number, background: Rgb) => ({ input: { create: { width: 1920, height, channels: 3 as const, background } }, left: 0, top });
+  await put('scene.png', solid(1920, 1200, { r: 0, g: 160, b: 0 }).composite([band(0, SCENE_BANDS.red, { r: 200, g: 0, b: 0 }), band(SCENE_BANDS.blue, 1200 - SCENE_BANDS.blue, { r: 0, g: 0, b: 200 })]));
   await put('pattern.png', solid(512, 512));
   await put('texture.png', solid(512, 512, { r: 250, g: 248, b: 245 }));
   await put('band.png', solid(3072, 180));
@@ -75,6 +100,23 @@ describe('committed theme pictures (S56e, D-329, D-320)', () => {
     const problems: string[] = [];
     for (const [theme, files] of await committedPictures()) problems.push(...(await pictureProblems(theme, files)));
     expect(problems).toEqual([]);
+  });
+
+  it('every theme’s pictures are exactly those its THEME_ART entry produces', async () => {
+    const problems: string[] = [];
+    for (const [theme, files] of await committedPictures()) problems.push(...entryProblems(theme, files));
+    expect(problems).toEqual([]);
+  });
+
+  it('a forgotten last sprite, a picture of no entry and a theme of no entry are reported, without the art', () => {
+    const { arena } = THEME_ART;
+    const names = entryFileNames(arena!);
+    expect(names).toHaveLength(23);
+    const files = names.map((name) => ({ name }));
+    expect(entryProblems('arena', files)).toEqual([]);
+    expect(entryProblems('arena', files.filter((f) => f.name !== 'celebration.sprites.3.webp'))).toEqual(['arena: celebration.sprites.3.webp is missing']);
+    expect(entryProblems('arena', [...files, { name: 'illustration.lockScreen.webp' }])).toEqual(['arena: illustration.lockScreen.webp is not in its THEME_ART entry']);
+    expect(entryProblems('toString', files)).toEqual(['toString: has pictures but no entry in THEME_ART']);
   });
 
   it('the critical sets of all themes fit the worker’s precache together', async () => {
@@ -201,6 +243,8 @@ describe('the pipeline on a generated art folder', () => {
       ...MASCOT_POSES.map((p) => `mascot.${p}.webp`), 'illustration.emptyState.webp', 'illustration.endLesson.webp', 'illustration.celebration.webp', 'scene.back.webp', 'scene.strip.webp', 'pattern.webp',
       'texture.webp', 'topBand.webp', 'counter.empty.webp', 'counter.filled.webp', 'frame.cornerAccent.webp', 'ambient.sprites.0.webp', 'ambient.sprites.1.webp', 'celebration.sprites.0.webp',
     ].sort());
+    // What the entry is said to produce (the committed-picture check) is what the run writes.
+    expect(names).toEqual(entryFileNames(art).sort());
     expect(existsSync(path.join(dir, 'notes.txt'))).toBe(true);
     expect(await pictureProblems('t', names.map((name) => ({ name, data: readFileSync(path.join(dir, name)) })))).toEqual([]);
     // The delivered 96² corner stays 96², never scaled up.
@@ -213,6 +257,43 @@ describe('the pipeline on a generated art folder', () => {
     const dir = path.join(tempDir(), 'pictures');
     await expect(runThemePictures({ theme: 't', art, from, dir })).rejects.toThrow(/nothing written:\nt: pattern\.webp is [\d.]+ KB, over the limit/u);
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it('a write that fails leaves the old set as it was, and no temporary file', async () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, 'pattern.webp'), 'old');
+    writeFileSync(path.join(dir, 'celebration.sprites.4.webp'), 'old');
+    // The last picture cannot be written (not bytes at all).
+    await expect(writePictures(dir, [{ name: 'pattern.webp', data: Buffer.from('new') }, { name: 'texture.webp', data: null as unknown as Buffer }])).rejects.toThrow();
+    expect(readdirSync(dir).sort()).toEqual(['celebration.sprites.4.webp', 'pattern.webp']);
+    expect(readFileSync(path.join(dir, 'pattern.webp'), 'utf8')).toBe('old');
+    await writePictures(dir, [{ name: 'pattern.webp', data: Buffer.from('new') }]);
+    expect(readdirSync(dir)).toEqual(['pattern.webp']);
+    expect(readFileSync(path.join(dir, 'pattern.webp'), 'utf8')).toBe('new');
+  });
+
+  it('a full run cuts all five poses with the same box, so no pose moves or changes size', async () => {
+    const { from, art } = await artFolder();
+    const dir = path.join(tempDir(), 'pictures');
+    await runThemePictures({ theme: 't', art, from, dir });
+    // The union of POSE_BOXES is 540 × 600 at (250, 200); with 4 % margin a 648 square, its ground line kept.
+    const crop = { side: 648, left: 196, top: 176 };
+    const at = (v: number, origin: number) => ((v - origin) / crop.side) * 512;
+    for (const [i, pose] of MASCOT_POSES.entries()) {
+      const { data, info } = await sharp(path.join(dir, `mascot.${pose}.webp`)).raw().toBuffer({ resolveWithObject: true });
+      let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+      for (let y = 0; y < info.height; y++)
+        for (let x = 0; x < info.width; x++)
+          if (data[(y * info.width + x) * 4 + 3]! > 127) {
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x + 1);
+            y1 = Math.max(y1, y + 1);
+          }
+      const b = POSE_BOXES[i]!;
+      const expected = { left: at(b.left, crop.left), top: at(b.top, crop.top), right: at(b.left + b.w, crop.left), bottom: at(b.top + b.h, crop.top) };
+      for (const [side, v] of Object.entries({ left: x0, top: y0, right: x1, bottom: y1 })) expect(Math.abs(v - expected[side as keyof typeof expected]), `${pose} ${side}`).toBeLessThanOrEqual(1.5);
+    }
   });
 
   it('crops the five poses with one box that holds every visible pixel', async () => {
@@ -241,39 +322,72 @@ describe('the pipeline on a generated art folder', () => {
     for (const pose of MASCOT_POSES) expect(pictures.find((p) => p.slot === `mascot.${pose}`)!.data.equals(readFileSync(path.join(from, `done-${pose}.webp`))), pose).toBe(true);
   });
 
-  it('crops the strip from the asked part of a scene that is taller than the strip', async () => {
-    const { from } = await artFolder();
-    const scene = path.join(from, 'scene.png');
-    const lastRow = async (strip: 'top' | 'center' | 'bottom') => {
-      const { data, info } = await sharp(await encodeSlot('scene.strip', scene, { strip })).raw().toBuffer({ resolveWithObject: true });
-      const i = (info.height - 4) * info.width * info.channels;
-      return data[i + 2]! > data[i + 1]! ? 'blue' : 'green';
+  it('cuts the strip from the asked part of a scene that is taller than the strip', { timeout: 60_000 }, async () => {
+    const { from, art } = await artFolder();
+    const strips = async (strip?: StripCrop, entry: ThemeArt = art) => {
+      const dir = path.join(tempDir(), 'pictures');
+      await runThemePictures({ theme: 't', art: entry, from, strip, dir });
+      const { data, info } = await sharp(path.join(dir, 'scene.strip.webp')).raw().toBuffer({ resolveWithObject: true });
+      const band = (row: number) => {
+        const i = row * info.width * info.channels;
+        const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+        return r > g && r > b ? 'red' : g > b ? 'green' : 'blue';
+      };
+      return [band(4), band(info.height - 5)];
     };
-    // 1920×1200 at the strip's shape shows 880 rows: the blue ground (from row 900) only in the lower crops.
-    expect(await lastRow('top')).toBe('green');
-    expect(await lastRow('center')).toBe('blue');
-    expect(await lastRow('bottom')).toBe('blue');
+    expect(await strips('top')).toEqual(['red', 'green']);
+    expect(await strips('bottom')).toEqual(['green', 'blue']);
+    // Without --strip, the entry's own choice (this one's is the centre).
+    expect(await strips()).toEqual(['green', 'green']);
+    expect(await strips(undefined, { ...art, strip: 'bottom' })).toEqual(['green', 'blue']);
   });
 
-  it('stores a flat tile exactly, and a texture too big for that in four colours only when asked', async () => {
+  it('stores a flat tile exactly', async () => {
     const flat = await solid(512, 512, { r: 239, g: 247, b: 232 }).png().toBuffer();
     const { data } = await sharp(await encodeSlot('pattern', flat)).raw().toBuffer({ resolveWithObject: true });
     expect([...data.subarray(0, 3)]).toEqual([239, 247, 232]);
-    // Pale paper: mostly one tone, a quarter of the pixels in 64 others (a fixed sequence, so always the same size).
-    let seed = 1;
-    const next = () => (seed = (seed * 48271) % 2147483647);
-    const px = Buffer.alloc(512 * 512 * 3);
-    for (let i = 0; i < px.length; i += 3) px.fill(next() % 4 === 0 ? 190 + (next() % 64) : 250, i, i + 3);
-    const paper = await sharp(px, { raw: { width: 512, height: 512, channels: 3 } }).png().toBuffer();
-    expect((await sharp(paper).webp({ lossless: true, effort: 6 }).toBuffer()).length).toBeGreaterThan(SLOTS.texture.maxBytes);
-    const colours = async (buf: Buffer) => {
-      const raw = await sharp(buf).removeAlpha().raw().toBuffer();
-      const seen = new Set<number>();
-      for (let i = 0; i < raw.length; i += 3) seen.add((raw[i]! << 16) | (raw[i + 1]! << 8) | raw[i + 2]!);
-      return seen.size;
+  });
+
+  it('stores a texture too big to keep exactly in four colours only when the theme asks, and never its pattern', { timeout: 60_000 }, async () => {
+    const { from, art } = await artFolder();
+    const png = await paper().png().toBuffer();
+    expect((await sharp(png).webp({ lossless: true, effort: 6 }).toBuffer()).length).toBeGreaterThan(SLOTS.texture.maxBytes);
+    for (const name of ['texture.png', 'pattern.png']) writeFileSync(path.join(from, name), png);
+    const built = async (fourColourTexture?: boolean) => {
+      const pictures = await buildThemePictures({ ...art, fourColourTexture }, from);
+      return { texture: await colours(pictures.find((p) => p.slot === 'texture')!.data), pattern: await colours(pictures.find((p) => p.slot === 'pattern')!.data) };
     };
-    expect(await colours(await encodeSlot('texture', paper, { fourColours: true }))).toBeLessThanOrEqual(4);
-    expect(await colours(await encodeSlot('texture', paper))).toBeGreaterThan(4);
+    const asked = await built(true);
+    expect(asked.texture).toBeLessThanOrEqual(4);
+    expect(asked.pattern).toBeGreaterThan(4);
+    expect((await built()).texture).toBeGreaterThan(4);
+  });
+
+  it('encodes every slot at the quality D-329 records for it', { timeout: 120_000 }, async () => {
+    const recorded: Partial<Record<PictureSlot, number>> = {
+      'illustration.emptyState': 88, 'illustration.endLesson': 88, 'illustration.celebration': 88, 'scene.back': 90, 'scene.strip': 85, pattern: 100, texture: 100, topBand: 95,
+      'counter.empty': 90, 'counter.filled': 90, 'frame.cornerAccent': 90, 'ambient.sprites': 90, 'celebration.sprites': 90,
+      ...Object.fromEntries(MASCOT_POSES.map((p) => [`mascot.${p}`, 88])),
+    };
+    const { from, art } = await artFolder();
+    const put = async (name: string, img: Sharp) => writeFileSync(path.join(from, name), await img.png().toBuffer());
+    for (const p of MASCOT_POSES) await put(`bo-${p}.png`, await blotchCutout(1024));
+    for (const [name, size] of [['empty', 768], ['done', 768], ['counter-empty', 256], ['counter-filled', 256], ['corner', 192], ['sprite-a', 256], ['sprite-b', 256]] as const) await put(`${name}.png`, await blotchCutout(size));
+    for (const [name, w, h] of [['scene', 1920, 1200], ['pattern', 512, 512], ['texture', 512, 512], ['band', 3072, 180]] as const) await put(`${name}.png`, await blotches(w, h));
+    const pictures = await buildThemePictures(art, from);
+    const crop = await sharedCropBox(MASCOT_POSES.map((p) => path.join(from, `bo-${p}.png`)));
+    const source = ({ slot, index }: (typeof pictures)[number]) =>
+      slot.startsWith('mascot.') ? art.mascot.replace('*', slot.slice('mascot.'.length))
+      : slot === 'scene.strip' ? 'scene.png'
+      : slot === 'ambient.sprites' ? art.ambient[index!]!
+      : slot === 'celebration.sprites' ? art.celebration[index!]!
+      : (art.single as Partial<Record<PictureSlot, string>>)[slot]!;
+    expect(new Set(pictures.map((p) => p.slot))).toEqual(new Set(Object.keys(recorded)));
+    for (const p of pictures) {
+      const quality = recorded[p.slot]!;
+      expect(p.data.subarray(12, 16).toString('latin1'), `${p.name} is lossy`).not.toBe('VP8L');
+      expect(p.data.equals(await encodeSlot(p.slot, path.join(from, source(p)), { quality, strip: art.strip, crop: p.slot.startsWith('mascot.') ? crop : undefined })), `${p.name} at q${quality}`).toBe(true);
+    }
   });
   it('refuses art that cannot fill its slot: too small, a tile of another size, a wrong shape, wrong transparency', async () => {
     await expect(encodeSlot('scene.back', await solid(1600, 733).png().toBuffer())).rejects.toThrow(/nothing is scaled up/u);

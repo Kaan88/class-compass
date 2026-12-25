@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useSyncExternalStore, type CSSPro
 import type { ThemeKey } from '../../shared/themes.ts';
 import { getDisplay, motionAllowed, soundsAllowed, useDisplay, type DisplayState } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
+import { whenIdle } from '../lib/whenIdle.ts';
 import { drawsAt, ILLUSTRATION_POSE_FALLBACK, minLevel, SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
 import { MASCOT_POSES } from '../../shared/themePackage/tokens.ts';
 import { MascotContext } from './art.tsx';
@@ -247,6 +248,7 @@ export function Mascot({
  * the current level (none at Calm or under Simple look, only trusted URLs), and only in the staff app
  * (`all`). The student page and the hall board load a picture theme's celebration pose when a
  * celebration fires (brief 4.2: celebration pictures are lazy and outside the student home budget).
+ * This is for the first draw only; `useKeepPictures` keeps a picture theme's pictures for offline (S56e).
  */
 export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeKey): void {
   const def = useTheme(theme);
@@ -256,15 +258,9 @@ export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeK
   const key = srcs.join(' ');
   useEffect(() => {
     if (!key || typeof window === 'undefined') return;
-    const warm = () => {
+    return whenIdle(() => {
       for (const src of key.split(' ')) new Image().src = src;
-    };
-    if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(warm, { timeout: 4000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = setTimeout(warm, 1500);
-    return () => clearTimeout(id);
+    });
     // The URLs as one string, not an array (built on every render).
   }, [key]);
 }
