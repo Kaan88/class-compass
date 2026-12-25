@@ -422,6 +422,7 @@ interface Live {
   texts: Record<string, string>;
   order: string[];
   calls: Record<string, AssistantCallView[]>;
+  notes: Record<string, AssistantMessageView["note"]>;
 }
 
 function ChatView({
@@ -459,7 +460,7 @@ function ChatView({
       abort.current = ctl;
       setNote(null);
       brokenRuns.delete(chatId);
-      const state: Live = { runId, seq: after, texts: {}, order: [], calls: {} };
+      const state: Live = { runId, seq: after, texts: {}, order: [], calls: {}, notes: {} };
       let seen = after;
       setLive(state);
       let end: Extract<AssistantRunEvent, { type: "end" }> | null = null;
@@ -500,6 +501,12 @@ function ChatView({
                   calls: { ...cur.calls, [e.messageId]: [...list, e.call] },
                 };
               }
+              if (e.type === "note")
+                return {
+                  ...cur,
+                  seq: e.seq,
+                  notes: { ...cur.notes, [e.messageId]: e.note },
+                };
               return { ...cur, seq: e.seq };
             });
             if (e.type === "end") end = e;
@@ -685,6 +692,7 @@ function ChatView({
               createdAt: 0,
               status: "complete",
               errorCode: null,
+              note: live?.notes[id],
               calls: [],
             }}
             calls={liveCalls[id] ?? []}
@@ -1012,6 +1020,12 @@ function MessageItem({
           ) : null}
         </div>
       ))}
+      {/* The chosen thinking level was not used: said on the answer itself, never silently (D-358). */}
+      {message.note === "EFFORT_REFUSED" ? (
+        <p className="cc-muted cc-assistant__note" data-testid="assistant-effort-note">
+          {t("assistantChat.note.effortRefused")}
+        </p>
+      ) : null}
       {message.status === "cancelled" ? (
         <p className="cc-muted cc-assistant__note">
           {t("assistantChat.stopped")}

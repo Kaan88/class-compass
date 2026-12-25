@@ -5,6 +5,7 @@
  * log as codes only (never the provider's sentence).
  */
 import crypto from 'node:crypto';
+import { AI_EFFORTS, type AiEffort } from '../../../../shared/aiConnections.ts';
 import { AiCallError, readText, statusError, type AiHttpResponse } from '../http.ts';
 
 /** Half of a surrogate pair on its own (text cut in the middle of an emoji): a provider can refuse the whole request. */
@@ -46,7 +47,7 @@ const REFUSAL_KINDS: Array<[RegExp, string]> = [
   [/credit balance|billing|quota/iu, 'BILLING'],
   [/input_schema|json schema|function.{0,30}(?:parameters|schema)|(?:tool|function).{0,30}schema|invalid schema/iu, 'TOOL_SCHEMA'],
   [/roles must alternate|first message|must be a user turn|turn order|interleav\w*|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
-  [/reasoning_content|thinking (?:block|is not|mode|budget)|extended thinking/iu, 'REASONING'],
+  [/reasoning_content|reasoning[_.]effort|output_config|thinking[ _]?(?:block|is not|mode|budget|level)|(?:extended|adaptive) thinking/iu, 'REASONING'],
 ];
 
 /** The error types and codes the three providers document for a refused request: anything else is logged as `unknown` / dropped (a code is never free text). */
@@ -75,6 +76,7 @@ const FIELD_NAMES = new Set([
   'content', 'text', 'type', 'id', 'name', 'role', 'parts', 'function', 'function_call', 'function_response', 'functionCall', 'functionResponse',
   'tool_calls', 'tool_call_id', 'tool_use_id', 'tool_use', 'tool_result', 'input_schema', 'parameters', 'function_declarations', 'functionDeclarations',
   'source', 'data', 'reasoning_content', 'thought_signature', 'thoughtSignature', 'inline_data', 'inlineData',
+  'reasoning', 'reasoning_effort', 'effort', 'output_config', 'thinking_config', 'thinkingConfig', 'thinking_level', 'thinkingLevel', 'thinking_budget', 'thinkingBudget',
   'args', 'arguments', 'response', 'input', 'properties', 'required', 'items', 'schema',
 ]);
 /** After one of these the path can hold what the model or a person wrote (an argument's name, a response key, a schema property name): the path ends there. */
@@ -132,6 +134,35 @@ export function refusalHint(f: RefusalFacts): string {
   return [type, code && code !== type ? code : '', kind, path].filter(Boolean).join(' ');
 }
 
+/** How the providers name the thinking level in a refusal: the field, or a sentence about effort or thinking levels (D-358). */
+const EFFORT_PARAMETER =
+  /reasoning[_ .]effort|reasoning\.effort|output_config|thinking[_ ]?(?:level|budget|config)|adaptive thinking|thinking\.type/iu;
+/** The plain word is weaker evidence: read only when the provider names no field, and never in a quoted text. */
+const EFFORT_WORD =
+  /(?:support|unsupported|invalid|unknown|unrecognized|accept)[^.]{0,80}\beffort\b|\beffort\b[^.]{0,60}(?:not |n't |invalid|unsupported)/iu;
+/** A quoted text with a space in it, or a sentence that starts with a message's path: words a person or the model may have written. */
+const QUOTED_TEXT = /["\u201c][^"\u201c\u201d]*\s[^"\u201c\u201d]*["\u201d]/gu;
+const ABOUT_A_MESSAGE = /^\s*(?:messages|contents|system|tools)[.[]/iu;
+const EFFORT_FIELD = /^(?:reasoning(?:_effort|\.effort)?|output_config(?:\.effort)?|thinking(?:\.type)?|generation_?config\.thinking_?config(?:\.\w{1,20})?)$/iu;
+/** The part of a refusal that lists what would be accepted ("Supported values are: 'low', 'medium', and 'high'."). */
+const ACCEPTED_LIST = /\b(?:supported|allowed|valid|accepted|permitted|available)(?: [a-z_]+){0,4}?\s*:\s*([^.]{1,200})|(?:one of|input should be|only supports?)\s*:?\s*([^.]{1,200})/iu;
+
+/**
+ * Whether a refused request was refused because of its thinking level, and the levels the sentence lists as
+ * accepted (D-358). Only our own words are read out of the sentence; it is never kept.
+ */
+export function effortRefusalOf(f: Pick<RefusalFacts, 'field' | 'message'>): { accepted: AiEffort[] | null } | null {
+  const message = typeof f.message === 'string' ? f.message.slice(0, MESSAGE_READ_CHARS) : '';
+  const field = typeof f.field === 'string' ? f.field : '';
+  const said = message.replace(QUOTED_TEXT, ' ');
+  if (!EFFORT_FIELD.test(field) && (ABOUT_A_MESSAGE.test(said) || !(EFFORT_PARAMETER.test(said) || (!field && EFFORT_WORD.test(said))))) return null;
+  const m = ACCEPTED_LIST.exec(message);
+  // "…, got 'max'" after a list names the refused value, not an accepted one.
+  const words = new Set((m?.[1] ?? m?.[2] ?? '').split(/\b(?:got|received|but)\b/iu)[0]!.toLowerCase().match(/[a-z]+/gu) ?? []);
+  const accepted = AI_EFFORTS.filter((e) => words.has(e));
+  return { accepted: accepted.length ? accepted : null };
+}
+
 /**
  * The error of a refused request. A 400, 413 or 422 body (small, capped) is read for the server log
  * only, through `hintOf` (which gets the parsed body and returns `refusalHint` facts); the provider's
@@ -145,7 +176,10 @@ export async function refusedRequest(res: AiHttpResponse, hintOf: (body: any) =>
   }
   try {
     const facts = hintOf(JSON.parse(await readText(res, 64 * 1024)));
-    if (facts) base.providerHint = refusalHint(facts);
+    if (facts) {
+      base.providerHint = refusalHint(facts);
+      if (res.status !== 413) base.effortRefusal = effortRefusalOf(facts);
+    }
   } catch {
     /* an unreadable body: the status alone is logged */
   }

@@ -24,18 +24,24 @@
  * is asked again once; hidden reasoning counts in the token estimate and, for OpenAI-compatible and
  * OpenRouter connections, goes back with tool-call messages during the run (`reasoningById`); every
  * failed provider call writes one warn log line with facts only (`providerFailureLog`).
+ *
+ * Thinking level (D-358): the answers of a run carry the level the connection's manager chose for the model
+ * (the summary of a long chat never does: it has a small limit and needs no thinking). A model that refuses
+ * the level is asked once more without it, and the answer says so (`EFFORT_REFUSED`); the refusal is
+ * stored on the model, so later answers leave the level out and say so too. With a level, an Anthropic
+ * reply's thinking blocks go back with its tool results during the run (`thinkingById`).
  */
 import type { FastifyInstance } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
-import { ASSISTANT_MAX_CALLS_PER_ROUND, ASSISTANT_MAX_ROUNDS, PSEUDONYM_TEXT } from '../../../shared/assistantChat.ts';
+import { ASSISTANT_MAX_CALLS_PER_ROUND, ASSISTANT_MAX_ROUNDS, PSEUDONYM_TEXT, type AssistantNote } from '../../../shared/assistantChat.ts';
 import { localDate } from '../../../domain/dates.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { assistantChats, assistantMessages, sessions, users, type AssistantToolCallJson } from '../../db/schema.ts';
-import { newCallId, type ChatMessage, type StopReason, type ToolCall } from '../aiConnections/adapters/types.ts';
+import { newCallId, type ChatMessage, type StopReason, type ThinkingTurn, type ToolCall } from '../aiConnections/adapters/types.ts';
 import { AiCallError } from '../aiConnections/http.ts';
 import type { AiFailure } from '../../../shared/aiConnections.ts';
-import { DEFAULT_MAX_TOKENS, sendsReasoningBack, streamChat, type ConnectionRow } from '../aiConnections/provider.ts';
-import { connectionForUse, recordTokens } from '../aiConnections/service.ts';
+import { DEFAULT_MAX_TOKENS, effortOf, sendsReasoningBack, streamChat, type ConnectionRow } from '../aiConnections/provider.ts';
+import { connectionForUse, recordEffortRefused, recordTokens } from '../aiConnections/service.ts';
 import type { AppDeps, RequestContext, UserRow } from '../../lib/context.ts';
 import { AppError } from '../../lib/errors.ts';
 import { isPinUnlocked, SESSION_IDLE_MS } from '../../lib/http.ts';
@@ -95,7 +101,7 @@ export function usageOrEstimate(seen: Usage | null, sent: { system: string; mess
  * (`providerHint` is documented codes, a kind from a fixed list and a field path rebuilt from the request's own
  * field names; the provider's sentence is never logged, D-229).
  */
-export function providerFailureLog(e: AiCallError, facts: { round: number; connectionType: string; model: string; elapsedMs: number; retry: 'halve' | 'again' | null }) {
+export function providerFailureLog(e: AiCallError, facts: { round: number; connectionType: string; model: string; elapsedMs: number; retry: 'halve' | 'again' | 'noEffort' | 'noThinking' | null }) {
   const st = e.stats;
   return {
     failure: e.failure,
@@ -405,6 +411,22 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
    * back exposes nothing it did not already have.
    */
   const reasoningById = new Map<string, string>();
+  /**
+   * The same for Anthropic (D-358): whole replies with their thinking blocks, by message id, only while a
+   * level is sent. They hold only as long as everything before them is unchanged, so a new system prompt
+   * (a summary, a new day) forgets them; a provider that refuses a request with them is asked again
+   * without. Leaving all of them out is allowed: the model only loses its earlier reasoning.
+   */
+  const thinkingById = new Map<string, ThinkingTurn>();
+  let sendThinking = true;
+  let lastSystem: string | null = null;
+  // One level for the whole run: a change by the manager meanwhile holds from the next message on.
+  const level = effortOf(s.connection, model);
+  let effort = level.effort;
+  // The level the model refused in this run, stored once the same request went through without it.
+  let refusedLevel: typeof effort;
+  // What the next message says about the level, once per run.
+  let note: AssistantNote | null = level.refused ? 'EFFORT_REFUSED' : null;
   try {
     for (let round = 0; ; round += 1) {
       if (run.abort.signal.aborted) return finish('cancelled');
@@ -422,40 +444,68 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
       chat = await maybeCompact(ctx, chat, messagesOf(db, chat.id), { connection, model }, user, run.abort.signal, scrub, summaryFor);
       const rows = messagesOf(db, chat.id);
       const keepReasoning = sendsReasoningBack(connection.type);
-      const history = historyFor(chat, rows.map(forProvider), keepReasoning ? reasoningById : undefined);
       const system = systemPrompt(ctx, user, p.mode, summaryFor(chat, rows));
+      if (system !== lastSystem) thinkingById.clear();
+      lastSystem = system;
+      const history = historyFor(chat, rows.map(forProvider), keepReasoning ? reasoningById : undefined, thinkingById);
       const messageId = newId();
       const text = new TextStream(p, (t) => a.registry.emit(run, { type: 'text', messageId, text: t }));
       const calls: ToolCall[] = [];
+      // Said with the first thing the message shows, so a request that is asked again leaves no empty message on the page.
+      let said = false;
+      const sayNote = () => {
+        if (note && !said) a.registry.emit(run, { type: 'note', messageId, note });
+        said = true;
+      };
       let seenUsage: Usage | null = null;
       let ended: StopReason = 'other';
       // Hidden reasoning: its length always (the estimate), its text only when it goes back (bounded by the adapter's cap).
       let reasoning = '';
       let reasoningChars = 0;
+      let turn: ThinkingTurn | null = null;
       // The provider's latest usage, else an estimate of what was sent and written (a stopped or failed reply too).
       const tokens = (failed?: unknown) => usageOrEstimate(seenUsage, { system, messages: history }, { text: text.raw, calls, reasoningChars }, failed);
       const started = performance.now();
       try {
-        for await (const ev of streamChat(ctx, { connection, model, system, messages: history, tools: defs, maxTokens, signal: run.abort.signal })) {
+        for await (const ev of streamChat(ctx, { connection, model, system, messages: history, tools: defs, maxTokens, effort, signal: run.abort.signal })) {
+          if (ev.type === 'text' || ev.type === 'toolCall') sayNote();
           if (ev.type === 'text') text.add(ev.text);
           else if (ev.type === 'reasoning') {
             reasoningChars += ev.text.length;
             if (keepReasoning) reasoning += ev.text;
           } else if (ev.type === 'toolCall') calls.push(ev.call);
+          else if (ev.type === 'thinkingTurn') turn = ev.blocks;
           else if (ev.type === 'usage') seenUsage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens };
           else if (ev.type === 'done') ended = ev.stop;
         }
       } catch (e) {
         const cancelled = run.abort.signal.aborted;
         const failure = e instanceof AiCallError ? e.failure : null;
-        const halve = !cancelled && e instanceof AiCallError && e.httpStatus === 400 && maxTokens > DEFAULT_MAX_TOKENS && !text.raw && !calls.length;
+        const nothingYet = !cancelled && !text.raw && !calls.length;
+        // The level refused before anything was written: asked again without it, once (no level is left to refuse).
+        const noEffort = nothingYet && effort !== undefined && e instanceof AiCallError && e.effortRefusal !== null;
+        // The thinking sent back refused (the only other thing a level adds): asked again without it, once.
+        const noThinking = nothingYet && !noEffort && thinkingById.size > 0 && e instanceof AiCallError && e.httpStatus === 400;
+        const halve = !noEffort && !noThinking && !cancelled && e instanceof AiCallError && e.httpStatus === 400 && maxTokens > DEFAULT_MAX_TOKENS && !text.raw && !calls.length;
         // Stopped by the provider before anything was written or called: asked again once (D-203).
         const again = !cancelled && failure === 'STREAM_ENDED' && !text.raw && !calls.length && !(e as AiCallError).stats?.toolCalls && retriedRound !== round;
         if (!cancelled && e instanceof AiCallError) {
           a.app.log.warn(
-            { assistantProviderFailure: providerFailureLog(e, { round, connectionType: connection.type, model, elapsedMs: performance.now() - started, retry: halve ? 'halve' : again ? 'again' : null }) },
+            { assistantProviderFailure: providerFailureLog(e, { round, connectionType: connection.type, model, elapsedMs: performance.now() - started, retry: noEffort ? 'noEffort' : noThinking ? 'noThinking' : halve ? 'halve' : again ? 'again' : null }) },
             'assistant provider call failed',
           );
+        }
+        if (noEffort || noThinking) {
+          if (seenUsage) recordTokens(ctx, connection.id, user.id, seenUsage);
+          if (noEffort) {
+            refusedLevel = effort;
+            effort = undefined;
+            note = 'EFFORT_REFUSED';
+          }
+          sendThinking = false;
+          thinkingById.clear();
+          round -= 1;
+          continue;
         }
         // The output limit refused for this model (HTTP 400 before any output): ask again with half of it
         // (the refused request counts only the provider's own usage, if it sent any).
@@ -496,6 +546,9 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
       text.end();
       const usage = tokens();
       recordTokens(ctx, connection.id, user.id, usage);
+      // The same request went through without the level: it was the level, not something else in the request.
+      if (refusedLevel) recordEffortRefused(db, connection, model, refusedLevel.level);
+      refusedLevel = undefined;
       // Cut off by the output limit: what was written is kept, unfinished tool calls are dropped, the teacher is told.
       if (ended === 'length') {
         tx(db, () =>
@@ -541,6 +594,8 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
           role: 'assistant',
           content: text.raw,
           toolCallsJson: stored.length ? stored : null,
+          // A finished message has no error; the code then says what the person should know about it (`ASSISTANT_NOTES`).
+          errorCode: note,
           privacy: p.mode,
           connectionId: connection.id,
           model,
@@ -548,7 +603,10 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
           outputTokens: usage.outputTokens,
         }),
       );
+      note = null;
       if (!stored.length) return finish('complete');
+      // Whole or not at all: a call that got a new id would no longer match the reply as it came.
+      if (turn && sendThinking && stored.every((c, i) => c.id === calls[i]!.id)) thinkingById.set(messageId, turn);
       if (keepReasoning && reasoning) reasoningById.set(messageId, reasoning);
       for (const c of stored) {
         const tool = assistantToolByName(user.role, c.name);

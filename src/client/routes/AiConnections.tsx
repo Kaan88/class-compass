@@ -7,8 +7,11 @@
  * Theme pictures (S60, D-344, THM-9): on a school connection that makes pictures, "Test pictures"
  * marks a model; the "Theme pictures" part chooses the picture connection, whether teachers may make
  * theme pictures (off by default) and the picture budgets, and says when pictures cannot be made yet.
+ *
+ * Thinking level (D-358): each model has a choice of how hard it thinks, with only the levels its test did
+ * not see refused; refused ones are named, and an untested model shows the provider's default.
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
@@ -17,12 +20,14 @@ import {
   AI_PICTURES_BUILD_MAX,
   AI_PICTURES_DAILY_MAX,
   AI_PICTURES_MONTHLY_MAX,
+  EFFORTS_OF_TYPE,
   KEY_TYPES,
   OAUTH_TYPES,
   PERSONAL_CONNECTION_TYPES,
   PICTURE_TYPES,
   SECRET_REQUIRED,
   type AiConnectionType,
+  type AiEffort,
 } from '../../shared/aiConnections.ts';
 import * as C from '../../shared/contracts/aiConnections.ts';
 import { call } from '../lib/api.ts';
@@ -225,6 +230,42 @@ function ConnectionForm({
 }
 
 // ---------------------------------------------------------------- the list
+/** How hard one model thinks (D-358): the choice, or why there is none yet. `helpId`: the shared help line under the list. */
+export function EffortChoice({ model, helpId, busy, onChange }: { model: C.AiModelView; helpId: string; busy: boolean; onChange: (level: AiEffort | null) => void }) {
+  const { t, locale } = useI18n();
+  const name = (e: AiEffort) => t(`aiConn.effort.level.${e}` as const);
+  const levels = model.efforts ?? [];
+  const refused = levels.filter((l) => l.state === 'refused');
+  const offered = levels.filter((l) => l.state !== 'refused');
+  const chosen = levels.find((l) => l.level === model.effort);
+  const hint = (text: string) => (
+    <p className="cc-field__hint" style={{ margin: 0 }}>
+      {text}
+    </p>
+  );
+  if (!model.efforts) return <div className="cc-ai-effort">{hint(t('aiConn.effort.testFirst'))}</div>;
+  if (!offered.length && !model.effort) return <div className="cc-ai-effort">{hint(t('aiConn.effort.none'))}</div>;
+  return (
+    <div className="cc-ai-effort">
+      <Select
+        label={t('aiConn.effort.label', { model: model.name })}
+        describedBy={helpId}
+        disabled={busy}
+        value={model.effort ?? ''}
+        onChange={(v) => onChange(v ? (v as AiEffort) : null)}
+        items={[
+          { id: '', label: t('aiConn.effort.default') },
+          ...levels
+            // A refused level is not offered; the chosen one stays visible so the select tells the truth.
+            .filter((l) => l.state !== 'refused' || l.level === model.effort)
+            .map((l) => ({ id: l.level, label: l.state === 'untried' ? t('aiConn.effort.untried', { level: name(l.level) }) : l.state === 'refused' ? t('aiConn.effort.refused', { level: name(l.level) }) : name(l.level) })),
+        ]}
+      />
+      {chosen?.state === 'refused' ? <Alert kind="warning">{t('aiConn.effort.chosenRefused')}</Alert> : null}
+      {refused.length ? hint(t('aiConn.effort.refusedList', { levels: new Intl.ListFormat(locale === 'tr' ? 'tr-TR' : 'en-GB').format(refused.map((l) => name(l.level))) })) : null}
+    </div>
+  );
+}
 function keyText(t: T, c: C.AiConnectionView) {
   if (!c.hasSecret) return SECRET_REQUIRED.includes(c.type) ? t('aiConn.key.none') : t('aiConn.key.notNeeded');
   return c.secretSource === 'oauth' ? t('aiConn.key.oauth') : t('aiConn.key.pasted');
@@ -239,6 +280,13 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
   const [testing, setTesting] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
   const n = (x: number) => fmtNumber(locale, x);
+  const helpId = useId();
+  const [saving, setSaving] = useState(false);
+  const setEffort = async (c: C.AiConnectionView, model: string, level: AiEffort | null) => {
+    setSaving(true);
+    await run(() => call(api.update, { connectionId: c.id, effort: { model, level } } as never), { success: t('aiConn.effort.saved'), invalidate: [api.key] });
+    setSaving(false);
+  };
   const test = async (c: C.AiConnectionView, model: string) => {
     setTesting(`${c.id}/${model}`);
     setResult(null);
@@ -303,6 +351,7 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
                         </Button>
                       </>
                     ) : null}
+                    {EFFORTS_OF_TYPE[r.type].length ? <EffortChoice model={m} helpId={helpId} busy={saving || testing !== null} onChange={(level) => void setEffort(r, m.name, level)} /> : null}
                   </li>
                 ))}
               </ul>
@@ -354,6 +403,11 @@ function ConnectionsList({ scope, rows, chatgptAvailable }: { scope: Scope; rows
           },
         ]}
       />
+      {rows.length ? (
+        <p id={helpId} className="cc-field__hint" style={{ margin: 0 }}>
+          {t('aiConn.effort.help')}
+        </p>
+      ) : null}
       <p role="status" className="cc-ai-test" data-testid="ai-conn-test-result">
         {result?.text ?? ''}
       </p>

@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { ASSISTANT_CHATS_MAX } from '../../../shared/assistantChat.ts';
+import { ASSISTANT_CHATS_MAX, ASSISTANT_NOTES, type AssistantNote } from '../../../shared/assistantChat.ts';
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import type { AssistantChangeLine } from '../../../shared/contracts/assistantChat.ts';
 import { pickText } from '../../lib/i18n.ts';
@@ -29,7 +29,7 @@ import {
   type AssistantToolCallJson,
   type HomeworkStatusJson,
 } from '../../db/schema.ts';
-import type { ChatMessage, ToolCall } from '../aiConnections/adapters/types.ts';
+import type { ChatMessage, ThinkingTurn, ToolCall } from '../aiConnections/adapters/types.ts';
 import { audit } from '../../lib/audit.ts';
 import { requireUser, type RequestContext, type UserRow } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -423,6 +423,12 @@ export function callTheme(ctx: RequestContext, input: { chatId: string; messageI
   return { report, package: valid as unknown as z.infer<typeof C.assistantCallTheme.output>['package'] };
 }
 
+/** A failed message's code, or a finished one's note (both live in `error_code`; D-358). */
+function noteOf(r: MessageRow): { errorCode: string | null; note?: AssistantNote } {
+  const note = r.status === 'complete' ? ASSISTANT_NOTES.find((n) => n === r.errorCode) : undefined;
+  return note ? { errorCode: null, note } : { errorCode: r.errorCode };
+}
+
 export function messageViews(p: AssistantPrivacy, look: CardLookup, rows: MessageRow[]): Array<z.infer<typeof C.AssistantMessageView>> {
   const results = new Map(rows.filter((r) => r.role === 'tool' && r.toolCallId).map((r) => [r.toolCallId!, r]));
   return rows
@@ -434,7 +440,7 @@ export function messageViews(p: AssistantPrivacy, look: CardLookup, rows: Messag
       text: r.role === 'assistant' ? toBrowserAnswer(p, r.content) : toBrowser(p, r.content),
       createdAt: r.createdAt,
       status: r.status,
-      errorCode: r.errorCode,
+      ...noteOf(r),
       calls: (r.toolCallsJson ?? []).map((c) => callView(p, look, c, results.get(c.id), r.chatId)),
     }));
 }
@@ -453,9 +459,9 @@ export const providerToolName = (name: string): string => (PROVIDER_TOOL_NAME.te
  * The chat as provider messages, from the last summary on: every tool call is followed by its result
  * (a call that never ran, refused or declined or expired, gets a short result that says so).
  * `reasoning` (the running agent's memory, by message id; D-203) is attached to the matching assistant
- * message with tool calls; it is never stored.
+ * message with tool calls; it is never stored. `thinking` likewise holds whole Anthropic replies (D-358).
  */
-export function historyFor(chat: ChatRow, rows: MessageRow[], reasoning?: ReadonlyMap<string, string>): ChatMessage[] {
+export function historyFor(chat: ChatRow, rows: MessageRow[], reasoning?: ReadonlyMap<string, string>, thinking?: ReadonlyMap<string, ThinkingTurn>): ChatMessage[] {
   const out: ChatMessage[] = [];
   const results = new Map(rows.filter((r) => r.role === 'tool' && r.toolCallId).map((r) => [r.toolCallId!, r]));
   for (const r of rows) {
@@ -480,7 +486,8 @@ export function historyFor(chat: ChatRow, rows: MessageRow[], reasoning?: Readon
         ...(c.signature ? { signature: c.signature } : {}),
       }));
       const thought = toolCalls.length ? reasoning?.get(r.id) : undefined;
-      out.push(toolCalls.length ? { role: 'assistant', content: r.content, toolCalls, ...(thought ? { reasoning: thought } : {}) } : { role: 'assistant', content: r.content });
+      const turn = toolCalls.length ? thinking?.get(r.id) : undefined;
+      out.push(toolCalls.length ? { role: 'assistant', content: r.content, toolCalls, ...(thought ? { reasoning: thought } : {}), ...(turn ? { thinkingTurn: turn } : {}) } : { role: 'assistant', content: r.content });
       for (const c of calls) {
         const res = results.get(c.id);
         if (res) out.push({ role: 'tool', toolCallId: c.id, name: providerToolName(c.name), content: res.content, ...(res.isError ? { isError: true } : {}) });

@@ -199,7 +199,9 @@ describe('THM-9: the vision mark of the chat test', () => {
     const t = await ok(s.admin.post(`/api/admin/ai-connections/${id}/test`, { model: 'fake-model' }));
     expect(t).toMatchObject({ ok: true, text: true, tools: true, vision: true });
     const sent = fake.requests.slice(before).filter((r) => r.path === '/v1/chat/completions');
-    expect(sent).toHaveLength(3);
+    // The three questions carry no thinking level; one more asks for one (D-358).
+    expect(sent.filter((r) => r.body.reasoning_effort === undefined)).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     const probe = sent.find((r) => Array.isArray(r.body.messages[1]?.content))!;
     expect(probe.body.messages[1].content[1].image_url.url).toMatch(/^data:image\/png;base64,/u);
     expect(probe.body.tools).toBeUndefined();

@@ -47,8 +47,8 @@ const conn = (over: Record<string, unknown> = {}) => ({
   baseUrl: 'http://127.0.0.1:11434/v1',
   localNetwork: true,
   models: [
-    { name: 'local-small', testedAt: 1, text: true, tools: true, vision: true, imageTestedAt: 1, image: true, imageReference: false },
-    { name: 'local-large', testedAt: null, text: null, tools: null, vision: null, imageTestedAt: null, image: null, imageReference: null },
+    { name: 'local-small', testedAt: 1, text: true, tools: true, vision: true, imageTestedAt: 1, image: true, imageReference: false, effort: null, efforts: null },
+    { name: 'local-large', testedAt: null, text: null, tools: null, vision: null, imageTestedAt: null, image: null, imageReference: null, effort: null, efforts: null },
   ],
   hasSecret: true,
   secretSetAt: 1,
@@ -327,9 +327,62 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
 
   it('a model mark is one sentence per language (S60: whole keys, natural Turkish)', () => {
     const tr = (k: string, v?: Record<string, string | number>) => translate('tr', k, v);
-    const m = { name: 'm', testedAt: 1, text: true, tools: true, vision: true, imageTestedAt: null, image: null, imageReference: null };
+    const m = { name: 'm', testedAt: 1, text: true, tools: true, vision: true, imageTestedAt: null, image: null, imageReference: null, effort: null, efforts: null };
     expect(modelMark(tr as never, m)).toBe('araçlarla denendi, resimleri anlayabiliyor');
     expect(modelMark(tr as never, { ...m, tools: false })).toBe('yalnızca metin, araçlar çalışmadı; resimleri anlayabiliyor');
     expect(modelMark(tr as never, { ...m, vision: false })).toBe('araçlarla denendi');
+  });
+});
+
+describe('D-358: how hard a model thinks', () => {
+  const state = (over: Record<string, string>) => ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ level, state: over[level] ?? 'accepted' }));
+  const withModel = (m: Record<string, unknown>) => adminData({ connections: [conn({ models: [{ ...conn().models[0], ...m }] })] });
+
+  it('an untested model says to test first and offers no level', async () => {
+    wrap(<AiConnectionsAdminSection />);
+    expect((await screen.findAllByText('Thinking level: provider’s default. Test the model to see which levels it accepts.')).length).toBe(2);
+    expect(screen.queryByLabelText('Thinking level of local-small')).toBeNull();
+  });
+
+  it('offers the default first, then only levels that were not refused; refused ones are named; a choice is saved', async () => {
+    answers['GET /api/admin/ai-connections'] = withModel({ efforts: state({ minimal: 'refused', max: 'refused', medium: 'untried' }) });
+    wrap(<AiConnectionsAdminSection />);
+    const select = (await screen.findByLabelText('Thinking level of local-small')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Provider’s default', 'Low', 'Medium (not tried)', 'High', 'Very high']);
+    expect(select.value).toBe('');
+    // The shared help is read with the select.
+    expect(document.getElementById(select.getAttribute('aria-describedby')!)!.textContent).toContain('slower and costs more');
+    expect(screen.getByText('Refused by this model: Minimal and Highest.')).toBeTruthy();
+    fireEvent.change(select, { target: { value: 'high' } });
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')!.input).toEqual({ connectionId: 'c1', effort: { model: 'local-small', level: 'high' } });
+  });
+
+  it('back to the provider’s default sends null; a chosen level that was refused later stays visible as refused', async () => {
+    answers['GET /api/admin/ai-connections'] = withModel({ effort: 'max', efforts: state({ max: 'refused' }) });
+    wrap(<AiConnectionsAdminSection />);
+    const select = (await screen.findByLabelText('Thinking level of local-small')) as HTMLSelectElement;
+    expect(select.selectedOptions[0]!.textContent).toBe('Highest (refused)');
+    expect(screen.getByText(/The model refused the chosen level/u)).toBeTruthy();
+    fireEvent.change(select, { target: { value: '' } });
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.input).toEqual({ connectionId: 'c1', effort: { model: 'local-small', level: null } }));
+  });
+
+  it('a model that takes no level says so; Turkish has its own words; a teacher’s own connection has the same choice', async () => {
+    answers['GET /api/admin/ai-connections'] = withModel({ efforts: state({ minimal: 'refused', low: 'refused', medium: 'refused', high: 'refused', xhigh: 'refused', max: 'refused' }) });
+    wrap(<AiConnectionsAdminSection />);
+    expect(await screen.findByText(/this model does not accept one here/u)).toBeTruthy();
+    cleanup();
+    answers['GET /api/teacher/ai-connections'] = {
+      allowed: true,
+      connections: [conn({ type: 'openai', baseUrl: null, localNetwork: false, scope: 'personal', models: [{ ...conn().models[0], efforts: state({ max: 'refused' }) }] })],
+      schoolDefault: null,
+      chatgptAvailable: false,
+    };
+    wrap(<OwnAiConnectionsSection />, 'tr');
+    const select = (await screen.findByLabelText('local-small için düşünme düzeyi')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Sağlayıcının varsayılanı', 'En az', 'Düşük', 'Orta', 'Yüksek', 'Çok yüksek']);
+    fireEvent.change(select, { target: { value: 'low' } });
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.path).toBe('/api/teacher/ai-connections/:connectionId'));
   });
 });

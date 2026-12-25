@@ -57,6 +57,13 @@ export const ASSISTANT_DEACTIVATED_GRACE_DAYS = 30;
 export const ASSISTANT_UNAVAILABLE = ['OFF', 'AI_TOOLS_OFF', 'NO_CONNECTION'] as const;
 export type AssistantUnavailable = (typeof ASSISTANT_UNAVAILABLE)[number];
 
+/**
+ * What a finished answer tells its reader besides its text (D-358). `EFFORT_REFUSED`: the model did not accept
+ * the thinking level chosen for it, so the answer was written with the provider's default.
+ */
+export const ASSISTANT_NOTES = ['EFFORT_REFUSED'] as const;
+export type AssistantNote = (typeof ASSISTANT_NOTES)[number];
+
 /** How an answer ended: complete, waiting for the teacher's Yes/No, stopped by the teacher, or failed. A PIN lock does not end it (D-204). */
 export const ASSISTANT_RUN_ENDS = ['complete', 'awaiting', 'cancelled', 'error'] as const;
 export type AssistantRunEnd = (typeof ASSISTANT_RUN_ENDS)[number];

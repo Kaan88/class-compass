@@ -9,6 +9,7 @@
  */
 import { sql } from 'drizzle-orm';
 import { check, integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import type { AiEffort } from '../../shared/aiConnections.ts';
 import { DEFAULT_SOUND_VOLUME, DEFAULT_WEATHER, TIME_UP_SOUNDS } from '../../shared/classDisplay.ts';
 import { DEVICE_BROWSERS, DEVICE_SYSTEMS } from '../lib/device.ts';
 import { FILE_KINDS } from '../../shared/contracts/files.ts';
@@ -2133,6 +2134,10 @@ export const oauthRefreshTokens = sqliteTable(
  * never tested): `vision` from the chat test (the model read a test picture), and `image` and
  * `imageReference` from the separate picture test with its own time `imageTestedAt` (the model made a
  * picture; it made one from a reference picture).
+ * D-358 adds, the same way, how hard the model thinks: `effort` (the chosen level; none: the provider's
+ * default), `efforts` (the levels a test or a chat saw accepted and refused; none: never found out) and
+ * `effortForm` (how this model takes the level where a provider's form differs by generation: Anthropic
+ * `adaptive` = adaptive thinking is switched on with it; Gemini `budget` = a token budget instead of a level).
  */
 export type AiModelJson = {
   name: string;
@@ -2143,6 +2148,9 @@ export type AiModelJson = {
   imageTestedAt?: number | null;
   image?: boolean | null;
   imageReference?: boolean | null;
+  effort?: AiEffort | null;
+  efforts?: { accepted: AiEffort[]; refused: AiEffort[] } | null;
+  effortForm?: 'adaptive' | 'budget' | null;
 };
 
 /**
@@ -2323,7 +2331,7 @@ export const assistantMessages = sqliteTable(
     isError: integer('is_error', { mode: 'boolean' }).notNull().default(false),
     untrusted: integer('untrusted', { mode: 'boolean' }).notNull().default(false),
     privacy: text('privacy', { enum: ['pseudonymous', 'named'] }).notNull(),
-    /** `cancelled`: stopped by the teacher; `error`: the provider failed (`error_code` from AI_FAILURES or an app reason). */
+    /** `cancelled`: stopped by the teacher; `error`: the provider failed (`error_code` from AI_FAILURES or an app reason); a `complete` one may hold a note there (ASSISTANT_NOTES, D-358). */
     status: text('status', { enum: ['complete', 'cancelled', 'error'] }).notNull().default('complete'),
     errorCode: text('error_code'),
     connectionId: text('connection_id'),

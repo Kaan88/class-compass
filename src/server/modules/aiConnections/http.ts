@@ -11,7 +11,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import type { AiFailure } from '../../../shared/aiConnections.ts';
+import type { AiEffort, AiFailure } from '../../../shared/aiConnections.ts';
 import { AddressRefused, addressAllowed, policyLookup, type NetPolicy } from './urlSafety.ts';
 
 /**
@@ -125,6 +125,12 @@ export class AiCallError extends Error {
    * person.
    */
   providerHint: string | null = null;
+  /**
+   * The provider refused the request because of its thinking level (D-358; set by the adapters from a
+   * refused request's error body), with the levels its sentence says it accepts, when it names them (our
+   * own words only, never its text). Null: refused for something else.
+   */
+  effortRefusal: { accepted: AiEffort[] | null } | null = null;
   /**
    * Whether the request may have reached the provider: false when it failed before a connection was
    * made (refused address, unreachable host, stopped before sending) or before any provider request

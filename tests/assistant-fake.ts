@@ -13,6 +13,8 @@ export interface Reply {
   calls?: Array<{ id?: string; name: string; args: unknown }>;
   /** Answer with this HTTP status instead (a provider error). */
   status?: number;
+  /** The error's own fields with `status` (D-358: a refused thinking level). */
+  error?: Record<string, unknown>;
   /** Wait between pieces (ms), so a test can stop the answer half-way. */
   delayMs?: number;
   /** The finish reason sent (default `tool_calls` with calls, else `stop`); `length` = cut off by the output limit. */
@@ -28,7 +30,7 @@ export function openAiReply(res: http.ServerResponse, reply: Reply) {
   if (reply.status) {
     res.writeHead(reply.status, { 'content-type': 'application/json' });
     // A real provider may echo the key; the app must never pass this on.
-    res.end(JSON.stringify({ error: { message: 'provider error text that must never be shown sk-fake-openai-0123456789-S19A' } }));
+    res.end(JSON.stringify({ error: reply.error ?? { message: 'provider error text that must never be shown sk-fake-openai-0123456789-S19A' } }));
     return;
   }
   res.writeHead(200, { 'content-type': 'text/event-stream' });
