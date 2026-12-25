@@ -839,6 +839,7 @@ and are precached sensibly.
 - **D-334** Arena built-in: art, level, font mapping.
 
 **Done (S57d, 2026-12-25, waiting for review).** Built as scoped, with no engine change; the settings, the values this brief left open and the differences from the mockups are in D-334. For the reviewer: the pattern is 0.12, because the opaque tile also lies over the scene and made the court pale; the texture's flecks (S56e note) cannot be seen on the cards; the header band is plain at 1536 px and shows at 1920 px with a short quote. Two faults of the student page were seen in Arena and in Explorer alike and are not part of this stage: at 390 px with 200 % text the greeting breaks inside words ("Hell-o"), and in forced colours some tiles lose their icon. **Open:** an independent review, the owner's look at the board, the hall board and the projector, and the two Linux baselines (`classroom-arena-en`, display and phone).
+
 #### S57e Pop stage
 - Level **Full**; timer trim only; font `rounded`; accent #5044A4; strip strength raised.
 - Gate: `A/shots4/popstage-classroom-full.png`, look of `A/popstage2/_board-preview.png`; at the Balanced override `A/shots3/popstage-classroom-balanced.png` (layout); phone must **improve** `A/shots4/popstage-student-phone-{balanced,full}.png` (compare `A/popstage2/_student-strip.png`); check the soft upscaled footlights by eye.
