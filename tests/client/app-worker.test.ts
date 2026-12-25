@@ -269,6 +269,36 @@ describe('the worker (fake caches, D-190)', () => {
       expect(t.w.scope.clients.claim).toHaveBeenCalledOnce();
     });
 
+    it('a build without theme pictures opens no cache to activate, so slow storage holds nothing up', async () => {
+      const s = await update({ [A]: image('a') }, []);
+      const open = vi.spyOn(s.caches, 'open');
+      await s.w.lifecycle('activate');
+      expect(open).not.toHaveBeenCalled();
+      expect(paths(s.cache)).toEqual(INSTALLED);
+      await cleanedUp(s);
+    });
+
+    it('a copy that starts after its time limit does not make the deleted caches again', async () => {
+      const s = await update({ [A]: image('a') }, [A]);
+      const open = s.caches.open.bind(s.caches);
+      let ready = () => {};
+      vi.spyOn(s.caches, 'open').mockImplementation(async (name) => {
+        if (name === cacheNameOf('b2')) await new Promise<void>((r) => (ready = r));
+        return open(name);
+      });
+      vi.useFakeTimers();
+      try {
+        const done = s.w.lifecycle('activate');
+        await vi.advanceTimersByTimeAsync(CARRY_TIMEOUT_MS);
+        await done;
+        ready();
+        await vi.advanceTimersByTimeAsync(10);
+      } finally {
+        vi.useRealTimers();
+      }
+      await cleanedUp(s);
+    });
+
     it('a copy that hangs holds activation up only until its time limit', async () => {
       const s = await update({ [A]: image('a') }, [A]);
       vi.spyOn(s.old, 'match').mockImplementation(() => new Promise(() => undefined));

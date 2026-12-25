@@ -159,6 +159,26 @@ describe('the pictures of the theme in use stay available offline (S56e, D-329)'
     await waitFor(() => expect(cached('one')).toEqual(everything));
   });
 
+  it('a connection that comes and goes leaves one download under way, and none after the page has gone', async () => {
+    pictureTheme('full');
+    await takeOver(await installed('one'));
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', (_url: string, init: { signal: AbortSignal }) => {
+      signals.push(init.signal);
+      return new Promise((_ok, fail) => init.signal.addEventListener('abort', () => fail(new Error('aborted'))));
+    });
+    render(<Page />);
+    await waitFor(() => expect(signals).toHaveLength(1));
+    for (let i = 2; i <= 5; i += 1) {
+      act(() => void window.dispatchEvent(new Event('online')));
+      await waitFor(() => expect(signals).toHaveLength(i));
+    }
+    await settle();
+    expect(signals.map((s) => s.aborted)).toEqual([true, true, true, true, false]);
+    cleanup();
+    expect(signals.at(-1)!.aborted).toBe(true);
+  });
+
   it('on a first visit, once the worker controls the page', async () => {
     pictureTheme('full');
     render(<Page />);

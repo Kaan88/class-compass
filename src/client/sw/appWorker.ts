@@ -177,8 +177,10 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
    * nothing is downloaded. Only names of this build, so the cache never grows past one build's pictures; only
    * what is not there yet, so an installed file is never replaced. A copy that fails is left out.
    */
-  const carryPictures = async (olderCaches: readonly string[]): Promise<void> => {
+  const carryPictures = async (olderCaches: readonly string[], stopped: () => boolean): Promise<void> => {
     const cache = await caches.open(CACHE);
+    // Past the time limit the older caches are gone: opening one now would make it again, empty.
+    if (stopped()) return;
     const older = await Promise.all(olderCaches.map((k) => caches.open(k)));
     const carry = async (url: string) => {
       if (await cache.match(url)) return;
@@ -200,7 +202,12 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
     event.waitUntil(
       (async () => {
         const older = (await caches.keys()).filter((k) => isOldAppCache(k, build));
-        if (older.length) await withTimeout(carryPictures(older), CARRY_TIMEOUT_MS).catch(() => undefined);
+        // A build without theme pictures has nothing to copy, so it opens no cache and waits for none.
+        if (older.length && themePictures.length) {
+          let stopped = false;
+          await withTimeout(carryPictures(older, () => stopped), CARRY_TIMEOUT_MS).catch(() => undefined);
+          stopped = true;
+        }
         await Promise.allSettled(older.map((k) => caches.delete(k)));
         await scope.clients.claim();
       })(),

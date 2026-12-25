@@ -45,12 +45,12 @@ export function useKeepPictures(): void {
     const sw = navigator.serviceWorker;
     let run = 0;
     let cancel = () => {};
-    const fetchAll = async (mine: number) => {
+    const fetchAll = async (mine: number, signal: AbortSignal) => {
       for (const url of key.split(' ')) {
         if (mine !== run) return;
         try {
           // Read to the end: the worker stores a copy of the same stream.
-          await (await fetch(url)).arrayBuffer();
+          await (await fetch(url, { signal })).arrayBuffer();
         } catch {
           // Offline or refused: asked for again when the connection is back, or cached when it is shown.
         }
@@ -59,7 +59,14 @@ export function useKeepPictures(): void {
     const keep = () => {
       cancel();
       const mine = ++run;
-      if (sw.controller) cancel = whenIdle(() => void fetchAll(mine));
+      if (!sw.controller) return;
+      // The run before is stopped, the download under way too: a connection that comes and goes never adds up.
+      const stop = new AbortController();
+      const cancelIdle = whenIdle(() => void fetchAll(mine, stop.signal));
+      cancel = () => {
+        cancelIdle();
+        stop.abort();
+      };
     };
     keep();
     sw.addEventListener('controllerchange', keep);
