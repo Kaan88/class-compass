@@ -35,5 +35,5 @@ export const acceptance: ThemeAcceptance = {
   sets: { achievementFrame: 'star', avatarFamiliesFirst: ['robots', 'space'] },
   celebrationColors: ['accent', 'deco-1', 'deco-2', 'deco-3'],
   motion: { celebrate: { durationMs: 900, easing: 'ease-in-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
-  patternOpacity: 0.3,
+  patternOpacity: 0.12,
 };

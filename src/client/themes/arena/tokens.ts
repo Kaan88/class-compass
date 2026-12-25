@@ -69,7 +69,7 @@ export const shape: ThemeShape = {
 export const avatar: ThemeAvatar = { ...baseAvatar, saturation: 50, lightness: 36 };
 export const icons: ThemeIcons = { ...baseIcons, strokeWidth: 2.4 };
 
-/** Plain straight cards without a trim; the padded bumper bends round the top right corner of the lesson card (D-324). */
+/** Plain straight cards without a trim; the padded bumper bends round the top right corner of the lesson card, 2 px inwards so its leg stands in the gap to the timer (D-324). */
 export const outline: ThemeOutline = {
   radius: 16,
   edge: 'straight',
@@ -80,5 +80,5 @@ export const outline: ThemeOutline = {
   shadowDialog: 'raised',
   trim: null,
   trimOn: [],
-  cornerAccent: { boxes: ['routine'], dialogs: [], side: 'right', size: 47, dx: 0, dy: 0 },
+  cornerAccent: { boxes: ['routine'], dialogs: [], side: 'right', size: 47, dx: 2, dy: 0 },
 };

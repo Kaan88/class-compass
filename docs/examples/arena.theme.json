@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0,
-  "patternOpacity": 0.15,
+  "patternOpacity": 0.12,
   "motion": {
     "celebrate": {
       "preset": "hop",
