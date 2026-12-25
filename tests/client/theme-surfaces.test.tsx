@@ -429,5 +429,9 @@ describe('the review signal on the pages without an account (D-323)', () => {
     expect(forcedDecoLevel()).toBeNull();
     readTestSignal({ testHooks: true, review: { level: 'balanced' } } as never);
     await waitFor(() => expect(forcedDecoLevel()).toBe('balanced'));
+    // The page's next answer has no review object: what was set stays.
+    readTestSignal({ testHooks: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(forcedDecoLevel()).toBe('balanced');
   });
 });
