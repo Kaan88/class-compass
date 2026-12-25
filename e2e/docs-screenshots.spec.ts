@@ -21,6 +21,7 @@ import { translate, type Locale, type MessageKey } from '../src/shared/i18n/inde
 import '../tests/messages.ts';
 // The assistant chat area dictionary (S19b) is not in tests/messages.ts; importing it registers it.
 import '../src/shared/i18n/areas/assistantChat.ts';
+import '../src/shared/i18n/areas/aiConnections.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
 import { api, ensurePin, login, markThemeDecisionsRead, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
@@ -368,8 +369,8 @@ for (const lang of ['en', 'tr'] as const) {
         await ap.goto('/admin/ai-tools');
         await expect(ap.getByTestId('ai-connections')).toContainText(name);
         await expect(ap.getByTestId('assistant-chat-admin').getByRole('switch')).toBeChecked();
-        // Test the model (two tiny requests without school data, answered by the fake), as an administrator would.
-        await ap.getByTestId('ai-connections').getByRole('button', { name: /school-model/u }).click();
+        // Test the model, not its pictures (that button has the name in it too; tiny requests without school data, answered by the fake), as an administrator would.
+        await ap.getByTestId('ai-connections').getByRole('button', { name: T('aiConn.test' as MessageKey, { model: 'school-model' }), exact: true }).click();
         await expect(ap.getByTestId('ai-conn-test-result')).toBeVisible();
         await ap.waitForTimeout(400);
         await shot(ap, lang, 'ai-connections', { from: '[data-testid="ai-connections"]' });
