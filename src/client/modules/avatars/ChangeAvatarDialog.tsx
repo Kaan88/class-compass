@@ -16,6 +16,7 @@ import { call } from '../../lib/api.ts';
 import { errorText, reasonOf } from '../../lib/errors.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { SENSITIVE } from '../../lib/queryClient.ts';
+import { isLocked, ME_KEY, type Me } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Modal } from '../../ui/Dialog.tsx';
@@ -40,17 +41,22 @@ function Editor({ student, info, onSaved }: { student: Student; info: Av.Teacher
     };
   }, []);
   const reason = (e: unknown) => (reasonOf(e) === 'AVATAR_PART_LOCKED' ? t('avatar.teacher.partLocked') : errorText(t, e));
+  // An answer that comes after the lock or a sign-out names no child on the screen shown now (PIN-3).
+  const mayName = () => {
+    const me = qc.getQueryData<Me | null>(ME_KEY) ?? null;
+    return me !== null && !isLocked(me);
+  };
   const save = useMutation({
     mutationFn: (spec: AvatarSpecValue) => call(Av.setStudentAvatar, { studentId: student.id, spec }),
     // Offline it fails at once and says so, instead of waiting unseen for the connection.
     networkMode: 'always',
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: AVATARS_KEY });
-      showToast({ message: t(r.pictureInUse ? 'avatar.teacher.savedForLater' : 'avatar.teacher.saved', { name }), kind: 'success' });
+      if (mayName()) showToast({ message: t(r.pictureInUse ? 'avatar.teacher.savedForLater' : 'avatar.teacher.saved', { name }), kind: 'success' });
     },
     // Closed while saving: there is no place left beside the buttons, so a toast says it.
     onError: (e) => {
-      if (!open.current) showToast({ message: t('avatar.teacher.notSaved', { name, reason: reason(e) }), kind: 'error' });
+      if (!open.current && mayName()) showToast({ message: t('avatar.teacher.notSaved', { name, reason: reason(e) }), kind: 'error' });
     },
   });
   return (

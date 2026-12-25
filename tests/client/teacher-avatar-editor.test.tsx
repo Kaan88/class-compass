@@ -31,7 +31,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 
 const { ApiError } = await import('../../src/client/lib/api.ts');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
-const { ME_KEY } = await import('../../src/client/lib/session.ts');
+const { ME_KEY, markLocked, resetSignedOut } = await import('../../src/client/lib/session.ts');
 const { clearAllToasts, currentToasts } = await import('../../src/client/lib/toast.ts');
 const { Toaster } = await import('../../src/client/ui/Feedback.tsx');
 const { AVATARS_KEY } = await import('../../src/client/avatars/AvatarDirectory.tsx');
@@ -65,7 +65,7 @@ function mount(locale: Locale = 'en') {
       </I18nProvider>
     </QueryClientProvider>,
   );
-  return { invalidate };
+  return { invalidate, qc };
 }
 /** A press with the button focused, as a real press leaves it (the dialog gives the focus back to it). */
 async function press(el: HTMLElement) {
@@ -263,6 +263,23 @@ describe("the teacher's avatar editor (D-355, STU-9)", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: AVATARS_KEY });
     expect(screen.queryByRole('dialog')).not.toBeNull();
     expect(shown()).toBe(made);
+  });
+
+  it.each([
+    ['locked', 'works'],
+    ['locked', 'fails'],
+    ['signed out', 'works'],
+    ['signed out', 'fails'],
+  ] as const)('PIN-3: once the teacher area is %s, a late answer (%s) puts no name on the screen', async (state, answer) => {
+    const waiting = slowSaves();
+    const { qc } = mount();
+    qc.setQueryData(ME_KEY, (m: object | undefined) => ({ ...m, classroomMode: true }));
+    const { creator } = await openEditor();
+    await press(within(creator).getByTestId('avatar-save'));
+    await type('Escape');
+    await act(async () => (state === 'locked' ? markLocked(qc) : resetSignedOut(qc)));
+    await act(async () => (answer === 'works' ? waiting[0]!.works() : waiting[0]!.fails(new TypeError('Failed to fetch'))));
+    expect(currentToasts()).toEqual([]);
   });
 
   it('offline the editor says so and offers Try again instead of loading for ever', async () => {
