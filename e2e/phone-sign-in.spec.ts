@@ -3,7 +3,7 @@
  * (1536 × 703, a common classroom laptop's window) and a phone. The QR code is read from the screen's
  * picture, as a camera would. The yes, the no, a code of another screen, a code that ran out, a phone that
  * must sign in first, a device in classroom mode and an administrator; a screen that is not the teacher's and
- * tries to sign the teacher's phone out, and an answer that is cut off on its way to the screen. The school's switch is put back off.
+ * tries to sign the teacher's phone out and to add an AI connection, and an answer that is cut off on its way to the screen. The school's switch is put back off.
  * With PHONE_SHOTS_DIR set the main screens are also saved there. Fictional demo accounts only.
  */
 import fs from 'node:fs';
@@ -314,12 +314,32 @@ test('a screen won by a relayed code cannot sign the teacher out, and the teache
     await section.getByRole('button', { name: /^Sign out / }).first().click();
     await expect(attacker.getByRole('dialog').getByLabel(PHONE_FIELD)).toBeVisible();
     expect((await api(phone, 'GET', '/api/auth/me')).status).toBe(200);
+    await attacker.getByRole('dialog').getByRole('button', { name: en['common.cancel'] }).click();
+
+    // Nor does it leave an AI connection behind, which would stay and receive the teacher's chats.
+    await api(admin, 'PUT', '/api/admin/ai-connection-settings', { teacherConnectionsAllowed: true });
+    await attacker.reload();
+    await attacker.getByTestId('ai-own-connections').getByTestId('ai-conn-add').click();
+    const form = attacker.getByTestId('ai-conn-dialog');
+    await form.getByLabel(/^Name/u).fill('Somebody else’s account');
+    await form.getByLabel(/^API key/u).fill('sk-fake-somebody-else');
+    await form.getByLabel(/Models, one per line/u).fill('fake-model');
+    await form.getByTestId('ai-conn-kvkk').check();
+    await form.getByLabel(PHONE_FIELD).fill('0000');
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(form.getByText(new RegExp(`^${en['pin.wrong']}`, 'u'))).toBeVisible();
+    await expect(form.getByLabel(PHONE_FIELD)).toBeFocused();
+    await axe(attacker);
+    await fits(attacker);
+    await shot(attacker, 'screen-ai-connection-en', false);
+    expect((await api(attacker, 'GET', '/api/teacher/ai-connections')).body).toMatchObject({ proof: 'pin', connections: [] });
 
     // The teacher's way back is still there.
     await phone.getByRole('button', { name: en['phone.undo'] }).click();
     await expect(phone.getByText(en['phone.signedOut'])).toBeVisible();
     await signedOut(attacker);
   } finally {
+    await api(admin, 'PUT', '/api/admin/ai-connection-settings', { teacherConnectionsAllowed: false });
     await attacker.context().close();
     await phone.context().close();
   }

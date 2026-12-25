@@ -1,9 +1,10 @@
 /**
  * "Is it you?" (D-357): the PIN or password that a session made by a yes on a phone needs before it signs other
- * devices out or removes a passkey in Profile (`useProof`), and the words for a PIN that was refused, shared
- * with the phone's page (`ApproveScreen`).
+ * devices out, removes a passkey or changes an AI connection in Profile (`useProof`; `ProofDialog` for an action
+ * that has no dialog of its own), and the words for a PIN that was refused, shared with the phone's page
+ * (`ApproveScreen`).
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Proof } from '../../shared/contracts/ownAccount.ts';
@@ -12,6 +13,7 @@ import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { signOut } from '../lib/session.ts';
 import { Button } from '../ui/Button.tsx';
+import { DialogActions, Modal } from '../ui/Dialog.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 
@@ -57,8 +59,11 @@ export interface ProofForm {
   clear: () => void;
 }
 
-/** `proof`: what the server's list says this session needs (`none` for every ordinary session). */
-export function useProof(proof: Proof): ProofForm {
+/**
+ * `proof`: what the server's list says this session needs (`none` for every ordinary session). `focusFirst`:
+ * the field takes the focus when it appears; not in a form that asks other things before it.
+ */
+export function useProof(proof: Proof, { focusFirst = true }: { focusFirst?: boolean } = {}): ProofForm {
   const { t } = useI18n();
   const [secret, setSecret] = useState('');
   const [notice, setNotice] = useState<{ text: string; signOutIn: number | null } | null>(null);
@@ -73,9 +78,9 @@ export function useProof(proof: Proof): ProofForm {
     ) : (
       <div className="cc-stack" ref={box}>
         {proof === 'pin' ? (
-          <TextField label={t('phone.pin')} description={hint} type="password" inputMode="numeric" autoComplete="off" maxLength={8} isRequired autoFocus value={secret} onChange={(v) => setSecret(v.replace(/\D/gu, ''))} />
+          <TextField label={t('phone.pin')} description={hint} type="password" inputMode="numeric" autoComplete="off" maxLength={8} isRequired autoFocus={focusFirst} value={secret} onChange={(v) => setSecret(v.replace(/\D/gu, ''))} />
         ) : (
-          <TextField label={t('phone.password')} description={hint} type="password" autoComplete="current-password" isRequired autoFocus value={secret} onChange={setSecret} />
+          <TextField label={t('phone.password')} description={hint} type="password" autoComplete="current-password" isRequired autoFocus={focusFirst} value={secret} onChange={setSecret} />
         )}
         {notice ? <Alert>{notice.text}</Alert> : null}
         {typeof notice?.signOutIn === 'number' ? <Alert kind="warning">{t('pin.signOutWarning', { count: notice.signOutIn })}</Alert> : null}
@@ -103,6 +108,70 @@ export function useProof(proof: Proof): ProofForm {
       setNotice(null);
     },
   };
+}
+
+/**
+ * Asks for the proof and then runs an action that is otherwise one press. A refused proof keeps the dialog open
+ * (`onRefused`: load again what the session needs); any other failure closes it and is the caller's to say.
+ */
+export function ProofDialog({
+  needs,
+  title,
+  children,
+  action,
+  busyText,
+  run,
+  onFailed,
+  onRefused,
+  onClose,
+}: {
+  needs: Proof;
+  title: string;
+  children?: ReactNode;
+  action: string;
+  /** On the button while it runs, for an action that takes a while. */
+  busyText?: string;
+  run: (given: ProofForm['given']) => Promise<unknown>;
+  onFailed: (err: unknown) => void;
+  onRefused: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const proof = useProof(needs);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || !proof.possible || proof.missing()) return;
+    setBusy(true);
+    try {
+      await run(proof.given);
+    } catch (err) {
+      if (proof.refused(err)) {
+        setBusy(false);
+        return onRefused();
+      }
+      onFailed(err);
+    }
+    onClose();
+  };
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && !busy && onClose()} title={title} testId="proof-dialog">
+      <form className="cc-stack" noValidate onSubmit={(e) => void submit(e)}>
+        {children}
+        {proof.field}
+        <DialogActions>
+          <Button isDisabled={busy} onPress={onClose}>
+            {t('common.cancel')}
+          </Button>
+          {proof.possible ? (
+            <Button type="submit" variant="primary" isDisabled={busy}>
+              {busy && busyText ? busyText : action}
+            </Button>
+          ) : null}
+        </DialogActions>
+      </form>
+    </Modal>
+  );
 }
 
 /** An account without a PIN and without a password: only a new sign-in on this device shows who it is. */

@@ -364,7 +364,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   // No limit per address here: somebody on the school's network could use it up and keep the owner from ending
   // their session. Only a session made with a phone types a proof (D-357), and the PIN and the password have
   // their own counts, per session and per account.
-  const proof = (ctx: RequestContext) => svc.proofToTakeAway(requireUser(ctx), ctx.session!, ctx.now());
+  const proof = (ctx: RequestContext) => svc.proofOfPhoneSession(requireUser(ctx), ctx.session!, ctx.now());
   route(app, deps, Own.listOwnSessions, (ctx) => ({ sessions: svc.listOwnSessions(ctx.db, requireUser(ctx).id, ctx.session!.id, ctx.now()), proof: proof(ctx) }));
   route(app, deps, Own.endOwnSession, async (ctx, input) => {
     await svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId, input);

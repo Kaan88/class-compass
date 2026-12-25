@@ -8,8 +8,9 @@ import { Empty, endpoint, Ok } from './define.ts';
 
 /**
  * What shows that the person is there (D-357): nothing more, their PIN, their password, or a new ordinary
- * sign-in. Taking something away in Profile asks for it only from a session that a yes on a phone made: nobody
- * proved themselves on that screen, so whoever won it with a relayed code must not sign the owner out.
+ * sign-in. Taking something away in Profile, and changing one's own AI connections, ask for it only from a
+ * session that a yes on a phone made: nobody proved themselves on that screen, so whoever won it with a relayed
+ * code must not sign the owner out, nor leave a connection behind that receives the owner's chats.
  */
 export const Proof = z.enum(['none', 'pin', 'password', 'signin']);
 export type Proof = z.infer<typeof Proof>;

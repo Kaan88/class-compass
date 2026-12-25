@@ -29,6 +29,7 @@ import {
   PERSONAL_CONNECTION_TYPES,
 } from '../aiConnections.ts';
 import { endpoint, Empty, Ok } from './define.ts';
+import { Proof, ProofInput } from './ownAccount.ts';
 import { Id } from './school.ts';
 
 export const AiConnectionTypeSchema = z.enum(AI_CONNECTION_TYPES);
@@ -248,18 +249,20 @@ export const OwnAiConnections = z.object({
   /** What the assistant uses when the teacher has chosen nothing (S19b). */
   schoolDefault: z.object({ name: z.string(), type: AiConnectionTypeSchema, model: z.string() }).nullable(),
   chatgptAvailable: z.boolean(),
+  /** What this session types before it adds, changes, tests or signs in a connection (D-357): `none` unless a yes on a phone made it. */
+  proof: Proof,
 });
 export type OwnAiConnections = z.infer<typeof OwnAiConnections>;
 
-export const CreateOwnAiConnectionInput = CreateAiConnectionInput.omit({ baseUrl: true, localNetwork: true }).extend({ type: z.enum(PERSONAL_CONNECTION_TYPES) });
-export const UpdateOwnAiConnectionInput = UpdateAiConnectionInput.omit({ baseUrl: true, localNetwork: true });
+export const CreateOwnAiConnectionInput = CreateAiConnectionInput.omit({ baseUrl: true, localNetwork: true }).extend({ type: z.enum(PERSONAL_CONNECTION_TYPES), ...ProofInput });
+export const UpdateOwnAiConnectionInput = UpdateAiConnectionInput.omit({ baseUrl: true, localNetwork: true }).extend(ProofInput);
 
 export const ownAiConnections = endpoint({ method: 'GET', path: '/api/teacher/ai-connections', access: 'teacher', input: Empty, output: OwnAiConnections });
 export const createOwnAiConnection = endpoint({ method: 'POST', path: '/api/teacher/ai-connections', access: 'teacher', input: CreateOwnAiConnectionInput, output: AiConnectionView });
 export const updateOwnAiConnection = endpoint({ method: 'PATCH', path: '/api/teacher/ai-connections/:connectionId', access: 'teacher', input: UpdateOwnAiConnectionInput, output: AiConnectionView });
 export const deleteOwnAiConnection = endpoint({ method: 'DELETE', path: '/api/teacher/ai-connections/:connectionId', access: 'teacher', input: ConnId, output: Ok });
-export const testOwnAiConnection = endpoint({ method: 'POST', path: '/api/teacher/ai-connections/:connectionId/test', access: 'teacher', input: TestInput, output: AiTestResult });
-export const startOwnAiConnectionOAuth = endpoint({ method: 'POST', path: '/api/teacher/ai-connections/:connectionId/oauth', access: 'teacher', input: ConnId, output: OAuthStart });
+export const testOwnAiConnection = endpoint({ method: 'POST', path: '/api/teacher/ai-connections/:connectionId/test', access: 'teacher', input: TestInput.extend(ProofInput), output: AiTestResult });
+export const startOwnAiConnectionOAuth = endpoint({ method: 'POST', path: '/api/teacher/ai-connections/:connectionId/oauth', access: 'teacher', input: ConnId.extend(ProofInput), output: OAuthStart });
 
 // ---------------------------------------------------------------- the sign-in's return (both roles)
 /**

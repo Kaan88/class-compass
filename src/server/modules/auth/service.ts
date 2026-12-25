@@ -242,7 +242,7 @@ const describeForAudit = (s: SessionRow) => ({ browser: s.deviceBrowser, os: s.d
 /** Sign one of the person's other sessions out. Someone else's, an ended one or an unknown id: not found. */
 export async function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow, sessionId: string, given: GivenProof) {
   if (sessionId === current.id) throw invalid('This is the session you are using; sign out instead', { reason: 'CURRENT_SESSION' });
-  await assertMayTakeAway(deps, user, current, given);
+  await assertPhoneSessionProof(deps, user, current, given);
   const now = deps.now();
   tx(deps.db, () => {
     assertAccountStillAsVerified(deps.db, user, current, now);
@@ -259,7 +259,7 @@ export async function endOtherOwnSessions(deps: AppDeps, user: UserRow, current:
   // The confirmation named this session as "this device": if the cookie now belongs to another session (a
   // sign-in as somebody else in another tab), nothing is ended (S39 review, D-227).
   if (shownSessionId !== current.id) throw new AppError('CONFLICT', 'You are signed in differently now; look at the list again', { reason: 'WRONG_SESSION' });
-  await assertMayTakeAway(deps, user, current, given);
+  await assertPhoneSessionProof(deps, user, current, given);
   const now = deps.now();
   return tx(deps.db, () => {
     assertAccountStillAsVerified(deps.db, user, current, now);
@@ -385,11 +385,13 @@ export async function assertProof(deps: AppDeps, user: UserRow, session: Session
  * Ending other sessions and removing a passkey are free for an ordinary session (D-227: they only take away).
  * A session that a yes on a phone made (D-357) needs a proof: nobody proved themselves on that screen, and
  * whoever won it with a relayed code would otherwise sign the owner's phone out, and with it the way to end
- * this very session. Signing itself out stays free.
+ * this very session. Signing itself out stays free. The same proof stands before a teacher's own AI connection
+ * (`aiConnections/routes.ts`): one added from such a screen would stay after the sign-out and receive the
+ * teacher's assistant chats.
  */
-export const proofToTakeAway = (user: UserRow, session: SessionRow, now: number): Proof => (session.authMethod === 'phone' ? proofFor(user, session, now) : 'none');
-export async function assertMayTakeAway(deps: AppDeps, user: UserRow, session: SessionRow, given: GivenProof) {
-  if (proofToTakeAway(user, session, deps.now()) !== 'none') await assertProof(deps, user, session, given);
+export const proofOfPhoneSession = (user: UserRow, session: SessionRow, now: number): Proof => (session.authMethod === 'phone' ? proofFor(user, session, now) : 'none');
+export async function assertPhoneSessionProof(deps: AppDeps, user: UserRow, session: SessionRow, given: GivenProof) {
+  if (proofOfPhoneSession(user, session, deps.now()) !== 'none') await assertProof(deps, user, session, given);
 }
 
 /**
