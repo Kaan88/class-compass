@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -813,6 +813,8 @@ and are precached sensibly.
 - Level Full; accent #14647B (coral only inside illustrations).
 - Gate: `A/shots4/deepsea-classroom-full.png`, `deepsea-level-{calm,balanced,full}.png`, `deepsea-celebration.png` (scrim improved), `deepsea-student-phone-{balanced,full}.png`; `A/shots3/deepsea-stage-closeup.png`.
 - **D-332** Deep Sea built-in: art sources, level, accent away from danger.
+
+**Done (S57b, 2026-12-25, waiting for review).** Built as scoped; no engine change. The settings, the values this brief left open and the differences from the mockups are in D-332. Beside the scope: the review tool shoots a finished picture theme as committed instead of with its S56 fixture, and scrolls to the theme picker before the shot (its mascots were not painted yet); `theme-builtins` and `catalog` say what a picture theme draws; the open S56f end-to-end test (Simple look on a Full theme) is in `e2e/class-display.spec.ts`. **Open:** the owner's look at the first hall board render and at the theme on the test site; the + of the student card (a rounded square, a circle in the mockup) needs a rule of the shared style sheet; the Linux baselines `classroom-deepsea-en` come from the CI workflow after the push.
 
 #### S57c Football
 - Level **Full** (choice 5); `routine` softWave 3 px (or straight, choice 9: put both in the sheet for the owner); accent #1855A1.

@@ -71,6 +71,10 @@ const hostKey = (theme: string) => ((THEME_KEYS as readonly string[]).includes(t
  */
 const isFinished = (theme: string) => fs.existsSync(path.join(REPO, 'src', 'client', 'themes', theme, 'pictures.ts'));
 
+/** Why a sheet is shot on another theme's key, for its caption. */
+const hostNote = (s: ReviewScreen, host: string) =>
+  s.kind === 'emptyState' && isFinished(s.theme) ? `fixture on the ${host} key: a classroom without a class shows the default theme` : `shown on the ${host} key until ${s.theme} is finished`;
+
 /** A file under the mockup root (or the repo's mascots), never outside them. */
 function artFile(rel: string): string | null {
   const [first, ...rest] = rel.split('/');
@@ -154,7 +158,7 @@ async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: st
   const left = refs.find((x) => x.file);
   const mock = left ? await sharp(left.file!).resize(w, h, { fit: 'contain', background: '#ffffff' }).png().toBuffer() : await sharp({ create: { width: w, height: h, channels: 3, background: '#eeeeee' } }).png().toBuffer();
   const esc = (t: string) => t.replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | shown on the ${host} key until ${s.theme} is finished (labels read ${host})` : ''}`;
+  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | ${hostNote(s, host)} (labels read ${host})` : ''}`;
   const known = knownDifferences(s, left?.r);
   const second = known.length ? `Known content differences (not layout): ${known.join('; ')}` : '';
   const bar = second ? 100 : 64;
@@ -242,6 +246,8 @@ test.describe('theme review sheets (S56a, D-323)', () => {
           await page.getByLabel('Class', { exact: true }).selectOption({ label: '3-A · English' });
           const section = page.getByTestId('class-display');
           await expect(section.getByTestId(`theme-option-${host}`)).toHaveAttribute('aria-checked', 'true');
+          // Far down the page: a picture is painted only once it is on screen, so it is there before the pause of settle.
+          await section.scrollIntoViewIfNeeded();
           await settle(page);
           shot = await section.screenshot();
         } else if (s.kind === 'emptyState') {
@@ -281,7 +287,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
         }
         const { missing } = await writeSheet(dir, s, shot, host);
         if (missing.length) test.info().annotations.push({ type: 'missing mockup', description: missing.join(', ') });
-        if (host !== s.theme) test.info().annotations.push({ type: 'host key', description: `shown on the ${host} key until ${s.theme} is finished` });
+        if (host !== s.theme) test.info().annotations.push({ type: 'host key', description: hostNote(s, host) });
       } finally {
         await ctx.close();
       }

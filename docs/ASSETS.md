@@ -17,6 +17,7 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 | Asset | Source | Licence |
 |---|---|---|
 | Theme mascots Compy, Fındık and Yıldız (S52): 15 pictures, five poses each (`src/client/themes/mascots/*.webp`) | Original pictures generated for Class Compass on 2026-12-02 with OpenAI's image tool (GPT-6.2 Astra through the Codex CLI) from prompts only; no third-party characters, no reference pictures. Cropped and converted to 512×512 WebP by `scripts/mascot-pictures.ts`; the PNG sources are not kept in the repository | Made for Class Compass, part of this code base |
+| Deep Sea pictures (S57b, D-332): Deniz the turtle in five poses, two illustrations (one used twice), the reef scene and its strip, pattern, texture, top band, counter pieces, corner shell, ambient and celebration sprites; 23 files (`src/client/themes/deepsea/pictures/*.webp`) | Original pictures made for Class Compass in the Theming 2 art rounds of 2026-12-02 and 2026-12-03 with OpenAI's image tool through the Codex CLI, from written briefs, with no third-party art as input and no third-party characters; tiles, band, corner, counter pieces and small icons are partly authored shapes. Converted by `scripts/theme-pictures.ts`; the sources are kept by the owner outside the repository | Owned by the owner of Class Compass; part of this code base |
 | National flag pictures (S63a, D-349): the Turkish flag in two looks (`wave`, `pole`) at three sizes (`src/client/themes/flags/*.webp`) | Our own render, made by `scripts/flag-pictures.ts` (`npm run gen:flag-pictures`): the flat master is computed from the construction table of the Turkish Flag Law (No. 2893) and its regulation (public law), the cloth look is a fixed procedure in the same script. No third-party flag file, picture or image model was used | Part of this code base. The flag itself is a national symbol whose use the law governs (usage rules in D-349 and `docs/THEMING.md` → "National flags") |
 | Illustrations, decorations, patterns, weather pictures | Original SVG drawn in code (`src/client/themes/*/art.tsx`, `src/client/modules/core/topBar.tsx`), coloured with theme tokens | Part of this code base |
 | UI icons | Original SVG paths in `src/client/ui/icons.tsx` | Part of this code base |
@@ -28,8 +29,8 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 
 `npm run gen:theme-pictures` (`scripts/theme-pictures.ts`) converts the art of a built-in picture theme into the WebP
 files in `src/client/themes/<key>/pictures/`, one per slot. The art itself, its proofs and its frame pieces are not kept
-in the repository, and the files carry no metadata. None is committed yet: the stage that commits a theme's pictures
-adds that theme's row, with its origin and licence, to the table above.
+in the repository, and the files carry no metadata. The stage that commits a theme's pictures adds that theme's row,
+with its origin and licence, to the table above.
 
 ## Fonts (test only, never shipped)
 
