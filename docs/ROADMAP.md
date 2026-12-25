@@ -943,7 +943,7 @@ A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-re
 
 ## Guided in-app tour (owner 2026-12-03)
 The owner: "no one reads docs". The Help guides stay, but a first-time user should learn the app inside it.
-- [x] A short guided tour per role (teacher, administrator, student page) that points at the real controls on first use, can be skipped, and can be restarted from Help; EN and TR, keyboard and screen-reader friendly, respects reduced motion; never on the classroom screen during a lesson (D-359, no migration; `tests/server/guided-tour.test.ts`, `tests/client/guided-tour.test.tsx`, `e2e/guided-tour.spec.ts`)
+- [x] A short guided tour per role (teacher, administrator, student page) that points at the real controls on first use, can be skipped, and can be restarted from Help; EN and TR, keyboard and screen-reader friendly, respects reduced motion; never on the classroom screen during a lesson (D-359, no migration; `tests/server/guided-tour.test.ts`, `tests/client/guided-tour.test.tsx`, `tests/client/guided-tour-student.test.tsx`, `e2e/guided-tour.spec.ts`)
 - [ ] The tour tried by a new teacher and by a child on their own device, and with a real screen reader (a person)
 
 ## AUDIT Fable audit and ultrareview before the next production update (2026-11-12)

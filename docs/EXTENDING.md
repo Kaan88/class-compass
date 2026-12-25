@@ -119,13 +119,13 @@ do not belong in it; a stop must replace or beat one that is there.
 1. *A module's page on the teacher menu:* give its `teacherPages` entry (`group: 'today'`)
    `tour: { order, text: 'tour.teacher.<key>' }`. The tile already carries the marker, the title is the page's
    `labelKey`, and the stop disappears with the tile when the module is off. Core stops use the orders 10, 20, 30
-   and 90, Reports 40. Core never names the module.
+   and 90, Reports 40; the order follows the quick start guide. Core never names the module.
 2. *Another control on the teacher menu or the administration home:* put `data-tour="<key>"` on the control and
    add `{ key, order, title, text }` to `TEACHER_CORE` or `ADMIN_STOPS` (`src/client/tour/staffStops.ts`).
 3. *The student page:* the same with `STUDENT_STOPS` (`src/client/student/StudentTour.tsx`), for a control on home.
 4. Write the text in English and Turkish (one or two sentences, no title repeated), stay under the limits, then
    update the lists in `tests/client/guided-tour.test.tsx` and `e2e/guided-tour.spec.ts` and look at the stop on a phone and
-   at 200 % text (`TOUR_SHOTS=<folder> npx playwright test e2e/guided-tour.spec.ts` saves every stop).
+   at 200 % text, also on a short screen (`TOUR_SHOTS=<folder> npx playwright test e2e/guided-tour.spec.ts` saves every stop).
 
 **Board-only avatar override (S38c, D-223):** `studentCardAddons.cardProps` may provide
 `replacementPictureUrl`. `StudentCard` passes it to `Avatar` for that view only, falling back to

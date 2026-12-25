@@ -563,6 +563,8 @@ describe('the place of the note', () => {
     expect(spot.top).toBe(664 - 260 - 8);
     expect(hiddenOf(tile, { ...spot, ...sheet }, phone)).toBe(10 + 409 - spot.top);
     expect(hiddenOf(tile, { left: 8, top: 8, ...sheet }, phone)).toBeGreaterThan(10 + 409 - spot.top);
+    // Taller than the whole screen: both edges hide about as much, and the top part stays free.
+    expect(atEdge({ left: 20, top, width: 350, height: 2000 }, sheet, phone, 8).top).toBe(664 - 260 - 8);
     // Off the screen counts as hidden, and a note at its side hides nothing.
     expect(hiddenOf({ left: 0, top: -50, width: 100, height: 80 }, { left: 200, top: 0, width: 100, height: 300 }, phone)).toBe(50);
   });
