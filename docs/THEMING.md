@@ -166,7 +166,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#175646` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
 | `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#d7ece5` | `#efe2f7` | `#dfe7fb` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
 | `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
-| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#a8480f` | `#b0470c` | `#b25e00` | `#b25e00` | `#b25e00` | `#b25e00` | `#b25e00` | `#0f7a6b` |
+| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#a8480f` | `#b0470c` | `#b25e00` | `#123440` | `#b25e00` | `#b25e00` | `#b25e00` | `#0f7a6b` |
 | `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
 | `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |
 | `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` | `#80571b` | `#855114` | `#805015` | `#805311` | `#8a5100` |

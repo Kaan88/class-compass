@@ -23,6 +23,8 @@ export const colors = themeColors({
   accent: '#14647b',
   'accent-strong': '#0e4b5d',
   'accent-soft': '#d3eaf0',
+  // The dark line of the text: the app's orange ring is under 3:1 on most of the reef.
+  focus: '#123440',
   success: '#23664e',
   'success-soft': '#dbf0e6',
   warning: '#80571b',

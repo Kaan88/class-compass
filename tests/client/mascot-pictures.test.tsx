@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { MascotContext } from '../../src/client/themes/art.tsx';
 import { Mascot, ThemeIllustration } from '../../src/client/themes/index.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
 import { ILLUSTRATIONS, MASCOT_POSES } from '../../src/client/themes/types.ts';
@@ -86,5 +87,28 @@ describe('picture mascots', () => {
       expect(svg(def.illustrations[name]), name).toContain(src!);
     }
     expect(svg(def.Pattern)).toContain(pictures!.pattern!);
+  });
+  it('a package on Deep Sea with another mascot shows that one in every illustration, never Deniz (S57b, D-166)', () => {
+    const deniz = Object.entries(THEMES.deepsea.pictures!).flatMap(([slot, src]) => (/^(mascot|illustration)\./u.test(slot) ? [src as string] : []));
+    const drawn = (def: NonNullable<ReturnType<typeof definitionFromPackage>>, name: (typeof ILLUSTRATIONS)[number]) =>
+      renderToStaticMarkup(createElement('svg', null, createElement(MascotContext.Provider, { value: def.Mascot }, createElement(def.illustrations[name]))));
+
+    const borrowed = oceanPackage();
+    borrowed.base = 'deepsea';
+    delete borrowed.art;
+    borrowed.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'animals' };
+    const from = definitionFromPackage(borrowed as never, 'enabled')!;
+    const own = oceanPackage();
+    own.base = 'deepsea';
+    expect(own.art.mascot).toBeTruthy();
+    delete own.art.illustrations;
+    const drawnOwn = definitionFromPackage(own as never, 'enabled')!;
+    for (const name of ILLUSTRATIONS) {
+      const a = drawn(from, name);
+      expect(Object.values(THEMES.animals.mascotPictures!).some((src) => a.includes(src)), name).toBe(true);
+      const b = drawn(drawnOwn, name);
+      expect(MASCOT_POSES.some((pose) => b.includes(renderToStaticMarkup(createElement(drawnOwn.Mascot, { pose })))), name).toBe(true);
+      for (const src of deniz) for (const html of [a, b]) expect(html, name).not.toContain(src);
+    }
   });
 });
