@@ -40,6 +40,7 @@
     "gen:character-art": "node scripts/character-art.ts",
     "gen:avatar-layers": "node scripts/avatar-layers.ts",
     "gen:flag-pictures": "node scripts/flag-pictures.ts",
+    "gen:theme-pictures": "node scripts/theme-pictures.ts",
     "gen:word-lists": "node scripts/word-lists.ts"
   },
   "dependencies": {

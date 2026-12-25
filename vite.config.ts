@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { stripMcpPlugin } from './scripts/stripMcp.ts';
 import { appWorkerPlugin } from './scripts/appWorker.ts';
+import { isThemeWebp } from './scripts/themePictureFiles.ts';
 
 /**
  * The personal student page (S10) is its own small entry (student.html), served by the server at
@@ -36,7 +37,8 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: true,
     // S53 (D-309): the avatar layer pictures are always files (never base64 in a script), however small.
-    assetsInlineLimit: (file) => (/[\\/]avatars[\\/]layers[\\/]/u.test(file) ? false : undefined),
+    // S56e (D-329): and so are the theme pictures (`scripts/appWorker.ts` fails the build on an inlined one).
+    assetsInlineLimit: (file) => (/[\\/]avatars[\\/]layers[\\/]/u.test(file) || isThemeWebp(file) ? false : undefined),
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),

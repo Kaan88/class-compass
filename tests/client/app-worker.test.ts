@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
-import { buildIdOf, MASCOT_PICTURE, precacheList, workerScript } from '../../scripts/appWorker.ts';
+import { buildIdOf, inlinedPictures, precacheList, THEME_PRECACHE_LIMIT, workerScript } from '../../scripts/appWorker.ts';
 import { isQuietMoment, pageBuild } from '../../src/client/lib/appWorker.ts';
 
 const ORIGIN = 'https://school.example.org';
@@ -284,26 +284,42 @@ describe('the build of the worker (D-190)', () => {
     expect(precacheList(bundle)).toEqual(['/assets/School-1.js', '/assets/app-1.css', '/assets/main-1.js', '/assets/vendor-1.js']);
   });
 
-  it('precaches the picture mascots (S52), whatever else is an asset', () => {
-    const withPictures = {
-      ...bundle,
-      'assets/compy-celebrate-AbC123.webp': { type: 'asset' as const, fileName: 'assets/compy-celebrate-AbC123.webp' },
-      'assets/yildiz-sleepy-Zz9.webp': { type: 'asset' as const, fileName: 'assets/yildiz-sleepy-Zz9.webp' },
-      'assets/other-1.webp': { type: 'asset' as const, fileName: 'assets/other-1.webp' },
-    };
-    const list = precacheList(withPictures);
-    expect(list).toContain('/assets/compy-celebrate-AbC123.webp');
-    expect(list).toContain('/assets/yildiz-sleepy-Zz9.webp');
-    expect(list).not.toContain('/assets/other-1.webp');
-  });
+  const picture = (source: string, bytes = 1000, hash = 'Ab1_x') => {
+    const fileName = `assets/${source.slice(source.lastIndexOf('/') + 1).replace(/\.webp$/u, '')}-${hash}.webp`;
+    return { [fileName]: { type: 'asset' as const, fileName, originalFileNames: [source], source: new Uint8Array(bytes) } };
+  };
+  const pictures = (list: string[]) => list.filter((f) => f.endsWith('.webp'));
 
-  it('the mascot precache pattern covers every picture file in the mascots folder (drift)', () => {
+  it('precaches every S52 mascot while v1 themes draw them, whatever else is an asset (with no theme pictures yet)', () => {
     const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
     const files = readdirSync(dir).filter((f) => f.endsWith('.webp'));
     expect(files.length).toBeGreaterThan(0);
-    for (const f of files) expect(MASCOT_PICTURE.test(`assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`), f).toBe(true);
+    const withMascots = Object.assign({ ...bundle }, ...files.map((f) => picture(`src/client/themes/mascots/${f}`)), picture('src/client/themes/flags/tr-wave-96.webp'), picture('src/client/other.webp'));
+    expect(pictures(precacheList(withMascots))).toEqual(files.map((f) => `/assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`).sort());
   });
 
+  it('precaches the critical set of every picture theme, told apart by source path, and none of its other pictures (S56e, D-329)', () => {
+    const themes = ['explorer', 'deepsea'];
+    const critical = ['scene.back', 'pattern', 'frame.cornerAccent', 'mascot.idle'];
+    const other = ['scene.strip', 'texture', 'topBand', 'mascot.cheer', 'illustration.endLesson', 'counter.empty', 'ambient.sprites.0', 'celebration.sprites.3'];
+    const all = Object.assign({ ...bundle }, ...themes.flatMap((t) => [...critical, ...other].map((s) => picture(`src/client/themes/${t}/pictures/${s}.webp`, 1000, t))));
+    expect(pictures(precacheList(all))).toEqual(themes.flatMap((t) => critical.map((s) => `/assets/${s}-${t}.webp`)).sort());
+    // A critical picture whose bytes equal another file's shares one built file, named after either.
+    const shared = { type: 'asset' as const, fileName: 'assets/texture-same.webp', originalFileNames: ['src/client/themes/arena/pictures/texture.webp', 'src/client/themes/arena/pictures/pattern.webp'] };
+    expect(precacheList({ ...bundle, [shared.fileName]: shared })).toContain('/assets/texture-same.webp');
+  });
+
+  it('refuses a build whose critical pictures together outgrow the precache limit (D-329)', () => {
+    const six = (bytes: number) => Object.assign({ ...bundle }, ...['a', 'b', 'c', 'd', 'e', 'f'].map((t) => picture(`src/client/themes/${t}/pictures/scene.back.webp`, bytes, t)));
+    expect(pictures(precacheList(six(THEME_PRECACHE_LIMIT / 6)))).toHaveLength(6);
+    expect(() => precacheList(six(THEME_PRECACHE_LIMIT / 6 + 1))).toThrow(/over the precache limit/u);
+  });
+
+  it('finds a WebP inlined into a script or a stylesheet (S56e, D-329)', () => {
+    expect(inlinedPictures(bundle)).toEqual([]);
+    const uri = 'data:image/webp;base64,UklGRg==';
+    expect(inlinedPictures({ ...bundle, 'assets/x.js': { ...chunk('assets/x.js', 'x'), code: `const a="${uri}"` }, 'assets/x.css': { type: 'asset', fileName: 'assets/x.css', source: `a{background:url(${uri})}` } })).toEqual(['assets/x.js', 'assets/x.css']);
+  });
   it('precaches the lazy avatar renderer and every packaged avatar layer, including all 24 S55 straps', () => {
     const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'avatars', 'layers');
     const pictures = readdirSync(dir).filter((f) => f.endsWith('.webp')).map((f) => `assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`);
