@@ -68,7 +68,7 @@ describe('solid markers on cards (S56a review, D-320)', () => {
   });
 
   it('every card of the student page, Start and End lesson and the evidence form is marked', () => {
-    const scanned = [...files('src/client/student'), 'src/client/modules/lessons/StartLesson.tsx', 'src/client/modules/lessons/EndLesson.tsx', 'src/client/modules/goals/EvidenceAdder.tsx', 'src/client/ui/Feedback.tsx'];
+    const scanned = [...files('src/client/student'), 'src/client/modules/lessons/StartLesson.tsx', 'src/client/modules/lessons/EndLesson.tsx', 'src/client/modules/goals/EvidenceAdder.tsx', 'src/client/avatars/AvatarCreator.tsx', 'src/client/ui/Feedback.tsx'];
     expect(scanned.filter((f) => /[\\/]simple[\\/]/u.test(f)).length).toBeGreaterThanOrEqual(4);
     // The scan sees the cards (a parsing slip would find none and pass).
     expect(scanned.reduce((n, f) => n + cardTags(readFileSync(join(ROOT, f), 'utf8')).length, 0)).toBeGreaterThanOrEqual(50);

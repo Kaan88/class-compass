@@ -1,5 +1,5 @@
 /**
- * Picker logic for "My avatar" (S17c, D-169), kept apart from the screen so it is unit-tested:
+ * Picker logic of the avatar creator (S17c, D-169; shared with the teacher's editor, D-355), kept apart from the screen so it is unit-tested:
  * which parts the creator offers and how (colour swatches, pictures of the whole avatar or of the
  * face), the family order of the theme (S17a `avatarFamiliesFirst`), the ready-made avatars of a
  * family, choosing a part (a family keeps the species where it can) and "Surprise me" choices that
