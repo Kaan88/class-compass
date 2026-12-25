@@ -163,7 +163,7 @@ export const secretDashboardSlot: DashboardSlot = {
 /**
  * What the step sends with Save. Live, nothing: the outcomes went as commands during the lesson. Filling in late
  * (S42, D-230) the outcomes are kept here and are the ONLY writer: they go with the late End Lesson, once, and the server
- * applies them under its one late rule and names what it could not save (`notApplied`). No separate command per tap (S42 third
+ * applies them under its one late rule (a locked screen refuses the whole save) and names what came after the deadline (`notApplied`). No separate command per tap (S42 third
  * pass): two writers meant a second record for the same answer, a stale tab overwriting a newer correction and a Save that
  * said "not saved" after the command had saved it.
  */

@@ -294,6 +294,8 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
     const outcomes = [{ selectionId: selections(lessonId)[0]!.id, outcome: 'goal_met' }];
     const answers = { secretStudents: { outcomes }, reflection: { rating: 3 } };
     expect(await save(lessonId, answers)).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } });
+    // One rule, whatever it carries (owner, 2026-12-25): also a save without results.
+    expect(await save(lessonId, { secretStudents: {}, reflection: { rating: 3 } })).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } });
     expect(selections(lessonId)[0]).toMatchObject({ outcome: null });
     expect(row(lessonId).reflection_json).toBeNull();
     await unlock();

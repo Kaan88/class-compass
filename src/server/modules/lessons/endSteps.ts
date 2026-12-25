@@ -38,7 +38,8 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
   /**
    * Optional (S37, D-218): for an End Lesson that arrives after the lesson ended by itself (its close
    * hooks already ran), can the step still be applied? False = skipped and named in `notApplied`
-   * (the Secret Student step does when the screen is locked or the window is closed at arrival, S42 second review, D-230). Omitted = applied; `apply` must then work on an
+   * (the Secret Student step does when the window is closed at arrival, or for an end made on the board that arrives late while the
+   * screen is locked; a locked save of the fill-in page is refused whole before any step, D-230). Omitted = applied; `apply` must then work on an
    * ended lesson (write only where nothing is recorded yet, or overwrite with the teacher's answer).
    */
   canApplyLate?: (ctx: RequestContext, lesson: LessonRow) => boolean;

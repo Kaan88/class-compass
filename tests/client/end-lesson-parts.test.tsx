@@ -315,6 +315,8 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         expect(screen.getByTestId('end-lesson-ended-underneath').textContent).toBe(m['lesson.endedUnderneath']);
         press(m['lesson.cover.later']);
         await waitFor(() => expect(queued).toHaveLength(1));
+        // Made on the board: never marked as a fill-in, so a locked screen cannot refuse it (D-230).
+        expect(queued[0]!.payload).not.toHaveProperty('fillIn');
         await act(async () => {
           await Promise.resolve();
           status.rejected = [{ opId: 'op-1', error: { code: 'CONFLICT', reason: 'LESSON_ENDED' } }];
@@ -373,6 +375,40 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       await waitFor(() => expect(queued).toHaveLength(2));
       expect(calls).toContain('/api/auth/pin/unlock');
       expect(queued[1]).toEqual(queued[0]);
+    });
+
+    it('a lesson that ended by itself is filled in under the same rule: refused while locked, the answers stay, Unlock and save sends all of them again (D-230)', async () => {
+      const lesson = lessonWith(ALL, { status: 'ended', endedAt });
+      queryClient.setQueryData(lessonFillInKey('lesson-1'), { state: state(lesson), contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, timezone: tz, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), notAvailable: [], teacherPartOnly: false });
+      queryClient.setQueryData(secretFillInKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [{ ...reveal.selections[0]!, outcome: null, note: null }] } });
+      status.online = true;
+      try {
+        wrap(locale, <LateEndLesson lessonId="lesson-1" onClose={() => {}} onSaved={() => {}} />);
+        fireEvent.click(screen.getByRole('radio', { name: m['secret.outcome.goal_met'] }));
+        fireEvent.click(screen.getByRole('radio', { name: m['lessonGoals.outcome.partly'] }));
+        fireEvent.click(screen.getByRole('radio', { name: m['reflection.rating.3'] }));
+        press(m['lesson.saveAndEnd']);
+        await waitFor(() => expect(queued).toHaveLength(1));
+        expect(queued[0]!.payload).toEqual({
+          contextId: 'ctx-3a', lessonId: 'lesson-1', fillIn: true,
+          steps: { secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: null }] }, lessonGoal: { outcome: 'partly' }, reflection: { rating: 3, note: null } },
+        });
+        await act(async () => {
+          await Promise.resolve();
+          status.rejected = [{ opId: 'op-1', error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } }];
+          for (const fn of [...listeners]) fn();
+        });
+        expect((await screen.findByRole('alert')).textContent).toContain(m['error.LESSON_FILL_IN_LOCKED']);
+        for (const name of [m['secret.outcome.goal_met'], m['lessonGoals.outcome.partly'], m['reflection.rating.3']]) expect(screen.getByRole('radio', { name }).getAttribute('aria-checked'), name).toBe('true');
+        fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.unlockSave'] }));
+        const dialog = await screen.findByTestId('pin-dialog');
+        fireEvent.change(within(dialog).getByLabelText(m['pin.enter']), { target: { value: '2468' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: m['pin.unlock'] }));
+        await waitFor(() => expect(queued).toHaveLength(2));
+        expect(queued[1]).toEqual(queued[0]);
+      } finally {
+        status.online = false;
+      }
     });
 
     it('the fill-in page opens with the answers of a refused save that is still on this device, so Save never replaces them by an empty form', async () => {

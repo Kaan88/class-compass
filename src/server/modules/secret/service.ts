@@ -391,7 +391,8 @@ export function redactSecretReplay(): unknown {
  * The one rule for a late Secret Student answer, wherever it arrives (S42 second review, D-230): the command of the
  * teacher area (reveal, outcome) and the answers bundled in a late End Lesson. The session's PIN is unlocked
  * (a locked classroom-mode device never writes a name-bearing record) and the fill-in window is open by the ARRIVAL
- * time (never a device's `clientTime`). Unrelated steps of a late End Lesson keep the offline rule of D-218.
+ * time (never a device's `clientTime`). The other steps of a delayed end of the board keep the offline rule of D-218; a locked
+ * save of the fill-in page is refused whole before any step runs (`lateEnd`).
  */
 export function mayFillInSecret(ctx: RequestContext, lesson: LessonRow): boolean {
   return Boolean(ctx.session) && isPinUnlocked(ctx.session!, ctx.now()) && canFillIn(ctx.db, lesson, ctx.now());

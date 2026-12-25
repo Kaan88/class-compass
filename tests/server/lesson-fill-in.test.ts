@@ -59,6 +59,9 @@ async function forgotten(date: string, before?: (lessonId: string) => Promise<vo
   return lessonId;
 }
 const lateEnd = (c: Client, lessonId: string, steps: Record<string, unknown> = { reflection: { rating: 3, note: null } }) => cmd(c, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
+/** Save in the teacher area's fill-in page (the board's own End Lesson sends no `fillIn`). */
+const saveFillIn = (c: Client, lessonId: string, steps: Record<string, unknown>, o: { opId?: string; clientTime?: number } = {}) =>
+  cmdAs(c, o.opId ?? v7(), 'lesson.end', { ...ref(lessonId), steps, fillIn: true }, { ...ref(lessonId), ...(o.clientTime === undefined ? {} : { clientTime: o.clientTime }) });
 const notices = (c: Client) => ok(c.get('/api/teacher/lesson-notices'));
 const fillIn = (c: Client, lessonId: string) => c.get(`/api/teacher/lessons/${lessonId}/fill-in`);
 const lessonItems = async (c: Client) => ((await ok(c.get('/api/teacher/notifications?group=lessons'))).items as any[]).filter((i) => i.category === 'lessonAutoEnded');
@@ -461,20 +464,98 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     expect(JSON.stringify(replayed)).not.toMatch(/Ece Deniz Kaya|Arda Yıldız/u);
   });
 
-  it('a late End Lesson that carries Secret Student answers is held to the same PIN and arrival rule; what it could not save is named (D-230, second review)', async () => {
+  /** A lesson that ended by itself after its round was revealed in class, and a locked classroom-mode device at 15:00 that day. */
+  async function revealedAndLocked() {
     const lessonId = await forgotten('2026-11-09', async (id) => {
       await drawn(id);
       expect((await cmd(s.teacherA, 'secret.reveal', ref(id), ref(id))).ok).toBe(true);
     });
-    const chosen = selections(lessonId);
     await at(Date.parse('2026-11-09T12:00:00Z'));
     const t = await classroomDevice();
-    const outcomes = chosen.map((x) => ({ selectionId: x.id, outcome: 'goal_met', note: 'Secret note' }));
-    // A locked device: the rest of End Lesson is saved, the Secret Student answers are not, and the result says so.
+    const outcomes = selections(lessonId).map((x) => ({ selectionId: x.id, outcome: 'goal_met', note: 'Secret note' }));
+    return { lessonId, t, outcomes };
+  }
+  const PRIVATE = /Ece Deniz Kaya|Arda Yıldız|Secret note|Private remark|goal_met/u;
+  const unlock = (t: Client) => ok(t.post('/api/auth/pin/unlock', { pin: '2468' }));
+
+  it('a fill-in that arrives while the screen is locked is refused whole, whatever it carries: nothing is written, the lesson stays open, and the same answers are saved once unlocked (D-230, owner 2026-12-25)', async () => {
+    const { lessonId, t, outcomes } = await revealedAndLocked();
+    const full = { secretStudents: { outcomes }, reflection: { rating: 2, note: 'Private remark' } };
+    const before = { row: row(lessonId), selections: selections(lessonId), ...snapshot() };
+    // With results, with a reflection only, with a step that carries no answer, and empty: one rule.
+    for (const steps of [full, { reflection: { rating: 2, note: 'Private remark' } }, { secretStudents: {}, reflection: { rating: 2, note: null } }, {}]) {
+      const r = await saveFillIn(t, lessonId, steps);
+      expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } });
+      expect(JSON.stringify(r)).not.toMatch(PRIVATE);
+    }
+    // Only the refusals themselves are logged (by op id), without an answer.
+    const after = { row: row(lessonId), selections: selections(lessonId), ...snapshot() };
+    expect(after).toEqual({ ...before, counts: { ...before.counts, command_log: before.counts.command_log! + 4 } });
+    expect(JSON.stringify(env.db.$client.prepare('select result_json from command_log').all())).not.toMatch(/Secret note|Private remark/u);
+    await unlock(t);
+    expect((await notices(t)).autoEnded.map((x: any) => x.lessonId)).toEqual([lessonId]);
+    expect((await fillIn(t, lessonId)).status).toBe(200);
+    expect(await saveFillIn(t, lessonId, full)).toMatchObject({ ok: true, result: { notApplied: [], autoEnded: false, teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toEqual({ rating: 2, note: 'Private remark' });
+    expect(selections(lessonId).every((x) => x.outcome === 'goal_met' && x.note === 'Secret note')).toBe(true);
+  });
+
+  it('sent again from the queue: a refused save is refused again while locked, then saved under its new op id; a replay of either returns no name and no note (D-230)', async () => {
+    const { lessonId, t, outcomes } = await revealedAndLocked();
+    const steps = { secretStudents: { outcomes }, reflection: { rating: 2, note: 'Private remark' } };
+    const [first, second, third] = [v7(), v7(), v7()];
+    const locked = { ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } };
+    // Whatever the device's clock says about when it was made.
+    const made = (row(lessonId).auto_ended_at as number) - MIN;
+    expect(await saveFillIn(t, lessonId, steps, { opId: first, clientTime: made })).toMatchObject(locked);
+    expect(await saveFillIn(t, lessonId, steps, { opId: second, clientTime: env.clock.t })).toMatchObject(locked);
+    await unlock(t);
+    expect(await saveFillIn(t, lessonId, steps, { opId: third })).toMatchObject({ ok: true, replayed: false, result: { notApplied: [] } });
+    // The answer was lost and the screen locked again: the same op ids once more.
+    await ok(t.post('/api/auth/lock'));
+    const stored = { row: row(lessonId), selections: selections(lessonId) };
+    const lost = await saveFillIn(t, lessonId, steps, { opId: third });
+    expect(lost).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, teacherPart: 'saved', notApplied: [] } });
+    const refused = await saveFillIn(t, lessonId, steps, { opId: first, clientTime: made });
+    expect(refused).toMatchObject({ ...locked, replayed: true });
+    expect(JSON.stringify([lost, refused])).not.toMatch(PRIVATE);
+    expect({ row: row(lessonId), selections: selections(lessonId) }).toEqual(stored);
+    for (const url of [`lessons/${lessonId}/summary`, `lessons/${lessonId}/secret`]) expect(JSON.stringify(await ok(t.get(`/api/classroom/${url}`))), url).not.toMatch(PRIVATE);
+    // (The lesson poll names today's assistant, as on any day.)
+    expect(JSON.stringify({ ...(await ok(t.get(`/api/classroom/contexts/${s.ctxA.id}/lesson`))), assistant: null })).not.toMatch(PRIVATE);
+  });
+
+  it('a second device: the locked one is refused while the unlocked one saves; its answers never overwrite what was saved', async () => {
+    const { lessonId, t, outcomes } = await revealedAndLocked();
+    const mine = { reflection: { rating: 1, note: null } };
+    expect(await saveFillIn(t, lessonId, mine)).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } });
+    expect(await saveFillIn(s.teacherA, lessonId, { secretStudents: { outcomes }, reflection: { rating: 4, note: null } })).toMatchObject({ ok: true, result: { notApplied: [] } });
+    const stored = row(lessonId);
+    for (const step of [async () => undefined, () => unlock(t)]) {
+      await step();
+      expect(await saveFillIn(t, lessonId, mine)).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    }
+    expect(row(lessonId)).toEqual(stored);
+  });
+
+  it('a fill-in saved in time that arrives locked AFTER the deadline cannot be repeated: the reflection is kept and the results are named, as before; one made after it is refused as closed', async () => {
+    const { lessonId, outcomes } = await revealedAndLocked();
+    const savedAt = env.clock.t;
+    const steps = { secretStudents: { outcomes }, reflection: { rating: 4, note: null } };
+    await at(endOfDay('2026-11-10') + 1);
+    const t = await classroomDevice();
+    expect(await saveFillIn(t, lessonId, steps, { clientTime: env.clock.t })).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_CLOSED' } });
+    expect(await saveFillIn(t, lessonId, steps, { clientTime: savedAt })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], teacherPart: 'saved' } });
+    expect(selections(lessonId).every((x) => x.outcome === null && x.note === null)).toBe(true);
+  });
+
+  it('an end made on the board that arrives after the automatic end is never lost to a lock: it is saved as before, its Secret Student answers are held to the PIN and arrival rule and named (D-230, second review)', async () => {
+    const { lessonId, t, outcomes } = await revealedAndLocked();
+    // A locked board: the rest of End Lesson is saved, the Secret Student answers are not, and the result says so.
     expect(await lateEnd(t, lessonId, { secretStudents: { outcomes }, reflection: { rating: 2, note: null } })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], teacherPart: 'saved' } });
     expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 2 });
     expect(selections(lessonId).every((x) => x.outcome === null && x.note === null)).toBe(true);
-    // A step with no answers is never named.
+    // A step with no answers is never named. (Also what a fill-in page from before D-356 had queued: it sends no `fillIn`.)
     const other = await forgotten('2026-11-10', async (id) => void expect((await cmd(s.teacherA, 'lesson.stillTeaching', ref(id), ref(id))).ok).toBe(true));
     expect(await lateEnd(t, other, { secretStudents: {}, reflection: { rating: 2, note: null } })).toMatchObject({ ok: true, result: { notApplied: [] } });
   });

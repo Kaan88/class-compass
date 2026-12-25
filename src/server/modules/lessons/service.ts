@@ -665,19 +665,28 @@ export function stillTeaching(ctx: RequestContext, p: P<'lesson.stillTeaching'>,
 /** Finish later (D-356): a step that is the teacher's alone, sent as null, is not applied now. For any other step null reads as nothing answered, as before (the Secret Student step always reveals). */
 const leftForLater = (step: EndLessonStep, p: P<'lesson.end'>): boolean => step.teacherPart === 'whole' && p.steps[step.key] === null;
 
+function fillInLocked(): never {
+  throw new AppError('CONFLICT', 'The teacher area is locked: unlock it and save again', { reason: 'LESSON_FILL_IN_LOCKED' });
+}
+
 /**
  * End Lesson on a lesson the server already ended (S37, D-218): what the teacher answered is kept.
  * Every step runs where it still can; a step that declares `canApplyLate` and answers false is skipped and
- * named in `notApplied` (no step does since S42, D-230: the Secret Student step is applied late too). The lesson then counts as
- * ended by the teacher (the automatic mark is cleared, `endedAt` stays the last activity, the close
- * hooks already ran) and its "ended automatically" notice is gone.
+ * named in `notApplied`. The lesson then counts as ended by the teacher (the automatic mark is cleared,
+ * `endedAt` stays the last activity, the close hooks already ran) and its "ended automatically" notice is gone.
+ *
+ * A save of the fill-in page (`fillIn`) that arrives while the PIN is locked is refused whole, whatever it carries
+ * (`LESSON_FILL_IN_LOCKED`, D-230): nothing is written, the lesson stays open for filling in, and the same save works once
+ * unlocked. An end without `fillIn` was made on the board, where the lesson still ran, and only arrived late: the board
+ * is locked as a rule, so it is applied, and only its Secret Student results are left out and named. No device clock
+ * tells the two apart. Once the window is closed at arrival, unlocking helps nothing and the save takes the same way.
  *
  * Also for a lesson the teacher ended with Finish later (D-356, `teacherPartOpen`): then only the steps with
  * a `teacherPart` that were sent are applied. The class part was answered at the end and is never written
  * again (an answer to it, e.g. from a second device's queue, is named in `notApplied`). An end that was not made in the
  * fill-in page (`fillIn` absent) brings only what it answers: an untouched reflection stays open, so a second device's
- * queued end never closes the part. Results that a locked screen may not write refuse the whole save
- * (`LESSON_FILL_IN_LOCKED`) while the part can still be filled in: nothing is half saved and the part stays open.
+ * queued end never closes the part. Results in it that a locked screen may not write refuse it whole too
+ * (`LESSON_FILL_IN_LOCKED`) while the part can still be filled in.
  */
 function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: CommandMeta) {
   // Until the end of the next school day, then closed for good (`lessonFillInUntil`). An End Lesson
@@ -686,6 +695,8 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
   const savedAt = fillInSavedAt(ctx, l, meta);
   assertClassWritable(ctx.db, getClass(ctx.db, l.classId));
   if (!canFillIn(ctx.db, l, savedAt)) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
+  const unlockHelps = !(ctx.session && isPinUnlocked(ctx.session, ctx.now())) && canFillIn(ctx.db, l, ctx.now());
+  if (p.fillIn && unlockHelps) fillInLocked();
   const notApplied: string[] = [];
   const teacherPartOnly = teacherPartOpen(l);
   for (const step of endStepsFor(ctx.db, l.contextId, l)) {
@@ -699,9 +710,7 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
     if (teacherPartOnly && !p.fillIn && !step.hasAnswer?.(parsed.data)) continue;
     if (step.canApplyLate && !step.canApplyLate(ctx, l)) {
       const sent = step.hasAnswer ? step.hasAnswer(parsed.data) : p.steps[step.key] !== undefined;
-      if (sent && teacherPartOnly && canFillIn(ctx.db, l, ctx.now()) && !(ctx.session && isPinUnlocked(ctx.session, ctx.now()))) {
-        throw new AppError('CONFLICT', 'The teacher area is locked: unlock it and save again', { reason: 'LESSON_FILL_IN_LOCKED' });
-      }
+      if (sent && teacherPartOnly && unlockHelps) fillInLocked();
       if (sent) notApplied.push(step.key);
     } else step.apply(ctx, l, parsed.data);
   }

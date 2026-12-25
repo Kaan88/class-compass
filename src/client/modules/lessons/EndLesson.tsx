@@ -272,7 +272,7 @@ export function EndLessonFlow({
     if (r) steps.reflection = { rating: r.rating, note: r.note.trim() ? r.note.trim() : null };
     if (later) for (const u of teacherOnly) steps[u.key] = null;
     try {
-      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late?.teacherPartOnly ? { fillIn: true } : {}) });
+      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late ? { fillIn: true } : {}) });
       endsOfThisVisit.add(opId);
       // Offline (D-190): the end waits in the outbox and the classroom shows it as saved.
       const outcome = await awaitOrQueued(opId);
@@ -617,7 +617,7 @@ export function LessonSummaryView({
         </p>
       ) : null}
       {s?.notApplied?.includes('secretStudents') ? (
-        // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open.
+        // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open (a delayed end of the board, or one that arrived after the deadline).
         <p className="cc-offline-note" role="status" data-testid="summary-secret-not-saved">
           <IconClock />
           <span>{t('summary.secretNotSaved')}</span>

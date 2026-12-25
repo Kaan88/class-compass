@@ -307,8 +307,9 @@ export const LessonCommands = {
   /**
    * `steps`: the inputs of the End Lesson steps by key. The reflection sent as null = Finish later (D-356): the
    * lesson ends and its teacher part waits in the teacher area; the same command fills it in afterwards.
-   * `fillIn`: sent by the teacher area's fill-in page only. An end without it was made on a lesson that was still
-   * running on that device, so an untouched reflection in it never closes a teacher part that waits.
+   * `fillIn`: sent by the teacher area's fill-in page only, with every save. While the PIN is locked such a save is refused
+   * whole (LESSON_FILL_IN_LOCKED). An end without it was made on a lesson that was still running on that device (or by a
+   * client from before D-356): it is never lost to a lock, and an untouched reflection in it never closes a teacher part that waits.
    */
   'lesson.end': z.object({ ...LessonRef, steps: z.record(z.string(), z.unknown()).default({}), fillIn: z.boolean().optional() }),
   /** "Still teaching" (S37, D-218): the forgotten-lesson reminder's button, and End Lesson while open. Activity only. */
