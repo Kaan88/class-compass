@@ -141,6 +141,34 @@ export const resetStudentAvatar = endpoint({
   output: Ok,
 });
 
+/**
+ * What the teacher's avatar editor needs (D-355): the avatar now, the generated one, which of the
+ * achievements that unlock avatar parts this child has (no other achievement is listed) and whether an
+ * approved own picture is what the class sees. Never the picture itself.
+ */
+export const TeacherStudentAvatar = z.object({
+  spec: AvatarSpec.nullable(),
+  generated: AvatarSpec,
+  earned: z.array(z.string()),
+  pictureInUse: z.boolean(),
+});
+export type TeacherStudentAvatar = z.infer<typeof TeacherStudentAvatar>;
+export const getStudentAvatar = endpoint({
+  method: 'GET',
+  path: '/api/teacher/students/:studentId/avatar',
+  access: 'teacher',
+  input: z.object({ studentId: Id }),
+  output: TeacherStudentAvatar,
+});
+/** A teacher of the student's class changes the avatar, also while changes are paused for students (D-355, audited). */
+export const setStudentAvatar = endpoint({
+  method: 'PUT',
+  path: '/api/teacher/students/:studentId/avatar',
+  access: 'teacher',
+  input: z.object({ studentId: Id, spec: WritableAvatarSpec }),
+  output: TeacherStudentAvatar,
+});
+
 /** `uploads` (S24, D-184): students of the class may send their own picture; `picturesAvailable`: the school switch. */
 export const AvatarClassSettings = z.object({ locked: z.boolean(), fallback: AvatarFallback, uploads: z.boolean(), picturesAvailable: z.boolean() });
 export const getAvatarSettings = endpoint({

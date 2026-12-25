@@ -3011,6 +3011,7 @@ export const en = {
   'audit.action.auth.pin_set': 'PIN set',
   'audit.action.avatar.reset': 'Avatar reset',
   'audit.action.avatar.set': 'Avatar chosen',
+  'audit.action.avatar.teacher_set': 'Avatar changed by a teacher',
   'audit.action.avatar.settings': 'Avatar settings changed',
   'audit.action.avatar_picture.send': 'Own avatar picture sent to check',
   'audit.action.avatar_picture.take_back': 'Own avatar picture taken back',

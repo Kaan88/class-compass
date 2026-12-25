@@ -3008,6 +3008,7 @@ export const tr = {
   'audit.action.auth.pin_set': 'PIN belirlendi',
   'audit.action.avatar.reset': 'Avatar sıfırlandı',
   'audit.action.avatar.set': 'Avatar seçildi',
+  'audit.action.avatar.teacher_set': 'Avatar öğretmen tarafından değiştirildi',
   'audit.action.avatar.settings': 'Avatar ayarları değiştirildi',
   'audit.action.avatar_picture.send': 'Kendi avatar resmi kontrole gönderildi',
   'audit.action.avatar_picture.take_back': 'Kendi avatar resmi geri alındı',
