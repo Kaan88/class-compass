@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, SKELETON_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login } from './helpers.ts';
 
 const OCEAN = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8');
@@ -144,6 +144,43 @@ test('import a theme package (bad contrast → fix → enable), use it in a clas
     if (classId && before) await api(admin, 'PATCH', `/api/admin/classes/${classId}`, { theme: before });
     await adminCtx.close();
     await teacherCtx.close();
+  }
+});
+
+/**
+ * S56g (D-321): a school imported a theme under a key that is now a hidden skeleton's. A new package cannot
+ * take such a key, so the browser is given what the server sends for a stored one: the key in the class list
+ * and the package. The board shows the default theme until the package is there, then the package.
+ */
+test('an imported theme under the key of a hidden skeleton: the board never shows the skeleton (S56g, D-321)', async ({ browser }) => {
+  const key = SKELETON_KEYS.at(-1);
+  test.skip(key === undefined, 'no hidden skeleton is left');
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim());
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  try {
+    await login(page, 'english');
+    const defaultBg = await bg();
+    await ctx.route(/\/api\/teacher\/contexts$/u, async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as { contexts: Array<Record<string, unknown>> };
+      await route.fulfill({ response: res, json: { ...body, contexts: body.contexts.map((c) => ({ ...c, theme: key, chosenTheme: key })) } });
+    });
+    await ctx.route(`**/api/themes/custom/${key}`, async (route) => {
+      await held;
+      await route.fulfill({ json: { ...(JSON.parse(OCEAN) as object), key }, headers: { etag: `"${key}-1"` } });
+    });
+    await page.goto('/classroom');
+    await page.getByRole('button', { name: /3-A · English/u }).first().click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', key!);
+    expect(await bg()).toBe(defaultBg);
+    release();
+    await expect.poll(bg).toBe('#eef6f8');
+  } finally {
+    release();
+    await ctx.close();
   }
 });
 

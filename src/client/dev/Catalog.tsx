@@ -32,7 +32,7 @@ import { READY_MADE } from '../../shared/avatars.ts';
 import { BadgeArt } from '../achievements/icons.tsx';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { levelFor, sampleStudents } from './fixtures.ts';
-import { DEFAULT_THEME } from '../../shared/themes.ts';
+import { DEFAULT_THEME, drawnKey } from '../../shared/themes.ts';
 import { FRAME_CORNERS, FRAME_EDGES, FRAME_SURFACES, FRAME_TRIMS, type FrameCorners, type FrameEdge, type FrameTrim } from '../../shared/themePackage/engine.ts';
 import { packageFromDefinition, previewKey, registerThemePackage } from '../themes/custom.tsx';
 import { removeCustomTheme, THEMES } from '../themes/registry.ts';
@@ -271,9 +271,10 @@ export function CatalogPage() {
       {shown.map((th) =>
         (['en', 'tr'] as const).map((loc) => (
           <I18nProvider key={`${th}-${loc}`} locale={loc}>
-            <ThemeScope.Provider value={th}>
-              <PanelTitle theme={th} />
-              <div className="cc-catalog-panel" data-theme={th} data-testid={`catalog-${th}-${loc}`} lang={loc}>
+            {/* A hidden skeleton is drawn under its own key (S56g, D-321); the test id keeps the plain one. */}
+            <ThemeScope.Provider value={drawnKey(th)}>
+              <PanelTitle theme={drawnKey(th)} />
+              <div className="cc-catalog-panel" data-theme={drawnKey(th)} data-testid={`catalog-${th}-${loc}`} lang={loc}>
                 <ThemeBackdrop />
                 <ThemeDecoration size={200} />
                 <Everything />
@@ -283,7 +284,7 @@ export function CatalogPage() {
         )),
       )}
       <h2 className="cc-h2">{t('catalog.grid', { count: 20 })}</h2>
-      <div className="cc-catalog-panel" data-theme={shown[0]} data-testid="catalog-grid-20">
+      <div className="cc-catalog-panel" data-theme={drawnKey(shown[0]!)} data-testid="catalog-grid-20">
         <StudentGrid count={20} label={t('catalog.grid', { count: 20 })}>
           {grid20.map((s) => (
             <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} absent={s.absent} onAdd={() => undefined} />
@@ -291,7 +292,7 @@ export function CatalogPage() {
         </StudentGrid>
       </div>
       <h2 className="cc-h2">{t('catalog.grid', { count: 34 })}</h2>
-      <div className="cc-catalog-panel" data-theme={shown[0]} data-testid="catalog-grid-34">
+      <div className="cc-catalog-panel" data-theme={drawnKey(shown[0]!)} data-testid="catalog-grid-34">
         <StudentGrid count={34} label={t('catalog.grid', { count: 34 })}>
           {grid34.map((s) => (
             <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} absent={s.absent} onAdd={() => undefined} />

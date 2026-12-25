@@ -32,7 +32,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME, drawnKey, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
 import { api, drawSkeleton, ensurePin, login, putClassTheme } from '../helpers.ts';
 import { FIXTURES, type ReviewPatchJson } from './fixtures.ts';
 import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
@@ -108,7 +108,7 @@ async function prepareLesson(teacher: Page, ctx: Ctx, value: number) {
 async function reviewPage(browser: Browser, s: ReviewScreen, host: string, patch: ReviewPatchJson | undefined) {
   const ctx = await browser.newContext({ viewport: { width: s.viewport.width, height: s.viewport.height }, deviceScaleFactor: s.viewport.scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
   if (Number.isFinite(FIXED_NOW)) await ctx.clock.setFixedTime(FIXED_NOW);
-  const review = { level: s.level, patches: patch ? { [host]: patch } : {} };
+  const review = { level: s.level, patches: patch ? { [drawnKey(host)]: patch } : {} };
   await ctx.route('**/api/auth/me', async (route) => {
     const res = await route.fetch();
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -230,7 +230,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
           await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
           await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
           await expect(page.locator('.cc-student-card').first()).toBeVisible();
-          await expect(page.locator('html')).toHaveAttribute('data-theme', host);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(host));
           if (s.kind === 'endLesson') {
             await page.getByRole('button', { name: 'End lesson', exact: true }).click();
             await expect(page.getByTestId('end-lesson')).toBeVisible();

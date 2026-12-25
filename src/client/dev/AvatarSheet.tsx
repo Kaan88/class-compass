@@ -6,7 +6,7 @@
  * every species renders. Catalogue keys only; no student data.
  */
 import { AVATAR_COLOURS, CREATURE_FAMILIES, CREATURE_FAMILY_KEYS, CREATURE_PARTS, OPTION_NAMES, PERSON_PARTS, SKIN_TONES, describeAvatar, type CreatureFamily, type CreatureSpec, type PersonSpec } from '../../shared/avatars.ts';
-import { DEFAULT_THEME, isThemeKey } from '../../shared/themes.ts';
+import { DEFAULT_THEME, drawnKey, isThemeKey } from '../../shared/themes.ts';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { useI18n } from '../lib/i18n.tsx';
 import { ThemeScope } from '../themes/index.tsx';
@@ -69,7 +69,7 @@ function Row({ label, specs, testId }: { label: string; specs: Array<CreatureSpe
 export function AvatarSheetPage() {
   const { locale } = useI18n();
   const asked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('theme');
-  const theme = asked && isThemeKey(asked) ? asked : DEFAULT_THEME;
+  const theme = asked && isThemeKey(asked) ? drawnKey(asked) : DEFAULT_THEME;
   const colours = AVATAR_COLOURS.length;
   const name = (_family: CreatureFamily, species: string) => OPTION_NAMES[`species.${species}`]?.[locale] ?? species;
   return (

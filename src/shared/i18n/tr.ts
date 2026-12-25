@@ -747,7 +747,7 @@ export const tr = {
   'error.THEME_DRAFT_LIMIT': 'Bu öğretmenin bekleyen {limit} tema taslağı var. Önce bir yöneticinin bunları açması ya da silmesi gerekir.',
   'error.THEME_DRAFTS_SCHOOL_LIMIT': 'Öğretmenlerin bekleyen {limit} tema taslağı var. Önce bir yöneticinin bunları açması ya da silmesi gerekir.',
   'error.THEME_LIMIT': 'Okul tutabileceği en çok sayıda içe aktarılan temaya ulaştı. Önce birini silin.',
-  'error.THEME_KEY_BUILTIN': 'Bu anahtar artık hazır bir temanın; bu yüzden içe aktarılan tema kullanılmıyor. Temayı dışa aktarabilir ya da silebilirsiniz.',
+  'error.THEME_KEY_BUILTIN': 'Bu anahtar artık hazır bir temanın; bu yüzden içe aktarılan tema kullanılmıyor. Kullanmak için temayı dışa aktarıp başka bir anahtarla içe aktarın.',
   'error.THEME_KEY_MISMATCH': 'Dosyadaki anahtar bu temanın anahtarı değil.',
   'error.BAD_PERIOD': 'Başlangıç tarihi bitiş tarihinden sonra olamaz.',
   'error.PERIOD_TOO_LONG': 'Daha kısa bir dönem seçin (en fazla yaklaşık iki yıl).',

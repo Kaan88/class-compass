@@ -754,7 +754,7 @@ export const en = {
   'error.THEME_DRAFT_LIMIT': 'This teacher already has {limit} theme drafts waiting. An administrator can enable or delete them first.',
   'error.THEME_DRAFTS_SCHOOL_LIMIT': 'Teachers already have {limit} theme drafts waiting. An administrator can enable or delete them first.',
   'error.THEME_LIMIT': 'The school has the most imported themes it can keep. Delete one first.',
-  'error.THEME_KEY_BUILTIN': 'This key now belongs to a built-in theme, so the imported theme is not used. You can export it, or delete it.',
+  'error.THEME_KEY_BUILTIN': 'This key now belongs to a built-in theme, so the imported theme is not used. To use it, export it and import it with another key.',
   'error.THEME_KEY_MISMATCH': 'The key in the file is not the key of this theme.',
   'error.BAD_PERIOD': 'The start date must be on or before the end date.',
   'error.PERIOD_TOO_LONG': 'Choose a shorter period (at most about two years).',

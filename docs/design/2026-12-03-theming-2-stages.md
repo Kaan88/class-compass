@@ -114,7 +114,7 @@ Checked on `origin/main` at 363a5d1a.
 
 ## 3. Choices this brief makes (the review or the owner may change them)
 
-1. **Keys.** `explorer` (kept, so classes on it stay), `deepsea`, `football`, `arena`, `popstage` and **`strawberry-milk`**. The last is the production package's own key, so production classes that use it keep their choice with no fallback. The purge deletes that `custom_themes` row in the same migration.
+1. **Keys.** `explorer` (kept, so classes on it stay), `deepsea`, `football`, `arena`, `popstage` and **`strawberry-milk`**. The last is the production package's own key, so production classes that use it keep their choice with no fallback: the imported theme stays in use while the built-in is a skeleton (S56g), and the finished built-in takes over with S57f. The purge deletes that `custom_themes` row in the same migration.
 2. **Default.** `DEFAULT_THEME = 'explorer'` from S58a. The `classes.theme` column default stays `'classroom'` (inert: every insert writes a value). The purge rewrites the rows.
 3. **Built-ins are code-defined picture themes** (`src/client/themes/<key>/index.ts`, `tokens.ts`, `pictures.ts`, `pictures/*.webp`), imported through Vite. Their slot map uses **exactly** the v2 slot names of section 4.2, so S59 can re-express them as bundles with no visible change. This keeps format v2 and storage off the switchover's critical path.
 4. **Between the switchover and S59, packages are recolour packages** (field list in S58a). Import keeps colours, typography, shape, the v2 outline presets, level, motion, sounds and sets; `art`, `scene`, the v1 `frame`, `ambient` and `mascotFrom` are dropped with EN/TR warnings (merged design 3.8, "after step 5"). `base` must be one of the six keys, and pictures come from the base. The validator warns when the package palette is far from the base pictures' palette. Teacher Assistant drafts keep working in this reduced form.
@@ -358,7 +358,8 @@ S55. Ask the owner whether to deploy them to production first (section 9), so th
 only Theming 2 and is easier to roll back.
 
 **Production freeze.** Waves 0 and 1 keep main deployable: the skeletons are hidden from every picker,
-refused for writes and left out of the AI tools' key lists (S56g), the v2 engine draws nothing for a theme
+refused for writes and left out of the AI tools' key lists (S56g), a theme a school imported under one of
+their keys stays in use (D-321), the v2 engine draws nothing for a theme
 without `pictures`, and Simple look shows only for picture themes (S56f). The freeze starts when the
 **first S57 stage lands** (Explorer changes, and accepted themes become pickable) and ends with S58b.
 Production keeps its commit in that window. A production hotfix then needs the owner's word and follows
@@ -477,8 +478,8 @@ production stays deployable.
 
 **Scope**
 - `THEME_KEYS = ['explorer', 'animals', 'classroom', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk']`; registry entries; five **skeleton** folders: `index.ts`, `tokens.ts` (a **full, validated** palette derived from the art folder's `tokens.json`: border, border-strong, focus, accent-soft, `level-*` and the rest; every WCAG pair passing; the hue rule at the S56a outcome), `acceptance.ts` with `skeleton: true`, level Calm, no pictures, no `art.tsx`.
-- **Hidden while skeleton:** a shared `SKELETON_KEYS` list in `shared/themes.ts` (one key per line; each S57 stage deletes its own line). Skeleton keys are left out of `pickerThemes()`, the admin and teacher pickers, `assertThemeUsable` (writes refused), the package `base` and `mascotFrom` enums offered to the AI tools (`theme_schema` `builtInThemes`) and the Assistant's text. Reads of a skeleton key fall back like any unknown key.
-- **Built-in wins**, for reads and writes: a stored package whose key is now built-in (`strawberry-milk` on the test site) is ignored by the client and server, and delete, enable, disable and replace on such a key never move classes (they leave them alone or refuse with a translated reason).
+- **Hidden while skeleton:** a shared `SKELETON_KEYS` list in `shared/themes.ts` (one key per line; each S57 stage deletes its own line). Skeleton keys are left out of `pickerThemes()`, the admin and teacher pickers, `assertThemeUsable` (writes refused), the package `base` and `mascotFrom` enums offered to the AI tools (`theme_schema` `builtInThemes`) and the Assistant's text. Reads of a skeleton key fall back like any unknown key, unless a package is stored under it (next point).
+- **A finished built-in wins** (amended by the S56g review, D-321), for reads and writes: a stored package whose key a finished built-in has is ignored by the client and server; enable, disable and replace are refused with a translated reason, and delete moves no class. **While the key is in `SKELETON_KEYS`, a package already stored under it (`strawberry-milk` on live sites) stays an ordinary imported theme** in every way: served, offered, counted, managed, and usable for class writes and the rollover. A new package under any built-in key is refused. One shared rule, `builtinWins`; the client draws a skeleton only under `drawnKey`.
 - `tests/client/themes.test.tsx` updated for picture and skeleton themes: files required per kind (`art.tsx` only for v1 themes, `pictures.ts` for picture themes), illustrations and poses checked by slots for picture themes, every WCAG pair for all.
 - `npm run docs:theming` and `npm run docs:theme-examples`: commit the regenerated schema, generated THEMING.md tables and the five skeleton examples (they become AI resources on the test site; mark them "skeleton" in their description). `client/themes/custom.tsx` `packageFromDefinition` exports a definition with `outline` and no v1 `frame` (needed by every S57 example).
 - The six e2e loops over `THEME_KEYS` (`avatar-sheets`, `catalog`, `classroom-overlap`, `theme-builtins`, `usability-screens`, `visual`): skeletons included where the loop checks layout, skipped where it checks looks. Visual: add the skeleton boards' pairs (replaced by S57); look at each.
@@ -486,16 +487,16 @@ production stays deployable.
 
 **Out of scope.** Pictures, frames, the default, deleting anything.
 
-**Tests.** `tests/client/themes.test.tsx`, `tests/server/themes.test.ts` (a stored `strawberry-milk` package is ignored; delete, enable, disable and replace on it leave classes alone; a skeleton key is refused for a class write and absent from pickers and `theme_schema`), `theme-examples` and `theming` drift, `mcp-themes`, `lint-rules`, `i18n-split`, the six e2e loops, `visual`.
+**Tests.** `tests/client/themes.test.tsx`, `tests/server/themes.test.ts` (a skeleton key without a package is refused for a class write and absent from pickers and `theme_schema`), `theme-key-skeleton` and `theme-key-finished` in `tests/server` and `tests/client` (a stored `strawberry-milk` package stays in use while the key is a skeleton, rollover included; it is ignored, and changes to it leave classes alone, once the built-in is finished), `theme-examples` and `theming` drift, `mcp-themes`, `lint-rules`, `i18n-split`, the six e2e loops, `visual`.
 
 **Visual gate.** None (skeletons). Look at each new baseline.
 
 **Docs and ROADMAP.** OPERATIONS hotfix procedure; EXTENDING "Add a theme" notes the skeleton step; tick S56g boxes.
 
 **Decisions**
-- **D-321** The six built-in keys (`explorer` and `strawberry-milk` reused), registered early as hidden skeletons with full palettes; a built-in wins over a stored package of the same key for reads and writes until the purge; the production freeze starts with the first S57 merge, and the hotfix procedure.
+- **D-321** The six built-in keys (`explorer` and `strawberry-milk` reused), registered early as hidden skeletons with full palettes; a finished built-in wins over a stored package of the same key for reads and writes until the purge, and while the key is a skeleton the stored package stays in use; the production freeze starts with the first S57 merge, and the hotfix procedure.
 
-**Deploy.** Test site after review; production may take it (skeletons hidden).
+**Deploy.** Test site after review; production may take it (skeletons hidden, an imported `strawberry-milk` unchanged). Do not delete that package (OPERATIONS).
 
 ---
 
@@ -820,6 +821,11 @@ and are precached sensibly.
 
 - Pamuk's poses from ~510 KB each to ≤ 64 KB at 512²: check the gouache grain and the 64 px thought bubble and eyelids by eye. Strip: bottom crop that keeps the rainbow and the sun.
 - Gate at Full: the Deep Sea Full layout (`A/shots4/deepsea-classroom-full.png`) with the whole look of `A/strawberry/_board-preview.png` (meadow, scallop, candyStripe, stars, berry and blossom counter pieces, the sprig band where the free zone allows). At the Balanced override: the Deep Sea Balanced layout with the preview's Balanced parts (square counters, no band picture). `_card-options.png` (scallop, stripe, star), `_old-vs-new.png` (recognisable to the teacher who made the original). Phone: the Deep Sea phone layout with the bottom strip crop. The scallop on a real projector stays a device box.
+- **The handover from the imported theme (D-321).** Deleting `strawberry-milk` from `SKELETON_KEYS` is what makes the built-in win over the package a school has stored under the key; no other code changes. When the line goes, check:
+  1. `theme-key-finished` and `theme-key-skeleton` (server and client) pass unchanged, and `strawberry-milk` is once in every picker.
+  2. With a package stored under the key (as in those tests): a class, a student page and the board that store it show the built-in, also when the package was switched off; "Used by" reads 0; the row has its note; enable, disable and replace are refused; the year rollover works.
+  3. The built-in beside the package on the same board: the teacher's classes change from one to the other at the deploy, so the owner sees both first.
+  4. OPERATIONS → "Before S57f reaches such a site" is still true, and the owner is told which classes change. The `custom_themes` row stays until S58a, because a rollback needs it.
 - **D-336** Strawberry Milk built-in: the field table above, the accent and danger pair, scallop values.
 
 ---

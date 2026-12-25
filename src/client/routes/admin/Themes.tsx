@@ -15,7 +15,7 @@ import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
 import { OPTION_NAMES } from '../../../shared/avatars.ts';
-import { DEFAULT_THEME, isBuiltinTheme } from '../../../shared/themes.ts';
+import { builtinWins, DEFAULT_THEME } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { PACKAGE_LIMITS, SCENE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { ApiError, call } from '../../lib/api.ts';
@@ -790,8 +790,8 @@ export function ThemesPage() {
                       {t('themes.proposedBy', { name: r.proposedBy.name })}
                     </span>
                   ) : null}
-                  {/* S56g (D-321): a built-in theme has taken this key; the package can only be exported or deleted. */}
-                  {isBuiltinTheme(r.key) ? (
+                  {/* S56g (D-321): a finished built-in theme has taken this key; the package can only be exported or deleted. */}
+                  {builtinWins(r.key) ? (
                     <span className="cc-muted" style={{ display: 'block' }} data-testid={`theme-builtin-key-${r.key}`}>
                       {t('themes.builtinKey')}
                     </span>
@@ -812,7 +812,7 @@ export function ThemesPage() {
                   <Button size="small" onPress={() => void showPreview(r.key)}>
                     {t('themes.action.preview')}
                   </Button>
-                  {isBuiltinTheme(r.key) ? null : r.status === 'enabled' ? (
+                  {builtinWins(r.key) ? null : r.status === 'enabled' ? (
                     <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                       {t('themes.action.disable')}
                     </Button>
@@ -844,7 +844,7 @@ export function ThemesPage() {
           focusRequest={previewFocus}
           actions={linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
-              {isBuiltinTheme(linked.key) ? (
+              {builtinWins(linked.key) ? (
                 <span className="cc-muted">{t('themes.builtinKey')}</span>
               ) : (
                 <Button size="small" variant="primary" onPress={() => void enableLinked(linked)} data-testid="theme-preview-enable">

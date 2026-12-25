@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AAA, contrast, contrastFailures, hueFailures } from '../../src/client/themes/contrast.ts';
 import { allThemesCss, animationName } from '../../src/client/themes/css.ts';
-import { pickerThemes, SELECTABLE_THEMES, THEME_LIST, THEMES } from '../../src/client/themes/registry.ts';
+import { allThemeDefinitions, pickerThemes, SELECTABLE_THEMES, THEME_LIST, THEMES, themeOf } from '../../src/client/themes/registry.ts';
 import { soundLength } from '../../src/client/themes/sound.ts';
 import { NOTE_GAIN_CAP, outputPeakDb } from '../../src/client/themes/soundManager.ts';
 import { ART_LIMITS, MOTION_LIMITS, SOUND_LIMITS, STYLE_LIMITS } from '../../src/shared/themePackage/limits.ts';
@@ -22,7 +22,7 @@ import { opacityTurns } from '../../src/shared/themePackage/motion.ts';
 import { soundPackProblems } from '../../src/shared/themePackage/sound.ts';
 import { ILLUSTRATIONS, MASCOT_POSES, MOTIONS, SOUND_EVENTS } from '../../src/client/themes/types.ts';
 import { en, tr } from '../messages.ts';
-import { DEFAULT_THEME, SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS, isSelectableTheme, isSkeletonTheme, isThemeKey } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME, drawnKey, SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS, isSelectableTheme, isSkeletonTheme, isThemeKey, isThemeSlug } from '../../src/shared/themes.ts';
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { ILLUSTRATION_POSE_FALLBACK } from '../../src/shared/themePackage/slots.ts';
 import { Theme } from '../../src/shared/contracts/school.ts';
@@ -60,9 +60,15 @@ describe('theme registry', () => {
     for (const k of SKELETON_KEYS) {
       expect(isThemeKey(k), k).toBe(true);
       expect(isSelectableTheme(k), k).toBe(false);
+      // Its plain key shows the default theme; it is drawn only under a key no class can store.
+      expect(themeOf(k).key, k).toBe(DEFAULT_THEME);
+      expect(themeOf(drawnKey(k)).colors, k).toBe(THEMES[k].colors);
+      expect(isThemeSlug(drawnKey(k)), k).toBe(false);
+      expect(allThemeDefinitions().map((d) => d.key), k).not.toContain(k);
       // Neither a base nor a mascot source of a package: it has no art to lend.
       expect(ThemePackage.shape.base.safeParse(k).success, k).toBe(false);
     }
+    for (const k of SELECTABLE_THEME_KEYS) expect([drawnKey(k), themeOf(k).key], k).toEqual([k, k]);
     for (const k of SELECTABLE_THEME_KEYS) expect(ThemePackage.shape.base.safeParse(k).success, k).toBe(true);
   });
 
@@ -132,8 +138,8 @@ describe.each(THEME_LIST.map((d) => [d.key, d] as const))('theme %s', (_key, def
       expect(reduced.keyframes).toMatch(/opacity/);
       // No flashing (WCAG 2.3.1): opacity may change direction at most once.
       expect(opacityTurns(full.keyframes)).toBeLessThanOrEqual(MOTION_LIMITS.maxOpacityTurns);
-      expect(css).toContain(`@keyframes ${animationName(def.key, m, false)}`);
-      expect(css).toContain(`@keyframes ${animationName(def.key, m, true)}`);
+      expect(css).toContain(`@keyframes ${animationName(drawnKey(def.key), m, false)}`);
+      expect(css).toContain(`@keyframes ${animationName(drawnKey(def.key), m, true)}`);
     }
   });
 

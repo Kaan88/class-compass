@@ -392,7 +392,8 @@ theme's colours, typography, shape, motion or sounds.
 The files of `deepsea`, `football`, `arena`, `popstage` and `strawberry-milk` are **skeletons** (S56g,
 D-321): the palettes of coming built-in themes, without pictures or a frame. Those themes cannot be
 chosen, exported or used as a `base` yet, so do not start a package from them. The token table above
-shows their colours too.
+shows their colours too. A theme the school had already imported under one of these keys stays in use
+until the built-in is finished; a new package cannot take such a key.
 
 [peppermint-snow-day](examples/peppermint-snow-day.theme.json) (S17a, D-166) is the example of the
 theme engine: a reindeer mascot and snowy pictures, a three-layer village scene (far hills, fir trees,

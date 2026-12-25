@@ -504,6 +504,8 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
   });
   const [error, setError] = useState<string | null>(null);
   const set = (p: Partial<ClassDraft>) => setD((x) => ({ ...x, ...p }));
+  // The stored choice cannot be used now (D-158): the picker says so, and the preview shows what the class shows.
+  const themeOff = cls !== undefined && !cls.themeAvailable && d.theme === cls.theme;
   return (
     <form
       className="cc-stack"
@@ -545,11 +547,11 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
         <TextField label={t('classes.name')} value={d.name} onChange={(v) => set({ name: v })} isRequired placeholder="3-A" />
         <TextField label={t('classes.grade')} description={t('classes.gradeHint')} placeholder="3" value={d.grade} onChange={(v) => set({ grade: v.replace(/\D/g, '') })} inputMode="numeric" />
       </div>
-      <ThemePicker label={t('classes.theme')} value={d.theme} onChange={(v) => set({ theme: v })} switchedOff={cls !== undefined && !cls.themeAvailable && d.theme === cls.theme} />
+      <ThemePicker label={t('classes.theme')} value={d.theme} onChange={(v) => set({ theme: v })} switchedOff={themeOff} />
       {/* The large preview is folded away inside the dialog so the form's buttons stay close. */}
       <details className="cc-theme-details">
         <summary>{t('classes.themePreview')}</summary>
-        <ThemePreview theme={d.theme} />
+        <ThemePreview theme={themeOff ? DEFAULT_THEME : d.theme} />
       </details>
       <TextField label={t('classes.timezone')} description={t('classes.timezoneHint')} value={d.timezone} onChange={(v) => set({ timezone: v })} placeholder="Europe/Istanbul" />
       <ClassLanguageSelect value={d} onChange={(v) => set(v)} />

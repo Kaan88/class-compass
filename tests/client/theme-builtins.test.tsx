@@ -25,7 +25,7 @@ import { outputPeakDb, SOUND_LIMITS } from '../../src/shared/themePackage/limits
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { makeSoundPack, notePartials, partialsPeak, soundPackProblems, SOUND_VOICES } from '../../src/shared/themePackage/sound.ts';
 import { COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type ToneNote } from '../../src/shared/themePackage/tokens.ts';
-import { isSkeletonTheme, SKELETON_KEYS } from '../../src/shared/themes.ts';
+import { drawnKey, isSkeletonTheme, SKELETON_KEYS } from '../../src/shared/themes.ts';
 import { parseSceneSvg, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -358,9 +358,9 @@ describe('theme acceptance data (S56a, D-320)', () => {
 
   it('every acceptance.ts in a theme folder matches its registered definition', async () => {
     const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
-    const { themeOf, allThemeDefinitions } = await import('../../src/client/themes/registry.ts');
+    const { themeOf, THEME_LIST } = await import('../../src/client/themes/registry.ts');
     const { en, tr } = await import('../messages.ts');
-    const ctx = { themes: allThemeDefinitions(), messages: { en, tr } };
+    const ctx = { themes: THEME_LIST, messages: { en, tr } };
     const folders = readdirSync(THEMES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(THEMES_DIR, d.name, 'acceptance.ts')));
     // Every hidden skeleton has its file, and the flag agrees with SKELETON_KEYS (S56g, D-321).
     for (const k of SKELETON_KEYS) expect(folders.map((d) => d.name)).toContain(k);
@@ -368,9 +368,9 @@ describe('theme acceptance data (S56a, D-320)', () => {
       const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, d.name, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
       expect(acceptance.key, d.name).toBe(d.name);
       expect(acceptance.skeleton, d.name).toBe(isSkeletonTheme(d.name));
-      const def = themeOf(acceptance.key);
-      expect(def.key, `${d.name} is registered`).toBe(acceptance.key);
-      expect(acceptanceProblems(def, acceptance, ctx), d.name).toEqual([]);
+      const def = themeOf(drawnKey(acceptance.key));
+      expect(def.key, `${d.name} is registered`).toBe(drawnKey(acceptance.key));
+      expect(acceptanceProblems({ ...def, key: acceptance.key as typeof def.key }, acceptance, ctx), d.name).toEqual([]);
     }
   });
 

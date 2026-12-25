@@ -261,25 +261,34 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
 });
 
 describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
-  it.each([['en', en], ['tr', tr]] as const)('lists only finished built-in themes, and a package whose key is now a built-in’s can only be previewed, exported or deleted (%s)', async (locale, messages) => {
-    themes = [summary({ key: 'strawberry-milk', status: 'enabled' }), summary({ status: 'enabled' })];
+  it.each([['en', en], ['tr', tr]] as const)('lists only finished built-in themes, and a package whose key a finished built-in has can only be previewed, exported or deleted (%s)', async (locale, messages) => {
+    themes = [summary({ key: 'explorer', status: 'enabled' }), summary({ status: 'enabled' })];
     render(wrap(locale));
-    expect((await screen.findByTestId('theme-builtin-key-strawberry-milk')).textContent).toBe(messages['themes.builtinKey']);
+    expect((await screen.findByTestId('theme-builtin-key-explorer')).textContent).toBe(messages['themes.builtinKey']);
     // One Disable button: the other package's. No Enable for either.
     expect(screen.getAllByRole('button', { name: messages['themes.action.disable'] })).toHaveLength(1);
-    expect(screen.queryByTestId('theme-enable-strawberry-milk')).toBeNull();
+    expect(screen.queryByTestId('theme-enable-explorer')).toBeNull();
     expect(screen.getAllByRole('button', { name: new RegExp(messages['themes.action.delete'], 'u') })).toHaveLength(2);
     for (const key of SELECTABLE_THEME_KEYS) expect(screen.getByTestId(`theme-preview-${key}`)).toBeTruthy();
     for (const key of SKELETON_KEYS) expect(screen.queryByTestId(`theme-preview-${key}`)).toBeNull();
   });
 
   it('a link to a waiting draft of such a key says why it cannot be enabled and still offers Delete', async () => {
-    themes = [summary({ key: 'strawberry-milk' })];
-    search = { draft: 'strawberry-milk' };
+    themes = [summary({ key: 'explorer' })];
+    search = { draft: 'explorer' };
     render(wrap('en'));
     const decide = await screen.findByTestId('theme-preview-decide');
     expect(decide.textContent).toContain(en['themes.builtinKey']);
     expect(within(decide).queryByTestId('theme-preview-enable')).toBeNull();
     expect(within(decide).getByTestId('theme-preview-delete')).toBeTruthy();
+  });
+
+  it('a package stored under a hidden skeleton’s key is an ordinary imported theme: no note, Disable or Enable as usual', async () => {
+    themes = SKELETON_KEYS.map((key, i) => summary({ key, status: i % 2 ? 'enabled' : 'disabled' }));
+    render(wrap('en'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: new RegExp(en['themes.action.delete'], 'u') })).toHaveLength(SKELETON_KEYS.length));
+    for (const key of SKELETON_KEYS) expect(screen.queryByTestId(`theme-builtin-key-${key}`), key).toBeNull();
+    expect(screen.queryAllByRole('button', { name: en['themes.action.disable'] })).toHaveLength(themes.filter((x) => x.status === 'enabled').length);
+    expect(screen.queryAllByRole('button', { name: en['themes.action.enable'] })).toHaveLength(themes.filter((x) => x.status === 'disabled').length);
   });
 });

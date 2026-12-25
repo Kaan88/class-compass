@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, SELECTABLE_THEME_KEYS, THEME_KEYS } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, drawnKey, SELECTABLE_THEME_KEYS, THEME_KEYS } from '../src/shared/themes.ts';
 import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
 import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
 
@@ -428,7 +428,7 @@ test('phone dock: every button whole and on no other, folded and opened (S23b, D
           await login(page, 'english');
           await page.goto('/classroom');
           await page.getByRole('button', { name: /^3-A · /u }).first().click();
-          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
           const dock = page.getByTestId('lesson-dock');
           await expect(dock).toBeVisible();
           await expect(page.locator('.cc-student-card').first()).toBeVisible();

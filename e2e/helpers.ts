@@ -1,5 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { isSkeletonTheme } from '../src/shared/themes.ts';
+import { drawnKey, isSkeletonTheme } from '../src/shared/themes.ts';
 
 /** Fixed, test-only password of every demo account (see e2e/server.ts). Fictional data only. */
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'e2e-only-Passw0rd!';
@@ -327,8 +327,9 @@ export async function putClassTheme(admin: Page, classId: string, theme: string)
 const CONTEXTS_URL = /\/api\/teacher\/contexts$/u;
 /**
  * Makes the classroom of this page or browser context draw `theme` when it is a hidden skeleton, by naming
- * it in the class list the page receives (test only: the server never sends a skeleton). For any other key
- * it removes that again. Call it before the page loads the classroom.
+ * the key it is drawn under (`drawnKey`, also the page's `data-theme`) in the class list the page receives
+ * (test only: the server never sends that key). For any other key it removes that again. Call it before the
+ * page loads the classroom.
  */
 export async function drawSkeleton(target: Page | BrowserContext, theme: string): Promise<void> {
   await target.unroute(CONTEXTS_URL);
@@ -337,7 +338,7 @@ export async function drawSkeleton(target: Page | BrowserContext, theme: string)
     try {
       const res = await route.fetch();
       const body = (await res.json()) as { contexts?: Array<Record<string, unknown>> };
-      await route.fulfill({ response: res, json: body.contexts ? { ...body, contexts: body.contexts.map((c) => ({ ...c, theme })) } : body });
+      await route.fulfill({ response: res, json: body.contexts ? { ...body, contexts: body.contexts.map((c) => ({ ...c, theme: drawnKey(theme) })) } : body });
     } catch {
       // The page closed while its class list was on the way.
     }

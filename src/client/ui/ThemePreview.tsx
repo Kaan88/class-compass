@@ -61,9 +61,9 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
 
 /**
  * Theme choice as a radio group; each option shows a small live preview. Lists every built-in theme
- * and the school's enabled imported themes (S14g, D-158). `switchedOff`: `value` is an imported theme
- * that is not enabled now; no option is checked and a note says the default is shown until it is
- * enabled again (choosing an option replaces it).
+ * and the school's enabled imported themes (S14g, D-158). `switchedOff`: `value` cannot be used now (an
+ * imported theme that is not enabled, or a hidden skeleton's key with no imported theme stored under it,
+ * S56g); no option is checked and a note says the default is shown (choosing an option replaces it).
  */
 export function ThemePicker({ value, onChange, label, switchedOff = false }: { value: ThemeKey; onChange: (t: ThemeKey) => void; label: string; switchedOff?: boolean }) {
   const { t } = useI18n();

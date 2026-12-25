@@ -18,7 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { availableThemes } from '../../shared/contracts/themes.ts';
 import { translate, type Locale } from '../../shared/i18n/index.ts';
-import { DEFAULT_THEME, isSkeletonTheme, isThemeKey, type BuiltinThemeKey } from '../../shared/themes.ts';
+import { builtinWins, DEFAULT_THEME, isSkeletonTheme, type BuiltinThemeKey } from '../../shared/themes.ts';
 import { presetMotion, presetOf, EASINGS, motionPresetNames, type Easing } from '../../shared/themePackage/motion.ts';
 import { FONT_PRESETS, presetName, SHADOW_PRESETS, type FontPreset, type ShadowPreset } from '../../shared/themePackage/presets.ts';
 import { StoredThemePackage, THEME_PACKAGE_FORMAT, THEME_PACKAGE_VERSION, type ThemePackage, type ThemePackageSounds } from '../../shared/themePackage/schema.ts';
@@ -52,12 +52,12 @@ const em = (n: number) => (n === 0 ? 'normal' : `${n}em`);
 /** A complete theme definition from a stored package, or null when it does not parse. */
 export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: string): ThemeDefinition | null {
   const parsed = StoredThemePackage.safeParse(raw);
-  // A built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
-  if (!parsed.success || (status !== 'preview' && isThemeKey(parsed.data.key))) return null;
+  // A finished built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
+  if (!parsed.success || (status !== 'preview' && builtinWins(parsed.data.key))) return null;
   const pkg = parsed.data;
   const themeKey = key ?? (status === 'preview' ? previewKey(pkg.key) : pkg.key);
   // A preview is drawn only under a preview key, and anything else never under one.
-  if (!(status === 'preview' ? PREVIEW_KEY : SLUG_KEY).test(themeKey) || isThemeKey(themeKey)) return null;
+  if (!(status === 'preview' ? PREVIEW_KEY : SLUG_KEY).test(themeKey) || builtinWins(themeKey)) return null;
   const base = THEMES[pkg.base];
   const own = Object.fromEntries(PACKAGE_COLOR_TOKENS.flatMap((t) => (pkg.colors[t] ? [[t, pkg.colors[t]]] : [])));
   // Optional tokens the package left out follow its own colours (S17a: scene-scrim = its surface).

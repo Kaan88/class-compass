@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { THEME_KEYS } from '../src/shared/themes.ts';
+import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
 import { api, drawSkeleton, ensurePin, login, PIN, putClassTheme, studentLinkUrl, withVoices } from './helpers.ts';
 
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
@@ -185,7 +185,7 @@ for (const { theme, lang } of boards) {
       await page.getByRole('button', { name: /3-A · (English|İngilizce)/u }).first().click();
       await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
       await expect(page.locator('.cc-student-card').first()).toBeVisible();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
       await snap(page, `classroom-${theme}-${lang}`);
     } finally {
       await endActiveLessons(page).catch(() => undefined);

@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allThemesCss, safeValue, themeCss, themeTokens } from '../../src/client/themes/css.ts';
 import { definitionFromPackage, loadThemePackage, packageFromDefinition, previewKey, registerThemePackage, resetThemeLoader, THEME_RECHECK_MS } from '../../src/client/themes/custom.tsx';
-import { getCustomTheme, pickerThemes, removeCustomTheme, THEME_LIST, themeOf } from '../../src/client/themes/registry.ts';
+import { getCustomTheme, pickerThemes, removeCustomTheme, THEME_LIST, THEMES, themeOf } from '../../src/client/themes/registry.ts';
 import { SvgTree } from '../../src/client/themes/SvgTree.tsx';
 import { MASCOT_POSES } from '../../src/client/themes/types.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
@@ -237,7 +237,7 @@ describe('package validator', () => {
   });
 });
 
-describe('export of Theming 2 themes and packages under a built-in key (S56g, D-321)', () => {
+describe('export of Theming 2 themes (S56g, D-321)', () => {
   const copyOf = (_l: string, name: string) => name;
 
   it('a theme with an outline and no v1 frame exports a valid package without a frame, radii in rem', () => {
@@ -260,17 +260,7 @@ describe('export of Theming 2 themes and packages under a built-in key (S56g, D-
   });
 
   it('a skeleton exports with the default theme as its base (it has no art to lend)', () => {
-    for (const k of SKELETON_KEYS) expect(packageFromDefinition(themeOf(k), { key: `${k}-copy`, copyOf }).base).toBe(DEFAULT_THEME);
-  });
-
-  it('a stored package whose key is now a built-in’s never becomes a live theme; the built-in stays; it can still be previewed', () => {
-    const stored = { ...ocean(), key: 'strawberry-milk' };
-    expect(definitionFromPackage(stored, 'enabled')).toBeNull();
-    expect(registerThemePackage(stored, 'enabled')).toBeNull();
-    expect(getCustomTheme('strawberry-milk')).toBeUndefined();
-    expect(themeOf('strawberry-milk').custom).toBeUndefined();
-    expect(pickerThemes().map((d) => d.key)).not.toContain('strawberry-milk');
-    expect(definitionFromPackage(stored, 'preview')?.key).toBe(previewKey('strawberry-milk'));
+    for (const k of SKELETON_KEYS) expect(packageFromDefinition(THEMES[k], { key: `${k}-copy`, copyOf }).base).toBe(DEFAULT_THEME);
   });
 });
 

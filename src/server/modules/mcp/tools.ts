@@ -262,7 +262,8 @@ const exportTheme = handTool({
   input: z.object({ key: ThemeSlug }),
   output: z.object({ package: T.PackageDto.meta(pii('label')), note: z.string().meta(pii('none')) }),
   run: async (env, input) => {
-    // A hidden skeleton is not offered (S56g, D-321): its key answers like an unknown one.
+    // A hidden skeleton is not offered (S56g, D-321): its key answers like any imported theme's, so with the
+    // school's own package stored under it, else as unknown.
     if (isSelectableTheme(input.key)) {
       const pkg = readExample(input.key);
       if (!pkg) throw new AppError('NOT_FOUND', 'The built-in theme package file is missing from this server', { reason: 'THEME_EXAMPLE_MISSING' });

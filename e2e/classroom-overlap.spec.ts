@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { QUOTES_EN, QUOTES_TR } from '../src/shared/quotes.ts';
-import { THEME_KEYS } from '../src/shared/themes.ts';
+import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
 import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
 
 const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
@@ -242,7 +242,7 @@ async function topBarMatrix(browser: Browser, long: boolean) {
         await drawSkeleton(teacher, theme);
         await teacher.setViewportSize({ width: 375, height: 812 });
         await open3A(teacher, className);
-        await expect(teacher.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(teacher.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
         await expect(teacher.getByTestId('lesson-dashboard')).toBeVisible();
         await expect(teacher.getByTestId('topbar-date')).toBeVisible();
         for (const width of [320, 375, 414]) {

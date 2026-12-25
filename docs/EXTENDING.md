@@ -242,11 +242,12 @@ theme writes, the package `base` and `mascotFrom` lists and the AI tools. To fin
 folder, set `skeleton: false` in `acceptance.ts`, delete its line from `SKELETON_KEYS`, and run
 `npm run docs:theming` and `npm run docs:theme-examples`. Loop over `SELECTABLE_THEME_KEYS` where people
 choose or look at themes, and over `THEME_KEYS` where every registered theme must hold (tokens, contrast,
-layout). In e2e, `putClassTheme` and `drawSkeleton` (`e2e/helpers.ts`) show a skeleton on the board.
+layout). A skeleton is drawn only under `drawnKey(key)` (the catalogue, the tests); in e2e,
+`putClassTheme` and `drawSkeleton` (`e2e/helpers.ts`) show it on the board.
 
-**A built-in wins over an imported theme with the same key** (D-321). Before you add a key, check
-whether a school has imported a package under it: its classes then show the built-in, or the default
-theme while the key is a skeleton.
+**A finished built-in wins over an imported theme with the same key** (`builtinWins`, D-321). Before you
+add a key, check whether a school has imported a package under it. While the key is a skeleton its classes
+keep that package; from the deploy that finishes the theme they show the built-in.
 
 ### Slots
 
