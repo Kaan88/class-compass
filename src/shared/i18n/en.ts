@@ -52,7 +52,7 @@ export const en = {
   'theme.football.description': 'A daisy-dotted pitch with Bramble the hedgehog in goal.',
   'theme.football.mascot': 'Bramble the hedgehog',
   'theme.arena': 'Arena',
-  'theme.arena.description': 'A bright foam-block court with Tavi the leaf-eared runner.',
+  'theme.arena.description': 'A bright play court with soft, curved rails and Tavi the leaf-eared runner.',
   'theme.arena.mascot': 'Tavi the court runner',
   'theme.popstage': 'Pop Stage',
   'theme.popstage.description': 'Footlights, hearts and glints with Luma the rabbit.',

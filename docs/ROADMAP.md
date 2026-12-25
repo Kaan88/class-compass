@@ -877,14 +877,18 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
 - [ ] S57b: the owner signs off Deep Sea's first hall board render
 - [x] S57c Football (D-333; built, tested and compared with the mockups by the builder agent, waiting for review)
-- [ ] S57c: an independent review of the build and its sheets
+- [x] S57c: an independent review of the build and its sheets (at 70d87201; its one blocker, the cropped goals, was fixed after it)
 - [ ] S57c: the Linux baselines of `classroom-football-en` (display and phone)
-- [ ] S57c: the owner chooses the lesson card's edge, 3 px softWave (built) or straight, from the sheet that shows both
+- [x] S57c: the owner chose the lesson card's edge: 3 px softWave stays (2026-12-25)
 - [x] S57c: both goals stay whole in the scene on 16:9 and 4:3 screens (`sceneEdges`, D-333)
 - [ ] Hall board: with reduced motion the names of a place shared by many shrink to about 4 px, in every theme (found in S57c, see its Done note)
 - [ ] S57c: the owner signs off Football's first hall board render
 - [ ] S57c: the owner looks at Football on the classroom PC and projector ("matches or improves")
-- [ ] S57d Arena
+- [x] S57d Arena (D-334; built, tested and compared with the mockups by the builder agent)
+- [x] S57d: an independent review of the build and its sheets (at 0327c567, nothing blocking; the student strip and the pattern strength were changed after it)
+- [ ] S57d: the Linux baselines of its two pictures, `classroom-arena-en` on display and phone
+- [ ] S57d: the owner signs off Arena's first hall board render
+- [ ] S57d: the owner looks at Arena on the classroom PC and projector ("matches or improves"; the pattern is fainter than in the other picture themes so that the court keeps its colours, D-334)
 - [ ] S57e Pop stage (stronger student strip)
 - [ ] S57f Strawberry Milk (scallop, candyStripe, star; the D-322 accent and danger pair)
 - [ ] New lock screen, threshold and start lesson illustrations for each theme (today the theme's own mascot pose stands in)

@@ -91,7 +91,8 @@
         "animals",
         "classroom",
         "deepsea",
-        "football"
+        "football",
+        "arena"
       ],
       "description": "Built-in theme that supplies missing art and colour tokens added after this package was made."
     },
@@ -2045,7 +2046,8 @@
             "animals",
             "classroom",
             "deepsea",
-            "football"
+            "football",
+            "arena"
           ]
         }
       },

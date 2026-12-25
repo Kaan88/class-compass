@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -844,6 +844,8 @@ and are precached sensibly.
 - Level **Full** (choice 5); straight edges; font `clean`; accent #3045B8.
 - Gate at Full: `A/shots4/arena-classroom-full.png` and the whole look of `A/arena2/_board-preview.png` (wheel counter pieces, band picture, corner bumper; punchier than shots4); `A/shots4/arena-celebration.png` and `arena-celebration-students-hidden.png` (layout and behaviour). At the Balanced override: layout of `A/shots3/arena-classroom-balanced.png`. Phone: `A/shots3/arena-student-phone.png` for content, the Deep Sea phone for strip and mascot. The header crest may be mostly hidden by controls (notes); the band rule decides.
 - **D-334** Arena built-in: art, level, font mapping.
+
+**Done (S57d, 2026-12-25, reviewed).** Built as scoped, with no engine change; the settings, the values this brief left open and the differences from the mockups are in D-334. For the reviewer: the pattern is 0.2 (0.12 before the review), because the opaque tile also lies over the scene and made the court pale at 0.3; the student strip is the left 60 % of the scene (`stripPart`, added to the script after the review); the texture's flecks (S56e note) cannot be seen on the cards; the header band is plain at 1536 px and shows at 1920 px with a short quote. Two faults of the student page were seen in Arena and in Explorer alike and are not part of this stage: at 390 px with 200 % text the greeting breaks inside words ("Hell-o"), and in forced colours some tiles lose their icon. **Reviewed** at 0327c567 with nothing blocking; the strip and the pattern were changed after it. **Open:** the owner's look at the board, the hall board and the projector, and the two Linux baselines (`classroom-arena-en`, display and phone).
 
 #### S57e Pop stage
 - Level **Full**; timer trim only; font `rounded`; accent #5044A4; strip strength raised.

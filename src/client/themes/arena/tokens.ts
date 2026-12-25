@@ -1,9 +1,10 @@
 /**
- * Arena: the palette of a hidden skeleton (S56g, D-321). The 13 colours of the art folder's
+ * Arena (S57d, D-334): palette, typography, shape and frame. The 13 colours of the art folder's
  * `arena2/tokens.json` and the tokens derived from them (borders, soft fills, levels, counters, art).
  * Every WCAG pair and the accent hue rule (D-322) are tested. Colour literals live only here.
  */
-import { FONT_PRESETS } from '../../../shared/themePackage/presets.ts';
+import type { ThemeOutline } from '../../../shared/themePackage/frame.ts';
+import { FONT_PRESETS, SHADOW_PRESETS } from '../../../shared/themePackage/presets.ts';
 import { baseAvatar, baseIcons, baseShape, baseTypography, themeColors } from '../base.ts';
 import type { ThemeAvatar, ThemeIcons, ThemeShape, ThemeTypography } from '../types.ts';
 
@@ -18,6 +19,8 @@ export const colors = themeColors({
   accent: '#3045b8',
   'accent-strong': '#25358d',
   'accent-soft': '#dde3fb',
+  // The dark line of the text: the app's orange ring is lost on the court's padding.
+  focus: '#182440',
   success: '#176346',
   'success-soft': '#d8f0e4',
   warning: '#805015',
@@ -31,7 +34,7 @@ export const colors = themeColors({
   'danger-strong': '#7e2a39',
   'danger-soft': '#fbe3e6',
   overlay: '#1824408c',
-  'shadow-color': '#18244024',
+  'shadow-color': '#18244029',
   'display-banner-text': '#182440',
   'level-0': '#dfe7ff',
   'level-3': '#fbe3e6',
@@ -40,7 +43,7 @@ export const colors = themeColors({
   'mascot-ink': '#182440',
 });
 
-/** The plain part of the art folder's top band (D-322: a built-in may set the derived token). */
+/** The top bar takes the band picture's own ground, so the picture's fades have nothing to hide. */
 export const derivedTokens = { band: '#fff3db' };
 
 export const typography: ThemeTypography = {
@@ -59,7 +62,23 @@ export const shape: ThemeShape = {
   radiusButton: '0.625rem',
   borderWidth: '1px',
   borderWidthStrong: '2px',
+  shadow: SHADOW_PRESETS.soft,
+  shadowRaised: SHADOW_PRESETS.raised,
 };
 
 export const avatar: ThemeAvatar = { ...baseAvatar, saturation: 50, lightness: 36 };
 export const icons: ThemeIcons = { ...baseIcons, strokeWidth: 2.4 };
+
+/** Plain straight cards without a trim; the padded bumper bends round the top right corner of the lesson card, 2 px inwards so its leg stands in the gap to the timer (D-324). */
+export const outline: ThemeOutline = {
+  radius: 16,
+  edge: 'straight',
+  amp: 0,
+  ampSmall: 0,
+  border: { weight: 1, token: 'border' },
+  shadow: 'soft',
+  shadowDialog: 'raised',
+  trim: null,
+  trimOn: [],
+  cornerAccent: { boxes: ['routine'], dialogs: [], side: 'right', size: 47, dx: 2, dy: 0 },
+};
