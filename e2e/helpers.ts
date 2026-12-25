@@ -78,16 +78,23 @@ export async function closeDock(page: Page, panel: DockPanel) {
   await expect(view).toHaveCount(0);
 }
 
+/** End lesson shows this part, and has stopped ignoring presses (a new part does for 700 ms, D-356). */
+export async function endPartReady(page: Page, part: 'class' | 'cover' | 'teacher') {
+  await expect(page.getByTestId('end-lesson')).toHaveAttribute('data-part', part);
+  await page.waitForTimeout(800);
+}
+
 /**
- * From an open End lesson to its teacher part (D-356): over the class part and the cover, in English or
- * Turkish. A lesson without a class part is there already.
+ * From an open End lesson to its teacher part (D-356): over the class part (if it has one) and the cover, in
+ * English or Turkish.
  */
 export async function openTeacherPart(page: Page) {
   const flow = page.getByTestId('end-lesson');
   await expect(flow).toBeVisible();
   if ((await flow.getAttribute('data-part')) === 'class') await flow.getByRole('button', { name: /^(Finish the class part|Sınıf bölümünü bitir)$/u }).click();
-  if ((await flow.getAttribute('data-part')) === 'cover') await flow.getByRole('button', { name: /^(Continue to the teacher part|Öğretmen bölümüne geç)$/u }).click();
-  await expect(flow).toHaveAttribute('data-part', 'teacher');
+  await endPartReady(page, 'cover');
+  await flow.getByRole('button', { name: /^(Continue to the teacher part|Öğretmen bölümüne geç)$/u }).click();
+  await endPartReady(page, 'teacher');
 }
 
 /** Visible text of the whole document (what a pupil could read on the display). */

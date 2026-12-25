@@ -24,7 +24,7 @@ import '../src/shared/i18n/areas/assistantChat.ts';
 import '../src/shared/i18n/areas/aiConnections.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, ensurePin, login, markThemeDecisionsRead, openDock, openTeacherPart, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, endPartReady, ensurePin, login, markThemeDecisionsRead, openDock, openTeacherPart, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 /** The POST that "New chat" sends (its response carries the new chat's id). */
 const isCreateChat = (r: Response) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/teacher/assistant-chat/chats';
@@ -549,18 +549,29 @@ for (const lang of ['en', 'tr'] as const) {
         await expect(view).toBeHidden();
       }
 
+      // Secret students are chosen and shown first, so the pictures hold the class part and the teacher part as they are used.
+      const runningId = (await api(tp, 'GET', `/api/classroom/contexts/${ctx3A.id}/lesson`)).body.lesson.id as string;
+      const drawn = await api(tp, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'secret.draw', contextId: ctx3A.id, lessonId: runningId, payload: { contextId: ctx3A.id, lessonId: runningId } }] });
+      expect(drawn.body.results[0].ok, 'secret.draw').toBe(true);
       await tp.getByRole('button', { name: T('lesson.end'), exact: true }).click();
       await expect(tp.getByTestId('end-lesson')).toBeVisible();
-      await tp.waitForTimeout(500);
+      await tp.getByRole('button', { name: T('secret.reveal') }).click();
+      await expect(tp.getByTestId('secret-reveal-card').first()).toBeVisible({ timeout: 20_000 });
+      await expect(tp.getByTestId('secret-reveal-card')).toHaveCount(2, { timeout: 20_000 });
+      await tp.waitForTimeout(1500);
+      await tp.evaluate(() => window.scrollTo(0, 0));
       await shot(tp, lang, 'end-lesson');
       // The cover and the teacher part (D-356), then back to the class part.
       await tp.getByRole('button', { name: T('lesson.toCover') }).click();
-      await tp.waitForTimeout(300);
+      await endPartReady(tp, 'cover');
       await shot(tp, lang, 'end-lesson-cover');
       await tp.getByRole('button', { name: T('lesson.cover.continue') }).click();
+      await endPartReady(tp, 'teacher');
+      await tp.getByTestId('secret-records').getByRole('radio', { name: T('secret.outcome.goal_met') }).first().click();
       await tp.waitForTimeout(300);
       await shot(tp, lang, 'end-lesson-teacher');
       await tp.getByRole('button', { name: T('lesson.toClassPart') }).click();
+      await endPartReady(tp, 'class');
       // "Did we reach our goal?" with an answer chosen (the lesson is not saved here).
       const review = tp.getByTestId('lesson-goal-review');
       await expect(review).toContainText(goalText);

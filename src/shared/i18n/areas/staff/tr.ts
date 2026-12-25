@@ -3650,7 +3650,7 @@ export const tr = {
   'lessonNotice.board': 'Bu ders hâlâ sürüyor. Derste hiçbir şey olmazsa saat {time} olunca kendiliğinden biter.',
   'lessonNotice.fillIn': 'Dersi bitirme adımlarını doldur',
   'lessonNotice.toFinishTitle': 'Sizi bekleyen öğretmen bölümleri',
-  'lessonNotice.toFinishHint': 'Süresi içinde doldurulmayanlar kaydedilmemiş olarak kalır.',
+  'lessonNotice.toFinishHint': 'Belirtilen günün sonuna kadar doldurulmayanlar kaydedilmemiş olarak kalır.',
   'lessonNotice.toFinish': '{cls}, {date}: {until} gününün sonuna kadar açık',
   'lessonNotice.finish': 'Öğretmen bölümünü doldur',
   'lessonNotice.leaveEmpty': 'Boş bırak',

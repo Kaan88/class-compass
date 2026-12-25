@@ -3,7 +3,9 @@
  * teacher part fit the measured classroom displays and a phone in English and Turkish (the main buttons whole
  * on screen, nothing wider than the screen, no broken word, axe), nothing private is on the page before the
  * teacher part, and the whole flow works from the keyboard. Finish later ends the lesson; the teacher menu
- * then offers the teacher part, and what is filled in there is saved. Fictional demo data only.
+ * then offers the teacher part, and what is filled in there is saved. A double tap never presses a button of the
+ * part that just appeared; at 200 % text the main button stays in view; Tab never puts the focus under the
+ * pinned buttons. Fictional demo data only.
  * With CC_SHOTS=<folder> it also saves a picture of each part at 1536x703 and on the phone.
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -13,7 +15,7 @@ import path from 'node:path';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (D-182).
 import '../tests/messages.ts';
-import { api, bodyText, ensurePin, login, PIN, wordBreaks } from './helpers.ts';
+import { api, bodyText, endPartReady, ensurePin, login, openTeacherPart, PIN, setTextScale, wordBreaks } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const SIZES = [
@@ -45,6 +47,28 @@ async function openEnd(page: Page, ctx: Ctx, T: (k: MessageKey) => string) {
   await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
   await expect(page.getByTestId('end-lesson')).toHaveAttribute('data-part', 'class');
   return lessonId;
+}
+
+/** Tab through the whole part: the focused control is never under the pinned buttons. */
+async function tabNeverHidden(page: Page, where: string) {
+  await page.getByTestId('end-lesson').getByRole('heading', { level: 2 }).focus();
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab');
+    const at = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const flow = document.querySelector('[data-testid="end-lesson"]')!;
+      if (!flow.contains(el)) return null;
+      const bar = flow.querySelector('.cc-end-actions')!;
+      if (bar.contains(el)) return { name: el.textContent, hidden: false };
+      // At large text only the main button is pinned.
+      const pinned = getComputedStyle(bar).display === 'contents' ? bar.querySelector('.cc-push-right')! : bar;
+      // A switch keeps its real input out of sight: its label is what is seen.
+      const box = (el.closest('label') ?? el).getBoundingClientRect();
+      return { name: el.getAttribute('aria-label') ?? el.textContent ?? el.tagName, hidden: box.bottom > pinned.getBoundingClientRect().top + 1 };
+    });
+    if (!at) return;
+    expect(at.hidden, `${where}: focus on "${at.name}" is under the pinned buttons`).toBe(false);
+  }
 }
 
 /** Every size: the buttons of this part whole on screen, nothing sideways, no word broken. */
@@ -86,6 +110,11 @@ for (const lang of ['en', 'tr'] as Locale[]) {
     const ctx = await context3A(page);
     const settings = `/api/teacher/contexts/${ctx.id}`;
     const announce = (await api(page, 'GET', `${settings}/achievements`)).body.settings.announce as string;
+    // Three earlier lessons whose teacher part waits too: together they still leave the menu in view.
+    for (let i = 0; i < 3; i++) {
+      const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+      await command(page, 'lesson.end', ctx.id, { lessonId, steps: { reflection: null } });
+    }
     const setLanguage = async (mainLanguage: Locale) => expect((await api(page, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage, secondLanguageEnabled: false })).status).toBe(200);
     const office = await browser.newContext();
     try {
@@ -105,6 +134,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await flow.getByRole('radio', { name: T('lessonGoals.outcome.reached') }).click();
       await nothingPrivate();
       await checkPart(page, `${lang}-1-class`, [T('lesson.backToLesson'), T('lesson.toCover')]);
+      await tabNeverHidden(page, `${lang} class part`);
 
       // From here with the keyboard: the focus starts at the new part's heading each time.
       await flow.getByRole('button', { name: T('lesson.toCover') }).press('Enter');
@@ -114,9 +144,11 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(flow).not.toContainText('3-A');
       // At every size the cover is reached as a teacher reaches it: from the class part.
       await checkPart(page, `${lang}-2-cover`, [T('lesson.cover.continue'), T('lesson.cover.later'), T('lesson.backToLesson'), T('lesson.toClassPart')], async () => {
+        await endPartReady(page, 'cover');
         await flow.getByRole('button', { name: T('lesson.toClassPart') }).click();
+        await endPartReady(page, 'class');
         await flow.getByRole('button', { name: T('lesson.toCover') }).click();
-        await expect(flow).toHaveAttribute('data-part', 'cover');
+        await endPartReady(page, 'cover');
       });
 
       await page.getByRole('heading', { name: T('lesson.cover.title') }).focus();
@@ -126,29 +158,64 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(flow).toHaveAttribute('data-part', 'teacher');
       await expect(flow.getByRole('heading', { level: 2 })).toBeFocused();
       await expect(flow.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
+      await endPartReady(page, 'teacher');
       const records = flow.getByTestId('secret-records').getByTestId('secret-reveal-card');
       await records.first().getByRole('radio', { name: T('secret.outcome.goal_met') }).click();
       await expect(records.first().getByRole('radio', { name: T('secret.outcome.goal_met') })).toHaveAttribute('aria-checked', 'true');
       await checkPart(page, `${lang}-3-teacher`, [T('lesson.backToLesson'), T('lesson.toClassPart'), T('lesson.saveAndEnd')]);
+      await tabNeverHidden(page, `${lang} teacher part`);
+      // The largest text: the one main button of each part is in view and leaves the steps most of the screen.
+      await setTextScale(page, 2);
+      const largeText = async (name: string, main: string, sizes = SIZES) => {
+        for (const size of sizes) {
+          const where = `${name} at 200 % and ${size.width}x${size.height}`;
+          await page.setViewportSize({ width: size.width, height: size.height });
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const button = flow.getByRole('button', { name: main, exact: true });
+          await flow.getByRole('heading', { level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+          await expect(button, where).toBeInViewport({ ratio: 1 });
+          expect((await button.boundingBox())!.height / size.height, where).toBeLessThan(0.3);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), where).toBeLessThanOrEqual(0);
+          if (size.shot && process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${name}-200-${size.shot}.png`) });
+        }
+        await page.setViewportSize({ width: 1536, height: 703 });
+      };
+      await largeText(`${lang}-3-teacher`, T('lesson.saveAndEnd'));
+      await tabNeverHidden(page, `${lang} teacher part at 200 %`);
+      await flow.getByRole('button', { name: T('lesson.toClassPart') }).click();
+      await endPartReady(page, 'class');
+      await largeText(`${lang}-1-class`, T('lesson.toCover'));
+      await flow.getByRole('button', { name: T('lesson.toCover') }).click();
+      await endPartReady(page, 'cover');
+      // (On a phone the cover's words fill the screen at this size: its buttons follow after a scroll.)
+      await largeText(`${lang}-2-cover`, T('lesson.cover.continue'), SIZES.filter((s) => s.width >= 1024));
+      await setTextScale(page, 1);
+      await openTeacherPart(page);
 
       // Back to the class part and the cover: Finish later. The lesson ends; the display names no answer.
       await flow.getByRole('button', { name: T('lesson.toClassPart') }).click();
       await expect(flow.getByRole('radio', { name: T('lessonGoals.outcome.reached') })).toHaveAttribute('aria-checked', 'true');
+      await endPartReady(page, 'class');
       await flow.getByRole('button', { name: T('lesson.toCover') }).click();
+      await endPartReady(page, 'cover');
       await flow.getByRole('button', { name: T('lesson.cover.later') }).click();
       await expect(page.getByTestId('lesson-summary')).toBeVisible();
-      await expect(page.getByTestId('summary-teacher-part')).toHaveText(T('summary.teacherPart.later'));
+      await expect(page.getByTestId('summary-teacher-part')).toHaveText(T('summary.teacherPart.waiting'));
       await expect(page.getByTestId('summary-goal')).toContainText(T('lessonGoals.outcome.reached'));
       expect(await bodyText(page)).not.toContain(T('secret.outcome.goal_met'));
 
       // Later, in the teacher area: the waiting part, with the result recorded in class, and Save.
       const o = await office.newPage();
+      await o.setViewportSize({ width: 1366, height: 768 });
       await login(o, 'english');
       expect((await api(o, 'PATCH', '/api/auth/preferences', { locale: lang })).status).toBe(200);
       await api(o, 'POST', '/api/auth/pin/unlock', { pin: PIN });
       await o.goto('/teacher');
-      const notice = o.getByTestId('lesson-notice-to-finish').filter({ hasText: '3-A' }).first();
-      await expect(notice).toBeVisible();
+      const waiting = o.getByTestId('lesson-notice-to-finish');
+      await expect(waiting).toHaveCount(4);
+      await expect(o.getByTestId('teacher-menu').getByRole('link').first()).toBeInViewport({ ratio: 1 });
+      const notice = waiting.first();
+      await expect(notice).toContainText('3-A');
       if (process.env.CC_SHOTS) await o.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-4-notice.png`) });
       await notice.getByRole('link', { name: T('lessonNotice.finish') }).click();
       const late = o.getByTestId('end-lesson');
@@ -167,7 +234,16 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       expect(rounds.find((r) => r.lessonId === lessonId)!.selections.map((x) => x.outcome).sort()).toEqual(['goal_met', 'still_practising']);
       await o.goto('/teacher');
       await expect(o.getByTestId('teacher-menu')).toBeVisible();
-      await expect(o.getByTestId('lesson-notice-to-finish')).toHaveCount(0);
+      await expect(waiting).toHaveCount(3);
+      // Leave it empty asks first.
+      for (let left = 3; left > 0; left--) {
+        await waiting.first().getByRole('button', { name: T('lessonNotice.leaveEmpty') }).click();
+        await expect(waiting.first().getByTestId('inline-confirm')).toContainText(T('lessonNotice.leaveEmptyConfirm'));
+        await expect(waiting).toHaveCount(left);
+        if (left === 3 && process.env.CC_SHOTS) await o.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-6-leave-empty.png`) });
+        await waiting.first().getByRole('button', { name: T('lessonNotice.leaveEmpty') }).click();
+        await expect(waiting).toHaveCount(left - 1);
+      }
     } finally {
       await endActiveLessons(page);
       const reset = await browser.newContext();
@@ -179,6 +255,76 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await api(r, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage: 'en', secondLanguageEnabled: false });
       await reset.close();
       await office.close();
+      await device.close();
+    }
+  });
+}
+
+for (const c of [
+  { width: 390, height: 844, scale: 1.25 },
+  { width: 390, height: 844, scale: 2 },
+  { width: 1024, height: 768, scale: 2 },
+]) {
+  test(`a double tap never presses a button of the part that just appeared (${c.width}x${c.height}, text ${c.scale * 100} %)`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const T = (k: MessageKey) => translate('en', k);
+    const device = await browser.newContext({ viewport: { width: c.width, height: c.height }, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await device.newPage();
+    try {
+      await login(page, 'english');
+      await ensurePin(page);
+      await endActiveLessons(page);
+      const ctx = await context3A(page);
+      const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+      await page.goto('/classroom');
+      await page.getByRole('button', { name: /^3-A · English/u }).first().click();
+      await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
+      await setTextScale(page, c.scale);
+      const flow = page.getByTestId('end-lesson');
+      const button = (key: MessageKey) => flow.getByRole('button', { name: T(key), exact: true });
+      const middle = async (key: MessageKey) => {
+        const b = (await button(key).boundingBox())!;
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      };
+      /** One tap that changes the part, and a second one 250 ms later: at the same point, or where a button of the new part is. */
+      const doubleTap = async (key: MessageKey, second?: { x: number; y: number }) => {
+        await button(key).scrollIntoViewIfNeeded();
+        const at = await middle(key);
+        await page.touchscreen.tap(at.x, at.y);
+        await page.waitForTimeout(250);
+        const to = second ?? at;
+        await page.touchscreen.tap(to.x, to.y);
+      };
+      const backToClassPart = async () => {
+        await button('lesson.toClassPart').click();
+        await endPartReady(page, 'class');
+      };
+      await endPartReady(page, 'class');
+      await doubleTap('lesson.toCover');
+      await endPartReady(page, 'cover');
+      // Where the cover's two choices stand on arrival; then a second tap exactly there.
+      const targets = [await middle('lesson.cover.later'), await middle('lesson.cover.continue')];
+      for (const target of targets) {
+        await backToClassPart();
+        await doubleTap('lesson.toCover', target);
+        await endPartReady(page, 'cover');
+      }
+      const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>;
+      expect(active.map((l) => l.lessonId)).toContain(lessonId);
+      // Continue, then a second tap where Save is: the lesson still runs and nothing was answered.
+      await button('lesson.cover.continue').click();
+      await endPartReady(page, 'teacher');
+      const save = await middle('lesson.saveAndEnd');
+      await backToClassPart();
+      await button('lesson.toCover').click();
+      await endPartReady(page, 'cover');
+      await doubleTap('lesson.cover.continue', save);
+      await endPartReady(page, 'teacher');
+      await expect(flow.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0);
+      await button('lesson.saveAndEnd').click();
+      await expect(page.getByTestId('lesson-summary')).toBeVisible();
+    } finally {
+      await endActiveLessons(page);
       await device.close();
     }
   });

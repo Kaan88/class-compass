@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
-import { api, closeDock, ensurePin, login, openDock, PIN, studentLinkUrl } from './helpers.ts';
+import { endPartReady, api, closeDock, ensurePin, login, openDock, PIN, studentLinkUrl } from './helpers.ts';
 
 /** The dock panels the classroom test opens (their modules are switched on for it). */
 const DOCK_PANELS = ['classPoints', 'secret'] as const;
@@ -145,10 +145,10 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await expect(d.getByTestId('end-lesson')).toBeVisible();
     await expectAllSolid(d, 'End lesson, class part');
     await d.getByRole('button', { name: 'Finish the class part' }).click();
-    await expect(d.getByTestId('end-lesson')).toHaveAttribute('data-part', 'cover');
+    await endPartReady(d, 'cover');
     await expectAllSolid(d, 'End lesson, cover');
     await d.getByRole('button', { name: 'Continue to the teacher part' }).click();
-    await expect(d.getByTestId('end-lesson')).toHaveAttribute('data-part', 'teacher');
+    await endPartReady(d, 'teacher');
     await expectAllSolid(d, 'End lesson, teacher part');
     await d.getByRole('button', { name: 'Save and end lesson' }).click();
     await expect(d.getByTestId('lesson-summary')).toBeVisible();

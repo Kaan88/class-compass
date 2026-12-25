@@ -22,7 +22,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
 import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
+import { endPartReady, api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LABEL = process.env.USABILITY_LABEL ?? 'before';
@@ -934,8 +934,10 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
     });
     // The cover, then the teacher part with the results (D-356).
     await end.getByRole('button', { name: nm('Finish the class part') }).click();
+    await endPartReady(d, 'cover');
     await S('end-lesson', 'cover');
     await end.getByRole('button', { name: nm('Continue to the teacher part') }).click();
+    await endPartReady(d, 'teacher');
     await step(`classroom secret results ${where}`, async () => {
       const records = end.getByTestId('secret-records').getByTestId('secret-reveal-card');
       await records.nth(0).getByRole('radio', { name: nm('Goal met') }).click();

@@ -164,8 +164,13 @@ test('End Lesson drafts stay with their own class when switching (LES-4)', async
     await expect(end.getByRole('radio', { name: 'Great' })).toHaveAttribute('aria-checked', 'false');
     await end.getByRole('radio', { name: 'Tough' }).click();
 
-    // Back to 3-A: its draft is still there, untouched by 3-B.
+    // Back to 3-A: the cover, nothing private on the display (D-356); its draft is still there, untouched by 3-B.
     await page.getByRole('button', { name: /3-A · English/ }).click();
+    await expect(page.getByTestId('class-banner-class')).toHaveText('3-A');
+    await expect(end).toHaveAttribute('data-part', 'cover');
+    await expect(note).toHaveCount(0);
+    expect(await page.content()).not.toContain('Only for 3-A');
+    await openTeacherPart(page);
     await expect(end.getByRole('heading', { name: /3-A/ })).toBeVisible();
     await expect(note).toHaveValue('Only for 3-A');
     await expect(end.getByRole('radio', { name: 'Great' })).toHaveAttribute('aria-checked', 'true');

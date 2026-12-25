@@ -3664,7 +3664,7 @@ export const en = {
   'lessonNotice.board': 'This lesson is still running. If nothing happens in it, it ends by itself at {time}.',
   'lessonNotice.fillIn': 'Fill in End Lesson',
   'lessonNotice.toFinishTitle': 'Teacher parts waiting for you',
-  'lessonNotice.toFinishHint': 'What you do not fill in in time stays not recorded.',
+  'lessonNotice.toFinishHint': 'Anything not filled in by the day shown stays not recorded.',
   'lessonNotice.toFinish': '{cls}, {date}: open until the end of {until}',
   'lessonNotice.finish': 'Fill in the teacher part',
   'lessonNotice.leaveEmpty': 'Leave it empty',
