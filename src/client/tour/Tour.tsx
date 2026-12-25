@@ -12,7 +12,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
-import { atEdge, besideTarget, GAP, hiddenOf, noteHeight, sideRoom, wantedTop, type Box, type Spot } from './place.ts';
+import { AIR, atEdge, besideTarget, GAP, hiddenOf, noteHeight, sideRoom, wantedTop, type Box, type Spot } from './place.ts';
 import { availableStops, dialogOpen, tourTarget, type TourStop } from './stops.ts';
 import './tour.css';
 
@@ -165,7 +165,7 @@ export function Tour({ stops, homeId, after = null, onStop, onEnd }: TourProps) 
         if (!m || best.hidden <= 0) break;
         window.scrollBy({ top: m.target.top - wantedTop(m.target.height, m.height, window.innerHeight, low), behavior: 'instant' });
         m = measure();
-        if (m && m.hidden < best.hidden + (low ? 1 : 0)) best = { y: window.scrollY, hidden: m.hidden };
+        if (m && m.hidden < best.hidden + (low ? AIR + 1 : 0)) best = { y: window.scrollY, hidden: m.hidden };
       }
       if (window.scrollY !== best.y) {
         window.scrollTo({ top: best.y, behavior: 'instant' });

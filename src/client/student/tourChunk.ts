@@ -7,13 +7,21 @@ export type TourView = typeof import('./StudentTour.tsx').default;
 
 let failed = false;
 
-const lostStyles = () => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter((l) => !l.sheet);
-const loadStyle = (lost: HTMLLinkElement) =>
+/** A stylesheet that did not come: none, an empty one (Chromium) or one that cannot be read. */
+function lost(link: HTMLLinkElement): boolean {
+  try {
+    return !link.sheet?.cssRules.length;
+  } catch {
+    return true;
+  }
+}
+const lostStyles = () => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter(lost);
+const loadStyle = (old: HTMLLinkElement) =>
   new Promise<unknown>((done, fail) => {
-    const link = lost.cloneNode() as HTMLLinkElement;
+    const link = old.cloneNode() as HTMLLinkElement;
     link.onload = done;
     link.onerror = fail;
-    lost.replaceWith(link);
+    old.replaceWith(link);
   });
 
 export async function importTour(): Promise<TourView> {

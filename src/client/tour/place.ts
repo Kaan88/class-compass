@@ -62,10 +62,11 @@ export const sideRoom = (target: Box, view: Size) => Math.max(target.left, view.
 
 /** At the bottom edge (a phone, or no room beside the control); at the top edge when that hides less of the control. */
 export function atEdge(target: Box, note: Size, view: Size, inset: number): Spot {
-  const left = Math.max(inset, (view.width - note.width) / 2);
-  const low = { left, top: view.height - note.height - inset };
+  const { width, height } = note; // read one by one: a DOMRect cannot be spread
+  const left = Math.max(inset, (view.width - width) / 2);
+  const low = { left, top: view.height - height - inset };
   const high = { left, top: inset };
-  return hiddenOf(target, { ...high, ...note }, view) < hiddenOf(target, { ...low, ...note }, view) ? high : low;
+  return hiddenOf(target, { ...high, width, height }, view) < hiddenOf(target, { ...low, width, height }, view) ? high : low;
 }
 
 /**
