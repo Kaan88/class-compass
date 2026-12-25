@@ -15,7 +15,8 @@ import { PIECE_OUTLINE, PIECE_OUTLINE_SHARE } from '../../src/shared/themePackag
 
 const CLIENT = join(import.meta.dirname, '../../src/client');
 const SIZES = [28, 32, 36];
-const { colors } = THEMES.deepsea;
+/** Fixed colours for the pieces made here, so a theme's own palette (S57) never moves what these tests prove. */
+const colors = { surface: '#fafdfd', 'border-strong': '#4d7581' };
 const NEAR_WHITE: [number, number, number] = [239, 244, 244];
 
 const ring = (stroke: string, width = 8) =>

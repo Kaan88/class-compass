@@ -29,9 +29,11 @@ test('catalog: every theme × language, grids for 20 and 34 students, 200 % text
       const panel = page.getByTestId(`catalog-${theme}-${loc}`);
       await expect(panel).toBeVisible();
       await expect(panel.locator('.cc-student-card')).toHaveCount(5);
-      // Every slot is filled: 5 mascot poses and 6 illustrations.
-      await expect(panel.getByTestId(`theme-slots-${drawnKey(theme)}`).locator('[data-pose]')).toHaveCount(5);
-      await expect(panel.getByTestId(`theme-slots-${drawnKey(theme)}`).locator('[data-illustration]')).toHaveCount(6);
+      // Every slot is filled: 5 mascot poses and 6 illustrations. A picture theme's illustration without art of its
+      // own is the theme's mascot pose (D-320), so it is counted in its row, by what each figure shows.
+      const slots = panel.getByTestId(`theme-slots-${drawnKey(theme)}`).locator('.cc-row');
+      await expect(slots.nth(0).locator('figure > [data-pose]')).toHaveCount(5);
+      await expect(slots.nth(1).locator('figure > :is([data-illustration], [data-pose])')).toHaveCount(6);
       // S13c review: every badge glyph and every ready-made avatar renders in every theme (axe below).
       await expect(panel.getByTestId('catalog-badges').locator('svg[data-tier]')).toHaveCount(BADGE_ICONS.length);
       await expect(panel.getByTestId('catalog-avatars').locator('canvas[role="img"]')).toHaveCount(READY_MADE.length);

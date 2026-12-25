@@ -5,6 +5,8 @@
  * hooks), `none` for every other slot. `safeValue` stays closed: a package value with `url(` is still
  * refused. Fictional data only.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { acceptTestHooks } from '../../src/client/lib/testHooks.ts';
 import { isTrustedPictureUrl, pictureVar, pictureVars, safeValue, themeCss } from '../../src/client/themes/css.ts';
@@ -73,9 +75,13 @@ describe('pictureVars (S56a, D-320)', () => {
   });
 
   it('never emits a picture for a v1 theme (no pictures field)', () => {
-    for (const def of Object.values(THEMES)) {
+    // A picture theme (S57) has `pictures.ts` in its folder; every other built-in is still a v1 theme or a skeleton.
+    const isPictureTheme = (key: string) => existsSync(join(import.meta.dirname, '../../src/client/themes', key, 'pictures.ts'));
+    const v1 = Object.values(THEMES).filter((def) => !isPictureTheme(def.key));
+    expect(v1.map((def) => def.key)).toContain('animals');
+    for (const def of v1) {
       expect(def.pictures, def.key).toBeUndefined();
-      expect(themeCss(def)).not.toContain('url(');
+      expect(themeCss(def), def.key).not.toContain('url(');
     }
   });
 });

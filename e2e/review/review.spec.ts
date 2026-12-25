@@ -65,6 +65,12 @@ type Ctx = { id: string; classId: string; className: string; subjectName: { en: 
 /** The key the class shows: the theme itself once registered (a hidden skeleton through `drawSkeleton`, S56g), else Explorer carrying the fixture. */
 const hostKey = (theme: string) => ((THEME_KEYS as readonly string[]).includes(theme) ? theme : 'explorer');
 
+/**
+ * A finished picture theme (its folder has `pictures.ts`, from S57) is shot as it is committed: a fixture over it
+ * would show the fixture's values instead of the theme's.
+ */
+const isFinished = (theme: string) => fs.existsSync(path.join(REPO, 'src', 'client', 'themes', theme, 'pictures.ts'));
+
 /** A file under the mockup root (or the repo's mascots), never outside them. */
 function artFile(rel: string): string | null {
   const [first, ...rest] = rel.split('/');
@@ -197,7 +203,8 @@ test.describe('theme review sheets (S56a, D-323)', () => {
     test(s.id, async ({ browser }) => {
       test.skip(Boolean(s.needs), `${s.kind} is drawn by ${s.needs}`);
       test.skip(!SHOT_KINDS.has(s.kind), `${s.kind} is not shot yet`);
-      const patch = FIXTURES[s.theme] ?? (s.kind === 'phone' ? PHONE_FIXTURES[s.theme] : undefined);
+      // The empty state keeps the fixture: it is drawn on the default theme's key.
+      const patch = isFinished(s.theme) && s.kind !== 'emptyState' ? undefined : (FIXTURES[s.theme] ?? (s.kind === 'phone' ? PHONE_FIXTURES[s.theme] : undefined));
       const registered = (THEME_KEYS as readonly string[]).includes(s.theme);
       test.skip(!registered && !patch, `${s.theme} is neither registered nor a fixture`);
       // The empty state is a classroom with no class: the page shows the default theme, so the fixture is

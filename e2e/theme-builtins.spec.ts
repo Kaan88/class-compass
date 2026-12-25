@@ -51,6 +51,9 @@ const EXPECT: Record<'explorer' | 'animals' | 'classroom', { edge: string; trim:
   classroom: { edge: 'scallop', trim: '.cc-frame__pencil', corner: '.cc-frame__corner--top-right', ambient: false },
 };
 
+/** The finished picture themes: their folder has `pictures.ts` (S57). */
+const PICTURE_THEMES = new Set<string>(THEME_KEYS.filter((k) => existsSync(join(import.meta.dirname, '..', 'src', 'client', 'themes', k, 'pictures.ts'))));
+
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
   for (const l of (active.body?.lessons ?? []) as Array<{ contextId: string; lessonId: string }>) {
@@ -284,9 +287,16 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
             if (SHOTS_ONLY) continue;
             const phone = size.width < 640;
 
-            // Every theme now has a scene (the phone shows its last layer as a strip).
-            await expect(page.locator('html')).toHaveAttribute('data-scene', '');
-            await expect(page.getByTestId('theme-scene')).toBeVisible();
+            // Every theme now has a scene. On a phone an SVG scene shows its last layer as a strip and a picture
+            // theme (S57, D-320) draws none: its pattern is the ground there, and no scene picture is fetched.
+            if (phone && PICTURE_THEMES.has(theme)) {
+              await expect(page.getByTestId('theme-pattern')).toHaveCount(1);
+              await expect(page.getByTestId('theme-scene')).toHaveCount(0);
+              await expect(page.locator('html')).not.toHaveAttribute('data-scene', /.*/u);
+            } else {
+              await expect(page.locator('html')).toHaveAttribute('data-scene', '');
+              await expect(page.getByTestId('theme-scene')).toBeVisible();
+            }
             expect(await stretchedEdges(page), `${theme} ${size.name}`).toEqual([]);
             expect(await cornersOnControls(page), `${theme} ${size.name} corners on controls`).toEqual([]);
             // S21 review: tab parts wrap as whole units, and the "more students" cue covers no card.

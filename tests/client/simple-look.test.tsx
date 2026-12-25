@@ -5,6 +5,8 @@
  * imported package draws the same at every level, so the switch would do nothing for it), and saving
  * it sends `simpleLook` through `setClassDisplay`. Fictional data only.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -93,8 +95,10 @@ describe('Simple look display state (THM-7, D-330)', () => {
 });
 
 describe('Simple look switch (THM-7, D-330)', () => {
-  it('applies to picture themes only until S58a: every built-in today is an old theme', () => {
-    for (const key of THEME_KEYS) expect(simpleLookApplies(THEMES[key])).toBe(false);
+  it('applies to finished picture themes only until S58a: not to an old theme or a hidden skeleton', () => {
+    const isPictureTheme = (key: string) => existsSync(join(import.meta.dirname, '../../src/client/themes', key, 'pictures.ts'));
+    for (const key of THEME_KEYS) expect(simpleLookApplies(THEMES[key]), key).toBe(isPictureTheme(key));
+    expect([simpleLookApplies(THEMES.deepsea), simpleLookApplies(THEMES.animals)]).toEqual([true, false]);
     expect(simpleLookApplies(pictureTheme)).toBe(true);
   });
 

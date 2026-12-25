@@ -33,7 +33,6 @@ export const isBuiltinTheme = isThemeKey;
  * on the built-in wins over such a package (`builtinWins`).
  */
 export const SKELETON_KEYS: readonly BuiltinThemeKey[] = [
-  'deepsea',
   'football',
   'arena',
   'popstage',

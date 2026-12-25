@@ -14,15 +14,15 @@
     "en": "Deniz the turtle",
     "tr": "Kaplumbağa Deniz"
   },
-  "base": "classroom",
+  "base": "deepsea",
   "colors": {
     "bg": "#eaf6f8",
     "surface": "#fafdfd",
     "surface-2": "#d8ecef",
     "text": "#123440",
     "text-muted": "#405f6a",
-    "border": "#b5d5da",
-    "border-strong": "#4d7581",
+    "border": "#bbd5d7",
+    "border-strong": "#405f6a",
     "accent": "#14647b",
     "accent-strong": "#0e4b5d",
     "accent-soft": "#d3eaf0",
@@ -37,7 +37,7 @@
     "danger-soft": "#fbe3e6",
     "on-strong": "#ffffff",
     "overlay": "#1234408c",
-    "shadow-color": "#12344024",
+    "shadow-color": "#244b5429",
     "scene-scrim": "#fafdfd",
     "display-banner-bg": "#fff1d1",
     "display-banner-text": "#123440",
@@ -46,7 +46,7 @@
     "level-1": "#fff1d1",
     "level-2": "#ffd27a",
     "level-3": "#fbe3e6",
-    "level-edge-0": "#b5d5da",
+    "level-edge-0": "#4a9ea5",
     "level-edge-1": "#8a5100",
     "level-edge-2": "#6e3f00",
     "level-edge-3": "#a13649",
@@ -140,8 +140,8 @@
     "radiusSmRem": 0.75,
     "borderPx": 1,
     "borderStrongPx": 2,
-    "shadow": "soft",
-    "shadowRaised": "raised"
+    "shadow": "cushion",
+    "shadowRaised": "floating"
   },
   "avatar": {
     "saturation": 50,
@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0,
-  "patternOpacity": 0.08,
+  "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
       "preset": "hop",

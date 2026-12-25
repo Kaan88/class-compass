@@ -5,14 +5,15 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import sharp from 'sharp';
 import { join } from 'node:path';
-import { createElement } from 'react';
+import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Mascot, ThemeIllustration } from '../../src/client/themes/index.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
-import { MASCOT_POSES } from '../../src/client/themes/types.ts';
+import { ILLUSTRATIONS, MASCOT_POSES } from '../../src/client/themes/types.ts';
 import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
 import { SELECTABLE_THEME_KEYS } from '../../src/shared/themes.ts';
+import { ILLUSTRATION_POSE_FALLBACK } from '../../src/shared/themePackage/slots.ts';
 
 const oceanPackage = () => JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
 const DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
@@ -69,5 +70,21 @@ describe('picture mascots', () => {
     delete p.art.mascot;
     p.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'animals' };
     expect(definitionFromPackage(p as never, 'enabled')!.mascotPictures).toBe(THEMES.animals.mascotPictures);
+  });
+  it('a package whose base is a picture theme gets that theme\'s mascot, illustrations and pattern (S57b, D-332)', () => {
+    const p = oceanPackage();
+    p.base = 'deepsea';
+    delete p.art;
+    const def = definitionFromPackage(p as never, 'enabled')!;
+    const { pictures } = THEMES.deepsea;
+    const svg = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
+    expect(def.pictures).toBeUndefined();
+    for (const pose of MASCOT_POSES) expect(def.mascotPictures![pose], pose).toBe(pictures![`mascot.${pose}`]);
+    for (const name of ILLUSTRATIONS) {
+      const src = pictures![`illustration.${name}`] ?? pictures![`mascot.${ILLUSTRATION_POSE_FALLBACK[`illustration.${name}`]!}`];
+      expect(src, name).toBeTruthy();
+      expect(svg(def.illustrations[name]), name).toContain(src!);
+    }
+    expect(svg(def.Pattern)).toContain(pictures!.pattern!);
   });
 });

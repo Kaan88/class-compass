@@ -152,10 +152,10 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `surface-2` | Secondary surfaces: table stripes, panels inside cards, the empty counter segment. | under text ≥ 4.5; under text-muted ≥ 4.5 | `#efe4cc` | `#e3f0dc` | `#eef1f8` | `#d8ecef` | `#dceed8` | `#dfe7ff` | `#ede8fa` | `#fce4ef` |
 | `text` | Body and classroom text. | on bg ≥ 7; on surface ≥ 7; on scene-scrim ≥ 7; on surface-2 ≥ 4.5; on accent-soft ≥ 4.5; on level-0 ≥ 4.5; on level-1 ≥ 4.5; on level-2 ≥ 4.5; on level-3 ≥ 4.5 | `#14182b` | `#14182b` | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
 | `text-muted` | Hints and secondary text (4.5:1 on bg, surface and surface-2). | on bg ≥ 4.5; on surface ≥ 4.5; on surface-2 ≥ 4.5 | `#4f4a3d` | `#45574a` | `#4a5170` | `#405f6a` | `#3f564e` | `#43516f` | `#594c68` | `#6d3b63` |
-| `border` | Quiet dividers and card outlines (decorative, no contrast rule). | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` | `#b5d5da` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
-| `border-strong` | Borders of inputs and controls (3:1 on surface). | on surface ≥ 3 | `#5b5140` | `#47604a` | `#4a5170` | `#4d7581` | `#557a63` | `#5d6b93` | `#7b6a8c` | `#a35c8d` |
+| `border` | Quiet dividers and card outlines (decorative, no contrast rule). | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` | `#bbd5d7` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
+| `border-strong` | Borders of inputs and controls (3:1 on surface). | on surface ≥ 3 | `#5b5140` | `#47604a` | `#4a5170` | `#405f6a` | `#557a63` | `#5d6b93` | `#7b6a8c` | `#a35c8d` |
 | `overlay` | Dim layer behind dialogs (usually translucent, #rrggbbaa). | – | `#14182b8c` | `#14182b8c` | `#14182b8c` | `#1234408c` | `#173d368c` | `#1824408c` | `#271e3b8c` | `#3a1f3c8c` |
-| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#14182b1f` | `#14182b1f` | `#14182b1f` | `#12344024` | `#173d3624` | `#18244024` | `#271e3b24` | `#3a1f3c24` |
+| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#14182b1f` | `#14182b1f` | `#14182b1f` | `#244b5429` | `#173d3624` | `#18244024` | `#271e3b24` | `#3a1f3c24` |
 | `scene-scrim` | Panel behind headings and text that sit on a theme scene (S17a). Classroom text on it needs 7:1 (AAA). Optional in packages: then the package surface. | under text ≥ 7 | `#fffaf0` | `#ffffff` | `#ffffff` | `#fafdfd` | `#fffef8` | `#fffcf5` | `#fffcf7` | `#fff7fb` |
 
 #### Accent, focus and status
@@ -192,7 +192,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `level-1` | Student card level 1: light amber. Never alone: the meter on a classroom card fills one of three squares per level (a "!" at level 3) and names the level for screen readers; the word is shown on no screen. | under text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` |
 | `level-2` | Student card level 2: deeper amber. | under text ≥ 4.5 | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` |
 | `level-3` | Student card level 3: soft red. | under text ≥ 4.5 | `#fde3e1` | `#fde3e1` | `#fde3e1` | `#fbe3e6` | `#fbe3e6` | `#fbe3e6` | `#fbe3e6` | `#fde3e1` |
-| `level-edge-0` | Edge of a level 0 card. | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` | `#b5d5da` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
+| `level-edge-0` | Edge of a level 0 card. | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` | `#4a9ea5` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
 | `level-edge-1` | Edge of a level 1 card. | – | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` |
 | `level-edge-2` | Edge of a level 2 card. | – | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` |
 | `level-edge-3` | Edge of a level 3 card. | – | `#b3261e` | `#b3261e` | `#b3261e` | `#a13649` | `#a13649` | `#a13649` | `#a13649` | `#ab3516` |
