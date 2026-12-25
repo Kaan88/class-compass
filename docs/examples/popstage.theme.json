@@ -7,14 +7,14 @@
     "tr": "Pop Sahnesi (kopya)"
   },
   "description": {
-    "en": "Footlights, hearts and glints with Luma the rabbit.",
-    "tr": "Sahne ışıkları, kalpler, pırıltılar ve tavşan Luma."
+    "en": "A concert stage with velvet curtains and warm spotlights, and Luma the rabbit singer.",
+    "tr": "Kadife perdeli, sıcacık ışıklı bir konser sahnesi ve şarkıcı tavşan Luma."
   },
   "mascotName": {
-    "en": "Luma the rabbit",
-    "tr": "Tavşan Luma"
+    "en": "Luma the rabbit singer",
+    "tr": "Şarkıcı tavşan Luma"
   },
-  "base": "classroom",
+  "base": "popstage",
   "colors": {
     "bg": "#fbf5ef",
     "surface": "#fffcf7",
@@ -27,7 +27,7 @@
     "accent-strong": "#37307a",
     "accent-soft": "#e6e1f8",
     "accent-text": "#ffffff",
-    "focus": "#b25e00",
+    "focus": "#271e3b",
     "success": "#14675c",
     "success-soft": "#d6f1ea",
     "warning": "#805311",
@@ -37,7 +37,7 @@
     "danger-soft": "#fbe3e6",
     "on-strong": "#ffffff",
     "overlay": "#271e3b8c",
-    "shadow-color": "#271e3b24",
+    "shadow-color": "#34244e26",
     "scene-scrim": "#fffcf7",
     "display-banner-bg": "#fff1d1",
     "display-banner-text": "#271e3b",
@@ -140,8 +140,8 @@
     "radiusSmRem": 0.75,
     "borderPx": 1,
     "borderStrongPx": 2,
-    "shadow": "soft",
-    "shadowRaised": "raised"
+    "shadow": "cushion",
+    "shadowRaised": "floating"
   },
   "avatar": {
     "saturation": 50,
@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0,
-  "patternOpacity": 0.08,
+  "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
       "preset": "hop",

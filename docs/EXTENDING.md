@@ -299,6 +299,8 @@ A picture theme (a definition with `pictures`, D-320) ships its art as WebP file
    for sprites) and removes slot pictures the theme no longer has. `--strip top|center|bottom` picks the part of
    the scene the student strip keeps when the two have different shapes. If the whole scene is too small to read on a phone,
    give the theme's `THEME_ART` entry a `stripPart` (left, top and width as shares of the scene): the strip shows only that part.
+   If it is only pale, raise `stripStrength` in the definition (Pop Stage has 1, D-335). If a 16:9 screen cuts off something
+   at the sides of the scene, give the theme `sceneEdges` (THEMING, D-333).
 4. Import the files in the theme's `pictures.ts` and add the art's origin to `docs/ASSETS.md`.
 5. Look at the student page on a phone (`npm run theme:review -- -g phone`). If the strip is too pale or shows the wrong part
    of the scene, set `stripStrength` (0 to 1) and `stripPosition` (0 the top, 100 the bottom) in the definition (D-328).

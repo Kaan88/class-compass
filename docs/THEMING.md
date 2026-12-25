@@ -155,7 +155,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `border` | Quiet dividers and card outlines (decorative, no contrast rule). | – | `#c3b49c` | `#c4d8b8` | `#c9cfe0` | `#bbd5d7` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
 | `border-strong` | Borders of inputs and controls (3:1 on surface). | on surface ≥ 3 | `#5b5140` | `#47604a` | `#4a5170` | `#405f6a` | `#3f564e` | `#5d6b93` | `#7b6a8c` | `#a35c8d` |
 | `overlay` | Dim layer behind dialogs (usually translucent, #rrggbbaa). | – | `#14182b8c` | `#14182b8c` | `#14182b8c` | `#1234408c` | `#173d368c` | `#1824408c` | `#271e3b8c` | `#3a1f3c8c` |
-| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#51493829` | `#14182b1f` | `#14182b1f` | `#244b5429` | `#224c3724` | `#18244029` | `#271e3b24` | `#3a1f3c24` |
+| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#51493829` | `#14182b1f` | `#14182b1f` | `#244b5429` | `#224c3724` | `#18244029` | `#34244e26` | `#3a1f3c24` |
 | `scene-scrim` | Panel behind headings and text that sit on a theme scene (S17a). Classroom text on it needs 7:1 (AAA). Optional in packages: then the package surface. | under text ≥ 7 | `#fffaf0` | `#ffffff` | `#ffffff` | `#fafdfd` | `#fffef8` | `#fffcf5` | `#fffcf7` | `#fff7fb` |
 
 #### Accent, focus and status
@@ -166,7 +166,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#244a3c` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
 | `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#ebddab` | `#efe2f7` | `#dfe7fb` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
 | `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
-| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#173d36` | `#182440` | `#b25e00` | `#0f7a6b` |
+| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#0f7a6b` |
 | `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
 | `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |
 | `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` | `#80571b` | `#855114` | `#805015` | `#805311` | `#8a5100` |
@@ -389,14 +389,14 @@ definitions by `npm run docs:theme-examples`, and `tests/docs/theme-examples.tes
 built-in theme changes and the files were not regenerated (D-164). Run it after changing a built-in
 theme's colours, typography, shape, motion or sounds.
 
-[deepsea](examples/deepsea.theme.json), [football](examples/football.theme.json) and [arena](examples/arena.theme.json)
-are the same export of **picture themes** (S57b, D-332; S57c, D-333; S57d, D-334). A package has no field for a picture theme's frame, so each file has its theme's
+[deepsea](examples/deepsea.theme.json), [football](examples/football.theme.json), [arena](examples/arena.theme.json) and
+[popstage](examples/popstage.theme.json) are the same export of **picture themes** (S57b to S57e, D-332 to D-335). A package has no field for a picture theme's frame, so each file has its theme's
 colours, shapes, motion and sounds, no frame, and the pictures of its base as the drawn slots a package can show.
 
-The files of `popstage` and `strawberry-milk` are **skeletons** (S56g,
-D-321): the palettes of coming built-in themes, without pictures or a frame. Those themes cannot be
-chosen, exported or used as a `base` yet, so do not start a package from them. The token table above
-shows their colours too. A theme the school had already imported under one of these keys stays in use
+The file of `strawberry-milk` is a **skeleton** (S56g,
+D-321): the palette of a coming built-in theme, without pictures or a frame. That theme cannot be
+chosen, exported or used as a `base` yet, so do not start a package from it. The token table above
+shows its colours too. A theme the school had already imported under this key stays in use
 until the built-in is finished; a new package cannot take such a key.
 
 [peppermint-snow-day](examples/peppermint-snow-day.theme.json) (S17a, D-166) is the example of the
@@ -604,7 +604,9 @@ The presets and their default colour tokens (generated from `src/shared/themePac
   says for each sprite whether it crosses sideways (`drift`) or upwards (`rise`).
 - A built-in picture theme with something important at the sides of its `scene.back` may give the optional `sceneEdges`
   (S57c, D-333; `themes/types.ts`): the picture is drawn again at each side, cut along that outline, so a 16:9 or 4:3 screen
-  does not cut it off. It is not a field of theme packages.
+  does not cut it off. Football cuts along the outlines of its trees (`football/sceneEdges.ts`); Pop Stage, whose backdrop is
+  the same on both sides, lets the two halves meet in the plain middle (`popstage/sceneEdges.ts`, D-335). It is not a field
+  of theme packages.
 
 ### Sets
 

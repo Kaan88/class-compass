@@ -890,7 +890,12 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] S57d: the Linux baselines of its two pictures, `classroom-arena-en` on display and phone
 - [ ] S57d: the owner signs off Arena's first hall board render
 - [ ] S57d: the owner looks at Arena on the classroom PC and projector ("matches or improves"; the pattern is fainter than in the other picture themes so that the court keeps its colours, D-334)
-- [ ] S57e Pop stage (stronger student strip)
+- [x] S57e Pop Stage with a stronger student strip (D-335; built, tested and compared with the mockups by the builder agent)
+- [ ] S57e: an independent review of the build and its sheets
+- [ ] S57e: the Linux baselines of its two pictures, `classroom-popstage-en` on display and phone
+- [ ] S57e: the owner signs off Pop Stage's first hall board render
+- [ ] S57e: the owner looks at Pop Stage on the classroom PC and projector ("matches or improves")
+- [ ] S57e: both administrator and teacher guides name Pop Stage (when the picture themes are merged, as for the four before it)
 - [ ] S57f Strawberry Milk (scallop, candyStripe, star; the D-322 accent and danger pair)
 - [ ] New lock screen, threshold and start lesson illustrations for each theme (today the theme's own mascot pose stands in)
 - [ ] The owner signs off each theme's first hall board render (one box per theme in the theme's stage)

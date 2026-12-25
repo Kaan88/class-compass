@@ -852,6 +852,13 @@ and are precached sensibly.
 - Gate: `A/shots4/popstage-classroom-full.png`, look of `A/popstage2/_board-preview.png`; at the Balanced override `A/shots3/popstage-classroom-balanced.png` (layout); phone must **improve** `A/shots4/popstage-student-phone-{balanced,full}.png` (compare `A/popstage2/_student-strip.png`); check the soft upscaled footlights by eye.
 - **D-335** Pop stage built-in: art, level Full, stronger strip.
 
+**Done (S57e, 2026-12-26, waiting for review).** Built as scoped, with no engine change; the settings, the measured numbers and the differences from the mockups are in D-335. For the reviewer and the next stages:
+- **Strip:** full strength; the curtains and spotlights can be read on a 390 px and a 320 px phone. With 200 % text its fades grow and it is pale again.
+- **Scene edges:** the second theme with `sceneEdges`. Its halves meet in the plain middle of the backdrop, so nothing had to be traced along an outline; only the lights on the floor needed a search for the places where the colours are closest.
+- **Footlights:** looked at 1:1; they are soft but not blurred on the drawn screens, and the dock covers most of them.
+- **Achievements on the board:** a class with Class Points on has no `dock-achievements` button; its panel is a tab of `dock-classPoints` (D-226). A review script must open that one.
+- **Open:** the owner's look at the board, the hall board and the projector, and the two Linux baselines (`classroom-popstage-en`, display and phone).
+
 #### S57f Strawberry Milk
 - Key `strawberry-milk`; level **Full** (choice 5); scallop 3 px (2 px on shallow info boxes) on main cards and dialogs; candyStripe on `routine` and `core.timer`; star accent 27 px at about −6 px on `routine`, `core.timer`, `counters` and dialogs of size `normal`/`wide`; border 2 px (strong 3 px); `cushion` and `floating` shadows; radii 22/14 px.
 - Accent and danger: the pair D-322 chose (S56a); never "a darker danger" alone, which keeps the hue.
