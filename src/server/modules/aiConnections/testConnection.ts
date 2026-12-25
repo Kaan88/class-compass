@@ -21,6 +21,10 @@
  * `image` and `imageReference` marks. Both pictures count against the picture budgets; neither holds
  * school data. A used-up picture budget is reported as which limit (`pictureLimit`), not as a failure
  * of the connection, and a reference request it stopped leaves the earlier `imageReference` mark.
+ *
+ * D-358: once text works, the test also finds out which thinking levels the model accepts (`effort.ts`),
+ * beside the tool request and within the same time limit. The three test requests themselves never carry
+ * a level, so their result does not depend on the chosen one.
  */
 import crypto from 'node:crypto';
 import sharp from 'sharp';
@@ -31,9 +35,10 @@ import { tx } from '../../db/client.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, invalid } from '../../lib/errors.ts';
 import type { ChatEvent, GeneratedImage, ImageInput, StopReason, ToolDefinition } from './adapters/types.ts';
+import { EFFORT_PROBE_MAX_TOKENS, findEfforts, type FoundEfforts } from './effort.ts';
 import { AiCallError, type AiErrorDetail } from './http.ts';
 import { generateImage, makesPictures, streamChat, type ConnectionRow } from './provider.ts';
-import { assertTeachersAllowed, connectionSettings, mayHaveCharged, recordImageTest, recordTest, recordTokens, refundPictures, reservePicturesOn, statusOf } from './service.ts';
+import { assertTeachersAllowed, connectionSettings, mayHaveCharged, recordEfforts, recordImageTest, recordTest, recordTokens, refundPictures, reservePicturesOn, statusOf } from './service.ts';
 
 /** The output cap of each test request: room for a reasoning model's hidden thinking (see above). */
 export const TEST_MAX_TOKENS = 4096;
@@ -69,6 +74,8 @@ async function collect(gen: AsyncGenerator<ChatEvent>, record: (usage: { inputTo
   return { text, calls, stop };
 }
 
+/** What the tool request and the level questions ask. */
+const TOOL_QUESTION = `Call the ${AI_TEST_TOOL} tool with the word "${AI_TEST_WORD}". Do not write anything else.`;
 /** The vision probe's question. */
 const VISION_QUESTION = 'What colour is the square in this picture? Answer with one word.';
 /**
@@ -148,19 +155,31 @@ export async function testConnection(ctx: RequestContext, row: ConnectionRow, mo
   const record = (usage: { inputTokens: number; outputTokens: number }) => recordTokens(ctx, row.id, user.id, usage);
   // The picture question runs beside the tool request, once text works (S60); it never fails the test.
   let vision: Promise<boolean> = Promise.resolve(false);
+  // The thinking levels likewise (D-358).
+  let efforts: Promise<FoundEfforts | null> = Promise.resolve(null);
   try {
     const a = await collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: `Reply with the single word: ${AI_TEST_WORD}` }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
     text = a.text.trim().length > 0;
     if (!text && a.stop === 'length') failure = 'OUT_OF_TOKENS';
-    if (text) vision = probeVision(ctx, row, model, timeoutMs, record);
+    if (text) {
+      vision = probeVision(ctx, row, model, timeoutMs, record);
+      efforts = findEfforts(
+        ctx,
+        row,
+        model,
+        (effort, ms) => collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: TOOL_QUESTION }], tools: [TEST_TOOL], maxTokens: EFFORT_PROBE_MAX_TOKENS, effort, timeoutMs: ms }), record),
+        timeoutMs,
+      );
+    }
     const b = await collect(
-      streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: `Call the ${AI_TEST_TOOL} tool with the word "${AI_TEST_WORD}". Do not write anything else.` }], tools: [TEST_TOOL], maxTokens: TEST_MAX_TOKENS, timeoutMs }),
+      streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: TOOL_QUESTION }], tools: [TEST_TOOL], maxTokens: TEST_MAX_TOKENS, timeoutMs }),
       record,
     );
     tools = b.calls.some((c) => c.name === AI_TEST_TOOL && typeof c.arguments.word === 'string');
     if (!tools && !b.calls.length && b.stop === 'length') failure ??= 'OUT_OF_TOKENS';
     const sees = await vision;
     recordTest(ctx.db, row, model, { text, tools, vision: sees }, ctx.now());
+    recordEfforts(ctx.db, row, model, await efforts);
     return done({ ok: text && tools, text, tools, vision: sees, failure, httpStatus: null });
   } catch (e) {
     if (!(e instanceof AiCallError)) throw e;
@@ -168,6 +187,7 @@ export async function testConnection(ctx: RequestContext, row: ConnectionRow, mo
     // often answers 400 to a request with `tools`): `text` stays true so the page can say so.
     const sees = await vision;
     recordTest(ctx.db, row, model, { text, tools: false, vision: sees }, ctx.now());
+    recordEfforts(ctx.db, row, model, await efforts);
     return done({ ok: false, text, tools: false, vision: sees, failure: e.failure, httpStatus: e.httpStatus });
   }
 }

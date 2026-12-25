@@ -15,6 +15,8 @@ import {
   AI_CONNECTION_NAME_MAX,
   AI_CONNECTION_TYPES,
   AI_DAILY_MESSAGES_MAX,
+  AI_EFFORT_STATES,
+  AI_EFFORTS,
   AI_FAILURES,
   AI_KEY_MAX,
   AI_MODEL_NAME_MAX,
@@ -31,6 +33,7 @@ import { Id } from './school.ts';
 
 export const AiConnectionTypeSchema = z.enum(AI_CONNECTION_TYPES);
 export const AiFailureSchema = z.enum(AI_FAILURES);
+export const AiEffortSchema = z.enum(AI_EFFORTS);
 
 /** One allowed model and what the last "Test connection" found (null: never tested). */
 export const AiModelView = z.object({
@@ -46,6 +49,10 @@ export const AiModelView = z.object({
   image: z.boolean().nullable(),
   /** The model made a picture from a reference picture. */
   imageReference: z.boolean().nullable(),
+  /** How hard the model thinks in the assistant chat (D-358); null: the provider's default, nothing is sent. */
+  effort: AiEffortSchema.nullable(),
+  /** What is known about each documented level; null until "Test connection" found out. */
+  efforts: z.array(z.object({ level: AiEffortSchema, state: z.enum(AI_EFFORT_STATES) })).nullable(),
 });
 export type AiModelView = z.infer<typeof AiModelView>;
 
@@ -165,6 +172,8 @@ export const UpdateAiConnectionInput = z.object({
   monthlyTokenBudget: MonthlyBudget.optional(),
   dailyMessageLimit: DailyLimit.optional(),
   enabled: z.boolean().optional(),
+  /** How hard one of the models thinks (D-358): a level its test did not see refused, or null for the provider's default. */
+  effort: z.object({ model: ModelName, level: AiEffortSchema.nullable() }).optional(),
 });
 
 export const AiTestResult = z.object({

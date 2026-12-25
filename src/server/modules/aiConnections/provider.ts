@@ -6,7 +6,7 @@
  * `generateImage` (S60, D-344) the one for theme pictures, called only after `reservePictures`.
  */
 import { and, eq, isNull } from 'drizzle-orm';
-import { PICTURE_TYPES, WIRE_FORMAT, type AiConnectionType } from '../../../shared/aiConnections.ts';
+import { EFFORTS_OF_TYPE, PICTURE_TYPES, WIRE_FORMAT, type AiConnectionType, type AiEffort } from '../../../shared/aiConnections.ts';
 import { chatgptAvailable } from '../../config.ts';
 import { aiConnections } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -15,7 +15,7 @@ import { anthropicAdapter } from './adapters/anthropic.ts';
 import { geminiAdapter } from './adapters/gemini.ts';
 import { geminiImageAdapter, openAiImageAdapter, openRouterImageAdapter } from './adapters/images.ts';
 import { openAiAdapter } from './adapters/openai.ts';
-import { imageMimeOf, type Adapter, type ChatEvent, type ChatMessage, type GeneratedImage, type ImageAdapter, type ImageInput, type ImageRequest, type ProviderTarget, type ReasoningField, type ToolDefinition } from './adapters/types.ts';
+import { imageMimeOf, type Adapter, type ChatEvent, type ChatMessage, type EffortRequest, type GeneratedImage, type ImageAdapter, type ImageInput, type ImageRequest, type ProviderTarget, type ReasoningField, type ToolDefinition } from './adapters/types.ts';
 import { AI_IMAGE_TIMEOUT_MS, AiCallError, aiRequest, readJson } from './http.ts';
 import { checkBaseUrl, type NetPolicy } from './urlSafety.ts';
 
@@ -110,6 +110,18 @@ export const reasoningFieldOf = (type: AiConnectionType): ReasoningField | null 
 /** Whether a connection type sends reasoning back at all (`reasoningFieldOf`). */
 export const sendsReasoningBack = (type: AiConnectionType) => reasoningFieldOf(type) !== null;
 
+/**
+ * The thinking level a chat request of this model carries (D-358): the one its manager chose, in the form
+ * the model takes; undefined for the provider's default. `refused`: a test or an earlier chat saw the model refuse
+ * that chosen level, so it is not sent, and the chat says so once.
+ */
+export function effortOf(row: ConnectionRow, model: string): { effort: EffortRequest | undefined; refused: AiEffort | null } {
+  const m = row.modelsJson.find((x) => x.name === model);
+  if (!m?.effort || !EFFORTS_OF_TYPE[row.type].includes(m.effort)) return { effort: undefined, refused: null };
+  if (m.efforts?.refused.includes(m.effort)) return { effort: undefined, refused: m.effort };
+  return { effort: { level: m.effort, form: m.effortForm ?? null }, refused: null };
+}
+
 /** Where a connection's requests go, with what secret. Throws `AiCallError` (NEEDS_KEY, NOT_AVAILABLE, URL_NOT_ALLOWED). */
 export async function targetOf(deps: AppDeps, row: ConnectionRow): Promise<ProviderTarget> {
   switch (row.type) {
@@ -121,13 +133,13 @@ export async function targetOf(deps: AppDeps, row: ConnectionRow): Promise<Provi
       if (!secret) throw new AiCallError('NEEDS_KEY');
       const a = fixedAddress(deps, row.type, PROVIDER_BASE[row.type]);
       const field = reasoningFieldOf(row.type);
-      return { baseUrl: a.url, policy: a.policy, secret, maxTokensField: row.type === 'openai' ? 'max_completion_tokens' : 'max_tokens', ...(field ? { sendReasoning: field } : {}) };
+      return { baseUrl: a.url, policy: a.policy, secret, maxTokensField: row.type === 'openai' ? 'max_completion_tokens' : 'max_tokens', ...(field ? { sendReasoning: field } : {}), ...(row.type === 'openai' ? { effortField: 'reasoning_effort' as const } : row.type === 'openrouter' ? { effortField: 'reasoning' as const } : {}) };
     }
     case 'openaiCompatible': {
       // Checked again on every use, in case the rules changed since it was saved.
       const checked = checkBaseUrl(row.baseUrl ?? '', row.localNetwork);
       if (!checked.ok) throw new AiCallError('URL_NOT_ALLOWED');
-      return { baseUrl: checked.url, policy: row.localNetwork ? 'local' : 'public', secret: openConnectionSecret(deps, row), maxTokensField: 'max_tokens', sendReasoning: 'reasoning_content' };
+      return { baseUrl: checked.url, policy: row.localNetwork ? 'local' : 'public', secret: openConnectionSecret(deps, row), maxTokensField: 'max_tokens', sendReasoning: 'reasoning_content', effortField: 'reasoning_effort' };
     }
     case 'chatgpt': {
       if (!chatgptAvailable(deps.config)) throw new AiCallError('NOT_AVAILABLE');
@@ -151,6 +163,8 @@ export interface ChatRequest {
   messages: ChatMessage[];
   tools: ToolDefinition[];
   maxTokens?: number;
+  /** A thinking level (D-358). Only the assistant chat's answers and the test's own level questions set it. */
+  effort?: EffortRequest | undefined;
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_TOTAL_TIMEOUT_MS`): the Test button keeps it short. */
   timeoutMs?: number;
@@ -168,7 +182,7 @@ export async function* streamChat(deps: AppDeps, req: ChatRequest): AsyncGenerat
     // No chat request was made (no key, an address refused, a token refresh that failed).
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
-  yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, signal: req.signal, timeoutMs: req.timeoutMs });
+  yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, effort: req.effort, signal: req.signal, timeoutMs: req.timeoutMs });
 }
 
 // ---------------------------------------------------------------- pictures (S60, D-344)

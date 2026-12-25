@@ -15,6 +15,7 @@ import {
   ASSISTANT_ATTACHMENT_MAX_BYTES,
   ASSISTANT_ATTACHMENT_NAME_MAX,
   ASSISTANT_MESSAGE_MAX,
+  ASSISTANT_NOTES,
   ASSISTANT_RETENTION_MAX_DAYS,
   ASSISTANT_RETENTION_MIN_DAYS,
   ASSISTANT_RUN_ENDS,
@@ -107,6 +108,8 @@ export const AssistantMessageView = z.object({
   createdAt: z.number(),
   status: z.enum(['complete', 'cancelled', 'error']),
   errorCode: z.string().nullable(),
+  /** Something to say about a finished answer (D-358); left out when there is nothing. */
+  note: z.enum(ASSISTANT_NOTES).optional(),
   calls: z.array(AssistantCallView),
 });
 export type AssistantMessageView = z.infer<typeof AssistantMessageView>;
@@ -126,6 +129,8 @@ export const AssistantRunEvent = z.discriminatedUnion('type', [
   /** More of the answer's text (real names already put back). */
   z.object({ type: z.literal('text'), seq: z.number().int(), messageId: z.string(), text: z.string() }),
   z.object({ type: z.literal('tool'), seq: z.number().int(), messageId: z.string(), call: AssistantCallView }),
+  /** Something to say about the message being written (D-358). */
+  z.object({ type: z.literal('note'), seq: z.number().int(), messageId: z.string(), note: z.enum(ASSISTANT_NOTES) }),
   z.object({ type: z.literal('end'), seq: z.number().int(), end: z.enum(ASSISTANT_RUN_ENDS), reason: z.string().nullable() }),
 ]);
 export type AssistantRunEvent = z.infer<typeof AssistantRunEvent>;

@@ -22,10 +22,12 @@ import {
   AI_PICTURES_DAILY_DEFAULT,
   AI_PICTURES_MONTHLY_DEFAULT,
   AI_SCHOOL_CONNECTIONS_MAX,
+  EFFORTS_OF_TYPE,
   KEY_TYPES,
   PERSONAL_CONNECTION_TYPES,
   SECRET_REQUIRED,
   type AiConnectionType,
+  type AiEffort,
   type AiPictureNotReady,
 } from '../../../shared/aiConnections.ts';
 import type * as C from '../../../shared/contracts/aiConnections.ts';
@@ -38,6 +40,7 @@ import { requireUser, type AppDeps, type RequestContext } from '../../lib/contex
 import { newId } from '../../lib/crypto.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { getSchoolSettings } from '../school/policy.ts';
+import type { FoundEfforts } from './effort.ts';
 import { AiCallError } from './http.ts';
 import { makesPictures, sealConnectionSecret, type ConnectionRow } from './provider.ts';
 import { checkBaseUrl } from './urlSafety.ts';
@@ -136,6 +139,13 @@ export function statusOf(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, row: Conn
   return 'ready';
 }
 
+/** What is known about each documented level of a model (D-358); null before a test found out. */
+function effortsView(type: AiConnectionType, m: AiModelJson): View['models'][number]['efforts'] {
+  if (!m.efforts) return null;
+  const { accepted, refused } = m.efforts;
+  return EFFORTS_OF_TYPE[type].map((level) => ({ level, state: accepted.includes(level) ? 'accepted' : refused.includes(level) ? 'refused' : 'untried' }));
+}
+
 export function viewOf(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, row: ConnectionRow): View {
   return {
     id: row.id,
@@ -144,7 +154,7 @@ export function viewOf(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, row: Connec
     scope: row.ownerUserId ? 'personal' : 'school',
     baseUrl: row.type === 'openaiCompatible' ? row.baseUrl : null,
     localNetwork: row.localNetwork,
-    models: row.modelsJson.map((m) => ({ name: m.name, testedAt: m.testedAt, text: m.text, tools: m.tools, vision: m.vision ?? null, imageTestedAt: m.imageTestedAt ?? null, image: m.image ?? null, imageReference: m.imageReference ?? null })),
+    models: row.modelsJson.map((m) => ({ name: m.name, testedAt: m.testedAt, text: m.text, tools: m.tools, vision: m.vision ?? null, imageTestedAt: m.imageTestedAt ?? null, image: m.image ?? null, imageReference: m.imageReference ?? null, effort: m.effort ?? null, efforts: effortsView(row.type, m) })),
     hasSecret: row.secretCipher !== null,
     secretSetAt: row.secretSetAt,
     secretSource: row.secretSource,
@@ -331,6 +341,29 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
       changed.pictureMarksCleared = true;
     }
   }
+  // Another address may be another server: what was found out about thinking levels (D-358) and the
+  // choice itself go back to the provider's default until the models are tested again.
+  if (addressChanged) {
+    const models = patch.modelsJson ?? row.modelsJson;
+    if (models.some((m) => m.effort || m.efforts)) {
+      patch.modelsJson = models.map((m) => ({ ...m, effort: null, efforts: null, effortForm: null }));
+      changed.effortsCleared = true;
+    }
+  }
+  if (input.effort !== undefined) {
+    const { model, level } = input.effort;
+    const models = patch.modelsJson ?? row.modelsJson;
+    const mark = models.find((m) => m.name === model);
+    if (!mark) throw invalid('Not one of the connection’s models', { reason: 'AI_MODEL_NOT_ALLOWED' });
+    if (level !== null) {
+      if (!mark.efforts) throw invalid('Test the model first', { reason: 'AI_EFFORT_NOT_TESTED' });
+      if (!EFFORTS_OF_TYPE[row.type].includes(level) || mark.efforts.refused.includes(level)) throw invalid('The model does not accept this level', { reason: 'AI_EFFORT_REFUSED' });
+    }
+    if ((mark.effort ?? null) !== level) {
+      patch.modelsJson = models.map((m) => (m.name === model ? { ...m, effort: level } : m));
+      changed.effort = { model, level };
+    }
+  }
   if (input.monthlyTokenBudget !== undefined) changed.monthlyTokenBudget = patch.monthlyTokenBudget = input.monthlyTokenBudget;
   if (input.dailyMessageLimit !== undefined) changed.dailyMessageLimit = patch.dailyMessageLimit = input.dailyMessageLimit;
   if (input.enabled !== undefined && input.enabled !== row.enabled) changed.enabled = patch.enabled = input.enabled;
@@ -456,6 +489,31 @@ export function recordTest(db: Db, row: ConnectionRow, model: string, result: { 
   if (!fresh) return;
   const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, testedAt: now, text: result.text, tools: result.tools, vision: result.vision ?? false } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
+}
+
+/** Changes one model's marks from a fresh row (a test runs for a while; the list may have changed meanwhile). An address changed since then is another server: nothing is stored. */
+function markEfforts(db: Db, row: ConnectionRow, model: string, next: (m: AiModelJson) => Partial<AiModelJson>) {
+  const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
+  if (!fresh || fresh.baseUrl !== row.baseUrl) return;
+  db.update(aiConnections).set({ modelsJson: fresh.modelsJson.map((m) => (m.name === model ? { ...m, ...next(m) } : m)) }).where(eq(aiConnections.id, row.id)).run();
+}
+
+/** Stores which thinking levels a test found (D-358); null (nothing found out) keeps the earlier marks. The chosen level is never changed here. */
+export function recordEfforts(db: Db, row: ConnectionRow, model: string, found: FoundEfforts | null) {
+  if (!found) return;
+  const { accepted, refused } = found;
+  markEfforts(db, row, model, (m) => {
+    if (!found.partial) return { efforts: { accepted, refused }, effortForm: found.form };
+    const known = (e: AiEffort) => accepted.includes(e) || refused.includes(e);
+    return { efforts: { accepted: [...(m.efforts?.accepted ?? []).filter((e) => !known(e)), ...accepted], refused: [...(m.efforts?.refused ?? []).filter((e) => !known(e)), ...refused] } };
+  });
+}
+
+/** A real chat saw the model refuse a level (and answer without it): it is shown as refused and not sent again until a test accepts it. */
+export function recordEffortRefused(db: Db, row: ConnectionRow, model: string, level: AiEffort) {
+  markEfforts(db, row, model, (m) => ({
+    efforts: { accepted: (m.efforts?.accepted ?? []).filter((e) => e !== level), refused: [...(m.efforts?.refused ?? []).filter((e) => e !== level), level] },
+  }));
 }
 
 // ---------------------------------------------------------------- theme pictures (S60, D-344, THM-9)

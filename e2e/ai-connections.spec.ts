@@ -4,6 +4,7 @@
  * tests the model (text and tools), sees no key anywhere, and deletes it again. The page passes axe.
  * S60 (THM-9): the same connection passes Test pictures, becomes the school's picture connection (the
  * note while pictures cannot be made gives way to "Ready"), and deleting it clears the choice.
+ * D-358: the same test finds out which thinking levels the model takes; a level is chosen and stays after a reload.
  * No real provider and no network: the fake server and its key are fictional and live in this test.
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -19,6 +20,7 @@ async function seriousViolations(page: Page) {
 
 test('Admin → AI tools → Assistant connections: add a local OpenAI-compatible connection, test it, delete it', async ({ page }) => {
   const fake = new FakeProvider();
+  fake.effortRules = { 'fake-tools-model': { levels: ['low', 'medium', 'high'], list: true } };
   const base = `${await fake.start()}/v1`;
   const NAME = 'Fake school model server';
   await login(page, 'admin');
@@ -46,13 +48,38 @@ test('Admin → AI tools → Assistant connections: add a local OpenAI-compatibl
 
     await section.getByRole('button', { name: 'Test fake-tools-model' }).click();
     await expect(section.getByTestId('ai-conn-test-result')).toHaveText('fake-tools-model: text works and tools work.');
-    // The fake saw our key in the header; the page and the API never show it. Three requests: text, tools and (S60) the coloured square.
-    expect(fake.requests.filter((r) => r.path === '/v1/chat/completions')).toHaveLength(3);
+    // The fake saw our key in the header; the page and the API never show it. Three requests: text, tools and (S60) the coloured square; one more asks for the highest thinking level (D-358).
+    const asked = fake.requests.filter((r) => r.path === '/v1/chat/completions');
+    expect(asked.filter((r) => r.body.reasoning_effort === undefined)).toHaveLength(3);
+    expect(asked).toHaveLength(4);
     expect(await page.evaluate(() => document.body.innerHTML)).not.toContain(FAKE_KEYS.compatible);
     const listed = await api(page, 'GET', '/api/admin/ai-connections');
     expect(JSON.stringify(listed.body)).not.toContain(FAKE_KEYS.compatible);
     const row = listed.body.connections.find((c: { name: string }) => c.name === NAME);
     expect(row.models[0]).toMatchObject({ name: 'fake-tools-model', text: true, tools: true, vision: true });
+    expect(await seriousViolations(page)).toEqual([]);
+
+    // D-358: the refused question named the accepted levels, so only those are offered; the default is chosen first.
+    const level = section.getByLabel('Thinking level of fake-tools-model');
+    await expect(level).toHaveValue('');
+    await expect(level.locator('option')).toHaveText(['Provider’s default', 'Low', 'Medium', 'High']);
+    await expect(section.getByText('Refused by this model: Minimal, Very high and Highest.')).toBeVisible();
+    await level.focus();
+    await level.selectOption('high');
+    await expect(page.getByText('Thinking level saved')).toBeVisible();
+    // Saving never takes the keyboard away from the select.
+    await expect(level).toBeFocused();
+    // On a phone the models have the card's full width, also with 200 % text (they had none beside their label).
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 800 });
+    for (const size of ['', '200%']) {
+      await page.evaluate((x) => (document.documentElement.style.fontSize = x), size);
+      expect((await level.boundingBox())!.width).toBeGreaterThan(200);
+    }
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    await page.setViewportSize(desktop);
+    await page.reload();
+    await expect(level).toHaveValue('high');
     expect(await seriousViolations(page)).toEqual([]);
 
     // S60: theme pictures. Nothing chosen yet: a calm note says what is missing.

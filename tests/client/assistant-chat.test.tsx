@@ -266,6 +266,43 @@ describe('assistant page (S19b, D-180)', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('Dear parents, next week…'));
   });
 
+  it('D-358: an answer written without the chosen thinking level says so, live and when the chat is opened again; Turkish too', async () => {
+    const said = 'The chosen thinking level was not accepted, so the provider’s default was used. Whoever manages this connection can choose another level.';
+    const noted = detail({ messages: [{ id: BOT_MSG, role: 'assistant', text: 'Three children.', createdAt: 2, status: 'complete', errorCode: null, note: 'EFFORT_REFUSED', calls: [] }] });
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = noted;
+    wrap(<AssistantChatPage search={{ chat: CHAT }} />);
+    expect((await screen.findByTestId('assistant-effort-note')).textContent).toBe(said);
+    cleanup();
+    wrap(<AssistantChatPage search={{ chat: CHAT }} />, 'tr');
+    expect((await screen.findByTestId('assistant-effort-note')).textContent).toBe('Seçilen düşünme düzeyi kabul edilmedi, sağlayıcının varsayılanı kullanıldı. Bağlantıyı yöneten kişi başka bir düzey seçebilir.');
+    cleanup();
+    // Left out without proof that it was the level: said in other words.
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = { ...noted, messages: [{ ...noted.messages[0]!, note: 'EFFORT_LEFT_OUT' as const }] };
+    for (const [lang, words] of [
+      ['en', 'The request with the chosen thinking level did not go through, so the provider’s default was used. The assistant does the same if it happens again in this chat.'],
+      ['tr', 'Seçilen düşünme düzeyiyle gönderilen istek kabul edilmedi, sağlayıcının varsayılanı kullanıldı. Bu sohbette yine olursa asistan aynısını yapar.'],
+    ] as const) {
+      wrap(<AssistantChatPage search={{ chat: CHAT }} />, lang);
+      expect((await screen.findByTestId('assistant-effort-note')).textContent).toBe(words);
+      cleanup();
+    }
+    // While it is written: the note comes with the stream, before the chat is read again (the stream never ends here).
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        const blocks = [
+          { type: 'note', seq: 1, messageId: BOT_MSG, note: 'EFFORT_REFUSED' },
+          { type: 'text', seq: 2, messageId: BOT_MSG, text: 'Three' },
+        ];
+        for (const b of blocks) c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(b)}\n\n`));
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })));
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{ id: USER_MSG, role: 'user', text: 'Who?', createdAt: 1, status: 'complete', errorCode: null, calls: [] }], runId: RUN });
+    wrap(<AssistantChatPage search={{ chat: CHAT }} />);
+    expect((await screen.findByTestId('assistant-effort-note')).textContent).toBe(said);
+    expect(screen.getByText('Three')).toBeTruthy();
+  });
+
   it('a failed answer shows the failure in words, never the provider’s text', async () => {
     answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({
       messages: [{ id: BOT_MSG, role: 'assistant', text: 'Partly', createdAt: 2, status: 'error', errorCode: 'KEY_REJECTED', calls: [] }],

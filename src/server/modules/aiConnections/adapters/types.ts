@@ -6,6 +6,7 @@
  * OpenAI function calling, Gemini function declarations).
  */
 import crypto from 'node:crypto';
+import type { AiEffort } from '../../../../shared/aiConnections.ts';
 import type { NetPolicy } from '../urlSafety.ts';
 
 /** A tool the model may call: the MCP tool's name, description and input JSON Schema. */
@@ -62,8 +63,16 @@ export type ChatMessage =
        * with tool calls when the target asks for it (`ProviderTarget.sendReasoning`).
        */
       reasoning?: string;
+      /**
+       * The whole reply as Anthropic sent it, thinking blocks and signatures included (D-358): run memory
+       * only, like `reasoning`. The Anthropic adapter sends it back as it came; every other adapter ignores it.
+       */
+      thinkingTurn?: ThinkingTurn;
     }
   | { role: 'tool'; toolCallId: string; name: string; content: string; isError?: boolean };
+
+/** The content blocks of one Anthropic reply with thinking in it, in the order they came (opaque to everyone but that adapter). */
+export type ThinkingTurn = Array<Record<string, unknown>>;
 
 export type StopReason = 'end' | 'toolUse' | 'length' | 'other';
 
@@ -78,6 +87,8 @@ export type ChatEvent =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'toolCall'; call: ToolCall }
+  /** The reply's blocks to send back with its tool results (Anthropic, only when a thinking level was asked for; D-358). */
+  | { type: 'thinkingTurn'; blocks: ThinkingTurn }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
   | { type: 'done'; stop: StopReason };
 
@@ -96,10 +107,18 @@ export interface ProviderTarget {
    * `reasoning` for OpenRouter (its assistant-message field). Unset: never sent back.
    */
   sendReasoning?: ReasoningField;
+  /** Where the OpenAI adapter puts a thinking level (D-358): `reasoning_effort`, or OpenRouter's `reasoning: {effort}`. Unset: never sent. */
+  effortField?: 'reasoning_effort' | 'reasoning';
 }
 
 /** The assistant-message field a provider takes its own reasoning back in (D-203). */
 export type ReasoningField = 'reasoning_content' | 'reasoning';
+
+/** A chosen thinking level and how this model takes it (`AiModelJson.effortForm`). */
+export interface EffortRequest {
+  level: AiEffort;
+  form: 'adaptive' | 'budget' | null;
+}
 
 export interface StreamRequest {
   target: ProviderTarget;
@@ -108,6 +127,8 @@ export interface StreamRequest {
   messages: ChatMessage[];
   tools: ToolDefinition[];
   maxTokens: number;
+  /** How hard the model should think; left out, the request is what it was before D-358, byte for byte. */
+  effort?: EffortRequest | undefined;
   signal?: AbortSignal | undefined;
   /** The total limit of the request (default `AI_TOTAL_TIMEOUT_MS`); the Test button sets a short one. */
   timeoutMs?: number | undefined;

@@ -11,6 +11,10 @@
  * Gemini's `generateContent` and Imagen's `predict`) answer one inline PNG. A prompt with `BLOCK-ME`
  * is refused like a safety filter would, with a fictional name in the provider's sentence that must
  * never reach a log or a response.
+ *
+ * D-358: `effortRules` says which thinking levels a model accepts (a model without a rule takes every one):
+ * Anthropic's and OpenRouter's model pages list them; the others refuse a level with HTTP 400, naming the
+ * accepted ones only with `list`.
  */
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -57,6 +61,17 @@ async function pictureColour(body: any): Promise<string> {
   const px = await sharp(Buffer.from(b64, 'base64')).removeAlpha().raw().toBuffer();
   const dist = (c: [number, number, number]) => (c[0] - px[0]!) ** 2 + (c[1] - px[1]!) ** 2 + (c[2] - px[2]!) ** 2;
   return NAMED_COLOURS.reduce((a, b) => (dist(b[1]) < dist(a[1]) ? b : a))[0];
+}
+
+/** How one fake model takes thinking levels (D-358). */
+export interface EffortRule {
+  levels: string[];
+  /** The refusal's sentence names the accepted levels (as OpenAI's does). */
+  list?: boolean;
+  /** Gemini 2.5: no levels at all, only `thinkingBudget`. */
+  budget?: boolean;
+  /** Anthropic: whether the model lists adaptive thinking (default true). */
+  adaptive?: boolean;
 }
 
 /** The word in a picture prompt that makes the fake refuse it like a safety filter. */
@@ -158,6 +173,8 @@ export class FakeProvider {
   noReferenceModels: string[] = ['no-reference-model'];
   /** Picture models whose answer is larger than the 16 MB cap. */
   hugeModels: string[] = ['huge-picture-model'];
+  /** Which thinking levels a model accepts, by model name (D-358). */
+  effortRules: Record<string, EffortRule> = {};
   /** The picture every picture endpoint answers (a 64 × 64 PNG, made in `start`). */
   picture: Buffer = Buffer.alloc(0);
   constructor() {
@@ -222,6 +239,8 @@ export class FakeProvider {
       return [word.slice(0, 2), `${word.slice(2)}.`];
     };
     if (sees && this.noVisionModels.includes(visionModel)) return refuseVision();
+    if (r.method === 'GET') return this.modelPage(r, res);
+    if (this.refusesEffort(visionModel, r, res)) return;
     if (r.path === '/v1/messages') return r.headers['x-api-key'] === FAKE_KEYS.anthropic ? anthropicStream(res, r.body, sees ? visionReply() : undefined) : deny();
     if (r.path.endsWith('/images/generations') || r.path.endsWith('/images/edits')) {
       if (!(Object.values(FAKE_KEYS) as string[]).includes(bearer)) return deny();
@@ -246,6 +265,44 @@ export class FakeProvider {
     }
     res.writeHead(404);
     res.end();
+  }
+
+  /** A model's own page (D-358): Anthropic's capabilities, OpenRouter's reasoning options; 404 for anything else. */
+  modelPage(r: Recorded, res: http.ServerResponse) {
+    const json = (status: number, v: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(v));
+    };
+    const a = /^\/v1\/models\/([^/]+)$/u.exec(r.path)?.[1];
+    if (a) {
+      if (r.headers['x-api-key'] !== FAKE_KEYS.anthropic) return json(401, { error: { message: 'no' } });
+      const rule = this.effortRules[decodeURIComponent(a)] ?? { levels: ['low', 'medium', 'high', 'xhigh', 'max'] };
+      const has = (x: string) => ({ supported: rule.levels.includes(x) });
+      const effort = { supported: rule.levels.length > 0, low: has('low'), medium: has('medium'), high: has('high'), xhigh: has('xhigh'), max: has('max') };
+      return json(200, { id: a, type: 'model', capabilities: { effort, thinking: { supported: true, types: { adaptive: { supported: rule.adaptive ?? true } } } } });
+    }
+    const o = /\/api\/v1\/model\/([^/]+\/[^/]+)$/u.exec(r.path)?.[1];
+    if (o) {
+      const rule = this.effortRules[decodeURIComponent(o)];
+      const reasoning = !rule ? { supported_efforts: null, mandatory: false } : rule.levels.length ? { supported_efforts: rule.levels, mandatory: false } : null;
+      return json(200, { data: { id: o, ...(reasoning ? { reasoning } : {}) } });
+    }
+    return json(404, { error: { message: 'not found' } });
+  }
+
+  /** Refuses a chat request whose thinking level the model does not take (OpenAI-style and Gemini; D-358). */
+  refusesEffort(model: string, r: Recorded, res: http.ServerResponse): boolean {
+    const rule = this.effortRules[model];
+    const config = r.body?.generationConfig?.thinkingConfig;
+    const level: string | undefined = r.body?.reasoning_effort ?? config?.thinkingLevel;
+    if (!rule || level === undefined || (!rule.budget && rule.levels.includes(level))) return false;
+    const named = rule.list ? ` Supported values are: ${rule.levels.map((x) => `'${x}'`).join(', ')}.` : '';
+    const error = config
+      ? { code: 400, status: 'INVALID_ARGUMENT', message: rule.budget ? 'Thinking level is not supported for this model.' : `Thinking level ${level.toUpperCase()} is not supported for this model.` }
+      : { type: 'invalid_request_error', code: 'unsupported_value', param: 'reasoning_effort', message: `Unsupported value: 'reasoning_effort' does not support '${level}' with this model.${named}` };
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error }));
+    return true;
   }
 
   /** OpenAI's Images API (S60): JSON for generations, multipart for edits (reference pictures). */

@@ -658,7 +658,7 @@ Brief: `docs/design/s47-student-page.md`; design: `docs/design/mockups/student-p
 - [x] S47d (D-274 to D-276): Listen (device speech synthesis, hidden without a voice for the page's language, lazy reading engine with an outline), Leave asks first and the left page without a reload, loading page, offline line, a save that could not reach the server keeps the words with Try again in place; the could-not-open and link-stopped pages in the frame; celebrations checked in both layouts; guides EN/TR (student, teacher, quick starts; admin had the grade note from S47a) with the new screenshots (`student-simple`, `student-simple-how`, `student-page-settings`); Windows visual baseline (`student-page-en/tr`, `avatar-picture-editor-en` redone, `student-page-simple-en/tr` new); usability crawl scenes (Simple, My points, homework, Listen, offline, a failed save, Leave and the left page); CONVENTIONS; budget 368.6 kB / entry 16.3 kB against 460 / 26 kB (the 375 kB target met, the 13 kB entry target not: D-276). Tests `tests/client/student-special.test.tsx`, `e2e/student-special.spec.ts`
   - [ ] Listen tried on a low-end Android phone and an iPhone with Turkish and English voices: a person's check
   - [ ] Simple tried with a few first and second graders, and the Turkish words read in place (Sare)
-  - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
+  - [x] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
 - [x] S47 review fixes (D-277): Try again sends what is on the screen now and only the files still waiting; the Simple cap refuses only a change that brings a tile in (no lockout from Full); Show my work counts as off in Simple without a way; server gates for rewording a goal (Simple, own words off) and changing work (Show my work off); the panel counts co-teachers' modules; home links "From my teacher" without a goal and keeps My avatar without a subject; Full's "I did it!" and deletes leave the Saved line with the focus on the title; three Simple faces in one row, five with their words inside; one-row top bar on a 375 px phone; the calm homework card; tests for the points seen gate, the avatar picture tile, Pin to home; Windows visual baseline (`student-page-en/tr`, `student-page-simple-en/tr`) redone
   - [x] Guide screenshots of the student page (`student-page`, `student-simple`, `student-simple-how`, EN and TR) redone with `npm run docs:screenshots` in the third review (D-279)
   - [x] Guide screenshot of the Student page panel (`student-page-settings`, EN and TR) redone after D-277 with `npm run docs:screenshots` in the fourth review (D-280)
@@ -677,7 +677,7 @@ Brief: `docs/design/s48-todos.md`. Decisions D-282 to D-286. No migration. Not d
   - [ ] Administration → Themes previews at 320 px still break a few words (the contrast table's result column, the sample podium, the miniature student cards of the new-class preview)
   - [ ] The post-fix crawl re-run for Super Speakers, AI tools and the 200 % text part (stopped for low memory)
   - [ ] The home tiles and goal cards looked at on a real Android phone and an iPhone in English and Turkish (the owner's report came from a phone font): a person's check
-  - [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
+  - [x] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
 
 ## S50 ODTÜ showcase accounts on the test site (owner 2026-12-02)
 
@@ -700,7 +700,7 @@ Brief: `docs/design/s49-review-fixes.md`. Decisions D-287 to D-299 and D-301 (S5
 - [x] S48 lows (D-288, D-299): a shared link that survives its token row, a right code that uses up the whole mail, list audits, the limit documented; one read for due-soon reminders; a wider hyphenation lint; the 200 % text check in Turkish; reopening a goal with its day
 - [x] Main session findings (D-298, D-301): the by-when line keeps its clock and whole date; demo "by when" days from the demo's today; the corrected Turkish preset reaches existing schools at start-up
 - [ ] Listen on a real iPhone and a low-end Android phone (which voices report `localService`, the tap that speaks): a person's check (with S47d's)
-- [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push
+- [x] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
 
 ## S51 The owner's Class Points character pictures (owner 2026-12-02)
 
@@ -722,7 +722,7 @@ The three built-in mascots (Compy, Fındık, Yıldız) become pictures; custom-p
 - [x] `<Mascot>` draws an `<img>` (decorative, explicit size, optional lazy loading); illustrations draw the same file as an SVG `<image>`; package SVG mascot art still wins; a package without mascot art gets the picture of `mascotFrom` or its base
 - [x] The old SVG mascot components and their drawing helpers are removed; `mascot-*` tokens stay and no longer recolour the pictures (D-306)
 - [x] Tests: `tests/client/mascot-pictures.test.tsx`, `tests/client/themes.test.tsx`, `tests/client/theme-engine.test.tsx`
-- [ ] Linux visual baseline (`e2e/visual-baselines/linux/`) refreshed by the CI `visual_update` workflow after the push (only the win32 baselines were regenerated locally)
+- [x] Linux visual baseline (`e2e/visual-baselines/linux/`) refreshed by the CI `visual_update` workflow after the push (only the win32 baselines were regenerated locally) (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
 - [ ] Poses of one mascot share one crop (no jump when the pose changes): looked at in the contact sheet, not asserted by a test; the owner's visual check
 - [ ] Owner confirms the `mascot-*` decision (D-306) and the look of each mascot on his devices
 - [ ] Check on real devices (phone, classroom screen, hall board), light and dark
@@ -739,8 +739,8 @@ The creator stays; every part is now a picture layer from the owner's set. Decis
 - [ ] Turkish eye-colour names confirmed by a native speaker and the two simplifications of D-309 confirmed by the owner (no body rim or hat edge)
 - [x] Owner resolved the backpack question in S55 (D-317). Backpacks are visible again wherever the avatar spec already includes one.
 - [x] Review fixes (renderer queue that survives a failed draw and skips stale jobs, smaller cache on small devices, retry when online, stricter avatar writes, golden eye colours, plan-level face colour tests, face-box pixel metric, stale docs); rollback note for `eyeColor` in OPERATIONS and D-310
-- [ ] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (only win32 regenerated)
-- [ ] Test site, then production only on the owner's word
+- [x] Linux visual baseline refreshed by the CI `visual_update` workflow after the push (only win32 regenerated) (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
+- [x] Test site, then production only on the owner's word (production since 2026-12-03, OPERATIONS)
 
 ## S54 Unfinished-lesson emails and the HTML email layout (owner 2026-12-03)
 
@@ -760,7 +760,7 @@ Decision D-317.
 - [x] 59 reference fixtures pass, including five new fittings from `compose.py`, and all avatar end-to-end checks pass
 - [x] Reviewed the 240 px and 48 px sheets against the supplied proofs and checked the fish accessory row at 390 × 844 @2× in Chromium
 - [x] All 38 Windows visual comparisons passed against the existing baselines
-- [ ] Linux visual comparison in CI when the change reaches main
+- [x] Linux visual comparison in CI when the change reaches main (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
 
 ## Teacher avatars: a teacher changes a student's avatar (owner 2026-12-25)
 
@@ -770,7 +770,7 @@ Decision D-355, requirement STU-9; no migration.
 - [x] One shared avatar creator (`src/client/avatars/AvatarCreator.tsx`); the student page works as before and keeps its size budget
 - [x] Teacher endpoints to read and save, with the reset's rule for who may; works while changes are paused; locked parts checked on the server; audited with both avatars; no "avatar changed" notification
 - [x] Server, client and end-to-end tests (classroom display size and phone); teacher guide EN and TR with the Avatars picture retaken
-- [ ] Independent review, then the full Linux and Windows runs
+- [x] Independent review, then the full Linux and Windows runs (two Claude reviews, eight fixes, a passed re-check; Linux, Windows and the full browser suite green on `d0795ec4`; on the test site since 2026-12-25)
 
 ## Theming 2: picture themes (owner 2026-12-02 and 2026-12-03)
 
@@ -780,7 +780,18 @@ requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Footba
 replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
 device or the owner's look stays open until a person did it.
 
-**Status 2026-12-25.** Waves 0 and 1 (S56a to S56i, S60, S63a) are on main and on the test site (`31c47e0`). Production is still on `74067ee`. Next: wave 2 (S57a to S57f), then the owner looks at all six themes on the test site before S58a.
+**Status 2026-12-25 (afternoon).** Waves 0 and 1 (S56a to S56i, S60, S63a) and the teacher avatars are on main and on the test site (`31c47e0`); production is on `74067ee`. S57a Explorer and S57b Deep Sea are built and reviewed; their fixes are being finished together on the branch `s57ab-combined`, not on main yet. Next: one re-check, the full GitHub run with new Linux baselines, main; then S57c to S57f, a test site deploy, and the owner's look at all six themes before S58a. The first S57 merge starts the production freeze (OPERATIONS, hotfix procedure).
+
+**Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
+- [ ] Hall board: names are readable from about 5 to 8 m by a reviewer's estimate, too little for a large hall; on a phone or upright screen "puan" is cut off and names get tiny; many children tied for a place are too small to read. A layout of its own, after the six themes
+- [ ] The owner judges by eye: the thin inner lines of Explorer and Deep Sea (paler than the mockups, as the brief's table says) and the smaller avatars on the lowest student cards (18 px, so that they cover no letters)
+- [ ] Tests for clearing waiting celebrations on a screen lock and on the hall board
+- [ ] Admin → AI tools has two buttons named after the model ("try the model", "try a picture"), which stops the guide screenshot tool there
+- [ ] The full browser suite on main probably fails three step card tests, because `counters.spec.ts` leaves the reminder boxes off; test-only, fixed on `s57ab-combined`
+- [ ] The weekly CI run has failed since 2026-11-23 (browser suite, and the Windows job ran out of time). Causes found so far are fixed on main; the run of 2026-12-28 has to prove it
+- [ ] Five dependency PRs (#10, #11, #13, #21, #22) and one low hono alert (development only, closed by #22)
+- [ ] Seven open code scanning alerts: three possible file races in `src/server/modules/files/sniff.ts` to assess, four temporary-file warnings in browser test code
+- [ ] The Oracle server restarted on 2026-12-08 (twice, about 04:00) and 2026-12-12 (00:28); the cause was not looked into
 
 **S56a Picture theme model (foundation)** (D-320, D-322, D-323; THM-7)
 - [x] Slot table (`shared/themePackage/slots.ts`: kinds, stored sizes, byte limits, levels, budgets) and the v2 frame vocabulary (`frame.ts`: edges incl. `scallop`, trims incl. `candyStripe`, corner accent, limits, strict schema)
@@ -794,7 +805,7 @@ device or the owner's look stays open until a person did it.
 - [x] `areas/theming.ts`, `styles/themes/{base,frame,placement,surfaces}.css`, the `acceptance.ts` model and its data-driven test
 - [x] Theme review tool (`npm run theme:review`, `e2e/review/`, sheets outside the repo, test-only `testHooks` signal, demo history at the mockups' clock with the whole class present, stars and the quote named on each sheet as known differences, every 4.3.1 row) with the smoke sheet of the Deep Sea Calm fixture
 - [x] `e2e/theme-builtins.spec.ts` reads the acceptance files and checks each picture theme's pattern and scene on the board (skipped until an S57 folder exists; skeletons are checked in Vitest)
-- [ ] Linux visual comparison in CI when the change reaches main
+- [x] Linux visual comparison in CI when the change reaches main (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
 - [x] Claude reviews of the stage (correctness, UI and accessibility gate) pass: four rounds; the last round's medium (layout editor markers) and clock low fixed in `e9fd58d9`, the rebase lows done at integration; Fable review open (S56a row in `docs/design/fable-review-backlog.md`)
 
 **S56g Keys and skeletons** (D-321)
@@ -969,7 +980,7 @@ A summary of what is still open after S14, S15a and the move to the Oracle serve
   - [x] Three false positives dismissed in GitHub → Security → Code scanning, each with its reason (2026-11-24, on the owner's word): `js/insufficient-password-hash` at `src/server/lib/crypto.ts` (a 256-bit random token under HMAC with the server pepper, not a password; passwords use argon2), and `js/xss-through-dom` at `EvidenceAdder.tsx` and `ClassDisplay.tsx` (a `blob:` address of the person's own file or recording set as a media `src`, never HTML)
 - [x] Dependabot leftovers (2026-11-24; done by an Opus worker, reviewed by Fable): the esbuild alert is fixed by an npm override that gives drizzle-kit's unused `@esbuild-kit/core-utils` esbuild 0.25.12 (dev only; a clean `npm ci`, check, build and an empty `db:generate` passed); TypeScript 7 (PR #4) waits for typescript-eslint support, and `.github/dependabot.yml` ignores TypeScript major updates until then
   - [ ] Remove the esbuild override when drizzle-kit no longer depends on `@esbuild-kit/esm-loader`; remove the TypeScript ignore when `npm view typescript-eslint peerDependencies` accepts 7.x, then update both together
-  - [ ] Check after the next Dependabot run that the esbuild alert closed and that no TypeScript 7 PR comes back
+  - [x] Check after the next Dependabot run that the esbuild alert closed and that no TypeScript 7 PR comes back (2026-12-25: closed, no TypeScript 7 PR)
 - [x] FIX (2026-11-24; an Opus worker, reviewed by Fable): a Turkish-only class's student page could celebrate a new achievement in English ("New achievement: …") when the device had no saved language; it now waits for the class language, and the celebration layer keeps one listener so a celebration fired in the same render is not lost (regression test in `tests/client/student-page.test.tsx`; the cause of the flaky `e2e/turkish-class.spec.ts`)
   - [x] The side findings of that review, fixed (2026-11-24; an Opus worker, three Fable review rounds): "seen" names the award rows the page celebrated and the server marks only the student's own unseen rows of that list, plus older unseen rows of the same badge in the same subject (a badge awarded after the page was fetched stays new; a badge held in two classes is never celebrated again; an older page's `{}` marks nothing); one retry chain for the whole "seen" queue (2, 10 and 30 s for a busy server, a server error or no connection; a refusal or the last failure gives up); celebration sounds use the overlay's current class theme, a cue sounds only if sound was allowed at the start and still is, and pending cues are cancelled when the layer goes; tests for two-language classes, a later refetch, failed and refused reports, leaving the classroom mid-celebration and revoking the newer of two awards (`tests/client/student-page.test.tsx`, `tests/client/sequences.test.tsx`, `tests/server/achievements.test.ts`)
   - [ ] Not done: an imported theme that has not loaded yet still plays the default theme's sound until it arrives
@@ -977,7 +988,7 @@ A summary of what is still open after S14, S15a and the move to the Oracle serve
 - [x] D-212 (owner, 2026-11-24, from trying the test site): an account is always created with an email address (API, New account dialog, `admin:create --email`); the Passwords section says that the switch covers administrators and its button reads "Switch off passwords for everyone"
 - [x] FIX: `e2e/goals-edit.spec.ts:29` failed now and then (CI on 2026-11-23, a local full run on 2026-11-24). A real fault, not a test fault: after a student saved or cancelled "Change my words", the page moved the focus to the button on the next animation frame, but the button is only back on the page after the redraw, and a frame that came first found nothing, so the focus fell to the page and a keyboard or screen-reader user had to start from the top. The focus now moves after the redraw (a layout effect), on the student's My goals and on the teacher's Goals → Rename, which had the same fault. A jsdom test makes the frame come first and failed before the fix (`tests/client/student-page.test.tsx`); the goals specs passed three times in a row after it
   - [ ] The lint has no rules-of-hooks check (`eslint-plugin-react-hooks` is not installed): while fixing this, a hook placed after an early return passed typecheck, lint and all unit tests and was caught only by an e2e spec. Worth adding
-- [ ] Standing rule: rebuild the image with a fresh base and redeploy at least monthly (owner agreed; last build 2026-11-13); check that the host applies its own security updates
+- [ ] Standing rule: rebuild the image with a fresh base and redeploy at least monthly (owner agreed; last build: production 2026-12-03, test site 2026-12-25); check that the host applies its own security updates
 - [x] S30 (D-207): a school switch "Passwords" on Admin → Accounts that removes every password, administrators included (owner, 2026-11-24: first teachers, then "admins too"): needs working email, an address on every active account and a code emailed to the administrator; keeps open sessions; closes every way back to a password (sign-in, invite, profile, admin reset, emailed reset, CLI); the sign-in page has no password form then; `signin:allow-passwords` on the server is the way back; EN and TR; admin and teacher guides (`tests/server/sign-in-policy.test.ts`, `tests/client/sign-in-policy.test.tsx`)
   - [ ] Deployed to the test site and tried by the owner; switched on in production only on the owner's request (it removes every password there, the administrators' too)
   - [ ] `signin:allow-passwords` tried on a server (the command is not covered by an automated test)
@@ -1045,7 +1056,9 @@ A summary of what is still open after S14, S15a and the move to the Oracle serve
 - [x] Assistant: the Anthropic HTTP 400 after a theme package check on production (2026-11-25). Most likely cause: half of an emoji (a lone surrogate) inside the arguments of a tool call the model wrote (a theme package it had changed and checked again); the provider refused the whole conversation when it was sent back. `e821a4d` repairs such strings in tool call arguments, texts and tool results; the chat that had failed twice finished after it, with no failure in the log. Not proven by a reproduction: the refusal's sentence was never captured
   - [x] The same repair for the other adapters (OpenAI-style, Gemini), and the refusal hint in their logs (S41, D-229): one shared `adapters/repair.ts` (lone surrogates replaced and white-space-only text left out in all three adapters; a refused request, or an error inside a stream, logged as documented type and code, kind and an allow-listed field path, never the provider's sentence; blank user text and provider call ids repaired too); tests with recorded-style fixtures in `tests/server/ai-adapters.test.ts` (a Sonnet worker; Opus review 2026-11-30; Astra review 2026-11-30; Fable review pending)
   - [ ] Where the half emoji comes from (the model's own output, or a cut in the app) is not known
-- [ ] Later (owner 2026-11-25), AI connections: (1) choose the model's effort level (reasoning or thinking effort) per connection or per model, sent to the provider in its own form, with only the levels that model accepts; (2) fetch the list of models from the provider's API instead of typing model names by hand (today a connection keeps a hand-typed list, each name tested). To design first: what each provider's list endpoint returns and which providers have none, how effort changes cost and the token budget, and what a model that refuses the chosen level answers
+- [x] AI connections, part 1 (owner 2026-11-25 and 2026-12-25): whoever manages a connection chooses each model's thinking level, sent in the provider's own form, with only the levels "Test connection" did not see refused (D-358; tested against a local fake provider)
+- [ ] AI connections, part 1: tried by a person with a real provider of each kind (Anthropic, OpenAI, Gemini, OpenRouter, a local server): the levels the test finds, an answer with a level and a tool call, and what a refusal looks like
+- [ ] Later (owner 2026-11-25), AI connections, part 2: fetch the list of models from the provider's API instead of typing model names by hand (today a connection keeps a hand-typed list, each name tested). To design first: what each provider's list endpoint returns and which providers have none
 - [ ] A password together with an authenticator code (TOTP), only if still wanted once Google and passkeys exist: the rule is "no password on its own" (owner, 2026-11-24)
 - [ ] Not planned: sign-in for student links through a parent's Google or Apple account (a link already needs no typing and keeps the device signed in; parent identities would be new personal data). If a leaked link is the worry: the "link opened on a new device" notification exists, and a link could be limited to a few devices
 - [x] S43 (D-231): Admin → Notifications shows counts by kind and the school-local reporting window, not identities. Each summary can be marked read on its own. One notice per report day, normally from 07:00 school time; a missed summary can catch up after midnight under yesterday’s date. No alert on a quiet day. Eligible administrators with an address get the same counts by email when mail is configured (verified with a fake transport). Single wrong PINs are not counted. Tests: `tests/server/signin-alerts.test.ts`, `tests/client/admin-notifications.test.tsx` (GPT-6.2 Sol worker; Opus review 2026-11-30; Astra review 2026-11-30; Fable review pending; second-review fixes in `tests/server/s40-s43-second-review.test.ts`)
@@ -1054,7 +1067,7 @@ A summary of what is still open after S14, S15a and the move to the Oracle serve
 - [ ] Class Compass on a server of its own, away from the owner's other services (owner: in the near future)
 - [ ] A recurring outside check (a scanner against the test site, header and TLS checks on production): owner to discuss again soon
 - [ ] A rehearsed restore of production data and a rollback after a migration: owner to discuss again soon
-- [ ] A Cloudflare API token limited to this zone and Access instead of the Global API Key (the key leaked into a tool's output on 2026-11-24 and the owner rolled it the same day)
+- [x] A Cloudflare API token limited to this zone and Access instead of the Global API Key (the key leaked into a tool's output on 2026-11-24 and the owner rolled it the same day) (scoped token in use since 2026-11-28; the Global API Key is no longer used)
 
 ## User documentation (after S12)
 Markdown guides in `docs/guides/en/` and `docs/guides/tr/`, shown read-only in the app under Help (D-137). Index and screenshot command: `docs/guides/README.md`.
