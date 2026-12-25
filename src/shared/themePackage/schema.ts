@@ -9,7 +9,7 @@
  * Objects are strict: an unknown or misspelt field is an error rather than silently ignored.
  */
 import { z } from 'zod';
-import { THEME_KEYS } from '../themes.ts';
+import { SELECTABLE_THEME_KEYS } from '../themes.ts';
 import { ThemeSlug } from './contractParts.ts';
 import { CREATURE_FAMILY_KEYS, type CreatureFamily } from '../avatars.ts';
 import { BOX_KEYS } from '../classroomLayout.ts';
@@ -214,7 +214,7 @@ export const Sets = z
       .min(SETS_LIMITS.avatarFamiliesFirst[0])
       .max(SETS_LIMITS.avatarFamiliesFirst[1])
       .describe('Creature families shown first in the avatar picker; nothing is hidden and saved avatars never change.'),
-    mascotFrom: z.enum(THEME_KEYS).optional().describe('A built-in theme whose mascot to use when the package has no mascot art (default: the base theme).'),
+    mascotFrom: z.enum(SELECTABLE_THEME_KEYS).optional().describe('A built-in theme whose mascot to use when the package has no mascot art (default: the base theme).'),
   })
   .describe('Choose and recolour built-in sets (no custom avatar or badge art).');
 
@@ -225,7 +225,8 @@ export const ThemePackage = z.strictObject({
   name: Labels(PACKAGE_LIMITS.nameMax),
   description: Labels(PACKAGE_LIMITS.descriptionMax),
   mascotName: Labels(PACKAGE_LIMITS.nameMax),
-  base: z.enum(THEME_KEYS).describe('Built-in theme that supplies missing art and colour tokens added after this package was made.'),
+  // A hidden skeleton (S56g, D-321) has no art to lend, so it is neither a base nor a mascot source.
+  base: z.enum(SELECTABLE_THEME_KEYS).describe('Built-in theme that supplies missing art and colour tokens added after this package was made.'),
   colors: PackageColors,
   typography: Typography,
   shape: Shape,

@@ -233,6 +233,21 @@ npm run new:theme -- ocean
 It adds the key to `THEME_KEYS` (so the server accepts `classes.theme = 'ocean'`), the folder, the
 registry line, the names in en and tr (Turkish marked TODO) and `tests/client/theme-<key>.test.ts`.
 
+**Hidden skeletons (S56g, D-321).** A key can be registered before its theme is finished, so that several
+themes can be built at the same time without touching the shared lists. A skeleton folder has `index.ts`
+(`skeletonTheme(key, {...})` from `themes/skeleton.ts`), `tokens.ts` (a full palette that passes every
+check) and `acceptance.ts` (`skeleton: true`), and no `art.tsx` or `pictures.ts`. Its key is in
+`THEME_KEYS` **and** in `SKELETON_KEYS` (`src/shared/themes.ts`), which keeps it out of the pickers, the
+theme writes, the package `base` and `mascotFrom` lists and the AI tools. To finish the theme, fill its
+folder, set `skeleton: false` in `acceptance.ts`, delete its line from `SKELETON_KEYS`, and run
+`npm run docs:theming` and `npm run docs:theme-examples`. Loop over `SELECTABLE_THEME_KEYS` where people
+choose or look at themes, and over `THEME_KEYS` where every registered theme must hold (tokens, contrast,
+layout). In e2e, `putClassTheme` and `drawSkeleton` (`e2e/helpers.ts`) show a skeleton on the board.
+
+**A built-in wins over an imported theme with the same key** (D-321). Before you add a key, check
+whether a school has imported a package under it: its classes then show the built-in, or the default
+theme while the key is a skeleton.
+
 ### Slots
 
 | File | Slot | Notes |
@@ -300,7 +315,7 @@ and an update keeps the cached ones that are still in the build.
 
 - **CSS.** `installThemeStyles()` writes one complete token block per theme (`[data-theme='<key>']`, the default theme also on `:root`) plus its keyframes, so nested previews work.
 - **React.** `ThemeProvider` (previews and catalogue), `useTheme()`, `<Mascot pose motion>`, `<ThemeIllustration name motion>`, `<ThemeDecoration>`, `<ThemeBackdrop>`, `useThemeMotion()` and `useThemeSound()`. Components use these and never branch on a theme key (theme lint).
-- **Everywhere that lists built-in themes iterates `THEME_LIST`** (`/dev/catalog`, the e2e axe loop with per-theme screenshots, the contrast and slot tests); the pickers (admin class editor, Class settings, Super Speakers) use `pickerThemes()`, which adds the enabled packages.
+- **Every check of the built-in themes iterates `THEME_LIST`**, hidden skeletons included (`SELECTABLE_THEMES` leaves them out: Admin → Themes) (`/dev/catalog`, the e2e axe loop with per-theme screenshots, the contrast and slot tests); the pickers (admin class editor, Class settings, Super Speakers) use `pickerThemes()`, which adds the enabled packages.
 
 ### THM-3: same controls, same meanings
 

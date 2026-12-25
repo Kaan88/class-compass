@@ -13,7 +13,7 @@ export const TimeZone = z.string().refine(isValidTimeZone, 'Unknown timezone');
 export const RequiredLocalizedText = LocalizedText.refine((t) => Boolean(t.en?.trim() || t.tr?.trim()), 'Name required (English or Turkish)');
 
 import { CONTEXT_MODULES, MEDIA_MODULES, MODULE_KEYS } from '../modules.ts';
-import { THEME_KEYS, THEME_SLUG } from '../themes.ts';
+import { SELECTABLE_THEME_KEYS, THEME_SLUG } from '../themes.ts';
 import { TIME_UP_SOUNDS } from '../classDisplay.ts';
 // Module and theme keys live in the shared catalogues (D-069, D-070); re-exported for existing imports.
 export { CONTEXT_MODULES, DEFAULT_AVAILABILITY, MEDIA_MODULES, MODULE_KEYS, type ContextModule, type MediaModule, type ModuleKey } from '../modules.ts';
@@ -25,7 +25,7 @@ export const ModuleKeySchema = z.enum(MODULE_KEYS);
  * only checks the shape; the server checks that it is usable (`assertThemeUsable`: built-in or
  * enabled) before writing it, for classes and the Super Speakers board.
  */
-export const Theme = z.union([z.enum(THEME_KEYS), z.string().regex(THEME_SLUG)]).meta(pii('none'));
+export const Theme = z.union([z.enum(SELECTABLE_THEME_KEYS), z.string().regex(THEME_SLUG)]).meta(pii('none'));
 /** The ready interface languages (S26c, D-191: `shared/languages.ts`; a language that is not ready is refused). */
 export const Locale = z.enum(LOCALES);
 

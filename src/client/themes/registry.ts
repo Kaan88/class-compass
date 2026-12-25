@@ -9,21 +9,34 @@
  *   unknown key falls back to the default theme. Pickers list `pickerThemes()`.
  * See docs/EXTENDING.md "Add a theme" and docs/THEMING.md.
  */
-import { DEFAULT_THEME, THEME_KEYS, type BuiltinThemeKey } from '../../shared/themes.ts';
+import { DEFAULT_THEME, isSkeletonTheme, THEME_KEYS, type BuiltinThemeKey } from '../../shared/themes.ts';
 import { animalsTheme } from './animals/index.ts';
+import { arenaTheme } from './arena/index.ts';
 import { classroomTheme } from './classroom/index.ts';
+import { deepseaTheme } from './deepsea/index.ts';
 import { explorerTheme } from './explorer/index.ts';
+import { footballTheme } from './football/index.ts';
+import { popstageTheme } from './popstage/index.ts';
 import { withReviewPatch } from './reviewState.ts';
+import { strawberryMilkTheme } from './strawberry-milk/index.ts';
 import type { ThemeDefinition } from './types.ts';
 
 export const THEMES: Record<BuiltinThemeKey, ThemeDefinition> = {
   explorer: explorerTheme,
   animals: animalsTheme,
   classroom: classroomTheme,
+  // Hidden skeletons (S56g, D-321).
+  deepsea: deepseaTheme,
+  football: footballTheme,
+  arena: arenaTheme,
+  popstage: popstageTheme,
+  'strawberry-milk': strawberryMilkTheme,
 };
 
 /** Built-in themes in the shared order (THEME_KEYS). */
 export const THEME_LIST: readonly ThemeDefinition[] = THEME_KEYS.map((k) => THEMES[k]);
+/** The built-in themes people may see and choose: without the hidden skeletons (S56g, D-321). */
+export const SELECTABLE_THEMES: readonly ThemeDefinition[] = THEME_LIST.filter((d) => !isSkeletonTheme(d.key));
 
 // ---------------------------------------------------------------- imported themes (S14g)
 const custom = new Map<string, ThemeDefinition>();
@@ -57,10 +70,14 @@ export function subscribeCustomThemes(fn: () => void): () => void {
 /** Every theme with CSS on this page: the built-in ones, then the imported ones (a review patch applied, S56a: test hooks only). */
 export const allThemeDefinitions = (): ThemeDefinition[] => [...THEME_LIST, ...custom.values()].map(withReviewPatch);
 
-/** Themes a teacher or administrator may choose: built-in plus enabled imported themes (never previews or drafts). */
-export const pickerThemes = (): ThemeDefinition[] => [...THEME_LIST, ...[...custom.values()].filter((d) => d.custom?.status === 'enabled')];
+/** Themes a teacher or administrator may choose: built-in plus enabled imported themes (never skeletons, previews or drafts). */
+export const pickerThemes = (): ThemeDefinition[] => [...SELECTABLE_THEMES, ...[...custom.values()].filter((d) => d.custom?.status === 'enabled')];
 
-/** The definition for a key: built-in, imported, else the default theme (D-158: reads fall back). */
+/**
+ * The definition for a key: built-in, imported, else the default theme (D-158: reads fall back). A skeleton
+ * resolves to itself, for the catalogue, the review tool and the tests: the server never sends one to a
+ * screen (`effectiveTheme`, S56g, D-321).
+ */
 export const themeOf = (key: string | null | undefined): ThemeDefinition => {
   if (key && Object.hasOwn(THEMES, key)) return withReviewPatch(THEMES[key as BuiltinThemeKey]);
   return withReviewPatch((key ? custom.get(key) : undefined) ?? THEMES[DEFAULT_THEME]);

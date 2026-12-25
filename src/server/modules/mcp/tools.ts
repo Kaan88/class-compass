@@ -14,7 +14,7 @@ import { TimelineEvent } from '../../../shared/contracts/reports.ts';
 import * as R from '../../../shared/contracts/reports.ts';
 import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
-import { DEFAULT_THEME, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, isSelectableTheme, SELECTABLE_THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { Ambient, Art, Frame, Scene, Sets, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
 import {
@@ -211,8 +211,8 @@ const themeSchema = handTool({
   role: 'any',
   readOnly: true,
   input: z.object({}),
-  output: z.object({ schema: z.record(z.string(), z.unknown()).meta(pii('none')), builtInThemes: z.array(z.enum(THEME_KEYS)) }),
-  run: () => ({ schema: themePackageJsonSchema(), builtInThemes: [...THEME_KEYS] }),
+  output: z.object({ schema: z.record(z.string(), z.unknown()).meta(pii('none')), builtInThemes: z.array(z.enum(SELECTABLE_THEME_KEYS)) }),
+  run: () => ({ schema: themePackageJsonSchema(), builtInThemes: [...SELECTABLE_THEME_KEYS] }),
 });
 
 const validateTheme = handTool({
@@ -254,7 +254,7 @@ const importThemeDraft = handTool({
 const exportTheme = handTool({
   name: 'export_theme',
   description:
-    "Returns the package JSON of a theme, to start a new theme from it. A built-in key (explorer, animals, classroom) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names, its art stays with the base theme (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. " + THEME_GUIDE,
+    `Returns the package JSON of a theme, to start a new theme from it. A built-in key (${SELECTABLE_THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names, its art stays with the base theme (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -262,7 +262,8 @@ const exportTheme = handTool({
   input: z.object({ key: ThemeSlug }),
   output: z.object({ package: T.PackageDto.meta(pii('label')), note: z.string().meta(pii('none')) }),
   run: async (env, input) => {
-    if ((THEME_KEYS as readonly string[]).includes(input.key)) {
+    // A hidden skeleton is not offered (S56g, D-321): its key answers like an unknown one.
+    if (isSelectableTheme(input.key)) {
       const pkg = readExample(input.key);
       if (!pkg) throw new AppError('NOT_FOUND', 'The built-in theme package file is missing from this server', { reason: 'THEME_EXAMPLE_MISSING' });
       return { package: T.PackageDto.parse(pkg), note: `The built-in theme "${input.key}" as Admin → Themes exports it (key "${input.key}-copy"). Give it your own key and names before import_theme_draft.` };
@@ -335,7 +336,7 @@ const EngineOut = z.object({
     .object({
       achievementFrame: z.enum(ACHIEVEMENT_FRAMES),
       avatarFamiliesFirst: z.array(z.enum(CREATURE_FAMILY_KEYS as [CreatureFamily, ...CreatureFamily[]])),
-      mascotFrom: z.enum(THEME_KEYS).nullable(),
+      mascotFrom: z.enum(SELECTABLE_THEME_KEYS).nullable(),
     })
     .nullable(),
 });
@@ -355,7 +356,7 @@ export function previewPackage(source: string) {
     raw = null;
   }
   const obj = isRecord(raw) ? raw : {};
-  const base: BuiltinThemeKey = (THEME_KEYS as readonly string[]).includes(obj.base as string) ? (obj.base as BuiltinThemeKey) : DEFAULT_THEME;
+  const base: BuiltinThemeKey = typeof obj.base === 'string' && isSelectableTheme(obj.base) ? obj.base : DEFAULT_THEME;
   const baseColors = (readExample(base)?.colors ?? {}) as Record<string, string>;
   const own = isRecord(obj.colors) ? obj.colors : {};
   const fixed = FIXED_COLORS as Record<string, string>;
@@ -429,7 +430,7 @@ const previewTheme = handTool({
   input: z.object({ package: PackageInput }),
   output: z.object({
     report: ThemeReportOut,
-    base: z.enum(THEME_KEYS),
+    base: z.enum(SELECTABLE_THEME_KEYS),
     colors: z.array(z.object({ token: z.enum(COLOR_TOKENS), value: z.string().meta(pii('none')), source: Source })),
     contrast: z.array(z.object({ fg: z.enum(COLOR_TOKENS), bg: z.enum(COLOR_TOKENS), ratio: z.number(), min: z.number(), pass: z.boolean(), why: z.string().meta(pii('none')) })),
     avatars: z.object({

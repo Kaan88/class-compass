@@ -15,7 +15,7 @@ import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
 import { OPTION_NAMES } from '../../../shared/avatars.ts';
-import { DEFAULT_THEME } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, isBuiltinTheme } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { PACKAGE_LIMITS, SCENE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { ApiError, call } from '../../lib/api.ts';
@@ -26,7 +26,7 @@ import { showToast } from '../../lib/toast.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { CelebrationPreview } from '../../themes/Celebration.tsx';
 import { AVAILABLE_THEMES_KEY, packageFromDefinition, previewKey, registerThemePackage } from '../../themes/custom.tsx';
-import { motionMode, playThemeSound, THEME_LIST, ThemeProvider, themeOf, useTheme, useThemeLabels } from '../../themes/index.tsx';
+import { motionMode, playThemeSound, SELECTABLE_THEMES, ThemeProvider, themeOf, useTheme, useThemeLabels } from '../../themes/index.tsx';
 import { ThemeAmbient, type AmbientMode } from '../../themes/Ambient.tsx';
 import { ThemeScene } from '../../themes/Scene.tsx';
 import { FrameOverlay } from '../../ui/Frame.tsx';
@@ -746,7 +746,7 @@ export function ThemesPage() {
           {t('themes.builtin.heading')}
         </h2>
         <ul className="cc-theme-catalogue">
-          {THEME_LIST.map((def) => (
+          {SELECTABLE_THEMES.map((def) => (
             <li key={def.key} className="cc-stack">
               <ThemePreview theme={def.key} compact />
               <div className="cc-row">
@@ -790,6 +790,12 @@ export function ThemesPage() {
                       {t('themes.proposedBy', { name: r.proposedBy.name })}
                     </span>
                   ) : null}
+                  {/* S56g (D-321): a built-in theme has taken this key; the package can only be exported or deleted. */}
+                  {isBuiltinTheme(r.key) ? (
+                    <span className="cc-muted" style={{ display: 'block' }} data-testid={`theme-builtin-key-${r.key}`}>
+                      {t('themes.builtinKey')}
+                    </span>
+                  ) : null}
                 </>
               ),
             },
@@ -806,7 +812,7 @@ export function ThemesPage() {
                   <Button size="small" onPress={() => void showPreview(r.key)}>
                     {t('themes.action.preview')}
                   </Button>
-                  {r.status === 'enabled' ? (
+                  {isBuiltinTheme(r.key) ? null : r.status === 'enabled' ? (
                     <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                       {t('themes.action.disable')}
                     </Button>
@@ -838,9 +844,13 @@ export function ThemesPage() {
           focusRequest={previewFocus}
           actions={linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
-              <Button size="small" variant="primary" onPress={() => void enableLinked(linked)} data-testid="theme-preview-enable">
-                {t('themes.action.enable')}
-              </Button>
+              {isBuiltinTheme(linked.key) ? (
+                <span className="cc-muted">{t('themes.builtinKey')}</span>
+              ) : (
+                <Button size="small" variant="primary" onPress={() => void enableLinked(linked)} data-testid="theme-preview-enable">
+                  {t('themes.action.enable')}
+                </Button>
+              )}
               <Button size="small" variant="danger" onPress={() => setDeleting(linked)} data-testid="theme-preview-delete">
                 <IconTrash />
                 {t('themes.action.delete')}

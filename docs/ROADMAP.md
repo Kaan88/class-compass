@@ -798,9 +798,11 @@ device or the owner's look stays open until a person did it.
 - [x] Claude reviews of the stage (correctness, UI and accessibility gate) pass: four rounds; the last round's medium (layout editor markers) and clock low fixed in `e9fd58d9`, the rebase lows done at integration; Fable review open (S56a row in `docs/design/fable-review-backlog.md`)
 
 **S56g Keys and skeletons** (D-321)
-- [ ] Five new keys registered as hidden skeletons with full validated palettes; built-in wins over a stored package of the same key
-- [ ] `THEME_KEYS` loops in tests and e2e updated; examples, schema and THEMING tables regenerated
-- [ ] OPERATIONS: the production hotfix procedure for the freeze
+- [x] Five new keys registered as hidden skeletons with full validated palettes; built-in wins over a stored package of the same key
+- [x] `THEME_KEYS` loops in tests and e2e updated; examples, schema and THEMING tables regenerated
+- [x] OPERATIONS: the production hotfix procedure for the freeze (written, not yet performed)
+- [ ] Linux visual baselines of the five skeleton boards (display and phone), taken by GitHub after the push; the Windows ones are in and looked at
+- [ ] Independent review of the stage
 
 **S56b Frame engine** (D-324, D-325)
 - [ ] Outline geometry (`domain/themeOutline.ts`) with `scallop`; trims incl. `candyStripe`; corner accent

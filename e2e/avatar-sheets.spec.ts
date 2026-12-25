@@ -11,7 +11,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ALL_SPECIES, AVATAR_COLOURS, SKIN_TONES } from '../src/shared/avatars.ts';
-import { THEME_KEYS } from '../src/shared/themes.ts';
+import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
 
 const PHASE = process.env.S17C_PHASE ?? 'after';
@@ -25,7 +25,8 @@ async function context3A(page: Page) {
 test('avatar sheets: every species × 12 colours at 48 px in every built-in theme', async ({ page }) => {
   test.setTimeout(180_000);
   await login(page, 'english');
-  for (const theme of THEME_KEYS) {
+  // Review pictures of the finished looks: no hidden skeletons (S56g, D-321).
+  for (const theme of SELECTABLE_THEME_KEYS) {
     await page.goto(`/dev/avatars?theme=${theme}`);
     const species = page.getByTestId('sheet-species');
     await expect(species).toBeVisible();

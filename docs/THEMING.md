@@ -145,158 +145,158 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 
 #### Page, cards and text
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `bg` | Page background. Classroom text on it needs 7:1 (AAA). | under text ≥ 7; under text-muted ≥ 4.5; under accent-strong ≥ 4.5; under focus ≥ 3 | `#f4efe3` | `#f2f7ef` | `#f7f8fc` |
-| `surface` | Cards, dialogs and inputs. Classroom text on it needs 7:1 (AAA). | under text ≥ 7; under text-muted ≥ 4.5; under accent-strong ≥ 4.5; under success ≥ 4.5; under warning ≥ 4.5; under danger ≥ 4.5; under border-strong ≥ 3; under focus ≥ 3; under icon-accent ≥ 3; under segment-on ≥ 3; under counter-teal ≥ 3; under counter-plum ≥ 3; under counter-rust ≥ 3; under counter-leaf ≥ 3; under counter-berry ≥ 3 | `#fffaf0` | `#ffffff` | `#ffffff` |
-| `surface-2` | Secondary surfaces: table stripes, panels inside cards, the empty counter segment. | under text ≥ 4.5; under text-muted ≥ 4.5 | `#efe4cc` | `#e3f0dc` | `#eef1f8` |
-| `text` | Body and classroom text. | on bg ≥ 7; on surface ≥ 7; on scene-scrim ≥ 7; on surface-2 ≥ 4.5; on accent-soft ≥ 4.5; on level-0 ≥ 4.5; on level-1 ≥ 4.5; on level-2 ≥ 4.5; on level-3 ≥ 4.5 | `#14182b` | `#14182b` | `#14182b` |
-| `text-muted` | Hints and secondary text (4.5:1 on bg, surface and surface-2). | on bg ≥ 4.5; on surface ≥ 4.5; on surface-2 ≥ 4.5 | `#4f4a3d` | `#45574a` | `#4a5170` |
-| `border` | Quiet dividers and card outlines (decorative, no contrast rule). | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` |
-| `border-strong` | Borders of inputs and controls (3:1 on surface). | on surface ≥ 3 | `#5b5140` | `#47604a` | `#4a5170` |
-| `overlay` | Dim layer behind dialogs (usually translucent, #rrggbbaa). | – | `#14182b8c` | `#14182b8c` | `#14182b8c` |
-| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#14182b1f` | `#14182b1f` | `#14182b1f` |
-| `scene-scrim` | Panel behind headings and text that sit on a theme scene (S17a). Classroom text on it needs 7:1 (AAA). Optional in packages: then the package surface. | under text ≥ 7 | `#fffaf0` | `#ffffff` | `#ffffff` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `bg` | Page background. Classroom text on it needs 7:1 (AAA). | under text ≥ 7; under text-muted ≥ 4.5; under accent-strong ≥ 4.5; under focus ≥ 3 | `#f4efe3` | `#f2f7ef` | `#f7f8fc` | `#eaf6f8` | `#eff7e8` | `#edf1ff` | `#fbf5ef` | `#fff0f6` |
+| `surface` | Cards, dialogs and inputs. Classroom text on it needs 7:1 (AAA). | under text ≥ 7; under text-muted ≥ 4.5; under accent-strong ≥ 4.5; under success ≥ 4.5; under warning ≥ 4.5; under danger ≥ 4.5; under border-strong ≥ 3; under focus ≥ 3; under icon-accent ≥ 3; under segment-on ≥ 3; under counter-teal ≥ 3; under counter-plum ≥ 3; under counter-rust ≥ 3; under counter-leaf ≥ 3; under counter-berry ≥ 3 | `#fffaf0` | `#ffffff` | `#ffffff` | `#fafdfd` | `#fffef8` | `#fffcf5` | `#fffcf7` | `#ffffff` |
+| `surface-2` | Secondary surfaces: table stripes, panels inside cards, the empty counter segment. | under text ≥ 4.5; under text-muted ≥ 4.5 | `#efe4cc` | `#e3f0dc` | `#eef1f8` | `#d8ecef` | `#dceed8` | `#dfe7ff` | `#ede8fa` | `#fce4ef` |
+| `text` | Body and classroom text. | on bg ≥ 7; on surface ≥ 7; on scene-scrim ≥ 7; on surface-2 ≥ 4.5; on accent-soft ≥ 4.5; on level-0 ≥ 4.5; on level-1 ≥ 4.5; on level-2 ≥ 4.5; on level-3 ≥ 4.5 | `#14182b` | `#14182b` | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
+| `text-muted` | Hints and secondary text (4.5:1 on bg, surface and surface-2). | on bg ≥ 4.5; on surface ≥ 4.5; on surface-2 ≥ 4.5 | `#4f4a3d` | `#45574a` | `#4a5170` | `#405f6a` | `#3f564e` | `#43516f` | `#594c68` | `#6d3b63` |
+| `border` | Quiet dividers and card outlines (decorative, no contrast rule). | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` | `#b5d5da` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
+| `border-strong` | Borders of inputs and controls (3:1 on surface). | on surface ≥ 3 | `#5b5140` | `#47604a` | `#4a5170` | `#4d7581` | `#557a63` | `#5d6b93` | `#7b6a8c` | `#a35c8d` |
+| `overlay` | Dim layer behind dialogs (usually translucent, #rrggbbaa). | – | `#14182b8c` | `#14182b8c` | `#14182b8c` | `#1234408c` | `#173d368c` | `#1824408c` | `#271e3b8c` | `#3a1f3c8c` |
+| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#14182b1f` | `#14182b1f` | `#14182b1f` | `#12344024` | `#173d3624` | `#18244024` | `#271e3b24` | `#3a1f3c24` |
+| `scene-scrim` | Panel behind headings and text that sit on a theme scene (S17a). Classroom text on it needs 7:1 (AAA). Optional in packages: then the package surface. | under text ≥ 7 | `#fffaf0` | `#ffffff` | `#ffffff` | `#fafdfd` | `#fffef8` | `#fffcf5` | `#fffcf7` | `#fff7fb` |
 
 #### Accent, focus and status
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `accent` | Primary buttons, selected states, links; the default counter colour and bar segment. | under accent-text ≥ 4.5 | `#1f6f5c` | `#7a35a6` | `#2f5bd3` |
-| `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#175646` | `#642b88` | `#2448ad` |
-| `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#d7ece5` | `#efe2f7` | `#dfe7fb` |
-| `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` |
-| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#a8480f` | `#b0470c` | `#b25e00` |
-| `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` |
-| `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` |
-| `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` |
-| `warning-soft` | Warning alert background. | under warning ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` |
-| `danger` | Error text and destructive buttons. | on surface ≥ 4.5; on danger-soft ≥ 4.5; under on-strong ≥ 4.5 | `#b3261e` | `#b3261e` | `#b3261e` |
-| `danger-strong` | Pressed destructive buttons. | – | `#8c1d17` | `#8c1d17` | `#8c1d17` |
-| `danger-soft` | Error alert background. | under danger ≥ 4.5 | `#fde3e1` | `#fde3e1` | `#fde3e1` |
-| `on-strong` | Text on danger and success fills. | on danger ≥ 4.5; on success ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `accent` | Primary buttons, selected states, links; the default counter colour and bar segment. | under accent-text ≥ 4.5 | `#1f6f5c` | `#7a35a6` | `#2f5bd3` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#b52488` |
+| `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#175646` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
+| `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#d7ece5` | `#efe2f7` | `#dfe7fb` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
+| `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#a8480f` | `#b0470c` | `#b25e00` | `#b25e00` | `#b25e00` | `#b25e00` | `#b25e00` | `#0f7a6b` |
+| `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
+| `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |
+| `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` | `#80571b` | `#855114` | `#805015` | `#805311` | `#8a5100` |
+| `warning-soft` | Warning alert background. | under warning ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fcf0d3` | `#fff0cd` | `#fff0d2` | `#fff0d4` | `#fff1d1` |
+| `danger` | Error text and destructive buttons. | on surface ≥ 4.5; on danger-soft ≥ 4.5; under on-strong ≥ 4.5 | `#b3261e` | `#b3261e` | `#b3261e` | `#a13649` | `#a13649` | `#a13649` | `#a13649` | `#ab3516` |
+| `danger-strong` | Pressed destructive buttons. | – | `#8c1d17` | `#8c1d17` | `#8c1d17` | `#7e2a39` | `#7e2a39` | `#7e2a39` | `#7e2a39` | `#892407` |
+| `danger-soft` | Error alert background. | under danger ≥ 4.5 | `#fde3e1` | `#fde3e1` | `#fde3e1` | `#fbe3e6` | `#fbe3e6` | `#fbe3e6` | `#fbe3e6` | `#fde3e1` |
+| `on-strong` | Text on danger and success fills. | on danger ≥ 4.5; on success ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
 
 #### Display banner (PIN-5)
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `display-banner-bg` | Background of the "visible on the classroom display" banner. | under display-banner-text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` |
-| `display-banner-text` | Text of the display banner (4.5:1 on its background). | on display-banner-bg ≥ 4.5 | `#14182b` | `#14182b` | `#14182b` |
-| `display-banner-border` | Border of the display banner. | – | `#8a5100` | `#8a5100` | `#8a5100` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `display-banner-bg` | Background of the "visible on the classroom display" banner. | under display-banner-text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` |
+| `display-banner-text` | Text of the display banner (4.5:1 on its background). | on display-banner-bg ≥ 4.5 | `#14182b` | `#14182b` | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
+| `display-banner-border` | Border of the display banner. | – | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` |
 
 #### Counter levels (CNT-6)
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `level-0` | Student card level 0 (no reminders): neutral. | under text ≥ 4.5 | `#efe4cc` | `#e3f0dc` | `#eef1f8` |
-| `level-1` | Student card level 1: light amber. Never alone: the meter on a classroom card fills one of three squares per level (a "!" at level 3) and names the level for screen readers; the word is shown on no screen. | under text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` |
-| `level-2` | Student card level 2: deeper amber. | under text ≥ 4.5 | `#ffd27a` | `#ffd27a` | `#ffd27a` |
-| `level-3` | Student card level 3: soft red. | under text ≥ 4.5 | `#fde3e1` | `#fde3e1` | `#fde3e1` |
-| `level-edge-0` | Edge of a level 0 card. | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` |
-| `level-edge-1` | Edge of a level 1 card. | – | `#8a5100` | `#8a5100` | `#8a5100` |
-| `level-edge-2` | Edge of a level 2 card. | – | `#6e3f00` | `#6e3f00` | `#6e3f00` |
-| `level-edge-3` | Edge of a level 3 card. | – | `#b3261e` | `#b3261e` | `#b3261e` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `level-0` | Student card level 0 (no reminders): neutral. | under text ≥ 4.5 | `#efe4cc` | `#e3f0dc` | `#eef1f8` | `#d8ecef` | `#dceed8` | `#dfe7ff` | `#ede8fa` | `#f7e6ee` |
+| `level-1` | Student card level 1: light amber. Never alone: the meter on a classroom card fills one of three squares per level (a "!" at level 3) and names the level for screen readers; the word is shown on no screen. | under text ≥ 4.5 | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` | `#fff1d1` |
+| `level-2` | Student card level 2: deeper amber. | under text ≥ 4.5 | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` | `#ffd27a` |
+| `level-3` | Student card level 3: soft red. | under text ≥ 4.5 | `#fde3e1` | `#fde3e1` | `#fde3e1` | `#fbe3e6` | `#fbe3e6` | `#fbe3e6` | `#fbe3e6` | `#fde3e1` |
+| `level-edge-0` | Edge of a level 0 card. | – | `#cdbf9f` | `#c4d8b8` | `#c9cfe0` | `#b5d5da` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
+| `level-edge-1` | Edge of a level 1 card. | – | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` | `#8a5100` |
+| `level-edge-2` | Edge of a level 2 card. | – | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` |
+| `level-edge-3` | Edge of a level 3 card. | – | `#b3261e` | `#b3261e` | `#b3261e` | `#a13649` | `#a13649` | `#a13649` | `#a13649` | `#ab3516` |
 
 #### Counter colours (CNT-12)
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `counter-accent` | Counter colour "accent": bar segments and the counter's chip. | – | `#1f6f5c` | `#7a35a6` | `#2f5bd3` |
-| `counter-accent-edge` | Edge and pressed state of counter colour "accent". | – | `#175646` | `#642b88` | `#2448ad` |
-| `counter-teal` | Counter colour "teal": bar segments and the counter's chip. | on surface ≥ 3 | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` |
-| `counter-teal-edge` | Edge and pressed state of counter colour "teal". | – | `#175646` | `#175646` | `#175646` |
-| `counter-plum` | Counter colour "plum": bar segments and the counter's chip. | on surface ≥ 3 | `#7a35a6` | `#7a35a6` | `#7a35a6` |
-| `counter-plum-edge` | Edge and pressed state of counter colour "plum". | – | `#642b88` | `#642b88` | `#642b88` |
-| `counter-rust` | Counter colour "rust": bar segments and the counter's chip. | on surface ≥ 3 | `#c25a22` | `#c25a22` | `#c25a22` |
-| `counter-rust-edge` | Edge and pressed state of counter colour "rust". | – | `#6e3f00` | `#6e3f00` | `#6e3f00` |
-| `counter-leaf` | Counter colour "leaf": bar segments and the counter's chip. | on surface ≥ 3 | `#4f8a37` | `#4f8a37` | `#4f8a37` |
-| `counter-leaf-edge` | Edge and pressed state of counter colour "leaf". | – | `#17733f` | `#17733f` | `#17733f` |
-| `counter-berry` | Counter colour "berry": bar segments and the counter's chip. | on surface ≥ 3 | `#d6406a` | `#d6406a` | `#d6406a` |
-| `counter-berry-edge` | Edge and pressed state of counter colour "berry". | – | `#8c1d17` | `#8c1d17` | `#8c1d17` |
-| `segment-on` | Filled segment of the class counter bar (3:1 on surface). | on surface ≥ 3 | `#1f6f5c` | `#7a35a6` | `#2f5bd3` |
-| `segment-off` | Empty segment of the class counter bar. | – | `#efe4cc` | `#e3f0dc` | `#eef1f8` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `counter-accent` | Counter colour "accent": bar segments and the counter's chip. | – | `#1f6f5c` | `#7a35a6` | `#2f5bd3` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#b52488` |
+| `counter-accent-edge` | Edge and pressed state of counter colour "accent". | – | `#175646` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
+| `counter-teal` | Counter colour "teal": bar segments and the counter's chip. | on surface ≥ 3 | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` | `#1f6f5c` |
+| `counter-teal-edge` | Edge and pressed state of counter colour "teal". | – | `#175646` | `#175646` | `#175646` | `#175646` | `#175646` | `#175646` | `#175646` | `#175646` |
+| `counter-plum` | Counter colour "plum": bar segments and the counter's chip. | on surface ≥ 3 | `#7a35a6` | `#7a35a6` | `#7a35a6` | `#7a35a6` | `#7a35a6` | `#7a35a6` | `#7a35a6` | `#7a35a6` |
+| `counter-plum-edge` | Edge and pressed state of counter colour "plum". | – | `#642b88` | `#642b88` | `#642b88` | `#642b88` | `#642b88` | `#642b88` | `#642b88` | `#642b88` |
+| `counter-rust` | Counter colour "rust": bar segments and the counter's chip. | on surface ≥ 3 | `#c25a22` | `#c25a22` | `#c25a22` | `#c25a22` | `#c25a22` | `#c25a22` | `#c25a22` | `#c25a22` |
+| `counter-rust-edge` | Edge and pressed state of counter colour "rust". | – | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` | `#6e3f00` |
+| `counter-leaf` | Counter colour "leaf": bar segments and the counter's chip. | on surface ≥ 3 | `#4f8a37` | `#4f8a37` | `#4f8a37` | `#4f8a37` | `#4f8a37` | `#4f8a37` | `#4f8a37` | `#4f8a37` |
+| `counter-leaf-edge` | Edge and pressed state of counter colour "leaf". | – | `#17733f` | `#17733f` | `#17733f` | `#17733f` | `#17733f` | `#17733f` | `#17733f` | `#17733f` |
+| `counter-berry` | Counter colour "berry": bar segments and the counter's chip. | on surface ≥ 3 | `#d6406a` | `#d6406a` | `#d6406a` | `#d6406a` | `#d6406a` | `#d6406a` | `#d6406a` | `#d6406a` |
+| `counter-berry-edge` | Edge and pressed state of counter colour "berry". | – | `#8c1d17` | `#8c1d17` | `#8c1d17` | `#8c1d17` | `#8c1d17` | `#8c1d17` | `#8c1d17` | `#8c1d17` |
+| `segment-on` | Filled segment of the class counter bar (3:1 on surface). | on surface ≥ 3 | `#1f6f5c` | `#7a35a6` | `#2f5bd3` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#b52488` |
+| `segment-off` | Empty segment of the class counter bar. | – | `#efe4cc` | `#e3f0dc` | `#eef1f8` | `#d8ecef` | `#dceed8` | `#dfe7ff` | `#ede8fa` | `#f7e6ee` |
 
 #### Icons, decoration, mascot and illustrations
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `icon-accent` | Menu tile icons and line work in illustrations (3:1 on surface). | on surface ≥ 3 | `#a8480f` | `#3f7a2c` | `#6a4fc4` |
-| `deco-1` | Decoration and illustration colour 1. | – | `#1f6f5c` | `#5f9b45` | `#8fc3ef` |
-| `deco-2` | Decoration and illustration colour 2. | – | `#c8642c` | `#ef8a3c` | `#ffd166` |
-| `deco-3` | Decoration and illustration colour 3. | – | `#cdbf9f` | `#7a35a6` | `#8b6fd6` |
-| `pattern` | Lines of the faint background pattern (drawn at patternOpacity). | – | `#8a6d3b` | `#5f9b45` | `#2f5bd3` |
-| `mascot-body` | Body of an SVG mascot (package art; the built-in picture mascots ignore it). | – | `#1f6f5c` | `#ef8a3c` | `#8b6fd6` |
-| `mascot-belly` | SVG mascot belly, eye whites and light parts (picture mascots ignore it). | – | `#fffaf0` | `#ffe6d1` | `#dfe7fb` |
-| `mascot-accent` | SVG mascot accents, and the sparkles in built-in illustrations. | – | `#c8642c` | `#5f9b45` | `#ffd166` |
-| `mascot-ink` | SVG mascot eyes, mouth and outlines (picture mascots ignore it). | – | `#14182b` | `#14182b` | `#14182b` |
-| `mascot-cheek` | SVG mascot cheeks (drawn translucent); also the pencil trim of the classroom frame. | – | `#e2557a` | `#e2557a` | `#e2557a` |
-| `art-sky` | Illustration sky. | – | `#e3efe9` | `#e6f2fb` | `#dcecfb` |
-| `art-ground` | Illustration ground. | – | `#e6d6b0` | `#cfe6c4` | `#e8e2f8` |
-| `art-light` | Illustration sun, lamp and highlights. | – | `#fff3cf` | `#fff4d6` | `#fff7d6` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `icon-accent` | Menu tile icons and line work in illustrations (3:1 on surface). | on surface ≥ 3 | `#a8480f` | `#3f7a2c` | `#6a4fc4` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#8e4a86` |
+| `deco-1` | Decoration and illustration colour 1. | – | `#1f6f5c` | `#5f9b45` | `#8fc3ef` | `#7dcbc9` | `#69b66d` | `#7950ce` | `#c1b4d1` | `#ffb3d1` |
+| `deco-2` | Decoration and illustration colour 2. | – | `#c8642c` | `#ef8a3c` | `#ffd166` | `#ffa58a` | `#ffd065` | `#ff842f` | `#73d7c5` | `#ffd166` |
+| `deco-3` | Decoration and illustration colour 3. | – | `#cdbf9f` | `#7a35a6` | `#8b6fd6` | `#e9c876` | `#58c4bc` | `#ffce46` | `#ffc46c` | `#b39ddb` |
+| `pattern` | Lines of the faint background pattern (drawn at patternOpacity). | – | `#8a6d3b` | `#5f9b45` | `#2f5bd3` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#d6689b` |
+| `mascot-body` | Body of an SVG mascot (package art; the built-in picture mascots ignore it). | – | `#1f6f5c` | `#ef8a3c` | `#8b6fd6` | `#2f5bd3` | `#2f5bd3` | `#2f5bd3` | `#2f5bd3` | `#f2a7c3` |
+| `mascot-belly` | SVG mascot belly, eye whites and light parts (picture mascots ignore it). | – | `#fffaf0` | `#ffe6d1` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#fff0f6` |
+| `mascot-accent` | SVG mascot accents, and the sparkles in built-in illustrations. | – | `#c8642c` | `#5f9b45` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` |
+| `mascot-ink` | SVG mascot eyes, mouth and outlines (picture mascots ignore it). | – | `#14182b` | `#14182b` | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
+| `mascot-cheek` | SVG mascot cheeks (drawn translucent); also the pencil trim of the classroom frame. | – | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#f0709b` |
+| `art-sky` | Illustration sky. | – | `#e3efe9` | `#e6f2fb` | `#dcecfb` | `#d3eef2` | `#d9eef5` | `#dfe7ff` | `#ede8fa` | `#ffe3f0` |
+| `art-ground` | Illustration ground. | – | `#e6d6b0` | `#cfe6c4` | `#e8e2f8` | `#f0dfb5` | `#bfe0b4` | `#ffe0b8` | `#f6dcc8` | `#c9f0dd` |
+| `art-light` | Illustration sun, lamp and highlights. | – | `#fff3cf` | `#fff4d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` |
 
 #### Avatars (S13c)
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `avatar-text` | Initials on generated avatar circles (checked over every hue). | on every avatar hue ≥ 3 (big) / 4.5 (small) | `#ffffff` | `#ffffff` | `#ffffff` |
-| `avatar-red` | Avatar colour "red" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#d9483b` | `#d9483b` | `#d9483b` |
-| `avatar-orange` | Avatar colour "orange" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#e8833a` | `#e8833a` | `#e8833a` |
-| `avatar-yellow` | Avatar colour "yellow" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#f2c94c` | `#f2c94c` | `#f2c94c` |
-| `avatar-green` | Avatar colour "green" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#4caf6a` | `#4caf6a` | `#4caf6a` |
-| `avatar-teal` | Avatar colour "teal" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` |
-| `avatar-blue` | Avatar colour "blue" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` |
-| `avatar-navy` | Avatar colour "navy" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` |
-| `avatar-purple` | Avatar colour "purple" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` |
-| `avatar-pink` | Avatar colour "pink" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#e46aa6` | `#e46aa6` | `#e46aa6` |
-| `avatar-brown` | Avatar colour "brown" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` |
-| `avatar-grey` | Avatar colour "grey" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8a93a6` | `#8a93a6` | `#8a93a6` |
-| `avatar-mint` | Avatar colour "mint" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` |
-| `avatar-skin-1` | Skin tone 1 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#fde3cf` | `#fde3cf` | `#fde3cf` |
-| `avatar-skin-2` | Skin tone 2 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` |
-| `avatar-skin-3` | Skin tone 3 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#f1c29a` | `#f1c29a` | `#f1c29a` |
-| `avatar-skin-4` | Skin tone 4 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#e8b07f` | `#e8b07f` | `#e8b07f` |
-| `avatar-skin-5` | Skin tone 5 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#d99a68` | `#d99a68` | `#d99a68` |
-| `avatar-skin-6` | Skin tone 6 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#c68652` | `#c68652` | `#c68652` |
-| `avatar-skin-7` | Skin tone 7 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#b07142` | `#b07142` | `#b07142` |
-| `avatar-skin-8` | Skin tone 8 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#965c35` | `#965c35` | `#965c35` |
-| `avatar-skin-9` | Skin tone 9 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` |
-| `avatar-skin-10` | Skin tone 10 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#653a22` | `#653a22` | `#653a22` |
-| `avatar-skin-11` | Skin tone 11 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` |
-| `avatar-skin-12` | Skin tone 12 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#3b2115` | `#3b2115` | `#3b2115` |
-| `avatar-hair-black` | Hair colour "black". | – | `#1f1a17` | `#1f1a17` | `#1f1a17` |
-| `avatar-hair-darkBrown` | Hair colour "darkBrown". | – | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` |
-| `avatar-hair-brown` | Hair colour "brown". | – | `#6b4428` | `#6b4428` | `#6b4428` |
-| `avatar-hair-auburn` | Hair colour "auburn". | – | `#8e3b22` | `#8e3b22` | `#8e3b22` |
-| `avatar-hair-ginger` | Hair colour "ginger". | – | `#c4622d` | `#c4622d` | `#c4622d` |
-| `avatar-hair-blonde` | Hair colour "blonde". | – | `#d9b45a` | `#d9b45a` | `#d9b45a` |
-| `avatar-hair-lightBlonde` | Hair colour "lightBlonde". | – | `#ecd796` | `#ecd796` | `#ecd796` |
-| `avatar-hair-grey` | Hair colour "grey". | – | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` |
-| `avatar-hair-white` | Hair colour "white". | – | `#ececec` | `#ececec` | `#ececec` |
-| `avatar-hair-blue` | Hair colour "blue". | – | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` |
-| `avatar-hair-pink` | Hair colour "pink". | – | `#e07bb0` | `#e07bb0` | `#e07bb0` |
-| `avatar-hair-purple` | Hair colour "purple". | – | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` |
-| `avatar-ink` | Avatar eyes, mouths and fine lines. | on avatar-white ≥ 3; it or avatar-white on every avatar colour and skin tone ≥ 3 | `#1d2033` | `#1d2033` | `#1d2033` |
-| `avatar-outline` | Thin avatar outlines (usually translucent ink). | – | `#1d203340` | `#1d203340` | `#1d203340` |
-| `avatar-white` | Eye whites, teeth and highlights in avatars. | under avatar-ink ≥ 3; it or avatar-ink on every avatar colour and skin tone ≥ 3 | `#ffffff` | `#ffffff` | `#ffffff` |
-| `avatar-blush` | Avatar cheeks. | – | `#f0807f` | `#f0807f` | `#f0807f` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `avatar-text` | Initials on generated avatar circles (checked over every hue). | on every avatar hue ≥ 3 (big) / 4.5 (small) | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `avatar-red` | Avatar colour "red" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#d9483b` | `#d9483b` | `#d9483b` | `#d9483b` | `#d9483b` | `#d9483b` | `#d9483b` | `#d9483b` |
+| `avatar-orange` | Avatar colour "orange" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#e8833a` | `#e8833a` | `#e8833a` | `#e8833a` | `#e8833a` | `#e8833a` | `#e8833a` | `#e8833a` |
+| `avatar-yellow` | Avatar colour "yellow" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#f2c94c` | `#f2c94c` | `#f2c94c` | `#f2c94c` | `#f2c94c` | `#f2c94c` | `#f2c94c` | `#f2c94c` |
+| `avatar-green` | Avatar colour "green" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#4caf6a` | `#4caf6a` | `#4caf6a` | `#4caf6a` | `#4caf6a` | `#4caf6a` | `#4caf6a` | `#4caf6a` |
+| `avatar-teal` | Avatar colour "teal" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` | `#2a9d8f` |
+| `avatar-blue` | Avatar colour "blue" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` | `#3b7dd8` |
+| `avatar-navy` | Avatar colour "navy" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` | `#2c3e7a` |
+| `avatar-purple` | Avatar colour "purple" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` | `#8a5cc2` |
+| `avatar-pink` | Avatar colour "pink" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#e46aa6` | `#e46aa6` | `#e46aa6` | `#e46aa6` | `#e46aa6` | `#e46aa6` | `#e46aa6` | `#e46aa6` |
+| `avatar-brown` | Avatar colour "brown" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` | `#8d5b3e` |
+| `avatar-grey` | Avatar colour "grey" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8a93a6` | `#8a93a6` | `#8a93a6` | `#8a93a6` | `#8a93a6` | `#8a93a6` | `#8a93a6` | `#8a93a6` |
+| `avatar-mint` | Avatar colour "mint" (clothes, creature bodies, backgrounds). | under avatar-ink or avatar-white ≥ 3 | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` | `#8fd6c0` |
+| `avatar-skin-1` | Skin tone 1 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#fde3cf` | `#fde3cf` | `#fde3cf` | `#fde3cf` | `#fde3cf` | `#fde3cf` | `#fde3cf` | `#fde3cf` |
+| `avatar-skin-2` | Skin tone 2 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` | `#f8d5b8` |
+| `avatar-skin-3` | Skin tone 3 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#f1c29a` | `#f1c29a` | `#f1c29a` | `#f1c29a` | `#f1c29a` | `#f1c29a` | `#f1c29a` | `#f1c29a` |
+| `avatar-skin-4` | Skin tone 4 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#e8b07f` | `#e8b07f` | `#e8b07f` | `#e8b07f` | `#e8b07f` | `#e8b07f` | `#e8b07f` | `#e8b07f` |
+| `avatar-skin-5` | Skin tone 5 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#d99a68` | `#d99a68` | `#d99a68` | `#d99a68` | `#d99a68` | `#d99a68` | `#d99a68` | `#d99a68` |
+| `avatar-skin-6` | Skin tone 6 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#c68652` | `#c68652` | `#c68652` | `#c68652` | `#c68652` | `#c68652` | `#c68652` | `#c68652` |
+| `avatar-skin-7` | Skin tone 7 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#b07142` | `#b07142` | `#b07142` | `#b07142` | `#b07142` | `#b07142` | `#b07142` | `#b07142` |
+| `avatar-skin-8` | Skin tone 8 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#965c35` | `#965c35` | `#965c35` | `#965c35` | `#965c35` | `#965c35` | `#965c35` | `#965c35` |
+| `avatar-skin-9` | Skin tone 9 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` | `#7d4a2a` |
+| `avatar-skin-10` | Skin tone 10 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#653a22` | `#653a22` | `#653a22` | `#653a22` | `#653a22` | `#653a22` | `#653a22` | `#653a22` |
+| `avatar-skin-11` | Skin tone 11 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` | `#4f2d1b` |
+| `avatar-skin-12` | Skin tone 12 of 12 (keep the 12 a wide, realistic range, light to dark). | under avatar-ink or avatar-white ≥ 3 | `#3b2115` | `#3b2115` | `#3b2115` | `#3b2115` | `#3b2115` | `#3b2115` | `#3b2115` | `#3b2115` |
+| `avatar-hair-black` | Hair colour "black". | – | `#1f1a17` | `#1f1a17` | `#1f1a17` | `#1f1a17` | `#1f1a17` | `#1f1a17` | `#1f1a17` | `#1f1a17` |
+| `avatar-hair-darkBrown` | Hair colour "darkBrown". | – | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` | `#3e2a1f` |
+| `avatar-hair-brown` | Hair colour "brown". | – | `#6b4428` | `#6b4428` | `#6b4428` | `#6b4428` | `#6b4428` | `#6b4428` | `#6b4428` | `#6b4428` |
+| `avatar-hair-auburn` | Hair colour "auburn". | – | `#8e3b22` | `#8e3b22` | `#8e3b22` | `#8e3b22` | `#8e3b22` | `#8e3b22` | `#8e3b22` | `#8e3b22` |
+| `avatar-hair-ginger` | Hair colour "ginger". | – | `#c4622d` | `#c4622d` | `#c4622d` | `#c4622d` | `#c4622d` | `#c4622d` | `#c4622d` | `#c4622d` |
+| `avatar-hair-blonde` | Hair colour "blonde". | – | `#d9b45a` | `#d9b45a` | `#d9b45a` | `#d9b45a` | `#d9b45a` | `#d9b45a` | `#d9b45a` | `#d9b45a` |
+| `avatar-hair-lightBlonde` | Hair colour "lightBlonde". | – | `#ecd796` | `#ecd796` | `#ecd796` | `#ecd796` | `#ecd796` | `#ecd796` | `#ecd796` | `#ecd796` |
+| `avatar-hair-grey` | Hair colour "grey". | – | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` | `#9a9a9a` |
+| `avatar-hair-white` | Hair colour "white". | – | `#ececec` | `#ececec` | `#ececec` | `#ececec` | `#ececec` | `#ececec` | `#ececec` | `#ececec` |
+| `avatar-hair-blue` | Hair colour "blue". | – | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` |
+| `avatar-hair-pink` | Hair colour "pink". | – | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` |
+| `avatar-hair-purple` | Hair colour "purple". | – | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` |
+| `avatar-ink` | Avatar eyes, mouths and fine lines. | on avatar-white ≥ 3; it or avatar-white on every avatar colour and skin tone ≥ 3 | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` |
+| `avatar-outline` | Thin avatar outlines (usually translucent ink). | – | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` |
+| `avatar-white` | Eye whites, teeth and highlights in avatars. | under avatar-ink ≥ 3; it or avatar-ink on every avatar colour and skin tone ≥ 3 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `avatar-blush` | Avatar cheeks. | – | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` |
 
 #### Achievements (S13c)
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `badge-bronze` | Bronze achievement frame. | – | `#c07a3f` | `#c07a3f` | `#c07a3f` |
-| `badge-silver` | Silver achievement frame. | – | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` |
-| `badge-gold` | Gold achievement frame. | – | `#e5b631` | `#e5b631` | `#e5b631` |
-| `badge-plain` | Special (untiered) achievement frame. | – | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` |
-| `badge-ink` | Achievement glyph and outline (3:1 on every frame fill). | – | `#1d2033` | `#1d2033` | `#1d2033` |
-| `badge-shine` | Highlight on achievement frames. | – | `#ffffff` | `#ffffff` | `#ffffff` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `badge-bronze` | Bronze achievement frame. | – | `#c07a3f` | `#c07a3f` | `#c07a3f` | `#c07a3f` | `#c07a3f` | `#c07a3f` | `#c07a3f` | `#c07a3f` |
+| `badge-silver` | Silver achievement frame. | – | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` | `#a9b2c3` |
+| `badge-gold` | Gold achievement frame. | – | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` |
+| `badge-plain` | Special (untiered) achievement frame. | – | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` |
+| `badge-ink` | Achievement glyph and outline (3:1 on every frame fill). | – | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` |
+| `badge-shine` | Highlight on achievement frames. | – | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
 
 #### Printed cards (fixed)
 
-| Token | Used for | Contrast | explorer | animals | classroom |
-|---|---|---|---|---|---|
-| `print-ink` | Printed QR codes and cut lines: always black, the same in every theme (D-120). (fixed, not in packages) | on print-paper ≥ 7 | `#000000` | `#000000` | `#000000` |
-| `print-paper` | Printed card paper: always white, the same in every theme (D-120). (fixed, not in packages) | under print-ink ≥ 7 | `#ffffff` | `#ffffff` | `#ffffff` |
+| Token | Used for | Contrast | explorer | animals | classroom | deepsea | football | arena | popstage | strawberry-milk |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `print-ink` | Printed QR codes and cut lines: always black, the same in every theme (D-120). (fixed, not in packages) | on print-paper ≥ 7 | `#000000` | `#000000` | `#000000` | `#000000` | `#000000` | `#000000` | `#000000` | `#000000` |
+| `print-paper` | Printed card paper: always white, the same in every theme (D-120). (fixed, not in packages) | under print-ink ≥ 7 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
 
 <!-- END GENERATED tokens -->
 
@@ -388,6 +388,11 @@ Next to it, `docs/examples/<key>.theme.json` holds one package per built-in them
 definitions by `npm run docs:theme-examples`, and `tests/docs/theme-examples.test.ts` fails when a
 built-in theme changes and the files were not regenerated (D-164). Run it after changing a built-in
 theme's colours, typography, shape, motion or sounds.
+
+The files of `deepsea`, `football`, `arena`, `popstage` and `strawberry-milk` are **skeletons** (S56g,
+D-321): the palettes of coming built-in themes, without pictures or a frame. Those themes cannot be
+chosen, exported or used as a `base` yet, so do not start a package from them. The token table above
+shows their colours too.
 
 [peppermint-snow-day](examples/peppermint-snow-day.theme.json) (S17a, D-166) is the example of the
 theme engine: a reindeer mascot and snowy pictures, a three-layer village scene (far hills, fir trees,

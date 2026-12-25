@@ -26,9 +26,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, SELECTABLE_THEME_KEYS, THEME_KEYS } from '../src/shared/themes.ts';
 import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
 
 const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
 const SNOW_KEY = 'peppermint-snow-day';
@@ -45,7 +45,7 @@ const SIZES = [
 ] as const;
 
 /** What each built-in theme must show (the brief's choices, D-168). */
-const EXPECT: Record<(typeof THEME_KEYS)[number], { edge: string; trim: string; corner: string; ambient: boolean }> = {
+const EXPECT: Record<'explorer' | 'animals' | 'classroom', { edge: string; trim: string; corner: string; ambient: boolean }> = {
   explorer: { edge: 'torn', trim: '.cc-frame__stitch', corner: '.cc-frame__corner--top-right', ambient: false },
   animals: { edge: 'none', trim: '.cc-frame__swag', corner: '.cc-frame__corner--top-left', ambient: true },
   classroom: { edge: 'scallop', trim: '.cc-frame__pencil', corner: '.cc-frame__corner--top-right', ambient: false },
@@ -270,7 +270,8 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
     expect(started.body.results[0].ok).toBe(true);
     await teacherCtx.close();
 
-    for (const theme of [...THEME_KEYS, SNOW_KEY]) {
+    // The looks: scene, frames and ambient. A hidden skeleton has none of them (S56g, D-321).
+    for (const theme of [...SELECTABLE_THEME_KEYS, SNOW_KEY]) {
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
       for (const size of SIZES) {
         for (const reduced of [false, true]) {
@@ -373,7 +374,7 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
 });
 
 /**
- * S23b (D-183): the phone dock in every theme (the three built-ins and Snow Day) at 320, 360, 375 and
+ * S23b (D-183): the phone dock in every theme (the built-ins, the hidden skeletons of S56g too, and Snow Day) at 320, 360, 375 and
  * 414 px (812 px high), in English and Turkish (3-A switched to one language; Turkish with reduced
  * motion), and at 375 px with 200 % text: folded it is one line ("More" counts the buttons it holds,
  * and from 360 px with 100 % text at least the first panel button is in it) and opened it shows every
@@ -384,7 +385,7 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
  * put back in `finally`.
  */
 test('phone dock: every button whole and on no other, folded and opened (S23b, D-183)', async ({ browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_350_000);
   const shots = 'test-results/s23b';
   mkdirSync(shots, { recursive: true });
   const adminCtx = await browser.newContext();
@@ -419,8 +420,9 @@ test('phone dock: every button whole and on no other, folded and opened (S23b, D
     for (const lang of ['en', 'tr'] as const) {
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
       for (const theme of [...THEME_KEYS, SNOW_KEY]) {
-        expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
+        await putClassTheme(admin, ctx3a.classId, theme);
         const ctx = await browser.newContext({ viewport: { width: 320, height: 812 }, deviceScaleFactor: 2, hasTouch: true, reducedMotion: lang === 'tr' ? 'reduce' : 'no-preference' });
+        await drawSkeleton(ctx, theme);
         const page = await ctx.newPage();
         try {
           await login(page, 'english');

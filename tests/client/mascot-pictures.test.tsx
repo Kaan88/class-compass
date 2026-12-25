@@ -12,7 +12,7 @@ import { Mascot, ThemeIllustration } from '../../src/client/themes/index.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
 import { MASCOT_POSES } from '../../src/client/themes/types.ts';
 import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
-import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { SELECTABLE_THEME_KEYS } from '../../src/shared/themes.ts';
 
 const oceanPackage = () => JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
 const DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
@@ -37,7 +37,8 @@ describe('picture mascots', () => {
   });
 
   it('<Mascot> draws an <img> of the pose, decorative unless labelled, with an explicit size', () => {
-    for (const key of THEME_KEYS) {
+    // A hidden skeleton has no mascot yet (S56g).
+    for (const key of SELECTABLE_THEME_KEYS) {
       for (const pose of MASCOT_POSES) {
         const html = renderToStaticMarkup(createElement(Mascot, { theme: key, pose, size: 72 }));
         expect(html, `${key} ${pose}`).toContain("<img ");

@@ -1,4 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { isSkeletonTheme } from '../src/shared/themes.ts';
 
 /** Fixed, test-only password of every demo account (see e2e/server.ts). Fictional data only. */
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'e2e-only-Passw0rd!';
@@ -310,5 +311,35 @@ export function studentSizeProblems(page: Page): Promise<string[]> {
       if (drawn(b) && h < 45.5) out.push(`top bar ${Math.round(h)}px: ${name(b)}`);
     }
     return out;
+  });
+}
+
+/**
+ * Class theme for a loop over every built-in key (S56g, D-321). The server refuses a hidden skeleton, so a
+ * skeleton is not written: `drawSkeleton` shows it instead. Returns whether the key was written.
+ */
+export async function putClassTheme(admin: Page, classId: string, theme: string): Promise<boolean> {
+  if (isSkeletonTheme(theme)) return false;
+  expect((await api(admin, 'PATCH', `/api/admin/classes/${classId}`, { theme })).status).toBe(200);
+  return true;
+}
+
+const CONTEXTS_URL = /\/api\/teacher\/contexts$/u;
+/**
+ * Makes the classroom of this page or browser context draw `theme` when it is a hidden skeleton, by naming
+ * it in the class list the page receives (test only: the server never sends a skeleton). For any other key
+ * it removes that again. Call it before the page loads the classroom.
+ */
+export async function drawSkeleton(target: Page | BrowserContext, theme: string): Promise<void> {
+  await target.unroute(CONTEXTS_URL);
+  if (!isSkeletonTheme(theme)) return;
+  await target.route(CONTEXTS_URL, async (route) => {
+    try {
+      const res = await route.fetch();
+      const body = (await res.json()) as { contexts?: Array<Record<string, unknown>> };
+      await route.fulfill({ response: res, json: body.contexts ? { ...body, contexts: body.contexts.map((c) => ({ ...c, theme })) } : body });
+    } catch {
+      // The page closed while its class list was on the way.
+    }
   });
 }

@@ -47,6 +47,7 @@ export const tr = {
   'themes.status.draft': 'Taslak',
   'themes.status.enabled': 'Açık',
   'themes.proposedBy': 'Öneren: {name}',
+  'themes.builtinKey': 'Kullanılmıyor: bu anahtar artık hazır bir temanın. Dışa aktarıp başka bir anahtar verin ya da silin.',
   'themes.status.disabled': 'Kapalı',
   'themes.action.preview': 'Önizle',
   'themes.action.enable': 'Aç',

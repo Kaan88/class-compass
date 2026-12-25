@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
-import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -221,7 +221,8 @@ async function classTheme(admin: Page, classId: string): Promise<string> {
   const classes = (await api(admin, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>;
   return classes.find((c) => c.id === classId)!.theme;
 }
-const OTHER_THEMES = THEME_KEYS.filter((k) => k !== DEFAULT_THEME);
+/** The finished looks only: a hidden skeleton is not something to review (S56g, D-321). */
+const OTHER_THEMES = SELECTABLE_THEME_KEYS.filter((k) => k !== DEFAULT_THEME);
 
 /** Selects class 3-A (or "3-A · English") in every class chooser on the page. */
 async function chooseClass(page: Page, cls = '3-A') {

@@ -33,6 +33,7 @@ import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
 import { orderByFamilies, orderFamilies, resolveFrame, scenePreserveAspectRatio, TRIM_COLORS } from '../../src/shared/themePackage/engine.ts';
 import { SCENE_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
+import { isSkeletonTheme } from '../../src/shared/themes.ts';
 import { packageColors, parseSceneSvg, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -233,8 +234,9 @@ describe('definitions: a package with the new fields (S17a)', () => {
     expect(validateThemePackage({ ...exported, art: snow().art }).report.errors).toEqual([]);
   });
 
-  it('every built-in theme uses the engine since S17b (details in tests/client/theme-builtins.test.tsx)', () => {
-    for (const def of Object.values(THEMES)) {
+  it('every finished v1 theme uses the engine since S17b (details in tests/client/theme-builtins.test.tsx)', () => {
+    // Not the hidden skeletons and the picture themes (S56g, D-321): the v2 frame and pictures replace these.
+    for (const def of Object.values(THEMES).filter((d) => !isSkeletonTheme(d.key) && !d.pictures)) {
       expect(def.scene, def.key).toBeDefined();
       expect(def.frame, def.key).toBeDefined();
       expect(def.sets, def.key).toBeDefined();

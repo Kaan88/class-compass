@@ -20,7 +20,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, drawSkeleton, ensurePin, login, PIN, putClassTheme, studentLinkUrl, withVoices } from './helpers.ts';
 
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
 const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
@@ -172,7 +172,9 @@ for (const { theme, lang } of boards) {
       await ensurePin(page);
       ctx3a = await context3A(page);
       languageRestore = await class3ALanguage(page, ctx3a.classId, lang);
-      expect((await api(admin.page, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
+      // A hidden skeleton (S56g, D-321) is drawn from its class list; its pair is replaced by its S57 stage.
+      await putClassTheme(admin.page, ctx3a.classId, theme);
+      await drawSkeleton(page, theme);
       await endActiveLessons(page);
       pinServerClock();
       const started = await api(page, 'POST', '/api/commands', {

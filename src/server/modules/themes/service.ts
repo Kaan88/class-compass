@@ -13,12 +13,18 @@
  * - `assertThemeUsable(db, key)` before writing a theme key (classes, class display, the board);
  * - `effectiveTheme(db, key)` when sending a stored key to a screen (a package that is not enabled
  *   reads as the default theme).
+ *
+ * A built-in theme wins over a stored package of the same key (S56g, D-321; `strawberry-milk` was an
+ * imported theme before it became a built-in). Such a package stays on Admin → Themes to export or
+ * delete, but no screen, picker or class uses it: enabling, disabling and replacing it are refused
+ * (`THEME_KEY_BUILTIN`), and deleting it leaves every class and the board alone, because the key they
+ * store is the built-in's.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/themes.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER, type CustomThemeStatus, type CustomThemeSummary, type ThemeReportDto } from '../../../shared/contracts/themes.ts';
-import { DEFAULT_THEME, isThemeKey, type ThemeKey } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, isSelectableTheme, isThemeKey, type ThemeKey } from '../../../shared/themes.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import type { ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -41,13 +47,17 @@ export function enabledThemeKeys(db: Db): Set<string> {
       .from(customThemes)
       .where(eq(customThemes.status, 'enabled'))
       .all()
-      .map((r) => r.key),
+      .map((r) => r.key)
+      .filter((k) => !isThemeKey(k)),
   );
 }
 
-/** Can a class or the board use this key now? Built-in themes always; imported ones while enabled. */
+/**
+ * Can a class or the board use this key now? Built-in themes always, except hidden skeletons (never,
+ * also when a package of the same key is stored: S56g, D-321); imported ones while enabled.
+ */
 export function isThemeUsable(db: Db, key: string): boolean {
-  if (isThemeKey(key)) return true;
+  if (isThemeKey(key)) return isSelectableTheme(key);
   return db.select({ key: customThemes.key }).from(customThemes).where(and(eq(customThemes.key, key), eq(customThemes.status, 'enabled'))).get() !== undefined;
 }
 
@@ -69,7 +79,14 @@ function rowOf(db: Db, key: string): Row {
 
 const pkgOf = (r: Row) => r.packageJson as unknown as ThemePackage;
 
+/** Refuses a change to a stored package whose key is now a built-in theme's (S56g, D-321). */
+function assertPackageKey(key: string): void {
+  if (isThemeKey(key)) throw conflict('This key belongs to a built-in theme; the imported package is not used', { reason: 'THEME_KEY_BUILTIN', theme: key });
+}
+
+/** Classes and board showing this package; none when the key is a built-in's (they use the built-in). */
 function usage(db: Db, key: string) {
+  if (isThemeKey(key)) return { classCount: 0, board: false };
   const n = db.select({ n: sql<number>`count(*)` }).from(classes).where(eq(classes.theme, key)).get()?.n ?? 0;
   const board = db.select({ theme: superSpeakersSettings.theme }).from(superSpeakersSettings).where(eq(superSpeakersSettings.id, 1)).get()?.theme === key;
   return { classCount: n, board };
@@ -184,6 +201,7 @@ function saveDraft(ctx: RequestContext, source: string, action: 'theme.create' |
 
 export function replaceTheme(ctx: RequestContext, input: In<typeof C.replaceCustomTheme>): CustomThemeSummary {
   const user = requireUser(ctx);
+  assertPackageKey(input.key);
   const { pkg, report, bytes } = validOrThrow(input.source);
   if (pkg.key !== input.key) throw invalid('The package key does not match this theme', { reason: 'THEME_KEY_MISMATCH' });
   return tx(ctx.db, () => {
@@ -205,6 +223,7 @@ export function setThemeStatus(ctx: RequestContext, key: string, status: Exclude
   const user = requireUser(ctx);
   return tx(ctx.db, () => {
     const before = rowOf(ctx.db, key);
+    assertPackageKey(key);
     if (before.status === status) return summary(ctx.db, before);
     // A package is re-checked before it goes live: the limits may have changed since it was imported.
     if (status === 'enabled') {
@@ -232,9 +251,11 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
     const before = rowOf(ctx.db, input.key);
     const now = ctx.now();
     // Theme is a display choice, not history: every class (archived ones too) moves to the default.
-    const moved = ctx.db.select({ id: classes.id }).from(classes).where(eq(classes.theme, input.key)).all().map((c) => c.id);
+    // Unless the key is a built-in's (S56g, D-321): then the classes and the board chose the built-in.
+    const builtin = isThemeKey(input.key);
+    const moved = builtin ? [] : ctx.db.select({ id: classes.id }).from(classes).where(eq(classes.theme, input.key)).all().map((c) => c.id);
     if (moved.length) ctx.db.update(classes).set({ theme: DEFAULT_THEME, updatedAt: now }).where(inArray(classes.id, moved)).run();
-    const board = ctx.db.select({ theme: superSpeakersSettings.theme }).from(superSpeakersSettings).where(eq(superSpeakersSettings.id, 1)).get()?.theme === input.key;
+    const board = !builtin && ctx.db.select({ theme: superSpeakersSettings.theme }).from(superSpeakersSettings).where(eq(superSpeakersSettings.id, 1)).get()?.theme === input.key;
     if (board) {
       ctx.db.update(superSpeakersSettings).set({ theme: DEFAULT_THEME, updatedAt: now }).where(eq(superSpeakersSettings.id, 1)).run();
       notifyBoardChange();
@@ -253,9 +274,9 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
   });
 }
 
-/** Enabled packages for the pickers. */
+/** Enabled packages for the pickers (never one whose key is a built-in's, S56g). */
 export function availableThemes(ctx: RequestContext) {
-  const rows = ctx.db.select().from(customThemes).where(eq(customThemes.status, 'enabled')).all();
+  const rows = ctx.db.select().from(customThemes).where(eq(customThemes.status, 'enabled')).all().filter((r) => !isThemeKey(r.key));
   rows.sort((a, b) => a.key.localeCompare(b.key));
   return { themes: rows.map((r) => r.packageJson as z.infer<typeof C.availableThemes.output>['themes'][number]) };
 }
@@ -265,7 +286,8 @@ export function availableThemes(ctx: RequestContext) {
  * whenever the package is replaced: open screens re-check it and pick up a replaced package (D-158).
  */
 export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustomTheme>) {
-  const r = ctx.db.select().from(customThemes).where(and(eq(customThemes.key, input.key), eq(customThemes.status, 'enabled'))).get();
+  // A key that is now a built-in's is 404 like an unknown one (S56g, D-321).
+  const r = isThemeKey(input.key) ? undefined : ctx.db.select().from(customThemes).where(and(eq(customThemes.key, input.key), eq(customThemes.status, 'enabled'))).get();
   if (!r) throw new AppError('NOT_FOUND', 'Theme not found');
   return { etag: `"${r.key}-${r.updatedAt}"`, body: r.packageJson as z.infer<typeof C.publicCustomTheme.output> };
 }

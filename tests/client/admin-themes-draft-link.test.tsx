@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomThemeSummary } from '../../src/shared/contracts/themes.ts';
 import type { Locale } from '../../src/shared/i18n/index.ts';
+import { SELECTABLE_THEME_KEYS, SKELETON_KEYS } from '../../src/shared/themes.ts';
 import { en, tr } from '../messages.ts';
 
 const OCEAN = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
@@ -256,5 +257,29 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
     expect(within(preview).queryByTestId('theme-preview-decide')).toBeNull();
     expect(document.activeElement).not.toBe(within(preview).getByRole('heading', { level: 3, name: /Autumn Leaves/u }));
     expect(navigations).toEqual([]);
+  });
+});
+
+describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
+  it.each([['en', en], ['tr', tr]] as const)('lists only finished built-in themes, and a package whose key is now a built-in’s can only be previewed, exported or deleted (%s)', async (locale, messages) => {
+    themes = [summary({ key: 'strawberry-milk', status: 'enabled' }), summary({ status: 'enabled' })];
+    render(wrap(locale));
+    expect((await screen.findByTestId('theme-builtin-key-strawberry-milk')).textContent).toBe(messages['themes.builtinKey']);
+    // One Disable button: the other package's. No Enable for either.
+    expect(screen.getAllByRole('button', { name: messages['themes.action.disable'] })).toHaveLength(1);
+    expect(screen.queryByTestId('theme-enable-strawberry-milk')).toBeNull();
+    expect(screen.getAllByRole('button', { name: new RegExp(messages['themes.action.delete'], 'u') })).toHaveLength(2);
+    for (const key of SELECTABLE_THEME_KEYS) expect(screen.getByTestId(`theme-preview-${key}`)).toBeTruthy();
+    for (const key of SKELETON_KEYS) expect(screen.queryByTestId(`theme-preview-${key}`)).toBeNull();
+  });
+
+  it('a link to a waiting draft of such a key says why it cannot be enabled and still offers Delete', async () => {
+    themes = [summary({ key: 'strawberry-milk' })];
+    search = { draft: 'strawberry-milk' };
+    render(wrap('en'));
+    const decide = await screen.findByTestId('theme-preview-decide');
+    expect(decide.textContent).toContain(en['themes.builtinKey']);
+    expect(within(decide).queryByTestId('theme-preview-enable')).toBeNull();
+    expect(within(decide).getByTestId('theme-preview-delete')).toBeTruthy();
   });
 });

@@ -8,8 +8,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { ASSISTANT_RESULT_MAX, assistantTools } from '../../src/server/modules/mcp/assistant.ts';
 import { linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
-import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS } from '../../src/shared/themes.ts';
 import { CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
 import { COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -72,10 +74,43 @@ describe('theme examples as resources (D-164)', () => {
   });
 });
 
+describe('hidden skeletons and the AI tools (S56g, D-321)', () => {
+  it('theme_schema, its enums and the tool descriptions never offer a skeleton key', async () => {
+    const r = await teacher.call('theme_schema', {});
+    expect(r.data.builtInThemes).toEqual([...SELECTABLE_THEME_KEYS]);
+    expect(r.data.schema.properties.base.enum).toEqual([...SELECTABLE_THEME_KEYS]);
+    expect(r.data.schema.properties.sets.properties.mascotFrom.enum).toEqual([...SELECTABLE_THEME_KEYS]);
+    const tools = JSON.stringify((await teacher.rpc('tools/list')).result.tools);
+    const chat = JSON.stringify([...assistantTools('teacher'), ...assistantTools('admin')].map((t) => [t.name, t.description, z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' })]));
+    for (const k of SKELETON_KEYS) for (const text of [tools, chat]) expect(new RegExp(`\\b${k}\\b`, 'u').test(text), k).toBe(false);
+  });
+
+  it('a skeleton is not exported and is refused as a base; its example resource says it is a skeleton', async () => {
+    const list = (await teacher.rpc('resources/list')).result.resources as Array<{ uri: string; title: string; description: string }>;
+    for (const key of SKELETON_KEYS) {
+      for (const c of [teacher, admin]) expect((await c.call('export_theme', { key })).isError, key).toBe(true);
+      const bad = await teacher.call('validate_theme', { package: { ...example('ocean'), base: key } });
+      expect(bad.data.report.errors.map((e: { path: string }) => e.path), key).toContain('base');
+      const res = list.find((x) => x.uri === `classcompass://themes/examples/${key}`)!;
+      expect(`${res.title} ${res.description}`, key).toMatch(/skeleton/iu);
+    }
+  });
+
+  it('the Assistant does not hand out a skeleton example', async () => {
+    const guide = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
+    for (const key of SKELETON_KEYS) await expect(Promise.resolve().then(() => guide.run({} as never, { part: 'example', exampleKey: key }))).rejects.toThrow(/Examples: animals, classroom, explorer, ocean, peppermint-snow-day$/u);
+  });
+
+  it('the theming guide parts still fit one Assistant result', async () => {
+    const guide = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
+    for (const part of ['palette', 'packages', 'engine']) expect(String(await guide.run({} as never, { part })).length, part).toBeLessThanOrEqual(ASSISTANT_RESULT_MAX);
+  });
+});
+
 describe('export_theme of a built-in theme (D-164)', () => {
   it('teachers and administrators get the same package as Admin → Themes → Export', async () => {
     for (const c of [teacher, admin]) {
-      for (const key of THEME_KEYS) {
+      for (const key of SELECTABLE_THEME_KEYS) {
         const r = await c.call('export_theme', { key });
         expect(r.isError, r.text).toBe(false);
         expect(r.data.package).toEqual(example(key));
@@ -246,7 +281,7 @@ describe('theme engine fields over MCP (S17a, D-166)', () => {
     expect((await teacher.call('preview_theme', { package: example('peppermint-snow-day') })).data.soundStyle).toBe('bells');
     expect((await teacher.call('preview_theme', { package: example('ocean') })).data.soundStyle).toBe('tones');
     const expected = { explorer: 'marimba', animals: 'musicBox', classroom: 'chimes' } as const;
-    for (const key of THEME_KEYS) {
+    for (const key of ['explorer', 'animals', 'classroom'] as const) {
       const back = await teacher.call('export_theme', { key });
       expect(back.data.package.sounds.style, key).toBe(expected[key]);
     }

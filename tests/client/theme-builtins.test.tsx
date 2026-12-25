@@ -25,6 +25,7 @@ import { outputPeakDb, SOUND_LIMITS } from '../../src/shared/themePackage/limits
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { makeSoundPack, notePartials, partialsPeak, soundPackProblems, SOUND_VOICES } from '../../src/shared/themePackage/sound.ts';
 import { COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type ToneNote } from '../../src/shared/themePackage/tokens.ts';
+import { isSkeletonTheme, SKELETON_KEYS } from '../../src/shared/themes.ts';
 import { parseSceneSvg, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -57,7 +58,8 @@ describe('built-in themes remade with the engine (S17b, D-168)', () => {
 
   it('built-in scenes use colour tokens only and stay within the package scene limits', () => {
     for (const def of Object.values(THEMES)) {
-      for (const [i, layer] of def.scene!.layers.entries()) {
+      // The three v1 themes have a scene (checked above); picture themes and skeletons have none (S56g).
+      for (const [i, layer] of (def.scene?.layers ?? []).entries()) {
         const markup = renderToStaticMarkup(createElement(layer.Art));
         expect(markup, `${def.key} layer ${i}`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsl/iu);
         for (const m of markup.matchAll(/var\(--cc-([a-z0-9-]+)\)/gu)) expect(COLOR_TOKENS, `${def.key}: ${m[1]}`).toContain(m[1]);
@@ -70,9 +72,10 @@ describe('built-in themes remade with the engine (S17b, D-168)', () => {
   });
 
   it('the generated example packages carry the frame, ambient, sets and sound style (and stay valid)', () => {
-    for (const key of Object.keys(THEMES)) {
+    for (const [key, def] of Object.entries(THEMES)) {
       const pkg = example(key);
-      expect(pkg.frame, key).toBeDefined();
+      // A theme without a v1 frame (a skeleton, a picture theme) exports none (S56g).
+      expect(pkg.frame !== undefined, key).toBe(def.frame !== undefined);
       expect(pkg.sets, key).toBeDefined();
       expect(pkg.scene, key).toBeUndefined(); // a built-in scene is code; export leaves it out
       expect(validateThemePackage(pkg).report.errors, key).toEqual([]);
@@ -359,9 +362,12 @@ describe('theme acceptance data (S56a, D-320)', () => {
     const { en, tr } = await import('../messages.ts');
     const ctx = { themes: allThemeDefinitions(), messages: { en, tr } };
     const folders = readdirSync(THEMES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(THEMES_DIR, d.name, 'acceptance.ts')));
+    // Every hidden skeleton has its file, and the flag agrees with SKELETON_KEYS (S56g, D-321).
+    for (const k of SKELETON_KEYS) expect(folders.map((d) => d.name)).toContain(k);
     for (const d of folders) {
       const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, d.name, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
       expect(acceptance.key, d.name).toBe(d.name);
+      expect(acceptance.skeleton, d.name).toBe(isSkeletonTheme(d.name));
       const def = themeOf(acceptance.key);
       expect(def.key, `${d.name} is registered`).toBe(acceptance.key);
       expect(acceptanceProblems(def, acceptance, ctx), d.name).toEqual([]);

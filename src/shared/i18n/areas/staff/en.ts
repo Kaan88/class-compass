@@ -51,6 +51,7 @@ export const en = {
   'themes.status.enabled': 'Enabled',
   'themes.status.disabled': 'Disabled',
   'themes.proposedBy': 'Proposed by {name}',
+  'themes.builtinKey': 'Not used: a built-in theme has this key now. Export it and give it another key, or delete it.',
   'themes.action.preview': 'Preview',
   'themes.action.enable': 'Enable',
   'themes.action.disable': 'Disable',

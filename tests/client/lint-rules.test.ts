@@ -22,8 +22,9 @@ const APP_CSS = join(CLIENT, 'styles', 'app.css');
 /**
  * The only places where colour values may be written (SX, D-070): the shared theme base and each
  * theme's token file. Everything else uses semantic tokens (`var(--cc-*)` / `tok()` in theme art).
+ * A theme's `acceptance.ts` holds the accent the brief fixed as test data (S56a); only tests import it.
  */
-const isTokenSheet = (f: string) => f === join(THEMES_DIR, 'base.ts') || (rel(f).startsWith('src/client/themes/') && f.endsWith(`${sep}tokens.ts`));
+const isTokenSheet = (f: string) => f === join(THEMES_DIR, 'base.ts') || (rel(f).startsWith('src/client/themes/') && (f.endsWith(`${sep}tokens.ts`) || (f.endsWith(`${sep}acceptance.ts`) && f !== join(THEMES_DIR, 'acceptance.ts'))));
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));

@@ -18,7 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { availableThemes } from '../../shared/contracts/themes.ts';
 import { translate, type Locale } from '../../shared/i18n/index.ts';
-import { isThemeKey, type BuiltinThemeKey } from '../../shared/themes.ts';
+import { DEFAULT_THEME, isSkeletonTheme, isThemeKey, type BuiltinThemeKey } from '../../shared/themes.ts';
 import { presetMotion, presetOf, EASINGS, motionPresetNames, type Easing } from '../../shared/themePackage/motion.ts';
 import { FONT_PRESETS, presetName, SHADOW_PRESETS, type FontPreset, type ShadowPreset } from '../../shared/themePackage/presets.ts';
 import { StoredThemePackage, THEME_PACKAGE_FORMAT, THEME_PACKAGE_VERSION, type ThemePackage, type ThemePackageSounds } from '../../shared/themePackage/schema.ts';
@@ -52,7 +52,8 @@ const em = (n: number) => (n === 0 ? 'normal' : `${n}em`);
 /** A complete theme definition from a stored package, or null when it does not parse. */
 export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: string): ThemeDefinition | null {
   const parsed = StoredThemePackage.safeParse(raw);
-  if (!parsed.success || isThemeKey(parsed.data.key)) return null;
+  // A built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
+  if (!parsed.success || (status !== 'preview' && isThemeKey(parsed.data.key))) return null;
   const pkg = parsed.data;
   const themeKey = key ?? (status === 'preview' ? previewKey(pkg.key) : pkg.key);
   // A preview is drawn only under a preview key, and anything else never under one.
@@ -157,17 +158,24 @@ export function useAvailableThemes(enabled = true): void {
 const fontOf = (stack: string): FontPreset => presetName(FONT_PRESETS, stack) ?? 'system';
 const shadowOf = (v: string): ShadowPreset => presetName(SHADOW_PRESETS, v) ?? 'soft';
 const emOf = (v: string) => (v === 'normal' ? 0 : Number.parseFloat(v) || 0);
+/** A CSS length in rem (a picture theme may write its radii in px; a package holds rem). */
+const remOf = (v: string) => (v.endsWith('px') ? Number.parseFloat(v) / 16 : Number.parseFloat(v));
 const easingOf = (v: string): Easing => ((EASINGS as readonly string[]).includes(v) ? (v as Easing) : 'ease-out');
 
 /**
  * A package that recreates a theme (Admin → Themes → Export). A built-in theme gets a new key and
  * "(copy)" names, since a package may not reuse a built-in key; its art stays with its base theme.
  * An imported theme is exported from its stored package instead (the server's copy).
+ *
+ * A theme with a v2 `outline` and no v1 `frame` (every picture theme from S57 on, S56g) exports without a
+ * frame: package version 1 has no field for the outline, and a v1 frame would be a different look. Its
+ * card radius, borders and shadows are in `shape`. A hidden skeleton has no art to lend, so its package
+ * takes the default theme as `base`.
  */
 export function packageFromDefinition(def: ThemeDefinition, opts: { key: string; copyOf: (locale: Locale, name: string) => string }): ThemePackage {
   const name = (l: Locale) => opts.copyOf(l, def.custom ? def.custom.labels.name[l] : translate(l, def.labelKey));
   const text = (l: Locale, k: string, own?: { en: string; tr: string }) => (own ? own[l] : translate(l, k));
-  const base = (def.custom?.base ?? def.key) as BuiltinThemeKey;
+  const base = (def.custom?.base ?? (isSkeletonTheme(def.key) ? DEFAULT_THEME : def.key)) as BuiltinThemeKey;
   const motion = <M extends (typeof MOTIONS)[number]>(m: M) => {
     const full = def.motion[m].full;
     const preset = presetOf(m, full.keyframes) ?? motionPresetNames(m)[0]!;
@@ -194,8 +202,8 @@ export function packageFromDefinition(def: ThemeDefinition, opts: { key: string;
       trackingDisplay: emOf(def.typography.trackingDisplay),
     },
     shape: {
-      radiusRem: Number.parseFloat(def.shape.radius),
-      radiusSmRem: Number.parseFloat(def.shape.radiusSm),
+      radiusRem: remOf(def.shape.radius),
+      radiusSmRem: remOf(def.shape.radiusSm),
       borderPx: Number.parseFloat(def.shape.borderWidth),
       borderStrongPx: Number.parseFloat(def.shape.borderWidthStrong),
       shadow: shadowOf(def.shape.shadow),

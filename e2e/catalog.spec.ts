@@ -22,7 +22,8 @@ const seriousViolations = async (page: Page, include?: string[]) => {
 test('catalog: every theme × language, grids for 20 and 34 students, 200 % text', async ({ page }) => {
   await login(page, 'english');
   await page.goto('/dev/catalog');
-  // Iterates the theme registry: a new theme is covered without editing this test (SX, D-070).
+  // Iterates the theme registry: a new theme is covered without editing this test (SX, D-070). The hidden
+  // skeletons too (S56g, D-321): their palettes must pass axe before their pictures arrive.
   for (const theme of THEME_KEYS) {
     for (const loc of ['en', 'tr']) {
       const panel = page.getByTestId(`catalog-${theme}-${loc}`);

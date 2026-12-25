@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { THEME_LIST } from '../../src/client/themes/registry.ts';
+import { THEME_LIST, THEMES } from '../../src/client/themes/registry.ts';
 import { themeTokens } from '../../src/client/themes/css.ts';
 import { packageColors } from '../../src/shared/themePackage/art.ts';
 import { ACCENT_HUE_MIN, contrastFailures, derivedContrastFailures, hueDistance, hueFailures, oklchToHex, pairContrast, toOklch } from '../../src/shared/themePackage/contrast.ts';
@@ -41,6 +41,13 @@ describe('accent hue rule (S56a, D-322)', () => {
     for (const key of ['explorer', 'deepsea', 'football', 'arena', 'popstage'] as const) {
       const p = PALETTES[key];
       expect(hueDistance(hue(p.accent), hue(p.danger)), key).toBeGreaterThanOrEqual(ACCENT_HUE_MIN + 35);
+    }
+  });
+
+  it('the registered skeletons carry exactly these colours (S56g, D-321)', () => {
+    for (const key of ['deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const) {
+      const c = THEMES[key].colors;
+      for (const [token, value] of Object.entries(PALETTES[key])) expect(c[token as keyof typeof c], `${key} ${token}`).toBe(value.toLowerCase());
     }
   });
 

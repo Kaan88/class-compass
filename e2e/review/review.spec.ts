@@ -23,7 +23,7 @@
  * S56b–d compare boxes, not these numbers and words.
  *
  * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. A sheet shot on
- * a host key (a theme not registered yet, before S56g) says so in its caption: the picker card then
+ * a host key (a theme not registered, or a hidden skeleton in the picker) says so in its caption: the picker card then
  * reads "Explorer". Fictional data only; the class theme is put back at the end.
  */
 import fs from 'node:fs';
@@ -32,8 +32,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, THEME_KEYS } from '../../src/shared/themes.ts';
-import { api, ensurePin, login } from '../helpers.ts';
+import { DEFAULT_THEME, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
+import { api, drawSkeleton, ensurePin, login, putClassTheme } from '../helpers.ts';
 import { FIXTURES, type ReviewPatchJson } from './fixtures.ts';
 import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
@@ -61,7 +61,7 @@ function reviewDir(): string {
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 
-/** The key the class shows: the theme itself once registered, else Explorer carrying the fixture. */
+/** The key the class shows: the theme itself once registered (a hidden skeleton through `drawSkeleton`, S56g), else Explorer carrying the fixture. */
 const hostKey = (theme: string) => ((THEME_KEYS as readonly string[]).includes(theme) ? theme : 'explorer');
 
 /** A file under the mockup root (or the repo's mascots), never outside them. */
@@ -142,7 +142,7 @@ async function writeSheet(dir: string, s: ReviewScreen, actual: Buffer, host: st
   const left = refs.find((x) => x.file);
   const mock = left ? await sharp(left.file!).resize(w, h, { fit: 'contain', background: '#ffffff' }).png().toBuffer() : await sharp({ create: { width: w, height: h, channels: 3, background: '#eeeeee' } }).png().toBuffer();
   const esc = (t: string) => t.replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | shown on the ${host} key until S56g registers ${s.theme} (labels read ${host})` : ''}`;
+  const caption = `${s.id} | ${s.compare === 'match' ? 'match (same level)' : s.compare === 'layout' ? 'layout and level behaviour (substitute reference)' : 'no mockup: owner sign-off'} | mockup: ${left?.r ?? 'none'}${refs.length > 1 ? ` (also ${refs.filter((x) => x !== left).map((x) => x.r).join(', ')})` : ''} | actual: ${s.theme} at ${s.level}, counter ${s.counter} of 10, ${s.viewport.width}x${s.viewport.height}@${s.viewport.scale}${host !== s.theme ? ` | shown on the ${host} key until ${s.theme} is finished (labels read ${host})` : ''}`;
   const known = knownDifferences(s, left?.r);
   const second = known.length ? `Known content differences (not layout): ${known.join('; ')}` : '';
   const bar = second ? 100 : 64;
@@ -197,11 +197,13 @@ test.describe('theme review sheets (S56a, D-323)', () => {
       // The empty state is a classroom with no class: the page shows the default theme, so the fixture is
       // put on the default key there (a registered theme without a fixture cannot be shown on it).
       test.skip(s.kind === 'emptyState' && !patch && s.theme !== DEFAULT_THEME, `${s.kind} of ${s.theme} needs a fixture (the page without a class shows the default theme)`);
-      const host = s.kind === 'emptyState' ? DEFAULT_THEME : hostKey(s.theme);
-      expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: hostKey(s.theme) })).status).toBe(200);
+      // The picker offers no hidden skeleton (S56g): its card is shown on Explorer's until S57.
+      const host = s.kind === 'emptyState' ? DEFAULT_THEME : s.kind === 'picker' && !isSelectableTheme(s.theme) ? 'explorer' : hostKey(s.theme);
+      if (s.kind !== 'emptyState') await putClassTheme(admin, c3A.classId, host);
       pinServerClock();
       await prepareLesson(teacher, c3A, s.counter);
       const ctx = await reviewPage(browser, s, host, patch);
+      await drawSkeleton(ctx, host);
       try {
         const page = await ctx.newPage();
         await login(page, 'english');
@@ -241,7 +243,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
         }
         const { missing } = await writeSheet(dir, s, shot, host);
         if (missing.length) test.info().annotations.push({ type: 'missing mockup', description: missing.join(', ') });
-        if (host !== s.theme) test.info().annotations.push({ type: 'host key', description: `shown on the ${host} key until S56g registers ${s.theme}` });
+        if (host !== s.theme) test.info().annotations.push({ type: 'host key', description: `shown on the ${host} key until ${s.theme} is finished` });
       } finally {
         await ctx.close();
       }

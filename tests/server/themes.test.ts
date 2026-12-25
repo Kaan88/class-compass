@@ -8,11 +8,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { auditEvents, classes, customThemes } from '../../src/server/db/schema.ts';
+import { auditEvents, classes, customThemes, superSpeakersSettings } from '../../src/server/db/schema.ts';
 import { PACKAGE_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { onBoardChange } from '../../src/server/modules/superSpeakers/events.ts';
 import { buildBoard } from '../../src/server/modules/superSpeakers/service.ts';
-import { DEFAULT_THEME } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME, SKELETON_KEYS } from '../../src/shared/themes.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
@@ -199,6 +200,75 @@ describe('lifecycle', () => {
   it('the theme key in a path is a slug: anything else is a validation error, never a lookup', async () => {
     expect((await s.admin.get('/api/admin/themes/Ocean')).status).toBe(400);
     expect((await new Client(env).get("/api/themes/custom/x'%5D%7B")).status).toBe(400);
+  });
+});
+
+/** S56g (D-321): `strawberry-milk` was an imported theme before it became a built-in key. */
+describe('a built-in theme wins over a stored package of the same key', () => {
+  const KEY = 'strawberry-milk';
+  const store = (status: 'draft' | 'enabled' | 'disabled') => {
+    const now = env.clock.now();
+    env.db.insert(customThemes).values({ key: KEY, packageJson: { ...ocean(), key: KEY }, reportJson: { ...validateThemePackage(OCEAN).report, key: KEY }, status, bytes: 100, createdAt: now, updatedAt: now }).run();
+    env.db.update(classes).set({ theme: KEY }).where(eq(classes.id, s.c3a.id)).run();
+  };
+  const classTheme = () => env.db.select().from(classes).where(eq(classes.id, s.c3a.id)).get()!.theme;
+  const reason = (r: { body: any }) => r.body.error.details.reason;
+
+  it('reads ignore it: not public, not offered, and the class shows the default while the built-in is a skeleton', async () => {
+    store('enabled');
+    expect((await new Client(env).get(`/api/themes/custom/${KEY}`)).status).toBe(404);
+    expect((await ok(s.teacherA.get('/api/themes/available'))).themes).toEqual([]);
+    const ctx = (await ok(s.teacherA.get('/api/teacher/contexts'))).contexts.find((c: any) => c.classId === s.c3a.id);
+    expect(ctx).toMatchObject({ theme: DEFAULT_THEME, chosenTheme: KEY });
+    expect((await ok(s.admin.get('/api/admin/themes'))).themes[0]).toMatchObject({ key: KEY, classCount: 0, board: false });
+    // Another field of the class can still be saved, and the choice stays.
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: KEY, name: '3-A' }));
+    expect(classTheme()).toBe(KEY);
+  });
+
+  it('enable, disable and replace are refused with a reason; delete works; none of them moves the class or the board', async () => {
+    await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
+    await ok(s.admin.get('/api/admin/speakers'));
+    store('enabled');
+    await ok(s.admin.put('/api/admin/speakers/settings', { theme: 'animals' }));
+    env.db.update(superSpeakersSettings).set({ theme: KEY }).run();
+    const boardTheme = () => env.db.select().from(superSpeakersSettings).get()!.theme;
+    const refused = [
+      await s.admin.post(`/api/admin/themes/${KEY}/disable`),
+      await s.admin.post(`/api/admin/themes/${KEY}/enable`),
+      await s.admin.put(`/api/admin/themes/${KEY}`, { source: withChanges(() => undefined, KEY) }),
+    ];
+    for (const r of refused) {
+      expect(r.status).toBe(409);
+      expect(reason(r)).toBe('THEME_KEY_BUILTIN');
+    }
+    expect(env.db.select().from(customThemes).get()!.status).toBe('enabled');
+    expect([classTheme(), boardTheme()]).toEqual([KEY, KEY]);
+    // The package can still be read, so an administrator can export it first.
+    expect((await ok(s.admin.get(`/api/admin/themes/${KEY}`))).package.key).toBe(KEY);
+    expect(await ok(s.admin.req('DELETE', `/api/admin/themes/${KEY}`, { confirm: KEY }))).toEqual({ ok: true, movedClasses: 0, movedBoard: false });
+    expect(env.db.select().from(customThemes).all()).toEqual([]);
+    expect([classTheme(), boardTheme()]).toEqual([KEY, KEY]);
+    expect(actions(KEY)).toEqual(['theme.delete']);
+  });
+
+  it('a waiting draft of that key cannot be enabled either', async () => {
+    store('draft');
+    expect(reason(await s.admin.post(`/api/admin/themes/${KEY}/enable`))).toBe('THEME_KEY_BUILTIN');
+    expect(classTheme()).toBe(KEY);
+  });
+
+  it('a hidden skeleton is refused for a class, the class display and the board, and as the key of a new package', async () => {
+    await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
+    const year = (await ok(s.admin.get('/api/admin/classes'))).classes[0].schoolYearId;
+    for (const theme of SKELETON_KEYS) {
+      expect(reason(await s.admin.post('/api/admin/classes', { schoolYearId: year, name: '5-Z', theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      expect(reason(await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      expect(reason(await s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      expect(reason(await s.admin.put('/api/admin/speakers/settings', { theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      const r = await s.admin.post('/api/admin/themes', { source: withChanges(() => undefined, theme) });
+      expect(r.body.error.details.errors.map((e: any) => e.code), theme).toContain('KEY_BUILTIN');
+    }
   });
 });
 
