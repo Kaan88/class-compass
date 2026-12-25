@@ -134,6 +134,18 @@ export function classifyFailure(err: unknown): FailureKind {
   return 'transient'; // network failures (no status), 5xx, 429, 423
 }
 
+/** Dexie's names for "this browser keeps no database for us": missing or blocked IndexedDB (a private window, a strict setting). */
+const NO_STORAGE = new Set(['MissingAPIError', 'OpenFailedError', 'DatabaseClosedError', 'SecurityError']);
+/**
+ * Work nobody waits for. Without a database there is nothing stored to send or show, so only that failure is let go; every
+ * other one still surfaces. `enqueue` is never run this way: its caller must hear that the action was not kept.
+ */
+export function inBackground(work: Promise<unknown>): void {
+  work.catch((err: unknown) => {
+    if (!NO_STORAGE.has((err as { name?: string } | null)?.name ?? '')) throw err;
+  });
+}
+
 export const backoffDelay = (failures: number, base: number, max: number) => Math.min(max, base * 2 ** Math.max(0, failures - 1));
 
 export interface Outbox {
@@ -238,7 +250,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
     retryTimer = schedule(() => {
       retryTimer = null;
       setStatus({ retryAt: null });
-      void kick();
+      inBackground(kick());
     }, delay);
     setStatus({ failures, retryAt: now() + delay });
   }
@@ -289,7 +301,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
           continue;
         }
         if (r.ok) {
-          await db.ops.delete(op.seq!);
+          // Before the command itself goes: a screen that follows it must hear of its success at once, not first see it gone.
           if (op.lessonId && opts.settles?.(op)) {
             await db.ops
               .where('state')
@@ -297,6 +309,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
               .filter((o) => o.type === op.type && o.lessonId === op.lessonId && o.ownerId === op.ownerId && o.seq! < op.seq!)
               .delete();
           }
+          await db.ops.delete(op.seq!);
           successListeners.forEach((l) => {
             try {
               l(op, r);
@@ -345,7 +358,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
     retryTimer?.cancel();
     retryTimer = null;
     setStatus({ online: true, retryAt: null });
-    void kick();
+    inBackground(kick());
   };
   const onOffline = () => setStatus({ online: false });
 

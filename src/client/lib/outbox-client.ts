@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { QueryKey } from '@tanstack/react-query';
 import { submitCommands } from '../../shared/contracts/commands.ts';
 import { ApiError, call } from './api.ts';
-import { createOutbox, type Outbox, type OutboxOp, type OutboxStatus } from './outbox.ts';
+import { createOutbox, inBackground, type Outbox, type OutboxOp, type OutboxStatus } from './outbox.ts';
 import { queryClient } from './queryClient.ts';
 import { ME_KEY, type Me } from './session.ts';
 
@@ -70,13 +70,13 @@ export function getOutbox(): Outbox {
   const box = instance;
   const syncOwner = () => {
     const me = queryClient.getQueryData<Me | null>(ME_KEY);
-    void box.setOwner(me?.id ?? null);
+    inBackground(box.setOwner(me?.id ?? null));
   };
   queryClient.getQueryCache().subscribe((e) => {
     if (e.query.queryKey[0] === ME_KEY[0]) syncOwner();
   });
   syncOwner();
-  void instance.start();
+  inBackground(instance.start());
   return instance;
 }
 
