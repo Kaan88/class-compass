@@ -398,10 +398,18 @@ Başarılar çabayı ödüllendirir: hiçbiri devama, hıza ya da öğrencileri 
 
 **Avatarlar**: öğrenciler avatarlarını kendi sayfalarında seçer; avatarlar çizimdir, hiçbir zaman fotoğraf değildir. **Avatarlar** sayfasında şunları yapabilirsiniz:
 
-- **Bu sınıfta avatar değişikliklerini durdur** (öğrenciler avatarlarını korur ama değiştiremez);
+- **Bu sınıfta avatar değişikliklerini durdur** (öğrenciler avatarlarını korur ama değiştiremez; siz yine de değiştirebilirsiniz);
 - **Öğrenci seçene kadar göster**: **otomatik oluşturulan sevimli bir avatar** ya da **baş harfler**;
+- bir öğrenci için **Avatarı değiştir** (aşağıya bakın);
 - bir öğrenci için **Avatarı sıfırla** (yazarak onaylarsınız; öğrenci yeniden seçene kadar otomatik avatarı görür);
 - **Öğrenciler kendi resimlerini gönderebilir** seçeneğini açabilirsiniz (varsayılan olarak kapalı; kendi resimleri okul genelinde kapalıyken bu seçeneğin yerinde, kapalı olduğunu ve bir yöneticinin açabileceğini söyleyen bir not görünür). Avatar değişikliklerine ara verirseniz yeni resim de gönderilemez.
+
+**Avatarı değiştir**, öğrencinin kendi sayfasındaki düzenleyicinin aynısını açar: ailelere göre **Hazır** avatarlar ya da **Parça parça yap**; **Hepsini rastgele seç**, **Sürpriz yap** ve **Geri al** da vardır. **Avatarı kaydet**'e basın; sınıf yeni avatarı hemen, öğrenci ise sayfası bir sonraki açılışında görür.
+
+- Avatar değişiklikleri durdurulmuşken ve öğrencinin sayfasında **Avatarım** yokken de çalışır.
+- Bir başarıyla açılan parçalar, o öğrenci başarıyı kazanana kadar kilitli kalır; düzenleyici hangi başarı olduğunu söyler.
+- Öğrencinin kendi resmi kullanılıyorsa sınıf resmi görmeye devam eder. Kaydettiğiniz avatar sonrası için saklanır.
+- Değişiklikler durdurulmadıysa öğrenci avatarını sonra yeniden değiştirebilir.
 
 ![Avatar resimleri: bakılacak bir resim](../img/tr/avatar-pictures.png)
 

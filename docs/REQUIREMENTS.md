@@ -165,6 +165,7 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 - STU-6 No token leakage via logs, analytics, referrers (Referrer-Policy: no-referrer), indexing (noindex, robots).
 - STU-7 Explain to teachers that anyone holding a valid link can act within its scope.
 - STU-8 Upload validation (type sniffing, size limits, per-student/global quotas); uploaded content can never execute; evidence protected by owner's access rules.
+- STU-9 A teacher can change the avatar of a student they teach with the same editor the student has, also while avatar changes are paused for students; parts that unlock with an achievement stay locked until that student has earned it (owner 2026-12-25; D-355).
 
 ## 17. Student list importer (IMP)
 - IMP-1 Inputs: pasted text, CSV, Excel, Word, PDF, photos/scans (OCR).

@@ -762,6 +762,16 @@ Decision D-317.
 - [x] All 38 Windows visual comparisons passed against the existing baselines
 - [ ] Linux visual comparison in CI when the change reaches main
 
+## Teacher avatars: a teacher changes a student's avatar (owner 2026-12-25)
+
+Decision D-355, requirement STU-9; no migration.
+
+- [x] "Change avatar" beside Reset on the Avatars page: the student page's editor in a dialog, with words for a teacher, EN and TR
+- [x] One shared avatar creator (`src/client/avatars/AvatarCreator.tsx`); the student page works as before and keeps its size budget
+- [x] Teacher endpoints to read and save, with the reset's rule for who may; works while changes are paused; locked parts checked on the server; audited with both avatars; no "avatar changed" notification
+- [x] Server, client and end-to-end tests (classroom display size and phone); teacher guide EN and TR with the Avatars picture retaken
+- [ ] Independent review, then the full Linux and Windows runs
+
 ## Theming 2: picture themes (owner 2026-12-02 and 2026-12-03)
 
 The owner's decisions, the stages, their order and hot files are in the brief

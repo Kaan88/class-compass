@@ -398,10 +398,18 @@ Achievements reward effort: none depends on attendance, speed or comparing stude
 
 **Avatars**: students choose their avatar on their own page; avatars are drawings, never photos. On the **Avatars** page you can:
 
-- **Pause avatar changes for this class** (students keep their avatar but cannot change it);
+- **Pause avatar changes for this class** (students keep their avatar but cannot change it; you still can);
 - choose what to show **Before a student chooses**: **a friendly generated avatar** or **the initials**;
+- **Change avatar** for one student (see below);
 - **Reset avatar** for one student (you confirm by typing; the student sees the generated avatar until they choose again);
 - turn on **Students may send their own picture** (off by default; while own pictures are switched off for the school, a note in its place says so and that an administrator can turn them on). Pausing avatar changes also stops new pictures.
+
+**Change avatar** opens the same editor the student has: **Ready-made** avatars by family, or **Make part by part**, with **Randomise all**, **Surprise me** and **Undo**. Press **Save avatar**; the class sees it at once, and the student sees it the next time their page loads.
+
+- It works while avatar changes are paused, and when **My avatar** is not on the student's page.
+- Parts that unlock with an achievement stay locked until that student has earned it; the editor says which achievement.
+- If the student's own picture is in use, the class keeps seeing the picture. The avatar you save is kept for later.
+- The student can change the avatar again afterwards, unless changes are paused.
 
 ![Avatar pictures: a picture to check](../img/en/avatar-pictures.png)
 
