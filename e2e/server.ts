@@ -37,7 +37,7 @@ Object.assign(process.env, {
   PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
   TRUST_PROXY: 'false',
   SMTP_HOST: '',
-  CC_DEMO_PASSWORD: process.env.E2E_PASSWORD ?? 'e2e-only-Passw0rd!',
+  CC_DEMO_PASSWORD: process.env['E2E_PASSWORD'] ?? 'e2e-only-Passw0rd!',
   // The suite signs in many times; the override is honoured only under NODE_ENV=test (config.ts).
   CC_TEST_LOGIN_RATE_LIMIT: '1000',
   // The suite also unlocks the PIN many times from one address (same rule: NODE_ENV=test only).

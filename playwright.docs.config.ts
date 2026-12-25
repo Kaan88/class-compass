@@ -38,7 +38,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       PORT: String(port),
-      E2E_PASSWORD: process.env.E2E_PASSWORD ?? '',
+      E2E_PASSWORD: process.env['E2E_PASSWORD'] ?? '',
       E2E_DEMO_HISTORY: '1',
       // Fictional values (no such Google client): enough for the button to appear.
       GOOGLE_SIGNIN_CLIENT_ID: 'docs-screenshots.apps.googleusercontent.example',
