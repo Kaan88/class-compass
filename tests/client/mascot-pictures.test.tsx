@@ -92,7 +92,7 @@ describe('picture mascots', () => {
     }
     expect(svg(def.Pattern)).toContain(pictures!.pattern!);
   });
-  it.each(['explorer', 'deepsea'] as const)('a package on %s with another mascot shows that one in every illustration, never the base\'s (S57, D-166)', (base) => {
+  it.each(['explorer', 'deepsea', 'football'] as const)('a package on %s with another mascot shows that one in every illustration, never the base\'s (S57, D-166)', (base) => {
     // The base's mascot, alone and painted into its illustrations.
     const painted = Object.entries(THEMES[base].pictures!).flatMap(([slot, src]) => (/^(mascot|illustration)\./u.test(slot) ? [src as string] : []));
     const drawn = (def: NonNullable<ReturnType<typeof definitionFromPackage>>, name: (typeof ILLUSTRATIONS)[number]) =>

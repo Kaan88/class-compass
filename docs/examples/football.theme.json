@@ -14,7 +14,7 @@
     "en": "Bramble the hedgehog",
     "tr": "Kirpi Bramble"
   },
-  "base": "classroom",
+  "base": "football",
   "colors": {
     "bg": "#eff7e8",
     "surface": "#fffef8",
@@ -22,12 +22,12 @@
     "text": "#173d36",
     "text-muted": "#3f564e",
     "border": "#b5cbb4",
-    "border-strong": "#557a63",
+    "border-strong": "#3f564e",
     "accent": "#1855a1",
     "accent-strong": "#123d78",
     "accent-soft": "#dce8f7",
     "accent-text": "#ffffff",
-    "focus": "#b25e00",
+    "focus": "#173d36",
     "success": "#276345",
     "success-soft": "#d9f0df",
     "warning": "#855114",
@@ -37,7 +37,7 @@
     "danger-soft": "#fbe3e6",
     "on-strong": "#ffffff",
     "overlay": "#173d368c",
-    "shadow-color": "#173d3624",
+    "shadow-color": "#224c3724",
     "scene-scrim": "#fffef8",
     "display-banner-bg": "#fff1d1",
     "display-banner-text": "#173d36",
@@ -126,7 +126,7 @@
     "badge-shine": "#ffffff"
   },
   "typography": {
-    "body": "friendly",
+    "body": "system",
     "display": "friendly",
     "weightBody": 400,
     "weightStrong": 700,
@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0,
-  "patternOpacity": 0.08,
+  "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
       "preset": "hop",

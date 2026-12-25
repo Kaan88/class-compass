@@ -27,6 +27,34 @@
   pointer-events: none;
 }
 
+/* The outer parts of a scene with `sceneEdges` (S57c, D-333): the same picture at the size that covers the box, held
+   at one side and cut by the inline clip-path (Scene.tsx). At the picture's own ratio and wider they lie exactly on
+   the middle one; narrower than 13:10 the two sides would meet, so there is only the middle one. */
+.cc-scene.cc-scene--edges {
+  container-type: size;
+}
+.cc-scene__edge {
+  position: absolute;
+  bottom: 0;
+  display: none;
+  width: max(100cqw, 100cqh * 1920 / 879);
+  height: auto;
+  aspect-ratio: 1920 / 879;
+  max-width: none;
+  pointer-events: none;
+}
+.cc-scene__edge[data-side='left'] {
+  left: 0;
+}
+.cc-scene__edge[data-side='right'] {
+  right: 0;
+}
+@container (min-aspect-ratio: 13 / 10) {
+  .cc-scene__edge {
+    display: block;
+  }
+}
+
 /* Illustrations are sized by the app (the caller's width); the picture keeps its own proportions. */
 .cc-illustration.cc-illustration--picture {
   object-fit: contain;

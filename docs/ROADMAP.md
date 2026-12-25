@@ -876,7 +876,14 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] S57a: the owner looks at Explorer on the classroom PC and projector ("matches or improves"; the mockup's stitched seam is stronger, D-331)
 - [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
 - [ ] S57b: the owner signs off Deep Sea's first hall board render
-- [ ] S57c Football (3 px softWave or straight: both in the sheet for the owner)
+- [x] S57c Football (D-333; built, tested and compared with the mockups by the builder agent, waiting for review)
+- [ ] S57c: an independent review of the build and its sheets
+- [ ] S57c: the Linux baselines of `classroom-football-en` (display and phone)
+- [ ] S57c: the owner chooses the lesson card's edge, 3 px softWave (built) or straight, from the sheet that shows both
+- [x] S57c: both goals stay whole in the scene on 16:9 and 4:3 screens (`sceneEdges`, D-333)
+- [ ] Hall board: with reduced motion the names of a place shared by many shrink to about 4 px, in every theme (found in S57c, see its Done note)
+- [ ] S57c: the owner signs off Football's first hall board render
+- [ ] S57c: the owner looks at Football on the classroom PC and projector ("matches or improves")
 - [ ] S57d Arena
 - [ ] S57e Pop stage (stronger student strip)
 - [ ] S57f Strawberry Milk (scallop, candyStripe, star; the D-322 accent and danger pair)

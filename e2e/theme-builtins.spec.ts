@@ -638,7 +638,8 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
         const drawn = await page.evaluate(() => ({
           pattern: getComputedStyle(document.documentElement).getPropertyValue('--cc-pic-pattern').trim(),
           patternLayer: document.querySelectorAll('.cc-backdrop--picture').length,
-          scenePicture: document.querySelectorAll('.cc-scene--picture img').length,
+          scenePicture: document.querySelectorAll('.cc-scene__picture').length,
+          sceneImages: document.querySelectorAll('.cc-scene--picture img').length,
           svgScene: document.querySelectorAll('.cc-scene:not(.cc-scene--picture)').length,
         }));
         const wantsPattern = acc.slots.includes('pattern');
@@ -646,6 +647,26 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
         expect(drawn.pattern.startsWith('url('), `${acc.key}: --cc-pic-pattern`).toBe(wantsPattern);
         expect(drawn.patternLayer, `${acc.key}: pattern layer`).toBe(wantsPattern ? 1 : 0);
         expect(drawn.scenePicture, `${acc.key}: scene picture`).toBe(wantsScene ? 1 : 0);
+        // A theme with `sceneEdges.ts` (S57c, D-333) draws the picture again at each side, whole parts on a 16:9 screen; every other theme draws one.
+        const edges = wantsScene && existsSync(join(dir, acc.key, 'sceneEdges.ts'));
+        expect(drawn.sceneImages, `${acc.key}: images of the scene`).toBe(edges ? 3 : wantsScene ? 1 : 0);
+        if (edges) {
+          const sides = () =>
+            page.evaluate(() =>
+              [...document.querySelectorAll<HTMLImageElement>('.cc-scene__edge')].map((e) => {
+                const r = e.getBoundingClientRect();
+                return { shown: r.width > 0, cut: getComputedStyle(e).clipPath.startsWith('polygon('), held: Math.round(e.dataset.side === 'left' ? r.left : innerWidth - r.right), foot: Math.round(innerHeight - r.bottom), high: r.height >= innerHeight - 1, src: e.currentSrc === document.querySelector<HTMLImageElement>('.cc-scene__picture')!.currentSrc };
+              }),
+            );
+          const whole = { shown: true, cut: true, held: 0, foot: 0, high: true, src: true };
+          for (const size of [SIZES[1], { width: 1024, height: 768 }, SIZES[0]]) {
+            await page.setViewportSize({ width: size.width, height: size.height });
+            await expect.poll(sides, { message: `${acc.key}: scene edges at ${size.width}x${size.height}` }).toEqual([whole, whole]);
+          }
+          await page.setViewportSize({ width: 800, height: 1000 });
+          await expect.poll(async () => (await sides()).map((s) => s.shown), { message: `${acc.key}: no scene edges on a portrait screen` }).toEqual([false, false]);
+          await page.setViewportSize({ width: SIZES[0].width, height: SIZES[0].height });
+        }
         expect(drawn.svgScene, `${acc.key}: no v1 SVG scene`).toBe(0);
         // The frame of each big box on the board (S57b): its edge, and the trim and corner picture only where the brief puts them.
         const frames = await page.evaluate(() =>
