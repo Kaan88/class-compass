@@ -91,7 +91,7 @@ switch (cmd) {
     if (!values.login || !values.name || !values.email) throw new Error('--login, --name and --email are required');
     if (passwordBlocked(db())) throw new Error(PASSWORDS_OFF);
     const password = await readSecret('Password (min 10 chars): ');
-    const u = await createUser(db(), { login: values.login, displayName: values.name, role: 'admin', password, email: values.email ?? null }, system, Date.now());
+    const u = await createUser(db(), { login: values.login, displayName: values.name, role: 'admin', password, email: values.email ?? null, offerTour: true }, system, Date.now());
     console.log(`Administrator created: ${u.login}`);
     break;
   }

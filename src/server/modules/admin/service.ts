@@ -67,7 +67,7 @@ export function listUsers(deps: Pick<RequestContext, 'db' | 'now'>) {
 export async function createUserByAdmin(ctx: RequestContext, input: In<typeof C.createUserByAdmin>) {
   // The admin chooses the new account's interface language (S13a, D-099), English by default.
   const locale = input.locale;
-  const base = { login: input.login, displayName: normaliseName(input.displayName), role: input.role, email: input.email, locale };
+  const base = { login: input.login, displayName: normaliseName(input.displayName), role: input.role, email: input.email, locale, offerTour: true };
   // D-207: while passwords are off, a new account gets an invite, never a password (the address is always required, D-212).
   if (passwordBlocked(ctx.db) && input.setup === 'temporary_password') throw emailLinkRequired();
   if (input.setup === 'temporary_password') {
