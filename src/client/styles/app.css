@@ -4476,6 +4476,10 @@ html:has(.cc-classroom) {
   border-style: dashed;
   cursor: progress;
 }
+[data-testid='end-lesson'][data-measuring] > .cc-end-actions,
+[data-testid='end-lesson'][data-measuring] > .cc-end-actions > .cc-btn {
+  transition-property: none !important;
+}
 /* With large text, or when the buttons do not fit in one row (data-pinned, measured), two or three rows of them would
    cover the steps and the control that Tab reached: only the main one stays pinned, the ways back follow the steps.
    (The row gives its box up, so the button sticks to the whole card.) */

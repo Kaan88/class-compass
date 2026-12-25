@@ -123,14 +123,15 @@ function usePressGuard(section: RefObject<HTMLElement | null>, startsNew: boolea
  * reaches stops above it. Measured, because both depend on the width, the text size and the language.
  */
 function fitPinned(section: HTMLElement) {
+  // Without transitions: with reduced motion every property has a very short one, and a size read right after a change is still the old one.
+  section.setAttribute('data-measuring', '');
   section.removeAttribute('data-pinned');
-  const bar = section.querySelector<HTMLElement>(':scope > .cc-end-actions');
-  if (!bar) return;
-  const buttons = [...bar.querySelectorAll<HTMLElement>(':scope > .cc-btn')];
+  const buttons = [...section.querySelectorAll<HTMLElement>(':scope > .cc-end-actions > .cc-btn')];
   const first = buttons[0];
   const wraps = first && first.offsetHeight > 0 && buttons.some((b) => b.offsetTop >= first.offsetTop + first.offsetHeight);
   if (wraps && section.dataset.part !== 'cover') section.setAttribute('data-pinned', 'main');
   measurePinned(section);
+  section.removeAttribute('data-measuring');
 }
 function measurePinned(section: HTMLElement) {
   const bar = section.querySelector<HTMLElement>(':scope > .cc-end-actions');
