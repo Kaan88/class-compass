@@ -9,7 +9,7 @@ Node 26 and Git.
 
 ```sh
 npm ci
-cp .env.example .env        # local development values only; never commit .env
+cp env.example .env        # local development values only; never commit .env
 npm run db:migrate
 npm run seed:demo           # a fictional demo school; prints random passwords once
 npm run dev                 # server + Vite client

@@ -65,7 +65,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 | `npm run build` | Build the client and check the student page size budget (must pass). |
 | `npm run size:student` | After `npm run build`: list each file the student page loads with its gzip size (it reads `dist/client`). |
 | `npx playwright test e2e/<spec>.ts` | One end-to-end spec; `npx playwright test` runs them all (both projects). |
-| `npm run dev` | Server and Vite client (needs `.env` from `.env.example`, `npm run db:migrate`, `npm run seed:demo`). |
+| `npm run dev` | Server and Vite client (needs `.env` from `env.example`, `npm run db:migrate`, `npm run seed:demo`). |
 | `npm run db:generate -- --name <stage_desc>` | Generate a migration after a schema change (in a stage: only after your final rebase, Stage workflow step 4); check that SQLite table rebuilds do not cascade-delete data; commit the SQL and `drizzle/meta`. |
 | `npm run new:module -- <key>` / `npm run new:theme -- <key>` | Scaffolds (`docs/EXTENDING.md`). |
 | `npm run docs:theming` | Regenerate the token table and limits in `docs/THEMING.md` and `docs/theme-package.schema.json` (drift-tested). |

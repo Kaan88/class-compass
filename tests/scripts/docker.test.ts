@@ -100,7 +100,7 @@ describe('.dockerignore', () => {
       'src/.DS_Store',
     ];
     for (const p of outside) expect(inContext(p), `${p} stays out of the build context`).toBe(false);
-    expect(inContext('.env.example')).toBe(true);
+    expect(inContext('env.example')).toBe(true);
   });
 
   it('every output, secret and data pattern of .gitignore is also left out of the build context', () => {
@@ -192,8 +192,9 @@ function imagePathOf(rel: string): string | null {
 describe('Docker build context and image layout (S14i)', () => {
   it('the .dockerignore matcher follows Docker rules', () => {
     expect(inContext('.env')).toBe(false);
-    expect(inContext('.env.example')).toBe(true);
+    expect(inContext('env.example')).toBe(true);
     expect(inContext('data/app.db')).toBe(false);
+    expect(inContext('docs/THEMING.md')).toBe(true); // kept by a ! exception
     expect(inContext('docs/ROADMAP.md')).toBe(false);
     expect(inContext('docs/design/x.md')).toBe(false);
     expect(inContext('tests/scripts/docker.test.ts')).toBe(false);

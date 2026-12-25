@@ -1,5 +1,5 @@
 # Class Compass on a VPS behind Cloudflare Tunnel (D-018). Copy to docker-compose.yml next to a
-# filled `app.env` (see .env.example), `tunnel.env` (TUNNEL_TOKEN=...) and, for off-site backups,
+# filled `app.env` (see env.example), `tunnel.env` (TUNNEL_TOKEN=...) and, for off-site backups,
 # `deploy/restic.env` (see deploy/restic.env.example). Nothing in this file is a secret.
 #
 #   docker compose up -d                                   # the app only
