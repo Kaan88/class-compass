@@ -47,7 +47,12 @@ export interface ThemeAcceptance {
     cornerBoxes: readonly BoxKey[];
     cornerDialogs: readonly OutlineDialogSize[];
     /** The corner accent's side and display size (a number, or the brief's range [min, max]); null: none. */
-    corner: { side: 'left' | 'right'; size: number | readonly [number, number] } | null;
+    corner: {
+      side: 'left' | 'right';
+      size: number | readonly [number, number];
+      /** `dx` and `dy` from the corner point (negative: outwards, upwards); left out: 0, 0. */
+      offset?: readonly [number, number];
+    } | null;
     shadow: ShadowPreset;
     shadowDialog: ShadowPreset;
   } | null;
@@ -62,6 +67,10 @@ export interface ThemeAcceptance {
   celebrationColors: readonly ColorToken[];
   motion: { celebrate: { durationMs: number; easing: string }; threshold: { durationMs: number; easing: string } };
   patternOpacity: number;
+  /** How each ambient picture moves, by its index (D-327); left out: the theme sets nothing (all across). */
+  ambientPaths?: readonly ('drift' | 'rise')[];
+  /** What the theme sets for its student strip (D-328); a value left out: the theme leaves it to `STRIP_DEFAULTS`. */
+  strip?: { strength?: number; position?: number };
 }
 
 /** What the cross-theme checks need: every registered definition and both dictionaries. */
@@ -122,6 +131,8 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance, c
         if (c.side !== w.corner.side) say('corner side', c.side, w.corner.side);
         const [min, max] = typeof w.corner.size === 'number' ? [w.corner.size, w.corner.size] : w.corner.size;
         if (!(c.size >= min && c.size <= max)) say('corner size', c.size, w.corner.size);
+        const offset = w.corner.offset ?? [0, 0];
+        if (c.dx !== offset[0] || c.dy !== offset[1]) say('corner offset', [c.dx, c.dy], offset);
       }
       if (o.shadow !== w.shadow) say('shadow', o.shadow, w.shadow);
       if (o.shadowDialog !== w.shadowDialog) say('dialog shadow', o.shadowDialog, w.shadowDialog);
@@ -144,6 +155,10 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance, c
     if (f.durationMs !== acc.motion[m].durationMs || f.easing !== acc.motion[m].easing) say(`motion ${m}`, { durationMs: f.durationMs, easing: f.easing }, acc.motion[m]);
   }
   if (def.patternOpacity !== acc.patternOpacity) say('patternOpacity', def.patternOpacity, acc.patternOpacity);
+  // By index, so the order counts (S57f): a heart that rises must not become a daisy that rises.
+  if (JSON.stringify(def.ambientPaths) !== JSON.stringify(acc.ambientPaths)) say('ambient paths', def.ambientPaths, acc.ambientPaths);
+  if (def.stripStrength !== acc.strip?.strength) say('strip strength', def.stripStrength, acc.strip?.strength);
+  if (def.stripPosition !== acc.strip?.position) say('strip position', def.stripPosition, acc.strip?.position);
   if (ctx) {
     // Its own description in both languages (brief 4.1) and its own sound pack (choice 12).
     const others = ctx.themes.filter((d) => d.key !== def.key);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Engine-drawn frames of the picture themes (S56b, D-324, D-325; THM-7):
- * - every edge and trim preset draws from one outline; nothing outside the vocabulary gets through;
+ * - every edge and trim preset draws from one outline (a candy stripe runs straight along a shaped edge); nothing outside the vocabulary gets through;
  * - `candyStripe` has its own pattern id per frame;
  * - frames start at Balanced, on the board's module boxes and on normal and wide dialogs only; trim and
  *   corner accent only where the theme names the box or the dialog size;
@@ -21,6 +21,7 @@ import { setReviewState, type ReviewPatch } from '../../src/client/themes/review
 import { Modal } from '../../src/client/ui/Dialog.tsx';
 import { FrameOverlay } from '../../src/client/ui/Frame.tsx';
 import { isFramedBox, OutlineLayers, shadowFilter } from '../../src/client/ui/OutlineFrame.tsx';
+import { outlinePath } from '../../src/domain/themeOutline.ts';
 import { BOX_CATALOGUE, BOX_KEYS, type BoxKey, type ClassroomLayout } from '../../src/shared/classroomLayout.ts';
 import type { LessonState } from '../../src/shared/contracts/lessons.ts';
 import { OUTLINE_EDGES, OUTLINE_TRIMS, ThemeOutlineSchema, type ThemeOutline } from '../../src/shared/themePackage/frame.ts';
@@ -65,18 +66,33 @@ describe('OutlineLayers (D-324)', () => {
         const name = `${edge}/${preset}`;
         expect(root.getAttribute('aria-hidden'), name).toBe('true');
         expect(root.style.getPropertyValue('--cc-outline-clip'), name).toMatch(/^path\("M[^"]+Z"\)$/u);
-        // The same commands (motifs) in the clip, the border and the trim: only the coordinates move.
+        // The same commands (motifs) in the clip, the border and the trim: only the coordinates move. A candy stripe alone
+        // runs straight along a shaped edge, so it has the straight outline's commands (S57f, D-336).
         const commands = (d: string) => d.replace(/[^MLAZ]/gu, '');
         const clip = commands(root.style.getPropertyValue('--cc-outline-clip').slice(6, -2));
+        const trimLine = preset === 'candyStripe' ? commands(outlinePath({ w: 600, h: 140, radius: OUTLINE.radius, edge: 'straight', amp: 0 })) : clip;
         expect(commands(container.querySelector('.cc-outline__border')!.getAttribute('d')!), name).toBe(clip);
         const trim = container.querySelector('.cc-outline__trim');
         if (preset === 'none') expect(trim, name).toBeNull();
         else {
-          expect(commands(trim!.getAttribute('d')!), name).toBe(clip);
+          expect(commands(trim!.getAttribute('d')!), name).toBe(trimLine);
           expect(trim!.getAttribute('data-trim')).toBe(preset);
         }
         // Colours only as tokens.
         expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/iu);
+        unmount();
+      }
+  });
+
+  it('a candy stripe runs straight, at its offset, along every edge; every other trim keeps following the edge (S57f, D-336)', () => {
+    const shape = { w: 600, h: 140, radius: OUTLINE.radius, amp: OUTLINE.amp };
+    for (const edge of OUTLINE_EDGES)
+      for (const preset of OUTLINE_TRIMS.filter((p) => p !== 'none')) {
+        const { container, unmount } = render(<OutlineLayers outline={{ ...OUTLINE, edge, trim: { ...OUTLINE.trim!, preset } }} trim />);
+        const d = (sel: string) => container.querySelector(sel)!.getAttribute('d');
+        expect(d('.cc-outline__trim'), `${edge}/${preset}`).toBe(outlinePath({ ...shape, edge: preset === 'candyStripe' ? 'straight' : edge }, OUTLINE.trim!.offset));
+        // The border and the surface keep the edge under either.
+        expect(d('.cc-outline__border'), `${edge}/${preset}`).toBe(outlinePath({ ...shape, edge }));
         unmount();
       }
   });

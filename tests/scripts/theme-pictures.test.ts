@@ -18,6 +18,8 @@ import {
 } from '../../scripts/theme-pictures.ts';
 import { isThemeWebp, slotFileName, slotOfFile, themePictureOf } from '../../scripts/themePictureFiles.ts';
 import { appWorkerPlugin, THEME_PRECACHE_LIMIT } from '../../scripts/appWorker.ts';
+import { THEMES } from '../../src/client/themes/registry.ts';
+import { isSkeletonTheme } from '../../src/shared/themes.ts';
 import { PICTURE_BUDGETS, PICTURE_SLOTS, SLOTS, type PictureSlot, type SlotSpec } from '../../src/shared/themePackage/slots.ts';
 import { MASCOT_POSES } from '../../src/shared/themePackage/tokens.ts';
 import viteConfig from '../../vite.config.ts';
@@ -107,6 +109,22 @@ describe('committed theme pictures (S56e, D-329, D-320)', () => {
     const problems: string[] = [];
     for (const [theme, files] of await committedPictures()) problems.push(...entryProblems(theme, files));
     expect(problems).toEqual([]);
+  });
+
+  it('every finished picture theme draws each of its files in the slot the file is named for, and leaves none out (S57f review)', async () => {
+    // Swapped counter pieces would show the class a wrong count; a sprite left out of `pictures.ts` would never be seen.
+    const committed = await committedPictures();
+    const finished = Object.values(THEMES).filter((d) => d.pictures && !isSkeletonTheme(d.key));
+    expect(finished.length).toBeGreaterThanOrEqual(5);
+    for (const def of finished) {
+      for (const [slot, src] of Object.entries(def.pictures!)) {
+        const list = typeof src === 'string' ? [src] : src!;
+        const own = list.map((_, index) => ({ theme: def.key, slot, ...(typeof src === 'string' ? {} : { index }) }));
+        expect(list.map((url) => themePictureOf(url)), `${def.key} ${slot}`).toEqual(own);
+      }
+      // The strip is drawn by the student page, everything else by the classroom: all through `pictures`.
+      expect(Object.values(def.pictures!).flat(), def.key).toHaveLength(committed.get(def.key)!.length);
+    }
   });
 
   it('a forgotten last sprite, a picture of no entry and a theme of no entry are reported, without the art', () => {

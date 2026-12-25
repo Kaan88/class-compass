@@ -55,9 +55,10 @@ export const strawberryMilkTheme: ThemeDefinition = {
   decoOpacity: 0,
   // The tile is opaque and lies over the scene too: stronger, and the leaves and berries turn pale (D-336).
   patternOpacity: 0.2,
-  // A pale scene: at full strength. The strip is the scene's left side (`stripPart` in THEME_ART); a wide, low one shows the rainbow.
+  // A pale scene: at full strength. The strip is the berry plant at the bottom left (`stripPart` in THEME_ART); a wide, low
+  // one keeps its lowest berry whole. The rainbow and the sun are left out on purpose (D-336).
   stripStrength: 1,
-  stripPosition: 5,
+  stripPosition: 85,
   // The rainbow, the sun and the berry plants stay on a 16:9 screen.
   sceneEdges,
   Mascot: Pamuk,

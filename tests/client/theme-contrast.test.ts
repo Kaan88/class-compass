@@ -44,7 +44,7 @@ describe('accent hue rule (S56a, D-322)', () => {
     }
   });
 
-  it('the registered skeletons carry exactly these colours (S56g, D-321)', () => {
+  it('the Theming 2 themes carry exactly these colours, finished or still a skeleton (S56g, D-321)', () => {
     for (const key of ['deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const) {
       const c = THEMES[key].colors;
       for (const [token, value] of Object.entries(PALETTES[key])) expect(c[token as keyof typeof c], `${key} ${token}`).toBe(value.toLowerCase());

@@ -72,7 +72,7 @@ export const shadowFilter = (p: ShadowPreset): string =>
         .map((s) => `drop-shadow(${s})`)
         .join(' ');
 
-/** The stripes of `candyStripe`: two colours at 45°, a 10 px repeat. */
+/** The stripes of `candyStripe`: two colours at 45°, a 10 px repeat. They run straight (D-336). */
 const STRIPE = 10;
 
 /**
@@ -119,7 +119,7 @@ export function OutlineLayers({ outline: o, trim = false, dialog = false, accent
             <path
               className="cc-outline__trim"
               data-trim={t.preset}
-              d={outlinePath(shape, t.offset)}
+              d={outlinePath(t.preset === 'candyStripe' ? { ...shape, edge: 'straight' } : shape, t.offset)}
               stroke={t.preset === 'candyStripe' ? `url(#${stripeId})` : token(t.token)}
               strokeWidth={t.weight}
               strokeDasharray={DASH[t.preset].dash}

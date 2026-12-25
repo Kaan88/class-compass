@@ -100,7 +100,7 @@ export const THEME_ART: Readonly<Record<string, ThemeArt>> = {
   football: themeArt('football2', 'football2', { mascot: 'football2/bramble-*.webp', ambient: ['butterfly', 'daisy', 'leaf'], celebration: ['ball', 'glove', 'rosette', 'streamer'] }),
   arena: themeArt('arena2', 'arena2', { mascot: 'arena2/tavi-*.webp', stripPart: { left: 0, top: 0.39, width: 0.6 }, fourColourTexture: true, ambient: ['samara', 'skip-ball', 'slipstream'], celebration: ['bank-cup', 'streamer', 'spin-wheel', 'springboard'] }),
   popstage: themeArt('popstage2', 'popstage2', { mascot: 'popstage2/luma-*.webp', ambient: ['bow', 'heart', 'twinkle'], celebration: ['star', 'heart', 'light-stick', 'confetti'] }),
-  'strawberry-milk': themeArt('strawberry', 'strawberry', { mascot: 'strawberry/pamuk-*.webp', stripPart: { left: 0, top: 0.2, width: 0.62 }, fourColourTexture: true, ambient: ['daisy', 'heart', 'sparkle'], celebration: ['bow', 'ribbon', 'star', 'strawberries'] }),
+  'strawberry-milk': themeArt('strawberry', 'strawberry', { mascot: 'strawberry/pamuk-*.webp', stripPart: { left: 0, top: 0.547, width: 0.45 }, fourColourTexture: true, ambient: ['daisy', 'heart', 'sparkle'], celebration: ['bow', 'ribbon', 'star', 'strawberries'] }),
 };
 
 /** Lossy WebP quality per slot, chosen by eye at 1:1 on the six themes (D-329 has the measurements). */

@@ -22,7 +22,7 @@ export const acceptance: ThemeAcceptance = {
     border: { weight: 1, token: 'border' },
     cornerBoxes: ['routine'],
     cornerDialogs: [],
-    corner: { side: 'right', size: [44, 48] },
+    corner: { side: 'right', size: [44, 48], offset: [2, 0] },
     shadow: 'soft',
     shadowDialog: 'raised',
   },
@@ -36,4 +36,6 @@ export const acceptance: ThemeAcceptance = {
   celebrationColors: ['accent', 'deco-1', 'deco-2', 'deco-3'],
   motion: { celebrate: { durationMs: 900, easing: 'ease-in-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
   patternOpacity: 0.2,
+  ambientPaths: ['drift', 'drift', 'drift'],
+  strip: { position: 92 },
 };

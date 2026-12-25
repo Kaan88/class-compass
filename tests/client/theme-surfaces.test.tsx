@@ -254,6 +254,8 @@ describe('student page strip and idle mascot (THM-7)', () => {
   });
 
   it('strength and position are the theme’s, with defaults', () => {
+    // The shared defaults are part of the look of picture themes that do not set these values (D-328).
+    expect(STRIP_DEFAULTS).toEqual({ strength: 0.9, position: 70 });
     // Classroom sets neither value; Explorer sets its position (S57a).
     const vars = (extra: object) => Object.fromEntries(themeTokens({ ...THEMES.classroom, ...extra }));
     expect(Object.fromEntries(themeTokens(THEMES.explorer))).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': '80%' });

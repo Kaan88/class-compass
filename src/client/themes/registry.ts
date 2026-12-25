@@ -27,7 +27,7 @@ export const THEMES: Record<BuiltinThemeKey, ThemeDefinition> = {
   explorer: explorerTheme,
   animals: animalsTheme,
   classroom: classroomTheme,
-  // Hidden skeletons (S56g, D-321).
+  // The Theming 2 themes; `SKELETON_KEYS` says which are still hidden skeletons (S56g, D-321).
   deepsea: deepseaTheme,
   football: footballTheme,
   arena: arenaTheme,

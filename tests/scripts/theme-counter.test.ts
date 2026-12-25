@@ -44,6 +44,23 @@ describe('counter pieces on the card (S56d, D-328)', () => {
     expect(drawn).toBe(Array(PIECE_OUTLINE.layers).fill(`drop-shadow(0 0 ${PIECE_OUTLINE.radius}px var(--cc-${PIECE_OUTLINE.token}))`).join(' '));
   });
 
+  it('the filled piece of every theme covers more of its picture than the empty one: the files are not swapped (S57f review)', async () => {
+    const cover = async (file: string) => {
+      const px = await sharp(file).ensureAlpha().raw().toBuffer();
+      let seen = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]! >= 128) seen += 1;
+      return seen / (px.length / 4);
+    };
+    let themes = 0;
+    for (const { key } of Object.values(THEMES)) {
+      const [empty, filled] = (['counter.empty', 'counter.filled'] as const).map((slot) => join(CLIENT, 'themes', key, 'pictures', `${slot}.webp`)) as [string, string];
+      if (!existsSync(empty) && !existsSync(filled)) continue;
+      themes += 1;
+      expect(await cover(filled), key).toBeGreaterThan(await cover(empty));
+    }
+    expect(themes).toBeGreaterThanOrEqual(5);
+  });
+
   it('every committed piece passes with its theme’s colours', async () => {
     for (const def of Object.values(THEMES))
       for (const slot of ['counter.empty', 'counter.filled'] as const) {

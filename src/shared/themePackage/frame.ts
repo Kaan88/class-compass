@@ -16,7 +16,7 @@ import { COLOR_TOKENS, type ColorToken } from './tokens.ts';
 /** The top edge's shape: straight, a soft wave, uneven paper teeth, or round icing lobes (Strawberry Milk). */
 export const OUTLINE_EDGES = ['straight', 'softWave', 'deckled', 'scallop'] as const;
 export type OutlineEdge = (typeof OUTLINE_EDGES)[number];
-/** A stroke along the outline, moved inward; `candyStripe` is a diagonal two-colour stripe. */
+/** A stroke along the outline, moved inward; `candyStripe` is a diagonal two-colour stripe, straight along a shaped edge. */
 export const OUTLINE_TRIMS = ['none', 'solid', 'dashed', 'stitched', 'dotted', 'candyStripe'] as const;
 export type OutlineTrim = (typeof OUTLINE_TRIMS)[number];
 /** Dialog sizes that may carry a corner accent (the `size` of `ui/Dialog.tsx`). */

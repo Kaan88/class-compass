@@ -462,7 +462,30 @@ describe('theme acceptance data (S56a, D-320)', () => {
     expect(off({ border: { weight: 2, token: 'border' } })).toEqual(['explorer: border weight is 2, expected 1']);
     expect(off({ cornerAccent: { ...outline.cornerAccent, side: 'left' } })).toEqual(['explorer: corner side is "left", expected "right"']);
     expect(off({ cornerAccent: { ...outline.cornerAccent, size: 56 } })).toEqual(['explorer: corner size is 56, expected [44,48]']);
+    expect(off({ cornerAccent: { ...outline.cornerAccent, dx: 6 } })).toEqual(['explorer: corner offset is [6,0], expected [0,0]']);
+    expect(off({ cornerAccent: { ...outline.cornerAccent, dy: -6 } })).toEqual(['explorer: corner offset is [0,-6], expected [0,0]']);
     expect(off({ cornerAccent: null })).toEqual(expect.arrayContaining([expect.stringContaining('explorer: corner accent is null')]));
+  });
+
+  it('every finished picture theme is held to its ambient paths, student strip and corner offset (S57f review)', async () => {
+    const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
+    const finished = Object.values(THEMES).filter((d) => d.pictures && !isSkeletonTheme(d.key));
+    expect(finished.length).toBeGreaterThanOrEqual(5);
+    for (const def of finished) {
+      const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, def.key, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
+      const broken = (o: Partial<typeof def>) => acceptanceProblems({ ...def, ...o }, acceptance).map((p) => p.replace(/ is .*$/su, ''));
+      const { cornerAccent } = def.outline!;
+      const paths = def.ambientPaths!;
+      expect(paths.length, def.key).toBe(def.pictures!['ambient.sprites']!.length);
+      expect(broken({}), def.key).toEqual([]);
+      for (let i = 0; i < paths.length; i++) expect(broken({ ambientPaths: paths.map((p, j) => (j === i ? (p === 'rise' ? 'drift' : 'rise') : p)) }), `${def.key} path ${i}`).toEqual([`${def.key}: ambient paths`]);
+      expect(broken({ ambientPaths: undefined }), def.key).toEqual([`${def.key}: ambient paths`]);
+      expect(broken({ stripStrength: 0.5 }), def.key).toEqual([`${def.key}: strip strength`]);
+      expect(broken({ stripPosition: 5 }), def.key).toEqual([`${def.key}: strip position`]);
+      // One pixel towards the corner point, so the value stays inside OUTLINE_LIMITS.
+      const nudged = (n: number) => (n > 0 ? n - 1 : n + 1);
+      for (const move of [{ dx: nudged(cornerAccent!.dx) }, { dy: nudged(cornerAccent!.dy) }]) expect(broken({ outline: { ...def.outline!, cornerAccent: { ...cornerAccent!, ...move } } }), def.key).toEqual([`${def.key}: corner offset`]);
+    }
   });
 
   it('description and sounds are the theme’s own, compared across the registered themes (brief 4.1, choice 12)', async () => {

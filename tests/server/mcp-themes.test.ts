@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ASSISTANT_RESULT_MAX, assistantTools } from '../../src/server/modules/mcp/assistant.ts';
 import { exampleKeys, linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
@@ -17,6 +17,9 @@ import { COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { buildSchool, type School } from '../school-fixture.ts';
+
+// One key is always a hidden skeleton here, also once S57 has finished them all (tests/theme-state.ts).
+vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'popstage', 'skeleton'));
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const example = (key: string) => JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', `${key}.theme.json`), 'utf8')) as Record<string, any>;
@@ -75,6 +78,11 @@ describe('theme examples as resources (D-164)', () => {
 });
 
 describe('hidden skeletons and the AI tools (S56g, D-321)', () => {
+  it('there is a hidden skeleton to test', () => {
+    expect(SKELETON_KEYS).toContain('popstage');
+    expect(SELECTABLE_THEME_KEYS).not.toContain('popstage');
+  });
+
   it('theme_schema, its enums and the tool descriptions never offer a skeleton key', async () => {
     const r = await teacher.call('theme_schema', {});
     expect(r.data.builtInThemes).toEqual([...SELECTABLE_THEME_KEYS]);
