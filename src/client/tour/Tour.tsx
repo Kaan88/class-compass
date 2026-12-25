@@ -42,7 +42,7 @@ function shape(note: HTMLElement, target: Box): { sheet: boolean; flow: boolean 
   const text = note.querySelector<HTMLElement>('.cc-tour__text')!;
   const actions = note.querySelector<HTMLElement>('.cc-tour__actions')!;
   const line = parseFloat(getComputedStyle(text).lineHeight) || 0;
-  const words = () => text.offsetTop + Math.min(text.offsetHeight, Math.ceil(3 * line)) + 10;
+  const words = () => text.offsetTop + Math.min(text.offsetHeight, Math.ceil(3 * line)) + 14;
   const room = view.height - target.height - 2 * GAP;
   const side = sideRoom(target, view);
   let most = noteHeight(target.height, words(), view.height);

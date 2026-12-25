@@ -58,8 +58,8 @@
 /* The buttons are further down: a shade along the lower edge says so, and goes when the end is in sight. */
 .cc-tour--flow {
   background:
-    linear-gradient(transparent, var(--cc-surface) 70%) bottom / 100% 2.5rem no-repeat local,
-    linear-gradient(transparent, var(--cc-text-muted)) bottom / 100% 0.75rem no-repeat scroll,
+    linear-gradient(transparent, var(--cc-surface) 70%) bottom / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--cc-text-muted)) bottom / 100% 9px no-repeat scroll,
     var(--cc-surface);
 }
 /* The note's parts keep their height when it is shorter than they are: it scrolls. */
