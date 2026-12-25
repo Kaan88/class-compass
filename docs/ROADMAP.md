@@ -780,7 +780,7 @@ requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Footba
 replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
 device or the owner's look stays open until a person did it.
 
-**Status 2026-12-04 (work paused on the owner's word).** On main: wave 0 (S56a, S56f with migration 0052, S60 with migration 0053, S63a) and S56h, S56i, each built, reviewed by two Claude reviewers and fixed. Not yet on the test site or production (both still on `74067ee`). Wave 1 had just started when work was paused: S56g and S56e were stopped before they changed anything (their worktrees are clean); S56b, S56c and S56d start after S56g is on main. Next: S56g and S56e, then S56b to S56d, a test site deploy, then wave 2 (S57a to S57f).
+**Status 2026-12-25.** Waves 0 and 1 (S56a to S56i, S60, S63a) are on main and on the test site (`31c47e0`). Production is still on `74067ee`. Next: wave 2 (S57a to S57f), then the owner looks at all six themes on the test site before S58a.
 
 **S56a Picture theme model (foundation)** (D-320, D-322, D-323; THM-7)
 - [x] Slot table (`shared/themePackage/slots.ts`: kinds, stored sizes, byte limits, levels, budgets) and the v2 frame vocabulary (`frame.ts`: edges incl. `scallop`, trims incl. `candyStripe`, corner accent, limits, strict schema)
@@ -850,7 +850,8 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] "Stop these emails" and "Choose your emails" in every optional email's footer, the RFC 8058 headers, the signed per-account, per-kind token (the page's link with the token in the fragment), the public confirmation page that changes nothing until its button is pressed, the access class `emailLink`, the same answer for every token, rate limit, audit row `email.stop`
 - [x] Server, client and end-to-end tests with fake mail, EN and TR
 - [x] Claude reviews of the stage (correctness, UI and accessibility gate) pass: rounds 0 and 1 found and fixed, round 2 passed with no high or medium; its five lows are open in the S56i row of `docs/design/fable-review-backlog.md`
-- [ ] The edge lets the one-click POST through: `/api/email/stop` exempt from the country rule and an Access Bypass on the test site and production (OPERATIONS → "Email choices and the stop link"), done with the first deploy that contains S56i and checked from abroad
+- [x] The edge lets the one-click POST through on the test site (2026-12-25, checked from abroad)
+- [ ] The same on production: `/api/email/stop` exempt from the country rule and an Access Bypass (OPERATIONS → "Email choices and the stop link"), done with the first deploy that contains S56i and checked from abroad
 - [ ] A person checks the one-click button and the footer link in real Gmail and Outlook inboxes (and Apple Mail), English and Turkish
 - [ ] Fable review
 
