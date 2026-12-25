@@ -554,8 +554,15 @@ test('student page at 390×844: the opening celebration and a later one keep off
   const url = await studentLinkUrl(page, classId, student);
   const lessonId = await startLesson(page);
   const badges = (await api(page, 'GET', `/api/classroom/contexts/${contextId}/achievements?lessonId=${lessonId}`)).body.badges as Array<{ id: string }>;
-  const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'achievements.award', contextId, lessonId, payload: { contextId, lessonId, achievementId: badges[0]!.id, studentIds: [student] } }] });
-  expect(given.body.results[0].ok, JSON.stringify(given.body.results[0])).toBe(true);
+  // The first badge this child does not have yet: one from an earlier test is no news.
+  let isNew = false;
+  for (const badge of badges) {
+    const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'achievements.award', contextId, lessonId, payload: { contextId, lessonId, achievementId: badge.id, studentIds: [student] } }] });
+    expect(given.body.results[0].ok, JSON.stringify(given.body.results[0])).toBe(true);
+    isNew = given.body.results[0].result.studentIds.length === 1;
+    if (isNew) break;
+  }
+  expect(isNew, 'a new badge for this child').toBe(true);
   try {
     for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       const ctx = await pictureContext(browser, { ...PHONE, reducedMotion });
@@ -896,7 +903,7 @@ for (const [count, names] of [[19, 'ordinary'], [19, 'long'], [28, 'long']] as c
       const d = await openBoard(ctx);
       await d.addStyleTag({ content: '.cc-toast { visibility: visible !important; }' });
       // A note with Undo: a tap on a student's button.
-      await d.locator('.cc-student-card').first().getByRole('button', { name: /reminder|\+/iu }).first().click();
+      await d.locator('.cc-student-card:not([data-absent])').first().getByRole('button', { name: /reminder|\+/iu }).first().click();
       const note = d.locator('.cc-toast[data-undo] .cc-toast__msg').first();
       await expect(note).toBeVisible();
       const card = d.getByTestId('step-celebration');
