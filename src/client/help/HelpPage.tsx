@@ -105,8 +105,7 @@ function HelpContent({ search, lang, me }: { search: HelpSearch; lang: Locale; m
           )}
         </nav>
         <main className="cc-help__main" data-testid="help-page">
-          {me ? <HelpTour me={me} /> : null}
-          <GuideView key={`${lang}/${guide}`} guide={guide} locale={lang} anchor={anchor} links={links} />
+          <GuideView key={`${lang}/${guide}`} guide={guide} locale={lang} anchor={anchor} links={links} underTitle={me ? <HelpTour me={me} /> : null} />
         </main>
       </div>
     </div>

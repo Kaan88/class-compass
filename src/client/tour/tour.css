@@ -47,11 +47,29 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+/* With large text the words scroll and the buttons stay in sight. */
+.cc-tour .cc-tour__actions {
+  position: sticky;
+  bottom: -1rem;
+  margin-bottom: -1rem;
+  padding-block: 0.25rem 1rem;
+  background: var(--cc-surface);
+}
 /* A phone, or large text on a small screen (rem follows the text size): a sheet along the edge. */
 .cc-tour--sheet {
   width: calc(100vw - 16px);
-  max-height: 55vh;
-  max-height: 55dvh;
+  /* Its greatest height comes from `sheetHeight` (place.ts). */
+  padding: 1rem min(1.25rem, 5vw);
+}
+/* A long title at 200 % text: no larger than the words under it. */
+.cc-tour--sheet .cc-tour__title {
+  font-size: min(1.4rem, 9vw);
+  line-height: 1.25;
+}
+/* At 200 % text the buttons grow with their words, not with the whole touch size: the text needs the room. */
+.cc-tour--sheet .cc-btn {
+  padding-inline: min(1.1rem, 4.5vw);
+  min-height: min(var(--cc-touch), 72px);
 }
 .cc-tour-offer {
   display: flex;

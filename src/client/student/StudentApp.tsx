@@ -612,19 +612,25 @@ function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boole
   if (screen === 'help')
     content = (
       <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
-        <Button
-          variant="primary"
-          className="cc-student-wide"
-          onPress={() => {
-            setTour('run');
-            nav.go({ screen: 'home', subject: nav.nav.subject });
-          }}
-          data-testid="student-tour"
-        >
-          {t('tour.student.again')}
-        </Button>
         {/* The guide's h1 is this screen's title; it takes the focus when it has loaded (lazy). */}
-        <HelpPanel guide="student" onClose={() => nav.back()} titleId={SCREEN_TITLE_ID} />
+        <HelpPanel
+          guide="student"
+          onClose={() => nav.back()}
+          titleId={SCREEN_TITLE_ID}
+          underTitle={
+            <Button
+              variant="primary"
+              className="cc-help__tour"
+              onPress={() => {
+                setTour('run');
+                nav.go({ screen: 'home', subject: nav.nav.subject });
+              }}
+              data-testid="student-tour"
+            >
+              {t('tour.student.again')}
+            </Button>
+          }
+        />
       </Suspense>
     );
   else if (screen === 'avatar' && avatarOn)

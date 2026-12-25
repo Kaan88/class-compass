@@ -12,13 +12,15 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from '../ui/Button.tsx';
-import { atEdge, besideTarget, overlaps, type Box, type Spot } from './place.ts';
+import { atEdge, besideTarget, overlaps, sheetHeight, type Box, type Spot } from './place.ts';
 import { availableStops, dialogOpen, tourTarget, type TourStop } from './stops.ts';
 import './tour.css';
 
 const RING = 6;
 /** Below this many rem the note is a sheet along the screen's edge. */
 const SHEET_REM = 40;
+/** How long after a stop began the page may still be loading and moving by itself. */
+const SETTLING_MS = 5000;
 const rootPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 const isNarrow = () => window.innerWidth < SHEET_REM * rootPx();
 
@@ -87,6 +89,8 @@ export function Tour({ stops, homeId, onEnd }: TourProps) {
       const r = el.getBoundingClientRect();
       const sheet = isNarrow();
       note.current.classList.toggle('cc-tour--sheet', sheet);
+      // With large text a sheet needs all the room its control leaves free.
+      note.current.style.maxHeight = sheet ? `${sheetHeight(r.height, window.innerHeight)}px` : '';
       const spot = placeFor(r, note.current, sheet);
       const next = { ring: { left: r.left - RING, top: r.top - RING, width: r.width + 2 * RING, height: r.height + 2 * RING }, note: spot, sheet };
       const now = JSON.stringify(next);
@@ -96,16 +100,35 @@ export function Tour({ stops, homeId, onEnd }: TourProps) {
       }
       return { target: r, spot, size: note.current.getBoundingClientRect() };
     };
+    /** Where the page and the control stood when the note was last settled. */
+    let settled = '';
+    const standing = () => {
+      const el = tourTarget(key);
+      return el ? `${Math.round(window.scrollY)}/${Math.round(el.getBoundingClientRect().top)}` : '';
+    };
     /** Brings the control into the part of the screen the note leaves free (at once: nothing glides). */
     const settle = () => {
       tourTarget(key)?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      const m = measure();
-      if (m && overlaps({ ...m.spot, width: m.size.width, height: m.size.height }, m.target)) {
-        window.scrollBy({ top: m.target.top + m.target.height / 2 - (window.innerHeight - m.size.height) / 2, behavior: 'instant' });
-        measure();
+      let m = measure();
+      // The control into the middle of what is free above the note; near the page's end, below it.
+      for (const above of [true, false]) {
+        if (!m || !overlaps({ ...m.spot, width: m.size.width, height: m.size.height }, m.target)) break;
+        const free = (window.innerHeight - m.size.height) / 2;
+        window.scrollBy({ top: m.target.top + m.target.height / 2 - (above ? free : window.innerHeight - free), behavior: 'instant' });
+        m = measure();
       }
+      settled = standing();
     };
     settle();
+    // The page can still move by itself: the router scrolls a new page to its top, lists load above the
+    // control. The note settles again then, but never against a person who scrolls.
+    const since = performance.now();
+    let moved = false;
+    const byHand = () => {
+      moved = true;
+    };
+    const HANDS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+    HANDS.forEach((e) => window.addEventListener(e, byHand, { passive: true, capture: true }));
     // After the page's own effects of this render (the student page moves the focus to its h1).
     const focus = setTimeout(() => note.current?.focus({ preventScroll: true }), 0);
 
@@ -116,7 +139,8 @@ export function Tour({ stops, homeId, onEnd }: TourProps) {
         frame = 0;
         if (dialogOpen()) return end.current();
         // The control has gone (a module's tile once the classes have loaded): on to the next one.
-        if (!measure()) go(key, 1);
+        if (!measure()) return go(key, 1);
+        if (!moved && performance.now() - since < SETTLING_MS && standing() !== settled) settle();
       });
     };
     window.addEventListener('scroll', follow, { passive: true, capture: true });
@@ -128,6 +152,7 @@ export function Tour({ stops, homeId, onEnd }: TourProps) {
     return () => {
       clearTimeout(focus);
       cancelAnimationFrame(frame);
+      HANDS.forEach((e) => window.removeEventListener(e, byHand, { capture: true }));
       window.removeEventListener('scroll', follow, { capture: true });
       window.removeEventListener('resize', settle);
       sizes?.disconnect();
