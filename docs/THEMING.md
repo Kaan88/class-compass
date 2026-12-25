@@ -391,9 +391,9 @@ theme's colours, typography, shape, motion or sounds.
 
 [deepsea](examples/deepsea.theme.json) is the same export of a **picture theme** (S57b, D-332). A package has no field
 for a picture theme's frame, so the file has its colours, shapes, motion and sounds, no frame, and the pictures of its
-base (`deepsea`) as the drawn slots a package can show.
+base (`deepsea`) as the drawn slots a package can show. [arena](examples/arena.theme.json) is the same for Arena (S57d, D-334).
 
-The files of `football`, `arena`, `popstage` and `strawberry-milk` are **skeletons** (S56g,
+The files of `football`, `popstage` and `strawberry-milk` are **skeletons** (S56g,
 D-321): the palettes of coming built-in themes, without pictures or a frame. Those themes cannot be
 chosen, exported or used as a `base` yet, so do not start a package from them. The token table above
 shows their colours too. A theme the school had already imported under one of these keys stays in use
