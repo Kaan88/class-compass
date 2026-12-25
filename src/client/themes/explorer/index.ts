@@ -22,7 +22,7 @@ export const explorerTheme: ThemeDefinition = {
   patternOpacity: 0.3,
   // On a wide screen the strip shows only a third of the scene's height: here the tree crowns are whole, the tent
   // stands in the sand, and the rocks at the very foot stay out.
-  stripPosition: 76,
+  stripPosition: 80,
   // Torn paper tops with a stitched seam on the four big boxes; the compass sits behind the lesson card.
   outline: {
     radius: 11,

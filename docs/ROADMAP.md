@@ -858,13 +858,12 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 **S57a–f The six built-ins** (D-331 to D-336)
 - [x] S57a Explorer as a picture theme (Compy moves into the folder): built, sheets looked at by the builder (D-331)
 - [ ] S57a: an independent review of the build and its sheets
-- [ ] S57a: the Linux baselines of the nine pairs Explorer changes (the eight of section 5.3 and `avatar-picture-editor-en`)
+- [ ] S57a and S57b: the Linux baselines of the 27 pictures the two themes and the engine fixes change: on the display all ten `classroom-*` boards, and on display and phone `student-page-{en,tr}`, `student-page-simple-{en,tr}`, `speakers-board-{en,tr}` and `avatar-picture-editor-en`; on the phone also `classroom-explorer-{en,tr}` and `classroom-deepsea-en`
 - [x] S56c follow-up: the least gap of the top band raised from 330 to 340 px, so Explorer's bar is plain at 1536 px (D-326)
 - [x] S56c follow-up: the ambient sprites of a picture theme repeat in the built app (fixed with S57b, D-332)
 - [ ] S57a: the owner signs off Explorer's first hall board render
 - [ ] S57a: the owner looks at Explorer on the classroom PC and projector ("matches or improves"; the mockup's stitched seam is stronger, D-331)
 - [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
-- [ ] S57b: the Linux baselines from the CI workflow after the push: `classroom-deepsea-en` (display and phone), and the other nine `classroom-*` boards on the display (the small avatar and the + of the lowest student cards changed in every theme)
 - [ ] S57b: the owner signs off Deep Sea's first hall board render
 - [ ] S57c Football (3 px softWave or straight: both in the sheet for the owner)
 - [ ] S57d Arena
