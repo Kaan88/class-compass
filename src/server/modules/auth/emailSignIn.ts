@@ -108,6 +108,8 @@ function codeLocked(db: Db, kind: CodeKind, userId: string, now: number): boolea
   const s = db.select().from(authAttempts).where(eq(authAttempts.key, codeKey(kind, userId))).get();
   return Boolean(s?.lockedUntil && s.lockedUntil > now);
 }
+/** The lock on the account's sign-in codes runs (D-357: signing in with the phone respects it). */
+export const signInCodesLocked = (db: Db, userId: string, now: number): boolean => codeLocked(db, 'email_signin', userId, now);
 function recordCodeFailure(db: Db, kind: CodeKind, userId: string, now: number) {
   const key = codeKey(kind, userId);
   const cur = db.select().from(authAttempts).where(eq(authAttempts.key, key)).get();

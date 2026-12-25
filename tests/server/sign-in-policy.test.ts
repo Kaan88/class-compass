@@ -63,6 +63,7 @@ describe('nobody signs in with a password (S30, D-207)', () => {
     const { s } = await school(false);
     expect(await ok(s.admin.get(POLICY))).toEqual({
       passwordsOff: false,
+      phoneSignIn: false,
       emailReady: false,
       accountsWithPassword: 3,
       accountsWithoutEmail: [expect.anything(), expect.anything(), expect.anything()],
@@ -115,7 +116,7 @@ describe('nobody signs in with a password (S30, D-207)', () => {
     const oldReset = tokenFrom(mailer.sent.at(-1)!.text);
 
     const after = await switchOff(s, mailer);
-    expect(after).toEqual({ passwordsOff: true, emailReady: true, accountsWithPassword: 0, accountsWithoutEmail: [], ownEmail: 'root@school.example' });
+    expect(after).toEqual({ passwordsOff: true, phoneSignIn: false, emailReady: true, accountsWithPassword: 0, accountsWithoutEmail: [], ownEmail: 'root@school.example' });
     expect(audits('auth.method_change')).toBe(3);
     expect(audits('school.sign_in_policy')).toBe(1);
     expect(env.db.select().from(users).all().every((u) => u.passwordHash === '' && u.signInMethod === 'email_link' && !u.mustChangePassword)).toBe(true);

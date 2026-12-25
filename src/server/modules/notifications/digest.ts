@@ -27,6 +27,7 @@ import { renderEmail, type EmailBlock } from '../../lib/emailTemplate.ts';
 import { digestDetails, mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
+import { purgePhoneSignIns } from '../auth/phoneSignIn.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { visibleRows } from './service.ts';
 import { notifyGoalsDueSoon } from './goalsDueSoon.ts';
@@ -151,6 +152,12 @@ export async function runNotificationTick(deps: AppDeps, log: (code: string) => 
   } catch {
     // A reminder failure must not skip the summaries and digests; log no details.
     log('goal_reminder_tick_failed');
+  }
+  try {
+    // Requests of "Sign in with your phone" live two minutes (D-357); their rows go here.
+    purgePhoneSignIns(deps);
+  } catch {
+    log('phone_sign_in_purge_failed');
   }
   // The admin summary also runs without SMTP; the result below still describes teacher digests.
   try {

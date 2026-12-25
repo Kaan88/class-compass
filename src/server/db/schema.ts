@@ -58,6 +58,11 @@ export const schoolSettings = sqliteTable('school_settings', {
    * (audited), which removes the teachers' passwords in the same step.
    */
   passwordsOff: integer('passwords_off', { mode: 'boolean' }).notNull().default(false),
+  /**
+   * "Sign in with your phone" (D-357): a teacher signs in on a classroom screen by scanning its QR code with
+   * a phone that is signed in. Off by default; switched on Admin → Accounts (audited).
+   */
+  phoneSignIn: integer('phone_sign_in', { mode: 'boolean' }).notNull().default(false),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -300,7 +305,7 @@ export const sessions = sqliteTable(
     pinFailures: integer('pin_failures').notNull().default(0),
     pinLockedUntil: integer('pin_locked_until'),
     /** How the session was signed in (S13b, D-108): a fresh email-link/invite session counts as re-authentication for 15 minutes. */
-    authMethod: text('auth_method', { enum: ['password', 'email_link', 'invite', 'google', 'passkey', 'sso', 'student_link', 'scorer_link', 'scorer_pairing', 'display_link'] }),
+    authMethod: text('auth_method', { enum: ['password', 'email_link', 'invite', 'google', 'passkey', 'sso', 'phone', 'student_link', 'scorer_link', 'scorer_pairing', 'display_link'] }),
     /** S39 (D-227): a coarse description of where a person's own session was signed in (browser and system families, `lib/device.ts`); never the User-Agent itself, never an IP address. Null for older sessions. */
     deviceBrowser: text('device_browser', { enum: DEVICE_BROWSERS }),
     deviceOs: text('device_os', { enum: DEVICE_SYSTEMS }),
@@ -352,6 +357,39 @@ export const oneTimeTokens = sqliteTable('one_time_tokens', {
   createdBy: text('created_by'),
   createdAt: integer('created_at').notNull(),
 }, (t) => [uniqueIndex('one_time_tokens_hash_uq').on(t.tokenHash), index('one_time_tokens_user_idx').on(t.userId)]);
+
+export const PHONE_SIGN_IN_STATUSES = ['pending', 'approved', 'denied', 'used'] as const;
+/**
+ * Requests of "Sign in with your phone" (D-357): one row per QR code a screen shows, for about two minutes.
+ * Two secrets, each kept only as an HMAC: `approveHash` is of the token in the QR code (it lets a signed-in
+ * teacher answer), `screenHash` of the one in the screen's HttpOnly cookie (it collects the session).
+ * `code` is the short code both screens show for comparing; it opens nothing. No address and no User-Agent,
+ * only the coarse device families. Old rows go with the notifications tick.
+ */
+export const phoneSignIns = sqliteTable(
+  'phone_sign_ins',
+  {
+    id: text('id').primaryKey(),
+    approveHash: text('approve_hash').notNull(),
+    screenHash: text('screen_hash').notNull(),
+    code: text('code').notNull(),
+    deviceBrowser: text('device_browser', { enum: DEVICE_BROWSERS }),
+    deviceOs: text('device_os', { enum: DEVICE_SYSTEMS }),
+    status: text('status', { enum: PHONE_SIGN_IN_STATUSES }).notNull().default('pending'),
+    /** The teacher who said yes, and the session of the phone: it must still be live when the screen collects. */
+    approvedBy: text('approved_by').references(() => users.id),
+    approverSessionId: text('approver_session_id'),
+    approvedAt: integer('approved_at'),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('phone_sign_ins_approve_uq').on(t.approveHash),
+    uniqueIndex('phone_sign_ins_screen_uq').on(t.screenHash),
+    index('phone_sign_ins_expires_idx').on(t.expiresAt),
+    index('phone_sign_ins_approver_idx').on(t.approvedBy),
+  ],
+);
 
 /**
  * Passkeys (S33, D-210): the public half of a key that a person's own device keeps. `credentialId` and

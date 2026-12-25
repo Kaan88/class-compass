@@ -40,7 +40,10 @@ export const normaliseLogin = (login: string) => foldForSearch(login.trim());
 /** How long a session made by an email link, code or invite counts as re-authentication (S13b, D-108). */
 export const FRESH_SIGN_IN_MS = 15 * 60 * 1000;
 
-/** A session signed in with an email link, code, invite, Google, a passkey or the operator's sign-in server within FRESH_SIGN_IN_MS (re-authentication for email-link accounts). */
+/**
+ * A session signed in with an email link, code, invite, Google, a passkey or the operator's sign-in server within FRESH_SIGN_IN_MS (re-authentication for email-link accounts).
+ * Never `phone` (D-357): nobody proved themselves on that screen, so a sign-in won by a relayed QR code must not be able to change the account.
+ */
 const FRESH_METHODS: ReadonlyArray<SessionRow['authMethod']> = ['email_link', 'invite', 'google', 'passkey', 'sso'];
 export const isFreshEmailSession = (session: SessionRow, now: number) => FRESH_METHODS.includes(session.authMethod) && now - session.createdAt <= FRESH_SIGN_IN_MS;
 
@@ -100,6 +103,9 @@ function assertNotLocked(db: Db, key: string, now: number) {
     throw new AppError('RATE_LIMITED', 'Too many attempts. Try again later.', { retryAt: s.lockedUntil });
   }
 }
+
+/** The account's own sign-in lock (wrong passwords), for a sign-in that asks for no password but respects it (D-357). */
+export const assertLoginNotLocked = (db: Db, userId: string, now: number) => assertNotLocked(db, `login:user:${userId}`, now);
 
 const DUMMY_HASH = await hashPassword('dummy-password-for-timing');
 
@@ -221,7 +227,7 @@ export function listOwnSessions(db: Db, userId: string, currentSessionId: string
       current: s.id === currentSessionId,
       browser: (s.deviceBrowser ?? null) as ReturnType<typeof describeDevice>['browser'],
       os: (s.deviceOs ?? null) as ReturnType<typeof describeDevice>['os'],
-      method: s.authMethod === 'password' || s.authMethod === 'email_link' || s.authMethod === 'invite' || s.authMethod === 'google' || s.authMethod === 'passkey' || s.authMethod === 'sso' ? s.authMethod : null,
+      method: s.authMethod === 'password' || s.authMethod === 'email_link' || s.authMethod === 'invite' || s.authMethod === 'google' || s.authMethod === 'passkey' || s.authMethod === 'sso' || s.authMethod === 'phone' ? s.authMethod : null,
       classroomScreen: s.classroomMode,
       createdAt: s.createdAt,
       lastSeenAt: s.lastSeenAt,

@@ -148,6 +148,8 @@ export const passwordResetAvailable = endpoint({
     passwordsOff: z.boolean(),
     googleSignInEnabled: z.boolean(),
     passkeysEnabled: z.boolean(),
+    /** D-357: the school lets teachers sign in on a screen by scanning its QR code with their signed-in phone. */
+    phoneSignInEnabled: z.boolean(),
     /** S34 (D-213): the operator's own sign-in server, when set up: the button's name and whether it has an icon. */
     sso: z.object({ name: z.string(), hasIcon: z.boolean() }).nullable(),
     defaultLocale: Locale,
@@ -333,7 +335,7 @@ export const OwnSession = z.object({
   current: z.boolean(),
   browser: z.enum(['chrome', 'edge', 'firefox', 'safari', 'opera', 'samsung', 'other']).nullable(),
   os: z.enum(['windows', 'macos', 'ios', 'android', 'chromeos', 'linux', 'other']).nullable(),
-  method: z.enum(['password', 'email_link', 'invite', 'google', 'passkey', 'sso']).nullable(),
+  method: z.enum(['password', 'email_link', 'invite', 'google', 'passkey', 'sso', 'phone']).nullable(),
   /** The session is in classroom mode (a classroom screen): signing it out locks that screen out. */
   classroomScreen: z.boolean(),
   createdAt: z.number(),
@@ -413,6 +415,65 @@ export const choosePasskeyAccount = endpoint({
   input: z.union([ChooseInput, z.object({ otherAccounts: z.literal(true) })]),
   output: z.union([Me, z.object({ requestId: z.string() })]),
 });
+
+// ---------------------------------------------------------------- sign in on a screen with your phone (D-357)
+/** The path the QR code opens on the phone; the token is in the fragment (`#t=`). */
+export const PHONE_APPROVE_PATH = '/approve-screen';
+const PhoneToken = z.string().min(20).max(200);
+const DeviceBrowser = OwnSession.shape.browser;
+const DeviceSystem = OwnSession.shape.os;
+
+/**
+ * The screen asks: a QR code (`link`) and the short code to compare. Its own secret is set as an HttpOnly
+ * cookie and is in no answer. `requestId` names the request for this page's own polling and opens nothing.
+ */
+export const startPhoneSignIn = endpoint({
+  method: 'POST',
+  path: '/api/auth/phone/start',
+  access: 'public',
+  input: Empty,
+  output: z.object({ requestId: z.string(), link: z.string(), code: z.string(), expiresInMs: z.number() }),
+});
+
+/**
+ * The screen's poll, proven by its cookie. `signed_in` once, after a yes on the phone; `denied` once, after a
+ * no. Unknown, used and expired requests all get the same 401 (`PHONE_SIGN_IN_INVALID`).
+ */
+export const collectPhoneSignIn = endpoint({
+  method: 'POST',
+  path: '/api/auth/phone/collect',
+  access: 'public',
+  input: z.object({ requestId: z.string().min(1).max(64) }),
+  output: z.discriminatedUnion('status', [z.object({ status: z.literal('waiting') }), z.object({ status: z.literal('denied') }), z.object({ status: z.literal('signed_in'), me: Me })]),
+});
+
+/** The screen goes back or asks for a new code: the open request stops working. Always the same answer. */
+export const cancelPhoneSignIn = endpoint({ method: 'POST', path: '/api/auth/phone/cancel', access: 'public', input: z.object({ requestId: z.string().min(1).max(64) }), output: Ok });
+
+/**
+ * What the phone shows before the teacher answers: the short code, the kind of device and when it asked.
+ * `proof`: what the yes needs besides the press (nothing after a fresh passwordless sign-in on this phone,
+ * the PIN, the password of an account without a PIN, or a new sign-in). Changes nothing.
+ */
+export const inspectPhoneSignIn = endpoint({
+  method: 'POST',
+  path: '/api/auth/phone/inspect',
+  access: 'teacher',
+  input: z.object({ token: PhoneToken }),
+  output: z.object({ code: z.string(), browser: DeviceBrowser, os: DeviceSystem, requestedAt: z.number(), expiresInMs: z.number(), proof: z.enum(['none', 'pin', 'password', 'signin']) }),
+});
+
+/** "Yes, sign in that screen". `code` is the short code the teacher confirmed. */
+export const approvePhoneSignIn = endpoint({
+  method: 'POST',
+  path: '/api/auth/phone/approve',
+  access: 'teacher',
+  input: z.object({ token: PhoneToken, code: z.string().min(1).max(10), pin: PinString.optional(), currentPassword: z.string().min(1).max(200).optional() }),
+  output: Ok,
+});
+
+/** "No": the request ends and the screen says so. */
+export const denyPhoneSignIn = endpoint({ method: 'POST', path: '/api/auth/phone/deny', access: 'teacher', input: z.object({ token: PhoneToken }), output: Ok });
 
 /** Switching to email-link sign-in, step 1: current password, then a code is emailed to the account's address. */
 export const startEmailLinkMethod = endpoint({

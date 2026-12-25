@@ -19,6 +19,7 @@ import * as svc from './service.ts';
 import * as email from './emailSignIn.ts';
 import * as google from './google.ts';
 import * as passkey from './passkeys.ts';
+import * as phone from './phoneSignIn.ts';
 import { CHOICE_TTL_MS, type ProviderResult } from './providerSignIn.ts';
 import * as sso from './sso.ts';
 import { countSignInError } from './signInAlerts.ts';
@@ -141,7 +142,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     return freshMe(ctx);
   });
 
-  route(app, deps, C.passwordResetAvailable, (ctx) => ({ emailResetEnabled: emailResetEnabled(ctx), emailLinkEnabled: emailResetEnabled(ctx), passwordsOff: getSchoolSettings(ctx.db).passwordsOff, googleSignInEnabled: google.googleSignInEnabled(ctx), passkeysEnabled: passkey.passkeysEnabled(ctx), sso: sso.ssoPublicInfo(ctx), defaultLocale: getSchoolSettings(ctx.db).defaultLocale }));
+  route(app, deps, C.passwordResetAvailable, (ctx) => ({ emailResetEnabled: emailResetEnabled(ctx), emailLinkEnabled: emailResetEnabled(ctx), passwordsOff: getSchoolSettings(ctx.db).passwordsOff, googleSignInEnabled: google.googleSignInEnabled(ctx), passkeysEnabled: passkey.passkeysEnabled(ctx), phoneSignInEnabled: phone.phoneSignInEnabled(ctx.db), sso: sso.ssoPublicInfo(ctx), defaultLocale: getSchoolSettings(ctx.db).defaultLocale }));
   route(
     app,
     deps,
@@ -430,6 +431,67 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
       return signedIn(ctx, reply, r.signedIn);
     }),
     passkeyLimit,
+  );
+  // Signing in on a screen with the phone (D-357): the screen's secret lives only in this strict cookie, with the
+  // `__Host-` name in production, so no other site or subdomain can plant one (session fixation).
+  const phoneCookie = { path: '/', httpOnly: true, secure: deps.config.isProd, sameSite: 'strict' as const };
+  const phoneCookieName = phone.phoneCookieName(deps);
+  route(
+    app,
+    deps,
+    C.startPhoneSignIn,
+    (ctx, _i, { req, reply }) => {
+      const { secret, ...started } = phone.startPhoneSignIn(ctx, req.cookies?.[phoneCookieName]);
+      reply.setCookie(phoneCookieName, secret, { ...phoneCookie, maxAge: Math.floor(phone.PHONE_SIGN_IN_MS / 1000) });
+      return started;
+    },
+    { rateLimit: { max: phone.PHONE_STARTS_PER_ADDRESS, timeWindow: '15 minutes' } },
+  );
+  route(
+    app,
+    deps,
+    C.collectPhoneSignIn,
+    counted('phone', (ctx, input, { req, reply }) => {
+      const r = phone.collectPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId);
+      if (r.status === 'waiting') return r;
+      reply.clearCookie(phoneCookieName, phoneCookie);
+      if (r.status === 'denied') return r;
+      return { status: 'signed_in' as const, me: signedIn(ctx, reply, r.signedIn) };
+    }),
+    // A screen asks every two seconds and a school's screens share one address.
+    { rateLimit: { max: phone.PHONE_POLLS_PER_ADDRESS, timeWindow: '1 minute' } },
+  );
+  route(
+    app,
+    deps,
+    C.cancelPhoneSignIn,
+    (ctx, input, { req, reply }) => {
+      if (phone.cancelPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId)) reply.clearCookie(phoneCookieName, phoneCookie);
+      return { ok: true as const };
+    },
+    { rateLimit: { max: 120, timeWindow: '15 minutes' } },
+  );
+  const phoneAnswerLimit = { rateLimit: { max: 60, timeWindow: '15 minutes' } };
+  route(app, deps, C.inspectPhoneSignIn, (ctx, input) => phone.inspectPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token), phoneAnswerLimit);
+  route(
+    app,
+    deps,
+    C.approvePhoneSignIn,
+    async (ctx, input) => {
+      await phone.approvePhoneSignIn(ctx, requireUser(ctx), ctx.session!, input);
+      return { ok: true as const };
+    },
+    phoneAnswerLimit,
+  );
+  route(
+    app,
+    deps,
+    C.denyPhoneSignIn,
+    (ctx, input) => {
+      phone.denyPhoneSignIn(ctx, requireUser(ctx), input.token);
+      return { ok: true as const };
+    },
+    phoneAnswerLimit,
   );
   route(app, deps, C.switchToPassword, (ctx, input) =>
     email.switchToPassword(ctx, requireUser(ctx), ctx.session!, input.newPassword, svc.isFreshEmailSession(ctx.session!, ctx.now())),
