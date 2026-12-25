@@ -25,7 +25,7 @@ import type { GroupingLessonState } from '../../../shared/contracts/grouping.ts'
 import type { ClassPointsLessonState } from '../../../shared/contracts/classPoints.ts';
 import type { LessonGoalState } from '../../../shared/contracts/lessonGoals.ts';
 import type { SecretLessonState } from '../../../shared/contracts/secret.ts';
-import type { LessonCommands, LessonState, LessonSummary } from '../../../shared/contracts/lessons.ts';
+import type { LessonCommands, LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
 import { autoEndAt, lastActivityOf, reminderDue } from '../../../shared/lessonLimits.ts';
 import { lessons, subjects, teachingContexts } from '../../db/schema.ts';
 import { tx, type Db } from '../../db/client.ts';
@@ -39,7 +39,7 @@ import { attendanceStamp, dailyFor, lessonAttendanceCounts, markAllPresentCore, 
 import { dispatchLessonAutoEndEmail } from '../notifications/lessonEmails.ts';
 import { closedDatesBetween, closureOn } from '../school/closures.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
-import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
+import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, isClassWritable, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { endStepsFor, type EndLessonStep, type LessonRow } from './endSteps.ts';
 import { defaultTemplateId, resolveRoutine, usableTemplates } from './routines.ts';
 import { runStartSteps } from './startSteps.ts';
@@ -82,8 +82,8 @@ export function lessonFillInUntil(db: Db, l: LessonRow): number {
  */
 export const teacherPartOpen = (l: Pick<LessonRow, 'status' | 'autoEndedAt' | 'reflectionJson'>): boolean => l.status === 'ended' && l.autoEndedAt === null && l.reflectionJson === null;
 
-/** Can End Lesson still be filled in for this lesson now? One that ended by itself and stayed so (a late End Lesson clears the mark), or one whose teacher part was left for later (D-356). */
-export const canFillIn = (db: Db, l: LessonRow, now: number): boolean => l.status === 'ended' && (l.autoEndedAt !== null || teacherPartOpen(l)) && now < lessonFillInUntil(db, l);
+/** Can End Lesson still be filled in for this lesson now? One that ended by itself and stayed so (a late End Lesson clears the mark), or one whose teacher part was left for later (D-356); never in an archived class or year (read-only). */
+export const canFillIn = (db: Db, l: LessonRow, now: number): boolean => l.status === 'ended' && (l.autoEndedAt !== null || teacherPartOpen(l)) && now < lessonFillInUntil(db, l) && isClassWritable(db, getClass(db, l.classId));
 
 export function lessonDto(db: Db, l: LessonRow, now: number): LessonState {
   return {
@@ -169,11 +169,11 @@ export function lessonForFillIn(ctx: RequestContext, p: { contextId: string; les
   if ((meta.contextId && meta.contextId !== p.contextId) || (meta.lessonId && meta.lessonId !== p.lessonId)) wrongLesson();
   const l = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
   if (!l || l.contextId !== p.contextId || l.status !== 'ended') return null;
-  // Finish later on a lesson that had ended by itself underneath (D-356) keeps this way open: the mark is cleared then, at `updatedAt`.
-  const settledAt = l.autoEndedAt ?? (l.wasAutoEnded && teacherPartOpen(l) ? l.updatedAt : null);
-  if (settledAt === null) return null;
+  // Finish later on a lesson that had ended by itself underneath (D-356) keeps this way open. No device clock is asked
+  // there: the teacher had seen the lesson ended, and a clock a few minutes slow must not refuse her Reveal.
+  if (l.autoEndedAt === null && !(l.wasAutoEnded && teacherPartOpen(l))) return null;
   if (!ctx.session || !isPinUnlocked(ctx.session, ctx.now())) return null;
-  if (meta.clientTime !== undefined && meta.clientTime < settledAt) return null;
+  if (l.autoEndedAt !== null && meta.clientTime !== undefined && meta.clientTime < l.autoEndedAt) return null;
   const context = assertOwnsContext(ctx, p.contextId);
   const cls = getClass(ctx.db, context.classId);
   assertClassWritable(ctx.db, cls);
@@ -467,7 +467,14 @@ export function lessonRoster(ctx: RequestContext, contextId: string, lessonId?: 
   return { localDate: date, attendanceEnabled: enabled, students: rosterWithAttendance(ctx.db, cls.id, date, lesson?.id ?? null, enabled) };
 }
 
-export function summaryOf(db: Db, l: LessonRow): LessonSummary {
+/** What a classroom screen may know about the teacher part (D-356, D-055): its state, never an answer. */
+function teacherPartState(db: Db, l: LessonRow, now: number): LessonSummary['teacherPart'] {
+  if (l.status !== 'ended' || l.autoEndedAt !== null) return null;
+  if (l.reflectionJson !== null) return 'saved';
+  return canFillIn(db, l, now) ? 'waiting' : 'closed';
+}
+
+export function summaryOf(db: Db, l: LessonRow, now: number): LessonSummary {
   const extra = Object.fromEntries(summaryContributors.map((c) => [c.key, c.build(db, l)]));
   return {
     id: l.id,
@@ -482,26 +489,35 @@ export function summaryOf(db: Db, l: LessonRow): LessonSummary {
     stageCount: l.routineSnapshotJson.length,
     stageReached: l.routineSnapshotJson.length ? l.stageIndex + 1 : 0,
     attendance: isModuleEnabled(db, l.contextId, 'attendance') ? lessonAttendanceCounts(db, l) : null,
-    reflection: l.reflectionJson ?? null,
+    teacherPart: teacherPartState(db, l, now),
     lessonGoal: (extra.lessonGoal ?? null) as LessonGoalState | null,
     autoEnded: l.autoEndedAt !== null,
   };
 }
 
 /**
- * Classroom-access summary (shown right after End Lesson). Only for lessons of a context the teacher
- * still teaches, and the private reflection note only for a lesson of the class's current local day:
- * older notes are teacher-area data and must not be readable from a locked classroom device (PIN-1,
- * PIN-8).
+ * A lesson whose summary the teacher may read: her own, of a context she still teaches.
  */
-export function lessonSummary(ctx: RequestContext, lessonId: string): LessonSummary {
+function summaryLesson(ctx: RequestContext, lessonId: string): LessonRow {
   const l = ctx.db.select().from(lessons).where(eq(lessons.id, lessonId)).get();
   if (!l || l.teacherId !== requireUser(ctx).id) throw notFound('Lesson');
   const context = ctx.db.select().from(teachingContexts).where(eq(teachingContexts.id, l.contextId)).get();
   if (!context || context.endedAt !== null) throw notFound('Lesson');
-  const summary = summaryOf(ctx.db, l);
-  if (summary.reflection && l.localDate < todayFor(ctx, getClass(ctx.db, l.classId))) summary.reflection = { ...summary.reflection, note: null };
-  return summary;
+  return l;
+}
+
+/**
+ * Classroom-access summary (shown right after End Lesson). The teacher's rating and note are teacher-area data and are
+ * never in it, on no day (PIN-1, PIN-8, D-055): only whether the teacher part is saved, waits or is closed.
+ */
+export const lessonSummary = (ctx: RequestContext, lessonId: string): LessonSummary => summaryOf(ctx.db, summaryLesson(ctx, lessonId), ctx.now());
+
+/** The teacher area's summary (PIN-gated): with the reflection. An AI tool gets the note only for a lesson of the class's current local day, as before D-356. */
+export function teacherLessonSummary(ctx: RequestContext, lessonId: string): TeacherLessonSummary {
+  const l = summaryLesson(ctx, lessonId);
+  const reflection = l.reflectionJson ?? null;
+  const noNote = ctx.actor.type === 'mcp' && l.localDate < todayFor(ctx, getClass(ctx.db, l.classId));
+  return { ...summaryOf(ctx.db, l, ctx.now()), reflection: reflection && noNote ? { ...reflection, note: null } : reflection };
 }
 
 // ---------------------------------------------------------------- commands
@@ -658,15 +674,18 @@ const leftForLater = (step: EndLessonStep, p: P<'lesson.end'>): boolean => step.
  *
  * Also for a lesson the teacher ended with Finish later (D-356, `teacherPartOpen`): then only the steps with
  * a `teacherPart` that were sent are applied. The class part was answered at the end and is never written
- * again (an answer to it, e.g. from a second device's queue, is named in `notApplied`).
+ * again (an answer to it, e.g. from a second device's queue, is named in `notApplied`). An end that was not made in the
+ * fill-in page (`fillIn` absent) brings only what it answers: an untouched reflection stays open, so a second device's
+ * queued end never closes the part. Results that a locked screen may not write refuse the whole save
+ * (`LESSON_FILL_IN_LOCKED`) while the part can still be filled in: nothing is half saved and the part stays open.
  */
 function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: CommandMeta) {
   // Until the end of the next school day, then closed for good (`lessonFillInUntil`). An End Lesson
   // saved in time on an offline device counts from when it was saved: its `clientTime`, when that is
   // trustworthy (not before the lesson started, not in the future); otherwise the arrival time.
   const savedAt = fillInSavedAt(ctx, l, meta);
-  if (!canFillIn(ctx.db, l, savedAt)) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
   assertClassWritable(ctx.db, getClass(ctx.db, l.classId));
+  if (!canFillIn(ctx.db, l, savedAt)) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
   const notApplied: string[] = [];
   const teacherPartOnly = teacherPartOpen(l);
   for (const step of endStepsFor(ctx.db, l.contextId, l)) {
@@ -677,8 +696,12 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
       if (step.hasAnswer?.(parsed.data)) notApplied.push(step.key);
       continue;
     }
+    if (teacherPartOnly && !p.fillIn && !step.hasAnswer?.(parsed.data)) continue;
     if (step.canApplyLate && !step.canApplyLate(ctx, l)) {
       const sent = step.hasAnswer ? step.hasAnswer(parsed.data) : p.steps[step.key] !== undefined;
+      if (sent && teacherPartOnly && canFillIn(ctx.db, l, ctx.now()) && !(ctx.session && isPinUnlocked(ctx.session, ctx.now()))) {
+        throw new AppError('CONFLICT', 'The teacher area is locked: unlock it and save again', { reason: 'LESSON_FILL_IN_LOCKED' });
+      }
       if (sent) notApplied.push(step.key);
     } else step.apply(ctx, l, parsed.data);
   }
@@ -686,15 +709,24 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
   const ended = updateLesson(ctx, fresh, { autoEndedAt: null, autoEndSeenAt: null });
   audit(ctx.db, ctx.actor, { action: 'lesson.end', entity: 'lesson', entityId: l.id, after: { stageReached: ended.stageIndex, reflection: ended.reflectionJson?.rating ?? null, late: true, autoEndedAt: l.autoEndedAt, ...(teacherPartOpen(ended) ? { teacherPartLater: true } : {}), notApplied, ...(savedAt !== ctx.now() ? { savedAt } : {}) }, opId: meta.opId }, ctx.now());
   closeLessonNotices(ctx, l.id, ['lessonStillRunning', 'lessonAutoEnded']);
-  return { ...summaryOf(ctx.db, ended), notApplied };
+  return { ...summaryOf(ctx.db, ended, ctx.now()), notApplied };
+}
+
+/** Does this end carry something for the teacher part? The fill-in page always does (an empty Save too); another device's end only with an answer (D-356). */
+function bringsTeacherPart(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>): boolean {
+  if (p.fillIn) return true;
+  return endStepsFor(ctx.db, l.contextId, l).some((step) => {
+    if (!step.teacherPart || p.steps[step.key] == null) return false;
+    const parsed = step.input.safeParse(p.steps[step.key]);
+    return parsed.success && Boolean(step.hasAnswer?.(parsed.data));
+  });
 }
 
 export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: CommandMeta) {
   if ((meta.contextId && meta.contextId !== p.contextId) || (meta.lessonId && meta.lessonId !== p.lessonId)) wrongLesson();
   const prior = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
-  // A lesson whose teacher part waits (D-356) takes that part only; a second Finish later or an end without it is refused below (LESSON_ENDED).
-  const bringsTeacherPart = prior !== undefined && teacherPartOpen(prior) && p.steps.reflection !== undefined && p.steps.reflection !== null;
-  if (prior && prior.contextId === p.contextId && (prior.autoEndedAt !== null || bringsTeacherPart)) {
+  // A lesson whose teacher part waits (D-356) takes that part only; a second Finish later or an end without an answer to it is refused below (LESSON_ENDED).
+  if (prior && prior.contextId === p.contextId && (prior.autoEndedAt !== null || (teacherPartOpen(prior) && bringsTeacherPart(ctx, prior, p)))) {
     assertOwnsContext(ctx, p.contextId);
     return lateEnd(ctx, prior, p, meta);
   }
@@ -714,33 +746,31 @@ export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: Command
   runCloseHooks(ctx, ended, 'ended');
   audit(ctx.db, ctx.actor, { action: 'lesson.end', entity: 'lesson', entityId: lesson.id, after: { stageReached: ended.stageIndex, reflection: ended.reflectionJson?.rating ?? null, ...(teacherPartOpen(ended) ? { teacherPartLater: true } : {}) }, opId: meta.opId }, now);
   closeLessonNotices(ctx, lesson.id, ['lessonStillRunning']);
-  return summaryOf(ctx.db, ended);
+  return summaryOf(ctx.db, ended, now);
 }
 
 /**
  * A replay of a stored `lesson.end` (`CommandDef.redactReplay`, S42 third pass, D-230): the stored result is the summary
- * as it was when the end was made, with the teacher's private reflection note. A replay does not run the handler, so
- * it must not return what the classroom summary read (`lessonSummary`) would refuse now, and returns what it would
- * return: the note only for a lesson of the class's current local day, like the summary GET; when
- * the lesson is no longer the actor's or the teaching context has ended, only a receipt is returned: the ids, the state,
+ * as it was when the end was made. A replay does not run the handler, so it must not return what the classroom summary
+ * read (`lessonSummary`) would refuse now: never the reflection (a result stored before D-356 holds it), and the state of
+ * the teacher part as it is now; when the lesson is no longer the actor's or the teaching context has ended, only a receipt is returned: the ids, the state,
  * `autoEnded` and the non-sensitive `notApplied` (which End Lesson steps could not be saved), no names, no counts, no
  * reflection, no goal. Also for a result stored before this rule. Never throws.
  */
 export function redactEndReplay(ctx: RequestContext, stored: unknown, p: { lessonId: string }): unknown {
   if (!stored || typeof stored !== 'object') return stored;
-  const s = stored as Partial<LessonSummary> & Record<string, unknown>;
+  const { reflection: _private, ...s } = stored as Partial<LessonSummary> & Record<string, unknown>;
   const userId = actorUserId(ctx.actor);
   const lesson = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
   const context = lesson ? ctx.db.select().from(teachingContexts).where(eq(teachingContexts.id, lesson.contextId)).get() : undefined;
   if (lesson && userId && lesson.teacherId === userId && context && context.endedAt === null) {
-    // The same day rule as the summary GET (`lessonSummary`): the note stays for a lesson of the class's current local day.
-    let today = false;
+    let teacherPart: LessonSummary['teacherPart'] = null;
     try {
-      today = lesson.localDate >= todayFor(ctx, getClass(ctx.db, lesson.classId));
+      teacherPart = teacherPartState(ctx.db, lesson, ctx.now());
     } catch {
-      today = false;
+      // Never throws: without a state the summary says nothing about the teacher part.
     }
-    return { ...s, reflection: s.reflection && !today ? { ...s.reflection, note: null } : (s.reflection ?? null) };
+    return { ...s, teacherPart };
   }
   const receipt: LessonSummary = {
     id: typeof s.id === 'string' ? s.id : p.lessonId,
@@ -755,7 +785,7 @@ export function redactEndReplay(ctx: RequestContext, stored: unknown, p: { lesso
     stageCount: 0,
     stageReached: 0,
     attendance: null,
-    reflection: null,
+    teacherPart: null,
     lessonGoal: null,
     autoEnded: s.autoEnded === true,
     ...(Array.isArray(s.notApplied) ? { notApplied: s.notApplied.filter((k): k is string => typeof k === 'string') } : {}),

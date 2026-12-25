@@ -438,4 +438,4 @@ function SecretRecordStep({ lesson, value, onChange }: { lesson: LessonState; va
   );
 }
 
-export const secretEndStepUi = endStepUi<SecretStepValue>({ key: 'secretStudents', title: 'secret.endTitle', audience: 'class', initial: () => ({}), Component: SecretRevealStep, TeacherPart: SecretRecordStep });
+export const secretEndStepUi = endStepUi<SecretStepValue>({ key: 'secretStudents', title: 'secret.endTitle', audience: 'class', initial: () => ({}), Component: SecretRevealStep, TeacherPart: SecretRecordStep, stillOpen: ({ secret }) => Boolean(secret?.selectedCount && !secret.revealed) });

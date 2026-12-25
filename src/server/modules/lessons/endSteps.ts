@@ -44,7 +44,8 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
   canApplyLate?: (ctx: RequestContext, lesson: LessonRow) => boolean;
   /**
    * Optional (S42 second review): did the data carry an answer worth naming when the step was not applied? Default: the
-   * step key was sent at all (every step is sent by the screen, empty or not).
+   * step key was sent at all (every step is sent by the screen, empty or not). A step with a `teacherPart` must declare it
+   * (D-356): an end from a second device closes a waiting teacher part only with an answer.
    */
   hasAnswer?: (data: z.infer<S>) => boolean;
   /**
@@ -82,6 +83,7 @@ export const reflectionStep = endLessonStep({
   order: 100,
   input: ReflectionStepInput,
   teacherPart: 'whole',
+  hasAnswer: (data) => data.rating !== null || Boolean(data.note?.trim()),
   missingEmailStep: (_db, lesson) => lesson.reflectionJson ? null : 'email.lesson.step.reflection',
   apply: (ctx, lesson, data) => {
     const note = data.note?.trim() ? data.note.trim() : null;

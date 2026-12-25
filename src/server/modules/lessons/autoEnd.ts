@@ -17,7 +17,7 @@ import { tx } from '../../db/client.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
-import { assertOwnsContext, effectiveTimezone, getClass } from '../school/policy.ts';
+import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, isClassWritable } from '../school/policy.ts';
 import { endStepsFor } from './endSteps.ts';
 import { lessonDayEnd, lessonFillInUntil, lessonStateOf, settleForRead, settleLesson, teacherPartOpen } from './service.ts';
 
@@ -76,13 +76,14 @@ export function lessonNotices(ctx: RequestContext): LessonNotices {
   // Until Got it, a late End Lesson (which clears the mark) or the end of the fill-in window, whichever
   // comes first (no "Got it" needed then); lessons closed before S37 were abandoned, never marked.
   // Only recent lessons (NOTICE_LOOKBACK_DAYS): an old undismissed one is long closed, and every poll would scan its calendar.
+  // An archived class or year is read-only: nothing can be filled in, so nothing is offered.
   // A notice can be hidden while its window is still open only if a closure longer than 60 days follows the lesson; the notification link and `lateEnd` still work then.
   const since = addDays(localDate(ctx.now(), 'UTC'), -NOTICE_LOOKBACK_DAYS);
   const open = (where: SQL | undefined) => ownLessons(ctx, and(where, isNull(lessons.autoEndSeenAt), gte(lessons.localDate, since)))
     .orderBy(desc(lessons.endedAt))
     .all()
     .map(({ lesson: l }) => ({ l, fillInUntil: lessonFillInUntil(ctx.db, l) }))
-    .filter(({ fillInUntil }) => ctx.now() < fillInUntil)
+    .filter(({ l, fillInUntil }) => ctx.now() < fillInUntil && isClassWritable(ctx.db, getClass(ctx.db, l.classId)))
     .map(({ l, fillInUntil }) => ({
       lessonId: l.id,
       contextId: l.contextId,
@@ -102,7 +103,7 @@ export function lessonNotices(ctx: RequestContext): LessonNotices {
 
 /** "Got it" (and "Leave it empty" of a teacher part left for later, D-356): the notice of one automatically ended lesson of the teacher's own class+subject is gone. */
 // Writes on an archived class or year too, without `assertClassWritable`: Got it only hides a notice
-// for this account (not an edit of class data, DAT-1), and an archived class's notice must still go away.
+// for this account (not an edit of class data, DAT-1), and a page that was open when the class was archived must not fail.
 export function dismissLessonNotice(ctx: RequestContext, lessonId: string) {
   return tx(ctx.db, () => {
     const row = ownLessons(ctx, eq(lessons.id, lessonId)).get();
@@ -117,11 +118,13 @@ export function dismissLessonNotice(ctx: RequestContext, lessonId: string) {
  * End Lesson for a lesson that ended by itself, or the teacher part of one ended with Finish later (D-356), opened from the teacher area (S37, D-218): only the
  * current teacher of its class+subject (as the notices), only while the window is open. Another
  * teacher's lesson, one that did not end by itself or was filled in already: not found (never a hint
- * that it exists). Past the window: LESSON_FILL_IN_CLOSED, so an old link says it is closed.
+ * that it exists). Past the window: LESSON_FILL_IN_CLOSED, so an old link says it is closed. An archived class or
+ * year: refused with its own reason, as the save would be.
  */
 export function fillInLesson(ctx: RequestContext, lessonId: string): { lesson: typeof lessons.$inferSelect; fillInUntil: number } {
   const row = ownLessons(ctx, eq(lessons.id, lessonId)).get();
   if (!row || row.lesson.status !== 'ended' || (row.lesson.autoEndedAt === null && !teacherPartOpen(row.lesson))) throw notFound('Lesson');
+  assertClassWritable(ctx.db, getClass(ctx.db, row.lesson.classId));
   const fillInUntil = lessonFillInUntil(ctx.db, row.lesson);
   if (ctx.now() >= fillInUntil) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
   return { lesson: row.lesson, fillInUntil };

@@ -3,15 +3,16 @@
  * End Lesson in two parts (D-356; LES-3, LES-4, SEC-3, SEC-5, A11Y): the class part shows only what
  * children may see, a neutral cover follows, then the teacher part. Nothing private is in the DOM or in an
  * accessible name before the teacher part is opened; focus goes to the heading of the new part; drafts
- * survive every move; a part without a step is skipped; Finish later sends the one 'lesson.end' command
- * with the teacher's steps left (null); the teacher area then offers the teacher part only. English and
- * Turkish. Fictional data only.
+ * survive every move, and a teacher part that was left reopens at the cover; the cover stands before every
+ * teacher part; a second tap or a held key never presses a button of a part that just appeared; Finish later
+ * sends the one 'lesson.end' command with the teacher's steps left (null); the teacher area then offers the
+ * teacher part only. English and Turkish. Fictional data only.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LessonState, LessonSummary } from '../../src/shared/contracts/lessons.ts';
+import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../src/shared/contracts/lessons.ts';
 import { en, tr } from '../messages.ts';
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -24,7 +25,8 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 }));
 const queued: Array<{ type: string; payload: any }> = [];
 const calls: string[] = [];
-const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [], otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
+const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; error: { code: string; reason: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
+const listeners = new Set<() => void>();
 vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/outbox-client.ts')>()),
   getOutbox: () => ({
@@ -33,7 +35,10 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
       return Promise.resolve(`op-${queued.length}`);
     },
     getStatus: () => status,
-    subscribe: () => () => {},
+    subscribe: (fn: () => void) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
     onSuccess: () => () => {},
   }),
   useOutboxStatus: () => status,
@@ -48,7 +53,8 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
-const { EndLessonFlow, LessonSummaryView } = await import('../../src/client/modules/lessons/EndLesson.tsx');
+const { purgeSensitive } = await import('../../src/client/lib/queryClient.ts');
+const { EndLessonFlow, END_PART_GUARD_MS, LessonSummaryView, teacherSummaryKey } = await import('../../src/client/modules/lessons/EndLesson.tsx');
 type Draft = import('../../src/client/modules/lessons/EndLesson.tsx').EndDraft;
 type Part = import('../../src/client/modules/lessons/EndLesson.tsx').EndPart;
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
@@ -98,9 +104,18 @@ const seed = (lesson: LessonState, over: Record<string, unknown> = {}) => {
   queryClient.setQueryData(secretKey('lesson-1'), { state: secret, reveal });
 };
 const flow = () => screen.getByTestId('end-lesson');
-const press = (name: string) => fireEvent.click(within(flow()).getByRole('button', { name }));
+/** The clock of the press guard: a normal press comes well after the part appeared, `pressAtOnce` right after it. */
+let skew = 0;
+const pressAtOnce = (name: string) => fireEvent.click(within(flow()).getByRole('button', { name }));
+const press = (name: string) => {
+  skew += END_PART_GUARD_MS;
+  pressAtOnce(name);
+};
 
 beforeEach(() => {
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + skew);
+  status.rejected = [];
   queued.length = 0;
   calls.length = 0;
   moves.length = 0;
@@ -109,6 +124,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  vi.restoreAllMocks();
 });
 
 for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
@@ -133,7 +149,9 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       for (const p of [...PRIVATE, 'Ece Deniz Kaya', '3-A', m['secret.endTitle']]) expect(document.body.innerHTML).not.toContain(p);
       expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: m['lesson.cover.title'] }));
       const later = within(flow()).getByRole('button', { name: m['lesson.cover.later'] });
-      expect(document.getElementById(later.getAttribute('aria-describedby')!)!.textContent).toBe(m['lesson.cover.laterHint']);
+      expect(document.getElementById(later.getAttribute('aria-describedby')!)!.textContent).toBe(`${m['lesson.cover.laterHint']} ${m['lesson.cover.laterHintClass']}`);
+      expect(flow().textContent).toContain(m['lesson.cover.bodyLater']);
+      expect(screen.queryByTestId('end-cover-open')).toBeNull();
 
       press(m['lesson.cover.continue']);
       expect(flow().getAttribute('data-part')).toBe('teacher');
@@ -152,24 +170,100 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       fireEvent.click(screen.getByRole('radio', { name: m['lessonGoals.outcome.reached'] }));
       press(m['lesson.toCover']);
       press(m['lesson.cover.continue']);
+      skew += END_PART_GUARD_MS;
       fireEvent.click(screen.getByRole('radio', { name: m['reflection.rating.4'] }));
-      // Another class and back: this class is where it was.
+      // Another class and back: the answers are kept, and nothing private is on the display until Continue.
       fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
       expect(screen.queryByTestId('end-lesson')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
-      expect(flow().getAttribute('data-part')).toBe('teacher');
+      expect(flow().getAttribute('data-part')).toBe('cover');
+      for (const p of [...PRIVATE, 'Ece Deniz Kaya']) expect(document.body.innerHTML).not.toContain(p);
+      press(m['lesson.cover.continue']);
+      expect(screen.getByRole('radio', { name: m['reflection.rating.4'] }).getAttribute('aria-checked')).toBe('true');
       press(m['lesson.toClassPart']);
       expect(screen.getByRole('radio', { name: m['lessonGoals.outcome.reached'] }).getAttribute('aria-checked')).toBe('true');
       press(m['lesson.toCover']);
       // What is already filled in cannot be left for later: the cover says so and only goes on.
       expect(within(flow()).queryByRole('button', { name: m['lesson.cover.later'] })).toBeNull();
       expect(flow().textContent).toContain(m['lesson.cover.started']);
+      // Nor does the text above it offer what is not there.
+      expect(flow().textContent).not.toContain(m['lesson.cover.later']);
       press(m['lesson.cover.continue']);
       expect(screen.getByRole('radio', { name: m['reflection.rating.4'] }).getAttribute('aria-checked')).toBe('true');
       press(m['lesson.saveAndEnd']);
       await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
       expect(queued[0]!.payload).toEqual({ contextId: 'ctx-3a', lessonId: 'lesson-1', steps: { secretStudents: {}, lessonGoal: { outcome: 'reached' }, reflection: { rating: 4, note: null } } });
-      expect(moves).toEqual(['cover', 'teacher', 'class', 'cover', 'teacher']);
+      expect(moves).toEqual(['cover', 'teacher', 'teacher', 'class', 'cover', 'teacher']);
+    });
+
+    it('a press just after a part appeared does nothing: a double tap never ends the lesson or opens the teacher part', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      wrap(locale, <Host lesson={lesson} />);
+      press(m['lesson.toCover']);
+      for (const name of [m['lesson.cover.later'], m['lesson.cover.continue'], m['lesson.backToLesson'], m['lesson.toClassPart']]) {
+        pressAtOnce(name);
+        // The keyboard too; the button itself stays enabled and in the tab order.
+        const button = within(flow()).getByRole('button', { name });
+        expect(button.hasAttribute('disabled')).toBe(false);
+        expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(false);
+        fireEvent.keyUp(button, { key: 'Enter' });
+        expect(flow().getAttribute('data-part'), name).toBe('cover');
+      }
+      // A press that began too early counts as too early, however long it is held.
+      const later = within(flow()).getByRole('button', { name: m['lesson.cover.later'] });
+      fireEvent.pointerDown(later);
+      skew += END_PART_GUARD_MS;
+      fireEvent.click(later, { detail: 1 });
+      // A held Enter is not a press, however late it arrives.
+      expect(fireEvent.keyDown(later, { key: 'Enter', repeat: true })).toBe(false);
+      fireEvent.keyUp(later, { key: 'Enter' });
+      expect(flow().getAttribute('data-part')).toBe('cover');
+      // The same for the teacher part: neither Save nor an answer under the finger.
+      press(m['lesson.cover.continue']);
+      pressAtOnce(m['lesson.saveAndEnd']);
+      fireEvent.click(screen.getByRole('radio', { name: m['reflection.rating.1'] }));
+      expect(screen.getByRole('radio', { name: m['reflection.rating.1'] }).getAttribute('aria-checked')).toBe('false');
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(queued).toEqual([]);
+      // Then everything works as usual.
+      press(m['lesson.saveAndEnd']);
+      await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
+    });
+
+    it('a class part with a step still open: the cover does not say done, says so without naming the step', () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson, { secret: { ...secret, revealed: false } });
+      queryClient.removeQueries({ queryKey: secretKey('lesson-1') });
+      wrap(locale, <Host lesson={lesson} />);
+      press(m['lesson.toCover']);
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(m['lesson.cover.almost']);
+      expect(screen.getByTestId('end-cover-open').textContent).toBe(m['lesson.cover.openStep']);
+      expect(flow().textContent).not.toContain(m['lesson.cover.title']);
+      for (const p of [m['secret.endTitle'], m['secret.title']]) expect(flow().innerHTML).not.toContain(p);
+    });
+
+    it('a lesson that ended elsewhere under End Lesson: the note is true either way, and a refused save says why', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      status.online = true;
+      try {
+        wrap(locale, <Host lesson={lesson} live={false} />);
+        press(m['lesson.toCover']);
+        expect(screen.getByTestId('end-lesson-ended-underneath').textContent).toBe(m['lesson.endedUnderneath']);
+        press(m['lesson.cover.later']);
+        await waitFor(() => expect(queued).toHaveLength(1));
+        await act(async () => {
+          await Promise.resolve();
+          status.rejected = [{ opId: 'op-1', error: { code: 'CONFLICT', reason: 'LESSON_ENDED' } }];
+          for (const fn of [...listeners]) fn();
+        });
+        await waitFor(() => expect(within(flow()).getByRole('alert').textContent).toContain(m['error.LESSON_ENDED']));
+      } finally {
+        status.online = false;
+      }
     });
 
     it('Finish later sends the class part with the teacher step left, also offline', async () => {
@@ -201,48 +295,112 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       const steps = queued[0]!.payload.steps;
       expect(steps.reflection).toEqual({ rating: 3, note: null });
       expect(steps.secretStudents).toEqual({ outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: null }] });
+      expect(queued[0]!.payload.fillIn).toBe(true);
+      // Sent at last and refused, because the screen was locked by then: the reason and the answers, not "saved".
+      expect(await screen.findByTestId('lesson-fill-in-queued')).toBeTruthy();
+      await act(async () => {
+        status.rejected = [{ opId: 'op-1', error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } }];
+        for (const fn of [...listeners]) fn();
+      });
+      expect((await screen.findByRole('alert')).textContent).toContain(m['error.LESSON_FILL_IN_LOCKED']);
+      expect(screen.getByRole('radio', { name: m['reflection.rating.3'] }).getAttribute('aria-checked')).toBe('true');
     });
 
-    it('the teacher menu names a waiting teacher part, opens it, and Leave it empty hides it', async () => {
+    it('the teacher menu names a waiting teacher part, opens it, and Leave it empty asks first, then hides it', async () => {
       const notice = { lessonId: 'lesson-1', contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, localDate: '2026-11-06', startedAt: endedAt - 3600_000, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), timezone: tz };
       queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [notice] });
       wrap(locale, <LessonNotices />);
       const box = screen.getByTestId('lesson-notice-to-finish');
+      expect(screen.getByTestId('lesson-notices-to-finish').textContent).toContain(m['lessonNotice.toFinishTitle']);
       expect(box.textContent).toContain(locale === 'en' ? 'Monday 9 November' : '9 Kasım Pazartesi');
       expect(JSON.parse(within(box).getByRole('link', { name: m['lessonNotice.finish'] }).getAttribute('data-search')!)).toEqual({ fillIn: 'lesson-1' });
+      fireEvent.click(within(box).getByRole('button', { name: m['lessonNotice.leaveEmpty'] }));
+      expect(within(box).getByTestId('inline-confirm').textContent).toContain(m['lessonNotice.leaveEmptyConfirm']);
+      expect(document.activeElement!.textContent).toBe(m['common.cancel']);
+      fireEvent.click(within(box).getByRole('button', { name: m['common.cancel'] }));
+      expect(within(box).queryByTestId('inline-confirm')).toBeNull();
+      expect(calls).toEqual([]);
+      fireEvent.click(within(box).getByRole('button', { name: m['lessonNotice.leaveEmpty'] }));
       fireEvent.click(within(box).getByRole('button', { name: m['lessonNotice.leaveEmpty'] }));
       await waitFor(() => expect(screen.queryByTestId('lesson-notice-to-finish')).toBeNull());
       expect(calls).toEqual(['/api/teacher/lesson-notices/:lessonId/seen']);
     });
 
+    it('several waiting parts share one box; an older server without them does not break the page', () => {
+      const notice = (n: number) => ({ lessonId: `lesson-${n}`, contextId: 'ctx-3a', className: `3-${n}`, subjectName: context.subjectName, localDate: '2026-11-06', startedAt: endedAt - 3600_000, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), timezone: tz });
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [1, 2, 3, 4].map(notice) });
+      wrap(locale, <LessonNotices />);
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+      expect(screen.getAllByTestId('lesson-notice-to-finish')).toHaveLength(4);
+      cleanup();
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [notice(5)] });
+      wrap(locale, <LessonNotices />);
+      expect(screen.getByTestId('lesson-notice-auto-ended')).toBeTruthy();
+      expect(screen.queryByTestId('lesson-notices-to-finish')).toBeNull();
+    });
+
     it('the summary on the class display names the teacher part, never its answers; the teacher area shows them', () => {
-      const summary = (reflection: LessonSummary['reflection']): LessonSummary => ({ id: 'lesson-1', contextId: 'ctx-3a', status: 'ended', className: '3-A', subjectName: context.subjectName, localDate: '2026-11-06', startedAt: endedAt - 3600_000, endedAt, routineName: {}, stageCount: 0, stageReached: 0, attendance: null, reflection, lessonGoal: null, autoEnded: false });
+      const summary = (teacherPart: LessonSummary['teacherPart']): LessonSummary => ({ id: 'lesson-1', contextId: 'ctx-3a', status: 'ended', className: '3-A', subjectName: context.subjectName, localDate: '2026-11-06', startedAt: endedAt - 3600_000, endedAt, routineName: {}, stageCount: 0, stageReached: 0, attendance: null, teacherPart, lessonGoal: null, autoEnded: false });
+      const own: TeacherLessonSummary = { ...summary('saved'), reflection: { rating: 1, note: 'A private remark' } };
       const view = (s: LessonSummary, audience?: 'teacher') => {
         cleanup();
         queryClient.clear();
+        queryClient.setQueryData(teacherSummaryKey('lesson-1'), own);
         wrap(locale, <LessonSummaryView lessonId="lesson-1" timezone={tz} initial={s} onDone={() => {}} {...(audience ? { audience } : {})} />);
         return screen.getByTestId('lesson-summary').textContent!;
       };
-      const saved = summary({ rating: 1, note: 'A private remark' });
-      expect(view(saved)).toContain(m['summary.teacherPart.saved']);
-      expect(view(saved)).not.toContain('A private remark');
-      expect(view(saved)).not.toContain(m['reflection.rating.1']);
-      expect(view(summary(null))).toContain(m['summary.teacherPart.later']);
-      expect(view(saved, 'teacher')).toContain('A private remark');
+      for (const state of ['saved', 'waiting', 'closed'] as const) {
+        const text = view(summary(state));
+        expect(text).toContain(m[`summary.teacherPart.${state}`]);
+        expect(text).not.toContain('A private remark');
+        expect(text).not.toContain(m['reflection.rating.1']);
+      }
+      expect(view(summary('saved'), 'teacher')).toContain('A private remark');
+      expect(screen.getByTestId('lesson-summary').textContent).toContain(m['reflection.rating.1']);
+      // A lock clears the teacher area's copy; nothing private is under a classroom key.
+      purgeSensitive(queryClient);
+      expect(queryClient.getQueryData(teacherSummaryKey('lesson-1'))).toBeUndefined();
+      expect(JSON.stringify(queryClient.getQueryCache().getAll().map((q) => q.state.data ?? null))).not.toContain('A private remark');
     });
   });
 }
 
 describe('a part without a step is skipped (CFG-1)', () => {
-  it('no class step: the teacher part at once, without a cover, under the usual title', () => {
-    const lesson = lessonWith(['reflection']);
-    seed(lesson);
-    wrap('en', <Host lesson={lesson} />);
-    expect(flow().getAttribute('data-part')).toBe('teacher');
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('End lesson: 3-A · English');
-    expect(within(flow()).queryByRole('button', { name: en['lesson.toClassPart'] })).toBeNull();
-    expect(within(flow()).getByRole('button', { name: en['lesson.saveAndEnd'] })).toBeTruthy();
-  });
+  for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
+    it(`no class step: the cover first, without a way to a class part, with Finish later; a typed note is behind it again when reopened (${locale})`, async () => {
+      const lesson = lessonWith(['reflection']);
+      seed(lesson);
+      wrap(locale, <Host lesson={lesson} />);
+      expect(flow().getAttribute('data-part')).toBe('cover');
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(m['lesson.cover.almost']);
+      expect(screen.queryByTestId('end-cover-open')).toBeNull();
+      expect(within(flow()).queryByRole('button', { name: m['lesson.toClassPart'] })).toBeNull();
+      expect(flow().textContent).not.toContain(m['lesson.cover.laterHintClass']);
+      // The second tap of a double tap on End lesson does not end it.
+      pressAtOnce(m['lesson.cover.later']);
+      expect(queued).toEqual([]);
+      press(m['lesson.cover.continue']);
+      expect(flow().textContent).toContain(m['lesson.teacherPart.note']);
+      expect(within(flow()).queryByRole('button', { name: m['lesson.toClassPart'] })).toBeNull();
+      expect(within(flow()).getByRole('button', { name: m['lesson.saveAndEnd'] })).toBeTruthy();
+      skew += END_PART_GUARD_MS;
+      fireEvent.change(within(flow()).getByRole('textbox'), { target: { value: 'A private remark' } });
+      fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
+      fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
+      expect(flow().getAttribute('data-part')).toBe('cover');
+      expect(document.body.innerHTML).not.toContain('A private remark');
+      press(m['lesson.cover.continue']);
+      expect((within(flow()).getByRole('textbox') as HTMLInputElement).value).toBe('A private remark');
+    });
+
+    it(`no class step: Finish later ends the lesson with the teacher part left (${locale})`, async () => {
+      const lesson = lessonWith(['reflection']);
+      seed(lesson);
+      wrap(locale, <Host lesson={lesson} />);
+      press(m['lesson.cover.later']);
+      await waitFor(() => expect(queued.map((q) => q.payload.steps)).toEqual([{ reflection: null }]));
+    });
+  }
 
   it('no teacher step: the lesson ends from the class part', async () => {
     const lesson = lessonWith(['lessonGoal']);

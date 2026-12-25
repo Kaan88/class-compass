@@ -227,7 +227,7 @@ describe('the goal on the "Lesson saved" summary (S28a, D-197; LES-3)', () => {
     stageCount: 6,
     stageReached: 6,
     attendance: null,
-    reflection: null,
+    teacherPart: 'saved' as const,
     lessonGoal,
     autoEnded: false,
   });

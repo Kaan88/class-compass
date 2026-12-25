@@ -81,7 +81,8 @@ describe('the fill-in window: until the end of the next school day (S37, D-218)'
     const other = await forgotten('2026-11-10');
     const deadline = endOfDay('2026-11-10');
     await at(deadline - 1);
-    expect(await lateEnd(s.teacherA, lessonId)).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, reflection: { rating: 3 } } });
+    expect(await lateEnd(s.teacherA, lessonId)).toMatchObject({ ok: true, result: { id: lessonId, autoEnded: false, teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 3 });
     // The lesson now counts as ended by the teacher; its notice and its link are gone.
     expect(row(lessonId)).toMatchObject({ auto_ended_at: null });
     expect((await notices(s.teacherA)).autoEnded.map((x: any) => x.lessonId)).toEqual([other]);
@@ -105,7 +106,8 @@ describe('the fill-in window: until the end of the next school day (S37, D-218)'
     expect(await lessonItems(s.teacherA)).toEqual([expect.objectContaining({ fillIn: null })]);
     expect(await lateEnd(s.teacherA, lessonId)).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_CLOSED' } });
     // Not recorded stays not recorded: the summary has no reflection and still says it ended by itself.
-    expect(await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))).toMatchObject({ autoEnded: true, reflection: null });
+    expect(await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))).toMatchObject({ autoEnded: true, teacherPart: null });
+    expect(row(lessonId).reflection_json).toBeNull();
   });
 
   it('a Friday lesson is filled in on Monday', async () => {
@@ -186,7 +188,8 @@ describe('the fill-in window: until the end of the next school day (S37, D-218)'
     const other = await forgotten('2026-11-06');
     await at(Date.parse('2026-11-10T08:00:00Z')); // Tuesday: past the deadline
     const savedFriday = Date.parse('2026-11-06T12:00:00Z');
-    expect(await cmd(s.teacherA, 'lesson.end', { ...ref(lessonId), steps: { reflection: { rating: 4, note: null } } }, { ...ref(lessonId), clientTime: savedFriday })).toMatchObject({ ok: true, result: { reflection: { rating: 4 } } });
+    expect(await cmd(s.teacherA, 'lesson.end', { ...ref(lessonId), steps: { reflection: { rating: 4, note: null } } }, { ...ref(lessonId), clientTime: savedFriday })).toMatchObject({ ok: true, result: { teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 4 });
     const savedTuesday = Date.parse('2026-11-10T07:00:00Z');
     expect(await cmd(s.teacherA, 'lesson.end', { ...ref(other), steps: {} }, { ...ref(other), clientTime: savedTuesday })).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_CLOSED' } });
     // A clientTime in the future or before the lesson is not trusted: the arrival decides.
@@ -283,7 +286,8 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     expect(JSON.stringify(recorded)).not.toContain('Spoke up twice');
     expect(selections(lessonId).find((x) => x.id === first)).toMatchObject({ outcome: 'goal_met', note: 'Spoke up twice' });
     // Saving the late End Lesson keeps it, ends the lesson as the teacher's and names nothing as "not available".
-    expect(await lateEnd(s.teacherA, lessonId, { secretStudents: {}, reflection: { rating: 4, note: null } })).toMatchObject({ ok: true, result: { notApplied: [], reflection: { rating: 4 } } });
+    expect(await lateEnd(s.teacherA, lessonId, { secretStudents: {}, reflection: { rating: 4, note: null } })).toMatchObject({ ok: true, result: { notApplied: [], teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 4 });
     expect(selections(lessonId).find((x) => x.id === first)).toMatchObject({ status: 'revealed', outcome: 'goal_met' });
     expect(row(lessonId)).toMatchObject({ status: 'ended', auto_ended_at: null });
     expect(auditOf('secret.reveal')).toEqual([expect.objectContaining({ late: true })]);
@@ -298,7 +302,8 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     const chosen = selections(lessonId);
     const r = await lateEnd(s.teacherA, lessonId, { secretStudents: { outcomes: [{ selectionId: chosen[0]!.id, outcome: 'still_practising', note: null }] }, reflection: { rating: 3, note: null } });
     // Outcomes of a round nobody revealed cannot exist; they are not written and nothing is revealed.
-    expect(r).toMatchObject({ ok: true, result: { notApplied: [], reflection: { rating: 3 } } });
+    expect(r).toMatchObject({ ok: true, result: { notApplied: [], teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 3 });
     const after = selections(lessonId);
     expect(after.every((x) => x.status === 'unrevealed_abandoned' && x.outcome === null)).toBe(true);
     expect(auditOf('secret.reveal')).toEqual([]);
@@ -466,7 +471,8 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     const t = await classroomDevice();
     const outcomes = chosen.map((x) => ({ selectionId: x.id, outcome: 'goal_met', note: 'Secret note' }));
     // A locked device: the rest of End Lesson is saved, the Secret Student answers are not, and the result says so.
-    expect(await lateEnd(t, lessonId, { secretStudents: { outcomes }, reflection: { rating: 2, note: null } })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], reflection: { rating: 2 } } });
+    expect(await lateEnd(t, lessonId, { secretStudents: { outcomes }, reflection: { rating: 2, note: null } })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 2 });
     expect(selections(lessonId).every((x) => x.outcome === null && x.note === null)).toBe(true);
     // A step with no answers is never named.
     const other = await forgotten('2026-11-10', async (id) => void expect((await cmd(s.teacherA, 'lesson.stillTeaching', ref(id), ref(id))).ok).toBe(true));
@@ -483,7 +489,8 @@ describe('Secret Students in a late End Lesson (S42, D-230; SEC-3, SEC-5, LES-3)
     await at(endOfDay('2026-11-10') + 1);
     // Saved in time on the device (D-218 trusts clientTime for the reflection), arriving after the window: the Secret Student answers follow the arrival.
     const steps = { secretStudents: { outcomes: chosen.map((x) => ({ selectionId: x.id, outcome: 'goal_met', note: 'Late note' })) }, reflection: { rating: 4, note: null } };
-    expect(await cmd(s.teacherA, 'lesson.end', { ...ref(lessonId), steps }, { ...ref(lessonId), clientTime: savedAt })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], reflection: { rating: 4 } } });
+    expect(await cmd(s.teacherA, 'lesson.end', { ...ref(lessonId), steps }, { ...ref(lessonId), clientTime: savedAt })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], teacherPart: 'saved' } });
+    expect(JSON.parse(row(lessonId).reflection_json)).toMatchObject({ rating: 4 });
     expect(selections(lessonId).every((x) => x.outcome === null && x.note === null)).toBe(true);
   });
 
@@ -636,32 +643,34 @@ describe('Secret Students and lessons: what a classroom screen may show, third p
     }
   });
 
-  it('H3: a replayed End Lesson returns what the summary GET returns now (the note only on the lesson’s own day), also when it was stored before the upgrade; the receipt keeps notApplied', async () => {
+  it('H3: a replayed End Lesson returns what the summary GET returns now (never the reflection, D-055), also when it was stored before the upgrade; the receipt keeps notApplied', async () => {
     await at(Date.parse('2026-11-09T06:00:00Z'));
     const lessonId = (await cmd(s.teacherA, 'lesson.start', { contextId: s.ctxA.id, othersPresent: true }, { contextId: s.ctxA.id })).result.lessonId as string;
     const op = v7();
     const steps = { reflection: { rating: 4, note: 'Private note about Ece' } };
     const first = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
-    expect(first.result.reflection).toEqual({ rating: 4, note: 'Private note about Ece' }); // the first answer is the summary the board shows
-    // Stored by the previous version, with a receipt of a late end.
+    expect(first.result).toMatchObject({ teacherPart: 'saved' }); // the first answer is the summary the board shows
+    expect(JSON.stringify(first)).not.toContain('Private note');
+    // Stored by the previous version, with the reflection and a receipt of a late end.
     const stored = JSON.parse((env.db.$client.prepare('select result_json from command_log where op_id = ?').get(op) as { result_json: string }).result_json);
     stored.result.notApplied = ['secretStudents'];
+    stored.result.reflection = { rating: 4, note: 'Private note about Ece' };
+    delete stored.result.teacherPart;
     env.db.$client.prepare('update command_log set result_json = ? where op_id = ?').run(JSON.stringify(stored), op);
-    const again = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
-    // The same day: the summary GET shows the note, so the replay does too (not more, not less).
-    const getNow = async () => (await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))) as { reflection: unknown };
-    expect(again).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, reflection: { rating: 4, note: 'Private note about Ece' }, notApplied: ['secretStudents'] } });
-    expect((again.result as { reflection: unknown }).reflection).toEqual((await getNow()).reflection);
-    // The next day: the GET blanks the note, and so does the replay.
-    await at(env.clock.t + 24 * 3600_000);
-    const nextDay = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
-    expect(nextDay).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, reflection: { rating: 4, note: null }, notApplied: ['secretStudents'] } });
-    expect((nextDay.result as { reflection: unknown }).reflection).toEqual((await getNow()).reflection);
-    expect(JSON.stringify(nextDay)).not.toContain('Private note');
+    const getNow = async () => (await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))) as { teacherPart: unknown };
+    // The same day and the next: not more and not less than the summary GET.
+    for (const later of [0, 24 * 3600_000]) {
+      await at(env.clock.t + later);
+      const again = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
+      expect(again).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, teacherPart: 'saved', notApplied: ['secretStudents'] } });
+      expect(again.result).not.toHaveProperty('reflection');
+      expect((again.result as { teacherPart: unknown }).teacherPart).toEqual((await getNow()).teacherPart);
+      expect(JSON.stringify(again)).not.toContain('Private note');
+    }
     // Once the teaching context has ended, only a receipt: no class name, no attendance, no reflection.
     env.db.$client.prepare('update teaching_contexts set ended_at = ? where id = ?').run(env.clock.t, s.ctxA.id);
     const gone = await cmdAs(s.teacherA, op, 'lesson.end', { ...ref(lessonId), steps }, ref(lessonId));
-    expect(gone).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, className: '', attendance: null, reflection: null, lessonGoal: null, notApplied: ['secretStudents'] } });
+    expect(gone).toMatchObject({ ok: true, replayed: true, result: { id: lessonId, className: '', attendance: null, teacherPart: null, lessonGoal: null, notApplied: ['secretStudents'] } });
     expect(JSON.stringify(gone)).not.toContain('Private note');
   });
 

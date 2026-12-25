@@ -17,6 +17,7 @@ import type { ContextModule, MediaModule, PolicyKey } from '../../shared/modules
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import type { CommandInvalidation } from '../lib/outbox-client.ts';
 import type { StudentCardLine, StudentCardMark, StudentCardTag } from '../ui/Students.tsx';
+import type { LessonStateData } from './lessons/lessonClient.ts';
 
 export interface ClassroomContext {
   id: string;
@@ -157,6 +158,11 @@ export interface EndStepUi<V = unknown> {
    * half, so there it must also offer what the class half does. The server step declares `teacherPart`.
    */
   TeacherPart?: EndStepComponent<V>;
+  /**
+   * Only for a `class` step: is something of it still to be done with the class? Then the cover does not say the class
+   * part is done and points back to it, without naming the step (D-356). A pure read of the lesson state.
+   */
+  stillOpen?: (state: LessonStateData) => boolean;
 }
 
 /** Extra props a module puts on every student card (S6: weekly count, level, + button). */

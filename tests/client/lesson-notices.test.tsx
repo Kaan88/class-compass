@@ -164,7 +164,7 @@ describe('Lesson saved after an automatic end (S37, D-218)', () => {
     stageCount: 0,
     stageReached: 0,
     attendance: null,
-    reflection: null,
+    teacherPart: null,
     lessonGoal: null,
     autoEnded: true,
   };
@@ -323,7 +323,7 @@ describe('the board and End Lesson keep a lesson in use alive (S37, D-218)', () 
   }
 
   it('a late End Lesson summary names the steps it could not save', () => {
-    const late = { id: 'lesson-auto', contextId: 'ctx-3a', status: 'ended', className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, localDate: '2026-11-09', startedAt, endedAt: startedAt + 3600_000, routineName: { en: 'Default', tr: 'Varsayılan' }, stageCount: 0, stageReached: 0, attendance: null, reflection: { rating: 4, note: null }, lessonGoal: null, autoEnded: false, notApplied: ['secretStudents'] } satisfies LessonSummary;
+    const late = { id: 'lesson-auto', contextId: 'ctx-3a', status: 'ended', className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, localDate: '2026-11-09', startedAt, endedAt: startedAt + 3600_000, routineName: { en: 'Default', tr: 'Varsayılan' }, stageCount: 0, stageReached: 0, attendance: null, teacherPart: 'saved', lessonGoal: null, autoEnded: false, notApplied: ['secretStudents'] } satisfies LessonSummary;
     wrap('en', <LessonSummaryView lessonId="lesson-auto" timezone={tz} initial={late} onDone={() => {}} />);
     // The Secret Student results have a message of their own (the screen was locked or the time had passed, S42 second review).
     expect(screen.getByTestId('summary-secret-not-saved').textContent).toBe(en['summary.secretNotSaved']);

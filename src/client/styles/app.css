@@ -4458,6 +4458,34 @@ html:has(.cc-classroom) {
   background: var(--cc-surface);
   border-top: var(--cc-border-width) solid var(--cc-border);
 }
+/* Tab never leaves the focus under the pinned buttons: a control stops above them. */
+[data-testid='end-lesson'] :is(button, input, textarea, select, a, label, [tabindex]) {
+  scroll-margin-block: 1rem 7.5rem;
+}
+[data-testid='end-lesson'] .cc-end-actions > .cc-btn {
+  scroll-margin-block: 0;
+}
+/* With large text three pinned buttons would take half the screen: only the main one stays pinned, the ways back
+   follow the steps. (The row gives its box up, so the button sticks to the whole card.) */
+:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover) > .cc-end-actions {
+  display: contents;
+}
+:root[data-text='large'] .cc-page .cc-end-actions > .cc-btn {
+  min-height: var(--cc-touch);
+  padding-block: 0.3rem;
+  font-size: 1.05rem;
+}
+:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover) > .cc-end-actions > .cc-push-right {
+  position: sticky;
+  bottom: 0.25rem;
+  z-index: 3;
+  margin-inline-start: 0;
+  box-shadow: 0 0 0 0.4rem var(--cc-surface);
+}
+:root[data-text='large'] [data-part] > .cc-flow-head > .cc-illustration,
+:root[data-text='large'] [data-part].cc-end-cover > .cc-illustration {
+  display: none;
+}
 /* On a phone the words matter more than the picture, and the pinned buttons leave room for the steps. */
 @media (max-width: 40rem) {
   [data-part] > .cc-flow-head > .cc-illustration,
@@ -8997,6 +9025,25 @@ html[data-cursor='off'] * {
   margin: 0;
 }
 .cc-lesson-notice__sub {
+  font-weight: 400;
+}
+/* D-356: the teacher parts left for later, one short row per lesson. */
+.cc-lesson-notice__rows {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-lesson-notice__rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+.cc-lesson-notice__row-text {
+  flex: 1 1 18rem;
+  min-width: 0;
   font-weight: 400;
 }
 /* S37 (D-218): the board's "still running" note floats above the dock at the right (the toaster's

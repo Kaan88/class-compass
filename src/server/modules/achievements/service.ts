@@ -37,6 +37,7 @@ import type { StudentPageInput } from '../manifest.ts';
 import { assertModuleEnabled, isModuleEnabled, mergeModuleConfig, moduleConfig } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, getSchoolSettings, type ContextRow } from '../school/policy.ts';
 import { rosterRows } from '../students/service.ts';
+import { isSecretBadge } from './card.ts';
 import { collectFacts, collectFactsMany, type FactsOptions } from './facts.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -476,7 +477,21 @@ export function classroomView(ctx: RequestContext, input: In<typeof C.classroomA
   const lessonAwards = rows
     .filter((a) => a.source === 'manual' && a.lessonId === inLesson?.id)
     .map((a) => ({ id: a.id, studentId: a.studentId, achievementId: a.achievementId, awardedAt: a.awardedAt, undoable: a.awardedBy === uid && now - a.awardedAt <= CLASSROOM_UNDO_MS }));
-  const autos = settings.announce === 'endOfLesson' ? rows.filter((a) => a.source === 'auto' && !a.quiet) : [];
+  const candidates = settings.announce === 'endOfLesson' ? rows.filter((a) => a.source === 'auto' && !a.quiet) : [];
+  // A Secret Student badge tells the class the teacher's private result of a child: never announced (D-356), whatever the order of the steps.
+  const secretIds = new Set(
+    (candidates.length
+      ? ctx.db
+          .select({ id: achievementDefinitions.id, category: achievementDefinitions.category, rule: achievementDefinitions.ruleJson })
+          .from(achievementDefinitions)
+          .where(inArray(achievementDefinitions.id, [...new Set(candidates.map((a) => a.achievementId))]))
+          .all()
+      : []
+    )
+      .filter(isSecretBadge)
+      .map((d) => d.id),
+  );
+  const autos = candidates.filter((a) => !secretIds.has(a.achievementId));
   const names = new Map(
     (autos.length
       ? ctx.db
