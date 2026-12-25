@@ -50,11 +50,12 @@ If your school has switched this on, the sign-in page of a computer or board sho
 - **Say yes only when you are standing at that screen and asked for the code yourself.** If somebody sends you such a code or a picture of it, press **No**: with your yes, their screen would be signed in as you. Matching characters alone prove nothing: a copied page can show somebody else's code together with its characters.
 - If the characters differ, press **No** and show a new code.
 - **Said yes to a screen that is not yours?** Whoever sat there could see and change what you can, and could copy your students' permanent links, which keep working. So do all of this at once:
-  1. On your phone press **Not my screen: sign it out**. If that page is gone, go on with step 2.
+  1. On your phone press **Not my screen: sign it out**. If that page is gone, go on with step 2. If your phone has been signed out meanwhile, it says that the screen may still be signed in: sign in again and press **Open “Where you are signed in”**.
   2. Open **Profile and PIN** → **Where you are signed in** and press **Sign out everywhere else**.
   3. Change your PIN under **Change your PIN**.
   4. Make new links for the students of your classes (**Student links** → **Emergency** → **Make a new link**, one student at a time) and hand out the new cards.
-  5. Tell your administrator.
+  5. If your school lets teachers add their own AI connections, look under **Profile and PIN** → **My assistant connections** and delete any that you did not add.
+  6. Tell your administrator.
 - It works for teacher accounts only, and a device in classroom mode cannot say yes for another screen.
 - As after any sign-in, open the classroom screen before you leave the computer to the class, so that your PIN protects the teacher area.
 
@@ -70,6 +71,7 @@ You stay signed in on a device for 90 days without use (a year at most), so a lo
 
 - **Sign out** next to a device signs that browser out; it has to sign in again. Nothing is deleted.
 - **Sign out everywhere else** (it asks first) signs out every browser except this one. Use it after a lost device, or after signing in on a computer you do not use every day. A classroom screen signed in as you (its row says **Classroom screen**) is signed out too. To sign out of this device press **Sign out** in the menu as usual.
+- On a screen that you signed in with your phone, **Sign out**, **Sign out everywhere else** and **Remove passkey** ask for your PIN first (or your password if you have no PIN), so that nobody at that screen can sign your phone out.
 - Signing out ends the session on the server, so the browser has to sign in again the next time it reaches the school's server. A classroom screen that is offline can still open its PIN-locked copy of the classroom (kept for at most 7 days) until it reconnects or that copy expires, so for a lost or stolen screen also change your PIN.
 - Signing out does not remove a passkey saved on a lost device: remove it under **Profile and PIN** → **Passkeys** (or ask your administrator), as described there.
 - Personal tokens for AI tools are a separate list (**AI tools** on the same page) and are not affected: revoke them there if a device with a token was lost.

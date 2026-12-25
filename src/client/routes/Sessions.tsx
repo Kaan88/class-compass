@@ -107,7 +107,7 @@ export function SessionsSection() {
   };
   return (
     <section className="cc-card cc-stack" aria-labelledby="sessions-title" data-testid="sessions">
-      <h2 id={SESSIONS_ANCHOR} className="cc-h2" tabIndex={-1} ref={heading}>
+      <h2 id={SESSIONS_ANCHOR} className="cc-h2" style={{ scrollMarginTop: '1.5rem' }} tabIndex={-1} ref={heading}>
         {t('sessions.title')}
       </h2>
       <p className="cc-muted">{t('sessions.explain')}</p>
