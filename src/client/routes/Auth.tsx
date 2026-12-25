@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearch, Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Auth from '../../shared/contracts/auth.ts';
+import { PHONE_APPROVE_PATH } from '../../shared/contracts/phoneSignIn.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
@@ -66,6 +67,8 @@ export function LoginPage() {
     }
   }
 
+  // A signed-out phone that scanned a screen's code (D-357): why it has to sign in, and what comes after.
+  const forScreen = search.next === PHONE_APPROVE_PATH ? <p data-testid="signin-for-screen">{t('phone.signInFirst')}</p> : null;
   if (passkeyChoices) {
     return (
       <AuthCard title={t('auth.signIn')}>
@@ -102,21 +105,23 @@ export function LoginPage() {
     if (resetInfo.data?.passwordsOff && resetInfo.data.emailLinkEnabled) {
       return (
         <AuthCard title={t('auth.signIn')}>
+          {forScreen}
           <p>{t('signin.noPasswords')}</p>
           {/* A passkey's list of accounts that ended (D-283) says why here. */}
           {error ? <Alert>{error}</Alert> : null}
           <Button variant="primary" size="big" onPress={() => setByEmail(true)}>
             {t('signin.emailMe')}
           </Button>
+          {resetInfo.data.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
           {resetInfo.data.googleSignInEnabled ? <GoogleSignIn /> : null}
           {resetInfo.data.passkeysEnabled ? <PasskeySignIn /> : null}
-          {resetInfo.data.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
           {resetInfo.data.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
         </AuthCard>
       );
     }
     return (
       <AuthCard title={t('auth.signIn')}>
+        {forScreen}
         <form onSubmit={submit} className="cc-stack">
           <TextField label={t('auth.login')} name="login" autoComplete={resetInfo.data?.passkeysEnabled ? AUTOFILL_TOKENS : 'username'} isRequired value={login} onChange={setLogin} autoFocus />
           <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" isRequired value={password} onChange={setPassword} />
@@ -126,6 +131,8 @@ export function LoginPage() {
             {t('auth.signIn')}
           </Button>
         </form>
+        {/* Right after the form (D-357): a classroom laptop's window ends before the other ways to sign in. */}
+        {resetInfo.data?.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
         {resetInfo.data?.emailResetEnabled ? (
           <Button variant="ghost" onPress={() => setForgot(true)}>
             {t('auth.forgot')}
@@ -140,7 +147,6 @@ export function LoginPage() {
         ) : null}
         {resetInfo.data?.googleSignInEnabled ? <GoogleSignIn /> : null}
         {resetInfo.data?.passkeysEnabled ? <PasskeySignIn /> : null}
-        {resetInfo.data?.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
         {resetInfo.data?.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
       </AuthCard>
     );

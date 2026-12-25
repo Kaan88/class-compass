@@ -12,6 +12,7 @@ import { ChangePasswordPage, LoginPage, ResetPasswordPage } from './routes/Auth.
 import { ClassroomPage } from './routes/Classroom.tsx';
 import { InvitePage, SignInLinkPage } from './routes/SignIn.tsx';
 import { GoogleReturnPage } from './routes/GoogleSignIn.tsx';
+import { ApproveScreenError } from './routes/PhoneSignIn.tsx';
 import { SsoReturnPage } from './routes/SsoSignIn.tsx';
 import { PrivacyPage } from './help/PrivacyPage.tsx';
 import { OAuthConsentPage, type ConsentSearch } from './routes/OAuthConsent.tsx';
@@ -235,6 +236,9 @@ const approveScreenRoute = createRoute({
     if (keepScreenToken(location.hash)) throw redirect({ to: PHONE_APPROVE_PATH, hash: '', replace: true });
     await requireSession({ context, location });
     return { token: screenToken() };
+  },
+  errorComponent: function ApproveScreenFailed() {
+    return <ApproveScreenError onRetry={() => void router.invalidate()} />;
   },
   component: function ApproveScreenRoute() {
     return <ApproveScreenPage token={approveScreenRoute.useRouteContext().token} />;

@@ -155,7 +155,7 @@ function PhoneSignInSection() {
         {t('users.phoneTitle')}
       </h2>
       <p>{t('users.phoneExplain')}</p>
-      <p className="cc-muted">{t('users.phoneRisk')}</p>
+      <p>{t('users.phoneRisk')}</p>
       <Toggle
         label={t('users.phoneSwitch')}
         isSelected={policy.phoneSignIn}
