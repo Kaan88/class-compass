@@ -34,7 +34,6 @@ export const isBuiltinTheme = isThemeKey;
  */
 export const SKELETON_KEYS: readonly BuiltinThemeKey[] = [
   'football',
-  'arena',
   'popstage',
   'strawberry-milk',
 ];

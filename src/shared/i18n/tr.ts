@@ -45,7 +45,7 @@ export const tr = {
   'theme.football.description': 'Papatyalı bir saha ve kalede kirpi Bramble.',
   'theme.football.mascot': 'Kirpi Bramble',
   'theme.arena': 'Arena',
-  'theme.arena.description': 'Sünger bloklu parlak bir saha ve yaprak kulaklı koşucu Tavi.',
+  'theme.arena.description': 'Yumuşak kenarlı, rengârenk bir oyun pisti ve yaprak kulaklı koşucu Tavi.',
   'theme.arena.mascot': 'Koşucu Tavi',
   'theme.popstage': 'Pop Sahnesi',
   'theme.popstage.description': 'Sahne ışıkları, kalpler, pırıltılar ve tavşan Luma.',

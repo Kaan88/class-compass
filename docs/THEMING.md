@@ -155,7 +155,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `border` | Quiet dividers and card outlines (decorative, no contrast rule). | – | `#c3b49c` | `#c4d8b8` | `#c9cfe0` | `#bbd5d7` | `#b5cbb4` | `#c5cce2` | `#d1c6d3` | `#f3c7dd` |
 | `border-strong` | Borders of inputs and controls (3:1 on surface). | on surface ≥ 3 | `#5b5140` | `#47604a` | `#4a5170` | `#405f6a` | `#557a63` | `#5d6b93` | `#7b6a8c` | `#a35c8d` |
 | `overlay` | Dim layer behind dialogs (usually translucent, #rrggbbaa). | – | `#14182b8c` | `#14182b8c` | `#14182b8c` | `#1234408c` | `#173d368c` | `#1824408c` | `#271e3b8c` | `#3a1f3c8c` |
-| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#51493829` | `#14182b1f` | `#14182b1f` | `#244b5429` | `#173d3624` | `#18244024` | `#271e3b24` | `#3a1f3c24` |
+| `shadow-color` | Colour of card and dialog shadows (usually translucent). | – | `#51493829` | `#14182b1f` | `#14182b1f` | `#244b5429` | `#173d3624` | `#18244029` | `#271e3b24` | `#3a1f3c24` |
 | `scene-scrim` | Panel behind headings and text that sit on a theme scene (S17a). Classroom text on it needs 7:1 (AAA). Optional in packages: then the package surface. | under text ≥ 7 | `#fffaf0` | `#ffffff` | `#ffffff` | `#fafdfd` | `#fffef8` | `#fffcf5` | `#fffcf7` | `#fff7fb` |
 
 #### Accent, focus and status
@@ -166,7 +166,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#244a3c` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
 | `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#ebddab` | `#efe2f7` | `#dfe7fb` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
 | `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
-| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#b25e00` | `#b25e00` | `#b25e00` | `#0f7a6b` |
+| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#b25e00` | `#182440` | `#b25e00` | `#0f7a6b` |
 | `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
 | `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |
 | `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` | `#80571b` | `#855114` | `#805015` | `#805311` | `#8a5100` |

@@ -7,14 +7,14 @@
     "tr": "Arena (kopya)"
   },
   "description": {
-    "en": "A bright foam-block court with Tavi the leaf-eared runner.",
-    "tr": "Sünger bloklu parlak bir saha ve yaprak kulaklı koşucu Tavi."
+    "en": "A bright play court with soft, curved rails and Tavi the leaf-eared runner.",
+    "tr": "Yumuşak kenarlı, rengârenk bir oyun pisti ve yaprak kulaklı koşucu Tavi."
   },
   "mascotName": {
     "en": "Tavi the court runner",
     "tr": "Koşucu Tavi"
   },
-  "base": "classroom",
+  "base": "arena",
   "colors": {
     "bg": "#edf1ff",
     "surface": "#fffcf5",
@@ -27,7 +27,7 @@
     "accent-strong": "#25358d",
     "accent-soft": "#dde3fb",
     "accent-text": "#ffffff",
-    "focus": "#b25e00",
+    "focus": "#182440",
     "success": "#176346",
     "success-soft": "#d8f0e4",
     "warning": "#805015",
@@ -37,7 +37,7 @@
     "danger-soft": "#fbe3e6",
     "on-strong": "#ffffff",
     "overlay": "#1824408c",
-    "shadow-color": "#18244024",
+    "shadow-color": "#18244029",
     "scene-scrim": "#fffcf5",
     "display-banner-bg": "#fff1d1",
     "display-banner-text": "#182440",
@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0,
-  "patternOpacity": 0.08,
+  "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
       "preset": "hop",
