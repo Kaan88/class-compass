@@ -693,6 +693,6 @@ Files are read on the school's own server only. Photos are read with text recogn
 
 ### The short tour
 
-The first time you open the teacher menu with a new account, a line asks **New here? See the main places in one minute.** Press **Show me** and a note points at one place after another: **Class setup**, **Profile and PIN**, **Open the classroom screen**, **Reports** and **Help**. **Next** and **Back** move through it; **Skip the tour** or the Esc key ends it. The page stays usable: you can press the button a note points at. **Not now** closes the line, and you are not asked again on any device.
+The first time you open the teacher menu with a new account, a line asks **New here? See the main places in one minute.** Press **Show me** and a note points at one place after another: **Profile and PIN**, **Class setup**, **Open the classroom screen**, **Reports** and **Help**. **Next** and **Back** move through it; **Skip the tour** or the Esc key ends it. The page stays usable: you can press the button a note points at, and when you come back to the teacher menu the tour goes on with the next place. Loading the page anew ends it. **Not now** closes the line, and you are not asked again on any device.
 
 To see the tour again, open **Help** and press **Show the tour** under the guide's title. The tour is never shown in classroom mode or while one of your lessons is running, so the class does not see it. If your account is older than the tour, you are not asked, but **Show the tour** works for you too.

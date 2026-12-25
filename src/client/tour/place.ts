@@ -66,7 +66,9 @@ export function atEdge(target: Box, note: Size, view: Size, inset: number): Spot
   const left = Math.max(inset, (view.width - width) / 2);
   const low = { left, top: view.height - height - inset };
   const high = { left, top: inset };
-  return hiddenOf(target, { ...high, width, height }, view) < hiddenOf(target, { ...low, width, height }, view) ? high : low;
+  // A control taller than the room beside the note: both edges hide about as much, and its top part is what a person knows it by.
+  const tall = target.height > view.height - height - 2 * inset && target.top >= 0;
+  return hiddenOf(target, { ...high, width, height }, view) + (tall ? height / 2 : 0) < hiddenOf(target, { ...low, width, height }, view) ? high : low;
 }
 
 /**

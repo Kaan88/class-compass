@@ -91,6 +91,7 @@ const shortProblems = (page: Page) =>
     const free = Math.round(bottom - top);
     // All of it, or, where it is taller than the room above three lines of large words, a good part from its top.
     const need = Math.min(t.height, h * 0.28);
+    if (!beside && n.top <= t.top + 1 && n.bottom > t.top + 1) out.push('the top of the control is covered');
     if (free < need - 1 || t.top < -1) out.push(`${free} of ${Math.round(t.height)} px of the control to see (top ${Math.round(t.top)})`);
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth) out.push('sideways scroll');
     return out;
@@ -316,7 +317,7 @@ for (const lang of ['en', 'tr'] as const) {
         await again();
         const note = p.getByTestId('tour');
         await expect(note).toHaveAttribute('data-stop', 'goal');
-        expect(await placeProblems(p)).toEqual([]);
+        await expect.poll(() => placeProblems(p)).toEqual([]);
         await shot(p, `child-${layout}-${lang}-1-goal`);
         await note.getByRole('button', { name: w.next, exact: true }).click();
         await expect(note).toHaveAttribute('data-stop', 'tile');
