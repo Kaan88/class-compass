@@ -29,6 +29,7 @@ import { TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconCheck, IconMask, IconSync, IconUndo } from '../../ui/icons.tsx';
 import { motionMode, useThemeSound } from '../../themes/index.tsx';
 import { celebrate as startCelebration } from '../../themes/Celebration.tsx';
+import { takeBackCelebration } from '../../themes/celebrationQueue.ts';
 import { revealCue, type RevealStep } from '../../themes/sequences.ts';
 import { useDisplay } from '../../lib/display.ts';
 import { PanelHead } from '../../ui/Layout.tsx';
@@ -225,8 +226,8 @@ function SelectionCard({ lesson, sel, index, late, onRecord }: { lesson: LessonS
             if (v) {
               setCelebrate((n) => n + 1);
               // Full-screen celebration; sounds only when the class and this device allow them (THM-5).
-              startCelebration(t('secret.wellDone', { name: sel.student.fullName }));
-            }
+              startCelebration(t('secret.wellDone', { name: sel.student.fullName }), { cause: sel.selectionId });
+            } else takeBackCelebration(sel.selectionId);
           }}
         />
       )}

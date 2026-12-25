@@ -35,12 +35,12 @@ export const PHONE = { width: 390, height: 844, scale: 2 } as const;
 
 export const THEMES = ['explorer', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const;
 /**
- * Screen kinds the tool cannot shoot yet, with the stage that brings them: the celebration needs S56c's
- * e2e trigger, and the hall board has no mockup (each theme's first render is the owner's, S57).
+ * Screen kinds the tool cannot shoot yet, with the stage that brings them: the hall board has no mockup (each
+ * theme's first render is the owner's, S57).
  */
-const NEEDS: Partial<Record<ReviewKind, string>> = { celebration: 'S56c', freeRect: 'S56c', hallBoard: 'S57 (owner sign-off)' };
+const NEEDS: Partial<Record<ReviewKind, string>> = { hallBoard: 'S57 (owner sign-off)' };
 /** Kinds the spec shoots today. */
-export const SHOT_KINDS: ReadonlySet<ReviewKind> = new Set(['board', 'closeup', 'phone', 'endLesson', 'emptyState', 'picker']);
+export const SHOT_KINDS: ReadonlySet<ReviewKind> = new Set(['board', 'closeup', 'phone', 'celebration', 'freeRect', 'endLesson', 'emptyState', 'picker']);
 
 const row = (theme: string, kind: ReviewKind, level: ReviewLevel, refs: readonly string[], compare: ReviewScreen['compare'], counter: number, suffix = ''): ReviewScreen => ({
   id: `${theme}-${kind}-${level}${suffix}`,
@@ -136,6 +136,8 @@ const CLOCK_KINDS: ReadonlySet<ReviewKind> = new Set(['board', 'closeup', 'celeb
 const CONTENT_DIFFERENCES: Partial<Record<ReviewKind, string>> = {
   board: "star totals and counts on the cards, the quote of the day (the spike's database and seed were not kept)",
   closeup: "star totals and counts on the cards (the spike's database and seed were not kept)",
+  celebration: "star totals and counts on the cards, the quote of the day (the spike's database and seed were not kept)",
+  freeRect: 'the quote of the day',
 };
 
 /**

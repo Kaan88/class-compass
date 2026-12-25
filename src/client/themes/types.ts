@@ -199,6 +199,8 @@ export interface ThemeDefinition {
    */
   stripStrength?: number;
   stripPosition?: number;
+  /** How each `ambient.sprites` picture moves, by its index (S56c, D-327): across the screen, or slowly up. Left out: across. */
+  ambientPaths?: readonly ('drift' | 'rise')[];
   /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. */
   derivedTokens?: Partial<DerivedOnlyColors>;
   /**

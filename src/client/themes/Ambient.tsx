@@ -13,13 +13,21 @@
  *   the still frame without a reload.
  * - The particle count follows the screen area (`density` is for 1920×1080), so a phone gets fewer.
  * - Colours are theme tokens read from the CSS variables at run time (never raw colours in code).
+ *
+ * A picture theme (S56c, D-327) has no canvas: its `ambient.sprites` move slowly by CSS transforms, at Full
+ * and with full motion only (nothing at all otherwise), paused while the page is hidden, and clipped to the
+ * free space around the solid boxes, so no sprite ever passes under text or a control (THM-8).
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { freeRects } from '../../domain/themePlacement.ts';
 import { AMBIENT_COLORS, AMBIENT_SIZE_PX, AMBIENT_SPEED_PX, type AmbientSpec } from '../../shared/themePackage/engine.ts';
 import { AMBIENT_LIMITS } from '../../shared/themePackage/limits.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { useDisplay, useReducedMotion } from '../lib/display.ts';
-import { motionMode, useTheme } from './index.tsx';
+import { motionMode, useDecoLevel, useTheme } from './index.tsx';
+import { slotSprites, solidRects, watchLayout } from './placement.ts';
+import { SOLID_SELECTOR } from './solid.ts';
+import type { ThemeDefinition } from './types.ts';
 
 /** Highest backing-store ratio of the ambient canvas (the classroom PC's 1.25 is below it). */
 export const AMBIENT_MAX_DPR = 2;
@@ -192,6 +200,65 @@ export function startAmbient(canvas: HTMLCanvasElement, spec: AmbientSpec, mode:
   };
 }
 
+const subscribeHidden = (fn: () => void) => {
+  document.addEventListener('visibilitychange', fn);
+  return () => document.removeEventListener('visibilitychange', fn);
+};
+const isHidden = () => document.visibilityState === 'hidden';
+
+/** Where the sprites travel, how long they take and how big they are: few, slow and spread out. */
+const LANES = [
+  { across: '14%', up: '9%', size: 60, seconds: 74 },
+  { across: '58%', up: '88%', size: 48, seconds: 91 },
+  { across: '34%', up: '62%', size: 54, seconds: 83 },
+  { across: '76%', up: '30%', size: 42, seconds: 102 },
+] as const;
+
+/** The sprites of a picture theme (S56c, D-327): transforms only, clipped to the free space. */
+function PictureAmbient({ sprites, paths, contained }: { sprites: readonly string[]; paths: ThemeDefinition['ambientPaths']; contained: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [clip, setClip] = useState('');
+  const hidden = useSyncExternalStore(subscribeHidden, isHidden, () => false);
+  useLayoutEffect(() => {
+    const layer = ref.current;
+    if (!layer) return;
+    const measure = () => setClip(freeRects({ w: layer.clientWidth, h: layer.clientHeight }, solidRects(layer)).map((r) => `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}z`).join(''));
+    measure();
+    return watchLayout(document.body, () => document.querySelectorAll(SOLID_SELECTOR), measure);
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={`cc-ambient cc-ambient--pictures${contained ? ' cc-ambient--contained' : ''}`}
+      style={{ clipPath: `path('${clip || 'M0 0'}')` }}
+      aria-hidden="true"
+      data-testid="theme-ambient"
+      data-mode="full"
+      data-preset="pictures"
+      data-running={hidden ? 'false' : 'true'}
+    >
+      {LANES.map((lane, i) => {
+        const at = i % sprites.length;
+        const path = paths?.[at] ?? 'drift';
+        return (
+          <img
+            key={i}
+            className={`cc-ambient__sprite cc-ambient__sprite--${path}`}
+            src={sprites[at]}
+            width={lane.size}
+            height={lane.size}
+            alt=""
+            decoding="async"
+            draggable={false}
+            // A negative delay: each one is already on its way, at its own place, when the screen opens.
+            style={{ ...(path === 'drift' ? { top: lane.across } : { left: lane.up }), animationDuration: `${lane.seconds}s`, animationDelay: `${-(12 + i * 23)}s` }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * The ambient layer of the active theme (or of `theme`). `motion` overrides the class switch (the
  * Admin → Themes preview's Motion on/off); `contained` keeps it inside a positioned preview box.
@@ -205,6 +272,7 @@ export function ThemeAmbient({ theme, contained = false, motion }: { theme?: The
   const ref = useRef<HTMLCanvasElement>(null);
   const spec = def.ambient && def.ambient.preset !== 'none' ? def.ambient : null;
   const mode: AmbientMode = motion ?? (!reduced && motionMode(display) === 'full' ? 'full' : 'still');
+  const level = useDecoLevel(theme);
   const specKey = spec ? JSON.stringify(spec) : '';
   useEffect(() => {
     const canvas = ref.current;
@@ -212,6 +280,10 @@ export function ThemeAmbient({ theme, contained = false, motion }: { theme?: The
     return startAmbient(canvas, spec, mode);
     // The spec object may be rebuilt with the same content; restart only when it really changed.
   }, [specKey, mode, def.key]);
+  if (def.pictures) {
+    const sprites = mode === 'full' ? slotSprites(def, 'ambient.sprites', level) : [];
+    return sprites.length ? <PictureAmbient sprites={sprites} paths={def.ambientPaths} contained={contained} /> : null;
+  }
   if (!spec) return null;
   return <canvas ref={ref} className={`cc-ambient${contained ? ' cc-ambient--contained' : ''}`} aria-hidden="true" data-testid="theme-ambient" data-mode={mode} data-preset={spec.preset} />;
 }

@@ -344,3 +344,39 @@ export async function drawSkeleton(target: Page | BrowserContext, theme: string)
     }
   });
 }
+
+/**
+ * Calls a function of the page's own loaded app modules (S56c, D-326): the built chunks are imported again
+ * by their address, which gives the very instances the page runs, and the function is known by its source
+ * (exports are renamed in a build). So a test needs no global on `window` and no switch in the app. Exactly
+ * one function must match.
+ */
+async function callAppFunction(page: Page, source: string, arg: unknown): Promise<void> {
+  const found = await page.evaluate(
+    async ({ source, arg }) => {
+      // Every chunk is in the page as its entry script or a preload (a lazy one adds its own preload).
+      const urls = [...new Set([...document.querySelectorAll('script[type="module"][src], link[rel="modulepreload"]')].map((e) => (e as HTMLScriptElement).src || (e as HTMLLinkElement).href))];
+      const hits = new Set<(a: unknown) => void>();
+      for (const url of urls) {
+        const mod = (await import(url)) as Record<string, unknown>;
+        for (const f of Object.values(mod)) if (typeof f === 'function' && new RegExp(source, 'u').test(Function.prototype.toString.call(f))) hits.add(f as (a: unknown) => void);
+      }
+      const patches = arg && typeof arg === 'object' && 'patches' in arg ? new Map(Object.entries(arg.patches as object)) : null;
+      if (hits.size === 1) [...hits][0]!(patches ? { ...(arg as object), patches } : arg);
+      return hits.size;
+    },
+    { source, arg },
+  );
+  expect(found, `functions of the page matching ${source}`).toBe(1);
+}
+
+/** Starts a celebration on this page, as a give or a new achievement does (`celebrate()` in `themes/Celebration.tsx`). */
+export const celebrateOn = (page: Page, message: string | null = null) => callAppFunction(page, String.raw`\(\{id:[\w$]+,message:[\w$]+,causes:typeof `, message);
+
+/**
+ * Shows a picture theme on a page that has no review signal of its own (the student page, the hall board):
+ * the review store's state is set directly (`setReviewState`). The classroom takes the same patches through
+ * `GET /api/auth/me` (S56a). Picture URLs must be under `/__review-art/`; the test serves them.
+ */
+export const reviewThemeOn = (page: Page, patches: Record<string, unknown>) =>
+  callAppFunction(page, String.raw`^function [\w$]*\(([\w$]+)\)\{[\w$]+=\1[,;][\w$]+\.clear\(\)`, { on: true, level: null, patches });

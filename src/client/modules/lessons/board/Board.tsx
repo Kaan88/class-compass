@@ -123,8 +123,9 @@ export function BoardRows({
                   data-fill={BOX_CATALOGUE[b.key].defaultPlace === 'dock' ? '' : undefined}
                   style={{ ['--cc-box-w' as string]: String(b.w) }}
                 >
-                  {/* S56a (D-320): a box's content is solid (nothing decorative under it); the dock marks itself. */}
-                  <div className="cc-lesson-box__body" inert={editing ? true : undefined} data-cc-solid={dockRow ? undefined : ''}>
+                  {/* S56a (D-320): a box's content is solid (nothing decorative under it); the dock marks itself, and so do
+                      the students box's heading line and cards (S56c: hidden students leave free space, D-326). */}
+                  <div className="cc-lesson-box__body" inert={editing ? true : undefined} data-cc-solid={dockRow || b.key === 'core.students' ? undefined : ''}>
                     {dockRow && editing ? null : <BoxContent boxKey={b.key} layout={layout} context={context} lesson={lesson} onEnd={onEnd} />}
                   </div>
                   {/* Theme frame (S17a, D-166; picture themes S56b, D-324): decorative layers beside the content; none while editing. */}

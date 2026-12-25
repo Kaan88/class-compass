@@ -19,6 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { board as boardEndpoint, exchangeBoardLink, type Board, type BoardPlace } from '../../shared/contracts/superSpeakers.ts';
 import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
 import { ApiError, call, callConditional } from '../lib/api.ts';
+import { useAudience } from '../lib/audience.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { readTestSignal } from '../lib/testSignal.ts';
@@ -236,6 +237,8 @@ const podiumKey = (b: Board) => b.places.map((p) => `${p.rank}:${p.points}:${p.s
 
 function BoardView({ board, live }: { board: Board; live: boolean }) {
   const { t, locale } = useI18n();
+  // Only while this board shows, not over "link gone" or "switched off" (S56c, D-326). Its words name nobody.
+  useAudience('screen', 'hall-board');
   const key = podiumKey(board);
   const previous = useRef<string | null>(null);
   const [changed, setChanged] = useState(0);
@@ -349,7 +352,8 @@ export function BoardApp({ token }: { token: string | null }) {
   const gone = useCallback(() => setPhase('gone'), []);
   const { board, live } = useLiveBoard(phase === 'ready', gone);
   const locale: Locale = board?.language ?? 'en';
-  useEffect(() => {
+  // A layout effect: the theme is set before the podium below celebrates in the same render (S56c, D-326).
+  useLayoutEffect(() => {
     readTestSignal(board);
     if (board) setDisplay({ theme: board.theme, locale: board.language, classSounds: board.sound, classAnimations: true });
   }, [board]);

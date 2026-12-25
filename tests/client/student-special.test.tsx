@@ -22,6 +22,7 @@ import { preloadWritingScreens } from '../../src/client/student/sections.tsx';
 import { LISTEN_START_WAIT_MS, partsOf, startReading } from '../../src/client/student/listen.ts';
 import { voiceFor } from '../../src/client/student/listenVoice.ts';
 import { setSaveFailure } from '../../src/client/student/run.ts';
+import { audienceNow } from '../../src/client/lib/audience.ts';
 import { clearAllToasts } from '../../src/client/lib/toast.ts';
 import { setDisplay } from '../../src/client/lib/display.ts';
 import { en, tr } from '../messages.ts';
@@ -354,10 +355,13 @@ describe('Leave, the left page and loading (UX-10, STU-1, D-275)', () => {
     fireEvent.click(within(ask).getByRole('button', { name: en['student.leaveNo'] }));
     expect(ended).toBe(0);
     expect(screen.getByTestId('student-page')).toBeTruthy();
+    // Leaving is a new audience: a celebration that waits is not shown to the next child (S56c, D-326).
+    const child = audienceNow();
     fireEvent.click(screen.getByTestId('student-leave'));
     await act(async () => fireEvent.click(within(screen.getByTestId('inline-confirm')).getByRole('button', { name: en['student.leaveYes'] })));
     const left = await screen.findByTestId('student-left');
     expect(ended).toBe(1);
+    expect(audienceNow()).not.toBe(child);
     const title = within(left).getByRole('heading', { level: 1 });
     expect(title.textContent).toBe(en['student.left.title']);
     expect(left.textContent).toContain(en['student.left.body']);

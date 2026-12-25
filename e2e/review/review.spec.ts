@@ -34,7 +34,7 @@ import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { DEFAULT_THEME, drawnKey, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
-import { api, drawSkeleton, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
+import { api, celebrateOn, drawSkeleton, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
 import { FIXTURES, PHONE_FIXTURES, type ReviewPatchJson } from './fixtures.ts';
 import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
@@ -256,7 +256,17 @@ test.describe('theme review sheets (S56a, D-323)', () => {
             await page.getByRole('button', { name: 'End lesson', exact: true }).click();
             await expect(page.getByTestId('end-lesson')).toBeVisible();
           }
+          if (s.kind === 'freeRect') {
+            await page.getByRole('button', { name: 'Hide students', exact: true }).click();
+            await expect(page.locator('.cc-student-card')).toHaveCount(0);
+          }
           await settle(page);
+          if (s.kind === 'celebration' || s.kind === 'freeRect') {
+            // Under reduced motion (this tool's setting) it is one still picture, so the shot has no best moment (S56c, D-326).
+            await celebrateOn(page);
+            await expect(page.getByTestId('celebration')).toBeVisible();
+            await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+          }
           if (s.kind === 'closeup') {
             const b = (await page.locator('[data-box="routine"]').first().boundingBox())!;
             shot = await page.screenshot({ clip: { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), width: b.width + 36, height: b.height + 36 } });

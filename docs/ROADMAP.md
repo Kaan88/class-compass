@@ -810,9 +810,10 @@ device or the owner's look stays open until a person did it.
 - [x] Visual gate: stage close-ups and edge presets match; Strawberry Milk's card options matched or improved
 
 **S56c Placement engine** (D-326, D-327; THM-8)
-- [ ] Top band only in the measured free zone; celebrations in the largest free rectangle or the ≤ 1.5 s moment with `celebration-scrim`, on the board, the student page and the hall board
-- [ ] Picture ambient (Full and full motion only); composite check of text and control boxes
-- [ ] Visual gate: celebration moment, free rectangle, band and phone; negatives absent
+- [x] Top band only in the measured free zone; celebrations in the largest free rectangle or the ≤ 1.5 s moment with `celebration-scrim`, on the board, the student page and the hall board
+- [x] Picture ambient (Full and full motion only); composite check of text and control boxes
+- [x] Visual gate: celebration moment, free rectangle, band and phone; negatives absent (by the builder agent, on the review fixtures; the owner's look at each theme stays with S57). On a phone the centred moment may cover dimmed buttons for its 1.4 s; taps pass through
+- [x] Review fixes: fast celebrations wait their turn without flashing (at most three, 10 s, and only for the class, lesson and account they were made for), the words always whole on the screen, sprites leave when a box comes, the band from a gap of 330 px
 
 **S56d Picture surfaces** (D-328)
 - [x] Counter pieces at Full, surface texture, student strip and idle mascot, app-sized illustration slots, hall board backdrop, print and forced colours

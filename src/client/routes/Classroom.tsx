@@ -20,6 +20,7 @@ import * as School from '../../shared/contracts/school.ts';
 import { DEFAULT_THEME } from '../../shared/themes.ts';
 import { formatDate, pickText, type MessageKey } from '../../shared/i18n/index.ts';
 import { call } from '../lib/api.ts';
+import { useAudience } from '../lib/audience.ts';
 import { useClassLocale } from '../lib/classroomPrefs.ts';
 import { setDisplay, useDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
@@ -208,6 +209,10 @@ function ClassroomScreen({
   }, []);
   const queuedStart = useQueuedStart(active?.id ?? null, me?.id ?? null);
   const queuedEnd = useQueuedEnd(active?.id ?? null, me?.id ?? null);
+  const endQueued = Boolean(lesson && queuedEnd && queuedEnd.lessonId === lesson.id);
+  const lessonRunning = Boolean(lesson && active) && mode.kind !== 'summary' && !endQueued;
+  // Celebrations belong to this class and its running lesson, and to this screen (S56c, D-326).
+  useAudience('screen', `classroom:${active?.id ?? ''}:${(lessonRunning && lesson?.id) || ''}`);
   // A new build of the app is loaded only at a quiet moment, never with a lesson on screen.
   useClassroomScreen(lesson && mode.kind !== 'summary' ? 'lesson' : mode.kind === 'idle' ? 'idle' : 'flow');
   const startedFromQueue = (contextId: string) => async () => {
@@ -344,8 +349,6 @@ function ClassroomScreen({
 
   // Full screen while a lesson runs; Leave full screen whenever the page is in full screen, in any mode
   // (S18, D-167); hidden where the browser has none.
-  const endQueued = Boolean(lesson && queuedEnd && queuedEnd.lessonId === lesson.id);
-  const lessonRunning = Boolean(lesson && active) && mode.kind !== 'summary' && !endQueued;
   const tools = (
     <>
       <OutboxSaveBadge />

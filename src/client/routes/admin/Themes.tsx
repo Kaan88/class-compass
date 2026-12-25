@@ -500,7 +500,7 @@ export function ThemePackagePreview({
           {section('board', t('themes.preview.board'), <BoardSample />)}
           {section('celebration', t('themes.preview.celebration'), (
             <>
-              <CelebrationPreview play={celebrate} />
+              <CelebrationPreview key={def.key} play={celebrate} />
               <Button onPress={() => setCelebrate((n) => n + 1)}>
                 <IconPlay />
                 {t('themes.preview.playCelebration')}

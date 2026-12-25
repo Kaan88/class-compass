@@ -5,7 +5,8 @@ import * as Auth from '../../shared/contracts/auth.ts';
 import { call } from '../lib/api.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { setDisplay, useDisplay } from '../lib/display.ts';
-import { useMe } from '../lib/session.ts';
+import { useAudience } from '../lib/audience.ts';
+import { isLocked, useMe } from '../lib/session.ts';
 import { signedOutLocale, useStoredSignedOutLocale } from '../lib/signedOutLocale.ts';
 import { buttonClass } from '../ui/Button.tsx';
 import { EmptyState, Toaster } from '../ui/Feedback.tsx';
@@ -32,6 +33,8 @@ export function RootLayout() {
   const locale = me?.locale ?? stored ?? signedOutLocale(signInInfo.data?.defaultLocale);
   const textScale = me?.textScale ?? 100;
   const classScreen = useDisplay().classScreen;
+  // Another account, a sign-out, an ended session or the lock: a celebration that waits is dropped (S56c, D-326).
+  useAudience('account', me ? `${me.id}:${isLocked(me) ? 'locked' : 'open'}` : '');
   useKeepPictures();
   useEffect(() => {
     setDisplay({ locale, textScale });

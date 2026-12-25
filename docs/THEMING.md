@@ -595,6 +595,9 @@ The presets and their default colour tokens (generated from `src/shared/themePac
 - It runs only with full motion: with the class animation switch off or reduced motion it draws
   **one still frame**, also when reduced motion is switched on while the page is open. It is not part of the celebrations and dims while one is on screen. It is
   silent.
+- A picture theme has no canvas: its `ambient.sprites` move slowly in the space around the boxes, at Full
+  with full motion only, and are absent otherwise (S56c, D-327). The definition's optional `ambientPaths`
+  says for each sprite whether it crosses sideways (`drift`) or upwards (`rise`).
 
 ### Sets
 
@@ -825,6 +828,20 @@ and fireworks with full motion; one `softChime` with reduced motion or animation
 sound switches in every row. The overlay has
 `pointer-events: none` and `role="status"` with the message, so it never blocks the teacher.
 
+**In a picture theme** (S56c, D-326) there are no fireworks and nothing covers a text or a control: the
+mascot and the message stand in the largest free rectangle of the screen for the same ~2.5 s, with
+`celebration.sprites` on free spots. Where no rectangle holds a mascot of 140 px it is a moment of 1.4 s:
+the whole screen under the `celebration-scrim` token, mascot and message in the middle. With reduced motion
+both are still pictures. The classroom, the student page, the hall board and the preview follow the same rule.
+Celebrations that come while one is on screen are shown after it, never as flashes: at most three wait, none
+longer than 10 s, and none once the class, the lesson, the screen or the account has changed. One that waits
+sounds with its picture. The message is always whole, in smaller letters when it is long.
+
+**The top band** (`topBand`, Full, S56c, D-326) is no part of a celebration but follows the same idea: it is
+drawn only in a gap of at least 330 px between the texts and controls of the classroom's top bar, faded over
+48 px at both ends; otherwise the bar is plain in the `band` colour. The picture keeps its right edge, so its
+right 306 px must look complete alone.
+
 The Secret Student reveal (`modules/secret/SecretPanel.tsx`) is a sequence built the same way: a
 state machine (countdown 3-2-1 → drum roll → cards one by one → fanfare) driven by timeouts, with a
 "Show at once" button; with animations off it is skipped. Its cues come from `revealCue(mode, step)`:
@@ -897,6 +914,7 @@ is never raw CSS from a package.
 
 **New celebration trigger** — call `celebrate(t('…'))` after the action succeeded (or optimistically
 with the action). Do not celebrate on page load or on a poll: only on a teacher's action on this screen.
+Pass `{ cause: <award ids> }`, and `{ place }` from `celebrationPlace()` when the call waits for the server (D-326).
 
 **Do not** branch on `theme.key`, put colour literals outside token files, loop or repeat sounds,
 play anything louder than gain 0.3, start audio before the first user gesture, render package art as

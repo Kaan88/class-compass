@@ -572,7 +572,7 @@ accent is the only frame picture.
 - Moment: `A/shots4/deepsea-celebration.png`, `A/shots4/explorer-pictures-celebration.png`. Match the layout; improve the scrim (theme shade, not grey).
 - Free rectangle: `A/shots4/arena-celebration-students-hidden.png`: side by side, nothing covered.
 - Band: plain at 1536 for every theme; soft-faded at 1920×1080 where the free zone allows.
-- Phone: the moment on the Deep Sea phone layout; nothing over the greeting, avatar or buttons.
+- Phone: the moment on the Deep Sea phone layout; nothing over the greeting, avatar or buttons outside the moment. (Decided in S56c, D-326: the centred moment itself may cover dimmed buttons for its 1.4 s; taps pass through.)
 - Negatives: `A/shots3/football-celebration.png`, `A/shots3/explorer-pictures-student-phone.png`, the band in `A/shots3/explorer-pictures-classroom-full.png`.
 
 **Docs and ROADMAP.** CONVENTIONS "Celebrations": the placement rule on every screen that celebrates. REQUIREMENTS THM-8. Tick S56c boxes.
@@ -582,6 +582,16 @@ accent is the only frame picture.
 - **D-327** Picture ambient: CSS sprites, Full and full motion only, paused when hidden, dimmed in celebrations.
 
 **Deploy.** Test site after review; production may take it (inert for v1 themes).
+
+**Done (S56c, 2026-12-25, waiting for review).** Built as scoped (D-326, D-327); no picture is committed and themes without `pictures` draw as before. Choices beyond the scope text:
+- The band measures what the bar holds (texts, controls, icons), not its solid blocks, which grow into the free space.
+- The students box's marker moved from the whole box to its heading line and cards; otherwise hidden students would leave no free place.
+- `ThemeDefinition` gains the optional `ambientPaths` (`drift` or `rise` per ambient sprite) for S57.
+- No mount of `CelebrationLayer` changed.
+- The band needs a gap of 330 px, fades and clear space included, not 240 px: at 240 px the bar would not stay plain at 1536 px. So at 1920×1080 the band shows with about half of the English and a quarter of the Turkish quotes of the day (3-A English; a longer subject less often, a three-letter one also now and then at 1536 px). S57 should judge the band with a quote that leaves the gap, and draw its art so that the right 306 px stand alone.
+- Celebrations that come fast wait for their turn in the same layer: at most three, for at most 10 s, and only while the class, lesson, screen and account stay the same; the words always fit the screen (review fixes, D-326).
+- On the student page the composite check leaves out headings that stand on the page itself (their ground is the faint pattern, S56a).
+- Open: the timing of `findFreeSpot` on the classroom PC (a device box).
 
 ---
 

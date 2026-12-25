@@ -43,6 +43,7 @@ import { IconBack, IconCheck, IconCloudOff, IconDoor, IconHelp, IconLink, IconNe
 import { Avatar } from '../ui/Students.tsx';
 import { ThemeBackdrop } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
+import { useAudience } from '../lib/audience.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
 import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
@@ -506,6 +507,10 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     sectionsOf.flatMap((s) => s.sections.flatMap((x) => (x.key === 'classPoints' ? [{ data: x.data }] : []))),
     q.data?.language ?? null,
   );
+  // A celebration belongs to this child's page: it ends when the child leaves, the link stops, or the device
+  // opens another child's (S56c, D-326).
+  const linkGone = q.error instanceof ApiError && q.error.status === 401;
+  useAudience('screen', q.data && !linkGone ? `student:${q.data.student.fullName}:${q.data.student.avatarHue}` : '');
   // Every screen change (not the first one) starts at the top with the focus on the screen's h1.
   const { screen, step } = nav.nav;
   // The well-done card (S47c) is a screen of its own for the focus: its title, then the screen's under it.
@@ -561,7 +566,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
 
   // Only a refused link (401) takes the page away. A refetch that fails for another reason (the connection dropped, a busy server)
   // keeps the screen the child is on, with what they typed; a first load that fails offers "Try again" (FR2).
-  if (q.error instanceof ApiError && q.error.status === 401)
+  if (linkGone)
     return (
       <>
         {bar('none')}
