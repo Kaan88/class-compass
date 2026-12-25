@@ -2,7 +2,8 @@
  * D-357: a teacher signs in on a classroom screen with a signed-in phone. Two browsers: the screen
  * (1536 × 703, a common classroom laptop's window) and a phone. The QR code is read from the screen's
  * picture, as a camera would. The yes, the no, a code of another screen, a code that ran out, a phone that
- * must sign in first, a device in classroom mode and an administrator. The school's switch is put back off.
+ * must sign in first, a device in classroom mode and an administrator; a screen that is not the teacher's and
+ * tries to sign the teacher's phone out, and an answer that is cut off on its way to the screen. The school's switch is put back off.
  * With PHONE_SHOTS_DIR set the main screens are also saved there. Fictional demo accounts only.
  */
 import fs from 'node:fs';
@@ -280,6 +281,124 @@ for (const [lang, m, locale] of [['en', en, 'en-GB'], ['tr', tr, 'tr-TR']] as co
     }
   });
 }
+
+test('a screen won by a relayed code cannot sign the teacher out, and the teacher ends it from the phone (N1)', async ({ browser }) => {
+  await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });
+  const attacker = await newScreen(browser);
+  const phone = await newPhone(browser);
+  try {
+    await login(phone, 'english');
+    const shown = await showCode(attacker);
+    await phone.goto(shown.url);
+    await sayYes(phone);
+    await expect(phone.getByText(en['phone.screenSignedIn'])).toBeVisible();
+
+    // The attacker goes for the teacher's phone: without the PIN nothing happens, by the page or by the API.
+    await attacker.goto('/teacher/profile');
+    const section = attacker.getByTestId('sessions');
+    const mine = (await api(attacker, 'GET', '/api/auth/sessions')).body as { proof: string; sessions: Array<{ id: string; current: boolean }> };
+    expect(mine.proof).toBe('pin');
+    const bare = await api(attacker, 'POST', '/api/auth/sessions/end-others', { currentSessionId: mine.sessions.find((s) => s.current)!.id });
+    expect([bare.status, bare.body.error.details.reason]).toEqual([400, 'PHONE_PIN_NEEDED']);
+    await section.getByRole('button', { name: en['sessions.signOutOthers'] }).click();
+    const dialog = attacker.getByRole('dialog');
+    await dialog.getByLabel(PHONE_FIELD).fill('0000');
+    await dialog.getByRole('button', { name: en['sessions.signOutOthers'] }).click();
+    await expect(dialog.getByText(new RegExp(`^${en['pin.wrong']}`, 'u'))).toBeVisible();
+    await expect(dialog.getByLabel(PHONE_FIELD)).toBeFocused();
+    await axe(attacker);
+    await fits(attacker);
+    await shot(attacker, 'screen-sign-out-others-en', false);
+    await dialog.getByRole('button', { name: en['common.cancel'] }).click();
+    // One device asks as well.
+    await section.getByRole('button', { name: /^Sign out / }).first().click();
+    await expect(attacker.getByRole('dialog').getByLabel(PHONE_FIELD)).toBeVisible();
+    expect((await api(phone, 'GET', '/api/auth/me')).status).toBe(200);
+
+    // The teacher's way back is still there.
+    await phone.getByRole('button', { name: en['phone.undo'] }).click();
+    await expect(phone.getByText(en['phone.signedOut'])).toBeVisible();
+    await signedOut(attacker);
+  } finally {
+    await attacker.context().close();
+    await phone.context().close();
+  }
+});
+
+for (const [lang, m, locale] of [['en', en, 'en-GB'], ['tr', tr, 'tr-TR']] as const) {
+  test(`the phone was signed out after its yes: it says that the screen may still be signed in, through the sign-in, and one press opens the list (N1, ${lang})`, async ({ browser }) => {
+    await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });
+    const attacker = await newScreen(browser, locale);
+    const phone = await newPhone(browser, locale);
+    try {
+      await login(phone, 'english');
+      await api(phone, 'PATCH', '/api/auth/preferences', { locale: lang });
+      const shown = await showCode(attacker, m);
+      await phone.goto(shown.url);
+      await sayYes(phone, m);
+      await expect(phone.getByText(m['phone.screenSignedIn'])).toBeVisible();
+      // Somebody who also saw the PIN signs the phone out.
+      const mine = (await api(attacker, 'GET', '/api/auth/sessions')).body.sessions as Array<{ id: string; current: boolean }>;
+      expect((await api(attacker, 'POST', '/api/auth/sessions/end-others', { currentSessionId: mine.find((s) => s.current)!.id, pin: PIN })).status).toBe(200);
+      await signedOut(phone);
+
+      await phone.getByRole('button', { name: m['phone.undo'] }).click();
+      await expect(phone).toHaveURL(/\/login\?next=%2Fapprove-screen$/u);
+      await expect(phone.getByTestId('signin-screen-left')).toContainText(m['phone.maybeSignedIn']);
+      await fits(phone);
+      await axe(phone);
+      await shot(phone, `phone-left-login-${lang}`);
+      await phone.getByLabel(/^(Username|Kullanıcı adı)$/u).fill('english');
+      await phone.getByLabel(/^(Password|Şifre)$/u).fill(PASSWORD);
+      await submitSignIn(phone);
+      await expect(phone.getByTestId('approve-left')).toContainText(m['phone.maybeSignedIn']);
+      await fits(phone);
+      await axe(phone);
+      await shot(phone, `phone-left-${lang}`);
+
+      // One press: the list, in view, with the screen in it.
+      await phone.getByRole('link', { name: m['phone.openSessions'] }).click();
+      const heading = phone.getByRole('heading', { name: m['sessions.title'] });
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await shot(phone, `phone-left-list-${lang}`, false);
+      expect((await api(attacker, 'GET', '/api/auth/me')).status).toBe(200);
+      await phone.getByTestId('session-row').filter({ hasText: m['sessions.method.phone'] }).first().getByRole('button').click();
+      await expect(phone.getByText(m['sessions.signedOut'])).toBeVisible();
+      await signedOut(attacker);
+    } finally {
+      await api(phone, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+      await attacker.context().close();
+      await phone.context().close();
+    }
+  });
+}
+
+test('the answer with the session is cut off on the way: the screen finds out that it is signed in (N2)', async ({ browser }) => {
+  await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });
+  const screen = await newScreen(browser);
+  const phone = await newPhone(browser);
+  try {
+    await login(phone, 'english');
+    const shown = await showCode(screen);
+    let cut = 0;
+    await screen.route('**/api/auth/phone/collect', async (route) => {
+      const response = await route.fetch();
+      if (!(await response.text()).includes('signed_in')) return route.fulfill({ response });
+      cut += 1;
+      return route.fulfill({ response, body: '{"status":"sig' });
+    });
+    await phone.goto(shown.url);
+    await sayYes(phone);
+    await expect(screen).toHaveURL(/\/teacher$/u);
+    expect(cut).toBe(1);
+    expect((await api(screen, 'GET', '/api/auth/me')).status).toBe(200);
+    await expect(phone.getByText(en['phone.screenSignedIn'])).toBeVisible();
+  } finally {
+    await screen.context().close();
+    await phone.context().close();
+  }
+});
 
 test('a lost connection: the screen says so and goes on, and the phone offers to try again in the app’s language', async ({ browser }) => {
   await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: true });

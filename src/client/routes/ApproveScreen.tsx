@@ -5,26 +5,31 @@
  * in classroom mode are told why they cannot, and ask the server nothing. The router's guard has already
  * taken the token out of the address (`lib/phoneApproval.ts`) and sent a signed-out phone to sign in first.
  */
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 import * as Phone from '../../shared/contracts/phoneSignIn.ts';
 import { dateTimeFormat } from '../../shared/intl.ts';
 import { ApiError, call } from '../lib/api.ts';
-import { errorText, reasonOf } from '../lib/errors.ts';
+import { reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
-import { forgetScreenToken } from '../lib/phoneApproval.ts';
+import { forgetScreenLeftOpen, forgetScreenToken, markScreenLeftOpen, screenLeftOpen } from '../lib/phoneApproval.ts';
 import { signOut, useMe, type Me } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
 import { TextField } from '../ui/Fields.tsx';
 import { AuthCard } from './AuthCard.tsx';
 import { PHONE_POLL_MS, PHONE_SILENT_MS, PhoneCode, within } from './PhoneSignIn.tsx';
+import { isPaused, pinsBeforeSignOut, proofProblem } from './Proof.tsx';
+import { SESSIONS_ANCHOR } from './Sessions.tsx';
 
 type Request = z.infer<typeof Phone.inspectPhoneSignIn.output>;
-/** `stopped`: `noCode` when the page was opened without one, `gone` when it does not work any more. */
-type Step = { kind: 'loading' } | { kind: 'ask'; request: Request } | { kind: 'approved' } | { kind: 'refused' } | { kind: 'stopped'; why: 'noCode' | 'gone' | { error: unknown } };
+/**
+ * `stopped`: `noCode` when the page was opened without one, `gone` when it does not work any more. `left`: this
+ * phone was signed out after its yes, so the screen may still be signed in.
+ */
+type Step = { kind: 'loading' } | { kind: 'ask'; request: Request } | { kind: 'approved' } | { kind: 'refused' } | { kind: 'left' } | { kind: 'stopped'; why: 'noCode' | 'gone' | { error: unknown } };
 
 /** After a yes the server gives the screen 10 seconds; a phone that cannot find out what happened says so later. */
 const OUTCOME_GIVE_UP_MS = 20_000;
@@ -57,10 +62,12 @@ export function ApproveScreenPage({ token }: { token: string | null }) {
 
 function Approval({ me, token }: { me: Me; token: string | null }) {
   const { t } = useI18n();
-  const [step, setStep] = useState<Step>(token ? { kind: 'loading' } : { kind: 'stopped', why: 'noCode' });
+  const [step, setStep] = useState<Step>(token ? { kind: 'loading' } : screenLeftOpen(me.id) ? { kind: 'left' } : { kind: 'stopped', why: 'noCode' });
   const [tries, setTries] = useState(0);
   const finish = (next: Step) => {
     forgetScreenToken();
+    // The 401 that says so sends the page to the sign-in at once; the marker brings this back after it.
+    if (next.kind === 'left') markScreenLeftOpen(me.id);
     setStep(next);
   };
   useEffect(() => {
@@ -85,7 +92,8 @@ function Approval({ me, token }: { me: Me; token: string | null }) {
   }, [token, tries]);
 
   if (step.kind === 'ask' && token) return <Ask me={me} token={token} request={step.request} onRequest={(request) => setStep((s) => (s.kind === 'ask' ? { kind: 'ask', request } : s))} onDone={finish} />;
-  if (step.kind === 'approved' && token) return <Approved token={token} />;
+  if (step.kind === 'approved' && token) return <Approved token={token} onSignedOut={() => finish({ kind: 'left' })} />;
+  if (step.kind === 'left') return <LeftOpen />;
   if (step.kind === 'refused')
     return (
       <Result title={t('phone.approveTitle')} testid="approve-refused">
@@ -129,13 +137,17 @@ function Approval({ me, token }: { me: Me; token: string | null }) {
  * After the yes: whether the screen has signed in, and "Not my screen", which takes the yes back or ends the
  * session it made. The server answers both only to the phone session that said yes.
  */
-function Approved({ token }: { token: string }) {
+function Approved({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Phone.PhoneOutcome | 'unknown'>('waiting');
   const [undone, setUndone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const waiting = outcome === 'waiting' && !undone;
+  const signedOut = useRef(onSignedOut);
+  useEffect(() => {
+    signedOut.current = onSignedOut;
+  });
   useEffect(() => {
     if (!waiting) return;
     let left = false;
@@ -144,8 +156,10 @@ function Approved({ token }: { token: string }) {
     const ask = async () => {
       const now = await within(PHONE_SILENT_MS, call(Phone.phoneSignInOutcome, { token })).then(
         (r) => r.outcome,
-        (err: unknown) => (isPassing(err) ? 'waiting' : 'unknown'),
+        (err: unknown) => (isSignedOut(err) ? 'left' : isPassing(err) ? 'waiting' : 'unknown'),
       );
+      // Also when the page is already on its way to the sign-in.
+      if (now === 'left') return signedOut.current();
       if (left) return;
       if (now !== 'waiting') return setOutcome(now);
       if (Date.now() >= until) return setOutcome('unknown');
@@ -167,6 +181,7 @@ function Approved({ token }: { token: string }) {
       setOutcome(r.outcome);
       setUndone(true);
     } catch (err) {
+      if (isSignedOut(err)) return onSignedOut();
       setError(isGone(err) ? t('phone.undoLate') : problem(t, err));
     }
     setBusy(false);
@@ -193,9 +208,24 @@ function Approved({ token }: { token: string }) {
           {t('phone.undo')}
         </Button>
       ) : null}
-      <Link to="/teacher/$page" params={{ page: 'profile' }} className={buttonClass('secondary')}>
+      {/* While the screen may be signed in, at the list where it can be ended; afterwards at the top, where the PIN is. */}
+      <Link to="/teacher/$page" params={{ page: 'profile' }} {...(mayUndo ? { hash: SESSIONS_ANCHOR } : {})} className={buttonClass('secondary')}>
         {t('phone.openProfile')}
       </Link>
+    </Result>
+  );
+}
+
+/** This phone lost its session after the yes, perhaps by the hand of whoever sits at that screen: where to end it. */
+function LeftOpen() {
+  const { t } = useI18n();
+  return (
+    <Result title={t('phone.maybeTitle')} testid="approve-left">
+      <Alert kind="warning">{t('phone.maybeSignedIn')}</Alert>
+      <Link to="/teacher/$page" params={{ page: 'profile' }} hash={SESSIONS_ANCHOR} className={buttonClass('primary', 'big')} onClick={forgetScreenLeftOpen}>
+        {t('phone.openSessions')}
+      </Link>
+      <p>{t('phone.undoneHint')}</p>
     </Result>
   );
 }
@@ -227,32 +257,17 @@ type T = ReturnType<typeof useI18n>['t'];
 const isGone = (err: unknown) => reasonOf(err) === 'PHONE_SIGN_IN_INVALID';
 /** No connection, a server in trouble or asked too often: the same request may work in a moment. */
 const isPassing = (err: unknown) => !(err instanceof ApiError) || err.status >= 500 || err.status === 429;
-/** Whole seconds first, then minutes: 299.4 seconds are 5:00 and not 4:00. */
-function mmss(ms: number): string {
-  const seconds = Math.ceil(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-type PinDetails = { triesBeforePause?: number; retryAfterMs?: number; attemptsBeforeSignOut?: number } | undefined;
-const pinDetails = (err: unknown) => (err instanceof ApiError ? (err.details as PinDetails) : undefined);
-const isPaused = (err: unknown) => err instanceof ApiError && err.code === 'PIN_LOCKED_OUT';
+/** The phone's own session has ended (a refusal with a reason is about the request or the proof). */
+const isSignedOut = (err: unknown) => err instanceof ApiError && err.code === 'UNAUTHENTICATED' && !reasonOf(err);
 
 /** Every refusal in words. The reasons of this flow are not `error.…` keys: those load on the student page (D-182). */
 function problem(t: T, err: unknown): string {
   if (isGone(err)) return t('phone.gone');
   const reason = reasonOf(err);
-  const details = pinDetails(err);
   if (reason === 'PHONE_IN_CLASSROOM_MODE') return t('phone.classroomMode');
   if (reason === 'REAUTH_REQUIRED') return t('phone.signInAgain');
-  if (isPaused(err)) return `${t('pin.lockedOut')} ${t('pin.tryAgainIn', { time: mmss(details?.retryAfterMs ?? 0) })}`;
-  if (reason === 'WRONG_PIN') return details?.triesBeforePause ? `${t('pin.wrong')} ${t('pin.triesLeft', { count: details.triesBeforePause })}` : t('pin.wrong');
   if (err instanceof ApiError && err.code === 'NOT_FOUND') return t('phone.off');
-  return errorText(t, err);
-}
-
-/** As on the lock screen (`usePinUnlock`): from the first pause on, how many wrong PINs remain before the sign-out. */
-function pinsBeforeSignOut(err: unknown): number | null {
-  const details = pinDetails(err);
-  return (isPaused(err) || (reasonOf(err) === 'WRONG_PIN' && !details?.triesBeforePause)) && typeof details?.attemptsBeforeSignOut === 'number' ? details.attemptsBeforeSignOut : null;
+  return proofProblem(t, err);
 }
 
 /** What the page says above its buttons, and where the focus goes with it. */
@@ -270,14 +285,16 @@ function Ask({ me, token, request, onRequest, onDone }: { me: Me; token: string;
   const [secret, setSecret] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  // A yes was sent and no answer came: it may have counted.
+  const sent = useRef(false);
   const tick = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const { code, browser, os, proof } = request;
   const device = browser && os ? t('sessions.device', { browser: t(`sessions.browser.${browser}`), os: t(`sessions.os.${os}`) }) : t('sessions.unknownDevice');
   const time = dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }).format(request.requestedAt);
   const typed = proof === 'none' || (proof === 'pin' ? /^\d{4,8}$/u.test(secret) : secret.length > 0);
-  // After the render that shows the text (and, after a new look at the request, the field).
-  useEffect(() => {
+  // Together with the text (and, after a new look at the request, the field) it is about.
+  useLayoutEffect(() => {
     if (notice?.at === 'tick') tick.current?.focus();
     if (notice?.at === 'field') field.current?.querySelector('input')?.focus();
   }, [notice]);
@@ -286,12 +303,12 @@ function Ask({ me, token, request, onRequest, onDone }: { me: Me; token: string;
   async function refused(err: unknown): Promise<Step | null> {
     if (isGone(err)) {
       // A yes whose answer got lost on the way was a yes: this phone, and no other, can ask what became of it.
-      const ours = await within(PHONE_SILENT_MS, call(Phone.phoneSignInOutcome, { token })).then(
-        () => true,
-        () => false,
+      return within(PHONE_SILENT_MS, call(Phone.phoneSignInOutcome, { token })).then(
+        (): Step => ({ kind: 'approved' }),
+        (e: unknown): Step => (sent.current && isSignedOut(e) ? { kind: 'left' } : { kind: 'stopped', why: 'gone' }),
       );
-      return ours ? { kind: 'approved' } : { kind: 'stopped', why: 'gone' };
     }
+    if (sent.current && isSignedOut(err)) return { kind: 'left' };
     setSecret('');
     const reason = reasonOf(err);
     // The server wants another proof than this page asked for: the 15 minutes after a sign-in ended while the
@@ -329,7 +346,15 @@ function Ask({ me, token, request, onRequest, onDone }: { me: Me; token: string;
     if (busy) return;
     if (!same) return setNotice({ text: t('phone.tickFirst', { code }), at: 'tick' });
     if (!typed) return setNotice({ text: t(proof === 'pin' ? 'pin.enter' : 'phone.enterPassword'), at: 'field' });
-    void answer(() => call(Phone.approvePhoneSignIn, { token, code, ...(proof === 'pin' ? { pin: secret } : proof === 'password' ? { currentPassword: secret } : {}) }), { kind: 'approved' });
+    const send = async () => {
+      try {
+        await call(Phone.approvePhoneSignIn, { token, code, ...(proof === 'pin' ? { pin: secret } : proof === 'password' ? { currentPassword: secret } : {}) });
+      } catch (err) {
+        if (!(err instanceof ApiError)) sent.current = true;
+        throw err;
+      }
+    };
+    void answer(send, { kind: 'approved' });
   };
 
   return (

@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Me } from '../../../shared/contracts/auth.ts';
+import type { Proof } from '../../../shared/contracts/ownAccount.ts';
 import { foldForSearch } from '../../../shared/text/turkish.ts';
 import type { Db } from '../../db/client.ts';
 import { authAttempts, mcpTokens, oneTimeTokens, sessions, users } from '../../db/schema.ts';
@@ -239,10 +240,12 @@ export function listOwnSessions(db: Db, userId: string, currentSessionId: string
 const describeForAudit = (s: SessionRow) => ({ browser: s.deviceBrowser, os: s.deviceOs, signedInAt: s.createdAt });
 
 /** Sign one of the person's other sessions out. Someone else's, an ended one or an unknown id: not found. */
-export function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow, sessionId: string) {
-  const now = deps.now();
+export async function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow, sessionId: string, given: GivenProof) {
   if (sessionId === current.id) throw invalid('This is the session you are using; sign out instead', { reason: 'CURRENT_SESSION' });
+  await assertMayTakeAway(deps, user, current, given);
+  const now = deps.now();
   tx(deps.db, () => {
+    assertAccountStillAsVerified(deps.db, user, current, now);
     const row = deps.db.select().from(sessions).where(and(eq(sessions.id, sessionId), liveUserSessions(user.id, now))).get();
     if (!row) throw notFound('Session');
     revokeSession(deps.db, row.id, now);
@@ -252,12 +255,14 @@ export function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow,
 }
 
 /** "Sign out everywhere else": every other live session of the person ends; this one stays. AI tool tokens are not touched (D-227). */
-export function endOtherOwnSessions(deps: AppDeps, user: UserRow, current: SessionRow, shownSessionId: string): number {
-  const now = deps.now();
+export async function endOtherOwnSessions(deps: AppDeps, user: UserRow, current: SessionRow, shownSessionId: string, given: GivenProof): Promise<number> {
   // The confirmation named this session as "this device": if the cookie now belongs to another session (a
   // sign-in as somebody else in another tab), nothing is ended (S39 review, D-227).
   if (shownSessionId !== current.id) throw new AppError('CONFLICT', 'You are signed in differently now; look at the list again', { reason: 'WRONG_SESSION' });
+  await assertMayTakeAway(deps, user, current, given);
+  const now = deps.now();
   return tx(deps.db, () => {
+    assertAccountStillAsVerified(deps.db, user, current, now);
     // The same predicate counts, ends and is audited: an expired row that was never revoked is not "ended" now.
     const ended = deps.db
       .update(sessions)
@@ -330,7 +335,7 @@ export async function changePassword(deps: AppDeps, user: UserRow, session: Sess
  * very password hash that was verified, and the session that asked must still be live; otherwise the
  * change would overwrite the reset or act for a session that was ended.
  */
-function assertAccountStillAsVerified(db: Db, user: UserRow, session: SessionRow, now: number) {
+export function assertAccountStillAsVerified(db: Db, user: UserRow, session: SessionRow, now: number) {
   const fresh = db.select({ passwordHash: users.passwordHash, disabledAt: users.disabledAt }).from(users).where(eq(users.id, user.id)).get();
   if (!fresh || fresh.disabledAt || !isUserSessionLive(db, user.id, session.id, now)) throw new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.');
   if (fresh.passwordHash !== user.passwordHash) throw new AppError('CONFLICT', 'The password of this account was changed meanwhile. Sign in again.', { reason: 'ACCOUNT_CHANGED' });
@@ -351,6 +356,40 @@ export async function assertReauth(deps: AppDeps, user: UserRow, session: Sessio
   if (isFreshEmailSession(session, deps.now())) return;
   if (passwordNotSet(user)) throw noPasswordYet();
   await checkCurrentPassword(deps, user, currentPassword);
+}
+
+export interface GivenProof {
+  pin?: string | undefined;
+  currentPassword?: string | undefined;
+}
+
+/**
+ * What shows that the teacher is there (D-357), by the existing re-authentication rules (D-108, D-228): a
+ * passwordless sign-in on this session in the last 15 minutes is enough; otherwise the PIN, which a teacher
+ * types every day; an account without a PIN types its password, and one with neither signs in again.
+ */
+export function proofFor(user: UserRow, session: SessionRow, now: number): Proof {
+  if (isFreshEmailSession(session, now)) return 'none';
+  if (user.pinHash) return 'pin';
+  return user.signInMethod === 'password' && user.passwordHash ? 'password' : 'signin';
+}
+
+/** Checks what `proofFor` asks for. The PIN's own count, pause and sign-out (PIN-7) guard a session somebody else is holding. */
+export async function assertProof(deps: AppDeps, user: UserRow, session: SessionRow, given: GivenProof) {
+  if (proofFor(user, session, deps.now()) !== 'pin') return assertReauth(deps, user, session, given.currentPassword);
+  if (!given.pin) throw invalid('Type your PIN', { reason: 'PHONE_PIN_NEEDED' });
+  await unlockPin(deps, user, session, given.pin);
+}
+
+/**
+ * Ending other sessions and removing a passkey are free for an ordinary session (D-227: they only take away).
+ * A session that a yes on a phone made (D-357) needs a proof: nobody proved themselves on that screen, and
+ * whoever won it with a relayed code would otherwise sign the owner's phone out, and with it the way to end
+ * this very session. Signing itself out stays free.
+ */
+export const proofToTakeAway = (user: UserRow, session: SessionRow, now: number): Proof => (session.authMethod === 'phone' ? proofFor(user, session, now) : 'none');
+export async function assertMayTakeAway(deps: AppDeps, user: UserRow, session: SessionRow, given: GivenProof) {
+  if (proofToTakeAway(user, session, deps.now()) !== 'none') await assertProof(deps, user, session, given);
 }
 
 /**

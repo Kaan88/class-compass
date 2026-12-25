@@ -8,6 +8,7 @@ import { ApiError, call } from '../lib/api.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { AUTOFILL_TOKENS } from '../lib/passkeyAutofill.ts';
+import { screenLeftOpen, screenToken } from '../lib/phoneApproval.ts';
 import { freshMe, signOut, useMe } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
@@ -68,7 +69,16 @@ export function LoginPage() {
   }
 
   // A signed-out phone that scanned a screen's code (D-357): why it has to sign in, and what comes after.
-  const forScreen = search.next === PHONE_APPROVE_PATH ? <p data-testid="signin-for-screen">{t('phone.signInFirst')}</p> : null;
+  // Or one that was signed out after its yes: the screen may still be signed in, and that must not get lost here.
+  const forScreen =
+    search.next !== PHONE_APPROVE_PATH ? null : screenLeftOpen() && !screenToken() ? (
+      <div className="cc-stack" data-testid="signin-screen-left">
+        <Alert kind="warning">{t('phone.maybeSignedIn')}</Alert>
+        <p>{t('phone.maybeSignInAgain')}</p>
+      </div>
+    ) : (
+      <p data-testid="signin-for-screen">{t('phone.signInFirst')}</p>
+    );
   if (passkeyChoices) {
     return (
       <AuthCard title={t('auth.signIn')}>

@@ -21,6 +21,7 @@
  */
 import crypto from 'node:crypto';
 import { and, eq, gt, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import type { Proof } from '../../../shared/contracts/ownAccount.ts';
 import { PHONE_APPROVE_PATH } from '../../../shared/contracts/phoneSignIn.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { phoneSignIns, sessions, users } from '../../db/schema.ts';
@@ -28,10 +29,10 @@ import { audit } from '../../lib/audit.ts';
 import type { AppDeps, SessionRow, UserRow } from '../../lib/context.ts';
 import { newId, randomToken, timingSafeEqualStr, tokenHash } from '../../lib/crypto.ts';
 import { describeDevice } from '../../lib/device.ts';
-import { AppError, invalid, notFound } from '../../lib/errors.ts';
+import { AppError, notFound } from '../../lib/errors.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { signInCodesLocked } from './emailSignIn.ts';
-import { actorFor, assertLoginNotLocked, assertReauth, createSession, isFreshEmailSession, isUserSessionLive, revokeSession, SESSION_ABSOLUTE_MS, unlockPin, type LoginResult } from './service.ts';
+import { actorFor, assertLoginNotLocked, assertProof, createSession, isUserSessionLive, proofFor, revokeSession, SESSION_ABSOLUTE_MS, type GivenProof, type LoginResult } from './service.ts';
 import { recordSignInEvent } from './signInAlerts.ts';
 
 /** How long a QR code works, from the moment it is shown until the screen has its session. */
@@ -78,13 +79,20 @@ const notWorking = () => new AppError('UNAUTHENTICATED', 'This sign-in does not 
 type Row = typeof phoneSignIns.$inferSelect;
 const OPEN = ['pending', 'approved'] as const;
 
+/** The rows whose screens still show their code. */
+const isOpen = (now: number) => and(inArray(phoneSignIns.status, OPEN), gt(phoneSignIns.expiresAt, now));
+
+/**
+ * No two open requests show the same characters, so a code that matches means this very screen; and they differ
+ * in at least two places, so another screen's never passes for a misread one. A code keeps itself and its 36
+ * neighbours from the others: at most 200 are open, so 2,600 of the 10,000 are always free and this ends.
+ */
 function makeCode(db: Db, now: number): string {
+  const others = db.select({ code: phoneSignIns.code }).from(phoneSignIns).where(isOpen(now)).all();
   for (;;) {
     let code = '';
     for (let i = 0; i < PHONE_CODE_LENGTH; i++) code += PHONE_CODE_ALPHABET[crypto.randomInt(PHONE_CODE_ALPHABET.length)];
-    // No two open requests show the same code, so a code that matches means this very screen.
-    const taken = db.select({ id: phoneSignIns.id }).from(phoneSignIns).where(and(eq(phoneSignIns.code, code), gt(phoneSignIns.expiresAt, now))).get();
-    if (!taken) return code;
+    if (others.every((o) => [...code].filter((c, i) => c !== o.code[i]).length >= 2)) return code;
   }
 }
 
@@ -119,8 +127,7 @@ export function startPhoneSignIn(deps: AppDeps & { ip: string; userAgent?: strin
     const previous = byScreen(deps, previousSecret);
     if (previous?.status === 'pending') db.delete(phoneSignIns).where(eq(phoneSignIns.id, previous.id)).run();
     const addressHash = tokenHash(deps.config.SECRET_PEPPER, `phone-address:${deps.ip}`);
-    const isOpen = and(inArray(phoneSignIns.status, OPEN), gt(phoneSignIns.expiresAt, now));
-    const open = (more?: SQL) => db.select({ n: sql<number>`count(*)` }).from(phoneSignIns).where(and(isOpen, more)).get()!.n;
+    const open = (more?: SQL) => db.select({ n: sql<number>`count(*)` }).from(phoneSignIns).where(and(isOpen(now), more)).get()!.n;
     if (open(eq(phoneSignIns.addressHash, addressHash)) >= PHONE_MAX_OPEN_PER_ADDRESS || open() >= PHONE_MAX_OPEN) throw new AppError('RATE_LIMITED', 'Too many sign-ins are waiting. Try again in a few minutes.');
     const id = newId();
     const code = makeCode(db, now);
@@ -209,18 +216,6 @@ function assertPhone(session: SessionRow) {
   if (session.classroomMode) throw new AppError('FORBIDDEN', 'A device in classroom mode cannot approve a sign-in', { reason: 'PHONE_IN_CLASSROOM_MODE' });
 }
 
-type Proof = 'none' | 'pin' | 'password' | 'signin';
-/**
- * What shows that the teacher holds the phone, by the existing re-authentication rules (D-108, D-228): a
- * passwordless sign-in on this phone in the last 15 minutes is enough; otherwise the PIN, which a teacher
- * types every day; an account without a PIN types its password, and one with neither signs in again.
- */
-function proofFor(user: UserRow, session: SessionRow, now: number): Proof {
-  if (isFreshEmailSession(session, now)) return 'none';
-  if (user.pinHash) return 'pin';
-  return user.signInMethod === 'password' && user.passwordHash ? 'password' : 'signin';
-}
-
 export function inspectPhoneSignIn(deps: AppDeps, user: UserRow, session: SessionRow, token: string) {
   assertEnabled(deps.db);
   assertPhone(session);
@@ -247,7 +242,7 @@ function assertAccountMayApprove(db: Db, userId: string, proof: Proof, now: numb
   if (recent >= PHONE_APPROVALS_PER_ACCOUNT) throw new AppError('RATE_LIMITED', 'Too many screens signed in. Try again later.');
 }
 
-export async function approvePhoneSignIn(deps: AppDeps, user: UserRow, session: SessionRow, input: { token: string; code: string; pin?: string | undefined; currentPassword?: string | undefined }) {
+export async function approvePhoneSignIn(deps: AppDeps, user: UserRow, session: SessionRow, input: { token: string; code: string } & GivenProof) {
   assertEnabled(deps.db);
   assertPhone(session);
   const { db } = deps;
@@ -260,13 +255,7 @@ export async function approvePhoneSignIn(deps: AppDeps, user: UserRow, session: 
   }
   const proof = proofFor(user, session, deps.now());
   assertAccountMayApprove(db, user.id, proof, deps.now());
-  if (proof === 'pin') {
-    if (!input.pin) throw invalid('Type your PIN', { reason: 'PHONE_PIN_NEEDED' });
-    // The PIN's own count, pause and sign-out (PIN-7) guard a phone somebody else is holding.
-    await unlockPin(deps, user, session, input.pin);
-  } else {
-    await assertReauth(deps, user, session, input.currentPassword);
-  }
+  await assertProof(deps, user, session, input);
   const now = deps.now();
   tx(db, () => {
     assertEnabled(db);

@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../src/shared/i18n/index.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
-import { forgetScreenToken, keepScreenToken, screenToken } from '../../src/client/lib/phoneApproval.ts';
+import { forgetScreenToken, keepScreenToken, markScreenLeftOpen, screenLeftOpen, screenToken } from '../../src/client/lib/phoneApproval.ts';
 import { ME_KEY, type Me } from '../../src/client/lib/session.ts';
 import { safeNext } from '../../src/client/lib/signInNext.ts';
 import { en, tr } from '../messages.ts';
@@ -21,7 +21,11 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   useNavigate: () => navigate,
   useSearch: () => search.now,
-  Link: ({ children }: { children: ReactNode }) => <a href="/somewhere">{children}</a>,
+  Link: ({ children, to, params, hash, onClick }: { children: ReactNode; to: string; params?: { page: string }; hash?: string; onClick?: () => void }) => (
+    <a href={`${to.replace('$page', params?.page ?? '')}${hash ? `#${hash}` : ''}`} onClick={onClick}>
+      {children}
+    </a>
+  ),
 }));
 vi.mock('../../src/client/lib/outbox-client.ts', () => ({ getOutbox: () => ({ resume: async () => {} }) }));
 
@@ -38,8 +42,8 @@ const TOKEN = 'fictional-screen-token';
 const STARTED = { requestId: 'request-1', link: `https://school.example/approve-screen#t=${TOKEN}`, code: 'K7M4', expiresInMs: 120_000 };
 const REQUEST = { code: 'K7M4', browser: 'chrome', os: 'windows', requestedAt: Date.UTC(2026, 10, 9, 7, 5), expiresInMs: 110_000, proof: 'pin' };
 
-/** `lost`: no connection. `silent`: the server never answers. */
-type Answer = { status?: number; body: unknown } | 'lost' | 'silent';
+/** `lost`: no connection. `silent`: the server never answers. `cut`: the headers arrive, the body does not. */
+type Answer = { status?: number; body: unknown } | 'lost' | 'silent' | 'cut';
 const refused = (code: string, reason?: string, details: object = {}, status = 401): Answer => ({ status, body: { error: { code, message: 'x', details: { ...(reason ? { reason } : {}), ...details } } } });
 /** A server that answers each path from a list; the last answer stays. */
 function server(answers: Record<string, Answer | Answer[]>) {
@@ -53,6 +57,7 @@ function server(answers: Record<string, Answer | Answer[]>) {
       const a = Array.isArray(list) ? (list.length > 1 ? list.shift()! : list[0]!) : list;
       if (a === 'lost') throw new TypeError('no connection');
       if (a === 'silent') return new Promise<Response>(() => {});
+      if (a === 'cut') return new Response('{"status":"sig', { status: 200 });
       return Response.json(a.body, { status: a.status ?? 200 });
     }),
   );
@@ -79,6 +84,9 @@ const APPROVE = '/api/auth/phone/approve';
 const DENY = '/api/auth/phone/deny';
 const OUTCOME = '/api/auth/phone/outcome';
 const UNDO = '/api/auth/phone/undo';
+const WHO = '/api/auth/me';
+/** The session of this browser has ended. */
+const SIGNED_OUT = refused('UNAUTHENTICATED');
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -217,7 +225,7 @@ describe('the screen', () => {
   });
 
   it('a poll that never answers: says so after five seconds, asks again in time for a yes, and the code still runs out (U3)', async () => {
-    const s = server({ [START]: { body: { ...STARTED, expiresInMs: 20_000 } }, [COLLECT]: 'silent', [CANCEL]: { body: { ok: true } } });
+    const s = server({ [START]: { body: { ...STARTED, expiresInMs: 20_000 } }, [COLLECT]: 'silent', [CANCEL]: { body: { ok: true } }, [WHO]: SIGNED_OUT });
     show(<PhoneSignInPanel onBack={() => {}} />);
     await tick(0);
     await tick(PHONE_POLL_MS + PHONE_SILENT_MS);
@@ -236,12 +244,73 @@ describe('the screen', () => {
   });
 
   it('when the answer with the session got lost, it ends that session before it says that nobody was signed in', async () => {
-    const s = server({ [START]: { body: STARTED }, [COLLECT]: ['lost', refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [CANCEL]: { body: { ok: true } } });
+    const s = server({ [START]: { body: STARTED }, [COLLECT]: ['lost', refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [CANCEL]: { body: { ok: true } }, [WHO]: SIGNED_OUT });
     show(<PhoneSignInPanel onBack={() => {}} />);
     await tick(0);
     await tick(2 * PHONE_POLL_MS);
     expect(screen.getByText(en['phone.expired'])).toBeTruthy();
     expect(s.to(CANCEL).map((c) => c.body)).toEqual([{ requestId: 'request-1' }]);
+  });
+
+  describe('the answer with the session arrived without its body: the browser is signed in and does not know it (N2)', () => {
+    it.each([
+      ['a cut answer, then the server no longer knows the code', 'cut', 120_000, 2 * PHONE_POLL_MS],
+      ['a cut answer, then the code runs out', 'cut', 3_000, 3_000],
+      ['no answer at all', 'lost', 120_000, 2 * PHONE_POLL_MS],
+    ] as const)('%s: it asks who is signed in and goes on', async (_name, how, expiresInMs, after) => {
+      const s = server({ [START]: { body: { ...STARTED, expiresInMs } }, [COLLECT]: [how, refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [CANCEL]: { body: { ok: true } }, [WHO]: { body: teacher } });
+      show(<PhoneSignInPanel onBack={() => {}} />);
+      await tick(0);
+      await tick(after);
+      expect(navigate).toHaveBeenCalledWith({ to: '/teacher' });
+      expect(screen.queryByText(en['phone.expired'])).toBeNull();
+      // Nothing is taken back, and nothing more is asked.
+      await tick(10 * PHONE_POLL_MS);
+      expect(s.to(CANCEL)).toEqual([]);
+      expect(s.to(WHO)).toHaveLength(1);
+    });
+
+    it('a poll that is still on its way when the code runs out counts as unanswered', async () => {
+      server({ [START]: { body: { ...STARTED, expiresInMs: 4_000 } }, [COLLECT]: 'silent', [CANCEL]: { body: { ok: true } }, [WHO]: { body: teacher } });
+      show(<PhoneSignInPanel onBack={() => {}} />);
+      await tick(0);
+      await tick(4_000);
+      expect(navigate).toHaveBeenCalledWith({ to: '/teacher' });
+    });
+
+    it('while nobody can be asked it does not say that nobody was signed in, and a new code asks first', async () => {
+      const s = server({ [START]: { body: { ...STARTED, expiresInMs: 5_000 } }, [COLLECT]: 'lost', [CANCEL]: 'lost', [WHO]: ['lost', { body: teacher }] });
+      show(<PhoneSignInPanel onBack={() => {}} />);
+      await tick(0);
+      await tick(5_000);
+      expect(screen.queryByText(en['phone.expired'])).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe(en['error.NETWORK']);
+      expect(screen.queryByTestId('phone-code')).toBeNull();
+      fireEvent.click(button(en['phone.newCode']));
+      await tick(0);
+      expect(navigate).toHaveBeenCalledWith({ to: '/teacher' });
+      expect(s.to(START)).toHaveLength(1);
+    });
+
+    it('a new code after that first ends what nobody received, when nobody is signed in', async () => {
+      const s = server({ [START]: { body: { ...STARTED, expiresInMs: 5_000 } }, [COLLECT]: 'lost', [CANCEL]: ['lost', { body: { ok: true } }], [WHO]: ['lost', SIGNED_OUT] });
+      show(<PhoneSignInPanel onBack={() => {}} />);
+      await tick(0);
+      await tick(5_000);
+      fireEvent.click(button(en['phone.newCode']));
+      await tick(0);
+      expect(screen.getByTestId('phone-code')).toBeTruthy();
+      expect(s.calls.map((c) => c.path).filter((p) => p !== COLLECT)).toEqual([START, WHO, CANCEL, WHO, CANCEL, START]);
+    });
+
+    it('when every poll was answered, or the last one was, it asks nobody', async () => {
+      const s = server({ [START]: { body: STARTED }, [COLLECT]: ['lost', { body: { status: 'waiting' } }, refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [CANCEL]: { body: { ok: true } } });
+      show(<PhoneSignInPanel onBack={() => {}} />);
+      await tick(0);
+      await tick(3 * PHONE_POLL_MS);
+      expect(screen.getByText(en['phone.expired'])).toBeTruthy();
+      expect(s.to(WHO)).toEqual([]);
+    });
   });
 
   it('a server that never gives a code ends in a message and a way to try again', async () => {
@@ -273,7 +342,7 @@ describe('the screen', () => {
   });
 
   it('runs out by itself after two minutes, never renews alone, and keeps trying through a lost connection', async () => {
-    const s = server({ [START]: { body: STARTED }, [CANCEL]: { body: { ok: true } } }); // every poll fails like a lost connection
+    const s = server({ [START]: { body: STARTED }, [CANCEL]: { body: { ok: true } }, [WHO]: SIGNED_OUT }); // every poll fails like a lost connection
     show(<PhoneSignInPanel onBack={() => {}} />);
     await tick(0);
     await tick(60_000);
@@ -517,6 +586,88 @@ describe('the page on the phone', () => {
     fireEvent.click(button(en['phone.undo']));
     await tick(0);
     expect(screen.getByRole('alert').textContent).toBe(en['phone.undoLate']);
+  });
+
+  const LIST_LINK = '/teacher/profile#sessions-title';
+  it('the phone is signed out while it waits for the screen: it says that the screen may still be signed in, and where to end it (N1)', async () => {
+    await afterYes({ [OUTCOME]: [{ body: { outcome: 'waiting' } }, SIGNED_OUT] });
+    await tick(2 * PHONE_POLL_MS);
+    expect(screen.getByTestId('approve-left').textContent).toContain(en['phone.maybeSignedIn']);
+    expect(screen.getByRole('link', { name: en['phone.openSessions'] }).getAttribute('href')).toBe(LIST_LINK);
+    expect(document.activeElement).toBe(screen.getByTestId('approve-left'));
+    expect(screenLeftOpen(teacher.id)).toBe(true);
+  });
+
+  it('the same when "Not my screen" finds the phone signed out, and when a yes without an answer does (N1)', async () => {
+    await afterYes({ [OUTCOME]: { body: { outcome: 'signed_in' } }, [UNDO]: SIGNED_OUT });
+    await tick(PHONE_POLL_MS);
+    expect(screen.getByRole('link', { name: en['phone.openProfile'] }).getAttribute('href')).toBe(LIST_LINK);
+    expect(screenLeftOpen()).toBe(false);
+    fireEvent.click(button(en['phone.undo']));
+    await tick(0);
+    expect(screen.getByTestId('approve-left')).toBeTruthy();
+    for (const second of [{ [APPROVE]: ['lost', SIGNED_OUT] }, { [APPROVE]: ['lost', refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [OUTCOME]: SIGNED_OUT }] as Array<Record<string, Answer | Answer[]>>) {
+      cleanup();
+      vi.useRealTimers();
+      localStorage.clear();
+      await afterYes(second);
+      fireEvent.click(button(en['phone.yes']));
+      await tick(0);
+      expect(screen.getByTestId('approve-left')).toBeTruthy();
+      expect(screenLeftOpen(teacher.id)).toBe(true);
+    }
+  });
+
+  it('an answer that was cut off on the way counts as none: the phone asks again', async () => {
+    await afterYes({ [OUTCOME]: ['cut', { body: { outcome: 'signed_in' } }] });
+    await tick(PHONE_POLL_MS);
+    expect(said()).toContain(en['phone.approved']);
+    await tick(PHONE_POLL_MS);
+    expect(said()).toContain(en['phone.screenSignedIn']);
+  });
+
+  it('a phone that was signed out before any yes was sent says nothing about a screen', async () => {
+    await afterYes({ [APPROVE]: SIGNED_OUT });
+    expect(screen.queryByTestId('approve-left')).toBeNull();
+    expect(screenLeftOpen()).toBe(false);
+  });
+
+  it.each([['en', en], ['tr', tr]] as const)('the warning stays through the sign-in, and one press then opens the list (N1, %s)', (locale, m) => {
+    markScreenLeftOpen(teacher.id);
+    search.now = { next: '/approve-screen' };
+    for (const passwordsOff of [false, true]) {
+      show(<LoginPage />, null, locale, [[INFO, { ...info, passwordsOff }]]);
+      expect(screen.getByTestId('signin-screen-left').textContent).toBe(`${m['phone.maybeSignedIn']}${m['phone.maybeSignInAgain']}`);
+      expect(screen.queryByTestId('signin-for-screen')).toBeNull();
+      cleanup();
+    }
+    // Somebody else who signs in on this phone is not told about it.
+    page({ ...teacher, id: 'u-other' }, locale, null);
+    expect(screen.getByTestId('approve-stopped')).toBeTruthy();
+    cleanup();
+    page(teacher, locale, null);
+    expect(screen.getByTestId('approve-left').textContent).toContain(m['phone.maybeSignedIn']);
+    const link = screen.getByRole('link', { name: m['phone.openSessions'] });
+    expect(link.getAttribute('href')).toBe(LIST_LINK);
+    // The texts name the places as the app does.
+    for (const place of [m['profile.title'], m['sessions.title']]) expect(m['phone.maybeSignedIn']).toContain(place);
+    fireEvent.click(link);
+    expect(screenLeftOpen()).toBe(false);
+  });
+
+  it('a new code that is scanned meanwhile is asked about as usual; the warning is kept for 30 minutes and holds no secret', () => {
+    vi.useFakeTimers();
+    markScreenLeftOpen(teacher.id);
+    expect(Object.keys(JSON.parse(localStorage.getItem('cc.screenLeftOpen')!) as object).sort()).toEqual(['at', 'userId']);
+    keepScreenToken(`t=${TOKEN}`);
+    search.now = { next: '/approve-screen' };
+    show(<LoginPage />);
+    expect(screen.getByTestId('signin-for-screen')).toBeTruthy();
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(screenLeftOpen(teacher.id)).toBe(false);
+    expect(localStorage.getItem('cc.screenLeftOpen')).toBeNull();
+    localStorage.setItem('cc.screenLeftOpen', '{broken');
+    expect(screenLeftOpen()).toBe(false);
   });
 
   it('a yes whose answer got lost is still a yes: the next press finds it instead of "does not work any more"', async () => {

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import * as C from '../../../shared/contracts/auth.ts';
+import * as Own from '../../../shared/contracts/ownAccount.ts';
 import * as P from '../../../shared/contracts/phoneSignIn.ts';
 import { submitCommands } from '../../../shared/contracts/commands.ts';
 import type { SignInFailureKind } from '../../../shared/signInAlerts.ts';
@@ -360,14 +361,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     return { ok: true as const };
   });
   // The person's own sessions (S39, D-227): only their own, never another person's.
-  route(app, deps, C.listOwnSessions, (ctx) => ({ sessions: svc.listOwnSessions(ctx.db, requireUser(ctx).id, ctx.session!.id, ctx.now()) }));
-  route(app, deps, C.endOwnSession, (ctx, input) => {
-    svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId);
+  // No limit per address here: somebody on the school's network could use it up and keep the owner from ending
+  // their session. Only a session made with a phone types a proof (D-357), and the PIN and the password have
+  // their own counts, per session and per account.
+  const proof = (ctx: RequestContext) => svc.proofToTakeAway(requireUser(ctx), ctx.session!, ctx.now());
+  route(app, deps, Own.listOwnSessions, (ctx) => ({ sessions: svc.listOwnSessions(ctx.db, requireUser(ctx).id, ctx.session!.id, ctx.now()), proof: proof(ctx) }));
+  route(app, deps, Own.endOwnSession, async (ctx, input) => {
+    await svc.endOwnSession(ctx, requireUser(ctx), ctx.session!, input.sessionId, input);
     return { ok: true as const };
   });
-  route(app, deps, C.endOtherOwnSessions, (ctx, input) => ({ ended: svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!, input.currentSessionId) }));
+  route(app, deps, Own.endOtherOwnSessions, async (ctx, input) => ({ ended: await svc.endOtherOwnSessions(ctx, requireUser(ctx), ctx.session!, input.currentSessionId, input) }));
 
-  route(app, deps, C.listPasskeys, (ctx) => ({ passkeys: passkey.listPasskeys(ctx.db, requireUser(ctx).id) }));
+  route(app, deps, Own.listPasskeys, (ctx) => ({ passkeys: passkey.listPasskeys(ctx.db, requireUser(ctx).id), proof: proof(ctx) }));
   route(
     app,
     deps,
@@ -391,8 +396,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     },
     passkeyLimit,
   );
-  route(app, deps, C.removePasskey, (ctx, input) => {
-    passkey.removePasskey(ctx, requireUser(ctx), input.passkeyId);
+  route(app, deps, Own.removePasskey, async (ctx, input) => {
+    await passkey.removePasskey(ctx, requireUser(ctx), ctx.session!, input.passkeyId, input);
     return { ok: true as const };
   });
   route(

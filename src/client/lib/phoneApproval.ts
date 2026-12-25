@@ -41,3 +41,44 @@ export function forgetScreenToken(): void {
     /* Storage blocked: nothing was kept. */
   }
 }
+
+/**
+ * This phone's session ended before it could find out what became of its yes, or take it back: the screen may
+ * still be signed in, and whoever sits there may have signed the phone out. Kept through the sign-in that comes
+ * next, which may finish in another tab (an emailed link), so in local storage; only the account and the time,
+ * nothing that opens anything. Forgotten when the teacher goes to the list of sessions, or after 30 minutes.
+ */
+const LEFT_KEY = 'cc.screenLeftOpen';
+const LEFT_TTL_MS = 30 * 60_000;
+
+export function markScreenLeftOpen(userId: string): void {
+  try {
+    localStorage.setItem(LEFT_KEY, JSON.stringify({ userId, at: Date.now() }));
+  } catch {
+    /* Storage blocked: the page itself still says it. */
+  }
+}
+
+/** `userId`: only for this account (somebody else may sign in on the phone); left out on the sign-in page. */
+export function screenLeftOpen(userId?: string): boolean {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LEFT_KEY) ?? 'null') as { userId?: unknown; at?: unknown } | null;
+    if (typeof kept?.at !== 'number') return false;
+    const age = Date.now() - kept.at;
+    if (age < 0 || age >= LEFT_TTL_MS) {
+      forgetScreenLeftOpen();
+      return false;
+    }
+    return userId === undefined || kept.userId === userId;
+  } catch {
+    return false;
+  }
+}
+
+export function forgetScreenLeftOpen(): void {
+  try {
+    localStorage.removeItem(LEFT_KEY);
+  } catch {
+    /* Storage blocked: nothing was kept. */
+  }
+}

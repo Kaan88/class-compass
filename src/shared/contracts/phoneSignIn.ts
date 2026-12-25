@@ -3,8 +3,9 @@
  * of its own because the student page loads `contracts/auth.ts` and never needs these.
  */
 import { z } from 'zod';
-import { Me, OwnSession, PinString } from './auth.ts';
+import { Me } from './auth.ts';
 import { Empty, endpoint, Ok } from './define.ts';
+import { OwnSession, Proof, ProofInput } from './ownAccount.ts';
 
 /** The path the QR code opens on the phone; the token is in the fragment (`#t=`). */
 export const PHONE_APPROVE_PATH = '/approve-screen';
@@ -49,7 +50,7 @@ export const inspectPhoneSignIn = endpoint({
   path: '/api/auth/phone/inspect',
   access: 'teacher',
   input: z.object({ token: PhoneToken }),
-  output: z.object({ code: z.string(), browser: DeviceBrowser, os: DeviceSystem, requestedAt: z.number(), expiresInMs: z.number(), proof: z.enum(['none', 'pin', 'password', 'signin']) }),
+  output: z.object({ code: z.string(), browser: DeviceBrowser, os: DeviceSystem, requestedAt: z.number(), expiresInMs: z.number(), proof: Proof }),
 });
 
 /** "Yes, sign in that screen". `code` is the short code the teacher confirmed. */
@@ -57,7 +58,7 @@ export const approvePhoneSignIn = endpoint({
   method: 'POST',
   path: '/api/auth/phone/approve',
   access: 'teacher',
-  input: z.object({ token: PhoneToken, code: z.string().min(1).max(10), pin: PinString.optional(), currentPassword: z.string().min(1).max(200).optional() }),
+  input: z.object({ token: PhoneToken, code: z.string().min(1).max(10), ...ProofInput }),
   output: Ok,
 });
 

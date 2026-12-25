@@ -47,7 +47,7 @@ import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { accountUnavailable, emailLinkEnabled, mailSignInFor } from './emailSignIn.ts';
 import { endPhoneApprovals } from './phoneApprovals.ts';
 import { CHOICE_TTL_MS, type Choice, type SignedIn } from './providerSignIn.ts';
-import { actorFor, createSession, isFreshEmailSession, isUserSessionLive, SESSION_ABSOLUTE_MS } from './service.ts';
+import { actorFor, assertAccountStillAsVerified, assertMayTakeAway, createSession, isFreshEmailSession, isUserSessionLive, SESSION_ABSOLUTE_MS, type GivenProof } from './service.ts';
 
 // One cookie per step (S44, D-232): the sign-in page starts sign-ins in the background (autofill), and a
 // sign-in tab must never replace the challenge of a passkey being added in Profile.
@@ -229,8 +229,11 @@ export async function finishRegistration(deps: AppDeps, user: UserRow, session: 
   });
 }
 
-export function removePasskey(deps: AppDeps, user: UserRow, passkeyId: string) {
+/** A session that a yes on a phone made needs a proof (D-357): the passkey may be the owner's only way in. */
+export async function removePasskey(deps: AppDeps, user: UserRow, session: SessionRow, passkeyId: string, given: GivenProof) {
+  await assertMayTakeAway(deps, user, session, given);
   tx(deps.db, () => {
+    assertAccountStillAsVerified(deps.db, user, session, deps.now());
     const row = deps.db.select().from(passkeys).where(and(eq(passkeys.id, passkeyId), eq(passkeys.userId, user.id))).get();
     if (!row) throw notFound('Passkey');
     deps.db.delete(passkeys).where(eq(passkeys.id, row.id)).run();

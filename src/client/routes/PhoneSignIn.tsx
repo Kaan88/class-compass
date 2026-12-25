@@ -13,6 +13,7 @@ import * as Phone from '../../shared/contracts/phoneSignIn.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { errorText } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
+import { fetchMe, type Me } from '../lib/session.ts';
 import { showToast } from '../lib/toast.ts';
 import { Button } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
@@ -25,14 +26,24 @@ export const PHONE_POLL_MS = 2000;
 /** A request without an answer after this long counts as no connection; a yes waits 10 seconds for the next poll. */
 export const PHONE_SILENT_MS = 5000;
 
-/** The answer, or the error of a lost connection when none comes in time. */
+/** `call` reads a body that was cut off on the way as null: that is a lost connection too, although its headers arrived. */
+const whole = <T,>(answer: Promise<T>): Promise<T> =>
+  answer.then((a) => {
+    if (a === null) throw new TypeError('The answer was cut off');
+    return a;
+  });
+
+/** The whole answer, or the error of a lost connection when none comes in time. */
 export function within<T>(ms: number, answer: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const silence = new Promise<never>((_, no) => {
     timer = setTimeout(() => no(new TypeError('No answer in time')), ms);
   });
-  return Promise.race([answer, silence]).finally(() => clearTimeout(timer));
+  return Promise.race([whole(answer), silence]).finally(() => clearTimeout(timer));
 }
+
+/** Who is signed in in this browser; null for nobody. */
+const whoIsHere = async (): Promise<Me | null> => (await within(PHONE_SILENT_MS, fetchMe().then((me) => ({ me })))).me;
 
 /** Why there is no code any more: the reason and not its text, which follows the card's language. */
 type Why = 'expired' | 'denied' | 'off' | { error: unknown };
@@ -61,6 +72,11 @@ export function PhoneSignInPanel({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     latest.current = { signedIn, t };
   });
+  /**
+   * The request whose poll had no answer. The answer may have been the session: its headers bring the cookie
+   * even when the rest gets lost, and then this browser is signed in without knowing it.
+   */
+  const unsure = useRef<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const open = state.kind === 'open';
   const off = state.kind === 'over' && state.why === 'off';
@@ -88,11 +104,51 @@ export function PhoneSignInPanel({ onBack }: { onBack: () => void }) {
       stop();
       // Also when the server no longer knows the code: if its yes was collected and the answer got lost on the
       // way, this ends the session that nobody received, so "nobody was signed in" is true.
-      if (requestId && why === 'expired') cancel(requestId);
+      if (requestId && (why === 'expired' || unsure.current)) cancel(requestId);
       setState({ kind: 'over', why });
+    };
+    const arrived = (me: Me) => {
+      stop();
+      unsure.current = null;
+      showToast({ message: latest.current.t('phone.signedInAs', { name: me.displayName }), kind: 'success' });
+      void latest.current.signedIn(me);
+    };
+    let checking = false;
+    /** The code is over. After a poll without an answer the server is asked first who is signed in here. */
+    const expire = async () => {
+      if (done || checking) return;
+      if (!unsure.current) return over('expired');
+      checking = true;
+      setState({ kind: 'starting' });
+      let me: Me | null;
+      try {
+        me = await whoIsHere();
+      } catch (error) {
+        // Still no connection: it is not known, so the page does not say that nobody was signed in.
+        return over({ error });
+      }
+      if (done) return;
+      if (me) return arrived(me);
+      over('expired');
+      unsure.current = null;
     };
 
     async function run() {
+      if (unsure.current) {
+        // The round before ended without a connection: first what became of it, then a new code.
+        const before = unsure.current;
+        try {
+          const me = await whoIsHere();
+          if (done) return;
+          if (me) return arrived(me);
+          // Nobody received it: it ends, before the new code takes the place of its cookie.
+          await within(PHONE_SILENT_MS, call(Phone.cancelPhoneSignIn, { requestId: before })).catch(() => undefined);
+          unsure.current = null;
+        } catch (error) {
+          return over({ error });
+        }
+        if (done) return;
+      }
       const asked = Date.now();
       const starting = call(Phone.startPhoneSignIn, {});
       // An answer that comes after the page gave up, or was left, is a code nobody sees.
@@ -115,32 +171,40 @@ export function PhoneSignInPanel({ onBack }: { onBack: () => void }) {
       setLost(false);
       setState({ kind: 'open', link: r.link, code: r.code });
       // Its own clock: a poll that never answers must not leave a dead code on show.
-      expiry = setTimeout(() => over('expired'), deadline - Date.now());
+      let asking = false;
+      expiry = setTimeout(() => {
+        if (asking) unsure.current = id;
+        void expire();
+      }, deadline - Date.now());
       const poll = () => {
         if (done) return;
-        if (Date.now() >= deadline) return over('expired');
+        if (Date.now() >= deadline) return void expire();
         let wentOn = false;
         const goOn = (noConnection: boolean) => {
           if (wentOn || done) return;
           wentOn = true;
           clearTimeout(silence);
+          if (noConnection) unsure.current = id;
           setLost(noConnection);
           next = setTimeout(poll, PHONE_POLL_MS);
         };
         const silence = setTimeout(() => goOn(true), PHONE_SILENT_MS);
-        call(Phone.collectPhoneSignIn, { requestId: id }).then(
+        asking = true;
+        whole(call(Phone.collectPhoneSignIn, { requestId: id })).then(
           (answer) => {
+            asking = false;
+            // The server knows the request and has given nothing away, also not in an answer that got lost.
+            if (answer.status !== 'signed_in') unsure.current = null;
             // A late answer still counts, but not one that comes after this page has ended the request.
             if (done) return;
             if (answer.status === 'denied') return over('denied');
             if (answer.status === 'waiting') return goOn(false);
-            stop();
             clearTimeout(silence);
-            showToast({ message: latest.current.t('phone.signedInAs', { name: answer.me.displayName }), kind: 'success' });
-            void latest.current.signedIn(answer.me);
+            arrived(answer.me);
           },
           (err: unknown) => {
-            if (err instanceof ApiError && err.status === 401) return over('expired');
+            asking = false;
+            if (err instanceof ApiError && err.status === 401) return void expire();
             if (whyOf(err) === 'off') return over('off');
             // No connection, or asked too often: the next poll tries again until the code runs out.
             goOn(!(err instanceof ApiError && err.status === 429));

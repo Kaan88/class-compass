@@ -672,6 +672,19 @@ describe('the school switch and the clean-up', () => {
     expect((await screen()).code).toBe(first.code);
   });
 
+  it('two open codes differ in at least two places, and the most that can be open always leave free ones', async () => {
+    await setup();
+    // The dice: 0000; then 0001, 1000 and 0100 (one place away, drawn again); then 0011.
+    const dice = [0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1];
+    const draw = vi.spyOn(crypto, 'randomInt').mockImplementation((() => dice.shift()!) as never);
+    const [a, b] = PHONE_CODE_ALPHABET;
+    expect((await screen()).code).toBe(`${a}${a}${a}${a}`);
+    expect((await screen()).code).toBe(`${a}${a}${b}${b}`);
+    expect(draw).toHaveBeenCalledTimes(5 * PHONE_CODE_LENGTH);
+    const kept = 1 + PHONE_CODE_LENGTH * (PHONE_CODE_ALPHABET.length - 1);
+    expect(PHONE_CODE_ALPHABET.length ** PHONE_CODE_LENGTH).toBeGreaterThan(kept * PHONE_MAX_OPEN);
+  });
+
   it('the characters are ten that stay apart from a distance: none of the pairs that blur together', () => {
     expect(new Set(PHONE_CODE_ALPHABET).size).toBe(10);
     for (const alike of ['HNMKRE', 'FPE', 'TY', 'O0DQ', '1IL', '5S', '8B', '2Z', '36', 'UV']) expect([...PHONE_CODE_ALPHABET].filter((c) => alike.includes(c)).length, alike).toBeLessThanOrEqual(1);
@@ -789,6 +802,122 @@ describe('after the yes: did the screen sign in, and "Not my screen"', () => {
     expect((await undo(s.admin, sc)).status).toBe(403);
     expect((await sc.c.get('/api/auth/me')).status).toBe(200);
     expect((await collect(open)).body).toEqual({ status: 'waiting' });
+  });
+});
+
+describe('a screen won by a relayed code cannot shut the owner out (N1)', () => {
+  type Listed = { sessions: Array<{ id: string; current: boolean; browser: string; method: string }>; proof: string };
+  const list = async (c: Client) => (await ok(c.get('/api/auth/sessions'))) as Listed;
+  const live = async (c: Client) => (await c.get('/api/auth/me')).status === 200;
+  /** Ayşe's phone said yes to the attacker's screen, which has its session. */
+  async function relayed(change?: (s: School) => void) {
+    const x = await setup();
+    const attacker = await screen();
+    await ok(approve(x.phone, attacker));
+    await ok(collect(attacker));
+    env.db.insert(passkeys).values({ id: 'key-1', userId: x.s.ayse.id, credentialId: 'fictional', publicKey: 'fictional', counter: 0, transportsJson: [], name: 'My phone', backedUp: false, createdAt: 1, lastUsedAt: null }).run();
+    change?.(x.s);
+    const mine = await list(attacker.c);
+    const own = mine.sessions.find((r) => r.current)!.id;
+    const phoneId = mine.sessions.find((r) => r.browser === 'safari')!.id;
+    /** Every way to take something away from the owner, with the proof that is given. */
+    const ways = (c: Client, given: object = {}): Array<[string, () => Promise<Reply>]> => [
+      ['everywhere else', () => c.post('/api/auth/sessions/end-others', { currentSessionId: own, ...given })],
+      ['one device', () => c.req('DELETE', `/api/auth/sessions/${phoneId}`, given)],
+      ['a passkey', () => c.req('DELETE', '/api/auth/passkeys/key-1', given)],
+    ];
+    return { ...x, attacker, own, phoneId, ways, proof: mine.proof };
+  }
+  const passkeyLeft = () => env.db.select().from(passkeys).all().length === 1;
+
+  it('without the PIN, or with a wrong one, every other session and the passkey stay; the owner’s phone then ends the attacker’s session without any proof', async () => {
+    const { s, phone, attacker, ways, proof } = await relayed();
+    expect(proof).toBe('pin');
+    expect((await ok(attacker.c.get('/api/auth/passkeys'))).proof).toBe('pin');
+    for (const [given, why] of [[{}, 'PHONE_PIN_NEEDED'], [{ currentPassword: PASSWORD }, 'PHONE_PIN_NEEDED'], [{ pin: '0000' }, 'WRONG_PIN']] as const)
+      for (const [name, run] of ways(attacker.c, given)) expect([name, reason(await run())]).toEqual([name, why]);
+    expect([await live(phone), await live(s.teacherA), passkeyLeft()]).toEqual([true, true, true]);
+    expect([audits('auth.session_end'), audits('auth.sessions_end_others'), audits('auth.passkey_remove')]).toEqual([[], [], []]);
+    // The way back on the phone still works, and asks for nothing.
+    expect((await undo(phone, attacker)).body).toEqual({ outcome: 'signed_out' });
+    expect(await live(attacker.c)).toBe(false);
+  });
+
+  it('guessing the PIN there pauses and then ends that session alone; the owner’s PIN and sessions are untouched', async () => {
+    const { phone, attacker, ways } = await relayed();
+    for (let i = 0; i < 10; i++) {
+      await ways(attacker.c, { pin: '0000' })[0]![1]();
+      wait(5 * 60_000);
+    }
+    expect([await live(attacker.c), await live(phone)]).toEqual([false, true]);
+    await ok(approve(phone, await screen()));
+  });
+
+  it('with the right PIN it works, so a teacher on their own board can do it', async () => {
+    const { phone, attacker, ways } = await relayed();
+    await ok(ways(attacker.c, { pin: PIN })[2]![1]());
+    expect(passkeyLeft()).toBe(false);
+    await ok(ways(attacker.c, { pin: PIN })[1]![1]());
+    expect(await live(phone)).toBe(false);
+    expect((await ok(ways(attacker.c, { pin: PIN })[0]![1]())).ended).toBe(1);
+    expect(await live(attacker.c)).toBe(true);
+  });
+
+  it('without a PIN it is the password, with the account’s own lock; with neither, a new sign-in', async () => {
+    const byPassword = await relayed((s) => setAyse(s, { pinHash: null }));
+    expect(byPassword.proof).toBe('password');
+    for (const [name, run] of byPassword.ways(byPassword.attacker.c)) expect([name, reason(await run())]).toEqual([name, 'WRONG_PASSWORD']);
+    for (const [name, run] of byPassword.ways(byPassword.attacker.c, { currentPassword: 'not-the-password' })) expect([name, reason(await run())]).toEqual([name, 'WRONG_PASSWORD']);
+    expect([await live(byPassword.phone), passkeyLeft()]).toEqual([true, true]);
+    // Guessing on locks the check of the password, not the owner's way to end the session.
+    for (let i = 0; i < 6; i++) await byPassword.ways(byPassword.attacker.c, { currentPassword: 'not-the-password' })[0]![1]();
+    expect((await byPassword.ways(byPassword.attacker.c, { currentPassword: PASSWORD })[0]![1]()).status).toBe(429);
+    await ok(byPassword.phone.del(`/api/auth/sessions/${byPassword.own}`));
+    expect(await live(byPassword.attacker.c)).toBe(false);
+    await env.app.close();
+
+    const neither = await relayed((s) => setAyse(s, { pinHash: null, signInMethod: 'email_link', passwordHash: '' }));
+    expect(neither.proof).toBe('signin');
+    for (const [name, run] of neither.ways(neither.attacker.c, { pin: PIN, currentPassword: PASSWORD })) expect([name, reason(await run())]).toEqual([name, 'REAUTH_REQUIRED']);
+    expect([await live(neither.phone), passkeyLeft()]).toEqual([true, true]);
+  });
+
+  it('signing itself out, and everything an ordinary session takes away, stay free', async () => {
+    const { phone, attacker, own } = await relayed();
+    expect((await list(phone)).proof).toBe('none');
+    expect((await ok(phone.get('/api/auth/passkeys'))).proof).toBe('none');
+    await ok(phone.del('/api/auth/passkeys/key-1'));
+    const other = await screen();
+    await ok(approve(phone, other));
+    await ok(collect(other));
+    await ok(other.c.post('/api/auth/logout'));
+    await ok(phone.del(`/api/auth/sessions/${own}`));
+    expect(await live(attacker.c)).toBe(false);
+    await ok(phone.post('/api/auth/sessions/end-others', { currentSessionId: (await list(phone)).sessions.find((r) => r.current)!.id }));
+    expect(await live(phone)).toBe(true);
+  });
+
+  it('a session that the owner ends while its password is being checked takes nothing away any more', async () => {
+    const { phone, attacker, own, ways } = await relayed((s) => setAyse(s, { pinHash: null }));
+    for (const [name, run] of ways(attacker.c, { currentPassword: PASSWORD })) {
+      env.db.update(sessions).set({ revokedAt: null }).where(eq(sessions.id, own)).run();
+      afterPassword.run = () => env.db.update(sessions).set({ revokedAt: 1 }).where(eq(sessions.id, own)).run();
+      expect([name, (await run()).status]).toEqual([name, 401]);
+      afterPassword.run = null;
+    }
+    expect([await live(phone), passkeyLeft()]).toEqual([true, true]);
+  });
+
+  it('what else changes the account or outlives the session needs a proof already: PIN, password, sign-in method, passkey, AI token', async () => {
+    const { attacker } = await relayed();
+    const tries: Array<[string, unknown]> = [
+      ['/api/auth/pin', { pin: '1357' }],
+      ['/api/auth/password', { currentPassword: 'not-the-password', newPassword: 'a-brand-new-secret' }],
+      ['/api/auth/passkeys/register/start', {}],
+      ['/api/auth/sign-in-method/email-link/start', { currentPassword: 'not-the-password' }],
+      ['/api/account/ai-tools/tokens', { name: 'Fictional', scopes: ['classes:read'], days: 30 }],
+    ];
+    for (const [url, body] of tries) expect([url, reason(await attacker.c.post(url, body))]).toEqual([url, 'WRONG_PASSWORD']);
   });
 });
 
