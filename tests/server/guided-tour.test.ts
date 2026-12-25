@@ -3,10 +3,18 @@
  * the answer follows the account; accounts from before the tour and seeded ones are never asked. A child is
  * asked on the very first visit of their page, never when a signed-in teacher looks at it. Fictional data only.
  */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { auditEvents, studentLinks, userSettings, users } from '../../src/server/db/schema.ts';
+import { loadConfig } from '../../src/server/config.ts';
+import { openDatabase, runMigrations } from '../../src/server/db/client.ts';
 import { getUserSetting } from '../../src/server/lib/userSettings.ts';
+import { ensureSchoolDefaults } from '../../src/server/modules/school/defaults.ts';
 import { seedDemo } from '../../src/server/seed/demo.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
@@ -43,6 +51,38 @@ describe('the offer to a new account (D-359)', () => {
     expect(await ok(other.get('/api/auth/me'))).not.toHaveProperty('tourOffer');
     expect(getUserSetting(env.db, id, 'tour.offer')).toBe('declined');
   });
+
+  it('an invited person is asked too', async () => {
+    const s = await buildSchool(env);
+    const made = await ok(s.admin.post('/api/admin/users', { login: 'invited.teacher', displayName: 'Deniz Örnek', role: 'teacher', email: 'invited@school.example', setup: 'invite' }));
+    expect(getUserSetting(env.db, made.user.id, 'tour.offer')).toBe('open');
+  });
+
+  it('the first administrator, made on the server with admin:create, is asked too', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cc-tour-'));
+    try {
+      // The school's own row, as after the server's first start.
+      const config = loadConfig({ NODE_ENV: 'test', SECRET_PEPPER: 'test-pepper-0123456789abcdef', PUBLIC_ORIGIN: 'http://localhost:5173', DATA_DIR: dir });
+      const db = openDatabase(config.dbPath);
+      runMigrations(db);
+      ensureSchoolDefaults({ ...env.deps, db, config });
+      db.$client.close();
+      const r = spawnSync(process.execPath, [path.resolve('src/server/cli.ts'), 'admin:create', '--login', 'first.admin', '--name', 'Robin Example', '--email', 'first@school.example'], {
+        env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', NODE_ENV: 'test', SECRET_PEPPER: 'test-pepper-0123456789abcdef', PUBLIC_ORIGIN: 'http://localhost:5173', DATA_DIR: dir, CC_PASSWORD: NEW_PASSWORD },
+        encoding: 'utf8',
+        timeout: 50_000,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const file = new Database(config.dbPath, { readonly: true });
+      try {
+        expect(file.prepare("select value_json from user_settings where key = 'tour.offer'").pluck().all()).toEqual(['"open"']);
+      } finally {
+        file.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('an account from before the tour has no row and is never asked', async () => {
     const s = await buildSchool(env);

@@ -52,6 +52,7 @@ import { useStudentNav, type NavApi, type Screen } from './nav.ts';
 import { couldNotReach, setSaveFailure, useSaveFailure } from './run.ts';
 import { SaveFailed } from './SaveFailed.tsx';
 import { useListenVoice } from './listenVoice.ts';
+import { importTour, type TourView } from './tourChunk.ts';
 import { NavLink } from './NavLink.tsx';
 import { DoneCard, homeOrder, preloadSimpleScreens, preloadWritingScreens, screensOf, tilesOf, type Tile } from './sections.tsx';
 import { GoalCard, NoGoals } from './screens/MyGoals.tsx';
@@ -67,9 +68,10 @@ export const SCREEN_TITLE_ID = 'student-screen-title';
 const HelpPanel = lazy(() => import('../help/HelpPanel.tsx'));
 // S24 (D-184): "Use my own picture" and its editor are lazy chunks (budget D-151).
 const AvatarPictureScreen = lazy(() => import('./AvatarPictureScreen.tsx'));
-// D-359: the short tour, on a child's first visit or from Help. A chunk that cannot be loaded shows nothing.
-const loadTour = () => import('./StudentTour.tsx');
-const StudentTour = lazy(() => loadTour().catch(() => ({ default: () => null })));
+// D-359: the short tour, on a child's first visit or from Help. Not `lazy`, which would keep a failed load for good:
+// a first visit then has no offer, and Help says so and loads it again on the next tap.
+let tourView: TourView | null = null;
+const loadTour = (): Promise<TourView> => importTour().then((view) => (tourView = view));
 // S56d (D-328): only a picture theme draws it. It is decoration: a chunk that cannot be loaded draws nothing.
 const StudentStrip = lazy(() => import('./StudentStrip.tsx').catch(() => ({ default: () => null })));
 
@@ -202,7 +204,8 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
   if (!has) return null;
   const press = () => {
     if (reading) return halt();
-    const root = document.querySelector('[data-testid="student-page"]');
+    // While the tour is open its note is what the child is looking at: its title and words are read (D-359).
+    const root = document.querySelector('[data-testid="tour"]') ?? document.querySelector('[data-testid="student-page"]');
     if (!root) return;
     const mine = ++run.current;
     setReading(true);
@@ -532,14 +535,52 @@ function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boole
   // A save that could not be done belongs to the screen it was tried on (D-275).
   useEffect(() => setSaveFailure(null), [screen, step, card]);
   useEffect(() => () => setSaveFailure(null), []);
-  // The tour (D-359) belongs to home: offered on the first visit, gone once the child has opened something.
+  // The tour (D-359) belongs to home. The offer of the first visit is gone once the child has opened something;
+  // a tour that runs waits (in memory only: Page's own state) and goes on at the next stop back on home.
   const [tour, setTour] = useState<'off' | 'offer' | 'run'>(firstVisit ? 'offer' : 'off');
-  const wasHome = useRef(screen === 'home');
+  const [tourAt, setTourAt] = useState<string | null>(null);
+  const [Tour, setTourView] = useState<TourView | null>(() => tourView);
+  const [tourFailed, setTourFailed] = useState(false);
+  const screenNow = useRef<Screen | null>(screen);
   useEffect(() => {
-    const home = screen === 'home';
-    if (wasHome.current && !home) setTour('off');
-    wasHome.current = home;
+    if (screenNow.current === 'home' && screen !== 'home') setTour((s) => (s === 'offer' ? 'off' : s));
+    screenNow.current = screen;
+    setTourFailed(false);
   }, [screen]);
+  useEffect(
+    () => () => {
+      screenNow.current = null;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (linkGone) setTour('off');
+  }, [linkGone]);
+  useEffect(() => {
+    if (!firstVisit) return;
+    let here = true;
+    void loadTour().then(
+      (view) => here && setTourView(() => view),
+      () => undefined,
+    );
+    return () => {
+      here = false;
+    };
+  }, [firstVisit]);
+  const startTour = () => {
+    setTourFailed(false);
+    void loadTour().then(
+      (view) => {
+        // The child has gone somewhere else while it was loading.
+        if (screenNow.current !== 'help') return;
+        setTourView(() => view);
+        setTourAt(null);
+        setTour('run');
+        nav.go({ screen: 'home', subject: nav.nav.subject });
+      },
+      () => setTourFailed(true),
+    );
+  };
   const help = () => nav.go({ screen: 'help', subject: nav.nav.subject });
   // Leave (D-275): the device forgets the session, then "You left your page". Only a request that got
   // no answer keeps the child here, with "You have not left yet." and Try again (S49, D-290: the
@@ -572,7 +613,7 @@ function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boole
     window.addEventListener('online', again);
     return () => window.removeEventListener('online', again);
   }, [leaveWaiting]);
-  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}`} /> : null);
+  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}|${tour === 'run' ? tourAt : ''}`} /> : null);
   const bar = (place: 'home' | 'screen' | 'help' | 'none', listen = false) => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} listen={listenFor(listen, place !== 'home')} />;
   // No connection (D-275): the device says so, or the last refresh of the page could not reach the server.
   const offline = !online || q.error instanceof TypeError;
@@ -618,17 +659,12 @@ function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boole
           onClose={() => nav.back()}
           titleId={SCREEN_TITLE_ID}
           underTitle={
-            <Button
-              variant="primary"
-              className="cc-help__tour"
-              onPress={() => {
-                setTour('run');
-                nav.go({ screen: 'home', subject: nav.nav.subject });
-              }}
-              data-testid="student-tour"
-            >
-              {t('tour.student.again')}
-            </Button>
+            <>
+              <Button variant="primary" className="cc-help__tour" onPress={startTour} data-testid="student-tour">
+                {t('tour.student.again')}
+              </Button>
+              {tourFailed ? <p role="alert">{t('tour.student.failed')}</p> : null}
+            </>
           }
         />
       </Suspense>
@@ -677,11 +713,7 @@ function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boole
         go={nav.go}
         saved={nav.saved}
         tour={
-          tour === 'off' ? null : (
-            <Suspense fallback={null}>
-              <StudentTour running={tour === 'run'} homeId={SCREEN_TITLE_ID} onStart={() => setTour('run')} onEnd={() => setTour('off')} />
-            </Suspense>
-          )
+          tour === 'off' || !Tour ? null : <Tour running={tour === 'run'} homeId={SCREEN_TITLE_ID} after={tourAt} onStart={() => setTour('run')} onStop={setTourAt} onEnd={() => setTour('off')} />
         }
         onSubject={(id) => {
           saveSubject(id);
