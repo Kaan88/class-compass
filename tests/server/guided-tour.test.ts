@@ -1,0 +1,112 @@
+/**
+ * The guided tour's offer on the server (D-359): only an account made for a new person is asked, once, and
+ * the answer follows the account; accounts from before the tour and seeded ones are never asked. A child is
+ * asked on the very first visit of their page, never when a signed-in teacher looks at it. Fictional data only.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { auditEvents, studentLinks, userSettings, users } from '../../src/server/db/schema.ts';
+import { getUserSetting } from '../../src/server/lib/userSettings.ts';
+import { seedDemo } from '../../src/server/seed/demo.ts';
+import { Client, makeEnv, type TestEnv } from '../helpers.ts';
+import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
+import { linkUrl, tokenOf } from '../student-helpers.ts';
+
+let env: TestEnv;
+beforeEach(async () => {
+  env = await makeEnv();
+});
+afterEach(async () => env.app.close());
+
+const NEW_PASSWORD = 'fictional-long-password';
+
+/** An account an administrator makes, signed in, with its temporary password changed. */
+async function newAccount(s: School, role: 'teacher' | 'admin') {
+  const login = `new.${role}`;
+  const made = await ok(s.admin.post('/api/admin/users', { login, displayName: 'Deniz Örnek', role, email: `${login}@school.example`, setup: 'temporary_password' }));
+  const c = new Client(env);
+  await c.login(login, made.temporaryPassword);
+  await ok(c.post('/api/auth/password', { currentPassword: made.temporaryPassword, newPassword: NEW_PASSWORD }));
+  return { c, id: made.user.id as string, login };
+}
+
+describe('the offer to a new account (D-359)', () => {
+  it.each(['teacher', 'admin'] as const)('a new %s is asked until they answer, on every device', async (role) => {
+    const s = await buildSchool(env);
+    const { c, id, login } = await newAccount(s, role);
+    expect((await ok(c.get('/api/auth/me'))).tourOffer).toBe(true);
+
+    await ok(c.post('/api/auth/tour', { answer: 'declined' }));
+    expect(await ok(c.get('/api/auth/me'))).not.toHaveProperty('tourOffer');
+    const other = new Client(env);
+    await other.login(login, NEW_PASSWORD);
+    expect(await ok(other.get('/api/auth/me'))).not.toHaveProperty('tourOffer');
+    expect(getUserSetting(env.db, id, 'tour.offer')).toBe('declined');
+  });
+
+  it('an account from before the tour has no row and is never asked', async () => {
+    const s = await buildSchool(env);
+    for (const c of [s.admin, s.teacherA]) expect(await ok(c.get('/api/auth/me'))).not.toHaveProperty('tourOffer');
+    expect(env.db.select().from(userSettings).where(eq(userSettings.key, 'tour.offer')).all()).toEqual([]);
+  });
+
+  it('the answer needs a signed-in account, takes only the two answers, changes only the own account and writes no audit row', async () => {
+    const s = await buildSchool(env);
+    const { c } = await newAccount(s, 'teacher');
+    const before = env.db.select().from(auditEvents).all().length;
+    expect((await new Client(env).post('/api/auth/tour', { answer: 'taken' })).status).toBe(401);
+    for (const answer of ['open', 'none', '', null]) expect((await c.post('/api/auth/tour', { answer })).status).toBe(400);
+    await ok(s.teacherB.post('/api/auth/tour', { answer: 'taken' }));
+    expect((await ok(c.get('/api/auth/me'))).tourOffer).toBe(true);
+    expect(env.db.select().from(auditEvents).all()).toHaveLength(before);
+  });
+
+  it('is behind the PIN in classroom mode', async () => {
+    const s = await buildSchool(env);
+    await ok(s.teacherA.post('/api/auth/pin', { currentPassword: 'correct-horse-battery', pin: '482913' }));
+    await ok(s.teacherA.post('/api/classroom/enter', {}));
+    const r = await s.teacherA.post('/api/auth/tour', { answer: 'taken' });
+    expect(r.status).toBe(423);
+    expect(r.body.error.code).toBe('PIN_REQUIRED');
+  });
+});
+
+describe('the offer on a child’s first visit (D-359)', () => {
+  let s: School;
+  let token: string;
+  let ada: { id: string };
+  const open = (c: Client, t = token) => ok(c.post('/api/student/session', { token: t }));
+  beforeEach(async () => {
+    s = await buildSchool(env);
+    ada = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Ada Kurgu' });
+    token = tokenOf(await linkUrl(s.teacherA, s.c3a.id, ada.id));
+  });
+
+  it('only the first opening of the page is a first visit, whatever the device', async () => {
+    const phone = new Client(env);
+    expect(await open(phone)).toEqual({ ok: true, firstVisit: true });
+    expect(await open(phone)).toEqual({ ok: true, firstVisit: false });
+    expect(await open(new Client(env))).toEqual({ ok: true, firstVisit: false });
+  });
+
+  it('a replaced link does not make the child new again', async () => {
+    await open(new Client(env));
+    await ok(s.teacherA.post(`/api/teacher/students/${ada.id}/link/emergency`, { action: 'replace', confirmName: 'Ada Kurgu', reason: 'Fictional card was lost' }));
+    const next = tokenOf(await linkUrl(s.teacherA, s.c3a.id, ada.id));
+    expect(next).not.toBe(token);
+    expect((await open(new Client(env), next)).firstVisit).toBe(false);
+  });
+
+  it('a signed-in teacher who looks at the page is not offered the child’s tour', async () => {
+    expect((await open(s.teacherA)).firstVisit).toBe(false);
+  });
+});
+
+it('the demo school is a school in use: no account and no child is new (D-359)', async () => {
+  await seedDemo(env.deps);
+  expect(env.db.select().from(users).all().length).toBeGreaterThan(0);
+  expect(env.db.select().from(userSettings).where(eq(userSettings.key, 'tour.offer')).all()).toEqual([]);
+  const links = env.db.select().from(studentLinks).all();
+  expect(links.length).toBeGreaterThan(0);
+  expect(links.every((l) => l.lastUsedAt !== null)).toBe(true);
+});
