@@ -69,7 +69,10 @@ export function useProof(proof: Proof, { focusFirst = true }: { focusFirst?: boo
   const [notice, setNotice] = useState<{ text: string; signOutIn: number | null } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (notice) box.current?.querySelector('input')?.focus();
+    if (!notice) return;
+    box.current?.querySelector('input')?.focus({ preventScroll: true });
+    // In a long form the dialog's buttons stay at the bottom and would cover the message under the field.
+    box.current?.scrollIntoView?.({ block: 'center' });
   }, [notice]);
   const hint = t('sessions.proofHint');
   const field =

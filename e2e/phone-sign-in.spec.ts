@@ -329,6 +329,12 @@ test('a screen won by a relayed code cannot sign the teacher out, and the teache
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(form.getByText(new RegExp(`^${en['pin.wrong']}`, 'u'))).toBeVisible();
     await expect(form.getByLabel(PHONE_FIELD)).toBeFocused();
+    // The buttons stay at the bottom of a long form: the message must not lie under them.
+    const covered = () => form.getByRole('alert').evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return [r.top + 2, r.bottom - 2].some((y) => !e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+    });
+    await expect.poll(covered).toBe(false);
     await axe(attacker);
     await fits(attacker);
     await shot(attacker, 'screen-ai-connection-en', false);
