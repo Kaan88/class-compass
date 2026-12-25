@@ -811,8 +811,10 @@ and are precached sensibly.
 
 **Done (S57a, 2026-12-25, waiting for review).** Built as scoped; settings and reasons in D-331. For the reviewer and the next stages:
 - **Pattern:** the mockups were drawn at 0.30, the engine allows 0.15 (`patternOpacityMax`, `src/shared/themePackage/limits.ts`). Explorer uses 0.15 and its map lines are fainter than in the mockup. Raising the limit is an engine decision for all themes.
-- **A ninth baseline pair changes:** `avatar-picture-editor-en` (display and phone) shows a page of class 3-A, which is on Explorer. Section 5.3 does not list it, so it is not updated here and `npm run test:visual` fails on it until someone who may takes it over.
-- **Linux baselines** of the eight pairs are still the old ones.
+- **A ninth baseline pair changed:** `avatar-picture-editor-en` (display and phone) shows a student page of class 3-A, which is on Explorer. Section 5.3 does not list it. Its Windows pair is updated here: the differences are Explorer's pattern, accent and 1 px borders, and the Help icon, which had already changed on main.
+- **Linux baselines** of the nine pairs are still to be made.
+- **Engine fault, open:** the ambient sprites cross the screen once and then stop. The CSS minifier turns the shorthand without a name, `animation: 80s linear infinite` (`styles/themes/placement.css`, `.cc-ambient__sprite`), into `animation: none`; longhands survive. It concerns every picture theme and belongs to the engine (S56c).
+- **Browser tests:** `openDock` no longer waits for the ambient sprites. Other specs hold their own copy of that wait and may hang on a board in a picture theme with motion on.
 - **Tests that used Explorer as "an old theme"** (level, frame, surfaces, Simple look, picture variables) now use Animals or Classroom; what they check is unchanged.
 - **Review tool:** a finished theme is shot as it is, without its fixture. The one exception is the empty state, a page without a class, which is drawn in the default theme.
 - **`lent.tsx`** exists only for packages based on Explorer; S58a deletes it with the v1 art path.
