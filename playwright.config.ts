@@ -7,6 +7,7 @@
  */
 import net from 'node:net';
 import { defineConfig, devices } from '@playwright/test';
+import './e2e/pictureImports.ts';
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
