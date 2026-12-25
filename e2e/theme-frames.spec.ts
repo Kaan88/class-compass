@@ -528,9 +528,9 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
   test('the avatar editor keeps the focused choice clear of its preview and Save bar, in a framed dialog and a plain one', async ({ browser }) => {
     test.setTimeout(180_000);
     const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${c3A.id}/roster`)).body.students as Array<{ fullName: string }>;
-    // On the low screen only the Save bar stays in place.
-    for (const [framed, height] of [[true, 864], [false, 864], [true, 600], [false, 600]] as const) {
-      const ctx = await browser.newContext({ viewport: { width: 1536, height }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    // On the low screen, a phone and a tablet only the Save bar stays in place; on a narrow one it is two or three rows high.
+    for (const [framed, width, height] of [[true, 1536, 864], [false, 1536, 864], [true, 1536, 600], [false, 1536, 600], [false, 768, 1024], [true, 390, 844], [false, 390, 844], [false, 320, 700]] as const) {
+      const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' });
       try {
         // The teacher area shows the default theme.
         if (framed)
@@ -568,12 +568,31 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
             if (!f) continue;
             checked++;
             scrolled = Math.max(scrolled, f.scroll);
-            const what = `${framed ? 'framed' : 'plain'} at ${height}, ${key} ${i}: "${f.name}"`;
+            const what = `${framed ? 'framed' : 'plain'} at ${width} x ${height}, ${key} ${i}: "${f.name}"`;
             expect(f.top, `${what} is below the preview`).toBeGreaterThanOrEqual((height === 864 ? f.preview : f.dialog) - 0.5);
             expect(f.bottom, `${what} is above the Save bar`).toBeLessThanOrEqual(f.foot + 0.5);
           }
         expect(checked, 'choices reached with the keyboard').toBeGreaterThan(10);
         expect(scrolled, 'the dialog scrolled on the way').toBeGreaterThan(100);
+        if (width !== 1536) continue;
+        // A click on a choice that is wholly in view leaves the list where it is (the lowest one, just above the Save bar).
+        const low = await creator.evaluate((root) => {
+          const some = root.querySelector('.cc-avatar-opt')!;
+          const inner = some.closest('.cc-modal__scroll') as HTMLElement;
+          const box = inner.getClientRects().length ? inner : (some.closest('.cc-modal') as HTMLElement);
+          box.scrollTo(0, 260);
+          const foot = root.querySelector('.cc-avatar-creator__foot')!.getBoundingClientRect().top;
+          const seen = [...root.querySelectorAll<HTMLElement>('.cc-avatar-opt:has(input:enabled:not(:checked))')].map((el) => ({ el, r: el.getBoundingClientRect() })).filter((o) => o.r.bottom <= foot - 1);
+          const last = seen.reduce((a, b) => (b.r.bottom > a.r.bottom ? b : a));
+          return { x: last.r.left + last.r.width / 2, y: last.r.top + last.r.height / 2, above: foot - last.r.bottom, scroll: box.scrollTop };
+        });
+        expect(low.above, 'the choice stands close to the Save bar').toBeLessThan(90);
+        await p.mouse.click(low.x, low.y);
+        const after = await creator.evaluate((root) => {
+          const inner = root.closest('.cc-modal__scroll') as HTMLElement;
+          return (inner.getClientRects().length ? inner : (root.closest('.cc-modal') as HTMLElement)).scrollTop;
+        });
+        expect(Math.abs(after - low.scroll), `${framed ? 'framed' : 'plain'} at ${height}: a click moves the list`).toBeLessThanOrEqual(24);
       } finally {
         await ctx.close();
       }
@@ -645,6 +664,28 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
       await body.evaluate((el, y) => el.scrollTo(0, y), room);
       const last = await card.evaluate((el) => el.lastElementChild!.getBoundingClientRect().bottom);
       expect(r.y + r.height - last, 'scrolled to its end, the last line stands clear of the trim').toBeGreaterThanOrEqual(8);
+      // A control at the very end keeps its whole focus ring (the trim has stepped back).
+      await card.evaluate((el) => {
+        const b = document.createElement('button');
+        b.className = 'cc-button';
+        b.textContent = 'Check';
+        b.style.flex = 'none';
+        el.append(b);
+      });
+      await p.setViewportSize({ width: 1536, height: 864 });
+      await p.keyboard.press('Shift');
+      await body.evaluate((el) => el.querySelector<HTMLElement>(':scope > .cc-card > button:last-child')!.focus());
+      // The ring and the room take their final size a moment after the focus.
+      await p.waitForTimeout(300);
+      const ring = await body.evaluate((el) => {
+        const b = el.querySelector<HTMLElement>(':scope > .cc-card > button:last-child')!;
+        el.scrollTo(0, el.scrollHeight);
+        const s = getComputedStyle(b);
+        return { visible: b.matches(':focus-visible'), needs: parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), room: el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).borderBottomWidth) - b.getBoundingClientRect().bottom };
+      });
+      expect(ring.visible).toBe(true);
+      expect(ring.needs, 'a drawn focus ring').toBeGreaterThanOrEqual(4);
+      expect(ring.room, 'room for the focus ring of the last control at 1536 x 864').toBeGreaterThanOrEqual(ring.needs);
 
       const beside = await p.evaluate(() => {
         const dock = document.querySelector('.cc-dock')!.getBoundingClientRect();

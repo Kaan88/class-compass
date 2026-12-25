@@ -140,6 +140,14 @@
     /* Not a negative margin here: the card would still count to the box's edge and a short panel would scroll. */
     padding-bottom: max(0px, 0.6rem - 8px);
   }
+  /* With the keyboard inside, the trim has stepped back: its room goes to the focus ring of the last control. The
+     card gets what the border gives up, so the panel scrolls as far as before. */
+  .cc-lesson-box[data-cc-framed][data-fill]:has(:focus-visible) > .cc-lesson-box__body {
+    border-bottom-width: 3px;
+  }
+  .cc-lesson-box[data-cc-framed][data-fill]:has(:focus-visible) > .cc-lesson-box__body > .cc-card {
+    padding-bottom: max(5px, 0.6rem - 3px);
+  }
   /* A frame needs a card to own: a module that shows only a quiet button ("Choose a topic", "Set a goal",
      "Show panel") gets none. */
   .cc-lesson-box[data-cc-framed]:not(:has(> .cc-lesson-box__body > :is(.cc-card, .cc-focus, .cc-lesson-goal, .cc-counter-panel), > .cc-theme-sample__card)) > .cc-outline {
