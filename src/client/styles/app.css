@@ -7884,6 +7884,14 @@ html[data-cursor='off'] * {
   color: var(--cc-text);
   font-family: var(--cc-font);
 }
+/* The names are fitted by measuring them (useFitText): a measured size is the size itself, never a step of the
+   tiny transition the reduced-motion rule gives every property (read inside it, the old size never shrinks). */
+@media (prefers-reduced-motion: reduce) {
+  .cc-board,
+  .cc-board * {
+    transition: none !important;
+  }
+}
 .cc-board--message {
   display: flex;
   flex-direction: column;
