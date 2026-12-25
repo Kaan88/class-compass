@@ -6,7 +6,7 @@
  * itself, so a forgotten screen stops asking after two minutes. Leaving the page ends the request.
  */
 import { useEffect, useRef, useState } from 'react';
-import * as Auth from '../../shared/contracts/auth.ts';
+import * as Phone from '../../shared/contracts/phoneSignIn.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { errorText } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
@@ -16,6 +16,7 @@ import { Alert } from '../ui/Feedback.tsx';
 import { AuthCard } from './AuthCard.tsx';
 import { QrCode } from './teacher/StudentLinks.tsx';
 import { useSignedIn } from './useSignedIn.ts';
+import './phoneSignIn.css';
 
 export const PHONE_POLL_MS = 2000;
 
@@ -51,7 +52,7 @@ export function PhoneSignInPanel({ onBack }: { onBack: () => void }) {
     let left = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let requestId: string | null = null;
-    const cancel = (id: string) => void call(Auth.cancelPhoneSignIn, { requestId: id }).catch(() => undefined);
+    const cancel = (id: string) => void call(Phone.cancelPhoneSignIn, { requestId: id }).catch(() => undefined);
     const over = (tone: 'warning' | 'danger', text: string) => {
       requestId = null;
       setState({ kind: 'over', tone, text });
@@ -62,7 +63,7 @@ export function PhoneSignInPanel({ onBack }: { onBack: () => void }) {
       let deadline: number;
       try {
         const asked = Date.now();
-        const r = await call(Auth.startPhoneSignIn, {});
+        const r = await call(Phone.startPhoneSignIn, {});
         if (left) return cancel(r.requestId);
         requestId = r.requestId;
         deadline = asked + r.expiresInMs;
@@ -76,7 +77,7 @@ export function PhoneSignInPanel({ onBack }: { onBack: () => void }) {
         if (left) return;
         if (Date.now() >= deadline) return over('warning', latest.current.t('phone.expired'));
         try {
-          const r = await call(Auth.collectPhoneSignIn, { requestId: id });
+          const r = await call(Phone.collectPhoneSignIn, { requestId: id });
           if (r.status === 'signed_in') {
             // Also when the page was just left: the session is this browser's now.
             requestId = null;

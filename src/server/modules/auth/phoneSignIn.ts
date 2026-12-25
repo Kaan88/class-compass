@@ -19,7 +19,7 @@
  */
 import crypto from 'node:crypto';
 import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm';
-import { PHONE_APPROVE_PATH } from '../../../shared/contracts/auth.ts';
+import { PHONE_APPROVE_PATH } from '../../../shared/contracts/phoneSignIn.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { phoneSignIns, sessions, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';

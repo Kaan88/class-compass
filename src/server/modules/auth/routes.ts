@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import * as C from '../../../shared/contracts/auth.ts';
+import * as P from '../../../shared/contracts/phoneSignIn.ts';
 import { submitCommands } from '../../../shared/contracts/commands.ts';
 import type { SignInFailureKind } from '../../../shared/signInAlerts.ts';
 import { sessions, users } from '../../db/schema.ts';
@@ -439,7 +440,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   route(
     app,
     deps,
-    C.startPhoneSignIn,
+    P.startPhoneSignIn,
     (ctx, _i, { req, reply }) => {
       const { secret, ...started } = phone.startPhoneSignIn(ctx, req.cookies?.[phoneCookieName]);
       reply.setCookie(phoneCookieName, secret, { ...phoneCookie, maxAge: Math.floor(phone.PHONE_SIGN_IN_MS / 1000) });
@@ -450,7 +451,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   route(
     app,
     deps,
-    C.collectPhoneSignIn,
+    P.collectPhoneSignIn,
     counted('phone', (ctx, input, { req, reply }) => {
       const r = phone.collectPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId);
       if (r.status === 'waiting') return r;
@@ -464,7 +465,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   route(
     app,
     deps,
-    C.cancelPhoneSignIn,
+    P.cancelPhoneSignIn,
     (ctx, input, { req, reply }) => {
       if (phone.cancelPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId)) reply.clearCookie(phoneCookieName, phoneCookie);
       return { ok: true as const };
@@ -472,11 +473,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     { rateLimit: { max: 120, timeWindow: '15 minutes' } },
   );
   const phoneAnswerLimit = { rateLimit: { max: 60, timeWindow: '15 minutes' } };
-  route(app, deps, C.inspectPhoneSignIn, (ctx, input) => phone.inspectPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token), phoneAnswerLimit);
+  route(app, deps, P.inspectPhoneSignIn, (ctx, input) => phone.inspectPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token), phoneAnswerLimit);
   route(
     app,
     deps,
-    C.approvePhoneSignIn,
+    P.approvePhoneSignIn,
     async (ctx, input) => {
       await phone.approvePhoneSignIn(ctx, requireUser(ctx), ctx.session!, input);
       return { ok: true as const };
@@ -486,7 +487,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   route(
     app,
     deps,
-    C.denyPhoneSignIn,
+    P.denyPhoneSignIn,
     (ctx, input) => {
       phone.denyPhoneSignIn(ctx, requireUser(ctx), input.token);
       return { ok: true as const };

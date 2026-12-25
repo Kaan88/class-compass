@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
-import * as Auth from '../../shared/contracts/auth.ts';
+import * as Phone from '../../shared/contracts/phoneSignIn.ts';
 import { dateTimeFormat } from '../../shared/intl.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
@@ -22,7 +22,7 @@ import { TextField } from '../ui/Fields.tsx';
 import { AuthCard } from './AuthCard.tsx';
 import { PhoneCode } from './PhoneSignIn.tsx';
 
-type Request = z.infer<typeof Auth.inspectPhoneSignIn.output>;
+type Request = z.infer<typeof Phone.inspectPhoneSignIn.output>;
 type Step = { kind: 'loading' } | { kind: 'ask'; request: Request } | { kind: 'approved' } | { kind: 'refused' } | { kind: 'stopped'; text: string };
 
 export function ApproveScreenPage({ token }: { token: string | null }) {
@@ -66,7 +66,7 @@ function Approval({ me, token }: { me: Me; token: string | null }) {
     if (!token) return;
     let left = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    call(Auth.inspectPhoneSignIn, { token }).then(
+    call(Phone.inspectPhoneSignIn, { token }).then(
       (request) => {
         if (left) return;
         setStep({ kind: 'ask', request });
@@ -174,7 +174,7 @@ function Ask({ me, token, request, onDone }: { me: Me; token: string; request: R
   const yes = (e: FormEvent) => {
     e.preventDefault();
     if (busy || !same || !typed) return;
-    void answer(() => call(Auth.approvePhoneSignIn, { token, code, ...(proof === 'pin' ? { pin: secret } : proof === 'password' ? { currentPassword: secret } : {}) }), { kind: 'approved' });
+    void answer(() => call(Phone.approvePhoneSignIn, { token, code, ...(proof === 'pin' ? { pin: secret } : proof === 'password' ? { currentPassword: secret } : {}) }), { kind: 'approved' });
   };
 
   return (
@@ -193,7 +193,7 @@ function Ask({ me, token, request, onDone }: { me: Me; token: string; request: R
               size="big"
               onPress={async () => {
                 await signOut(qc);
-                await navigate({ to: '/login', search: { next: Auth.PHONE_APPROVE_PATH, mode: undefined } });
+                await navigate({ to: '/login', search: { next: Phone.PHONE_APPROVE_PATH, mode: undefined } });
               }}
             >
               {t('phone.signInAgainButton')}
@@ -218,7 +218,7 @@ function Ask({ me, token, request, onDone }: { me: Me; token: string; request: R
             {t('phone.yes')}
           </Button>
         )}
-        <Button size="big" isDisabled={busy} onPress={() => void answer(() => call(Auth.denyPhoneSignIn, { token }), { kind: 'refused' })}>
+        <Button size="big" isDisabled={busy} onPress={() => void answer(() => call(Phone.denyPhoneSignIn, { token }), { kind: 'refused' })}>
           {t('phone.no')}
         </Button>
       </form>

@@ -15,6 +15,7 @@
  */
 import { sql } from 'drizzle-orm';
 import * as auth from '../../../shared/contracts/auth.ts';
+import * as phone from '../../../shared/contracts/phoneSignIn.ts';
 import { hourBucket, type SignInEventKind, type SignInFailureKind } from '../../../shared/signInAlerts.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { signInEvents } from '../../db/schema.ts';
@@ -26,7 +27,7 @@ const signInPaths = new Set<string>([
   auth.login, auth.requestEmailLink, auth.completeEmailLink, auth.completeEmailCode, auth.chooseEmailAccount,
   auth.startGoogleSignIn, auth.completeGoogleSignIn, auth.chooseGoogleAccount,
   auth.startSsoSignIn, auth.completeSsoSignIn, auth.chooseSsoAccount, auth.startPasskeySignIn, auth.finishPasskeySignIn, auth.choosePasskeyAccount,
-  auth.startPhoneSignIn, auth.collectPhoneSignIn,
+  phone.startPhoneSignIn, phone.collectPhoneSignIn,
 ].map((endpoint) => endpoint.path));
 export const isSignInPath = (path: string | undefined): boolean => path !== undefined && signInPaths.has(path);
 

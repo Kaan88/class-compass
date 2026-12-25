@@ -16,7 +16,7 @@ import { SsoReturnPage } from './routes/SsoSignIn.tsx';
 import { PrivacyPage } from './help/PrivacyPage.tsx';
 import { OAuthConsentPage, type ConsentSearch } from './routes/OAuthConsent.tsx';
 import { AiConnectionReturnPage } from './routes/AiConnections.tsx';
-import { PHONE_APPROVE_PATH } from '../shared/contracts/auth.ts';
+import { PHONE_APPROVE_PATH } from '../shared/contracts/phoneSignIn.ts';
 import { keepScreenToken, screenToken } from './lib/phoneApproval.ts';
 import { homeFor, requireClassroomSession, requireSession, type RouterContext } from './routes/guards.ts';
 import { NotFoundPage, RootLayout } from './routes/Root.tsx';
