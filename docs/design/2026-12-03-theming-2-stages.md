@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -832,6 +832,12 @@ and are precached sensibly.
 - Level **Full** (choice 5); `routine` softWave 3 px (or straight, choice 9: put both in the sheet for the owner); accent #1855A1.
 - Gate at Full: layout of `A/shots4/football-classroom-full.png` and the whole look of `A/football2/_board-preview.png` (ball counter pieces, bunting band where the free zone allows). At the Balanced override: layout of `A/shots3/football-classroom-balanced.png` (square counters, no band picture, no texture). Phone: `A/shots3/football-student-phone.png` for content, the Deep Sea phone for strip and mascot. The scene's goals must show at the edges, not hide behind cards; negative `A/shots3/football-celebration.png`.
 - **D-333** Football built-in: art, level, the 3 px rule applied.
+
+**Done (S57c, 2026-12-25, waiting for review).** Built as scoped, with no engine change; settings, reasons and differences from the mockups are in D-333. For the reviewer and the next stages:
+- **Edge:** softWave 3 px was kept. The sheet with softWave and `straight` side by side is with the builder's review sheets, not in the repository; the owner has not chosen yet.
+- **`stripPosition` is worth checking in every theme:** a phone shows most of the scene, a wide student page only a third of its height, so the default 70 can show plain ground there.
+- **Goals:** both show at 1536 px with 19 students. With 40 children the cards cover the right one.
+- **Open:** the owner's look at the edge, the first hall board render and the theme on the projector; the Linux baselines of its board pair.
 
 #### S57d Arena
 - Level **Full** (choice 5); straight edges; font `clean`; accent #3045B8.
