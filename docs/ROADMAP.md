@@ -813,7 +813,7 @@ device or the owner's look stays open until a person did it.
 - [x] Top band only in the measured free zone; celebrations in the largest free rectangle or the ≤ 1.5 s moment with `celebration-scrim`, on the board, the student page and the hall board
 - [x] Picture ambient (Full and full motion only); composite check of text and control boxes
 - [x] Visual gate: celebration moment, free rectangle, band and phone; negatives absent (by the builder agent, on the review fixtures; the owner's look at each theme stays with S57). On a phone the centred moment may cover dimmed buttons for its 1.4 s; taps pass through
-- [x] Review fixes: fast celebrations wait their turn without flashing (at most three, 10 s, and only for the class, lesson and account they were made for), the words always whole on the screen, sprites leave when a box comes, the band from a gap of 330 px
+- [x] Review fixes: fast celebrations wait their turn without flashing (at most three, 10 s, and only for the class, lesson and account they were made for), the words always whole on the screen, sprites leave when a box comes, the band from a gap of 330 px (340 px since S57)
 
 **S56d Picture surfaces** (D-328)
 - [x] Counter pieces at Full, surface texture, student strip and idle mascot, app-sized illustration slots, hall board backdrop, print and forced colours
@@ -859,10 +859,10 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] S57a Explorer as a picture theme (Compy moves into the folder): built, sheets looked at by the builder (D-331)
 - [ ] S57a: an independent review of the build and its sheets
 - [ ] S57a: the Linux baselines of the nine pairs Explorer changes (the eight of section 5.3 and `avatar-picture-editor-en`)
-- [ ] S56c follow-up: the least gap of the top band is too small for Explorer at 1536 px, one browser test fails (Done note of S57a)
-- [ ] S56c follow-up: the ambient sprites of a picture theme stop after one crossing in the built app (Done note of S57a)
+- [x] S56c follow-up: the least gap of the top band raised from 330 to 340 px, so Explorer's bar is plain at 1536 px (D-326)
+- [x] S56c follow-up: the ambient sprites of a picture theme repeat in the built app (fixed with S57b, D-332)
 - [ ] S57a: the owner signs off Explorer's first hall board render
-- [ ] S57a: the owner looks at Explorer on the classroom PC and projector ("matches or improves"; the pattern is at half the mockup's strength, D-331)
+- [ ] S57a: the owner looks at Explorer on the classroom PC and projector ("matches or improves"; the mockup's stitched seam is stronger, D-331)
 - [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
 - [ ] S57b: the Linux baselines from the CI workflow after the push: `classroom-deepsea-en` (display and phone), and the other nine `classroom-*` boards on the display (the small avatar and the + of the lowest student cards changed in every theme)
 - [ ] S57b: the owner signs off Deep Sea's first hall board render

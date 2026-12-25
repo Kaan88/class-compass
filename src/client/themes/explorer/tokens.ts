@@ -19,7 +19,8 @@ export const colors = themeColors({
   accent: '#305f4d',
   'accent-strong': '#244a3c',
   'accent-soft': '#ebddab',
-  focus: '#a8480f',
+  // The dark line of the text: the app's orange ring is under 3:1 on the lower scene (the hills, the trees and the tent).
+  focus: '#14182b',
   'icon-accent': '#a8480f',
   'shadow-color': '#51493829',
   'level-0': '#efe4cc',

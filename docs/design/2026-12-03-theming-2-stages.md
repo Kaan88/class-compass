@@ -588,7 +588,7 @@ accent is the only frame picture.
 - The students box's marker moved from the whole box to its heading line and cards; otherwise hidden students would leave no free place.
 - `ThemeDefinition` gains the optional `ambientPaths` (`drift` or `rise` per ambient sprite) for S57.
 - No mount of `CelebrationLayer` changed.
-- The band needs a gap of 330 px, fades and clear space included, not 240 px: at 240 px the bar would not stay plain at 1536 px. So at 1920×1080 the band shows with about half of the English and a quarter of the Turkish quotes of the day (3-A English; a longer subject less often, a three-letter one also now and then at 1536 px). S57 should judge the band with a quote that leaves the gap, and draw its art so that the right 306 px stand alone.
+- The band needs a gap of 340 px (330 until S57), fades and clear space included, not 240 px: at 240 px the bar would not stay plain at 1536 px. So at 1920×1080 the band shows with about half of the quotes of the day (3-A English; a longer subject less often, a three-letter one also now and then at 1536 px). S57 should judge the band with a quote that leaves the gap, and draw its art so that the right 316 px stand alone.
 - Celebrations that come fast wait for their turn in the same layer: at most three, for at most 10 s, and only while the class, lesson, screen and account stay the same; the words always fit the screen (review fixes, D-326).
 - On the student page the composite check leaves out headings that stand on the page itself (their ground is the faint pattern, S56a).
 - Open: the timing of `findFreeSpot` on the classroom PC (a device box).
@@ -810,13 +810,12 @@ and are precached sensibly.
 - **D-331** Explorer as a picture theme: art sources, level Full, settings.
 
 **Done (S57a, 2026-12-25, waiting for review).** Built as scoped; settings and reasons in D-331. For the reviewer and the next stages:
-- **Pattern:** the mockups were drawn at 0.30, the engine allows 0.15 (`patternOpacityMax`, `src/shared/themePackage/limits.ts`). Explorer uses 0.15 and its map lines are fainter than in the mockup. Raising the limit is an engine decision for all themes.
+- **Pattern:** 0.30 as in the mockups, since built-in picture themes may go to 0.3 (D-331, D-332).
 - **A ninth baseline pair changed:** `avatar-picture-editor-en` (display and phone) shows a student page of class 3-A, which is on Explorer. Section 5.3 does not list it. Its Windows pair is updated here: the differences are Explorer's pattern, accent and 1 px borders, and the Help icon, which had already changed on main.
 - **Linux baselines** of the nine pairs are still to be made.
-- **Engine fault, open:** the ambient sprites cross the screen once and then stop. The CSS minifier turns the shorthand without a name, `animation: 80s linear infinite` (`styles/themes/placement.css`, `.cc-ambient__sprite`), into `animation: none`; longhands survive. It concerns every picture theme and belongs to the engine (S56c).
-- **Engine limit, open:** at 1536×703 one quote of the day ("Herkese yer aç.") leaves a gap of 334 px in Explorer's top bar, because its borders are 1 px instead of 2, and the band picture is drawn from 330 px (`BAND_MIN_GAP`, `src/domain/themePlacement.ts`). The bar must be plain there, so `e2e/theme-placement.spec.ts` ("the top band stands only in a free zone wide enough for it") fails until the engine's limit is raised.
+- **Engine fault, fixed with S57b:** the ambient sprites crossed the screen once and then stopped (D-332).
+- **Engine limit, raised:** at 1536×703 one quote of the day ("Herkese yer aç.") leaves a gap of 334 px in Explorer's top bar, because its borders are 1 px instead of 2. The bar must be plain there, so `BAND_MIN_GAP` went from 330 to 340 px (D-326).
 - **Waiting in browser tests:** every spec waits with `settled()` (`e2e/helpers.ts`), which leaves out only animations inside `.cc-ambient`; a copied wait hangs on a picture theme. The narrow card test in `e2e/student-stats.spec.ts` lets the card fit choose the size.
-- **Browser tests:** `openDock` no longer waits for the ambient sprites. Other specs hold their own copy of that wait and may hang on a board in a picture theme with motion on.
 - **Tests that used Explorer as "an old theme"** (level, frame, surfaces, Simple look, picture variables) now use Animals or Classroom; what they check is unchanged.
 - **Review tool:** a finished theme is shot as it is, without its fixture. The one exception is the empty state, a page without a class, which is drawn in the default theme.
 - **`lent.tsx`** exists only for packages based on Explorer; S58a deletes it with the v1 art path.

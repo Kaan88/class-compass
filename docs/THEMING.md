@@ -166,7 +166,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#244a3c` | `#642b88` | `#2448ad` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
 | `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#ebddab` | `#efe2f7` | `#dfe7fb` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
 | `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
-| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#a8480f` | `#b0470c` | `#b25e00` | `#123440` | `#b25e00` | `#b25e00` | `#b25e00` | `#0f7a6b` |
+| `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#b0470c` | `#b25e00` | `#123440` | `#b25e00` | `#b25e00` | `#b25e00` | `#0f7a6b` |
 | `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#17733f` | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
 | `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dcf3e5` | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |
 | `warning` | Warning text and icons. | on surface ≥ 4.5; on warning-soft ≥ 4.5 | `#8a5100` | `#8a5100` | `#8a5100` | `#80571b` | `#855114` | `#805015` | `#805311` | `#8a5100` |
@@ -842,9 +842,9 @@ longer than 10 s, and none once the class, the lesson, the screen or the account
 sounds with its picture. The message is always whole, in smaller letters when it is long.
 
 **The top band** (`topBand`, Full, S56c, D-326) is no part of a celebration but follows the same idea: it is
-drawn only in a gap of at least 330 px between the texts and controls of the classroom's top bar, faded over
+drawn only in a gap of at least 340 px between the texts and controls of the classroom's top bar, faded over
 48 px at both ends; otherwise the bar is plain in the `band` colour. The picture keeps its right edge, so its
-right 306 px must look complete alone.
+right 316 px must look complete alone.
 
 The Secret Student reveal (`modules/secret/SecretPanel.tsx`) is a sequence built the same way: a
 state machine (countdown 3-2-1 → drum roll → cards one by one → fanfare) driven by timeouts, with a

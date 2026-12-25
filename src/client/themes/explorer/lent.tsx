@@ -6,7 +6,7 @@
  * S58a deletes this file with the v1 art path.
  */
 import type { ComponentType } from 'react';
-import { mascotSlot, Place, Scene } from '../art.tsx';
+import { mascotSlot, Place, Scene, tok } from '../art.tsx';
 import { pictureMascot } from '../mascots/index.tsx';
 import type { IllustrationName, MascotPose } from '../types.ts';
 import { COMPY_PICTURES, explorerPictures } from './pictures.ts';
@@ -39,8 +39,18 @@ export function LentDecoration() {
   return <image href={explorerPictures['frame.cornerAccent']} x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid meet" />;
 }
 
-export const LENT_PATTERN_SIZE = 256;
-/** The contour-line tile at its own repeat. */
+export const LENT_PATTERN_SIZE = 80;
+/**
+ * The map lines Explorer drew before S57a, in the package's own `pattern` colour. Not the picture tile: that one is
+ * opaque cream paper, which would lie over a package's page and take the contrast of its text.
+ */
 export function LentPattern() {
-  return <image href={explorerPictures.pattern} x="0" y="0" width={LENT_PATTERN_SIZE} height={LENT_PATTERN_SIZE} />;
+  return (
+    <g fill="none" stroke={tok('pattern')} strokeWidth="1">
+      <path d="M0 20 Q20 10 40 20 T80 20" />
+      <path d="M0 48 Q20 38 40 48 T80 48" />
+      <circle cx="62" cy="66" r="6" />
+      <circle cx="62" cy="66" r="11" />
+    </g>
+  );
 }

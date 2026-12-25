@@ -19,9 +19,10 @@ export const explorerTheme: ThemeDefinition = {
   icons,
   level: 'full',
   pictures: explorerPictures,
-  patternOpacity: 0.15,
-  // The tent and the trail lie at the foot of the scene; on a wide screen the strip shows only a third of it.
-  stripPosition: 95,
+  patternOpacity: 0.3,
+  // On a wide screen the strip shows only a third of the scene's height: here the tree crowns are whole, the tent
+  // stands in the sand, and the rocks at the very foot stay out.
+  stripPosition: 76,
   // Torn paper tops with a stitched seam on the four big boxes; the compass sits behind the lesson card.
   outline: {
     radius: 11,

@@ -72,7 +72,15 @@ describe('built-in themes remade with the engine (S17b, D-168)', () => {
     expect(def.pictures).toBeUndefined();
     expect(def.mascotPictures).toBe(THEMES.explorer.mascotPictures);
     const drawn = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
-    for (const C of [def.Pattern, def.Decoration, ...Object.values(def.illustrations)]) expect(drawn(C)).toContain('<image');
+    for (const C of [def.Decoration, ...Object.values(def.illustrations)]) expect(drawn(C)).toContain('<image');
+    // The pattern is lines in the package's own colour, never Explorer's opaque paper tile over the package's page.
+    const pattern = drawn(def.Pattern);
+    expect(pattern).toContain('var(--cc-pattern)');
+    expect(pattern).not.toMatch(/<image|<rect|#[0-9a-f]{3,8}\b/iu);
+    expect(def.patternSize).toBe(80);
+    const own = example('ocean').colors.pattern as string;
+    expect(own).not.toBe(THEMES.explorer.colors.pattern);
+    expect(def.colors.pattern).toBe(own);
   });
 
   it('built-in scenes use colour tokens only and stay within the package scene limits', () => {
