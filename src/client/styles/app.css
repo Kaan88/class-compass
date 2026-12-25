@@ -5132,6 +5132,19 @@ html:has(.cc-classroom) {
   font-size: 1.6rem;
   overflow-wrap: anywhere;
 }
+/* At a large text size the avatar leaves half a phone's line and the greeting broke inside words ("Hell / o"):
+   the words take a line of their own under the avatar when their longest word does not fit beside it, and a
+   word breaks only when that line is too short for it as well (D-286). */
+:root[data-text='large'] .cc-student__head {
+  flex-wrap: wrap;
+}
+:root[data-text='large'] .cc-student__who {
+  flex: 1 1 min-content;
+}
+:root[data-text='large'] .cc-student__who .cc-h1 {
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
 .cc-student__gone {
   align-items: center;
   text-align: center;
