@@ -148,30 +148,43 @@ test('a name on the classroom screen opens the positive-only card, apart from th
     // the density, D-195), at 100% and
     // 200% text scale: the name wraps inside its own button and its text never runs under the + button.
     // (Comparing the two boxes alone cannot catch this: the text can spill out of the name's box.)
-    const spill = await page.evaluate(() => {
+    // The grid is made one such card wide and the card fit (S22c) chooses the size again, as it does on a narrow
+    // board: a size chosen for wide cards never stands on a narrow one, and which size that is depends on the theme.
+    const spill = await page.evaluate(async () => {
       const art = document.querySelector<HTMLElement>('article.cc-student-card')!;
       const btn = art.querySelector<HTMLElement>('.cc-student-card__name-btn')!;
       const add = art.querySelector<HTMLElement>('.cc-student-card__add');
+      const grid = art.closest<HTMLElement>('.cc-student-grid')!;
+      const frames = async (n: number) => {
+        for (let i = 0; i < n; i += 1) await new Promise((r) => requestAnimationFrame(r));
+      };
       const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT);
       const text = walker.nextNode() as Text;
-      const before = { width: art.style.width, text: text.data, root: document.documentElement.style.fontSize };
+      const before = { width: grid.style.width, text: text.data, root: document.documentElement.style.fontSize };
       const problems: string[] = [];
-      art.style.width = '10rem';
+      grid.style.width = '10rem';
       text.data = 'Mustafa Çelikkayaoğulları';
       for (const scale of ['100%', '200%']) {
         document.documentElement.style.fontSize = scale;
+        await frames(5);
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        if (Math.abs(art.getBoundingClientRect().width - 10 * rem) > 1) problems.push(`${scale}: the card is not 10rem wide`);
+        if (!grid.dataset.fit || parseFloat(grid.style.getPropertyValue('--cc-card-min')) > 10) problems.push(`${scale}: the cards were not fitted again (${grid.dataset.fit})`);
         const range = document.createRange();
-        range.selectNodeContents(btn);
-        const lines = Array.from(range.getClientRects());
+        range.selectNodeContents(text);
+        // A line's box is as high as its font, more than the line height: it is cut to the line itself, or a name that
+        // ends right above the + button would count as under it.
+        const lineHeight = parseFloat(getComputedStyle(btn).lineHeight);
+        const lines = Array.from(range.getClientRects()).map((r) => new DOMRect(r.left, r.top + (r.height - lineHeight) / 2, r.width, lineHeight));
         const textRight = Math.max(...lines.map((r) => r.right));
         if (btn.scrollWidth > btn.clientWidth + 1) problems.push(`${scale}: name scrolls (${btn.scrollWidth} > ${btn.clientWidth})`);
         if (textRight > btn.getBoundingClientRect().right + 1) problems.push(`${scale}: text leaves the name button`);
         // Narrow board cards may put the + button on the line under the name (S14i review), so a line of
         // text is a problem only where it really meets the button.
         const a = add?.getBoundingClientRect();
-        if (a && lines.some((r) => r.right > a.left && r.left < a.right && r.bottom > a.top && r.top < a.bottom)) problems.push(`${scale}: text runs under the + button`);
+        if (a && lines.some((r) => r.right > a.left && r.left < a.right && r.bottom > a.top + 1 && r.top < a.bottom - 1)) problems.push(`${scale}: text runs under the + button`);
       }
-      art.style.width = before.width;
+      grid.style.width = before.width;
       text.data = before.text;
       document.documentElement.style.fontSize = before.root;
       return problems;
