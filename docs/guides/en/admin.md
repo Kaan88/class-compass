@@ -71,6 +71,17 @@ While passwords are off:
 - **Allow passwords again** gives nobody a password back: each person can choose one in their profile (**Use a password instead**) after signing in by email, or you give a temporary password with **Reset password**. Until then they, administrators included, keep signing in by email.
 - **If the school's email stops working, nobody can sign in**, administrators included. The IT person then allows passwords again on the server (`signin:allow-passwords`, see `docs/OPERATIONS.md`) and sets a password for an administrator.
 
+### Signing in with a phone
+
+**Signing in with a phone** lets a teacher sign in on a classroom screen without typing anything in front of the class: the screen shows a QR code and four characters, and the teacher scans the code with a phone that is already signed in, compares the characters, types the PIN there and says yes. The teacher guide describes the steps.
+
+- It is **off** until you switch on **Teachers may sign in with their phone**. While it is off, the sign-in page does not offer it.
+- **The risk to know first:** somebody can open the sign-in page on a computer of their own and send a teacher its code. If the teacher says yes, that computer is signed in as the teacher and sees what the teacher sees. The phone warns about this, but only the teacher can tell which screen the code came from. So tell your teachers, before you switch it on: say yes only at a screen you are standing at.
+- Administrator accounts cannot use it, neither on the screen nor on the phone.
+- Switching it off stops every code that is still open. Screens that are already signed in stay signed in.
+- It works whether passwords are on or off. The phone must be able to open Class Compass at the same address as the screen.
+- Yes and no answers and changes of the switch are in **Audit log**; refused and failed tries are counted in the daily sign-in summary under **Notifications**.
+
 ### Passkeys
 
 Teachers and administrators can add **passkeys** under **Profile and PIN** → **Passkeys** and then sign in with a fingerprint, face or screen lock (**Sign in with a passkey** on the sign-in page) instead of a password or an email. A passkey works whether passwords are on or off, and it is the quickest way in for an administrator once passwords are switched off. Right after a sign-in by email or Google, the teacher and administrator pages offer to add one (**Sign in faster next time**).

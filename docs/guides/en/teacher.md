@@ -37,6 +37,21 @@ A passkey lets you sign in with your fingerprint, your face or your device's scr
 - **On the classroom computer** do not add a passkey: anyone who can unlock that computer could then sign in as you. Profile holds the button back there and says why. You can still **sign in** on it with the passkey on your phone: press **Sign in with a passkey** and choose the phone or QR code option your browser offers.
 - **Lost a device?** Press **Remove passkey** next to it under **Profile and PIN** → **Passkeys** from another device, or ask your administrator to remove your passkeys. You can still sign in another way (email links, or your password).
 
+### Signing in on the classroom screen with your phone
+
+If your school has switched this on, the sign-in page of a computer or board shows **Sign in with your phone**. You type nothing in front of the class: your phone, where you are already signed in, says yes.
+
+1. On the classroom screen press **Sign in with your phone**. A QR code and four large characters appear. They work for two minutes.
+2. Point your phone's camera at the code and open the link. If you are not signed in on the phone, sign in first; the page comes back by itself. If the code has run out by then, press **Show a new code** on the screen and scan again.
+3. Compare the four characters on the phone with the ones on the screen. If they are the same, tick **The screen in front of me shows …**.
+4. Type your PIN on the phone and press **Yes, sign in that screen**. The screen opens your start page. (If you signed in on the phone by email, Google or passkey in the last 15 minutes, no PIN is asked. An account without a PIN types its password.)
+
+- **Say yes only when you are standing at that screen and asked for the code yourself.** If somebody sends you such a code or a picture of it, press **No**: with your yes, their screen would be signed in as you.
+- If the characters differ, press **No** and show a new code.
+- Said yes by mistake? Open **Profile and PIN** → **Where you are signed in** on your phone and sign that browser out. Its row says **Signed in with a yes on a phone**.
+- It works for teacher accounts only, and a device in classroom mode cannot say yes for another screen.
+- As after any sign-in, open the classroom screen before you leave the computer to the class, so that your PIN protects the teacher area.
+
 ### Your email address
 
 You sign in with your email address (links, codes, Google), so **Profile and PIN** → **Email address** shows it and lets you change it. Confirm that it is you (type your **Current password**; without a password, sign in by email, Google or passkey in the last 15 minutes), type the **New email address** and press **Send a code to the new address**. Type the **6-digit code** from that email within 15 minutes and press **Change address**. Only then does the address change. You stay signed in on that device; your other devices are signed out, and AI tool connections must be made again. Your old address gets a short email saying that the address was changed, and the administrators see a notice (with your name, never the addresses). After several wrong passwords in a row at these steps, wait a minute or more before trying again. If the school has not set up email, your administrator changes the address.

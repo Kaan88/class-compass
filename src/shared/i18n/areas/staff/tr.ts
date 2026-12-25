@@ -2339,7 +2339,7 @@ export const tr = {
   'phone.signInAgain': '“Evet” diyebilmek için önce bu telefonda yeniden giriş yapın. O sırada kodun süresi dolarsa yeni bir kod gösterip okutun.',
   'phone.signInAgainButton': 'Bu telefonda yeniden giriş yap',
   'phone.openProfile': 'Profili aç',
-  'phone.openApp': 'Class Compass’ı aç',
+  'phone.openApp': 'Sınıf Pusulası’nı aç',
   'sessions.title': 'Oturumunuzun açık olduğu yerler',
   'sessions.explain': 'Hesabınıza giriş yapılmış tüm tarayıcılar. Bir dizüstü bilgisayarı ya da telefonu kaybettiyseniz veya size ait olmayan bir bilgisayarda giriş yaptıysanız o cihazın oturumunu buradan kapatın: yeniden giriş yapması gerekir. Oturumu kapatmak hiçbir şeyi silmez.',
   'sessions.thisDevice': 'Bu cihaz',

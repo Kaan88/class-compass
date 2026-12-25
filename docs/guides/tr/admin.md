@@ -71,6 +71,17 @@ Listenin üstündeki **Şifreler** bölümünde bütün okul için tek bir kural
 - **Şifrelere yeniden izin ver** kimseye şifresini geri vermez: herkes e-postayla giriş yaptıktan sonra profilinden (**Bunun yerine şifre kullan**) bir şifre seçebilir ya da siz **Şifreyi sıfırla** ile geçici şifre verirsiniz. O zamana kadar yöneticiler dahil herkes e-postayla giriş yapmayı sürdürür.
 - **Okulun e-postası çalışmazsa yöneticiler dahil kimse giriş yapamaz.** O durumda bilgi işlem sorumlusu sunucuda şifrelere yeniden izin verir (`signin:allow-passwords`, bkz. `docs/OPERATIONS.md`) ve bir yöneticiye şifre belirler.
 
+### Telefonla giriş
+
+**Telefonla giriş** sayesinde öğretmen, sınıfın önünde hiçbir şey yazmadan sınıf ekranında giriş yapar: ekranda bir karekod ve dört karakter görünür; öğretmen karekodu oturumu açık olan telefonuyla okutur, karakterleri karşılaştırır, PIN'ini telefonda yazar ve onay verir. Adımlar öğretmen kılavuzunda anlatılır.
+
+- Siz **Öğretmenler telefonlarıyla giriş yapabilsin** seçeneğini açana kadar **kapalıdır**. Kapalıyken giriş sayfasında bu düğme görünmez.
+- **Önce bilinmesi gereken risk:** biri giriş sayfasını kendi bilgisayarında açıp oradaki kodu bir öğretmene gönderebilir. Öğretmen onay verirse o bilgisayarda öğretmenin hesabı açılır ve öğretmenin gördüğü her şey görülür. Telefon bu konuda uyarır, ama kodun hangi ekrandan geldiğini yalnızca öğretmen bilebilir. Bu yüzden açmadan önce öğretmenlerinize şunu söyleyin: yalnızca başında durduğunuz ekran için “Evet” deyin.
+- Yönetici hesapları bu yolu ne ekranda ne de telefonda kullanabilir.
+- Kapattığınızda henüz sonuçlanmamış bütün kodlar geçersiz olur. Oturumu zaten açık olan ekranlar açık kalır.
+- Şifreler açıkken de kapalıyken de çalışır. Telefonun Sınıf Pusulası'nı ekranla aynı adresten açabilmesi gerekir.
+- Verilen “Evet” ve “Hayır” yanıtları ile bu ayardaki değişiklikler **Denetim kaydı**'nda yer alır; reddedilen ve başarısız denemeler **Bildirimler**'deki günlük giriş özetinde sayılır.
+
 ### Geçiş anahtarları
 
 Öğretmenler ve yöneticiler **Profil ve PIN** → **Geçiş anahtarları** altında **geçiş anahtarı** ekleyip şifre ya da e-posta yerine parmak izi, yüz ya da ekran kilidiyle (giriş sayfasında **Geçiş anahtarıyla giriş yap**) giriş yapabilir. Geçiş anahtarı şifreler açıkken de kapalıyken de çalışır; şifreler kapatıldığında bir yönetici için en hızlı giriş yoludur. E-posta ya da Google ile girişten hemen sonra öğretmen ve yönetici sayfaları bir geçiş anahtarı eklemeyi önerir (**Bir dahaki sefere daha hızlı giriş yapın**).
