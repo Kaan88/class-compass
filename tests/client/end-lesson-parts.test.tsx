@@ -25,7 +25,8 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 }));
 const queued: Array<{ type: string; payload: any }> = [];
 const calls: string[] = [];
-const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; error: { code: string; reason: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
+const retried: string[] = [];
+const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; type?: string; lessonId?: string; contextId?: string; payload?: unknown; error: { code: string; reason: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
 const listeners = new Set<() => void>();
 vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/outbox-client.ts')>()),
@@ -40,6 +41,10 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
       return () => listeners.delete(fn);
     },
     onSuccess: () => () => {},
+    retry: (opId: string) => {
+      retried.push(opId);
+      return Promise.resolve();
+    },
   }),
   useOutboxStatus: () => status,
 }));
@@ -60,6 +65,7 @@ type Part = import('../../src/client/modules/lessons/EndLesson.tsx').EndPart;
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
 const { LessonNotices, LESSON_NOTICES_KEY } = await import('../../src/client/modules/lessons/LessonNotices.tsx');
 const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
+const { OutboxAttentionTray } = await import('../../src/client/ui/Feedback.tsx');
 const { secretFillInKey, secretKey } = await import('../../src/client/modules/secret/SecretPanel.tsx');
 
 const tz = 'Europe/Istanbul';
@@ -117,6 +123,7 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => now() + skew);
   status.rejected = [];
   queued.length = 0;
+  retried.length = 0;
   calls.length = 0;
   moves.length = 0;
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity, refetchInterval: false, refetchOnMount: false } });
@@ -233,6 +240,52 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
     });
 
+    it('a press that ends without a click (right click, dragged off, cancelled) in that time never swallows the next one', () => {
+      const lesson = lessonWith(ALL);
+      const abandoned: Array<(b: HTMLElement) => void> = [
+        (b) => {
+          fireEvent.pointerDown(b, { button: 2 });
+          fireEvent.pointerUp(b, { button: 2 });
+        },
+        (b) => {
+          fireEvent.pointerDown(b);
+          fireEvent.pointerUp(document.body);
+        },
+        (b) => {
+          fireEvent.pointerDown(b);
+          fireEvent.pointerCancel(b);
+        },
+      ];
+      for (const [i, abandon] of abandoned.entries()) {
+        cleanup();
+        seed(lesson);
+        wrap(locale, <Host lesson={lesson} />);
+        press(m['lesson.toCover']);
+        abandon(within(flow()).getByRole('button', { name: m['lesson.cover.continue'] }));
+        // The next press comes later, without a pointer (a screen reader, or Space).
+        press(m['lesson.cover.continue']);
+        expect(flow().getAttribute('data-part'), `abandoned press ${i}`).toBe('teacher');
+      }
+      // A key press after a pointer that never came up (its end was not reported) counts too.
+      const good = screen.getByRole('radio', { name: m['reflection.rating.3'] });
+      fireEvent.pointerDown(good);
+      skew += END_PART_GUARD_MS;
+      fireEvent.keyDown(good, { key: ' ' });
+      fireEvent.click(good);
+      expect(good.getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('a new part shows that it is not ready yet, only for that moment, with its buttons enabled', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      wrap(locale, <Host lesson={lesson} />);
+      expect(flow().hasAttribute('data-settling')).toBe(false);
+      press(m['lesson.toCover']);
+      expect(flow().hasAttribute('data-settling')).toBe(true);
+      for (const b of within(flow()).getAllByRole('button')) expect(b.hasAttribute('disabled')).toBe(false);
+      await waitFor(() => expect(flow().hasAttribute('data-settling')).toBe(false), { timeout: 3000 });
+    });
+
     it('a class part with a step still open: the cover does not say done, says so without naming the step', () => {
       const lesson = lessonWith(ALL);
       seed(lesson, { secret: { ...secret, revealed: false } });
@@ -304,6 +357,42 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       });
       expect((await screen.findByRole('alert')).textContent).toContain(m['error.LESSON_FILL_IN_LOCKED']);
       expect(screen.getByRole('radio', { name: m['reflection.rating.3'] }).getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe(screen.getByTestId('end-lesson-refused'));
+      // The PIN right there: the answers never leave the page, and the same save goes out again.
+      fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.unlockSave'] }));
+      const dialog = await screen.findByTestId('pin-dialog');
+      fireEvent.change(within(dialog).getByLabelText(m['pin.enter']), { target: { value: '2468' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: m['pin.unlock'] }));
+      await waitFor(() => expect(queued).toHaveLength(2));
+      expect(calls).toContain('/api/auth/pin/unlock');
+      expect(queued[1]).toEqual(queued[0]);
+    });
+
+    it('a save refused on a locked screen: the class display offers no Try again and shows nothing private; the teacher menu offers it', () => {
+      status.rejected = [
+        {
+          opId: 'op-9', type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' },
+          payload: { steps: { secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: NOTE }] }, reflection: { rating: 1, note: 'A private remark' } } },
+        },
+        { opId: 'op-8', type: 'counter.add', lessonId: 'lesson-1', contextId: 'ctx-3a', error: { code: 'CONFLICT', reason: 'LESSON_ENDED' } },
+      ];
+      wrap(locale, <OutboxAttentionTray lockedText={m['lessonFillIn.lockedBoard']} />);
+      const entry = screen.getByText(m['lessonFillIn.lockedBoard']).closest('li')!;
+      expect(within(entry).getAllByRole('button').map((b) => b.textContent)).toEqual([m['attention.dismiss']]);
+      expect(screen.getAllByRole('button', { name: m['attention.retry'] })).toHaveLength(1); // the other entry keeps its own
+      for (const p of [...PRIVATE, 'A private remark', 'Ece Deniz Kaya', 'sel-1', 'goal_met']) expect(document.body.innerHTML).not.toContain(p);
+      cleanup();
+
+      const notice = { lessonId: 'lesson-1', contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, localDate: '2026-11-06', startedAt: endedAt - 3600_000, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), timezone: tz };
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [notice] });
+      wrap(locale, <LessonNotices />);
+      const own = screen.getByText(m['lessonFillIn.lockedRetry']).closest('li')!;
+      expect(own.textContent).toContain(`3-A · ${context.subjectName[locale]}`);
+      expect(document.body.innerHTML).not.toContain('A private remark');
+      // Only the lesson's own entry: the other one belongs to the classroom screen.
+      expect(screen.getAllByRole('button', { name: m['attention.retry'] })).toHaveLength(1);
+      fireEvent.click(within(own).getByRole('button', { name: m['attention.retry'] }));
+      expect(retried).toEqual(['op-9']);
     });
 
     it('the teacher menu names a waiting teacher part, opens it, and Leave it empty asks first, then hides it', async () => {

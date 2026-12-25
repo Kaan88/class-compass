@@ -135,5 +135,5 @@ let installed = false;
 export function installClientModules(): void {
   if (installed) return;
   installed = true;
-  for (const inv of all((m) => m.invalidations)) registerInvalidation(inv.prefix, inv.keys);
+  for (const inv of all((m) => m.invalidations)) registerInvalidation(inv.prefix, inv.keys, inv.settles);
 }

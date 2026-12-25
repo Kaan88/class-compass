@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '../lib/i18n.tsx';
 import type { OutboxOp } from '../lib/outbox.ts';
-import { isRetryable, saveStateOf, type SaveState } from '../lib/outbox.ts';
+import { isRetryable, needsUnlock, saveStateOf, type SaveState } from '../lib/outbox.ts';
 import { commandErrorText } from '../lib/errors.ts';
 import { getOutbox, useOutboxStatus } from '../lib/outbox-client.ts';
 import { dismissToast, useToasts, type Toast } from '../lib/toast.ts';
@@ -189,15 +189,20 @@ export function registerCommandDescription(type: string, fn: (op: OutboxOp) => s
   describers.set(type, fn);
 }
 
-/** NeedsAttentionTray bound to the outbox's rejected commands. */
-export function OutboxAttentionTray() {
+/**
+ * NeedsAttentionTray bound to the outbox's rejected commands. It names the class and the action, never what the
+ * command holds. A command refused because the teacher area was locked (`needsUnlock`, D-356) gets no Try again
+ * on the classroom screen, where it would be refused again; `lockedText` says what to do instead. The teacher
+ * area (`unlocked`) offers it, for the commands `only` picks, with `describe` for their titles.
+ */
+export function OutboxAttentionTray({ only, describe, lockedText, unlocked = false }: { only?: (op: OutboxOp) => boolean; describe?: (op: OutboxOp) => string; lockedText?: string; unlocked?: boolean } = {}) {
   const { t } = useI18n();
   const status = useOutboxStatus();
-  const items = status.rejected.map((op) => ({
+  const items = status.rejected.filter((op) => !only || only(op)).map((op) => ({
     id: op.opId,
-    title: describers.get(op.type)?.(op) ?? t('attention.unknownAction', { type: op.type }),
-    detail: commandErrorText(t, op.error),
-    canRetry: isRetryable(op),
+    title: (describe ?? describers.get(op.type))?.(op) ?? t('attention.unknownAction', { type: op.type }),
+    detail: needsUnlock(op) && lockedText ? lockedText : commandErrorText(t, op.error),
+    canRetry: isRetryable(op) && (unlocked || !needsUnlock(op)),
   }));
   return <NeedsAttentionTray items={items} onRetry={(id) => void getOutbox().retry(id)} onDismiss={(id) => void getOutbox().dismiss(id)} />;
 }

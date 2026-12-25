@@ -16,11 +16,13 @@ let instance: Outbox | null = null;
 export interface CommandInvalidation {
   prefix: string;
   keys: (op: OutboxOp) => QueryKey[];
+  /** Its success also takes an earlier refused command of the same type and lesson off "Needs attention" (`settles` in outbox.ts). */
+  settles?: (op: OutboxOp) => boolean;
 }
 const invalidations: CommandInvalidation[] = [];
 
-export function registerInvalidation(prefix: string, keys: (op: OutboxOp) => QueryKey[]) {
-  invalidations.push({ prefix, keys });
+export function registerInvalidation(prefix: string, keys: (op: OutboxOp) => QueryKey[], settles?: (op: OutboxOp) => boolean) {
+  invalidations.push({ prefix, keys, ...(settles ? { settles } : {}) });
 }
 
 export function getOutbox(): Outbox {
@@ -40,6 +42,7 @@ export function getOutbox(): Outbox {
         throw err;
       }
     },
+    settles: (op) => invalidations.some((i) => op.type.startsWith(i.prefix) && i.settles?.(op)),
     ...(locks ? { lock: <T,>(fn: () => Promise<T>) => locks.request('cc-outbox', () => fn()) as Promise<T> } : {}),
   });
   // Refetching while later commands are still queued would overwrite their optimistic changes with

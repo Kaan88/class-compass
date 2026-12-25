@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CommandEnvelope, CommandResult } from '../../src/shared/contracts/commands.ts';
 import { en as enMain } from '../../src/shared/i18n/en.ts';
 import { tr as trMain } from '../../src/shared/i18n/tr.ts';
-import { backoffDelay,classifyFailure, createOutbox, isRetryable, saveStateOf, type Outbox, type OutboxOptions } from '../../src/client/lib/outbox.ts';
+import { backoffDelay,classifyFailure, createOutbox, isRetryable, needsUnlock, saveStateOf, type Outbox, type OutboxOptions } from '../../src/client/lib/outbox.ts';
 
 /** Fake /api/commands: idempotent by opId, records what was applied. */
 class FakeServer {
@@ -385,6 +385,28 @@ describe('command outbox', () => {
     expect(enMain['error.START_STALE']).toBeTruthy();
     expect(trMain['error.START_STALE']).toBeTruthy();
     expect(trMain['error.START_STALE']).not.toBe(enMain['error.START_STALE']);
+  });
+
+  it('an accepted lesson end drops the earlier refused one of the same lesson, and only that (D-356)', async () => {
+    const server = new FakeServer();
+    const box = make(server, { settles: (op) => op.type === 'lesson.end' });
+    await box.start();
+    server.reject.add('lesson.end').add('counter.add');
+    await box.enqueue('lesson.end', { n: 1 }, { lessonId: 'L1', contextId: 'C1' });
+    const other = await box.enqueue('lesson.end', { n: 2 }, { lessonId: 'L2', contextId: 'C2' });
+    const counter = await box.enqueue('counter.add', 1, { lessonId: 'L1', contextId: 'C1' });
+    await box.flush();
+    expect(box.getStatus().rejected).toHaveLength(3);
+    server.reject.clear();
+    await box.enqueue('lesson.end', { n: 3 }, { lessonId: 'L1', contextId: 'C1' });
+    await box.flush();
+    expect(box.getStatus().rejected.map((o) => o.opId)).toEqual([other, counter]);
+  });
+
+  it('a save refused because the teacher area was locked can be sent again, but only after unlocking (D-356)', () => {
+    const op = (reason: string) => ({ opId: 'op-1', type: 'lesson.end', payload: {}, state: 'rejected', error: { code: 'CONFLICT', message: 'x', reason } }) as unknown as Parameters<typeof isRetryable>[0];
+    expect([isRetryable(op('LESSON_FILL_IN_LOCKED')), needsUnlock(op('LESSON_FILL_IN_LOCKED'))]).toEqual([true, true]);
+    expect(needsUnlock(op('LESSON_ENDED'))).toBe(false);
   });
 
   it('classifies failures by HTTP status', () => {

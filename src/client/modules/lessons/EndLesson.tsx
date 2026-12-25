@@ -13,19 +13,22 @@
  * Save and end leaves full screen
  * when the teacher's "Full screen during lessons" is on (S18, D-167).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState, type DependencyList, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as L from '../../../shared/contracts/lessons.ts';
 import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
 import { formatDate, hasMessage, pickText, type Locale, type MessageKey } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { getOutbox, useOutboxStatus } from '../../lib/outbox-client.ts';
+import { freshMe } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
-import { IconCheck, IconClock, IconCloudOff, IconFace, IconFlag, IconLock, IconNext, IconPrev, IconStop, IconSync, IconTarget, IconUp, IconUsers } from '../../ui/icons.tsx';
+import { IconCheck, IconClock, IconCloudOff, IconFace, IconFlag, IconLock, IconNext, IconPrev, IconStop, IconSync, IconTarget, IconUnlock, IconUp, IconUsers } from '../../ui/icons.tsx';
+import { PinDialog } from '../../ui/PinDialog.tsx';
 import { MetricCell } from '../../ui/Students.tsx';
+import { useLayoutFit } from '../../ui/useLayoutFit.ts';
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
 import { playEvent } from '../../themes/index.tsx';
@@ -52,24 +55,46 @@ export const END_PART_GUARD_MS = 700;
 /**
  * Ignores presses while a part is new: a tap or key that started in that time does nothing, wherever it lands and
  * whenever it ends, and a held Enter or Space never presses a button. The buttons stay enabled, so focus and the
- * keyboard order do not change. Capture handlers of the flow's own section.
+ * keyboard order do not change; `settling` lets them look not ready meanwhile. Capture handlers of the flow's own
+ * section.
  */
-function usePressGuard(startsNew: boolean, noteInput: () => void) {
+function usePressGuard(section: RefObject<HTMLElement | null>, startsNew: boolean, noteInput: () => void) {
   const shownAt = useRef(startsNew ? performance.now() : -Infinity);
   const blocked = useRef(false);
   const tooSoon = () => performance.now() - shownAt.current < END_PART_GUARD_MS;
+  /** Which new part this is, and the last one that has settled. */
+  const [shown, setShown] = useState(startsNew ? 1 : 0);
+  const [settled, setSettled] = useState(0);
+  useEffect(() => {
+    if (shown === 0) return;
+    const id = window.setTimeout(() => setSettled(shown), END_PART_GUARD_MS);
+    return () => window.clearTimeout(id);
+  }, [shown]);
+  // A press that ends without a click here (let go elsewhere, or taken over by a scroll) is over: it must not
+  // swallow the next one.
+  useEffect(() => {
+    const over = (e: Event) => {
+      if (e.type === 'pointercancel' || !section.current?.contains(e.target as Node | null)) blocked.current = false;
+    };
+    window.addEventListener('pointerup', over, true);
+    window.addEventListener('pointercancel', over, true);
+    return () => {
+      window.removeEventListener('pointerup', over, true);
+      window.removeEventListener('pointercancel', over, true);
+    };
+  }, [section]);
   return {
+    settling: shown !== settled,
     restart: () => {
       shownAt.current = performance.now();
+      setShown((n) => n + 1);
     },
     handlers: {
       onPointerDownCapture: (e: PointerEvent) => {
         noteInput();
-        blocked.current = tooSoon();
+        // Only the main button makes a click: a right click has nothing to block.
+        blocked.current = tooSoon() && !(e.button > 0);
         if (blocked.current) e.stopPropagation();
-      },
-      onPointerCancelCapture: () => {
-        blocked.current = false;
       },
       onClickCapture: (e: MouseEvent) => {
         if (blocked.current || tooSoon()) {
@@ -80,6 +105,7 @@ function usePressGuard(startsNew: boolean, noteInput: () => void) {
       },
       onKeyDownCapture: (e: KeyboardEvent) => {
         noteInput();
+        blocked.current = false;
         if (e.key !== 'Enter' && e.key !== ' ') return;
         if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
         if (e.repeat || tooSoon()) {
@@ -89,6 +115,50 @@ function usePressGuard(startsNew: boolean, noteInput: () => void) {
       },
     },
   };
+}
+
+/**
+ * The pinned buttons take one row or only the main one stays pinned (`data-pinned="main"`, app.css): two rows of
+ * them would cover a third of a small screen. `--cc-end-pinned` is the height of what is pinned: a control that Tab
+ * reaches stops above it. Measured, because both depend on the width, the text size and the language.
+ */
+function fitPinned(section: HTMLElement) {
+  section.removeAttribute('data-pinned');
+  const bar = section.querySelector<HTMLElement>(':scope > .cc-end-actions');
+  if (!bar) return;
+  const buttons = [...bar.querySelectorAll<HTMLElement>(':scope > .cc-btn')];
+  const first = buttons[0];
+  const wraps = first && first.offsetHeight > 0 && buttons.some((b) => b.offsetTop >= first.offsetTop + first.offsetHeight);
+  if (wraps && section.dataset.part !== 'cover') section.setAttribute('data-pinned', 'main');
+  measurePinned(section);
+}
+function measurePinned(section: HTMLElement) {
+  const bar = section.querySelector<HTMLElement>(':scope > .cc-end-actions');
+  // (A row that gave its box up has no height of its own: then the main button is what is pinned.)
+  const pinned = bar?.offsetHeight || (bar?.lastElementChild as HTMLElement | null | undefined)?.offsetHeight;
+  if (pinned) section.style.setProperty('--cc-end-pinned', `${pinned}px`);
+}
+/**
+ * `fitPinned` whenever its answer may change. On the classroom screen the root text size follows the window's height
+ * too, which `useLayoutFit` (width, fonts, display settings) does not see: the buttons' own size does.
+ */
+function usePinnedFit(section: RefObject<HTMLElement | null>, deps: DependencyList) {
+  useLayoutFit(section, fitPinned, deps);
+  useLayoutEffect(() => {
+    const el = section.current;
+    const bar = el?.querySelector(':scope > .cc-end-actions');
+    if (!el || !bar || typeof ResizeObserver === 'undefined') return;
+    const size = () => `${el.clientWidth}|${getComputedStyle(document.documentElement).fontSize}`;
+    let fitted = size();
+    const ro = new ResizeObserver(() => {
+      // The fit changes the buttons itself: it runs again only for another width or text size, so it cannot loop.
+      if (size() === fitted) return measurePinned(el);
+      fitted = size();
+      fitPinned(el);
+    });
+    for (const x of [bar, ...bar.children]) ro.observe(x);
+    return () => ro.disconnect();
+  }, deps);
 }
 
 /**
@@ -136,9 +206,10 @@ export function EndLessonFlow({
   /**
    * Filling in a lesson that ended by itself, from the teacher area (S37, D-218): an intro with when it
    * ended and until when it can be filled in, and the steps that can no longer be applied
-   * (`canApplyLate` false) shown as not available instead of offered.
+   * (`canApplyLate` false) shown as not available instead of offered. `refused`: why a save that had waited in
+   * the outbox was refused at last (its reason), shown like a refusal at once.
    */
-  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean } | undefined;
+  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean; refused?: string | null } | undefined;
   /** The part this class was at (kept by the classroom page like the draft, LES-4); absent = the first one. */
   part?: EndPart | undefined;
   onPart?: ((part: EndPart) => void) | undefined;
@@ -158,7 +229,10 @@ export function EndLessonFlow({
     onDraft((d) => fn({ ...initial(), ...d }));
   };
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** Why the last save was refused (the server's reason, or another failure's message). */
+  const [refused, setRefused] = useState<string | null>(late?.refused ?? null);
+  const [pinOpen, setPinOpen] = useState(false);
+  const qc = useQueryClient();
   const label = classLabel(context, locale);
 
   // Filling in later is the teacher's alone: one page, the whole End Lesson or only its teacher part.
@@ -170,7 +244,9 @@ export function EndLessonFlow({
   // Reopened on the display (another class was shown meanwhile), a teacher part starts at the cover again.
   const [chosen, setChosen] = useState<EndPart>(startPart === 'teacher' ? 'cover' : (startPart ?? 'class'));
   const part: EndPart = covered ? (chosen === 'class' && !hasClassPart ? 'cover' : chosen) : hasClassPart ? 'class' : 'teacher';
-  const guard = usePressGuard(part === 'cover', noteInput);
+  const section = useRef<HTMLElement>(null);
+  const guard = usePressGuard(section, part === 'cover', noteInput);
+  usePinnedFit(section, [part, locale]);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownPart = useRef(part);
   // A new part is a new screen: focus (and a screen reader) starts at its heading, in view.
@@ -184,7 +260,7 @@ export function EndLessonFlow({
     heading.current?.scrollIntoView?.({ block: part === 'cover' ? 'nearest' : 'center' });
   }, [part]);
   const go = (next: EndPart) => {
-    setError(null);
+    setRefused(null);
     setChosen(next);
     onPart?.(next);
   };
@@ -222,7 +298,7 @@ export function EndLessonFlow({
     // S18 (D-167): Save and end leaves full screen (Back to lesson keeps it).
     exitLessonFullscreen(prefs);
     setBusy(true);
-    setError(null);
+    setRefused(null);
     playEvent('lessonEnd');
     const steps = { ...values };
     const r = steps.reflection as ReflectionValue | undefined;
@@ -240,12 +316,19 @@ export function EndLessonFlow({
       showToast({ message: t('lesson.toast.ended', { cls: label }), kind: 'success', scope: late ? 'sensitive' : 'classroom' });
       onEnded(outcome.result as LessonSummary | null);
     } catch (err) {
-      // A refusal with a reason of its own (the fill-in window closed, S37; ended on another device) says so; anything else as before.
-      const reason = err instanceof Error ? `error.${err.message}` : '';
-      setError((late || !live) && hasMessage(reason) ? t(reason as MessageKey) : t('lesson.endFailed'));
+      setRefused(err instanceof Error ? err.message : 'REJECTED');
       setBusy(false);
     }
   };
+  // A refusal with a reason of its own (the fill-in window closed, S37; ended on another device) says so; anything else as before.
+  const refusedText = refused === null ? null : (late || !live) && hasMessage(`error.${refused}`) ? t(`error.${refused}` as MessageKey) : t('lesson.endFailed');
+  // The reason and its button whole in view, above the pinned buttons.
+  const refusedBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (refused !== null) refusedBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [refused]);
+  /** In the teacher area the PIN is asked for right here, so the answers stay on the page (D-356). Never on the class display. */
+  const unlockHere = Boolean(late) && refused === 'LESSON_FILL_IN_LOCKED';
 
   const endedUnderneath =
     live || late ? null : (
@@ -256,8 +339,31 @@ export function EndLessonFlow({
     );
   const progress = (
     <>
-      {error ? <Alert>{error}</Alert> : null}
-      {busy && !error ? (
+      {refusedText ? (
+        <div ref={refusedBox} className="cc-stack" data-testid="end-lesson-refused">
+          <Alert>{refusedText}</Alert>
+          {unlockHere ? (
+            <div>
+              <Button variant="primary" onPress={() => setPinOpen(true)}>
+                <IconUnlock />
+                {t('lessonFillIn.unlockSave')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {pinOpen ? (
+        <PinDialog
+          isOpen
+          onOpenChange={setPinOpen}
+          title={t('pin.title')}
+          onUnlocked={() => {
+            void freshMe(qc).catch(() => null);
+            void finish();
+          }}
+        />
+      ) : null}
+      {busy && !refusedText ? (
         <p role="status" className="cc-muted">
           {t('lesson.ending')}
         </p>
@@ -280,7 +386,7 @@ export function EndLessonFlow({
   if (part === 'cover') {
     // Neutral on purpose: no name, no step and no answer, so it may stay on the display.
     return (
-      <section className="cc-card cc-stack cc-end-cover" aria-labelledby="cc-end-title" data-testid="end-lesson" data-part="cover" {...guard.handlers} data-cc-solid="">
+      <section ref={section} className="cc-card cc-stack cc-end-cover" aria-labelledby="cc-end-title" data-testid="end-lesson" data-part="cover" data-settling={guard.settling || undefined} {...guard.handlers} data-cc-solid="">
         <ThemeIllustration name="endLesson" width={110} />
         <CoverHead heading={heading} contextId={context.id} classSteps={uis.filter((u) => u.audience === 'class')} />
         <p className="cc-end-cover__body">{t(teacherStarted ? 'lesson.cover.body' : 'lesson.cover.bodyLater')}</p>
@@ -311,7 +417,7 @@ export function EndLessonFlow({
   }
 
   return (
-    <section className="cc-card cc-stack" aria-labelledby="cc-end-title" data-testid="end-lesson" data-part={part} {...guard.handlers} data-cc-solid="">
+    <section ref={section} className="cc-card cc-stack" aria-labelledby="cc-end-title" data-testid="end-lesson" data-part={part} data-settling={guard.settling || undefined} {...guard.handlers} data-cc-solid="">
       <div className="cc-flow-head">
         <ThemeIllustration name="endLesson" width={150} />
         <h2 id="cc-end-title" className="cc-h1" ref={heading} tabIndex={-1}>

@@ -4458,24 +4458,36 @@ html:has(.cc-classroom) {
   background: var(--cc-surface);
   border-top: var(--cc-border-width) solid var(--cc-border);
 }
-/* Tab never leaves the focus under the pinned buttons: a control stops above them. */
-[data-testid='end-lesson'] :is(button, input, textarea, select, a, label, [tabindex]) {
-  scroll-margin-block: 1rem 7.5rem;
+/* Tab never leaves the focus under the pinned buttons: a control stops above them (their measured height). The input of
+   a switch or tick is out of sight in its label, which reaches further down (three lines of words on a phone). */
+[data-testid='end-lesson'] :is(button, input, textarea, select, a, label, [tabindex], [data-testid='end-lesson-refused']) {
+  scroll-margin-block: 1rem calc(var(--cc-end-pinned, 6.5rem) + 1rem);
+}
+[data-testid='end-lesson'] label :is(input, [tabindex]) {
+  scroll-margin-block-end: calc(var(--cc-end-pinned, 6.5rem) + 6rem);
 }
 [data-testid='end-lesson'] .cc-end-actions > .cc-btn {
   scroll-margin-block: 0;
 }
-/* With large text three pinned buttons would take half the screen: only the main one stays pinned, the ways back
-   follow the steps. (The row gives its box up, so the button sticks to the whole card.) */
-:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover) > .cc-end-actions {
+/* A part that just appeared ignores presses for a moment (END_PART_GUARD_MS): its buttons look not ready until then,
+   by a dashed edge too, not by paleness alone. They stay enabled, so focus stays where it is. */
+[data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']) {
+  opacity: 0.55;
+  border-style: dashed;
+  cursor: progress;
+}
+/* With large text, or when the buttons do not fit in one row (data-pinned, measured), two or three rows of them would
+   cover the steps and the control that Tab reached: only the main one stays pinned, the ways back follow the steps.
+   (The row gives its box up, so the button sticks to the whole card.) */
+:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions {
   display: contents;
 }
-:root[data-text='large'] .cc-page .cc-end-actions > .cc-btn {
+:is(:root[data-text='large'] .cc-page .cc-end-actions, .cc-page .cc-card[data-pinned='main'] > .cc-end-actions) > .cc-btn {
   min-height: var(--cc-touch);
   padding-block: 0.3rem;
   font-size: 1.05rem;
 }
-:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover) > .cc-end-actions > .cc-push-right {
+:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions > .cc-push-right {
   position: sticky;
   bottom: 0.25rem;
   z-index: 3;

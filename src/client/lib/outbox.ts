@@ -56,6 +56,9 @@ export interface OutboxError {
  * whose rule changed carries the old value again on every retry (Class Points, Astra review 2026-11-30).
  */
 const FINAL_REASONS = new Set(['OP_ID_REUSED', 'UNKNOWN_COMMAND', 'START_STALE', 'POINTS_UNDO_PASSED', 'RULE_CHANGED', 'RULE_NOT_CONFIRMED']);
+/** Refusals that a retry changes only once the teacher area is unlocked (D-356): Try again is offered there, never on the classroom screen. */
+const UNLOCK_REASONS = new Set(['LESSON_FILL_IN_LOCKED']);
+
 /** Signals whose refusal needs nobody (S37, D-218: "Still teaching" for a lesson that has ended): dropped, never in Needs attention. */
 const DROP_WHEN_REFUSED = new Set(['lesson.stillTeaching']);
 
@@ -66,6 +69,8 @@ const DROP_WHEN_REFUSED = new Set(['lesson.stillTeaching']);
  * (`START_STALE`) is refused again on every retry (its day never comes back), so it is dismiss-only too.
  */
 export const isRetryable = (op: OutboxOp) => !FINAL_REASONS.has(op.error?.reason ?? '');
+/** The server refused it because the teacher area was locked: it can be sent again after the PIN. */
+export const needsUnlock = (op: OutboxOp) => UNLOCK_REASONS.has(op.error?.reason ?? '');
 
 export interface OutboxStatus {
   /** Commands waiting to be sent (not counting rejected ones). */
@@ -107,6 +112,8 @@ export interface OutboxOptions {
   classify?: (err: unknown) => FailureKind;
   /** The signed-in account at start (usually set later with `setOwner`). */
   owner?: string | null;
+  /** True for a command that settles its lesson: once it is accepted, an earlier refused one of the same type and lesson has nothing left to say and is dropped (D-356). */
+  settles?: (op: OutboxOp) => boolean;
   /** Serialise sending across browser tabs (Web Locks); optional. */
   lock?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
@@ -283,6 +290,13 @@ export function createOutbox(opts: OutboxOptions): Outbox {
         }
         if (r.ok) {
           await db.ops.delete(op.seq!);
+          if (op.lessonId && opts.settles?.(op)) {
+            await db.ops
+              .where('state')
+              .equals('rejected')
+              .filter((o) => o.type === op.type && o.lessonId === op.lessonId && o.ownerId === op.ownerId && o.seq! < op.seq!)
+              .delete();
+          }
           successListeners.forEach((l) => {
             try {
               l(op, r);

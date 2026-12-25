@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as L from "../../../shared/contracts/lessons.ts";
 import type { LessonSummary } from "../../../shared/contracts/lessons.ts";
 import { call } from "../../lib/api.ts";
-import { commandErrorText, errorText } from "../../lib/errors.ts";
+import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
@@ -87,7 +87,11 @@ export function LateEndLesson({
   const showingFlow = Boolean(d) && !done && !queued;
   useLayoutEffect(() => {
     if (!showingFlow) return;
-    const h = box.current?.querySelector<HTMLElement>("h2");
+    // After a refused save: at the reason, which stands beside Save.
+    const h =
+      box.current?.querySelector<HTMLElement>(
+        '[data-testid="end-lesson-refused"]',
+      ) ?? box.current?.querySelector<HTMLElement>("h2");
     if (!h) return;
     h.tabIndex = -1;
     h.focus();
@@ -150,11 +154,6 @@ export function LateEndLesson({
   }
   return (
     <div ref={box} className="cc-stack">
-      {refused ? (
-        <Alert>
-          {commandErrorText(t, { code: "REJECTED", reason: refused })}
-        </Alert>
-      ) : null}
       <LessonStateOverride.Provider value={override}>
         <EndLessonFlow
           context={{
@@ -170,6 +169,7 @@ export function LateEndLesson({
             until: d.fillInUntil,
             timezone: d.timezone,
             teacherPartOnly: d.teacherPartOnly,
+            refused,
           }}
           draft={draft}
           onDraft={(fn) => setDraft((x) => fn(x))}

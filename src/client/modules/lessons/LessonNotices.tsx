@@ -13,19 +13,26 @@
  *   the flow until the deadline. After the deadline the notice is gone by itself (the server);
  * - lessons the teacher ended with Finish later (D-356): one box with a short row per lesson, so several do
  *   not push the menu away. Its teacher part waits, until the same deadline, with Fill in the teacher part
- *   (the same `?fillIn=`) and Leave it empty (asks first: it hides the notice, and nothing opens it again).
+ *   (the same `?fillIn=`) and Leave it empty (asks first: it hides the notice, and nothing opens it again);
+ * - an end or a teacher part this device could not save (D-356: usually because the screen was locked when it
+ *   was sent): the outbox's Needs attention entry, with a Try again that works here, after the PIN.
  *
  * Words and an icon carry the state, never colour alone; buttons are touch targets; nothing moves.
  * Times are shown in the class's timezone.
  */
+import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import * as L from '../../../shared/contracts/lessons.ts';
 import { formatDate } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
+import type { OutboxOp } from '../../lib/outbox.ts';
+import { getOutbox } from '../../lib/outbox-client.ts';
+import { showToast } from '../../lib/toast.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { Button, buttonClass } from '../../ui/Button.tsx';
+import { OutboxAttentionTray } from '../../ui/Feedback.tsx';
 import { IconClock, IconStop } from '../../ui/icons.tsx';
 import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { NOTIFICATIONS_KEY } from '../notifications/Bell.tsx';
@@ -33,8 +40,9 @@ import { fillInDay } from './EndLesson.tsx';
 import { LateEndLesson } from './LateEndLesson.tsx';
 import { StillTeachingButton } from './StillTeachingButton.tsx';
 import { classLabel } from './labels.ts';
+import { LESSON_NOTICES_KEY } from './lessonClient.ts';
 
-export const LESSON_NOTICES_KEY = ['sensitive', 'lessonNotices'] as const;
+export { LESSON_NOTICES_KEY };
 
 /** `fillIn`: the `?fillIn=<lessonId>` of the teacher home (the flow is shown instead of the notices); `onCloseFillIn` leaves it. */
 export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fillIn?: string | undefined; onCloseFillIn?: () => void } = {}) {
@@ -44,6 +52,13 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
   // A background poll (never keeps an unlock alive): the reminder appears while the page stays open.
   const q = useQuery({ queryKey: LESSON_NOTICES_KEY, queryFn: () => call(L.lessonNotices, {}), refetchInterval: 60_000 });
   const data = q.data;
+  // A lesson end that Try again sent from here (the fill-in page says so itself).
+  useEffect(() => {
+    if (fillIn) return;
+    return getOutbox().onSuccess((op) => {
+      if (op.type === 'lesson.end') showToast({ message: t('save.saved'), kind: 'success' });
+    });
+  }, [fillIn, t]);
   if (fillIn) {
     return (
       <LateEndLesson
@@ -59,7 +74,13 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
   }
   // A server from before D-356 (a rollback under a newer cached page) sends no `toFinish`.
   const toFinish = data?.toFinish ?? [];
-  if (!data || (!data.running.length && !data.autoEnded.length && !toFinish.length)) return null;
+  const known = [...toFinish, ...(data?.autoEnded ?? []), ...(data?.running ?? [])];
+  const describe = (op: OutboxOp) => {
+    const n = known.find((x) => x.lessonId === op.lessonId);
+    return t('command.inClass', { cls: n ? classLabel(n, locale) : t('command.unknownClass'), action: t('command.lesson.end') });
+  };
+  const refused = q.isPending ? null : <OutboxAttentionTray only={(op) => op.type === 'lesson.end'} describe={describe} lockedText={t('lessonFillIn.lockedRetry')} unlocked />;
+  if (!data || !known.length) return refused;
   const time = (at: number, tz: string) => formatDate(at, locale, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const day = (at: number, tz: string) => formatDate(at, locale, tz, { weekday: 'long', day: 'numeric', month: 'long' });
   const dismiss = async (lessonId: string) => {
@@ -68,6 +89,8 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
     if (done) qc.setQueryData<L.LessonNotices>(LESSON_NOTICES_KEY, (d) => (d ? { ...d, autoEnded: d.autoEnded.filter((x) => x.lessonId !== lessonId), toFinish: (d.toFinish ?? []).filter((x) => x.lessonId !== lessonId) } : d));
   };
   return (
+    <>
+    {refused}
     <section className="cc-stack cc-lesson-notices" aria-label={t('lessonNotice.region')} data-testid="lesson-notices">
       {data.running.map((n) => (
         <div key={n.lessonId} className="cc-alert cc-alert--warning cc-lesson-notice" role="status" data-testid="lesson-notice-running">
@@ -135,5 +158,6 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
         </div>
       ))}
     </section>
+    </>
   );
 }

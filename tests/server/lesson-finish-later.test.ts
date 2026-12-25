@@ -12,6 +12,7 @@ import { LESSON_AUTO_END_AFTER_MS } from '../../src/shared/lessonLimits.ts';
 import { sweepForgottenLessons } from '../../src/server/modules/lessons/autoEnd.ts';
 import { earnedSecretTurns } from '../../src/server/modules/secret/service.ts';
 import { makeEnv, type Client, type TestEnv } from '../helpers.ts';
+import { makeToken, Mcp, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 
 const MIN = 60_000;
@@ -299,6 +300,34 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
     expect((await notices(s.teacherA)).toFinish).toHaveLength(1);
     expect(await save(lessonId, answers)).toMatchObject({ ok: true, result: { notApplied: [], teacherPart: 'saved' } });
     expect(selections(lessonId)[0]).toMatchObject({ outcome: 'goal_met' });
+  });
+
+  it('the AI tool lesson_summary gives the note only on the own day of the lesson; the teacher keeps reading it (D-055, D-161)', async () => {
+    await setAi(s.admin, { mcpEnabled: true });
+    try {
+      const lessonId = await start();
+      await end(lessonId, { reflection: { rating: 3, note: 'Repeat the weather song' } });
+      const { secret } = await makeToken(s.teacherA, { scopes: ['reports:read'] });
+      const read = async () => {
+        const mcp = new Mcp(env, secret);
+        await mcp.init();
+        const r = await mcp.call('lesson_summary', { lessonId });
+        expect(r.isError, r.text).toBe(false);
+        return r;
+      };
+      expect((await read()).data.reflection).toMatchObject({ rating: 3 });
+      expect((await read()).text).toContain('Repeat the weather song');
+      // 00:30 the next day in Istanbul, still the same day in UTC.
+      env.clock.t = Date.parse('2026-11-09T21:30:00Z');
+      const next = await read();
+      expect(next.data.reflection).toEqual({ rating: 3, note: null });
+      expect(next.text).not.toContain('Repeat the weather song');
+      await s.teacherA.login('ayse.teacher');
+      expect((await ownSummary(lessonId)).reflection).toEqual({ rating: 3, note: 'Repeat the weather song' });
+    } finally {
+      await s.admin.login('root.admin');
+      await setAi(s.admin, { mcpEnabled: false });
+    }
   });
 
   it('results that were saved in time but arrive after the deadline are named; the reflection is still kept', async () => {

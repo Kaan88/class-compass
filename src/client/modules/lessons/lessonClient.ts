@@ -174,8 +174,10 @@ export function useLessonGroups(contextId: string, roster: readonly { id: string
 /** Refresh what a lesson command touches once the server accepted it. */
 const refreshFor = (contextId: string | undefined): QueryKey[] =>
   contextId ? [lessonKey(contextId), ['classroom', 'roster', contextId], activeLessonsKey] : [['classroom', 'lesson'], ['classroom', 'roster'], activeLessonsKey];
+/** The teacher menu's notices about lessons (`LessonNotices`): an accepted end takes its lesson off them. */
+export const LESSON_NOTICES_KEY = ['sensitive', 'lessonNotices'] as const;
 /** Listed in the lessons and attendance manifests. */
-export const lessonInvalidation: CommandInvalidation = { prefix: 'lesson.', keys: (op) => refreshFor(op.contextId) };
+export const lessonInvalidation: CommandInvalidation = { prefix: 'lesson.', keys: (op) => [...refreshFor(op.contextId), ...(op.type === 'lesson.end' ? [LESSON_NOTICES_KEY] : [])], settles: (op) => op.type === 'lesson.end' };
 export const attendanceInvalidation: CommandInvalidation = { prefix: 'attendance.', keys: (op) => refreshFor(op.contextId) };
 
 /** Change the cached lesson state right away (optimistic). The ETag is dropped so the next poll is a full read. */

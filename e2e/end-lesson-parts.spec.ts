@@ -49,8 +49,12 @@ async function openEnd(page: Page, ctx: Ctx, T: (k: MessageKey) => string) {
   return lessonId;
 }
 
+/** After a new window or text size: the page has laid itself out and measured its pinned buttons (two frames). */
+const laidOut = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /** Tab through the whole part: the focused control is never under the pinned buttons. */
 async function tabNeverHidden(page: Page, where: string) {
+  await laidOut(page);
   await page.getByTestId('end-lesson').getByRole('heading', { level: 2 }).focus();
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab');
@@ -64,11 +68,31 @@ async function tabNeverHidden(page: Page, where: string) {
       const pinned = getComputedStyle(bar).display === 'contents' ? bar.querySelector('.cc-push-right')! : bar;
       // A switch keeps its real input out of sight: its label is what is seen.
       const box = (el.closest('label') ?? el).getBoundingClientRect();
-      return { name: el.getAttribute('aria-label') ?? el.textContent ?? el.tagName, hidden: box.bottom > pinned.getBoundingClientRect().top + 1 };
+      const top = pinned.getBoundingClientRect().top;
+      return { name: `${el.getAttribute('aria-label') || el.textContent || el.tagName} (${Math.round(box.top)} to ${Math.round(box.bottom)}, pinned from ${Math.round(top)}, margin ${getComputedStyle(el).scrollMarginBottom})`, hidden: box.bottom > top + 1 };
     });
     if (!at) return;
     expect(at.hidden, `${where}: focus on "${at.name}" is under the pinned buttons`).toBe(false);
   }
+}
+
+/** The same on tablets, small laptops and phones with text up to 130 %, where the buttons no longer fit in one row; what is pinned stays small. */
+async function tabNeverHiddenSmall(page: Page, where: string) {
+  for (const [width, height] of [[1024, 768], [820, 1180], [768, 1024], [390, 844], [360, 640]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const scale of [1, 1.15, 1.3]) {
+      await setTextScale(page, scale);
+      const at = `${where} at ${width}x${height}, text ${Math.round(scale * 100)} %`;
+      await tabNeverHidden(page, at);
+      const pinned = await page.evaluate(() => {
+        const bar = document.querySelector('[data-testid="end-lesson"] .cc-end-actions')!;
+        return (getComputedStyle(bar).display === 'contents' ? bar.querySelector('.cc-push-right')! : bar).getBoundingClientRect().height;
+      });
+      expect(pinned / height, `${at}: the share of the pinned buttons`).toBeLessThan(0.2);
+    }
+  }
+  await setTextScale(page, 1);
+  await page.setViewportSize({ width: 1536, height: 703 });
 }
 
 /** Every size: the buttons of this part whole on screen, nothing sideways, no word broken. */
@@ -77,10 +101,16 @@ async function checkPart(page: Page, name: string, buttons: string[], arrive?: (
   for (const size of SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height });
     const where = `${name} at ${size.width}x${size.height}`;
+    await laidOut(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await arrive?.();
+    // Where the buttons do not fit in one row (a phone), the main one (the last) is pinned and in view at once; the ways back follow the steps.
+    const mainOnly = (await flow.getAttribute('data-pinned')) === 'main';
+    if (size.width >= 1024) expect(mainOnly, `${where}: every button is pinned`).toBe(false);
+    if (mainOnly) await expect(flow.getByRole('button', { name: buttons.at(-1)!, exact: true }), `${where}: the main button without a scroll`).toBeInViewport({ ratio: 1 });
     for (const [i, b] of buttons.entries()) {
       const button = flow.getByRole('button', { name: b, exact: true });
+      if (mainOnly && i < buttons.length - 1) await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       // The cover on a phone: its two choices (first) are in view on arrival; the ways back may need a scroll.
       if (arrive && size.width < 600 && i > 1) await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await expect(button, `${where}: ${b}`).toBeInViewport({ ratio: 1 });
@@ -88,6 +118,7 @@ async function checkPart(page: Page, name: string, buttons: string[], arrive?: (
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), where).toBeLessThanOrEqual(0);
     expect(await wordBreaks(page, '[data-testid="end-lesson"]'), where).toEqual([]);
+    if (mainOnly) await page.evaluate(() => window.scrollTo(0, 0));
     if (size.shot && process.env.CC_SHOTS) {
       await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
       await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${name}-${size.shot}.png`) });
@@ -100,7 +131,7 @@ async function checkPart(page: Page, name: string, buttons: string[], arrive?: (
 
 for (const lang of ['en', 'tr'] as Locale[]) {
   test(`the class part, the cover and the teacher part fit and keep what is private apart (${lang})`, async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(420_000);
     const T = (k: MessageKey) => translate(lang, k);
     const device = await browser.newContext({ viewport: { width: 1536, height: 703 }, hasTouch: true, reducedMotion: 'reduce' });
     const page = await device.newPage();
@@ -135,6 +166,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await nothingPrivate();
       await checkPart(page, `${lang}-1-class`, [T('lesson.backToLesson'), T('lesson.toCover')]);
       await tabNeverHidden(page, `${lang} class part`);
+      await tabNeverHiddenSmall(page, `${lang} class part`);
 
       // From here with the keyboard: the focus starts at the new part's heading each time.
       await flow.getByRole('button', { name: T('lesson.toCover') }).press('Enter');
@@ -164,12 +196,14 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(records.first().getByRole('radio', { name: T('secret.outcome.goal_met') })).toHaveAttribute('aria-checked', 'true');
       await checkPart(page, `${lang}-3-teacher`, [T('lesson.backToLesson'), T('lesson.toClassPart'), T('lesson.saveAndEnd')]);
       await tabNeverHidden(page, `${lang} teacher part`);
+      await tabNeverHiddenSmall(page, `${lang} teacher part`);
       // The largest text: the one main button of each part is in view and leaves the steps most of the screen.
       await setTextScale(page, 2);
       const largeText = async (name: string, main: string, sizes = SIZES) => {
         for (const size of sizes) {
           const where = `${name} at 200 % and ${size.width}x${size.height}`;
           await page.setViewportSize({ width: size.width, height: size.height });
+          await laidOut(page);
           await page.evaluate(() => window.scrollTo(0, 0));
           const button = flow.getByRole('button', { name: main, exact: true });
           await flow.getByRole('heading', { level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -255,6 +289,110 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await api(r, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage: 'en', secondLanguageEnabled: false });
       await reset.close();
       await office.close();
+      await device.close();
+    }
+  });
+}
+
+for (const lang of ['en', 'tr'] as Locale[]) {
+  test(`a teacher part saved on a locked screen is never lost: the PIN right there, or Try again in the teacher area (${lang})`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const T = (k: MessageKey) => translate(lang, k);
+    const device = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const page = await device.newPage();
+    const NOTE = 'Weather song again tomorrow';
+    try {
+      await login(page, 'english');
+      await ensurePin(page);
+      await endActiveLessons(page);
+      const ctx = await context3A(page);
+      await api(page, 'PATCH', '/api/auth/preferences', { locale: lang });
+      // The classroom screen speaks the language of the class.
+      expect((await api(page, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
+      const waitingLesson = async () => {
+        const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+        await command(page, 'secret.draw', ctx.id, { lessonId });
+        await command(page, 'lesson.end', ctx.id, { lessonId, steps: { secretStudents: {}, reflection: null } });
+        return lessonId;
+      };
+      const unlock = async () => {
+        await page.getByLabel(T('pin.enter')).fill(PIN);
+        await page.getByRole('button', { name: T('pin.unlock'), exact: true }).click();
+      };
+      /** The fill-in page in classroom mode, answered, and Save after the screen was locked elsewhere. */
+      const saveLocked = async (lessonId: string) => {
+        await page.goto('/classroom');
+        await expect(page.getByTestId('classroom-shell')).toBeVisible();
+        await page.goto('/teacher');
+        await unlock();
+        await page.getByTestId('teacher-menu').locator(`a[href*="${lessonId}"]`).click();
+        const flow = page.getByTestId('end-lesson');
+        await flow.getByTestId('secret-reveal-card').first().getByRole('radio', { name: T('secret.outcome.goal_met') }).click();
+        await flow.getByRole('radio', { name: T('reflection.rating.3') }).click();
+        await flow.getByLabel(T('reflection.note')).last().fill(NOTE);
+        expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
+        await flow.getByRole('button', { name: T('common.save'), exact: true }).click();
+        await expect(flow.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
+        return flow;
+      };
+      const saved = async (lessonId: string) => {
+        const r = (await api(page, 'GET', `/api/teacher/lessons/${lessonId}/summary`)).body;
+        expect(r).toMatchObject({ teacherPart: 'saved', reflection: { rating: 3, note: NOTE } });
+        const rounds = (await api(page, 'GET', `/api/teacher/contexts/${ctx.id}/secret/history`)).body.rounds as Array<{ lessonId: string; selections: Array<{ outcome: string | null }> }>;
+        expect(rounds.find((x) => x.lessonId === lessonId)!.selections.map((x) => x.outcome)).toContain('goal_met');
+      };
+      const tray = page.getByRole('region', { name: T('attention.title').replace(/\s*\(.*$/u, '') });
+
+      // 1. Unlock right there: the answers stay on the page and are saved.
+      const first = await waitingLesson();
+      const flow = await saveLocked(first);
+      const unlockSave = flow.getByRole('button', { name: T('lessonFillIn.unlockSave') });
+      await expect(unlockSave).toBeInViewport({ ratio: 1 });
+      const [button, bar] = [(await unlockSave.boundingBox())!, (await flow.getByTestId('end-lesson-actions').boundingBox())!];
+      expect(button.y + button.height, 'Unlock and save is not under the pinned buttons').toBeLessThanOrEqual(bar.y);
+      if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-7-locked-save.png`) });
+      await flow.getByRole('button', { name: T('lessonFillIn.unlockSave') }).click();
+      await expect(page.getByTestId('pin-dialog')).toBeVisible();
+      await unlock();
+      await expect(page.getByTestId('lesson-summary')).toContainText(NOTE);
+      await saved(first);
+      // The refused entry is gone with it, on the classroom screen too.
+      await page.goto('/classroom');
+      await expect(page.getByTestId('classroom-shell')).toBeVisible();
+      await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
+      await expect(page.getByTestId('no-lesson')).toBeVisible();
+      await expect(page.getByTestId('no-lesson')).toContainText('3-A');
+      await expect(tray).toHaveCount(0);
+
+      // 2. She leaves the page: the classroom screen says where to go, without a Try again and without an answer.
+      const second = await waitingLesson();
+      await saveLocked(second);
+      await page.goto('/classroom');
+      // (The screen speaks the language of the class that is open.)
+      await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
+      await expect(tray).toContainText(T('lessonFillIn.lockedBoard'));
+      await expect(tray.getByRole('button', { name: T('attention.retry') })).toHaveCount(0);
+      const html = await page.locator('body').innerHTML();
+      for (const word of [NOTE, T('secret.outcome.goal_met'), T('reflection.rating.3')]) expect(html).not.toContain(word);
+      if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-8-board-tray.png`) });
+      // After the PIN the teacher menu offers it, and it works.
+      await page.goto('/teacher');
+      await unlock();
+      await expect(tray).toContainText(T('lessonFillIn.lockedRetry'));
+      if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-9-menu-tray.png`) });
+      await tray.getByRole('button', { name: T('attention.retry') }).click();
+      await expect(tray).toHaveCount(0);
+      await expect(page.locator(`a[href*="${second}"]`)).toHaveCount(0);
+      await saved(second);
+    } finally {
+      await endActiveLessons(page);
+      const reset = await browser.newContext();
+      const r = await reset.newPage();
+      await login(r, 'english');
+      await api(r, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+      const ctx = await context3A(r);
+      await api(r, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage: 'en', secondLanguageEnabled: false });
+      await reset.close();
       await device.close();
     }
   });

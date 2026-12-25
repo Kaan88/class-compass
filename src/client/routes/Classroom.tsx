@@ -385,7 +385,7 @@ function ClassroomScreen({
         {active ? (
           <>
             {list.length > 1 ? <ClassSwitcher contexts={list} activeId={active.id} onSwitch={switchTo} inProgress={inProgress} /> : null}
-            <OutboxAttentionTray />
+            <OutboxAttentionTray lockedText={t('lessonFillIn.lockedBoard')} />
             {outbox.online ? null : (
               <p className="cc-offline-note" role="status" data-testid="offline-note" data-cc-solid="">
                 <IconCloudOff />
