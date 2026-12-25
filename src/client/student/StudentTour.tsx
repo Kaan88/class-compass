@@ -17,9 +17,19 @@ export const STUDENT_STOPS: readonly TourStop[] = byStopOrder([
   { key: 'help', order: 90, title: 'help.link', text: 'tour.student.help' },
 ]);
 
-export default function StudentTour({ running, homeId, onStart, onEnd }: { running: boolean; homeId: string; onStart: () => void; onEnd: () => void }): ReactNode {
+export interface StudentTourProps {
+  running: boolean;
+  homeId: string;
+  /** Go on after this stop (the child used the page in mid-tour and came back home). */
+  after: string | null;
+  onStart: () => void;
+  onStop: (key: string) => void;
+  onEnd: () => void;
+}
+
+export default function StudentTour({ running, homeId, after, onStart, onStop, onEnd }: StudentTourProps): ReactNode {
   const { t } = useI18n();
-  if (running) return <Tour stops={STUDENT_STOPS} homeId={homeId} onEnd={onEnd} />;
+  if (running) return <Tour stops={STUDENT_STOPS} homeId={homeId} after={after} onStop={onStop} onEnd={onEnd} />;
   return (
     <TourOffer
       text={t('tour.student.offer')}

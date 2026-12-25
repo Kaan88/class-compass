@@ -39,14 +39,40 @@ export function besideTarget(target: Box, note: Size, view: Size): Spot | null {
   return null;
 }
 
-/** The most a sheet may take of the screen's height beside a control: between 46 % and 70 %. */
-export const sheetHeight = (target: number, view: number) => Math.round(Math.max(view * 0.46, Math.min(view - target - 40, view * 0.7)));
+/** Air above a control that is brought to the top of its free space: the ring and a little more. */
+export const AIR = 10;
 
-/** At the bottom edge (a phone, or no room beside the control); at the top edge when the bottom would cover the control. */
+/** How many pixels of the control's height a person cannot see: off the screen, or under the note. */
+export function hiddenOf(target: Box, note: Box, view: Size): number {
+  const top = Math.max(target.top, 0);
+  const bottom = Math.min(target.top + target.height, view.height);
+  const beside = note.left >= target.left + target.width || target.left >= note.left + note.width;
+  const under = beside ? 0 : Math.max(0, Math.min(bottom, note.top + note.height) - Math.max(top, note.top));
+  return target.height - Math.max(0, bottom - top) + under;
+}
+
+/**
+ * The most the note may take of the screen's height: what the control leaves free, but never less than its
+ * title and three lines of its words (`least`), and never more than 70 % of the screen.
+ */
+export const noteHeight = (target: number, least: number, view: number) => Math.round(Math.min(view * 0.7, Math.max(view - target - 32, least)));
+
+/** The room at the wider side of the control, for a note that fits neither under nor above it (a phone turned round). */
+export const sideRoom = (target: Box, view: Size) => Math.max(target.left, view.width - target.left - target.width) - GAP - EDGE;
+
+/** At the bottom edge (a phone, or no room beside the control); at the top edge when that hides less of the control. */
 export function atEdge(target: Box, note: Size, view: Size, inset: number): Spot {
   const left = Math.max(inset, (view.width - note.width) / 2);
   const low = { left, top: view.height - note.height - inset };
   const high = { left, top: inset };
-  const covers = (s: Spot) => overlaps({ ...s, width: note.width, height: note.height }, target);
-  return covers(low) && !covers(high) ? high : low;
+  return hiddenOf(target, { ...high, ...note }, view) < hiddenOf(target, { ...low, ...note }, view) ? high : low;
+}
+
+/**
+ * Where the control's top should stand so that the note leaves it free: in the middle of the space above a
+ * note at the bottom (`low`), or below a note at the top. A control taller than that space shows its top part.
+ */
+export function wantedTop(target: number, note: number, view: number, low: boolean): number {
+  const free = view - note - 8;
+  return (low ? 0 : note + 8) + Math.max(AIR, (free - target) / 2);
 }

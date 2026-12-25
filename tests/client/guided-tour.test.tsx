@@ -12,12 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HelpPage } from '../../src/client/help/HelpPage.tsx';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { setMenuFirst } from '../../src/client/lib/menuFirst.ts';
-import { ME_KEY, type Me } from '../../src/client/lib/session.ts';
+import { markLocked, ME_KEY, resetSignedOut, type Me } from '../../src/client/lib/session.ts';
 import { AdminHome } from '../../src/client/routes/admin/Admin.tsx';
 import { TeacherMenu } from '../../src/client/routes/teacher/Teacher.tsx';
 import { openLink } from '../../src/client/student/StudentApp.tsx';
 import StudentTour, { STUDENT_STOPS } from '../../src/client/student/StudentTour.tsx';
-import { atEdge, besideTarget, overlaps, sheetHeight } from '../../src/client/tour/place.ts';
+import { atEdge, besideTarget, hiddenOf, noteHeight, overlaps, wantedTop } from '../../src/client/tour/place.ts';
 import { ADMIN_STOPS, teacherStops } from '../../src/client/tour/staffStops.ts';
 import { Tour } from '../../src/client/tour/Tour.tsx';
 import type { TourStop } from '../../src/client/tour/stops.ts';
@@ -79,6 +79,17 @@ function app(href: string, me: Me, locale: Locale = 'en') {
 }
 const note = () => screen.findByTestId('tour');
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const settled = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+const answers = () => posted.filter((p) => p.url.includes('/api/auth/tour')).map((p) => p.body);
+/** Requests whose address holds `part` fail until the returned function is called. */
+function failing(part: string, how: () => Response) {
+  const usual = vi.mocked(fetch).getMockImplementation()!;
+  let on = true;
+  vi.mocked(fetch).mockImplementation(async (u, i) => (on && String(u).includes(part) ? how() : usual(u, i)));
+  return () => {
+    on = false;
+  };
+}
 const activeAsked = () => vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes('/lessons/active'));
 
 /** Walks the tour to its end and returns the stops it showed. */
@@ -98,9 +109,9 @@ async function walk(next: string, done: string) {
 describe('the lists of stops', () => {
   it('stay short, in order, with a text in both languages', () => {
     const teacher = teacherStops();
-    expect(teacher.map((s) => s.key)).toEqual(['setup', 'profile', 'classroom', 'page-reports', 'help']);
+    expect(teacher.map((s) => s.key)).toEqual(['profile', 'setup', 'classroom', 'page-reports', 'help']);
     expect(teacher.length).toBeLessThanOrEqual(6);
-    expect(ADMIN_STOPS.length).toBeLessThanOrEqual(5);
+    expect(ADMIN_STOPS.length).toBeLessThanOrEqual(6);
     // `goal` and `new-goal` are never on the page together.
     expect(STUDENT_STOPS.length - 1).toBeLessThanOrEqual(4);
     for (const list of [teacher, ADMIN_STOPS, STUDENT_STOPS]) {
@@ -144,9 +155,9 @@ describe('the offer to teachers and administrators', () => {
     app('/admin', { ...NEW_TEACHER, role: 'admin', locale: 'tr' }, 'tr');
     expect((await screen.findByTestId('tour-offer')).textContent).toContain(tr['tour.offer']);
     press('Göster');
-    expect((await note()).textContent).toContain(tr['tour.admin.classes']);
+    expect((await note()).textContent).toContain(tr['tour.admin.years']);
     // The Help link is in the top bar, which this test does not mount: its stop is left out.
-    expect(await walk('İleri', 'Tamam')).toEqual(['add-class', 'add-account', 'assignments', 'import']);
+    expect(await walk('İleri', 'Tamam')).toEqual(['years', 'add-class', 'add-account', 'assignments', 'import']);
   });
 
   it('an account that was not made new is not asked', async () => {
@@ -173,7 +184,108 @@ describe('the offer to teachers and administrators', () => {
     expect(screen.queryByTestId('tour-offer')).toBeNull();
   });
 
-  it('classroom mode, or leaving the page, ends a running tour', async () => {
+  it('keeps the place of the offer while the server is asked about a lesson, and only for a person who is offered it', async () => {
+    let answer = () => {};
+    const usual = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (u, i) => {
+      if (String(u).includes('/lessons/active')) await new Promise<void>((r) => (answer = r));
+      return usual(u, i);
+    });
+    app('/teacher', NEW_TEACHER);
+    const place = await screen.findByTestId('tour-offer-waiting');
+    // Same size, but nobody can see or reach it.
+    expect(place.style.visibility).toBe('hidden');
+    expect(screen.queryByRole('button', { name: 'Show me' })).toBeNull();
+    await waitFor(() => expect(activeAsked()).toBe(true));
+    await act(async () => answer());
+    await screen.findByTestId('tour-offer');
+    expect(screen.queryByTestId('tour-offer-waiting')).toBeNull();
+    cleanup();
+    app('/teacher', TEACHER);
+    await screen.findByTestId('teacher-menu');
+    expect(screen.queryByTestId('tour-offer-waiting')).toBeNull();
+  });
+
+  it('using the control a stop points at pauses the tour: back on the menu it goes on at the next stop', async () => {
+    const { router } = app('/teacher', NEW_TEACHER);
+    await screen.findByTestId('tour-offer');
+    press('Show me');
+    expect((await note()).dataset.stop).toBe('profile');
+    await act(() => router.navigate({ to: '/teacher/profile' as never }));
+    await screen.findByTestId('other-page');
+    expect(screen.queryByTestId('tour')).toBeNull();
+    await act(() => router.navigate({ to: '/teacher' as never }));
+    expect((await note()).dataset.stop).toBe('setup');
+    // Skipped for good: going away and back does not bring it back.
+    press('Skip the tour');
+    await act(() => router.navigate({ to: '/teacher/profile' as never }));
+    await act(() => router.navigate({ to: '/teacher' as never }));
+    await settled();
+    expect(screen.queryByTestId('tour')).toBeNull();
+    expect(answers()).toEqual([{ answer: 'taken' }]);
+  });
+
+  it.each([
+    ['the PIN lock', (qc: QueryClient) => markLocked(qc)],
+    ['signing out', (qc: QueryClient) => resetSignedOut(qc)],
+    ['another account', (qc: QueryClient) => void qc.setQueryData(ME_KEY, { ...TEACHER, id: 'another-teacher' })],
+  ])('a paused tour does not outlive %s', async (_name, how) => {
+    const { qc, router } = app('/teacher', TEACHER);
+    await act(() => router.navigate({ to: '/help' as never }));
+    fireEvent.click(await screen.findByTestId('help-tour'));
+    await note();
+    await act(() => router.navigate({ to: '/teacher/profile' as never }));
+    await screen.findByTestId('other-page');
+    act(() => how(qc));
+    act(() => void qc.setQueryData(ME_KEY, (m: Me | null | undefined) => m ?? TEACHER));
+    await act(() => router.navigate({ to: '/teacher' as never }));
+    await settled();
+    expect(screen.queryByTestId('tour')).toBeNull();
+  });
+
+  it('a lesson that starts during the tour ends it for good', async () => {
+    const { qc } = app('/teacher', NEW_TEACHER);
+    await screen.findByTestId('tour-offer');
+    press('Show me');
+    await note();
+    const again = () => act(() => qc.invalidateQueries({ predicate: (q) => JSON.stringify(q.queryKey).includes('active') }));
+    lessons = [LESSON];
+    await again();
+    await waitFor(() => expect(screen.queryByTestId('tour')).toBeNull());
+    lessons = [];
+    await again();
+    await settled();
+    expect(screen.queryByTestId('tour')).toBeNull();
+    expect(screen.queryByTestId('tour-offer')).toBeNull();
+  });
+
+  it('an ended session takes the tour away', async () => {
+    const { qc } = app('/teacher', NEW_TEACHER);
+    await screen.findByTestId('tour-offer');
+    press('Show me');
+    await note();
+    act(() => resetSignedOut(qc));
+    await waitFor(() => expect(screen.queryByTestId('tour')).toBeNull());
+    expect(screen.queryByTestId('tour-ring')).toBeNull();
+  });
+
+  it('an answer that could not be saved does not stop the tour; the offer comes back on the next visit', async () => {
+    failing('/api/auth/tour', () => json({ error: { code: 'INTERNAL', message: 'x' } }, 500));
+    const { qc, router } = app('/teacher', NEW_TEACHER);
+    await screen.findByTestId('tour-offer');
+    press('Show me');
+    await note();
+    await settled();
+    expect(screen.getByTestId('tour')).toBeTruthy();
+    expect(qc.getQueryData<Me>(ME_KEY)?.tourOffer).toBe(true);
+    press('Skip the tour');
+    expect(screen.queryByTestId('tour-offer')).toBeNull();
+    await act(() => router.navigate({ to: '/teacher/profile' as never }));
+    await act(() => router.navigate({ to: '/teacher' as never }));
+    await screen.findByTestId('tour-offer');
+  });
+
+  it('classroom mode ends a running tour; another page takes the note and the ring away', async () => {
     const { qc, router } = app('/teacher', NEW_TEACHER);
     await screen.findByTestId('tour-offer');
     press('Show me');
@@ -197,8 +309,8 @@ describe('the offer to teachers and administrators', () => {
 
 describe('Help → Show the tour', () => {
   it.each([
-    ['teacher', 'setup', '/teacher'],
-    ['admin', 'add-class', '/admin'],
+    ['teacher', 'profile', '/teacher'],
+    ['admin', 'years', '/admin'],
   ] as const)('starts it again for a %s who was asked long ago', async (role, first, home) => {
     const { router } = app('/help', { ...TEACHER, role });
     fireEvent.click(await screen.findByTestId('help-tour'));
@@ -208,6 +320,31 @@ describe('Help → Show the tour', () => {
     expect(screen.queryByTestId('tour')).toBeNull();
     // No offer was open, so there is nothing to answer.
     expect(posted).toEqual([]);
+  });
+
+  it('answers an open offer as soon as it starts, however it ends', async () => {
+    const { router } = app('/help', NEW_TEACHER);
+    fireEvent.click(await screen.findByTestId('help-tour'));
+    await note();
+    await waitFor(() => expect(answers()).toEqual([{ answer: 'taken' }]));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await act(() => router.navigate({ to: '/help' as never }));
+    await act(() => router.navigate({ to: '/teacher' as never }));
+    await settled();
+    expect(screen.queryByTestId('tour-offer')).toBeNull();
+    expect(answers()).toHaveLength(1);
+  });
+
+  it('says so when it could not ask about a lesson, and asks again', async () => {
+    const works = failing('/lessons/active', () => json({ error: { code: 'INTERNAL', message: 'x' } }, 500));
+    app('/help', TEACHER);
+    const line = await screen.findByTestId('help-tour-failed');
+    expect(line.textContent).toContain(en['tour.failed']);
+    expect(screen.queryByTestId('help-tour')).toBeNull();
+    works();
+    fireEvent.click(within(line).getByRole('button', { name: en['tour.tryAgain'] }));
+    await screen.findByTestId('help-tour');
+    expect(screen.queryByTestId('help-tour-failed')).toBeNull();
   });
 
   it('says why it is not shown in classroom mode and during a lesson', async () => {
@@ -259,6 +396,9 @@ describe('the note', () => {
     expect(screen.getByRole('dialog', { name: en['teacher.setup'] })).toBe(n);
     const described = n.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
     expect(described).toEqual([en['tour.teacher.setup'], '1 of 3']);
+    // The count is spoken once, in words: "1 / 5" on the screen is hidden from a screen reader.
+    expect([...n.querySelectorAll('.cc-tour__count > span:not([aria-hidden])')].map((e) => e.textContent)).toEqual(['1 of 3']);
+    expect(tr['tour.countSay']).toBe('{total} adımdan {n}.');
     expect(within(n).queryByRole('button', { name: 'Back' })).toBeNull();
     // The page behind it stays usable.
     expect(screen.getByText('A').closest('[inert], [aria-hidden="true"]')).toBeNull();
@@ -269,7 +409,7 @@ describe('the note', () => {
     await note();
     press('Next');
     await waitFor(() => expect((document.activeElement as HTMLElement).dataset.stop).toBe('b'));
-    expect(screen.getByText('2 of 3')).toBeTruthy();
+    expect(screen.getByTestId('tour').textContent).toContain('2 of 3');
     press('Back');
     await waitFor(() => expect((document.activeElement as HTMLElement).dataset.stop).toBe('a'));
   });
@@ -302,6 +442,74 @@ describe('the note', () => {
     else press('Skip the tour');
     expect(onEnd).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(screen.getByTestId('opener'));
+  });
+
+  it('goes on after the stop it is given and tells its owner each stop; with nothing left it ends', async () => {
+    const onStop = vi.fn();
+    const scene = (after: string) => (
+      <I18nProvider locale="en">
+        <h1 id="home" tabIndex={-1}>
+          Home
+        </h1>
+        <button data-tour="a">A</button>
+        <button data-tour="c">C</button>
+        <Tour stops={STOPS} homeId="home" after={after} onStop={onStop} onEnd={onEnd} />
+      </I18nProvider>
+    );
+    render(scene('a'));
+    expect((await note()).dataset.stop).toBe('c');
+    expect(onStop.mock.calls).toEqual([['c']]);
+    cleanup();
+    render(scene('c'));
+    expect(screen.queryByTestId('tour')).toBeNull();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings the page’s title into view when it ends there', async () => {
+    const seen: string[] = [];
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.scrollIntoView = function (this: Element) {
+      seen.push(this.id);
+    };
+    try {
+      render(<Scene on />);
+      await note();
+      seen.length = 0;
+      press('Skip the tour');
+      expect(document.activeElement?.id).toBe('home');
+      expect(seen).toEqual(['home']);
+    } finally {
+      delete proto.scrollIntoView;
+    }
+  });
+
+  it('a new height leaves a page alone that a person has scrolled; a new width settles it again', async () => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const into = vi.fn();
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.scrollIntoView = into;
+    const resize = (w: number, h: number) => {
+      Object.assign(window, { innerWidth: w, innerHeight: h });
+      act(() => void window.dispatchEvent(new Event('resize')));
+    };
+    try {
+      render(<Scene on />);
+      await note();
+      into.mockClear();
+      // Before any scrolling the note still settles.
+      resize(width, height - 60);
+      expect(into).toHaveBeenCalled();
+      fireEvent.touchMove(window);
+      into.mockClear();
+      resize(width, height);
+      expect(into).not.toHaveBeenCalled();
+      resize(width - 200, height);
+      expect(into).toHaveBeenCalled();
+    } finally {
+      delete proto.scrollIntoView;
+      Object.assign(window, { innerWidth: width, innerHeight: height });
+    }
   });
 
   it('neither starts over a dialog nor stays under one', async () => {
@@ -339,8 +547,23 @@ describe('the place of the note', () => {
     const sheet = { width: 359, height: 260 };
     expect(atEdge({ left: 20, top: 100, width: 300, height: 60 }, sheet, phone, 8).top).toBe(812 - 260 - 8);
     expect(atEdge({ left: 20, top: 700, width: 300, height: 60 }, sheet, phone, 8).top).toBe(8);
-    // It may grow into the room its control leaves free.
-    expect([100, 400, 700].map((h) => sheetHeight(h, 800))).toEqual([560, 368, 368]);  });
+    // It may grow into the room its control leaves free, never below its title and three lines (180 here).
+    expect([100, 400, 700].map((h) => noteHeight(h, 180, 800))).toEqual([560, 368, 180]);
+  });
+
+  it('for a control taller than the free space: its top part shows, and the edge that hides less wins', () => {
+    const phone = { width: 390, height: 664 };
+    const sheet = { width: 374, height: 260 };
+    const top = wantedTop(409, sheet.height, phone.height, true);
+    expect(top).toBe(10);
+    const tile = { left: 20, top, width: 350, height: 409 };
+    const spot = atEdge(tile, sheet, phone, 8);
+    expect(spot.top).toBe(664 - 260 - 8);
+    expect(hiddenOf(tile, { ...spot, ...sheet }, phone)).toBe(10 + 409 - spot.top);
+    expect(hiddenOf(tile, { left: 8, top: 8, ...sheet }, phone)).toBeGreaterThan(10 + 409 - spot.top);
+    // Off the screen counts as hidden, and a note at its side hides nothing.
+    expect(hiddenOf({ left: 0, top: -50, width: 100, height: 80 }, { left: 200, top: 0, width: 100, height: 300 }, phone)).toBe(50);
+  });
 });
 
 describe('the student page', () => {
@@ -356,7 +579,7 @@ describe('the student page', () => {
           Hedeflerim
         </a>
         <button data-tour="help">Yardım</button>
-        <StudentTour running={running} homeId="home" onStart={onStart} onEnd={onEnd} />
+        <StudentTour running={running} homeId="home" after={null} onStart={onStart} onStop={() => undefined} onEnd={onEnd} />
       </I18nProvider>
     );
     const view = render(scene(false));
