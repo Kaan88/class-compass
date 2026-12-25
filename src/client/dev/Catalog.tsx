@@ -38,6 +38,10 @@ import { packageFromDefinition, previewKey, registerThemePackage } from '../them
 import { removeCustomTheme, THEMES } from '../themes/registry.ts';
 import { ThemeProvider } from '../themes/index.tsx';
 import { FrameOverlay } from '../ui/Frame.tsx';
+import { OutlineLayers } from '../ui/OutlineFrame.tsx';
+import '../../shared/i18n/areas/theming.ts';
+import type { MessageKey } from '../../shared/i18n/index.ts';
+import { OUTLINE_EDGES, OUTLINE_TRIMS, type OutlineTrim, type ThemeOutline } from '../../shared/themePackage/frame.ts';
 
 const SUBJECT = { en: 'English', tr: 'İngilizce' };
 const SWITCH = [
@@ -300,6 +304,7 @@ export function CatalogPage() {
         </StudentGrid>
       </div>
       <FramesDemo />
+      <OutlinesDemo />
     </main>
   );
 }
@@ -348,6 +353,51 @@ function FramesDemo() {
           </StudentGrid>
         </ThemeProvider>
       ) : null}
+    </section>
+  );
+}
+
+const SAMPLE_OUTLINE: ThemeOutline = {
+  radius: 19,
+  edge: 'softWave',
+  amp: 5,
+  ampSmall: 2,
+  border: { weight: 1, token: 'border' },
+  shadow: 'soft',
+  shadowDialog: 'raised',
+  trim: null,
+  trimOn: [],
+  cornerAccent: null,
+};
+const sampleTrim = (preset: OutlineTrim): ThemeOutline['trim'] => ({ preset, token: 'accent', token2: 'surface', weight: preset === 'candyStripe' ? 2.5 : 1.5, opacity: 0.55, offset: 6 });
+
+/**
+ * The engine-drawn frames of the picture themes (S56b, D-324): every edge with a plain trim, every trim on
+ * the straight edge, and a dialog's border, in the colours of the active theme.
+ */
+function OutlinesDemo() {
+  const { t } = useI18n();
+  const samples: Array<{ id: string; label: MessageKey; outline: ThemeOutline; dialog?: boolean }> = [
+    ...OUTLINE_EDGES.map((edge) => ({ id: `edge-${edge}`, label: `theming.outline.edge.${edge}` as const, outline: { ...SAMPLE_OUTLINE, edge, trim: sampleTrim('solid') } })),
+    ...OUTLINE_TRIMS.map((preset) => ({ id: `trim-${preset}`, label: `theming.outline.trim.${preset}` as const, outline: { ...SAMPLE_OUTLINE, edge: 'straight' as const, trim: sampleTrim(preset) } })),
+    { id: 'dialog', label: 'theming.outline.dialog', outline: SAMPLE_OUTLINE, dialog: true },
+  ];
+  return (
+    <section className="cc-stack" aria-labelledby="cc-catalog-outlines" data-testid="catalog-outlines">
+      <h2 className="cc-h2" id="cc-catalog-outlines">
+        {t('theming.outline')}
+      </h2>
+      <div className="cc-theme-engine">
+        {samples.map((s) => (
+          <div key={s.id} className="cc-lesson-box cc-theme-sample__box" data-cc-framed="" data-sample={s.id}>
+            <OutlineLayers outline={s.outline} trim dialog={s.dialog} />
+            <div className="cc-card cc-stack cc-theme-sample__card">
+              <strong>{t(s.label)}</strong>
+              <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} />
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

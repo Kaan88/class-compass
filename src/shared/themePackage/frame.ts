@@ -24,8 +24,8 @@ export const OUTLINE_DIALOG_SIZES = ['normal', 'wide'] as const;
 export type OutlineDialogSize = (typeof OUTLINE_DIALOG_SIZES)[number];
 
 /**
- * Numeric limits (addendum section 2, measured in round 3). S56b settles the final trim opacity range in
- * D-324 inside these bounds; a theme's values must stay inside them (tested).
+ * Numeric limits (addendum section 2, measured in round 3; final in D-324). A theme's values must stay
+ * inside them (tested).
  */
 export const OUTLINE_LIMITS = {
   /** Top edge amplitude in px: under 3 px is invisible at classroom distance, above 5 px looks ragged. */

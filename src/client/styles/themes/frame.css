@@ -1,6 +1,175 @@
 /*
  * Theming 2 engine: frames (S56b, D-324, D-325). Engine-drawn outline frames of the picture themes:
- * one path per big box and per dialog (clip on a background layer, border, shadow on a sibling layer,
- * trim), the corner accent the only frame picture. Empty until S56b; the v1 `cc-frame` rules stay in
- * app.css until S58a deletes them. Owned by S56b (brief 5.3).
+ * one path per big box and per dialog gives the clip of the surface, its shadow, the border and the trim;
+ * the corner accent is the only frame picture. The v1 `cc-frame` rules stay in app.css until S58a deletes
+ * them. Owned by S56b (brief 5.3).
+ *
+ * `data-cc-framed` (set by Board.tsx and ui/Dialog.tsx from Balanced on, never for a v1 theme) says that
+ * the box owns the surface. The layers (`ui/OutlineFrame.tsx`) are siblings behind the content; nothing
+ * here clips, filters or transforms a box or its content.
+ *
+ * Everything is inside one query. Print and forced colours get no frame at all: the module's card and the
+ * dialog keep the plain rectangle, the border and the scrolling of app.css.
  */
+.cc-outline {
+  display: none;
+}
+/* The scrolling part of a dialog is no box of its own unless the dialog is framed (below). */
+.cc-modal__scroll {
+  display: contents;
+}
+
+@media screen and (forced-colors: none) {
+  .cc-outline {
+    position: absolute;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+  }
+  /* The layers have negative levels of the nearest isolated ancestor: the board's rows (so the accent of
+     one box lies under every neighbour's surface, never on its controls), else the box or dialog itself. */
+  .cc-lesson-board__rows:has([data-cc-framed]),
+  [data-cc-framed]:not(.cc-lesson-board__rows [data-cc-framed]) {
+    isolation: isolate;
+  }
+  .cc-outline__shadow,
+  .cc-outline__surface,
+  .cc-outline__lines {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+  .cc-outline__shadow,
+  .cc-outline__lines {
+    z-index: -1;
+  }
+  .cc-outline__shadow {
+    filter: var(--cc-outline-shadow);
+  }
+  /* A plain rounded card until the box is measured (before the first paint), then clipped to the outline.
+     A surface texture belongs on this layer, not on the module's card (S56d). */
+  .cc-outline__surface {
+    border-radius: var(--cc-outline-radius);
+    background: var(--cc-outline-signal-fill, var(--cc-surface));
+  }
+  .cc-outline[data-measured] .cc-outline__surface {
+    border-radius: 0;
+    clip-path: var(--cc-outline-clip);
+  }
+  .cc-outline__lines {
+    overflow: visible;
+    fill: none;
+  }
+  .cc-outline__border {
+    stroke: var(--cc-outline-signal, var(--cc-outline-line));
+    stroke-width: var(--cc-outline-signal-weight, var(--cc-outline-weight));
+  }
+  .cc-outline__trim {
+    transition: opacity 120ms ease-out;
+  }
+  /* While keyboard focus is inside, the trim steps back: a focus ring has the box to itself. */
+  [data-cc-framed]:has(:focus-visible) > .cc-outline .cc-outline__trim {
+    opacity: 0;
+  }
+  /* The corner accent: centred on the corner arc, behind the surface, so it is half tucked away. */
+  .cc-outline__accent {
+    position: absolute;
+    z-index: -2;
+    display: block;
+    max-width: none;
+    object-fit: contain;
+    pointer-events: none;
+  }
+  .cc-outline__accent[data-side='left'] {
+    transform: scaleX(-1);
+  }
+  /* Room for the accent and the shadow above and beside the first row: the rows scroll and would cut them.
+     Taken from the page's own padding and gap, as for the v1 frames: no size on the board changes. */
+  .cc-lesson-board__rows:has([data-cc-framed]) {
+    margin: -0.75rem -0.9rem 0;
+    padding: 0.75rem 0.9rem 0;
+  }
+
+  /* The box owns the surface: the module's own root card is transparent in it (same padding, and its
+     border keeps its width). A new kind of root card on the board is added here; the client test goes
+     through every row box of BOX_CATALOGUE. */
+  .cc-lesson-box[data-cc-framed] > .cc-lesson-box__body > :is(.cc-card, .cc-focus, .cc-lesson-goal),
+  .cc-lesson-box[data-cc-framed] > .cc-lesson-box__body > .cc-counter-panel > .cc-card,
+  .cc-lesson-box[data-cc-framed] > .cc-theme-sample__card {
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  /* A finished timer says so with its card's fill and border: the frame takes both over. */
+  .cc-lesson-box[data-cc-framed]:has(> .cc-lesson-box__body > .cc-timer[data-finished]) {
+    --cc-outline-signal: var(--cc-warning);
+    --cc-outline-signal-fill: var(--cc-warning-soft);
+    --cc-outline-signal-weight: 4px;
+  }
+  /* Nothing sits in the wave (at most 5 px, D-324). The cards' own top padding is larger, except the Class
+     Points line; a panel that scrolls in its box scrolls below the wave, with its padding where it was. */
+  .cc-lesson-box[data-cc-framed] > .cc-lesson-box__body > .cc-card.cc-points-board {
+    padding-top: max(0.2rem, 5px);
+  }
+  .cc-lesson-box[data-cc-framed][data-fill] > .cc-lesson-box__body {
+    border-top: 5px solid transparent;
+  }
+  .cc-lesson-box[data-cc-framed][data-fill] > .cc-lesson-box__body > .cc-card {
+    margin-top: -5px;
+  }
+  /* A frame needs a card to own: a module that shows only a quiet button ("Choose a topic", "Set a goal",
+     "Show panel") gets none. */
+  .cc-lesson-box[data-cc-framed]:not(:has(> .cc-lesson-box__body > :is(.cc-card, .cc-focus, .cc-lesson-goal, .cc-counter-panel), > .cc-theme-sample__card)) > .cc-outline {
+    display: none;
+  }
+
+  /* Dialogs: the frame stands still around the part that scrolls, which is clipped to the same outline. */
+  .cc-modal[data-cc-framed] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .cc-modal[data-cc-framed] > .cc-modal__scroll {
+    display: block;
+    min-height: 0;
+    overflow: auto;
+    clip-path: var(--cc-outline-clip);
+  }
+  /* The scroll cue of a wide dialog (D-139), on the part that scrolls. */
+  .cc-modal--wide[data-cc-framed] > .cc-modal__scroll {
+    background:
+      linear-gradient(var(--cc-surface) 30%, transparent) center top / 100% 2.5rem no-repeat local,
+      linear-gradient(transparent, var(--cc-surface) 70%) center bottom / 100% 2.5rem no-repeat local,
+      radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--cc-text) 22%, transparent), transparent) center top / 100% 0.9rem no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--cc-text) 22%, transparent), transparent) center bottom / 100% 0.9rem no-repeat scroll;
+  }
+
+  /* Phones: the edge only, as with the v1 frames (trim and corner are detail). */
+  @media (max-width: 40rem) {
+    .cc-outline__trim,
+    .cc-outline__accent {
+      display: none;
+    }
+  }
+}
+
+/* The dock of a picture theme from Balanced on: as wide as its buttons and centred, with the scene on both
+   sides. By the level, not by the scene: a theme without a scene picture gets it too, and Calm keeps the
+   full width. (The rules of app.css for `html[data-scene]` do the same for the v1 themes with a scene.) */
+@media (min-width: 64.01rem) {
+  .cc-lesson-row[data-dock-row][data-dock-float] {
+    justify-content: center;
+    background: transparent;
+  }
+  .cc-lesson-row[data-dock-float] > .cc-lesson-box[data-box='core.dock'] {
+    flex: 0 1 auto;
+    container-type: normal;
+  }
+  .cc-lesson-row[data-dock-float] > .cc-lesson-box[data-box='core.dock'] .cc-dock__spacer {
+    flex: 0 0 0.75rem;
+  }
+}

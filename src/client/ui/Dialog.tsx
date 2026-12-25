@@ -8,6 +8,7 @@ import { Button } from './Button.tsx';
 import { TextField } from './Fields.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { IconAlert, IconCheck, IconCopy, IconX } from './icons.tsx';
+import { DialogScroll, useOutline } from './OutlineFrame.tsx';
 
 /** Accessible modal dialog (focus trap; Escape / outside press close unless `dismissable` is false). */
 export function Modal({
@@ -45,25 +46,36 @@ export function Modal({
       {title}
     </Heading>
   );
+  const framed = useOutline() !== null;
+  const dialog = (
+    <Dialog className="cc-dialog" role={role} data-cc-solid="">
+      {closeButton ? (
+        <div className="cc-dialog__head">
+          {heading}
+          <Button size="small" onPress={() => onOpenChange(false)} data-testid="dialog-close">
+            <IconX />
+            {t('common.close')}
+          </Button>
+        </div>
+      ) : (
+        heading
+      )}
+      {children}
+    </Dialog>
+  );
+  // Theme frame (S17a, D-166; picture themes S56b, D-325); not on full-screen views and the drawer.
+  const framable = size === 'normal' || size === 'wide';
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={dismissable && outsideCloses} isKeyboardDismissDisabled={!dismissable} className={`cc-modal-overlay cc-modal-overlay--${size}`}>
-      <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId}>
-        {/* Theme frame (S17a, D-166), drawn inside the dialog's top edge; not on full-screen views. */}
-        {size === 'normal' || size === 'wide' ? <FrameOverlay surface="dialogs" /> : null}
-        <Dialog className="cc-dialog" role={role} data-cc-solid="">
-          {closeButton ? (
-            <div className="cc-dialog__head">
-              {heading}
-              <Button size="small" onPress={() => onOpenChange(false)} data-testid="dialog-close">
-                <IconX />
-                {t('common.close')}
-              </Button>
-            </div>
-          ) : (
-            heading
-          )}
-          {children}
-        </Dialog>
+      <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId} data-cc-framed={framable && framed ? '' : undefined}>
+        {framable ? (
+          <>
+            <FrameOverlay surface="dialogs" dialogSize={size} />
+            <DialogScroll>{dialog}</DialogScroll>
+          </>
+        ) : (
+          dialog
+        )}
       </RACModal>
     </ModalOverlay>
   );

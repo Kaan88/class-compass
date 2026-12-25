@@ -18,13 +18,18 @@
  * leaf, a bulb) a whole number of times across it, so a 1,800 px box gets more bumps, not wider ones;
  * the ends (a rounded snow end, a pencil's eraser and tip) keep their size. A snow drift is a puffy
  * cap with a soft shadow edge and drips down both sides.
+ *
+ * All of the above is the v1 frame, kept until S58a. A picture theme (S56b, D-324) has no v1 `frame`:
+ * `FrameOverlay` draws its outline instead (`OutlineFrame.tsx`), on the big boxes and dialogs only.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { BoxKey } from '../../shared/classroomLayout.ts';
 import type { FrameSurface, ResolvedFrame } from '../../shared/themePackage/engine.ts';
+import type { OutlineDialogSize } from '../../shared/themePackage/frame.ts';
 import type { ColorToken } from '../../shared/themePackage/tokens.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { useTheme } from '../themes/index.tsx';
+import { OutlineFrame } from './OutlineFrame.tsx';
 
 const tok = (t: ColorToken) => `var(--cc-${t})`;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -428,8 +433,14 @@ export function FrameDocumentFlags() {
  * child of the framed element (which becomes `position: relative` through app.css when it has one).
  * `boxKey` (board boxes): whether this box gets the trim (`trimOn`).
  */
-export function FrameOverlay({ surface, boxKey, theme }: { surface: FrameSurface; boxKey?: BoxKey; theme?: ThemeKey }) {
-  const f = useTheme(theme).frame;
+export function FrameOverlay({ surface, boxKey, dialogSize, theme }: { surface: FrameSurface; boxKey?: BoxKey; dialogSize?: OutlineDialogSize; theme?: ThemeKey }) {
+  const def = useTheme(theme);
+  // A picture theme (S56b, D-324): the engine frames the big boxes and the dialogs, nothing else.
+  if (def.pictures) {
+    if (surface === 'boardBoxes') return <OutlineFrame boxKey={boxKey} theme={theme} />;
+    return surface === 'dialogs' ? <OutlineFrame dialogSize={dialogSize ?? 'normal'} theme={theme} /> : null;
+  }
+  const f = def.frame;
   if (!f || !f.apply.includes(surface)) return null;
   // Student cards are small: the edge only (mockup); ordinary cards too. The top bar has its own
   // content right up to its corners (the class name, Teacher area): the edge only, so a corner never

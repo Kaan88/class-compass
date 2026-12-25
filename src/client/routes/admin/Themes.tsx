@@ -30,6 +30,7 @@ import { motionMode, playThemeSound, SELECTABLE_THEMES, ThemeProvider, themeOf, 
 import { ThemeAmbient, type AmbientMode } from '../../themes/Ambient.tsx';
 import { ThemeScene } from '../../themes/Scene.tsx';
 import { FrameOverlay } from '../../ui/Frame.tsx';
+import { useOutline } from '../../ui/OutlineFrame.tsx';
 import { customThemesVersion, getCustomTheme, removeCustomTheme, subscribeCustomThemes } from '../../themes/registry.ts';
 import { ILLUSTRATIONS, MASCOT_POSES, SOUND_EVENTS, type ThemeDefinition } from '../../themes/types.ts';
 import { Button } from '../../ui/Button.tsx';
@@ -213,6 +214,7 @@ function ReportView({ report }: { report: Report }) {
 function ClassroomSample({ motion }: { motion: AmbientMode }) {
   const { t } = useI18n();
   const def = useTheme();
+  const framed = useOutline() !== null;
   return (
     <div className="cc-theme-sample cc-stack" data-testid="theme-sample-classroom" data-scene={def.scene ? '' : undefined}>
       <ThemeScene contained />
@@ -222,7 +224,7 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
         <Mascot size={56} pose="idle" />
         <strong className="cc-theme-sample__title">{t('themes.preview.className')}</strong>
       </div>
-      <div className="cc-lesson-box cc-theme-sample__box" data-box="routine">
+      <div className="cc-lesson-box cc-theme-sample__box" data-box="routine" data-cc-framed={framed ? '' : undefined}>
         <FrameOverlay surface="boardBoxes" boxKey="routine" />
         <div className="cc-card cc-stack cc-theme-sample__card">
           <strong>{t('themes.preview.sampleRoutine')}</strong>

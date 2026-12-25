@@ -27,6 +27,19 @@ export const en = {
   'theming.slot.ambient': 'Drifting pictures',
   'theming.slot.celebration': 'Celebration pictures',
   'theming.slot.empty': 'Empty: drawn plain',
+  // S56b (D-324): the frame samples of the component catalogue.
+  'theming.outline': 'Frames drawn by the app',
+  'theming.outline.dialog': 'Dialog border and shadow',
+  'theming.outline.edge.straight': 'Straight edge',
+  'theming.outline.edge.softWave': 'Soft wave',
+  'theming.outline.edge.deckled': 'Torn paper edge',
+  'theming.outline.edge.scallop': 'Icing scallops',
+  'theming.outline.trim.none': 'No trim',
+  'theming.outline.trim.solid': 'Solid trim',
+  'theming.outline.trim.dashed': 'Dashed trim',
+  'theming.outline.trim.stitched': 'Stitched trim',
+  'theming.outline.trim.dotted': 'Dotted trim',
+  'theming.outline.trim.candyStripe': 'Candy stripe trim',
 };
 
 export const tr: Record<keyof typeof en, string> = {
@@ -49,6 +62,18 @@ export const tr: Record<keyof typeof en, string> = {
   'theming.slot.ambient': 'Süzülen resimler',
   'theming.slot.celebration': 'Kutlama resimleri',
   'theming.slot.empty': 'Boş: resimsiz çizilir',
+  'theming.outline': 'Uygulamanın çizdiği çerçeveler',
+  'theming.outline.dialog': 'Pencere kenarlığı ve gölgesi',
+  'theming.outline.edge.straight': 'Düz kenar',
+  'theming.outline.edge.softWave': 'Yumuşak dalga',
+  'theming.outline.edge.deckled': 'Yırtık kâğıt kenarı',
+  'theming.outline.edge.scallop': 'Krema dalgaları',
+  'theming.outline.trim.none': 'Süs çizgisi yok',
+  'theming.outline.trim.solid': 'Düz süs çizgisi',
+  'theming.outline.trim.dashed': 'Kesik süs çizgisi',
+  'theming.outline.trim.stitched': 'Dikişli süs çizgisi',
+  'theming.outline.trim.dotted': 'Noktalı süs çizgisi',
+  'theming.outline.trim.candyStripe': 'Şeker çizgili süs',
 };
 
 export const themingMessages = { en, tr };

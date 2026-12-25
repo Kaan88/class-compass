@@ -805,9 +805,9 @@ device or the owner's look stays open until a person did it.
 - [x] Independent review of the stage
 
 **S56b Frame engine** (D-324, D-325)
-- [ ] Outline geometry (`domain/themeOutline.ts`) with `scallop`; trims incl. `candyStripe`; corner accent
-- [ ] Layering: clip on a background layer, shadow on a sibling, box owns the surface, inner cards transparent; dialogs clipped; floating dock
-- [ ] Visual gate: stage close-ups and edge presets match; Strawberry Milk's card options matched or improved
+- [x] Outline geometry (`domain/themeOutline.ts`) with `scallop`; trims incl. `candyStripe`; corner accent
+- [x] Layering: clip on a background layer, shadow on a sibling, box owns the surface, inner cards transparent; dialogs clipped; floating dock
+- [x] Visual gate: stage close-ups and edge presets match; Strawberry Milk's card options matched or improved
 
 **S56c Placement engine** (D-326, D-327; THM-8)
 - [ ] Top band only in the measured free zone; celebrations in the largest free rectangle or the ≤ 1.5 s moment with `celebration-scrim`, on the board, the student page and the hall board

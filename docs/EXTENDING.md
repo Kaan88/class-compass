@@ -305,7 +305,7 @@ and an update keeps the cached ones that are still in the build.
 | `useThemeLabels(def)`, `useThemeName(key)` | `src/client/themes/index.tsx` | A theme's names (imported themes carry their own). |
 | `<SvgTree nodes>` | `src/client/themes/SvgTree.tsx` | Draw sanitised package art. |
 | `<ThemeScene contained?>`, `<ThemeAmbient contained? motion?>` | `src/client/themes/Scene.tsx`, `Ambient.tsx` | S17a (D-166): the theme's scene and ambient animation (root layout; previews pass `contained`). |
-| `<FrameOverlay surface boxKey?>` | `src/client/ui/Frame.tsx` | S17a: the theme's frame around a card (decorative overlays; nothing when the theme has no frame there). |
+| `<FrameOverlay surface boxKey? dialogSize?>` | `src/client/ui/Frame.tsx` | S17a: the theme's frame around a card (decorative overlays; nothing when the theme has no frame there). S56b: for a picture theme it draws the engine outline (`ui/OutlineFrame.tsx`) on the board's boxes and dialogs only. |
 | `mascotSlot(OwnMascot)`, `MascotContext` | `src/client/themes/art.tsx` | S17a: built-in illustrations draw the active theme's mascot. |
 | `themeSounds(params, overrides)` | `src/client/themes/soundPack.ts` | A built-in theme's sounds plus the parameters exported into packages. |
 | `presetMotion`, `FONT_PRESETS`, `SHADOW_PRESETS` | `src/shared/themePackage/motion.ts`, `presets.ts` | Motions, fonts and shadows by name (built-in themes use them too). |

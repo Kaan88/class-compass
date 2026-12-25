@@ -62,7 +62,8 @@ const deepsea: ReviewPatchJson = {
     shadow: 'cushion',
     shadowDialog: 'floating',
     trim: { preset: 'solid', token: 'level-edge-0', weight: 1.5, opacity: 0.55, offset: 6 },
-    trimOn: ['routine', 'core.timer', 'counters', 'classPoints'],
+    // The fourth box of the mockups is the Class Points line the class reads, not the give screen.
+    trimOn: ['routine', 'core.timer', 'counters', 'classPointsBoard'],
     cornerAccent: { boxes: ['core.timer'], dialogs: [], side: 'right', size: 44, dx: 0, dy: 0 },
   },
   pictures: {
@@ -96,7 +97,7 @@ const explorer: ReviewPatchJson = {
     shadow: 'paper',
     shadowDialog: 'raised',
     trim: { preset: 'stitched', token: 'border-strong', weight: 1.5, opacity: 0.55, offset: 6 },
-    trimOn: ['routine', 'core.timer', 'counters', 'classPoints'],
+    trimOn: ['routine', 'core.timer', 'counters', 'classPointsBoard'],
     cornerAccent: { boxes: ['routine'], dialogs: [], side: 'left', size: 44, dx: 0, dy: 0 },
   },
   pictures: {
@@ -116,5 +117,38 @@ const explorer: ReviewPatchJson = {
   },
 };
 
+/** Strawberry Milk (S56b; brief 4.1 and the art notes). Colours, type and shadows are the skeleton's own (S56g, D-322). */
+const strawberryMilk: ReviewPatchJson = {
+  shape: { radius: '22px', radiusSm: '14px', radiusButton: '14px', radiusStudent: '14px' },
+  outline: {
+    radius: 22,
+    edge: 'scallop',
+    amp: 3,
+    ampSmall: 2,
+    border: { weight: 2, token: 'border', strongWeight: 3, strongToken: 'border-strong' },
+    shadow: 'cushion',
+    shadowDialog: 'floating',
+    trim: { preset: 'candyStripe', token: 'accent', token2: 'surface', weight: 2.5, opacity: 0.58, offset: 6 },
+    trimOn: ['routine', 'core.timer'],
+    // A small sprite tucked behind the corner: moved outwards so that most of the star shows (about 6 px above the edge).
+    cornerAccent: { boxes: ['routine', 'core.timer', 'counters'], dialogs: ['normal', 'wide'], side: 'right', size: 27, dx: -6, dy: -6 },
+  },
+  pictures: {
+    ...poses('strawberry', 'pamuk'),
+    'illustration.emptyState': art('strawberry/nothing-here-yet.webp'),
+    'illustration.endLesson': art('strawberry/all-done.webp'),
+    'illustration.celebration': art('strawberry/all-done.webp'),
+    'scene.back': art('strawberry/scene-wide.webp'),
+    pattern: art('strawberry/pattern-tile.png'),
+    texture: art('strawberry/surface-texture.png'),
+    topBand: art('strawberry/top-band.png'),
+    'counter.empty': art('strawberry/counter-empty.png'),
+    'counter.filled': art('strawberry/counter-filled.png'),
+    'frame.cornerAccent': art('strawberry/corner-accent.png'),
+    'ambient.sprites': ['daisy', 'heart', 'sparkle'].map((n) => art(`strawberry/ambient-${n}.png`)),
+    'celebration.sprites': ['bow', 'ribbon', 'star', 'strawberries'].map((n) => art(`strawberry/celebration-${n}.png`)),
+  },
+};
+
 /** Fixtures by the theme they stand for. */
-export const FIXTURES: Record<string, ReviewPatchJson> = { deepsea, explorer };
+export const FIXTURES: Record<string, ReviewPatchJson> = { deepsea, explorer, 'strawberry-milk': strawberryMilk };
