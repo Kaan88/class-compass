@@ -54,6 +54,8 @@ export const footballTheme: ThemeDefinition = {
   decoOpacity: 0,
   // The tile lies over the scene: the pitch then shows at 72 %, the strength of the art notes.
   patternOpacity: 0.28,
+  // On a wide screen the strip shows only a third of the scene's height: here the trees, the hills and a whole goal.
+  stripPosition: 40,
   Mascot: Bramble,
   mascotPictures: BRAMBLE_PICTURES,
   Decoration: Nothing,
