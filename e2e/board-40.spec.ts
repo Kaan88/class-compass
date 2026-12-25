@@ -38,7 +38,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, settled } from './helpers.ts';
 
 const SHOTS = process.env.CC_SHOTS_DIR ?? 'test-results/s27c';
 
@@ -313,7 +313,7 @@ const fitStep = (page: Page) => page.locator('.cc-student-grid').getAttribute('d
 const stepValue = (step: string | null) => (step === 'tight' ? -1 : step === 'snug' ? -0.5 : step ? Number(step.slice(1)) : Number.NaN);
 
 async function settle(p: Page) {
-  await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(p);
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 

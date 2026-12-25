@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
-import { api, closeDock, ensurePin, login, openDock, PIN, studentLinkUrl } from './helpers.ts';
+import { api, closeDock, ensurePin, login, openDock, PIN, studentLinkUrl, settled } from './helpers.ts';
 
 /** The dock panels the classroom test opens (their modules are switched on for it). */
 const DOCK_PANELS = ['classPoints', 'secret'] as const;
@@ -92,12 +92,11 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await expect(d.getByTestId('lesson-dashboard')).toBeVisible();
     await expect(d.locator('.cc-student-card').first()).toBeVisible();
     await expectAllSolid(d, 'classroom board');
-    const settled = () => d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
     // The classroom student card (a dialog over the board: its items, not only its title).
     await d.locator('.cc-student-card').first().getByTestId('student-card-name').click();
     const card = d.getByTestId('classroom-student-card');
     await expect(card).toBeVisible();
-    await settled();
+    await settled(d);
     await expectAllSolid(d, 'classroom student card');
     await card.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(card).toHaveCount(0);
@@ -105,14 +104,14 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await d.getByTestId('timer').getByRole('button', { name: 'Set time' }).click();
     const keypad = d.getByTestId('timer-keypad');
     await expect(keypad).toBeVisible();
-    await settled();
+    await settled(d);
     await expectAllSolid(d, 'timer keypad');
     await d.keyboard.press('Escape');
     await expect(keypad).toHaveCount(0);
     // The Display popover of the top bar (rendered outside the bar).
     await d.getByTestId('classroom-settings').click();
     await expect(d.getByTestId('classroom-settings-popover')).toBeVisible();
-    await settled();
+    await settled(d);
     await expectAllSolid(d, 'Display popover');
     await d.keyboard.press('Escape');
     await expect(d.getByTestId('classroom-settings-popover')).toHaveCount(0);
@@ -122,14 +121,14 @@ test('classroom screens: every text and control is inside a solid box (S56a, D-3
     await d.getByTestId('customise-layout').click();
     const pinDialog = d.getByTestId('pin-dialog');
     await expect(pinDialog).toBeVisible();
-    await settled();
+    await settled(d);
     await expectAllSolid(d, 'PIN dialog');
     await pinDialog.getByLabel('Enter your PIN').fill(PIN);
     await pinDialog.getByLabel('Enter your PIN').press('Enter');
     const editor = d.getByTestId('layout-editor');
     await expect(editor).toBeVisible();
     await expect(d.getByTestId('layout-dock')).toBeVisible();
-    await settled();
+    await settled(d);
     await expectAllSolid(d, 'layout editor');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(editor).toHaveCount(0);

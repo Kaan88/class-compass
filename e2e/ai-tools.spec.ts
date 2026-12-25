@@ -6,11 +6,11 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, PASSWORD, PIN } from './helpers.ts';
+import { api, ensurePin, login, PASSWORD, PIN, settled } from './helpers.ts';
 
 async function seriousViolations(page: Page) {
   // Dialogs fade in: check the settled page, not a frame of the animation.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   const r = await new AxeBuilder({ page }).analyze();
   return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }

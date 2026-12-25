@@ -16,7 +16,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, splitWords, studentLinkUrl, studentSizeProblems } from './helpers.ts';
+import { api, ensurePin, login, splitWords, studentLinkUrl, studentSizeProblems, settled } from './helpers.ts';
 
 async function context3A(page: Page) {
   const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; subjectId: string; className: string; subjectName: { en: string } }>;
@@ -25,7 +25,7 @@ async function context3A(page: Page) {
 
 async function seriousViolations(page: Page) {
   // Let short entrance animations (a toast fading in) finish, so axe measures the final colours.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   const r = await new AxeBuilder({ page }).analyze();
   return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }

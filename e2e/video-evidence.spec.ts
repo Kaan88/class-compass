@@ -13,13 +13,13 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { api, ensurePin, login, PASSWORD, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, PASSWORD, studentLinkUrl, settled } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 type Rostered = { id: string; fullName: string };
 
 async function seriousViolations(page: Page, include?: string) {
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   // Captions are not required for the students' own short videos (owner, D-193); the words under a
   // video describe it. Every other rule applies.
   const builder = new AxeBuilder({ page }).disableRules(['video-caption']);

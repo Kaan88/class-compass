@@ -12,7 +12,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ALL_SPECIES, AVATAR_COLOURS, SKIN_TONES } from '../src/shared/avatars.ts';
 import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, studentLinkUrl, settled } from './helpers.ts';
 
 const PHASE = process.env.S17C_PHASE ?? 'after';
 const out = (name: string) => `review-sheets/s17c/${PHASE}/${name}.png`;
@@ -53,7 +53,7 @@ test('avatar picker sheets on a 375 px phone', async ({ page, browser }) => {
     await p.getByTestId('avatar-change').click();
     const creator = p.getByTestId('avatar-creator');
     await expect(creator).toBeVisible();
-    await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(p);
     await creator.screenshot({ path: out('picker-ready') });
     await creator.getByTestId('avatar-tab-make').click();
     await creator.getByTestId('avatar-type-creature').click();

@@ -11,7 +11,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, settled } from './helpers.ts';
 
 async function seriousViolations(page: Page, include?: string) {
   const builder = new AxeBuilder({ page });
@@ -53,7 +53,7 @@ test('a name in the teacher area opens the statistics drawer; Open full report p
   await expect(drawer.getByTestId('student-name')).toHaveCount(0);
   await drawer.getByLabel('Period', { exact: true }).selectOption({ label: 'School year' });
   await expect(drawer.getByTestId('student-stats-report')).toBeVisible();
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   expect(await seriousViolations(page, '[data-testid="student-stats"]')).toEqual([]);
 
   await drawer.getByRole('link', { name: 'Open full report' }).click();
@@ -139,7 +139,7 @@ test('a name on the classroom screen opens the positive-only card, apart from th
     // No statistics and nothing teacher-only on the class's screen.
     await expect(dialog.getByRole('link')).toHaveCount(0);
     await expect(dialog.getByText(/statistics|Open full report|attendance|homework|goal/iu)).toHaveCount(0);
-    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(page);
     expect(await seriousViolations(page, '[data-testid="classroom-student-card"]')).toEqual([]);
     await dialog.getByTestId('dialog-close').click();
     await expect(dialog).toHaveCount(0);

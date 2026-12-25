@@ -9,14 +9,14 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, studentLinkUrl, settled } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 type Rostered = { id: string; fullName: string };
 
 async function seriousViolations(page: Page, include?: string) {
   // Let short entrance animations (a toast fading in) finish, so axe measures the final colours.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   const builder = new AxeBuilder({ page });
   if (include) builder.include(include);
   const r = await builder.analyze();

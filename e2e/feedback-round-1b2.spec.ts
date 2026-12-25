@@ -14,7 +14,7 @@ import { expect, test, type Browser, type Locator, type Page } from '@playwright
 import jsQRImport from 'jsqr';
 import sharp from 'sharp';
 import { en, tr } from '../tests/messages.ts';
-import { api, ensurePin, login, PASSWORD, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, PASSWORD, studentLinkUrl, settled } from './helpers.ts';
 
 // jsqr is a CommonJS bundle: its default export is the decoder at runtime, typed as a namespace under NodeNext.
 type Decode = (data: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
@@ -37,7 +37,7 @@ async function rosterOf(page: Page, contextId: string): Promise<Rostered[]> {
 }
 async function seriousViolations(page: Page, include?: string) {
   // Let short entrance animations (a toast fading in) finish, so axe measures the final colours.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   const builder = new AxeBuilder({ page });
   if (include) builder.include(include);
   const r = await builder.analyze();

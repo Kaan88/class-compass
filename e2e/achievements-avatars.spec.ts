@@ -8,7 +8,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { api, closeDock, ensurePin, login, openDock, studentLinkUrl } from './helpers.ts';
+import { api, closeDock, ensurePin, login, openDock, studentLinkUrl, settled } from './helpers.ts';
 
 async function context3A(page: Page) {
   const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; classId: string; className: string; subjectName: { en: string } }>;
@@ -105,7 +105,7 @@ test('a student chooses an avatar on the phone and it appears on their classroom
     await panel.getByTestId('avatar-change').click();
     const creator = p.getByTestId('avatar-creator');
     await expect(creator).toBeVisible();
-    await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(p);
     const ready = await new AxeBuilder({ page: p }).include('[data-testid="avatar-creator"]').analyze();
     expect(ready.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await creator.getByTestId('avatar-tab-make').click();

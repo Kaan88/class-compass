@@ -7,11 +7,11 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { api, ensurePin, login, setTextScale, studentLinkUrl, wordBreaks } from './helpers.ts';
+import { api, ensurePin, login, setTextScale, studentLinkUrl, wordBreaks, settled } from './helpers.ts';
 
 const serious = async (page: Page) =>
   (await new AxeBuilder({ page }).include('[data-testid="change-avatar"]').analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id);
-const still = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+const still = (page: Page) => settled(page);
 
 test("a teacher changes a student's avatar with the student's editor @mobile (D-355, STU-9)", async ({ page, browser }) => {
   test.setTimeout(120_000);

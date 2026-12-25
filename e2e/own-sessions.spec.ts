@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, settled } from './helpers.ts';
 
 const FIREFOX_LINUX = 'Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0';
 
@@ -30,7 +30,7 @@ test('Profile lists the own sessions, signs one device out and all the others', 
     await expect(here).toHaveCount(1);
     await expect(here.getByRole('button')).toHaveCount(0);
     await expect(section.getByText('Signed in with a password').first()).toBeVisible();
-    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(page);
     const axe = await new AxeBuilder({ page }).include('[data-testid="sessions"]').analyze();
     expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
 

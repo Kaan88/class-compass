@@ -21,7 +21,7 @@ import sharp from 'sharp';
 import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { BOX_CATALOGUE, BOX_KEYS, layoutIssues, type BoxKey, type ClassroomLayout } from '../src/shared/classroomLayout.ts';
 import { DEFAULT_THEME } from '../src/shared/themes.ts';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, settled } from './helpers.ts';
 import { FIXTURES, type ReviewPatchJson } from './review/fixtures.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
@@ -105,7 +105,7 @@ const tokenRgb = (page: Page, name: string) =>
     return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
   }, name);
 
-const still = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+const still = (page: Page) => settled(page);
 /** The Deep Sea outline without shadows, with these fields changed. */
 const plainWith = (outline: Record<string, unknown>): ReviewPatchJson => ({ ...PLAIN, outline: { ...PLAIN.outline, ...outline } });
 const accent = (box: BoxKey, side: 'left' | 'right', size = 44, dx = 0, dy = 0) => ({ boxes: [box], dialogs: [], side, size, dx, dy });
@@ -264,7 +264,7 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
       for (let i = 0; i < 60; i++) {
         await p.keyboard.press('Tab');
         // The ring grows in with a (very short) transition: measure it at its full size.
-        await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+        await settled(p);
         const el = await p.evaluate(() => {
           const a = document.activeElement as HTMLElement | null;
           const box = a?.closest<HTMLElement>('[data-cc-framed]');
@@ -322,7 +322,7 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
       await p.getByTestId('timer').getByRole('button', { name: 'Set time' }).click();
       const dialog = p.getByTestId('timer-keypad');
       await expect(dialog).toHaveAttribute('data-cc-framed', '');
-      await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+      await settled(p);
       const surface = await tokenRgb(p, '--cc-surface');
       const r = (await dialog.boundingBox())!;
       expect(Math.abs(r.x + r.width / 2 - 768)).toBeLessThanOrEqual(1);
