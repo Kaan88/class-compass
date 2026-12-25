@@ -4485,6 +4485,18 @@ html:has(.cc-classroom) {
   align-self: stretch;
   position: static;
 }
+/* "Started by mistake? Cancel this lesson" (D-360): quiet, one line under the title, wraps on a phone. */
+.cc-cancel-lesson {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+.cc-end-cover > .cc-cancel-lesson {
+  justify-content: center;
+  text-align: start;
+}
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
   position: sticky;

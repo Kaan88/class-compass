@@ -29,8 +29,9 @@ import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
 import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft, type EndPart } from '../modules/lessons/EndLesson.tsx';
+import { QueuedCancelCard } from '../modules/lessons/CancelLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
-import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
+import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedCancel, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
 import { emptyStartDraft, QueuedStartCard, StartLessonFlow, StartWarmup, type StartDraft } from '../modules/lessons/StartLesson.tsx';
 import { useClassroomScreen } from '../lib/appWorker.ts';
 import { setClassroomOpen } from '../lib/offlineClassroom.ts';
@@ -72,6 +73,7 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
   'lesson.timer.reset': 'command.lesson.timer',
   'lesson.timer.set': 'command.lesson.timer',
   'lesson.end': 'command.lesson.end',
+  'lesson.cancel': 'command.lesson.cancel',
   'attendance.setDaily': 'command.attendance',
   'attendance.setLessonException': 'command.attendance',
   'attendance.markAllPresent': 'command.attendance',
@@ -213,7 +215,10 @@ function ClassroomScreen({
   }, []);
   const queuedStart = useQueuedStart(active?.id ?? null, me?.id ?? null);
   const queuedEnd = useQueuedEnd(active?.id ?? null, me?.id ?? null);
-  const endQueued = Boolean(lesson && queuedEnd && queuedEnd.lessonId === lesson.id);
+  const queuedCancel = useQueuedCancel(active?.id ?? null, me?.id ?? null);
+  const cancelQueued = Boolean(lesson && queuedCancel && queuedCancel.lessonId === lesson.id);
+  /** The lesson's end or its cancel waits in the outbox: its board is not shown. */
+  const endQueued = cancelQueued || Boolean(lesson && queuedEnd && queuedEnd.lessonId === lesson.id);
   const lessonRunning = Boolean(lesson && active) && mode.kind !== 'summary' && !endQueued;
   // Celebrations belong to this class and its running lesson, and to this screen (S56c, D-326).
   useAudience('screen', `classroom:${active?.id ?? ''}:${(lessonRunning && lesson?.id) || ''}`);
@@ -289,6 +294,27 @@ function ClassroomScreen({
           onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }))}
           onEnded={(summary) => setMode(active.id, { kind: 'summary', lessonId: shown.id, summary })}
           onQueued={() => setMode(contextId, { kind: 'idle' })}
+          onLessonCancelled={() => {
+            setMode(contextId, { kind: 'idle' });
+            void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
+          }}
+          // Refused later, the lesson goes on: what was typed here is still in End Lesson.
+          onCancelQueued={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }))}
+        />
+      );
+    }
+    if (lesson && queuedCancel && cancelQueued) {
+      const contextId = active.id;
+      return (
+        <QueuedCancelCard
+          key={queuedCancel.opId}
+          context={active}
+          opId={queuedCancel.opId}
+          lessonId={lesson.id}
+          onCancelled={() => {
+            setMode(contextId, { kind: 'idle' });
+            void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
+          }}
         />
       );
     }

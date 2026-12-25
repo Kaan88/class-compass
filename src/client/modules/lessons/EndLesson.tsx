@@ -31,6 +31,7 @@ import { MetricCell } from '../../ui/Students.tsx';
 import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { useLayoutFit } from '../../ui/useLayoutFit.ts';
 import { usePressGuard } from '../../ui/usePressGuard.ts';
+import { CancelLessonRow, CancelledElsewhereCard } from './CancelLesson.tsx';
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
 import { playEvent } from '../../themes/index.tsx';
@@ -149,6 +150,8 @@ export function EndLessonFlow({
   onCancel,
   onEnded,
   onQueued,
+  onLessonCancelled,
+  onCancelQueued,
   live,
   late,
   part: startPart,
@@ -170,6 +173,10 @@ export function EndLessonFlow({
   onEnded: (summary: LessonSummary | null) => void;
   /** The end could not be sent now and waits in the outbox (S26b, D-190). */
   onQueued: (opId: string) => void;
+  /** The lesson was cancelled (D-360), here or on another device: End Lesson has nothing left to do. Absent in the teacher area, where it is not offered. */
+  onLessonCancelled?: (() => void) | undefined;
+  /** "Cancel this lesson" could not be sent now and waits in the outbox. */
+  onCancelQueued?: (() => void) | undefined;
   /**
    * Filling in a lesson that ended by itself, from the teacher area (S37, D-218): an intro with when it
    * ended and until when it can be filled in, and the steps that can no longer be applied
@@ -199,6 +206,11 @@ export function EndLessonFlow({
   /** Why the last save was refused (the server's reason, or another failure's message). */
   const [refused, setRefused] = useState<string | null>(late?.refused ?? null);
   const [pinOpen, setPinOpen] = useState(false);
+  /** "Cancel this lesson" is on its way (D-360). */
+  const [cancelling, setCancelling] = useState(false);
+  const locked = busy || cancelling;
+  // The lesson is gone underneath: ended (what was typed can still be kept) or cancelled on another device (nothing can).
+  const gone = useQuery({ queryKey: ['classroom', 'lessonGone', lesson.id], queryFn: () => call(L.lessonSummary, { lessonId: lesson.id }), enabled: !live && !late && !locked && Boolean(onLessonCancelled) });
   const qc = useQueryClient();
   const label = classLabel(context, locale);
 
@@ -338,18 +350,36 @@ export function EndLessonFlow({
       ) : null}
     </>
   );
+  // Offered on the part End Lesson opens with, on the class display only (D-360).
+  const firstPart: EndPart = hasClassPart ? 'class' : covered ? 'cover' : 'teacher';
+  const cancelRow =
+    late || !live || !onLessonCancelled || part !== firstPart ? null : (
+      <CancelLessonRow
+        context={context}
+        lesson={lesson}
+        isDisabled={locked}
+        onSending={setCancelling}
+        onCancelled={() => {
+          exitLessonFullscreen(prefs);
+          onLessonCancelled();
+        }}
+        onQueued={() => onCancelQueued?.()}
+      />
+    );
   const backToLesson = (
-    <Button size="big" onPress={onCancel} isDisabled={busy}>
+    <Button size="big" onPress={onCancel} isDisabled={locked}>
       <IconPrev />
       {t(late?.teacherPartOnly ? 'lessonFillIn.back' : 'lesson.backToLesson')}
     </Button>
   );
   const toClassPart = (
-    <Button size="big" onPress={() => go('class')} isDisabled={busy}>
+    <Button size="big" onPress={() => go('class')} isDisabled={locked}>
       <IconUsers />
       {t('lesson.toClassPart')}
     </Button>
   );
+
+  if (onLessonCancelled && !live && gone.data?.status === 'cancelled') return <CancelledElsewhereCard onDone={onLessonCancelled} />;
 
   if (part === 'cover') {
     // Neutral on purpose: no name, no step and no answer, so it may stay on the display.
@@ -359,12 +389,12 @@ export function EndLessonFlow({
         <CoverHead heading={heading} contextId={context.id} classSteps={uis.filter((u) => u.audience === 'class')} />
         <p className="cc-end-cover__body">{t(teacherStarted ? 'lesson.cover.body' : 'lesson.cover.bodyLater')}</p>
         <div className="cc-row cc-end-cover__choices">
-          <Button size="big" variant="primary" onPress={() => go('teacher')} isDisabled={busy}>
+          <Button size="big" variant="primary" onPress={() => go('teacher')} isDisabled={locked}>
             <IconLock />
             {t('lesson.cover.continue')}
           </Button>
           {teacherStarted ? null : (
-            <Button size="big" onPress={() => void finish(true)} isDisabled={busy} aria-describedby="cc-end-later">
+            <Button size="big" onPress={() => void finish(true)} isDisabled={locked} aria-describedby="cc-end-later">
               <IconClock />
               {t('lesson.cover.later')}
             </Button>
@@ -374,6 +404,7 @@ export function EndLessonFlow({
           {t(teacherStarted ? 'lesson.cover.started' : 'lesson.cover.laterHint')}
           {hasClassPart && !teacherStarted ? ` ${t('lesson.cover.laterHintClass')}` : null}
         </p>
+        {cancelRow}
         {endedUnderneath}
         {progress}
         <div className="cc-row cc-end-actions" data-testid="end-lesson-actions">
@@ -409,6 +440,7 @@ export function EndLessonFlow({
           </span>
         </p>
       ) : null}
+      {cancelRow}
       {(part === 'class' ? classPieces : teacherPieces).map(({ key, title, Component }) => (
         <section key={key} className="cc-stack" aria-label={t(title)} data-step={key}>
           <h3 className="cc-h2">{t(title)}</h3>
@@ -428,12 +460,12 @@ export function EndLessonFlow({
         {backToLesson}
         {part === 'teacher' && hasClassPart ? toClassPart : null}
         {part === 'class' && covered ? (
-          <Button size="big" variant="primary" className="cc-push-right" onPress={() => go('cover')} isDisabled={busy}>
+          <Button size="big" variant="primary" className="cc-push-right" onPress={() => go('cover')} isDisabled={locked}>
             {t('lesson.toCover')}
             <IconNext />
           </Button>
         ) : (
-          <Button size="big" variant={late?.teacherPartOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()} isDisabled={busy}>
+          <Button size="big" variant={late?.teacherPartOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()} isDisabled={locked}>
             {late?.teacherPartOnly ? <IconCheck /> : <IconFlag />}
             {t(late?.teacherPartOnly ? 'common.save' : 'lesson.saveAndEnd')}
           </Button>

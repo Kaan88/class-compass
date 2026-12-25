@@ -58,9 +58,10 @@ export interface OutboxError {
 
 /**
  * Refusals a retry can never change: the command can only be dismissed. An Undo that came too late stays too late, and a give
- * whose rule changed carries the old value again on every retry (Class Points, Astra review 2026-11-30).
+ * whose rule changed carries the old value again on every retry (Class Points, Astra review 2026-11-30). A cancelled lesson
+ * takes nothing any more, and a refused cancel is asked for again in End Lesson, with its question, never from the list (D-360).
  */
-const FINAL_REASONS = new Set(['OP_ID_REUSED', 'UNKNOWN_COMMAND', 'START_STALE', 'POINTS_UNDO_PASSED', 'RULE_CHANGED', 'RULE_NOT_CONFIRMED']);
+const FINAL_REASONS = new Set(['OP_ID_REUSED', 'UNKNOWN_COMMAND', 'START_STALE', 'POINTS_UNDO_PASSED', 'RULE_CHANGED', 'RULE_NOT_CONFIRMED', 'LESSON_CANCELLED', 'LESSON_CANCEL_TOO_LATE', 'LESSON_CANCEL_BLOCKED']);
 /** Refusals that a retry changes only once the teacher area is unlocked (D-356): Try again is offered there, never on the classroom screen. */
 const UNLOCK_REASONS = new Set(['LESSON_FILL_IN_LOCKED']);
 
