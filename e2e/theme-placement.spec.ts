@@ -1038,6 +1038,8 @@ test('200 % text on a 320 px phone: the words are whole and on the screen (THM-6
     await p.goto(url);
     await expect(p.getByTestId('student-page')).toBeVisible();
     await reviewThemeOn(p, { [THEME]: FULL });
+    // At once, not from the next frame on: the engine measures with the root's size (reduced motion once held it back).
+    expect(await p.evaluate(() => (document.documentElement.style.setProperty('--cc-text-scale', '2'), getComputedStyle(document.documentElement).fontSize))).toBe('36px');
     await setTextScale(p, 2);
     await settle(p);
     // With the least size of the letters that this screen has room for.

@@ -112,6 +112,11 @@ a {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  /* The root's font size is the measure of every rem: with a transition it kept its old value until the next frame,
+     and whatever measured in between (the celebration's words, a layout fit) worked with the old text size. */
+  html {
+    transition-property: none !important;
+  }
 }
 [data-motion='off'] *,
 [data-motion='off'] *::before,
