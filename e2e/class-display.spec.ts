@@ -57,9 +57,9 @@ test('teacher class display: theme, quote of the day, weather hidden offline', a
 /**
  * Simple look (S56f, D-330, THM-7): the class switch reaches the classroom board and the class's
  * student pages as `data-deco="simple"` on <html> (the value of S56a's D-323), and leaving the classroom
- * puts the teacher area back to `theme`. Until S58a it changes only picture themes, so its
- * switch is hidden on Class settings while the class has an old theme (every theme on main before the
- * S57 stages); the value is set through the API here. Turned off again in `finally` (shared server).
+ * puts the teacher area back to `theme`. Until S58a it changes only picture themes: Class settings offers its
+ * switch for 3-A's own theme (Explorer, a picture theme since S57a) and hides it while the class has an old
+ * one. Both settings are put back in `finally` (shared server).
  */
 test('Simple look: the classroom and the student page draw at Calm, the teacher area does not; the switch hides for an old theme', async ({ browser }) => {
   const ctx = await browser.newContext();
@@ -69,14 +69,16 @@ test('Simple look: the classroom and the student page draw at Calm, the teacher 
   const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const phone = await phoneCtx.newPage();
   let classId: string | null = null;
+  let theme: string | undefined;
   try {
     await login(office, 'english');
     await login(teacher, 'english');
     await ensurePin(teacher);
     const mine = await api(office, 'GET', '/api/teacher/contexts');
-    const c3a = (mine.body.contexts as Array<{ id: string; classId: string; className: string; simpleLook: boolean }>).find((c) => c.className === '3-A')!;
+    const c3a = (mine.body.contexts as Array<{ id: string; classId: string; className: string; theme: string; simpleLook: boolean }>).find((c) => c.className === '3-A')!;
     expect(c3a.simpleLook).toBe(false);
     classId = c3a.classId;
+    theme = c3a.theme;
     const roster = (await api(office, 'GET', `/api/classroom/contexts/${c3a.id}/roster`)).body.students as Array<{ id: string }>;
     const link = await studentLinkUrl(office, classId, roster[3]!.id);
 
@@ -101,18 +103,25 @@ test('Simple look: the classroom and the student page draw at Calm, the teacher 
     await phone.goto(link);
     await expect(phone.locator('html')).toHaveAttribute('data-deco', 'simple');
 
-    // Class settings: the switch is not offered while 3-A has an old theme (D-330, until S58a).
-    await office.goto('/teacher/classes');
-    await office.getByLabel('Class', { exact: true }).selectOption({ label: '3-A · English' });
+    // Class settings: the switch is there, and on, for a picture theme; it is not offered while 3-A has an old
+    // theme (D-330, until S58a).
     const section = office.getByTestId('class-display');
-    await expect(section.getByRole('switch', { name: 'Animations' })).toBeVisible();
+    const openSettings = async () => {
+      await office.goto('/teacher/classes');
+      await office.getByLabel('Class', { exact: true }).selectOption({ label: '3-A · English' });
+      await expect(section.getByRole('switch', { name: 'Animations' })).toBeVisible();
+    };
+    await openSettings();
+    await expect(section.getByRole('switch', { name: 'Simple look' })).toBeChecked();
+    expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { theme: 'animals' })).status).toBe(200);
+    await openSettings();
     await expect(section.getByRole('switch', { name: 'Simple look' })).toHaveCount(0);
 
     expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook: false })).status).toBe(200);
     await phone.reload();
     await expect(phone.locator('html')).toHaveAttribute('data-deco', 'theme');
   } finally {
-    if (classId) await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook: false });
+    if (classId) await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook: false, ...(theme ? { theme } : {}) });
     await ctx.close();
     await officeCtx.close();
     await phoneCtx.close();

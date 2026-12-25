@@ -246,7 +246,8 @@ test('the hall board and the scorer show the scene, every text on a surface', as
     await expect(desk.page.getByTestId('scorer-welcome')).toBeVisible();
     await expect(desk.page.getByTestId('theme-scene')).toBeVisible();
     await expect.poll(() => bareText(desk.page)).toEqual([]);
-    expect(await onColumn(desk.page), 'the language bar stands on the column').toBe(true);
+    // Waited for, like the texts above: the theme's colours have just arrived.
+    await expect.poll(() => onColumn(desk.page), 'the language bar stands on the column').toBe(true);
     await desk.page.getByTestId('scorer-start').click();
     await expect(desk.page.getByTestId('scorer-search')).toBeVisible();
     await expect.poll(() => bareText(desk.page)).toEqual([]);

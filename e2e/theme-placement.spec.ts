@@ -355,28 +355,20 @@ function textAndControlBoxes(page: Page): Promise<NamedBox[]> {
       if ((!text.length && !control) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       let onPage = true;
       for (let p: Element | null = el; p && p !== document.body && onPage; p = p.parentElement) onPage = !surface(p);
+      // A line's box is as high as its font, also where the line height is less (the timer's digits), so it can
+      // stand out over the card with nothing in it. It is cut to the height of the letters (of the capitals too, one pixel more).
+      const ink = (r: DOMRect, words: string) => {
+        const cs = getComputedStyle(el);
+        pen.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const m = pen.measureText(words + words.toLocaleUpperCase(document.documentElement.lang || 'en'));
+        const base = r.top + m.fontBoundingBoxAscent;
+        const top = Math.max(r.top, base - m.actualBoundingBoxAscent - 1);
+        return new DOMRect(r.left, top, r.width, Math.min(r.bottom, base + m.actualBoundingBoxDescent + 1) - top);
+      };
       const lines = text.flatMap((n) => {
         const r = document.createRange();
         r.selectNodeContents(n);
-        // From the highest letter to the lowest tail, not the font's whole height: that reaches past a tight line, into
-        // the rounded corner of a low card and even over the card's edge (S57b).
-        const cs = getComputedStyle(el);
-        pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const rects = [...r.getClientRects()];
-        const words: string[] = rects.map(() => '');
-        for (let i = 0; i < n.length && rects.length > 1; i++) {
-          r.setStart(n, i);
-          r.setEnd(n, i + 1);
-          const c = r.getClientRects()[0];
-          const at = c ? rects.findIndex((q) => Math.abs(q.top - c.top) < 1 && c.left >= q.left - 1 && c.right <= q.right + 1) : -1;
-          if (at >= 0) words[at] = words[at]! + n.data[i]!;
-        }
-        return rects.map((q, i) => {
-          const line = (words[i] || n.data).trim();
-          const m = pen.measureText(cs.textTransform === 'uppercase' ? line.toUpperCase() : line);
-          const base = q.top + (q.height * m.fontBoundingBoxAscent) / (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent);
-          return new DOMRect(q.left, base - m.actualBoundingBoxAscent, q.width, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
-        });
+        return [...r.getClientRects()].map((line) => ink(line, n.data));
       });
       for (const r of control ? [el.getBoundingClientRect()] : lines) {
         // The corners outside a rounded control show what is behind it: they are not part of the control.
@@ -988,7 +980,10 @@ for (const [count, names] of [[19, 'ordinary'], [19, 'long'], [28, 'long']] as c
           return { first: box.top >= f.top && at(box.top + 8), last: box.bottom <= f.bottom && at(box.bottom - 8) };
         };
         const atOnce = view();
-        frame.scrollTop = frame.scrollHeight;
+        // A framed dialog scrolls inside its outline (S56b), a plain one as a whole.
+        const inner = el.closest('.cc-modal__scroll');
+        const scroller = inner && getComputedStyle(inner).display !== 'contents' ? inner : frame;
+        scroller.scrollTop = scroller.scrollHeight;
         const scrolled = view();
         return { first: atOnce.first, last: atOnce.last, lastScrolled: scrolled.last || atOnce.last, broken: el.scrollWidth > el.clientWidth + 1 };
       });

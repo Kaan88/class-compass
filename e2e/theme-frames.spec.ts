@@ -61,7 +61,7 @@ async function endActiveLessons(page: Page) {
   }
 }
 
-/** The classroom of 3-A on a display whose theme is patched into `patch` at `level` (null: the class's own v1 theme). */
+/** The classroom of 3-A on a display whose theme is patched into `patch` at `level` (null: the class's own theme, unpatched). */
 async function openBoard(browser: Browser, o: { patch: ReviewPatchJson | null; level?: Level; layout?: ClassroomLayout; viewport?: { width: number; height: number }; baseURL?: string }) {
   const corner = await sharp({ create: { width: 96, height: 96, channels: 4, background: '#ff6a00' } }).png().toBuffer();
   const ctx = await browser.newContext({ ...(o.baseURL ? { baseURL: o.baseURL } : {}), viewport: o.viewport ?? { width: 1536, height: 864 }, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -392,14 +392,18 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
     } finally {
       await framed.ctx.close();
     }
+    // An old theme until S58a (Explorer is a picture theme since S57a).
+    expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: 'animals' })).status).toBe(200);
     const plain = await openBoard(browser, { patch: null });
     try {
+      await expect(plain.p.locator('html')).toHaveAttribute('data-theme', 'animals');
       await expect(plain.p.locator('.cc-outline, [data-cc-framed], [data-dock-float]')).toHaveCount(0);
       await plain.p.getByTestId('timer').getByRole('button', { name: 'Set time' }).click();
       await expect(plain.p.getByTestId('timer-keypad')).toBeVisible();
       await expect(plain.p.locator('.cc-outline, [data-cc-framed]')).toHaveCount(0);
       expect(await plain.p.locator('.cc-modal__scroll').evaluate((el) => getComputedStyle(el).display)).toBe('contents');
     } finally {
+      await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: 'explorer' });
       await plain.ctx.close();
     }
   });
