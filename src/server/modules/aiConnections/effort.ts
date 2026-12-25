@@ -25,6 +25,8 @@ export interface FoundEfforts {
   accepted: AiEffort[];
   refused: AiEffort[];
   form: EffortRequest['form'];
+  /** A later question failed for another reason: only these levels are new, everything known before stays. */
+  partial?: boolean;
 }
 
 /** The output cap of a level question: room for a little thinking; a reply cut off by it still shows the level was accepted. */
@@ -105,7 +107,7 @@ async function byAsking(row: ConnectionRow, chosen: AiEffort | null, ask: AskEff
     if (!(e instanceof AiCallError)) throw e;
     // A later question failed for another reason: what the earlier ones showed still holds. A Gemini model
     // that refused a level may be one that takes a budget: without that answer nothing is known.
-    return row.type === 'gemini' && first !== true ? null : { accepted, refused, form: null };
+    return row.type === 'gemini' && first !== true ? null : { accepted, refused, form: null, partial: true };
   }
 }
 

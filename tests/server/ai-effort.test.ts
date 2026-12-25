@@ -430,7 +430,7 @@ describe('D-358: the assistant chat', () => {
     });
   });
 
-  it('a refused level: one retry without it, said on the answer; the next answer leaves it out and says so too', async () => {
+  it('a refused level: one retry without it, said on the answer; the next answer leaves it out without saying it again', async () => {
     await withAssistant(async () => {
       const { id, chatId } = await chatOn('openai', 'm', 'max');
       const from = logs.length;
@@ -459,7 +459,8 @@ describe('D-358: the assistant chat', () => {
       await ask(chatId, 'And now?');
       expect(seen).toHaveLength(4);
       expect(seen[3]!.body.reasoning_effort).toBeUndefined();
-      expect((await messagesOf(chatId)).at(-1)).toMatchObject({ text: 'Again.', note: 'EFFORT_REFUSED' });
+      expect((await messagesOf(chatId)).at(-1)).toMatchObject({ text: 'Again.' });
+      expect((await messagesOf(chatId)).at(-1)!.note).toBeUndefined();
       // The log holds codes only, never the provider's sentence.
       const lines = logs.slice(from).filter((l) => l.includes('assistant provider call failed'));
       expect(lines).toHaveLength(1);

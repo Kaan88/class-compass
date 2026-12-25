@@ -500,7 +500,13 @@ function markEfforts(db: Db, row: ConnectionRow, model: string, next: (m: AiMode
 
 /** Stores which thinking levels a test found (D-358); null (nothing found out) keeps the earlier marks. The chosen level is never changed here. */
 export function recordEfforts(db: Db, row: ConnectionRow, model: string, found: FoundEfforts | null) {
-  if (found) markEfforts(db, row, model, () => ({ efforts: { accepted: found.accepted, refused: found.refused }, effortForm: found.form }));
+  if (!found) return;
+  const { accepted, refused } = found;
+  markEfforts(db, row, model, (m) => {
+    if (!found.partial) return { efforts: { accepted, refused }, effortForm: found.form };
+    const known = (e: AiEffort) => accepted.includes(e) || refused.includes(e);
+    return { efforts: { accepted: [...(m.efforts?.accepted ?? []).filter((e) => !known(e)), ...accepted], refused: [...(m.efforts?.refused ?? []).filter((e) => !known(e)), ...refused] } };
+  });
 }
 
 /** A real chat saw the model refuse a level (and answer without it): it is shown as refused and not sent again until a test accepts it. */

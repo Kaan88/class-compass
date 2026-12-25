@@ -47,7 +47,7 @@ const REFUSAL_KINDS: Array<[RegExp, string]> = [
   [/credit balance|billing|quota/iu, 'BILLING'],
   [/input_schema|json schema|function.{0,30}(?:parameters|schema)|(?:tool|function).{0,30}schema|invalid schema/iu, 'TOOL_SCHEMA'],
   [/roles must alternate|first message|must be a user turn|turn order|interleav\w*|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
-  [/reasoning_content|reasoning[_.]effort|output_config|thinking[ _]?(?:block|is not|mode|budget|level)|(?:extended|adaptive) thinking/iu, 'REASONING'],
+  [/reasoning_content|reasoning[_.]effort|output_config|thinking[ _]?(?:block|is not|mode|budget|level)|(?:extended|adaptive) thinking|support thinking|(?:think|reasoning) value/iu, 'REASONING'],
 ];
 
 /** The error types and codes the three providers document for a refused request: anything else is logged as `unknown` / dropped (a code is never free text). */
@@ -134,9 +134,12 @@ export function refusalHint(f: RefusalFacts): string {
   return [type, code && code !== type ? code : '', kind, path].filter(Boolean).join(' ');
 }
 
-/** How the providers name the thinking level in a refusal: the field, or a sentence about effort or thinking levels (D-358). */
+/**
+ * How the providers name the thinking level in a refusal: the field, or a sentence about effort or thinking levels (D-358).
+ * Ollama names no field: `"<model>" does not support thinking` and `invalid think value: "max" (must be "high", ...)`.
+ */
 const EFFORT_PARAMETER =
-  /reasoning[_ .]effort|reasoning\.effort|output_config|thinking[_ ]?(?:level|budget|config)|adaptive thinking|thinking\.type/iu;
+  /reasoning[_ .]effort|reasoning\.effort|output_config|thinking[_ ]?(?:level|budget|config)|adaptive thinking|thinking\.type|\b(?:does not|doesn't) support thinking\b(?! blocks?)|\binvalid (?:think|reasoning) value\b/iu;
 /** The plain word is weaker evidence: read only when the provider names no field, and never in a quoted text. */
 const EFFORT_WORD =
   /(?:support|unsupported|invalid|unknown|unrecognized|accept)[^.]{0,80}\beffort\b|\beffort\b[^.]{0,60}(?:not |n't |invalid|unsupported)/iu;
@@ -145,7 +148,7 @@ const QUOTED_TEXT = /["\u201c][^"\u201c\u201d]*\s[^"\u201c\u201d]*["\u201d]/gu;
 const ABOUT_A_MESSAGE = /^\s*(?:messages|contents|system|tools)[.[]/iu;
 const EFFORT_FIELD = /^(?:reasoning(?:_effort|\.effort)?|output_config(?:\.effort)?|thinking(?:\.type)?|generation_?config\.thinking_?config(?:\.\w{1,20})?)$/iu;
 /** The part of a refusal that lists what would be accepted ("Supported values are: 'low', 'medium', and 'high'."). */
-const ACCEPTED_LIST = /\b(?:supported|allowed|valid|accepted|permitted|available)(?: [a-z_]+){0,4}?\s*:\s*([^.]{1,200})|(?:one of|input should be|only supports?)\s*:?\s*([^.]{1,200})/iu;
+const ACCEPTED_LIST = /\b(?:supported|allowed|valid|accepted|permitted|available)(?: [a-z_]+){0,4}?\s*:\s*([^.]{1,200})|(?:one of|input should be|only supports?|must be)\s*:?\s*([^.]{1,200})/iu;
 
 /**
  * Whether a refused request was refused because of its thinking level, and the levels the sentence lists as
@@ -158,7 +161,7 @@ export function effortRefusalOf(f: Pick<RefusalFacts, 'field' | 'message'>): { a
   if (!EFFORT_FIELD.test(field) && (ABOUT_A_MESSAGE.test(said) || !(EFFORT_PARAMETER.test(said) || (!field && EFFORT_WORD.test(said))))) return null;
   const m = ACCEPTED_LIST.exec(message);
   // "…, got 'max'" after a list names the refused value, not an accepted one.
-  const words = new Set((m?.[1] ?? m?.[2] ?? '').split(/\b(?:got|received|but)\b/iu)[0]!.toLowerCase().match(/[a-z]+/gu) ?? []);
+  const words = new Set((m?.[1] ?? m?.[2] ?? '').split(/\b(?:got|received|but)\b/iu)[0]!.toLowerCase().match(/[a-z_]+/gu) ?? []);
   const accepted = AI_EFFORTS.filter((e) => words.has(e));
   return { accepted: accepted.length ? accepted : null };
 }

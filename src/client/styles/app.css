@@ -1376,6 +1376,15 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   .cc-table--stack .cc-table__wide-only {
     display: none;
   }
+  /* The models of an AI connection (buttons and a select each) take the card's full width: beside their
+     label they were cut at 375 px and had no width at all with 200 % text (D-358). */
+  .cc-table--stack tbody td:has(> .cc-ai-models) {
+    display: block;
+  }
+  .cc-table--stack tbody td:has(> .cc-ai-models)::before {
+    display: block;
+    margin-bottom: 0.25rem;
+  }
   /* Compact cards: the counts flow side by side ("Present 17  Absent 0 …") under the heading. */
   .cc-table--compact tbody tr {
     display: flex;

@@ -64,8 +64,20 @@ test('Admin → AI tools → Assistant connections: add a local OpenAI-compatibl
     await expect(level).toHaveValue('');
     await expect(level.locator('option')).toHaveText(['Provider’s default', 'Low', 'Medium', 'High']);
     await expect(section.getByText('Refused by this model: Minimal, Very high and Highest.')).toBeVisible();
+    await level.focus();
     await level.selectOption('high');
     await expect(page.getByText('Thinking level saved')).toBeVisible();
+    // Saving never takes the keyboard away from the select.
+    await expect(level).toBeFocused();
+    // On a phone the models have the card's full width, also with 200 % text (they had none beside their label).
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 800 });
+    for (const size of ['', '200%']) {
+      await page.evaluate((x) => (document.documentElement.style.fontSize = x), size);
+      expect((await level.boundingBox())!.width).toBeGreaterThan(200);
+    }
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    await page.setViewportSize(desktop);
     await page.reload();
     await expect(level).toHaveValue('high');
     expect(await seriousViolations(page)).toEqual([]);

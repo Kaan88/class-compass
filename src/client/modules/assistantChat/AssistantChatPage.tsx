@@ -1020,7 +1020,7 @@ function MessageItem({
           ) : null}
         </div>
       ))}
-      {/* The chosen thinking level was not used: said on the answer itself, never silently (D-358). */}
+      {/* The chosen thinking level was not used: said on the answer itself, once per chat and level (the server decides; D-358). */}
       {message.note === "EFFORT_REFUSED" ? (
         <p className="cc-muted cc-assistant__note" data-testid="assistant-effort-note">
           {t("assistantChat.note.effortRefused")}

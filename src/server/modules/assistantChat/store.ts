@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { AiEffort } from '../../../shared/aiConnections.ts';
 import { ASSISTANT_CHATS_MAX, ASSISTANT_NOTES, type AssistantNote } from '../../../shared/assistantChat.ts';
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import type { AssistantChangeLine } from '../../../shared/contracts/assistantChat.ts';
@@ -423,10 +424,20 @@ export function callTheme(ctx: RequestContext, input: { chatId: string; messageI
   return { report, package: valid as unknown as z.infer<typeof C.assistantCallTheme.output>['package'] };
 }
 
-/** A failed message's code, or a finished one's note (both live in `error_code`; D-358). */
+/**
+ * `error_code` of an answer: its failure code, if any, then its note with the refused thinking level
+ * (`OUT_OF_TOKENS EFFORT_REFUSED:max`; D-358). `level` null: no note.
+ */
+export const answerCode = (failure: string | null, level: AiEffort | null): string | null => [failure, level && `EFFORT_REFUSED:${level}`].filter(Boolean).join(' ') || null;
+
+/** Whether this chat already said that this model refused this level: it is said once per chat (D-358). */
+export const saidRefused = (rows: MessageRow[], connectionId: string, model: string, level: AiEffort): boolean =>
+  rows.some((r) => r.role === 'assistant' && r.connectionId === connectionId && r.model === model && (r.errorCode ?? '').split(' ').includes(`EFFORT_REFUSED:${level}`));
+
 function noteOf(r: MessageRow): { errorCode: string | null; note?: AssistantNote } {
-  const note = r.status === 'complete' ? ASSISTANT_NOTES.find((n) => n === r.errorCode) : undefined;
-  return note ? { errorCode: null, note } : { errorCode: r.errorCode };
+  const parts = (r.errorCode ?? '').split(' ').filter(Boolean);
+  const note = ASSISTANT_NOTES.find((n) => parts.some((x) => x.startsWith(`${n}:`)));
+  return note ? { errorCode: parts.find((x) => !x.startsWith(`${note}:`)) ?? null, note } : { errorCode: r.errorCode };
 }
 
 export function messageViews(p: AssistantPrivacy, look: CardLookup, rows: MessageRow[]): Array<z.infer<typeof C.AssistantMessageView>> {

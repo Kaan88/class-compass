@@ -2331,7 +2331,7 @@ export const assistantMessages = sqliteTable(
     isError: integer('is_error', { mode: 'boolean' }).notNull().default(false),
     untrusted: integer('untrusted', { mode: 'boolean' }).notNull().default(false),
     privacy: text('privacy', { enum: ['pseudonymous', 'named'] }).notNull(),
-    /** `cancelled`: stopped by the teacher; `error`: the provider failed (`error_code` from AI_FAILURES or an app reason); a `complete` one may hold a note there (ASSISTANT_NOTES, D-358). */
+    /** `cancelled`: stopped by the teacher; `error`: the provider failed (`error_code` from AI_FAILURES or an app reason); an answer may hold a note there too, after the failure code if there is one (`answerCode`, D-358). */
     status: text('status', { enum: ['complete', 'cancelled', 'error'] }).notNull().default('complete'),
     errorCode: text('error_code'),
     connectionId: text('connection_id'),

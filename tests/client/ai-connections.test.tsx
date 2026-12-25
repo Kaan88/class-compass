@@ -23,6 +23,7 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   call: (ep: { path: string; method: string }, input: unknown) => {
     calls.push({ path: ep.path, method: ep.method, input });
     const a = answers[`${ep.method} ${ep.path}`];
+    if (typeof a === 'function') return a(input) as Promise<unknown>;
     return a instanceof Error ? Promise.reject(a) : Promise.resolve(a ?? { ok: true });
   },
 }));
@@ -37,6 +38,7 @@ const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { ME_KEY } = await import('../../src/client/lib/session.ts');
 const { AiConnectionsAdminSection, OwnAiConnectionsSection, AiConnectionReturnPage, testResultText, pictureTestText, modelMark } = await import('../../src/client/routes/AiConnections.tsx');
 const { translate } = await import('../../src/shared/i18n/index.ts');
+const { clearAllToasts, currentToasts } = await import('../../src/client/lib/toast.ts');
 
 const FAKE_KEY = 'sk-fake-client-test-S19A';
 const conn = (over: Record<string, unknown> = {}) => ({
@@ -227,7 +229,7 @@ describe('words', () => {
     expect(testResultText(t as never, 'm', { ok: false, text: false, tools: false, vision: false, failure: 'KEY_REJECTED', httpStatus: 401, ms: 1 })).toBe('m: the test failed. The provider refused the key.');
     // Text worked and the request with tools failed (a server without tool support answers 400).
     expect(testResultText(t as never, 'm', { ok: false, text: true, tools: false, vision: false, failure: 'PROVIDER_ERROR', httpStatus: 400, ms: 1 })).toBe(
-      'm: text works, but the request with tools failed. The provider answered with an error. The assistant could answer but not use the app.',
+      'm: text works, but the request with tools failed. The provider answered with an error. The assistant always sends its tools, so it cannot use this model.',
     );
     expect(testResultText(t as never, 'm', { ok: false, text: false, tools: false, vision: false, failure: 'OUT_OF_TOKENS', httpStatus: null, ms: 1 })).toContain('used up its answer limit');
   });
@@ -338,10 +340,98 @@ describe('D-358: how hard a model thinks', () => {
   const state = (over: Record<string, string>) => ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ level, state: over[level] ?? 'accepted' }));
   const withModel = (m: Record<string, unknown>) => adminData({ connections: [conn({ models: [{ ...conn().models[0], ...m }] })] });
 
-  it('an untested model says to test first and offers no level', async () => {
+  it('an untested model says to test first; a tested one whose levels stayed unknown says that; neither offers a level', async () => {
     wrap(<AiConnectionsAdminSection />);
-    expect((await screen.findAllByText('Thinking level: provider’s default. Test the model to see which levels it accepts.')).length).toBe(2);
-    expect(screen.queryByLabelText('Thinking level of local-small')).toBeNull();
+    // local-large was never tested, local-small was.
+    const first = await screen.findByText('Thinking level: provider’s default. Test the model to see which levels it accepts.');
+    expect(first.closest('li')!.textContent).toContain('local-large');
+    const unknown = screen.getByText('Thinking level: provider’s default. It is not known which levels this model accepts. Test it again; if this line stays, no level can be chosen.');
+    expect(unknown.closest('li')!.textContent).toContain('local-small');
+    expect(screen.queryByLabelText(/^Thinking level of/u)).toBeNull();
+  });
+
+  it('“(not tried)” is explained, only while such a level is offered', async () => {
+    const help = 'Not tried: the test asks about only a few levels. Choose one and test again to check it.';
+    answers['GET /api/admin/ai-connections'] = withModel({ efforts: state({ max: 'refused', low: 'untried' }) });
+    wrap(<AiConnectionsAdminSection />);
+    expect(await screen.findByText(help)).toBeTruthy();
+    cleanup();
+    answers['GET /api/admin/ai-connections'] = withModel({ efforts: state({ max: 'refused' }) });
+    wrap(<AiConnectionsAdminSection />);
+    await screen.findByLabelText('Thinking level of local-small');
+    expect(screen.queryByText(help)).toBeNull();
+  });
+
+  /** PATCH requests that wait until the test lets them go. */
+  function slowSaves() {
+    const waiting: Array<{ level: unknown; done: () => void; fail: () => void }> = [];
+    answers['PATCH /api/admin/ai-connections/:connectionId'] = (input: any) =>
+      new Promise((resolve, reject) => waiting.push({ level: input.effort.level, done: () => resolve({ ok: true }), fail: () => reject(new Error('refused')) }));
+    return waiting;
+  }
+  const picker = async () => (await screen.findByLabelText('Thinking level of local-small')) as HTMLSelectElement;
+
+  it('a choice shows at once and keeps the focus while it is saved; of quick changes the last one wins', async () => {
+    answers['GET /api/admin/ai-connections'] = withModel({ efforts: state({}) });
+    const saves = slowSaves();
+    wrap(<AiConnectionsAdminSection />);
+    const select = await picker();
+    select.focus();
+    fireEvent.change(select, { target: { value: 'low' } });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    // Not saved yet, the list still holds the old value: the choice is there, usable and focused.
+    expect(select.value).toBe('low');
+    expect(select.disabled).toBe(false);
+    expect(document.activeElement).toBe(select);
+    fireEvent.change(select, { target: { value: 'medium' } });
+    fireEvent.change(select, { target: { value: 'high' } });
+    expect(select.value).toBe('high');
+    // One save at a time: the one in between is never sent, and the first one's end changes nothing on screen.
+    expect(saves).toHaveLength(1);
+    saves[0]!.done();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(select.value).toBe('high');
+    let reload!: (v: unknown) => void;
+    answers['GET /api/admin/ai-connections'] = () => new Promise((r) => (reload = r));
+    saves[1]!.done();
+    await waitFor(() => expect(reload).toBeTruthy());
+    // No flash of the old value until the reload is there.
+    expect(select.value).toBe('high');
+    reload(withModel({ effort: 'high', efforts: state({}) }));
+    await waitFor(() => expect(select.value).toBe('high'));
+    expect(saves.map((x) => x.level)).toEqual(['low', 'high']);
+    expect(await picker()).toBe(select);
+    expect(document.activeElement).toBe(select);
+  });
+
+  it('a failed save shows the stored value again with the error, and the list as it is now (another tab’s test)', async () => {
+    clearAllToasts();
+    answers['GET /api/admin/ai-connections'] = withModel({ effort: 'low', efforts: state({}) });
+    const saves = slowSaves();
+    wrap(<AiConnectionsAdminSection />);
+    const select = await picker();
+    select.focus();
+    fireEvent.change(select, { target: { value: 'max' } });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(select.value).toBe('max');
+    // Meanwhile another tab's test saw "max" refused.
+    answers['GET /api/admin/ai-connections'] = withModel({ effort: 'low', efforts: state({ max: 'refused' }) });
+    saves[0]!.fail();
+    await waitFor(() => expect(select.value).toBe('low'));
+    expect(currentToasts().map((x) => x.kind)).toEqual(['error']);
+    expect(await screen.findByText('Refused by this model: Highest.')).toBeTruthy();
+    expect([...select.options].map((o) => o.value)).not.toContain('max');
+    expect(document.activeElement).toBe(select);
+    clearAllToasts();
+  });
+
+  it('changing the address in the edit form says that the levels go back to the default', async () => {
+    wrap(<AiConnectionsAdminSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByTestId('ai-conn-dialog');
+    expect(within(dialog).queryByTestId('ai-conn-address-drops-levels')).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(/^Address/u), { target: { value: 'http://127.0.0.1:9999/v1' } });
+    expect(within(dialog).getByTestId('ai-conn-address-drops-levels').textContent).toBe('Every model’s thinking level also goes back to the provider’s default.');
   });
 
   it('offers the default first, then only levels that were not refused; refused ones are named; a choice is saved', async () => {
@@ -381,7 +471,7 @@ describe('D-358: how hard a model thinks', () => {
     };
     wrap(<OwnAiConnectionsSection />, 'tr');
     const select = (await screen.findByLabelText('local-small için düşünme düzeyi')) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.textContent)).toEqual(['Sağlayıcının varsayılanı', 'En az', 'Düşük', 'Orta', 'Yüksek', 'Çok yüksek']);
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Sağlayıcının varsayılanı', 'En düşük', 'Düşük', 'Orta', 'Yüksek', 'Çok yüksek']);
     fireEvent.change(select, { target: { value: 'low' } });
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.path).toBe('/api/teacher/ai-connections/:connectionId'));
   });

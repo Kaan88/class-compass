@@ -6,7 +6,7 @@
  * `generateImage` (S60, D-344) the one for theme pictures, called only after `reservePictures`.
  */
 import { and, eq, isNull } from 'drizzle-orm';
-import { EFFORTS_OF_TYPE, PICTURE_TYPES, WIRE_FORMAT, type AiConnectionType } from '../../../shared/aiConnections.ts';
+import { EFFORTS_OF_TYPE, PICTURE_TYPES, WIRE_FORMAT, type AiConnectionType, type AiEffort } from '../../../shared/aiConnections.ts';
 import { chatgptAvailable } from '../../config.ts';
 import { aiConnections } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -113,13 +113,13 @@ export const sendsReasoningBack = (type: AiConnectionType) => reasoningFieldOf(t
 /**
  * The thinking level a chat request of this model carries (D-358): the one its manager chose, in the form
  * the model takes; undefined for the provider's default. `refused`: a test or an earlier chat saw the model refuse
- * the chosen level, so it is not sent, and the answer says so.
+ * that chosen level, so it is not sent, and the chat says so once.
  */
-export function effortOf(row: ConnectionRow, model: string): { effort: EffortRequest | undefined; refused: boolean } {
+export function effortOf(row: ConnectionRow, model: string): { effort: EffortRequest | undefined; refused: AiEffort | null } {
   const m = row.modelsJson.find((x) => x.name === model);
-  if (!m?.effort || !EFFORTS_OF_TYPE[row.type].includes(m.effort)) return { effort: undefined, refused: false };
-  if (m.efforts?.refused.includes(m.effort)) return { effort: undefined, refused: true };
-  return { effort: { level: m.effort, form: m.effortForm ?? null }, refused: false };
+  if (!m?.effort || !EFFORTS_OF_TYPE[row.type].includes(m.effort)) return { effort: undefined, refused: null };
+  if (m.efforts?.refused.includes(m.effort)) return { effort: undefined, refused: m.effort };
+  return { effort: { level: m.effort, form: m.effortForm ?? null }, refused: null };
 }
 
 /** Where a connection's requests go, with what secret. Throws `AiCallError` (NEEDS_KEY, NOT_AVAILABLE, URL_NOT_ALLOWED). */

@@ -267,14 +267,14 @@ describe('assistant page (S19b, D-180)', () => {
   });
 
   it('D-358: an answer written without the chosen thinking level says so, live and when the chat is opened again; Turkish too', async () => {
-    const said = 'The model did not accept the thinking level chosen for it, so this answer was written with the provider’s default.';
+    const said = 'The chosen thinking level was not accepted, so the provider’s default was used. Whoever manages this connection can choose another level.';
     const noted = detail({ messages: [{ id: BOT_MSG, role: 'assistant', text: 'Three children.', createdAt: 2, status: 'complete', errorCode: null, note: 'EFFORT_REFUSED', calls: [] }] });
     answers['GET /api/teacher/assistant-chat/chats/:chatId'] = noted;
     wrap(<AssistantChatPage search={{ chat: CHAT }} />);
     expect((await screen.findByTestId('assistant-effort-note')).textContent).toBe(said);
     cleanup();
     wrap(<AssistantChatPage search={{ chat: CHAT }} />, 'tr');
-    expect((await screen.findByTestId('assistant-effort-note')).textContent).toContain('sağlayıcının varsayılan ayarıyla yazıldı');
+    expect((await screen.findByTestId('assistant-effort-note')).textContent).toBe('Seçilen düşünme düzeyi kabul edilmedi, sağlayıcının varsayılanı kullanıldı. Bağlantıyı yöneten kişi başka bir düzey seçebilir.');
     cleanup();
     // While it is written: the note comes with the stream, before the chat is read again (the stream never ends here).
     const body = new ReadableStream<Uint8Array>({
