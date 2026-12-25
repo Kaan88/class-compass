@@ -162,6 +162,15 @@ describe('attendance goes back to what it was (ATT-2, ACC-9)', () => {
     expect(row(again).status).toBe('active');
   });
 
+  it('goes back when the only later lesson of the class was cancelled too', async () => {
+    const mine = await start({ othersPresent: true });
+    env.clock.advance(MIN);
+    const theirs = await start({}, s.teacherB, mathsA);
+    await cancel(theirs, {}, s.teacherB, mathsA);
+    expect((await cancel(mine)).result.attendanceKept).toBe(0);
+    expect(daily()).toEqual({});
+  });
+
   it('a start that only resumed the running lesson: its later marks stay', async () => {
     const lessonId = await start();
     env.clock.advance(MIN);
@@ -392,6 +401,20 @@ describe('what a person recorded rules it out (one per module)', () => {
     expect((await cancel(lessonId)).ok).toBe(true);
   });
 
+  it('Topics: changed in the lesson, until they are again those of the start; stage, timer and board choices never do', async () => {
+    const [t1, t2] = (await ok(s.teacherA.get(`/api/classroom/contexts/${A()}/topics`))).topics as Array<{ id: string }>;
+    const lessonId = await start({ topicIds: [t1!.id] });
+    await done(s.teacherA, 'lesson.setStage', { ...ref(lessonId), stageIndex: 1 });
+    await done(s.teacherA, 'lesson.setDisplay', { ...ref(lessonId), assistantVisible: false });
+    expect(await blockedBy()).toEqual([]);
+    await done(s.teacherA, 'lesson.setTopics', { ...ref(lessonId), topicIds: [t2!.id] });
+    await expectBlocked(lessonId, ['topics']);
+    await done(s.teacherA, 'lesson.setTopics', { ...ref(lessonId), topicIds: [] });
+    await expectBlocked(lessonId, ['topics']);
+    await done(s.teacherA, 'lesson.setTopics', { ...ref(lessonId), topicIds: [t1!.id] });
+    expect((await cancel(lessonId)).ok).toBe(true);
+  });
+
   it('Assistant: a duty ticked in the lesson; ticks of the start screen go back to what they were', async () => {
     await ok(s.teacherA.post(`/api/teacher/contexts/${A()}/assistant/plan`, {}));
     // Without achievements, so the first tick earns nothing here (the next test).
@@ -472,7 +495,7 @@ describe('what a person recorded rules it out (one per module)', () => {
     const withRule = new Set(SERVER_MODULES.filter((m) => m.lessonCancel).flatMap((m) => [m.key as string, (m.policyKey ?? '') as string]));
     for (const [table, module] of Object.entries(ruledBy)) expect(withRule.has(module), `${table} (${module})`).toBe(true);
     // Not stored for a lesson, but recorded during one or written by its start.
-    for (const module of ['homework', 'assistant']) expect(withRule.has(module), module).toBe(true);
+    for (const module of ['homework', 'assistant', 'lessons']) expect(withRule.has(module), module).toBe(true);
     expect(LESSON_CANCEL_BLOCKS).toContain('other');
   });
 });
@@ -497,11 +520,19 @@ describe('a Secret Student draw is no turn, and nobody learns of it (SEC-2, SEC-
     expect(q("select student_id, count(*) n from secret_selections where status = 'revealed' group by student_id").map((r) => r.n)).toEqual([1, 1, 1, 1]);
   });
 
-  it('the screen offers the cancel the same with and without a draw, and the audit rows name nobody', async () => {
+  it('the screen and the ETag offer the cancel the same with and without a draw, and the audit rows name nobody', async () => {
     const lessonId = await start({ othersPresent: true });
+    /** The offer's part of the ETag: one figure per kind, always as long. */
+    const part = async () => /\.c([01]+)\./.exec((await s.teacherA.get(`/api/classroom/contexts/${A()}/lesson`)).headers.etag as string)?.[1];
     const before = (await state()).lesson.cancel;
+    const none = '0'.repeat(LESSON_CANCEL_BLOCKS.length);
+    expect(await part()).toBe(none);
     await done(s.teacherA, 'secret.draw', { contextId: A(), lessonId });
     expect((await state()).lesson.cancel).toEqual(before);
+    expect(await part()).toBe(none);
+    await done(s.teacherA, 'attendance.setLessonException', { contextId: A(), lessonId, studentId: kids[0], status: 'late' });
+    expect(await part()).toBe(LESSON_CANCEL_BLOCKS.map((b) => (b === 'attendance' ? '1' : '0')).join(''));
+    await done(s.teacherA, 'attendance.setLessonException', { contextId: A(), lessonId, studentId: kids[0], status: null });
     const r = await cancel(lessonId);
     expect(Object.keys(r.result).sort()).toEqual(['attendanceKept', 'cancelled', 'lessonId']);
     const chosen = q('select student_id from secret_selections').map((x) => x.student_id as string);
@@ -590,6 +621,15 @@ describe('it counts nowhere: every read answers as if the lesson had never been 
     expect(differs).toEqual([]);
     const ledger = (await ok(s.teacherA.get(`/api/teacher/contexts/${A()}/class-points/history`))).lines as Array<{ voidedAt: number | null }>;
     expect(ledger.map((l) => l.voidedAt !== null)).toEqual([true, false]);
+  });
+
+  it('a report about one child has no Secret Students section because of it', async () => {
+    const lessonId = await start({ othersPresent: true });
+    await done(s.teacherA, 'secret.draw', { contextId: A(), lessonId });
+    const secretOf = async () => (await ok(s.teacherA.get(`/api/teacher/contexts/${A()}/report?from=2026-11-01&to=2026-11-30&studentId=${kids[0]}`))).sections.filter((x: any) => x.key === 'secretStudents');
+    expect(await secretOf()).toHaveLength(1);
+    await cancel(lessonId);
+    expect(await secretOf()).toHaveLength(0);
   });
 
   it('weekly lessons, an abandoned count and lesson lists do not know it', async () => {

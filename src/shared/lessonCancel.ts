@@ -10,5 +10,5 @@ export const LESSON_CANCEL_GRACE_MS = 60_000;
  * What was recorded in a lesson, by kind: why it cannot be cancelled. Shown on a classroom screen, so never who, how
  * many or which. `other` names nothing on purpose: an automatic achievement is never announced there.
  */
-export const LESSON_CANCEL_BLOCKS = ['classPoints', 'achievements', 'counters', 'attendance', 'secretStudents', 'groups', 'lessonGoal', 'assistant', 'homework', 'other'] as const;
+export const LESSON_CANCEL_BLOCKS = ['classPoints', 'achievements', 'counters', 'attendance', 'secretStudents', 'groups', 'lessonGoal', 'topics', 'assistant', 'homework', 'other'] as const;
 export type LessonCancelBlock = (typeof LESSON_CANCEL_BLOCKS)[number];

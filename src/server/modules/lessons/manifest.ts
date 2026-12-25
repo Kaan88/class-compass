@@ -4,6 +4,7 @@ import { lessonReflectionsSection, lessonTopicsSection, lessonTopicsTimeline, ov
 import { lessonCommands } from './commands.ts';
 import { reflectionStep } from './endSteps.ts';
 import { registerLessonRoutes } from './routes.ts';
+import { topicsCancel } from './topicsCancel.ts';
 
 export const lessonsManifest = defineServerModule({
   key: 'lessons',
@@ -11,6 +12,7 @@ export const lessonsManifest = defineServerModule({
   routes: registerLessonRoutes,
   commands: lessonCommands,
   endSteps: [reflectionStep],
+  lessonCancel: topicsCancel,
   reports: [
     { key: 'overview', order: 10, meta: { title: 'report.section.overview', tables: [{ key: 'lessonsPerWeek', title: 'report.overview.perWeek' }] }, build: overviewSection },
     { key: 'lessonTopics', order: 15, meta: { title: 'report.section.lessonTopics', tables: [{ key: 'topics', title: 'report.topics.perTopic' }] }, build: lessonTopicsSection },

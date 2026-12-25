@@ -28,6 +28,7 @@ import type { ClassPointsLessonState } from '../../../shared/contracts/classPoin
 import type { LessonGoalState } from '../../../shared/contracts/lessonGoals.ts';
 import type { SecretLessonState } from '../../../shared/contracts/secret.ts';
 import type { LessonCommands, LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
+import { LESSON_CANCEL_BLOCKS } from '../../../shared/lessonCancel.ts';
 import { autoEndAt, lastActivityOf, reminderDue } from '../../../shared/lessonLimits.ts';
 import { lessons, subjects, teachingContexts } from '../../db/schema.ts';
 import { tx, type Db } from '../../db/client.ts';
@@ -398,7 +399,8 @@ export function lessonState(ctx: RequestContext, contextId: string) {
   const dto = lesson ? lessonDto(ctx.db, lesson, now) : null;
   // The reminder follows the clock and the last activity, not the version (S37, D-218): it is in the ETag.
   // So does "Cancel this lesson": it goes with the clock, and with records that do not bump the version (homework marks, D-360).
-  const cancel = dto?.cancel ? `c${dto.cancel.blockedBy.join('+')}` : 'x';
+  // One figure per kind of record, so the ETag keeps its length.
+  const cancel = dto?.cancel ? `c${LESSON_CANCEL_BLOCKS.map((b) => (dto.cancel!.blockedBy.includes(b) ? 1 : 0)).join('')}` : 'x';
   const etag = `"${lesson ? `${lesson.id}.${lesson.version}.${dto!.overdue ? 'o' : 'r'}.${dto!.autoEndAt}.${cancel}` : 'none'}.${today}.${stamp}.${extra}.${closure ? `c-${closure.id}-${closure.updatedAt}` : 'open'}"`;
   const bodies = Object.fromEntries(contributors.map((c) => [c.key, c.body(ctx, context, lesson)]));
   return {
