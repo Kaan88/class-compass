@@ -10,7 +10,8 @@
  * - the ambient sprites are clipped to the free space, dimmed in a celebration, absent with reduced motion;
  * - print and forced colours draw no band, no ambient and no sprites;
  * - the composite check: with pictures on and off, the pixels inside every text and control box and of
- *   every focus ring are the same.
+ *   every focus ring are the same;
+ * - the focus ring of a control on the scene, or at a card's edge, stands on a halo of the surface colour.
  * The picture theme is a test patch over the class theme: flat magenta pictures served here, so a leak
  * shows at once (no art is committed before S57). Fictional demo data only; the class theme, the lesson and
  * the board link are put back at the end.
@@ -87,6 +88,14 @@ async function startLesson(page: Page): Promise<string> {
   const r = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId, othersPresent: true } }] });
   expect(r.body.results[0].ok).toBe(true);
   return r.body.results[0].result.lessonId as string;
+}
+
+/** The reminder box and its + on the student cards of 3-A. Returns what was set before. */
+async function setReminderBoxes(page: Page, on: boolean): Promise<boolean> {
+  const mods = (await api(page, 'GET', `/api/teacher/contexts/${contextId}/modules`)).body.modules as Array<{ module: string; enabled: boolean; config: Record<string, unknown> | null }>;
+  const m = mods.find((x) => x.module === 'counters')!;
+  expect((await api(page, 'PUT', `/api/teacher/contexts/${contextId}/modules/counters`, { enabled: m.enabled, config: { ...(m.config ?? {}), showReminderBoxes: on } })).status).toBe(200);
+  return m.config?.showReminderBoxes !== false;
 }
 
 async function settle(page: Page) {
@@ -531,8 +540,25 @@ test('the top band stands only in a free zone wide enough for it (THM-8)', async
     const widest = await gapWith([...QUOTES_EN, ...QUOTES_TR]);
     expect(widest).toBeGreaterThan(200);
     expect(widest, 'the widest gap any quote leaves at 1536 px').toBeLessThan(BAND_MIN_GAP);
+    console.log(`the widest gap at 1536 px, ${THEME}: ${widest.toFixed(1)} px`);
+    // Borders and fonts are the theme's, so every finished picture theme is measured with its own.
+    for (const key of FINISHED.filter((k) => k !== THEME)) {
+      await classTheme(browser, key);
+      await d.reload();
+      await expect(d.locator('html')).toHaveAttribute('data-theme', key);
+      await expect(d.locator('.cc-student-card').first()).toBeVisible();
+      // A reload silences the page: the button that says so takes room in the bar until it is pressed.
+      await d.getByRole('button', { name: /Turn sound on/u }).click();
+      await expect(d.getByRole('button', { name: /Turn sound on/u })).toHaveCount(0);
+      await settle(d);
+      const own = await gapWith([...QUOTES_EN, ...QUOTES_TR]);
+      console.log(`the widest gap at 1536 px, ${key}: ${own.toFixed(1)} px`);
+      expect(own, key).toBeGreaterThan(200);
+      expect(own, `${key}: the widest gap any quote leaves at 1536 px`).toBeLessThan(BAND_MIN_GAP);
+    }
   } finally {
     await ctx.close();
+    await classTheme(browser, THEME);
     await endActiveLessons(page);
   }
 });
@@ -916,6 +942,8 @@ for (const [count, names] of [[19, 'ordinary'], [19, 'long'], [28, 'long']] as c
   test(`the step card with ${count} ${names} names: the words are whole, the note stays above the scrim, the card is readable after it (THM-8)`, async ({ page, browser }) => {
     test.setTimeout(180_000);
     await login(page, 'english');
+    // The note comes from the + of a student card, a setting of the class: this test needs it on.
+    const boxesBefore = await setReminderBoxes(page, true);
     await startLesson(page);
     const ctx = await pictureContext(browser, BOARD);
     // The class with long names, and a give of another device that brought every child to a step.
@@ -994,6 +1022,7 @@ for (const [count, names] of [[19, 'ordinary'], [19, 'long'], [28, 'long']] as c
     } finally {
       await ctx.close();
       await endActiveLessons(page);
+      await setReminderBoxes(page, boxesBefore);
     }
   });
 
@@ -1199,6 +1228,96 @@ test(`composite check${own ? `, ${own} as committed` : ''}: pictures change no p
   } finally {
     if (own) await classTheme(browser, THEME);
     await endActiveLessons(page);
+  }
+});
+
+test('a focus ring on the scene stands on the surface colour, whole on every side, and moves nothing (THM-8, D-324)', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  await login(page, 'english');
+  // "Set a goal" stands free on the scene: the module is on for this test.
+  const modules = async () => (await api(page, 'GET', `/api/teacher/contexts/${contextId}/modules`)).body.modules as Array<{ module: string; enabled: boolean; config: Record<string, unknown> | null }>;
+  const goals = (await modules()).find((m) => m.module === 'lessonGoals')!;
+  const setGoals = async (enabled: boolean) => expect((await api(page, 'PUT', `/api/teacher/contexts/${contextId}/modules/lessonGoals`, { enabled, config: goals.config })).status).toBe(200);
+  await setGoals(true);
+  const boxesBefore = await setReminderBoxes(page, true);
+  await startLesson(page);
+  const ctx = await browser.newContext({ ...BOARD, reducedMotion: 'reduce' });
+  try {
+    for (const key of SELECTABLE_THEME_KEYS) {
+      await classTheme(browser, key);
+      const d = await openBoard(ctx);
+      await expect(d.locator('html')).toHaveAttribute('data-theme', key);
+      const adds = d.locator('.cc-student-card__add');
+      const targets = {
+        'the + of the first card': adds.first(),
+        'the + of the last card': adds.last(),
+        'a class tab': d.getByRole('button', { name: /^2-D · English/u }).first(),
+        'the current class tab': d.getByRole('button', { name: /^3-A · English/u }).first(),
+        'Choose a topic': d.getByRole('button', { name: 'Choose a topic' }).first(),
+        'Set a goal': d.getByRole('button', { name: 'Set a goal' }).first(),
+      };
+      const places = () => d.evaluate(() => [...document.querySelectorAll('.cc-student-card, .cc-lesson-box, button')].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(','); }));
+      for (const [name, target] of Object.entries(targets)) {
+        const label = `${key}: ${name}`;
+        await expect(target, label).toBeVisible();
+        await d.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        const before = await places();
+        await d.keyboard.press('Shift');
+        await target.focus();
+        await d.waitForTimeout(150);
+        expect(await places(), `${label}: nothing moves`).toEqual(before);
+        const ring = await target.evaluate(async (el: HTMLElement) => {
+          const r = el.getBoundingClientRect();
+          const rgb = (c: string) => { const [a, b, g] = c.match(/\d+/gu)!.map(Number) as [number, number, number]; return a * 65536 + b * 256 + g; };
+          const probe = document.body.appendChild(document.createElement('i'));
+          probe.style.color = 'var(--cc-surface)';
+          const surface = rgb(getComputedStyle(probe).color);
+          probe.remove();
+          // A control with a shadow of its own keeps it beside the halo.
+          // (Read after a moment: a change takes 0.01 ms under reduced motion.)
+          const later = () => new Promise((done) => setTimeout(done, 60));
+          el.style.setProperty('--cc-own-shadow', '0 0 0 3px rgb(1, 2, 3)');
+          await later();
+          const both = getComputedStyle(el).boxShadow;
+          el.style.removeProperty('--cc-own-shadow');
+          await later();
+          return { x: r.left, y: r.top, r: r.right, b: r.bottom, rgb: rgb(getComputedStyle(el).outlineColor), surface, both };
+        });
+        expect(ring.both, label).toContain('8px');
+        expect(ring.both, label).toContain('rgb(1, 2, 3)');
+        const shown = await pixels(d);
+        /** The pixel `off` px outside the middle of each side. */
+        const at = (off: number) => {
+          const [mx, my] = [Math.round((ring.x + ring.r) / 2), Math.round((ring.y + ring.b) / 2)];
+          return { left: [Math.round(ring.x) - off - 1, my], right: [Math.round(ring.r) + off, my], top: [mx, Math.round(ring.y) - off - 1], bottom: [mx, Math.round(ring.b) + off] } as Record<string, [number, number]>;
+        };
+        // (A control on a part of a pixel mixes the ring's edge by a level or two: more than 3 % of a channel is no ring.)
+        const off = (a: number, b: number) => Math.max(...[16, 8, 0].map((shift) => Math.abs(((a >> shift) & 255) - ((b >> shift) & 255))));
+        for (const [side, [x, y]] of Object.entries(at(4))) expect.soft(off(pixel(shown, x, y), ring.rgb), `${label}: the ring on the ${side}`).toBeLessThanOrEqual(8);
+        if (!FINISHED.includes(key)) continue;
+        // No picture under the ring or right beside it: the same pixels without the theme's pictures.
+        const patches = await ownPatches(d, key);
+        await reviewThemeOn(d, patches.off);
+        await d.waitForTimeout(400);
+        const plain = await pixels(d);
+        await reviewThemeOn(d, patches.on);
+        await d.waitForTimeout(400);
+        expect(differs(shown, plain), `${label}: the pictures are really on`).toBe(true);
+        for (const px of [1, 2, 3, 4, 5, 6]) for (const [side, [x, y]] of Object.entries(at(px))) expect.soft(pixel(shown, x, y), `${label}: ${px} px off the ${side}`).toBe(pixel(plain, x, y));
+      }
+      // Forced colours drop the halo and keep the ring.
+      await d.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+      const forced = await adds.last().evaluate((el: HTMLElement) => { el.focus(); const cs = getComputedStyle(el); return { shadow: cs.boxShadow, style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }; });
+      expect(forced, key).toMatchObject({ shadow: 'none', style: 'solid' });
+      expect(forced.width, key).toBeGreaterThanOrEqual(3);
+      await d.close();
+    }
+  } finally {
+    await ctx.close();
+    await classTheme(browser, THEME);
+    await endActiveLessons(page);
+    await setReminderBoxes(page, boxesBefore);
+    await setGoals(goals.enabled);
   }
 });
 

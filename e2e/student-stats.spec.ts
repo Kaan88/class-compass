@@ -182,7 +182,7 @@ test('a name on the classroom screen opens the positive-only card, apart from th
         // Narrow board cards may put the + button on the line under the name (S14i review), so a line of
         // text is a problem only where it really meets the button.
         const a = add?.getBoundingClientRect();
-        if (a && lines.some((r) => r.right > a.left && r.left < a.right && r.bottom > a.top + 1 && r.top < a.bottom - 1)) problems.push(`${scale}: text runs under the + button`);
+        if (a && lines.some((r) => r.right > a.left && r.left < a.right && r.bottom > a.top && r.top < a.bottom)) problems.push(`${scale}: text runs under the + button`);
       }
       grid.style.width = before.width;
       text.data = before.text;

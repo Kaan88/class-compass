@@ -323,7 +323,11 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
               // The scene picture has really arrived, and the engine's frame is on the boxes the data names (S57a).
               await expect.poll(() => page.locator('.cc-scene__picture').evaluate((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth), `${theme} scene picture`).toBe(1920);
               if (acc.outline && acc.outline.trim !== 'none' && acc.outline.trimOn.includes('core.timer')) await expect(page.locator('.cc-lesson-box[data-box="core.timer"] .cc-outline__trim'), `${theme} trim`).not.toHaveCount(0);
-              for (const box of acc.outline?.cornerBoxes ?? []) if ((await page.locator(`.cc-lesson-box[data-box="${box}"]`).count()) > 0) await expect(page.locator(`.cc-lesson-box[data-box="${box}"] .cc-outline__accent`), `${theme} corner of ${box}`).toHaveCount(1);
+              // The corner's box is on this board: a check of a box that is not there would prove nothing.
+              for (const box of acc.outline?.cornerBoxes ?? []) {
+                await expect(page.locator(`.cc-lesson-box[data-box="${box}"]`), `${theme}: ${box} is on the board`).toHaveCount(1);
+                await expect(page.locator(`.cc-lesson-box[data-box="${box}"] .cc-outline__accent`), `${theme} corner of ${box}`).toHaveCount(1);
+              }
             }
             const ambient = page.getByTestId('theme-ambient');
             if (acc) {
@@ -653,7 +657,7 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
         );
         if (acc.outline && acc.level !== 'calm') {
           const o = acc.outline;
-          expect(frames.map((f) => f.box), `${acc.key}: framed boxes`).toEqual(expect.arrayContaining(['routine', 'core.timer', 'counters']));
+          expect(frames.map((f) => f.box), `${acc.key}: framed boxes`).toEqual(expect.arrayContaining([...new Set(['routine', 'core.timer', 'counters', ...o.cornerBoxes])]));
           for (const f of frames)
             expect(f, `${acc.key}: frame of ${f.box}`).toEqual({
               box: f.box,
