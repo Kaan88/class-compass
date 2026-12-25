@@ -103,7 +103,7 @@ describe('Simple look switch (THM-7, D-330)', () => {
   });
 
   it('is hidden on Class settings for an old theme', () => {
-    wrap(<ClassDisplaySection ctx={ctx('explorer', false)} hasClip={false} />);
+    wrap(<ClassDisplaySection ctx={ctx('animals', false)} hasClip={false} />);
     expect(screen.getByRole('switch', { name: en['classDisplay.animations'] })).toBeTruthy();
     expect(simpleSwitch()).toBeNull();
   });
@@ -167,7 +167,7 @@ const saveEditor = async (dialog: HTMLElement) => {
 
 describe('Simple look in the administrator\'s class editor (THM-7, D-330)', () => {
   it('has no switch for an old theme, and saving another field does not send the hidden value', async () => {
-    const dialog = await openEditor('explorer', true);
+    const dialog = await openEditor('animals', true);
     expect(within(dialog).getByRole('switch', { name: en['classes.animations'] })).toBeTruthy();
     expect(within(dialog).queryByRole('switch', { name: en['classDisplay.simpleLook'] })).toBeNull();
     const body = await saveEditor(dialog);
@@ -224,7 +224,7 @@ describe('Simple look on the Student page panel (THM-7, D-330)', () => {
   });
 
   it('has no Simple look line for an old theme', async () => {
-    const panel = await mountPanel('explorer', true);
+    const panel = await mountPanel('animals', true);
     expect(within(panel).queryByText(en['studentPage.simpleLook'])).toBeNull();
   });
 });

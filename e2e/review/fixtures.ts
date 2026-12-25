@@ -1,13 +1,15 @@
 /**
  * Review fixtures (S56a, D-323): definition patches that let the engine stages (S56b–d) gate on the
  * Explorer and Deep Sea values before any art is committed. Pictures point at `/__review-art/<folder>/<file>`,
- * which the review spec serves from the mockup folder (`CC_MOCKUP_DIR`; `_repo-mascots/` from the repo's
- * own mascot pictures; _strip/<folder>.webp is the folder's scene at the strip's 960×440, as the pipeline makes
+ * which the review spec serves from the mockup folder (`CC_MOCKUP_DIR`; `_own-explorer/` from
+ * Explorer's committed pictures; _strip/<folder>.webp is the folder's scene at the strip's 960×440, as the pipeline makes
  * it, S56d). Values come from the brief's section 4.1 (the art notes), not from the spike.
  *
  * The client honours a patch only on a test server (`testHooks: true`, NODE_ENV=test); the patch is
  * parsed with the same strict schema as everywhere (`client/lib/testHooks.ts`). Fictional demo data only.
  */
+import { colors as explorerColors } from '../../src/client/themes/explorer/tokens.ts';
+
 export interface ReviewPatchJson {
   level?: 'calm' | 'balanced' | 'full';
   outline?: Record<string, unknown>;
@@ -87,10 +89,15 @@ const deepsea: ReviewPatchJson = {
   },
 };
 
-/** Explorer (brief 4.1; accent #305F4D; Compy from the repo's mascot pictures). */
+/**
+ * Explorer. Since S57a the review tool shoots the theme as it is committed and never with this fixture; the outline and
+ * palette here serve the engine's own specs (`e2e/theme-frames.spec.ts`).
+ */
 const explorer: ReviewPatchJson = {
-  colors: { accent: '#305f4d', 'accent-strong': '#244a3c', 'segment-on': '#305f4d', 'counter-accent': '#305f4d', 'counter-accent-edge': '#244a3c' },
-  shape: { radius: '11px', radiusSm: '9px', radiusButton: '9px', radiusStudent: '11px' },
+  // The patch takes six-digit colours only: the two with an alpha stay the host's.
+  colors: Object.fromEntries(Object.entries(explorerColors).filter(([, v]) => v.length === 7)),
+  shape: { radius: '11px', radiusSm: '9px', radiusButton: '9px', radiusStudent: '11px', shadow: 'soft', shadowRaised: 'raised' },
+  patternOpacity: 0.15,
   typography: { display: 'friendly', weightHeading: 700, weightDisplay: 700 },
   outline: {
     radius: 11,
@@ -98,14 +105,14 @@ const explorer: ReviewPatchJson = {
     amp: 5,
     ampSmall: 2,
     border: { weight: 1, token: 'border' },
-    shadow: 'paper',
+    shadow: 'soft',
     shadowDialog: 'raised',
     trim: { preset: 'stitched', token: 'border-strong', weight: 1.5, opacity: 0.55, offset: 6 },
     trimOn: ['routine', 'core.timer', 'counters', 'classPointsBoard'],
     cornerAccent: { boxes: ['routine'], dialogs: [], side: 'left', size: 44, dx: 0, dy: 0 },
   },
   pictures: {
-    ...poses('_repo-mascots', 'compy'),
+    ...Object.fromEntries(['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'].map((p) => [`mascot.${p}`, art(`_own-explorer/mascot.${p}.webp`)])),
     'illustration.emptyState': art('explorer/nothing-here-yet.png'),
     'illustration.endLesson': art('explorer/all-done.png'),
     'illustration.celebration': art('explorer/all-done.png'),

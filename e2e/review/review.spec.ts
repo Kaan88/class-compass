@@ -42,7 +42,6 @@ import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './scre
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const MOCKUPS = path.resolve(process.env.CC_MOCKUP_DIR ?? path.join(os.homedir(), 'Documents', 'class-compass-art', 'theme-spike'));
-const REPO_MASCOTS = path.join(REPO, 'src', 'client', 'themes', 'mascots');
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
 const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
 
@@ -106,12 +105,12 @@ function ownPatch(key: string): ReviewPatchJson {
 const hostNote = (s: ReviewScreen, host: string) =>
   s.kind === 'emptyState' && isFinished(s.theme) ? `its own definition on the ${host} key: a classroom without a class shows the default theme` : `shown on the ${host} key until ${s.theme} is finished`;
 
-/** A file under the mockup root (or the repo's mascots), never outside them. */
+/** A file under the mockup root (or a finished theme's committed pictures), never outside them. */
 function artFile(rel: string): string | null {
   const [first, ...rest] = rel.split('/');
   const own = OWN_ART.exec(first ?? '')?.[1];
-  const root = own ? path.join(REPO, 'src', 'client', 'themes', own, 'pictures') : first === '_repo-mascots' ? REPO_MASCOTS : MOCKUPS;
-  const file = path.resolve(root, own || first === '_repo-mascots' ? rest.join('/') : rel);
+  const root = own ? path.join(REPO, 'src', 'client', 'themes', own, 'pictures') : MOCKUPS;
+  const file = path.resolve(root, own ? rest.join('/') : rel);
   const inside = path.relative(root, file);
   if (inside.startsWith('..') || path.isAbsolute(inside) || !fs.existsSync(file)) return null;
   return file;

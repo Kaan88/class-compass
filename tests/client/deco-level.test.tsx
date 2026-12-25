@@ -43,7 +43,7 @@ function pictureTheme(level: DecoLevel, extra: Partial<ReviewPatch> = {}) {
   setReviewState({ on: true, level: null, patches: new Map([['animals', { level, pictures: PICTURES, ...extra }]]) });
 }
 
-function Level({ theme }: { theme?: 'animals' | 'explorer' }) {
+function Level({ theme }: { theme?: 'animals' | 'classroom' }) {
   return <span data-testid="level">{useDecoLevel(theme)}</span>;
 }
 
@@ -52,7 +52,7 @@ const inAnimals = (node: ReactNode, level?: DecoLevel) =>
 const html = (node: ReactNode, level?: DecoLevel) => renderToStaticMarkup(inAnimals(node, level));
 
 beforeEach(() => {
-  setDisplay({ theme: 'explorer', simpleLook: false });
+  setDisplay({ theme: 'classroom', simpleLook: false });
 });
 afterEach(() => {
   cleanup();
@@ -84,7 +84,7 @@ describe('useDecoLevel (S56a, D-323; THM-7)', () => {
     const scoped = render(inAnimals(<Level />, 'balanced'));
     expect(scoped.getByTestId('level').textContent).toBe('balanced');
     // A v1 theme stays Calm even in a scope.
-    const v1 = render(createElement(DecoLevelScope.Provider, { value: 'full' }, <Level theme="explorer" />));
+    const v1 = render(createElement(DecoLevelScope.Provider, { value: 'full' }, <Level theme="classroom" />));
     expect(v1.getAllByTestId('level').at(-1)!.textContent).toBe('calm');
   });
 
@@ -169,13 +169,13 @@ describe('slot components gate themselves (S56a, D-323)', () => {
 describe('v1 themes draw as today (the interim rule, D-320)', () => {
   it('Mascot, illustrations, backdrop, scene and decoration are unchanged by the model', () => {
     // The same markup with and without the review store on, at every scoped level and with Simple look.
-    const nodes = () => [<Mascot key="m" theme="explorer" pose="cheer" />, <ThemeIllustration key="i" theme="explorer" name="emptyState" />, <ThemeBackdrop key="b" theme="explorer" />, <ThemeScene key="s" theme="explorer" />, <ThemeDecoration key="d" theme="explorer" />];
+    const nodes = () => [<Mascot key="m" theme="classroom" pose="cheer" />, <ThemeIllustration key="i" theme="classroom" name="emptyState" />, <ThemeBackdrop key="b" theme="classroom" />, <ThemeScene key="s" theme="classroom" />, <ThemeDecoration key="d" theme="classroom" />];
     const before = renderToStaticMarkup(<>{nodes()}</>);
     expect(before).toContain('cc-mascot');
     expect(before).toContain('<svg');
     setDisplay({ simpleLook: true });
     for (const level of ['calm', 'balanced', 'full'] as const) expect(renderToStaticMarkup(createElement(DecoLevelScope.Provider, { value: level }, <>{nodes()}</>)), level).toBe(before);
-    expect(THEMES.explorer.pictures).toBeUndefined();
+    expect(THEMES.classroom.pictures).toBeUndefined();
   });
 });
 

@@ -809,6 +809,15 @@ and are precached sensibly.
 - Gate: `A/shots3/explorer-pictures-classroom-full.png` **with a plain top bar at 1536**; `A/shots2/explorer-pictures-{calm,balanced}.png` (counter at the shot's 0 of 10); `A/shots4/explorer-pictures-celebration.png` (scrim improved); `A/shots3/explorer-pictures-stage-closeup.png`; phone in the Deep Sea layout (`A/shots4/deepsea-student-phone-*.png`), never like `A/shots3/explorer-pictures-student-phone.png`; `A/shots/explorer-pictures-{5,6,7}-*` for end lesson, picker and empty state (layout only).
 - **D-331** Explorer as a picture theme: art sources, level Full, settings.
 
+**Done (S57a, 2026-12-25, waiting for review).** Built as scoped; settings and reasons in D-331. For the reviewer and the next stages:
+- **Pattern:** the mockups were drawn at 0.30, the engine allows 0.15 (`patternOpacityMax`, `src/shared/themePackage/limits.ts`). Explorer uses 0.15 and its map lines are fainter than in the mockup. Raising the limit is an engine decision for all themes.
+- **A ninth baseline pair changes:** `avatar-picture-editor-en` (display and phone) shows a page of class 3-A, which is on Explorer. Section 5.3 does not list it, so it is not updated here and `npm run test:visual` fails on it until someone who may takes it over.
+- **Linux baselines** of the eight pairs are still the old ones.
+- **Tests that used Explorer as "an old theme"** (level, frame, surfaces, Simple look, picture variables) now use Animals or Classroom; what they check is unchanged.
+- **Review tool:** a finished theme is shot as it is, without its fixture. The one exception is the empty state, a page without a class, which is drawn in the default theme.
+- **`lent.tsx`** exists only for packages based on Explorer; S58a deletes it with the v1 art path.
+- Open: the owner's look at the board, the hall board and the projector.
+
 #### S57b Deep Sea
 - Level Full; accent #14647B (coral only inside illustrations).
 - Gate: `A/shots4/deepsea-classroom-full.png`, `deepsea-level-{calm,balanced,full}.png`, `deepsea-celebration.png` (scrim improved), `deepsea-student-phone-{balanced,full}.png`; `A/shots3/deepsea-stage-closeup.png`.

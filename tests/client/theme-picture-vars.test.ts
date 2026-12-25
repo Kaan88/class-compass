@@ -17,11 +17,11 @@ import type { ThemeDefinition } from '../../src/client/themes/types.ts';
 
 afterEach(() => setReviewState({ on: false, level: null, patches: new Map() }));
 
-const withPictures = (pictures: ThemeDefinition['pictures']): ThemeDefinition => ({ ...THEMES.explorer, key: 'picture-test', pictures });
+const withPictures = (pictures: ThemeDefinition['pictures']): ThemeDefinition => ({ ...THEMES.animals, key: 'picture-test', pictures });
 
 describe('pictureVars (S56a, D-320)', () => {
   it('emits one custom property per single-picture slot, `none` when empty', () => {
-    const vars = pictureVars(THEMES.explorer);
+    const vars = pictureVars(THEMES.animals);
     expect(vars.map(([k]) => k)).toEqual(SINGLE_PICTURE_SLOTS.map(pictureVar));
     expect(vars.every(([, v]) => v === 'none')).toBe(true);
     expect(pictureVar('mascot.idle')).toBe('--cc-pic-mascot-idle');

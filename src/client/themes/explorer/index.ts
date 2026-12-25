@@ -1,12 +1,10 @@
-/** Explorer / adventure theme (THM-2): maps, compass, warm paper. One definition fills every slot. */
-import { resolveFrame } from '../../../shared/themePackage/engine.ts';
+/** Explorer (THM-2; S57a, D-331): maps, a compass and warm paper, drawn with pictures and an engine frame. */
 import { presetMotion } from '../motion.ts';
 import { themeSounds } from '../soundPack.ts';
-import { COMPY_PICTURES } from '../mascots/index.tsx';
 import type { ThemeDefinition } from '../types.ts';
-import { ExplorerDecoration, explorerIllustrations, ExplorerMascot, ExplorerPattern } from './art.tsx';
-import { explorerScene } from './scene.tsx';
-import { avatar, colors, icons, shape, typography } from './tokens.ts';
+import { LENT_PATTERN_SIZE, LentDecoration, lentIllustrations, LentMascot, LentPattern } from './lent.tsx';
+import { COMPY_PICTURES, explorerPictures } from './pictures.ts';
+import { avatar, colors, derivedTokens, icons, shape, typography } from './tokens.ts';
 
 export const explorerTheme: ThemeDefinition = {
   key: 'explorer',
@@ -14,18 +12,31 @@ export const explorerTheme: ThemeDefinition = {
   descriptionKey: 'theme.explorer.description',
   mascotNameKey: 'theme.explorer.mascot',
   colors,
+  derivedTokens,
   typography,
   shape,
   avatar,
   icons,
-  decoOpacity: 0.22,
-  patternOpacity: 0.07,
-  Mascot: ExplorerMascot,
-  mascotPictures: COMPY_PICTURES,
-  Decoration: ExplorerDecoration,
-  Pattern: ExplorerPattern,
-  patternSize: 80,
-  illustrations: explorerIllustrations,
+  level: 'full',
+  pictures: explorerPictures,
+  patternOpacity: 0.15,
+  // The tent and the trail lie at the foot of the scene; on a wide screen the strip shows only a third of it.
+  stripPosition: 95,
+  // Torn paper tops with a stitched seam on the four big boxes; the compass sits behind the lesson card.
+  outline: {
+    radius: 11,
+    edge: 'deckled',
+    amp: 5,
+    ampSmall: 2,
+    border: { weight: 1, token: 'border' },
+    shadow: 'soft',
+    shadowDialog: 'raised',
+    trim: { preset: 'stitched', token: 'border-strong', weight: 1.5, opacity: 0.55, offset: 6 },
+    trimOn: ['routine', 'core.timer', 'counters', 'classPointsBoard'],
+    cornerAccent: { boxes: ['routine'], dialogs: [], side: 'left', size: 44, dx: 0, dy: 0 },
+  },
+  // The paper plane, the leaf and the bird all cross the sky.
+  ambientPaths: ['drift', 'drift', 'drift'],
   motion: {
     // A hop with a little wobble, like reaching the top of a hill.
     celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),
@@ -40,10 +51,14 @@ export const explorerTheme: ThemeDefinition = {
       { freq: 784, at: 760, dur: 700, type: 'triangle', gain: 0.1 },
     ],
   }),
-  celebration: { colors: ['accent', 'deco-1', 'deco-2', 'deco-3', 'success'] },
-  // S17b (D-168): a map table under rolling hills; torn paper edges, a stitched band on the routine and
-  // the timer, compass corners; no ambient; shield achievement frames; space and animal avatars first.
-  scene: explorerScene,
-  frame: resolveFrame({ edge: 'torn', trim: 'stitched', corners: 'compass' }),
+  celebration: { colors: ['accent', 'deco-1', 'deco-2', 'deco-3'] },
   sets: { achievementFrame: 'shield', avatarFamiliesFirst: ['space', 'animals'] },
+  // The v1 slots, only for imported themes based on Explorer (until S58a).
+  Mascot: LentMascot,
+  mascotPictures: COMPY_PICTURES,
+  Decoration: LentDecoration,
+  decoOpacity: 0.22,
+  Pattern: LentPattern,
+  patternSize: LENT_PATTERN_SIZE,
+  illustrations: lentIllustrations,
 };

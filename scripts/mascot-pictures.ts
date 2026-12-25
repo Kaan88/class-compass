@@ -5,12 +5,13 @@
  *
  * Per mascot, all five poses are cropped with ONE box (the union of their visible parts plus a margin,
  * made square), so the poses keep the same scale and baseline and switching pose never makes the figure
- * jump. Output: 512×512 transparent WebP in src/client/themes/mascots/ (the largest place a mascot is
- * drawn is the celebration at 260 CSS px, so 512 stays sharp at 2x). The PNG sources are not kept in the
- * repository (docs/ASSETS.md says where they came from).
+ * jump. Output: 512×512 transparent WebP (the largest place a mascot is drawn is the celebration at 260 CSS
+ * px, so 512 stays sharp at 2x) in src/client/themes/mascots/; Compy's go to
+ * src/client/themes/explorer/pictures/mascot.<pose>.webp, with Explorer's other pictures (S57a, D-331). The
+ * PNG sources are not kept in the repository (docs/ASSETS.md says where they came from).
  */
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 
 const MASCOTS = ['compy', 'findik', 'yildiz'] as const;
@@ -20,8 +21,10 @@ const MARGIN = 0.04; // of the cropped box, on every side
 
 const src = process.argv[2];
 if (!src) throw new Error('usage: node scripts/mascot-pictures.ts <png folder>');
-const out = join(import.meta.dirname, '..', 'src', 'client', 'themes', 'mascots');
-await mkdir(out, { recursive: true });
+const themes = join(import.meta.dirname, '..', 'src', 'client', 'themes');
+/** Where a pose goes: Compy belongs to a picture theme, whose files are named by slot. */
+const target = (mascot: string, pose: string) => (mascot === 'compy' ? join(themes, 'explorer', 'pictures', `mascot.${pose}.webp`) : join(themes, 'mascots', `${mascot}-${pose}.webp`));
+for (const m of MASCOTS) await mkdir(dirname(target(m, 'idle')), { recursive: true });
 
 async function bounds(file: string) {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -53,7 +56,7 @@ for (const m of MASCOTS) {
       .resize(SIZE, SIZE)
       .webp({ quality: 82, alphaQuality: 90, effort: 6 })
       .toBuffer();
-    await sharp(buf).toFile(join(out, `${m}-${p}.webp`));
+    await sharp(buf).toFile(target(m, p));
     total += buf.length;
     console.log(`${m}-${p}.webp ${(buf.length / 1024).toFixed(1)} KB`);
   }

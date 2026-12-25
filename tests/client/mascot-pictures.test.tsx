@@ -17,15 +17,19 @@ import { SELECTABLE_THEME_KEYS } from '../../src/shared/themes.ts';
 import { ILLUSTRATION_POSE_FALLBACK } from '../../src/shared/themePackage/slots.ts';
 
 const oceanPackage = () => JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
-const DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
+const THEMES_DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes');
+/** Findik and Yildiz, and Compy's five poses in Explorer's own folder (S57a, D-331). */
+const files = [
+  ...readdirSync(join(THEMES_DIR, 'mascots')).filter((f) => f.endsWith('.webp')).map((f) => join(THEMES_DIR, 'mascots', f)),
+  ...readdirSync(join(THEMES_DIR, 'explorer', 'pictures')).filter((f) => f.startsWith('mascot.')).map((f) => join(THEMES_DIR, 'explorer', 'pictures', f)),
+];
 
 describe('picture mascots', () => {
   it('ship 15 transparent WebP files, 512 x 512, all small', async () => {
-    const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
     expect(files).toHaveLength(15);
     for (const f of files) {
-      expect(statSync(join(DIR, f)).size, f).toBeLessThan(60_000);
-      const meta = await sharp(join(DIR, f)).metadata();
+      expect(statSync(f).size, f).toBeLessThan(60_000);
+      const meta = await sharp(f).metadata();
       expect([meta.format, meta.width, meta.height, meta.hasAlpha], f).toEqual(['webp', 512, 512, true]);
     }
   });

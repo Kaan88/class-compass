@@ -856,7 +856,11 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] Fable review
 
 **S57a–f The six built-ins** (D-331 to D-336)
-- [ ] S57a Explorer as a picture theme (Compy moves into the folder)
+- [x] S57a Explorer as a picture theme (Compy moves into the folder): built, sheets looked at by the builder (D-331)
+- [ ] S57a: an independent review of the build and its sheets
+- [ ] S57a: the Linux baselines of the eight Explorer pairs, and a decision on the ninth pair the theme changes, `avatar-picture-editor-en` (Done note of S57a)
+- [ ] S57a: the owner signs off Explorer's first hall board render
+- [ ] S57a: the owner looks at Explorer on the classroom PC and projector ("matches or improves"; the pattern is at half the mockup's strength, D-331)
 - [x] S57b Deep Sea (D-332; built, tested and compared with the mockups by the builder agent, waiting for review)
 - [ ] S57b: the Linux baselines from the CI workflow after the push: `classroom-deepsea-en` (display and phone), and the other nine `classroom-*` boards on the display (the small avatar and the + of the lowest student cards changed in every theme)
 - [ ] S57b: the owner signs off Deep Sea's first hall board render

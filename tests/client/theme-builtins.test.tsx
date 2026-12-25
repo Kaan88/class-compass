@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Built-in themes remade and sound styles (S17b, D-168; THM-2, THM-3, THM-5, UX-6):
- * - Explorer, Animals and Classroom carry the brief's scene, frame, ambient, sets and sound style;
+ * - Animals and Classroom carry the brief's scene, frame, ambient, sets and sound style; Explorer, a picture
+ *   theme since S57a (D-331), keeps its sets and sounds and has no v1 scene, frame or ambient;
  * - their scenes are tokens only and within the package scene limits (same sanitiser);
  * - sound styles: app-defined partials whose gains add up to 1, every built-in and every style passes
  *   the existing sound limits, the SoundManager plays a styled note as sines that end with the note
@@ -14,11 +15,12 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cleanup, render } from '@testing-library/react';
-import { createElement } from 'react';
+import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../src/client/themes/index.tsx';
-import { THEMES } from '../../src/client/themes/registry.ts';
+import { definitionFromPackage, registerThemePackage } from '../../src/client/themes/custom.tsx';
+import { removeCustomTheme, THEMES } from '../../src/client/themes/registry.ts';
 import { SoundManager, type AudioContextLike } from '../../src/client/themes/soundManager.ts';
 import { driftPath, FrameOverlay, scallopPath, tornPaths } from '../../src/client/ui/Frame.tsx';
 import { outputPeakDb, SOUND_LIMITS } from '../../src/shared/themePackage/limits.ts';
@@ -37,9 +39,8 @@ afterEach(() => {
 });
 
 describe('built-in themes remade with the engine (S17b, D-168)', () => {
-  it('each built-in theme has the scene, frame, ambient, sets and sound style the brief chose', () => {
+  it('each v1 built-in theme has the scene, frame, ambient, sets and sound style the brief chose', () => {
     const want = {
-      explorer: { edge: 'torn', trim: 'stitched', corners: 'compass', ambient: undefined, frame: 'shield', first: ['space', 'animals'], style: 'marimba' },
       animals: { edge: 'none', trim: 'garland', corners: 'leaf', ambient: 'leaves', frame: 'classic', first: ['animals', 'sea'], style: 'musicBox' },
       classroom: { edge: 'scallop', trim: 'pencil', corners: 'star', ambient: undefined, frame: 'star', first: ['robots', 'space'], style: 'chimes' },
     } as const;
@@ -56,9 +57,27 @@ describe('built-in themes remade with the engine (S17b, D-168)', () => {
     expect(THEMES.animals.ambient).toMatchObject({ speed: 'slow' });
   });
 
+  it('Explorer is a picture theme now: its sets and marimba stay, nothing of the v1 engine is left (S57a, D-331)', () => {
+    const def = THEMES.explorer;
+    expect([def.scene, def.frame, def.ambient]).toEqual([undefined, undefined, undefined]);
+    expect(def.pictures?.['scene.back']).toBeTruthy();
+    expect(def.outline).toMatchObject({ edge: 'deckled', trim: { preset: 'stitched' }, cornerAccent: { boxes: ['routine'], side: 'left' } });
+    expect(def.sets).toMatchObject({ achievementFrame: 'shield', avatarFamiliesFirst: ['space', 'animals'] });
+    expect(def.soundParams?.style).toBe('marimba');
+    for (const e of SOUND_EVENTS) for (const n of def.sounds![e]) expect(n.voice, e).toBe(n.type === 'noise' ? undefined : 'marimba');
+  });
+
+  it('an imported theme based on Explorer still gets a mascot, pictures and a pattern from it (until S58a)', () => {
+    const def = definitionFromPackage({ ...example('ocean'), base: 'explorer', art: undefined }, 'enabled')!;
+    expect(def.pictures).toBeUndefined();
+    expect(def.mascotPictures).toBe(THEMES.explorer.mascotPictures);
+    const drawn = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
+    for (const C of [def.Pattern, def.Decoration, ...Object.values(def.illustrations)]) expect(drawn(C)).toContain('<image');
+  });
+
   it('built-in scenes use colour tokens only and stay within the package scene limits', () => {
     for (const def of Object.values(THEMES)) {
-      // The three v1 themes have a scene (checked above); picture themes and skeletons have none (S56g).
+      // The two v1 themes have a scene (checked above); picture themes and skeletons have none (S56g).
       for (const [i, layer] of (def.scene?.layers ?? []).entries()) {
         const markup = renderToStaticMarkup(createElement(layer.Art));
         expect(markup, `${def.key} layer ${i}`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsl/iu);
@@ -328,10 +347,12 @@ describe('frame shapes in CSS pixels (S17b engine polish)', () => {
   });
 
   it('an edge measures its box: its viewBox is its size in CSS pixels', () => {
+    // No built-in has the torn edge since S57a; packages still may (until S58a).
+    registerThemePackage({ ...example('ocean'), key: 'torn-paper', frame: { edge: 'torn', trim: 'stitched', corners: 'compass' } }, 'enabled');
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1234, height: 30, top: 0, left: 0, right: 1234, bottom: 30, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
     for (const [theme, cls] of [
       ['classroom', '.cc-frame__edge--scallop'],
-      ['explorer', '.cc-frame__edge--torn'],
+      ['torn-paper', '.cc-frame__edge--torn'],
       ['animals', '.cc-frame__swag'],
       ['classroom', '.cc-frame__pencil'],
     ] as const) {
@@ -343,6 +364,7 @@ describe('frame shapes in CSS pixels (S17b engine polish)', () => {
       expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/iu);
       unmount();
     }
+    removeCustomTheme('torn-paper');
   });
 });
 
@@ -377,8 +399,10 @@ describe('theme acceptance data (S56a, D-320)', () => {
   it('the checker names what differs (fixture: Explorer as a v1 skeleton and as a picture theme)', async () => {
     const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
     const skeleton = { key: 'explorer', skeleton: true, level: 'calm', accent: THEMES.explorer.colors.accent, slots: [], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
-    expect(acceptanceProblems(THEMES.explorer, skeleton)).toEqual([]);
-    expect(acceptanceProblems(THEMES.explorer, { ...skeleton, accent: '#000000' })).toEqual([`explorer: accent is "${THEMES.explorer.colors.accent}", expected "#000000"`]);
+    // Explorer without what S57a gave it.
+    const bare = { ...THEMES.explorer, pictures: undefined, level: undefined };
+    expect(acceptanceProblems(bare, skeleton)).toEqual([]);
+    expect(acceptanceProblems(bare, { ...skeleton, accent: '#000000' })).toEqual([`explorer: accent is "${THEMES.explorer.colors.accent}", expected "#000000"`]);
     const asPicture = { ...THEMES.explorer, level: 'full' as const, pictures: { pattern: '/assets/p.webp' } };
     expect(acceptanceProblems(asPicture, skeleton)).toEqual(['explorer: pictures of a skeleton is ["pattern"], expected []', 'explorer: level of a skeleton is "full", expected "calm"']);
     const full = { ...skeleton, skeleton: false, level: 'full' as const, slots: ['pattern'] as const };

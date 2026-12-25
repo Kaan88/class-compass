@@ -84,8 +84,8 @@ function themeArt(one: string, two: string, o: { mascot: string; ambient: readon
 
 /** Theming 2 brief, section 4.1. Lock screen, threshold and start lesson have no art (choice 6). */
 export const THEME_ART: Readonly<Record<string, ThemeArt>> = {
-  // Compy's stored S52 pictures; when S57a moves them into explorer/pictures/, this entry follows.
-  explorer: themeArt('explorer', 'explorer2', { mascot: 'repo:src/client/themes/mascots/compy-*.webp', corner: 'corner-soft', illustrations: 'png', ambient: ['plane', 'leaf', 'bird'], celebration: ['star', 'map-pin', 'compass', 'confetti'] }),
+  // Compy's S52 pictures, already stored in the theme's own folder (S57a): taken over byte for byte.
+  explorer: themeArt('explorer', 'explorer2', { mascot: 'repo:src/client/themes/explorer/pictures/mascot.*.webp', corner: 'corner-soft', illustrations: 'png', ambient: ['plane', 'leaf', 'bird'], celebration: ['star', 'map-pin', 'compass', 'confetti'] }),
   deepsea: themeArt('deepsea', 'deepsea2', { mascot: 'deepsea/deniz-*.webp', corner: 'corner-soft', ambient: ['bubbles', 'fish', 'jellyfish'], celebration: ['starfish', 'shell', 'pearl', 'bubble-burst'] }),
   football: themeArt('football2', 'football2', { mascot: 'football2/bramble-*.webp', ambient: ['butterfly', 'daisy', 'leaf'], celebration: ['ball', 'glove', 'rosette', 'streamer'] }),
   arena: themeArt('arena2', 'arena2', { mascot: 'arena2/tavi-*.webp', fourColourTexture: true, ambient: ['samara', 'skip-ball', 'slipstream'], celebration: ['bank-cup', 'streamer', 'spin-wheel', 'springboard'] }),

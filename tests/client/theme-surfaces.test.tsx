@@ -76,7 +76,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   setReviewState({ on: false, level: null, patches: new Map() });
-  setDisplay({ theme: 'explorer', simpleLook: false });
+  setDisplay({ theme: 'classroom', simpleLook: false });
 });
 
 const Bar = () => <CounterBar value={4} max={10} label="Turkish reminders" pieces />;
@@ -113,7 +113,7 @@ describe('counter pieces (THM-7)', () => {
     pictureTheme('full', { pictures: { 'counter.filled': PICTURES['counter.filled'] } });
     expect(pieces((await drawBar()).container)).toEqual([]);
     cleanup();
-    act(() => setDisplay({ theme: 'explorer' }));
+    act(() => setDisplay({ theme: 'classroom' }));
     const v1 = (await drawBar()).container.innerHTML;
     expect(v1).not.toContain('<img');
     expect(v1).not.toContain('--pictures');
@@ -195,7 +195,7 @@ describe('surface texture (THM-7)', () => {
     render(<SurfaceTexture />);
     act(() => setDisplay({ simpleLook: true }));
     expect(on()).toBe(false);
-    act(() => setDisplay({ simpleLook: false, theme: 'explorer' }));
+    act(() => setDisplay({ simpleLook: false, theme: 'classroom' }));
     expect(on()).toBe(false);
   });
 
@@ -242,7 +242,7 @@ describe('student page strip and idle mascot (THM-7)', () => {
     act(() => setDisplay({ simpleLook: true }));
     expect(render(<ThemeStrip />).container.innerHTML).toBe('');
     cleanup();
-    act(() => setDisplay({ simpleLook: false, theme: 'explorer' }));
+    act(() => setDisplay({ simpleLook: false, theme: 'classroom' }));
     expect(render(<ThemeStrip />).container.innerHTML).toBe('');
   });
 
@@ -268,7 +268,7 @@ describe('illustration slots and scenes', () => {
     cleanup();
     expect(size(render(<ThemeIllustration name="lockScreen" width={220} />).container.querySelector('img'))).toEqual(['154', '154']);
     cleanup();
-    expect(size(render(<ThemeIllustration theme="explorer" name="lockScreen" width={220} />).container.querySelector('svg'))).toEqual(['220', '154']);
+    expect(size(render(<ThemeIllustration theme="classroom" name="lockScreen" width={220} />).container.querySelector('svg'))).toEqual(['220', '154']);
   });
 
   it('`picturesOnly` (hall board, scorer) draws a picture scene from Balanced and never a v1 scene', () => {
@@ -279,7 +279,8 @@ describe('illustration slots and scenes', () => {
       expect(document.documentElement.hasAttribute('data-scene'), level).toBe(level !== 'calm');
       unmount();
     }
-    const v1 = Object.values(THEMES).find((d) => d.scene && !d.pictures)!;
+    // `animals` is the patched picture theme here.
+    const v1 = Object.values(THEMES).find((d) => d.scene && !d.pictures && d.key !== 'animals')!;
     expect(render(<ThemeScene theme={v1.key} />).container.innerHTML).not.toBe('');
     cleanup();
     expect(render(<ThemeScene theme={v1.key} picturesOnly documentFlag />).container.innerHTML).toBe('');
@@ -379,7 +380,7 @@ describe('the line under a counter’s Colour (D-328)', () => {
     expect(hint({})).toBe(true);
     expect(hint({}, 'tr')).toBe(true);
     expect(hint({ simpleLook: true })).toBe(false);
-    expect(hint({ theme: 'explorer' })).toBe(false);
+    expect(hint({ theme: 'classroom' })).toBe(false);
     pictureTheme('balanced');
     expect(hint({})).toBe(false);
   });

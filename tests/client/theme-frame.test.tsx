@@ -40,10 +40,10 @@ const OUTLINE: ThemeOutline = {
 };
 const ACCENT = '/assets/corner-T3st.webp';
 const picture = (level: DecoLevel, extra: Partial<ReviewPatch> = {}) =>
-  setReviewState({ on: true, level: null, patches: new Map([['explorer', { level, outline: OUTLINE, pictures: { 'frame.cornerAccent': ACCENT }, ...extra }]]) });
+  setReviewState({ on: true, level: null, patches: new Map([['animals', { level, outline: OUTLINE, pictures: { 'frame.cornerAccent': ACCENT }, ...extra }]]) });
 
 beforeEach(() => {
-  setDisplay({ theme: 'explorer', simpleLook: false });
+  setDisplay({ theme: 'animals', simpleLook: false });
   // jsdom has no layout: every element is a 600×140 box.
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 140));
 });
@@ -127,7 +127,7 @@ describe('where a frame is drawn (THM-7)', () => {
     cleanup();
     act(() => setDisplay({ simpleLook: false }));
     // An outline without pictures is still a v1 theme (the interim rule, D-320).
-    setReviewState({ on: true, level: null, patches: new Map([['explorer', { level: 'full', outline: OUTLINE }]]) });
+    setReviewState({ on: true, level: null, patches: new Map([['animals', { level: 'full', outline: OUTLINE }]]) });
     expect(box('routine').querySelector('.cc-outline')).toBeNull();
   });
 
