@@ -90,7 +90,8 @@
         "explorer",
         "animals",
         "classroom",
-        "deepsea"
+        "deepsea",
+        "football"
       ],
       "description": "Built-in theme that supplies missing art and colour tokens added after this package was made."
     },
@@ -2043,7 +2044,8 @@
             "explorer",
             "animals",
             "classroom",
-            "deepsea"
+            "deepsea",
+            "football"
           ]
         }
       },
