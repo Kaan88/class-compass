@@ -30,6 +30,8 @@ import { SensitiveGate } from '../Lock.tsx';
 import { StudentStatsProvider } from '../../ui/StudentName.tsx';
 import { AiToolsSection } from '../AiTools.tsx';
 import { OwnAiConnectionsSection } from '../AiConnections.tsx';
+import { pageMarker, teacherStops } from '../../tour/staffStops.ts';
+import { StaffTour } from '../../tour/StaffTour.tsx';
 
 /** The notifications page key: the bell stands for it in the navigation and on the menu (S14e3). */
 const NOTIFICATIONS_PAGE = 'notifications';
@@ -229,6 +231,8 @@ function PinContinueButton({ page }: { page: string | undefined }) {
   );
 }
 
+const MENU_TITLE_ID = 'teacher-menu-title';
+
 /**
  * The first thing shown after unlocking (PIN-4; S14e3, D-156): Open classroom, the "Today" tiles
  * (the notifications tile carries the unread count), one Class setup tile, then a small row with
@@ -247,6 +251,7 @@ export function TeacherMenu() {
   const destination = usePinDestination();
   const continuation = me?.classroomMode && !fillIn ? destination : null;
   useEffect(() => setMenuFirst(false), []);
+  const [stops] = useState(teacherStops);
   if (!me) return null;
   const notices = <LessonNotices fillIn={fillIn} onCloseFillIn={() => void navigate({ to: '/teacher', search: {} })} />;
   const welcome = <p className="cc-muted" style={{ margin: 0 }}>{t('home.welcome', { name: me.displayName })}</p>;
@@ -257,7 +262,9 @@ export function TeacherMenu() {
       <div className="cc-row">
         <Mascot size={80} />
         <div>
-          <h1 className="cc-h1">{t('teacher.menuTitle')}</h1>
+          <h1 id={MENU_TITLE_ID} className="cc-h1" tabIndex={-1}>
+            {t('teacher.menuTitle')}
+          </h1>
           {continuation ? null : welcome}
         </div>
       </div>
@@ -268,7 +275,9 @@ export function TeacherMenu() {
           {notices}
         </>
       ) : null}
-      <BigButton variant="primary" onPress={() => void navigate({ to: '/classroom' })}>
+      {/* The guided tour's offer for a new account, and the tour (D-359). */}
+      <StaffTour me={me} stops={stops} homeId={MENU_TITLE_ID} hold={Boolean(continuation || fillIn)} />
+      <BigButton variant="primary" onPress={() => void navigate({ to: '/classroom' })} data-tour="classroom">
         <IconBoard />
         {me.classroomMode ? t('teacher.backToClassroom') : t('teacher.openClassroom')}
       </BigButton>
@@ -283,7 +292,7 @@ export function TeacherMenu() {
               p.key === NOTIFICATIONS_PAGE ? (
                 <Bell key={p.key} tile />
               ) : (
-                <Link key={p.key} to="/teacher/$page" params={{ page: p.path }} className="cc-menu-tile">
+                <Link key={p.key} to="/teacher/$page" params={{ page: p.path }} className="cc-menu-tile" data-tour={pageMarker(p.key)}>
                   <p.Icon />
                   {t(p.labelKey)}
                   {p.useBadge ? <PageBadge useBadge={p.useBadge} /> : null}
@@ -293,16 +302,16 @@ export function TeacherMenu() {
         </div>
       </section>
       <div className="cc-menu-grid" data-testid="menu-setup">
-        <Link to="/teacher/$page" params={{ page: 'setup' }} className="cc-menu-tile">
+        <Link to="/teacher/$page" params={{ page: 'setup' }} className="cc-menu-tile" data-tour="setup">
           <IconSliders />
           {t('teacher.setup')}
         </Link>
       </div>
       <div className="cc-row">
-        <Link to="/teacher/$page" params={{ page: 'profile' }} className={buttonClass('secondary')}>
+        <Link to="/teacher/$page" params={{ page: 'profile' }} className={buttonClass('secondary')} data-tour="profile">
           {t('teacher.profile')}
         </Link>
-        <Link to="/help" search={{ guide: 'quick-start-teacher', lang: me.locale }} className={buttonClass('secondary')}>
+        <Link to="/help" search={{ guide: 'quick-start-teacher', lang: me.locale }} className={buttonClass('secondary')} data-tour="help">
           {t('help.link')}
         </Link>
         {me.classroomMode ? (

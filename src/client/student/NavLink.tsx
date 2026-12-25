@@ -5,7 +5,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { navHref, type NavApi, type StudentNav } from './nav.ts';
 
-export function NavLink({ to, go, className, children, testId, ...rest }: { to: Partial<StudentNav> & { screen: StudentNav['screen'] }; go: NavApi['go']; className?: string; children: ReactNode; testId?: string; 'aria-label'?: string }) {
+export function NavLink({ to, go, className, children, testId, ...rest }: { to: Partial<StudentNav> & { screen: StudentNav['screen'] }; go: NavApi['go']; className?: string; children: ReactNode; testId?: string; 'aria-label'?: string; 'data-tour'?: string | undefined }) {
   const target: StudentNav = { subject: null, goal: null, step: 1, ...to };
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

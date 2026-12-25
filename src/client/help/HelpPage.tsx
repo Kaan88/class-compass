@@ -11,7 +11,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { Locale } from '../../shared/i18n/index.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
-import { useMe } from '../lib/session.ts';
+import { useMe, type Me } from '../lib/session.ts';
+import { HelpTour } from '../tour/StaffTour.tsx';
 import { Button } from '../ui/Button.tsx';
 import { IconChevronDown } from '../ui/icons.tsx';
 import { GUIDE_IDS, GUIDE_TITLE_KEYS, isGuideId, type GuideId } from './guides.ts';
@@ -45,12 +46,13 @@ export function HelpPage() {
   const lang: Locale = search.lang ?? me?.locale ?? 'en';
   return (
     <I18nProvider locale={lang}>
-      <HelpContent search={search} lang={lang} role={me?.role ?? 'teacher'} />
+      <HelpContent search={search} lang={lang} me={me} />
     </I18nProvider>
   );
 }
 
-function HelpContent({ search, lang, role }: { search: HelpSearch; lang: Locale; role: string }) {
+function HelpContent({ search, lang, me }: { search: HelpSearch; lang: Locale; me: Me | null }) {
+  const role = me?.role ?? 'teacher';
   const { t } = useI18n();
   const navigate = useNavigate();
   const narrow = useNarrow();
@@ -103,6 +105,7 @@ function HelpContent({ search, lang, role }: { search: HelpSearch; lang: Locale;
           )}
         </nav>
         <main className="cc-help__main" data-testid="help-page">
+          {me ? <HelpTour me={me} /> : null}
           <GuideView key={`${lang}/${guide}`} guide={guide} locale={lang} anchor={anchor} links={links} />
         </main>
       </div>

@@ -14,7 +14,7 @@ import { hashPassword, hashPin, newId, randomToken, tokenHash, verifyPassword, v
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { describeDevice } from '../../lib/device.ts';
 import { isPinUnlocked, PIN_UNLOCK_MS, SESSION_IDLE_MS } from '../../lib/http.ts';
-import { getUserSetting } from '../../lib/userSettings.ts';
+import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { endPhoneApprovals } from './phoneApprovals.ts';
 import { recordSignInEvent } from './signInAlerts.ts';
 import { passwordBlocked } from './signInPolicy.ts';
@@ -75,6 +75,7 @@ export function toMe(db: Db, user: UserRow, session: SessionRow, now: number): M
     classroomMode: session.classroomMode,
     pinUnlockedUntil: session.pinUnlockedUntil,
     pinUnlocked: isPinUnlocked(session, now),
+    ...(getUserSetting(db, user.id, 'tour.offer') === 'open' ? { tourOffer: true as const } : {}),
   };
 }
 
@@ -525,6 +526,8 @@ export interface NewUserInput {
   email?: string | null;
   mustChangePassword?: boolean;
   locale?: 'en' | 'tr';
+  /** D-359: an account made for a new person: offer the guided tour once. Never set by a seed. */
+  offerTour?: boolean;
 }
 
 function assertNewUserValid(db: Db, input: NewUserInput, password: string | null): string {
@@ -569,6 +572,7 @@ export function insertUser(db: Db, input: NewUserInput, passwordHash: string, ac
     updatedAt: now,
   };
   db.insert(users).values(row).run();
+  if (input.offerTour) setUserSetting(db, row.id, 'tour.offer', 'open', now);
   audit(db, actor, { action: 'user.create', entity: 'user', entityId: row.id, after: { login, role: row.role, displayName: row.displayName } }, now);
   return row;
 }

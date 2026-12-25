@@ -13,7 +13,7 @@
  */
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { AreaDensity, DEFAULT_AREA_DENSITY } from '../../shared/contracts/auth.ts';
+import { AreaDensity, DEFAULT_AREA_DENSITY, TOUR_ANSWERS } from '../../shared/contracts/auth.ts';
 import { DisplayInfoRecord, EMPTY_DISPLAY_INFO } from '../../shared/contracts/displayInfo.ts';
 import { DEFAULT_EMAIL_SETTINGS, EmailSettings } from '../../shared/emails.ts';
 import { DEFAULT_NOTIFICATION_SETTINGS, NotificationSettings } from '../../shared/notifications.ts';
@@ -48,6 +48,12 @@ export const USER_SETTINGS = {
   'area.density': setting(AreaDensity, DEFAULT_AREA_DENSITY),
   /** S33 (D-210): after a sign-in without a passkey, offer to add one; "Don't ask again" switches it off for the account. */
   'passkeys.offer': setting(z.boolean(), true),
+  /**
+   * D-359: the guided tour's offer. `open` is written once, when an account is made for a new person
+   * (`insertUser` with `offerTour`); then the person's answer. No row (every account from before the tour,
+   * and the demo accounts) means never asked: they can still start the tour from Help.
+   */
+  'tour.offer': setting(z.enum(['none', 'open', ...TOUR_ANSWERS]), 'none'),
 } as const;
 
 export type UserSettingKey = keyof typeof USER_SETTINGS;

@@ -56,6 +56,11 @@ export const Me = z.object({
    * otherwise it ignores them. Only `GET /api/auth/me` sets it.
    */
   testHooks: z.literal(true).optional(),
+  /**
+   * D-359: the guided tour is still to be offered to this account (a new account that has not answered yet).
+   * Absent for everyone else, so an account from before the tour is never asked.
+   */
+  tourOffer: z.literal(true).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -125,6 +130,16 @@ export const updatePreferences = endpoint({
   access: 'user',
   input: z.object({ locale: Locale.optional(), textScale: z.number().int().min(80).max(200).optional(), density: AreaDensity.optional() }),
   output: Me,
+});
+
+/** D-359: the answer to the guided tour's offer, asked once per account and kept for every device. */
+export const TOUR_ANSWERS = ['taken', 'declined'] as const;
+export const answerTour = endpoint({
+  method: 'POST',
+  path: '/api/auth/tour',
+  access: 'account',
+  input: z.object({ answer: z.enum(TOUR_ANSWERS) }),
+  output: Ok,
 });
 
 // ---------------------------------------------------------------- email password reset (D-015)
