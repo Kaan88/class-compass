@@ -12,6 +12,8 @@
  * Only what needs no person is done: the lesson is closed at its last activity, its timer stopped, the
  * close hooks run. No End Lesson step runs; a teacher's End Lesson that arrives later still applies
  * its steps (`lateEnd`). Every accepted lesson command marks activity (`lessonForCommand`).
+ *
+ * A lesson started by mistake can be cancelled in its first minutes (D-360, `cancel.ts`).
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -41,6 +43,7 @@ import { closedDatesBetween, closureOn } from '../school/closures.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, isClassWritable, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { endStepsFor, type EndLessonStep, type LessonRow } from './endSteps.ts';
+import { cancelStateOf } from './cancelRules.ts';
 import { defaultTemplateId, resolveRoutine, usableTemplates } from './routines.ts';
 import { runStartSteps } from './startSteps.ts';
 import { plannedTopics, usableTopicSnapshots } from './topics.ts';
@@ -104,10 +107,11 @@ export function lessonDto(db: Db, l: LessonRow, now: number): LessonState {
     endSteps: endStepsFor(db, l.contextId, l).map((s) => s.key),
     overdue: l.status === 'active' && reminderDue(l, now),
     autoEndAt: autoEndAt(l, lessonDayEnd(db, l)),
+    cancel: cancelStateOf(db, l, now),
   };
 }
 
-function wrongLesson(): never {
+export function wrongLesson(): never {
   throw new AppError('CONFLICT', 'This action belongs to another lesson', { reason: 'WRONG_LESSON' });
 }
 
@@ -119,7 +123,7 @@ export interface LessonTarget {
 
 /**
  * Authorise a lesson command: the teacher owns the context, the class is writable, and `lessonId`
- * is the context's ACTIVE lesson. A lesson that has ended answers LESSON_ENDED; any other mismatch
+ * is the context's ACTIVE lesson. A lesson that has ended answers LESSON_ENDED, a cancelled one LESSON_CANCELLED; any other mismatch
  * (including envelope meta that disagrees with the payload) answers WRONG_LESSON (LES-4).
  */
 export function lessonForCommand(ctx: RequestContext, p: { contextId: string; lessonId: string }, meta: CommandMeta): LessonTarget {
@@ -132,6 +136,8 @@ export function lessonForCommand(ctx: RequestContext, p: { contextId: string; le
     const other = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
     if (other && other.contextId === context.id && other.status !== 'active') {
       if (happenedWhileRunning(ctx, other, cls, meta)) return { context, cls, lesson: lateTarget(ctx, other, meta.clientTime!) };
+      // Another device, or a command queued offline: the lesson was cancelled meanwhile (D-360). Refused whole, never applied elsewhere.
+      if (other.status === 'cancelled') throw new AppError('CONFLICT', 'This lesson was cancelled', { reason: 'LESSON_CANCELLED' });
       throw new AppError('CONFLICT', 'This lesson has already ended', { reason: 'LESSON_ENDED' });
     }
     wrongLesson();
@@ -279,13 +285,13 @@ export function setSettleErrorReporter(fn: (err: unknown, lessonId: string) => v
 }
 
 /** The notices about a lesson that is closed now are done: the bell keeps them as read (no dead "End lesson" link). */
-const closeLessonNotices = (deps: AppDeps, lessonId: string, categories: Array<'lessonStillRunning' | 'lessonAutoEnded'>) => resolveNotifications(deps, { categories, entityId: lessonId });
+export const closeLessonNotices = (deps: AppDeps, lessonId: string, categories: Array<'lessonStillRunning' | 'lessonAutoEnded'>) => resolveNotifications(deps, { categories, entityId: lessonId });
 
 /** A context for work the server does by itself (the automatic end): the system is the actor. */
 export const systemContext = (deps: AppDeps): RequestContext => ({ ...deps, ip: 'system', session: null, user: null, student: null, actor: SYSTEM });
 
 /** The timer as End Lesson leaves it: stopped at `at`, with the time it had left then. */
-function stoppedTimer(t: TimerState, at: number): TimerState {
+export function stoppedTimer(t: TimerState, at: number): TimerState {
   return { ...t, running: false, startedAt: null, remainingMs: t.running ? Math.max(0, t.remainingMs - Math.max(0, at - (t.startedAt ?? at))) : t.remainingMs };
 }
 
@@ -391,7 +397,9 @@ export function lessonState(ctx: RequestContext, contextId: string) {
   const closure = closureOn(ctx.db, cls.schoolYearId, today);
   const dto = lesson ? lessonDto(ctx.db, lesson, now) : null;
   // The reminder follows the clock and the last activity, not the version (S37, D-218): it is in the ETag.
-  const etag = `"${lesson ? `${lesson.id}.${lesson.version}.${dto!.overdue ? 'o' : 'r'}.${dto!.autoEndAt}` : 'none'}.${today}.${stamp}.${extra}.${closure ? `c-${closure.id}-${closure.updatedAt}` : 'open'}"`;
+  // So does "Cancel this lesson": it goes with the clock, and with records that do not bump the version (homework marks, D-360).
+  const cancel = dto?.cancel ? `c${dto.cancel.blockedBy.join('+')}` : 'x';
+  const etag = `"${lesson ? `${lesson.id}.${lesson.version}.${dto!.overdue ? 'o' : 'r'}.${dto!.autoEndAt}.${cancel}` : 'none'}.${today}.${stamp}.${extra}.${closure ? `c-${closure.id}-${closure.updatedAt}` : 'open'}"`;
   const bodies = Object.fromEntries(contributors.map((c) => [c.key, c.body(ctx, context, lesson)]));
   return {
     etag,

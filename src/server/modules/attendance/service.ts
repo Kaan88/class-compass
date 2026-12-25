@@ -124,6 +124,25 @@ export function setDailyCore(
   return row;
 }
 
+/**
+ * Put one daily record back as it was before a lesson start that was cancelled (D-360): `before` null = there was none.
+ * Audited like any change, and the listeners hear it (the day's assistant comes back, D-068). It writes the old class of
+ * the record too, and asks for no roster: the child may have moved since. Must run inside a transaction.
+ */
+export function restoreDailyCore(ctx: RequestContext, current: DailyRowDb, before: { classId: string; status: AttendanceStatus; note: string | null; recordedBy: string; updatedAt: number } | null, opId: string): void {
+  const now = ctx.now();
+  const base = { studentId: current.studentId, date: current.localDate };
+  const was = { ...base, classId: current.classId, status: current.status, note: current.note };
+  if (!before) {
+    ctx.db.delete(attendanceDaily).where(eq(attendanceDaily.id, current.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'attendance.clear_daily', entity: 'attendance_daily', entityId: current.id, before: was, after: { ...base, classId: current.classId, status: null, note: null }, opId }, now);
+  } else {
+    ctx.db.update(attendanceDaily).set({ classId: before.classId, status: before.status, note: before.note, recordedBy: before.recordedBy, updatedAt: before.updatedAt }).where(eq(attendanceDaily.id, current.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'attendance.set_daily', entity: 'attendance_daily', entityId: current.id, before: was, after: { ...base, classId: before.classId, status: before.status, note: before.note }, opId }, now);
+  }
+  notifyAttendance(ctx, { classId: before?.classId ?? current.classId, date: current.localDate, studentId: current.studentId, lessonId: null, status: before?.status ?? null });
+}
+
 /** Set (or clear) a lesson-only exception (ATT-2). Audited. Must run inside a transaction. */
 export function setExceptionCore(
   ctx: RequestContext,
@@ -221,6 +240,8 @@ export function getClassAttendance(ctx: RequestContext, input: In<typeof C.getCl
     .from(lessons)
     .where(and(eq(lessons.classId, cls.id), eq(lessons.localDate, date), eq(lessons.teacherId, requireUser(ctx).id)))
     .all()
+    // A cancelled lesson (D-360) was not held: no column of its own, no exceptions to set.
+    .flatMap((l) => (l.status === 'cancelled' ? [] : [{ ...l, status: l.status }]))
     .sort((a, b) => a.startedAt - b.startedAt);
   return {
     classId: cls.id,
@@ -257,6 +278,7 @@ export function setLessonExceptionTeacher(ctx: RequestContext, input: In<typeof 
     // The teacher must still teach this class+subject (ACC-10): an ended assignment is read-only history.
     assertOwnsContext(ctx, lesson.contextId);
     assertClassWritable(ctx.db, getClass(ctx.db, lesson.classId));
+    if (lesson.status === 'cancelled') throw new AppError('CONFLICT', 'This lesson was cancelled', { reason: 'LESSON_CANCELLED' });
     if (setExceptionCore(ctx, lesson, input.studentId, input.status, input.note)) {
       ctx.db.update(lessons).set({ version: lesson.version + 1, updatedAt: ctx.now() }).where(eq(lessons.id, lesson.id)).run();
     }

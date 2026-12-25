@@ -14,10 +14,10 @@
  * client knows (the round id = its own opId, the roster) can reproduce or steer the draw (SEC-3).
  * Replays stay stable without it: a replayed command returns its stored result and a lesson has
  * one live round. Counted:
- * sealed (live), revealed and unrevealed_abandoned (D-010). Not counted: withdrawn_absent and
- * withdrawn_redraw (the student never had the turn).
+ * sealed (live), revealed and unrevealed_abandoned (D-010). Not counted: withdrawn_absent,
+ * withdrawn_redraw and withdrawn_cancelled (the lesson was cancelled, D-360): the student never had the turn.
  */
-import { and, asc, eq, getTableName, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, getTableName, inArray, isNull, ne } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
 import { pickFair, seededRank } from '../../../domain/rotation.ts';
@@ -34,6 +34,7 @@ import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId, randomToken } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance, type AttendanceChange } from '../attendance/service.ts';
+import type { LessonCancelRule } from '../lessons/cancelRules.ts';
 import type { LessonRow } from '../lessons/endSteps.ts';
 import { fillInLesson } from '../lessons/autoEnd.ts';
 import { assertLessonRunning, canFillIn, lessonForCommand, lessonForFillIn, updateLesson, type LessonTarget } from '../lessons/service.ts';
@@ -523,6 +524,28 @@ export function onLessonClose(ctx: RequestContext, lesson: LessonRow, outcome: '
   audit(ctx.db, ctx.actor, { action: 'secret.close_unrevealed', entity: 'secret_round', entityId: round.id, after: { ...roundAudit(round), lesson: outcome } }, now);
 }
 
+/**
+ * Cancelling a lesson (D-360). A round that was revealed rules it out: the class saw the names. A sealed round does not and
+ * says nothing: it is withdrawn, so it is no turn in the rotation and no round in the history. The audit row holds counts
+ * only (SEC-3).
+ */
+export const secretCancel: LessonCancelRule = {
+  blockedBy: (db, lesson) => (liveRound(db, lesson.id)?.revealedAt ? ['secretStudents'] : []),
+  undo: (ctx, lesson, opId) => {
+    const round = liveRound(ctx.db, lesson.id);
+    if (!round) return { rounds: 0 };
+    const now = ctx.now();
+    ctx.db.update(secretRounds).set({ status: 'withdrawn', withdrawnAt: now }).where(eq(secretRounds.id, round.id)).run();
+    ctx.db
+      .update(secretSelections)
+      .set({ status: 'withdrawn_cancelled', updatedAt: now })
+      .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.status, 'sealed')))
+      .run();
+    audit(ctx.db, ctx.actor, { action: 'secret.withdraw_cancelled', entity: 'secret_round', entityId: round.id, after: roundAudit(round), opId }, now);
+    return { rounds: 1 };
+  },
+};
+
 // ---------------------------------------------------------------- classroom read (today only)
 export function lessonSecret(ctx: RequestContext, lessonId: string) {
   const lesson = ctx.db.select().from(lessons).where(eq(lessons.id, lessonId)).get();
@@ -558,11 +581,14 @@ export function history(ctx: RequestContext, contextId: string) {
   const context = assertOwnsContext(ctx, contextId);
   const cls = getClass(ctx.db, context.classId);
   const rounds = ctx.db
-    .select()
+    .select({ round: secretRounds })
     .from(secretRounds)
-    .where(and(eq(secretRounds.contextId, context.id), eq(secretRounds.schoolYearId, cls.schoolYearId)))
+    .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
+    // The rounds of a cancelled lesson are no history (D-360).
+    .where(and(eq(secretRounds.contextId, context.id), eq(secretRounds.schoolYearId, cls.schoolYearId), ne(lessons.status, 'cancelled')))
     .orderBy(asc(secretRounds.drawnAt))
-    .all();
+    .all()
+    .map((r) => r.round);
   const revealedRounds = rounds.filter((r) => r.revealedAt !== null);
   const revealedIds = revealedRounds.map((r) => r.id);
   // Only selections of REVEALED rounds are read with their student (SEC-3, D-010).

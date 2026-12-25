@@ -4,7 +4,7 @@
  * lesson totals, bars, threshold crossings and weekly counts are all derived from live events
  * (CNT-8, D-004). Threshold information sent to the classroom never names a student (CNT-9).
  */
-import { and, asc, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, max, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
 import { crossingTransition, lessonCounts, levelFor, weekEndOf, weekStartOf, weekStartOfDate } from '../../../domain/counters.ts';
@@ -747,15 +747,17 @@ export function counterHistory(ctx: RequestContext, input: In<typeof C.counterHi
   const last = weekStartOfDate(until, weekStartsOn);
   const weekStarts = Array.from({ length: input.weeks }, (_, i) => addDays(last, -7 * i));
   const events = ctx.db
-    .select()
+    .select(getTableColumns(counterEvents))
     .from(counterEvents)
-    .where(and(eq(counterEvents.counterId, counter.id), inArray(counterEvents.weekStart, weekStarts)))
+    .innerJoin(lessons, eq(lessons.id, counterEvents.lessonId))
+    // Nothing of a cancelled lesson is left in the history, its undone taps neither (D-360).
+    .where(and(eq(counterEvents.counterId, counter.id), ne(lessons.status, 'cancelled'), inArray(counterEvents.weekStart, weekStarts)))
     .all();
   const first = weekStarts[weekStarts.length - 1]!;
   const lessonRows = ctx.db
     .select({ localDate: lessons.localDate })
     .from(lessons)
-    .where(and(eq(lessons.contextId, context.id), sql`${lessons.localDate} between ${first} and ${weekEndOf(last)}`))
+    .where(and(eq(lessons.contextId, context.id), ne(lessons.status, 'cancelled'), sql`${lessons.localDate} between ${first} and ${weekEndOf(last)}`))
     .all();
 
   // Who was in the class during each week (date-aware enrolments, D-027): a student outside the class

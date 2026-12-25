@@ -12,7 +12,7 @@
  * - The classroom only ever receives group names, icons, members (classroom-safe fields) and roles,
  *   plus counts (GRP-7).
  */
-import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
 import type { z } from 'zod';
 import { effectiveAttendance, isAway } from '../../../domain/attendance.ts';
 import { evaluateRules, fitToPresent, levelKey, levelRanks, solveGroups, type PairRule as DomainRule } from '../../../domain/grouping.ts';
@@ -754,7 +754,7 @@ export function groupingReport(ctx: RequestContext, q: { contextId: string; from
     .select({ templateId: lessonGroupings.templateId, lessonId: lessonGroupings.lessonId, localDate: lessons.localDate })
     .from(lessonGroupings)
     .innerJoin(lessons, eq(lessons.id, lessonGroupings.lessonId))
-    .where(and(eq(lessonGroupings.contextId, q.contextId), gte(lessons.localDate, q.from), lte(lessons.localDate, q.to)))
+    .where(and(eq(lessonGroupings.contextId, q.contextId), ne(lessons.status, 'cancelled'), gte(lessons.localDate, q.from), lte(lessons.localDate, q.to)))
     .all();
   const uses = new Map<string, Set<string>>();
   for (const r of rows) uses.set(r.templateId, (uses.get(r.templateId) ?? new Set<string>()).add(r.lessonId));

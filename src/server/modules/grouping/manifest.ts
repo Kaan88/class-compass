@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { defineServerModule } from '../manifest.ts';
 import { groupingCommands } from './commands.ts';
+import { groupingCancel } from './lessonCancel.ts';
 import { groupingLessonState, registerGroupingRoutes } from './routes.ts';
 import { groupingHistorySection, groupingTimeline } from './report.ts';
 
@@ -10,6 +11,7 @@ export const groupingManifest = defineServerModule({
   policyKey: 'grouping',
   routes: registerGroupingRoutes,
   commands: groupingCommands,
+  lessonCancel: groupingCancel,
   lessonState: [groupingLessonState],
   reports: [
     {
