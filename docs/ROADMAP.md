@@ -859,6 +859,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] S57a Explorer as a picture theme (Compy moves into the folder): built, sheets looked at by the builder (D-331)
 - [ ] S57a: an independent review of the build and its sheets
 - [ ] S57a: the Linux baselines of the nine pairs Explorer changes (the eight of section 5.3 and `avatar-picture-editor-en`)
+- [ ] S56c follow-up: the least gap of the top band is too small for Explorer at 1536 px, one browser test fails (Done note of S57a)
 - [ ] S56c follow-up: the ambient sprites of a picture theme stop after one crossing in the built app (Done note of S57a)
 - [ ] S57a: the owner signs off Explorer's first hall board render
 - [ ] S57a: the owner looks at Explorer on the classroom PC and projector ("matches or improves"; the pattern is at half the mockup's strength, D-331)
