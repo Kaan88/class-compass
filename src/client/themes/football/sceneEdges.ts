@@ -2,8 +2,8 @@
  * Where Football's scene may be cut (S57c, D-333): the goals, the trees and the bunting stand at the sides of the
  * picture, and a 16:9 screen would cut them off. Pixels of `scene.back`, top to bottom. Each line goes down through
  * the sky onto a tree top, along the outline of the tree and the bushes, along the edge of a mown stripe, changes its
- * place inside the white line, and ends in plain grass. The last points move with the screen, so that no flower and no
- * clover of the middle part is cut. Made for this picture: trace it again when the picture changes.
+ * place inside the white line, and ends in plain grass. The last points move with the screen, so that at the usual screen
+ * shapes no flower and no clover of the middle part is cut (at a few odd ones, about 1.56, 1.38 and 1.32, one is). Made for this picture: trace it again when the picture changes.
  */
 import type { SceneEdgePoint, SceneEdges } from '../types.ts';
 

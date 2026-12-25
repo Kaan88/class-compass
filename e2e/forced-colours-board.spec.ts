@@ -36,7 +36,8 @@ async function greys(page: Page) {
 
 /**
  * The reminder squares, and the edges to look at: the top and bottom of every child's card (between its round corners
- * and left of the + button, which touches them) and the top of every big box. Only what is whole on the screen: a row
+ * and left of the + button, which touches them) and the top of every big box, each on every pixel row of its border
+ * (themes draw it 1px or 2px wide). Only what is whole on the screen: a row
  * of cards may be cut by its box at a low height.
  */
 const measure = (page: Page) =>
@@ -50,6 +51,13 @@ const measure = (page: Page) =>
       const r = box(c);
       return shows(c, r.x + 20, r.y + 1) && shows(c, r.x + 20, r.y + r.h - 1);
     });
+    // The middle of each pixel row of a border: the browser draws a border on whole pixels.
+    const rows = (e: Element, side: 'top' | 'bottom') => {
+      const r = box(e);
+      const cs = getComputedStyle(e);
+      const width = Math.round(parseFloat(side === 'top' ? cs.borderTopWidth : cs.borderBottomWidth));
+      return Array.from({ length: width }, (_, i) => (side === 'top' ? r.y + i + 0.5 : r.y + r.h - i - 0.5));
+    };
     const squares = [...cards.flatMap((c) => [...c.querySelectorAll<HTMLElement>('.cc-level-meter > i')]), ...document.querySelectorAll<HTMLElement>('.cc-counterbar__seg')].map((e) => ({
       ...box(e),
       filled: e.dataset.filled !== undefined || e.dataset.on !== undefined,
@@ -62,14 +70,14 @@ const measure = (page: Page) =>
       const topTo = c.querySelector('.cc-student-card__tag') ? r.x + r.w - (from - r.x) : to;
       const name = c.getAttribute('aria-label')!;
       return [
-        { what: `${name}, top`, from, to: topTo, y: r.y + 1 },
-        { what: `${name}, bottom`, from, to, y: r.y + r.h - 1 },
+        { what: `${name}, top`, from, to: topTo, ys: rows(c, 'top') },
+        { what: `${name}, bottom`, from, to, ys: rows(c, 'bottom') },
       ];
     });
     for (const c of document.querySelectorAll<HTMLElement>('.cc-lesson-box__body > .cc-card, .cc-lesson-box__body > .cc-counter-panel > .cc-card')) {
       const r = box(c);
       const radius = parseFloat(getComputedStyle(c).borderTopLeftRadius) + 1;
-      edges.push({ what: `box ${c.closest<HTMLElement>('.cc-lesson-box')!.dataset.box}, top`, from: r.x + radius, to: r.x + r.w - radius, y: r.y + 1 });
+      edges.push({ what: `box ${c.closest<HTMLElement>('.cc-lesson-box')!.dataset.box}, top`, from: r.x + radius, to: r.x + r.w - radius, ys: rows(c, 'top') });
     }
     return { squares, edges };
   });
@@ -120,8 +128,8 @@ async function boardFaults(board: Page, size: { width: number; height: number },
     wrong: look.squares.filter((s) => at(s.x + s.w / 2, s.y + s.h / 2) !== (s.filled ? ink : 255 - ink)),
     gaps: look.edges
       .filter((e) => {
-        for (let x = e.from; x < e.to; x++) if (Math.abs(at(x, e.y) - ink) > 128) return true;
-        return false;
+        for (const y of e.ys) for (let x = e.from; x < e.to; x++) if (Math.abs(at(x, y) - ink) > 128) return true;
+        return e.ys.length === 0; // no border at all is a gap too
       })
       .map((e) => e.what),
   };
