@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56f, S56h, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -640,6 +640,23 @@ and are precached sensibly.
 - **D-329** Art pipeline, per-slot encoding (the chosen quality per slot, with the measurements) and byte limits, no inlining, precache policy.
 
 **Deploy.** Test site after review; production may take it (no visible change).
+
+**Done (S56e, 2026-12-25, waiting for review).** Built as scoped; no picture is committed (each S57 stage commits its own). Extra files: `scripts/themePictureFiles.ts` (slot file names, shared by the pipeline, Vite and the worker build) and the script `gen:theme-pictures`. Sizes and qualities per slot are in D-329.
+- **Proof on the real art.** The pipeline ran on all six themes into a temporary folder: 23 pictures each, 472 to 678 KB per theme, every limit met. All six sets were then put into the source tree for one local build and removed again: the picture test passed, the worker's list grew from 348 to 371 files (exactly the critical sets; Explorer's idle pose is the already precached Compy file), no WebP data URI was built, and a planted 285 KB texture failed the test.
+- **By-eye check, every tile and texture at 1:1 beside its source, and again shifted by half a tile so its seam is in the middle** (textures also with contrast raised 8 times):
+
+  | Theme | `pattern` | `texture` |
+  |---|---|---|
+  | Explorer | q100: contour lines, dashes and trees as in the source; no new seam (some contour lines already meet imperfectly at the source's own edge) | q100: grain and dark fibres kept; a tint shift under 1 of 255, seen only with raised contrast |
+  | Deep Sea | exact | exact (q100 broke the wave lines) |
+  | Football | exact; the ball across the edge joins | exact |
+  | Arena | exact; the streak across the edge joins | four colours: shading even, flecks kept, no seam (q100 showed faint patches at 1:1) |
+  | Pop stage | exact | exact |
+  | Strawberry Milk | q100: hearts and dots as in the source, the paper slightly less even; no seam | four colours: mottling and grain kept, the flecks a little fainter, no seam (q100 showed patches with raised contrast) |
+
+  Also compared at 1:1: parts of the Strawberry Milk, Deep Sea and Pop stage scenes (q90 against the source and q95: no difference seen) and Pamuk's thinking and sleepy poses (fur grain, thought bubbles and eyelids kept). The other pictures were looked at on reduced contact sheets only.
+- **For S56d and S57f: the bottom strip crop changes nothing.** The scene (3072×1406) and the strip (960×440) have the same shape, so every `--strip` value gives the whole scene to within 2 px. The rainbow and the sun are in the strip file, but they sit at 22 to 42 % of its height: S56d's display position (the spike showed a 100 px high box at 70 %) decides whether a phone shows them.
+- **For S57a:** use the pipeline's file names (`mascot.idle.webp` …), not `compy-*.webp`, in `explorer/pictures/` (the test refuses other names), and change Explorer's `mascot` line in `THEME_ART` when Compy's files move.
 
 ---
 

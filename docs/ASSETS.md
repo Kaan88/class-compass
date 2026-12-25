@@ -24,6 +24,13 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 | Avatars: 120+ ready-made characters and the layered creator parts (S13c) | Since S53 (D-309) pictures: the owner's "elementary" avatar set, 229 transparent layers made by the owner with an image generator and owned by the owner (no third-party characters or art), bundled as 512 px lossless WebP files (`src/client/avatars/layers/`) and composed on a canvas from a catalogue (`src/shared/avatars.ts`) and the compact manifest `layers.json`, tinted with theme tokens. The 1024 px masters and the reference compositor `compose.py` are kept by the owner outside the repository for now. Before S53 original SVG shapes drawn in code. Not copied from or imitating South Park or any other show or game (D-125) | Part of this code base |
 | Class Points characters (S51, D-302): 24 single characters (the starting set) and 12 characters in three stages | Made by the owner of Class Compass with an image generator (ChatGPT and Codex image generation) and owned by the owner; no third-party characters or art. Bundled as 512 × 512 WebP files (`src/server/modules/classPoints/art/`, names in `builtInArt.ts`), served only through the app's character routes and never published as public assets. They replace the original SVG drawings of S38c (Pebble Bot, Puff Cloud, Fern Snail, Moon Moth), whose names and keys they keep. | Owned by the owner; part of this code base |
 
+### Pictures of the built-in picture themes (S56e, D-329)
+
+`npm run gen:theme-pictures` (`scripts/theme-pictures.ts`) converts the art of a built-in picture theme into the WebP
+files in `src/client/themes/<key>/pictures/`, one per slot. The art itself, its proofs and its frame pieces are not kept
+in the repository, and the files carry no metadata. None is committed yet: the stage that commits a theme's pictures
+adds that theme's row, with its origin and licence, to the table above.
+
 ## Fonts (test only, never shipped)
 
 The app ships no font: it uses the device's own (`src/shared/themePackage/presets.ts`). Only the e2e job on the Ubuntu CI runner installs fonts, so that text is measured as on a Windows classroom display (D-205). Nothing of them is committed or reaches a build.

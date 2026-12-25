@@ -818,8 +818,8 @@ device or the owner's look stays open until a person did it.
 - [ ] Visual gate: the level shots and the student phones
 
 **S56e Art pipeline and precache** (D-329)
-- [ ] `scripts/theme-pictures.ts` with per-slot quality; byte-limit tests; no inlining; precache policy
-- [ ] By-eye check of every tile and texture at 1:1, written into the stage notes
+- [x] `scripts/theme-pictures.ts` with per-slot quality; byte-limit tests; no inlining; precache policy
+- [x] By-eye check of every tile and texture at 1:1, written into the stage notes (by the builder agent; the owner's look at each theme stays with S57)
 
 **S56f Simple look** (D-330; THM-7; migration 0052)
 - [x] `classes.simple_look` (an added column, default off) in the Display page and the admin class editor, audited as `class.display`, copied by the year rollover, in `list_my_classes` and `list_classes`

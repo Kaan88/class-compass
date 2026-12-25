@@ -71,6 +71,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 | `npm run docs:theming` | Regenerate the token table and limits in `docs/THEMING.md` and `docs/theme-package.schema.json` (drift-tested). |
 | `npm run docs:theme-examples` | Regenerate `docs/examples/<key>.theme.json` from the built-in themes (served to AI tools; drift-tested). |
 | `npm run gen:avatar-layers -- <folder>` | Regenerate the avatar layer WebP files and `layers.json` from the owner's PNG folder with its `manifest.json` (S53, D-309). |
+| `npm run gen:theme-pictures -- --theme <key> --from <art folder>` | Write a built-in theme's slot pictures (WebP) from its art, checked against the slot table (S56e, D-329; EXTENDING → "Theme pictures"). |
 | `npm run gen:word-lists -- --scowl <dir> --zemberek <dir>` | Regenerate the larger word lists of the student text check from the pinned SCOWL and Zemberek-NLP files (D-198; download steps in `scripts/word-lists.ts`). |
 | `npm run docs:screenshots`, `npm run usability:screens` | Guide screenshots and the usability screen crawl (separate Playwright configs). |
 | `npm run test:visual` / `npm run test:visual:update` | Pixel-diff visual baseline of 19 screens against `e2e/visual-baselines/win32/` (D-189); update only after looking at the diff (OPERATIONS → "Visual baseline"). |

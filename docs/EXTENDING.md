@@ -253,6 +253,28 @@ registry line, the names in en and tr (Turkish marked TODO) and `tests/client/th
 All art is coloured with `tok('name')` (that is, `var(--cc-name)`), never literals. Shared building
 blocks (`Face`, `Arms`, `Scene`, `Sparkles`, `Confetti`, …) are in `src/client/themes/art.tsx`.
 
+### Theme pictures (S56e, D-329)
+
+A picture theme (a definition with `pictures`, D-320) ships its art as WebP files made by the pipeline, never by hand:
+
+1. Keep the art outside the repository. Add an entry to `THEME_ART` in `scripts/theme-pictures.ts`: which file fills
+   which slot. Sizes, byte limits and slot names are in `src/shared/themePackage/slots.ts`.
+2. Try it in a folder outside the repository, and compare every tile and texture with its source at 1:1:
+
+   ```sh
+   npm run gen:theme-pictures -- --theme <key> --from <art folder> --out <temporary folder>
+   ```
+
+3. Run it without `--out`. It writes `src/client/themes/<key>/pictures/<slot>.webp` (`<slot>.0.webp`, `<slot>.1.webp` …
+   for sprites) and removes slot pictures the theme no longer has. `--strip top|center|bottom` picks the part of
+   the scene the student strip keeps when the two have different shapes.
+4. Import the files in the theme's `pictures.ts` and add the art's origin to `docs/ASSETS.md`.
+
+The script writes nothing when a picture is over its limit, would be scaled up, or is a proof or frame piece
+(`_*`, `frame-edge*`, `frame-corner*`, `header-strip*`, `edge-mask*`, `inset-trim*`).
+`tests/scripts/theme-pictures.test.ts` checks the committed files. The build keeps them as files (never base64) and
+the classroom's service worker precaches each theme's scene, pattern, corner accent and idle mascot.
+
 ### Theme hooks (S14g, D-158)
 
 | Hook | Where | Use |
