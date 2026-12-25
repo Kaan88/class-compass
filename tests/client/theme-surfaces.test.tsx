@@ -254,7 +254,9 @@ describe('student page strip and idle mascot (THM-7)', () => {
   });
 
   it('strength and position are the theme’s, with defaults', () => {
-    const vars = (extra: object) => Object.fromEntries(themeTokens({ ...THEMES.explorer, ...extra }));
+    // Classroom sets neither value; Explorer sets its position (S57a).
+    const vars = (extra: object) => Object.fromEntries(themeTokens({ ...THEMES.classroom, ...extra }));
+    expect(Object.fromEntries(themeTokens(THEMES.explorer))).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': '95%' });
     expect(vars({})).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': `${STRIP_DEFAULTS.position}%` });
     expect(vars({ stripStrength: 1, stripPosition: 20 })).toMatchObject({ '--cc-strip-strength': '1', '--cc-strip-position': '20%' });
   });

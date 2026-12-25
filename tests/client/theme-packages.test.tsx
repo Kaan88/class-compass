@@ -231,7 +231,8 @@ describe('package validator', () => {
       const kept = (d: typeof def) => themeTokens(d).filter(([n]) => !own.has(n));
       // The tile of a built-in picture theme may be stronger than a package's pattern (S57b): it leaves at the package's limit.
       expect(pkg.patternOpacity).toBeLessThanOrEqual(ART_LIMITS.patternOpacityMax);
-      expect(kept(back)).toEqual(kept({ ...def, key: back.key, patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax) }));
+      // Nor has it a strip picture: the strip's strength and position are the defaults again (S57a).
+      expect(kept(back)).toEqual(kept({ ...def, key: back.key, patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax), stripStrength: undefined, stripPosition: undefined }));
       expect(back.motion).toEqual(def.motion);
       expect(back.sounds).toEqual(def.sounds);
       // A built-in key is never accepted in a package.
