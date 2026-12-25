@@ -7,7 +7,7 @@
  */
 import axe from 'axe-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../src/shared/i18n/index.ts';
 import { READY_MADE, describeAvatar, type AvatarSpecValue, type CreatureSpec } from '../../src/shared/avatars.ts';
@@ -32,7 +32,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 const { ApiError } = await import('../../src/client/lib/api.ts');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { ME_KEY } = await import('../../src/client/lib/session.ts');
-const { clearAllToasts } = await import('../../src/client/lib/toast.ts');
+const { clearAllToasts, currentToasts } = await import('../../src/client/lib/toast.ts');
 const { Toaster } = await import('../../src/client/ui/Feedback.tsx');
 const { AVATARS_KEY } = await import('../../src/client/avatars/AvatarDirectory.tsx');
 const { AvatarsPage } = await import('../../src/client/modules/avatars/AvatarsPage.tsx');
@@ -40,10 +40,13 @@ const School = await import('../../src/shared/contracts/school.ts');
 const Students = await import('../../src/shared/contracts/students.ts');
 const Av = await import('../../src/shared/contracts/avatars.ts');
 const { en } = await import('../../src/shared/i18n/areas/staff/en.ts');
+const { en: mainEn } = await import('../../src/shared/i18n/en.ts');
 const { tr } = await import('../../src/shared/i18n/areas/staff/tr.ts');
 
 const key = (ep: { method: string; path: string }) => `${ep.method} ${ep.path}`;
 const cat: CreatureSpec = { v: 1, type: 'creature', family: 'animals', species: 'bunny', color: 'blue', eyes: 'dots', eyeColor: 'honey', mouth: 'smile', hat: 'cap', accessory: 'scarf', accentColor: 'red', bg: 'circle', bgColor: 'yellow' };
+/** Bora's avatar, unlike Ada's. */
+const robot = READY_MADE.find((a) => a.family === 'robots')!;
 const kid = (id: string, fullName: string) => ({ id, fullName, initials: 'AK', avatarHue: 120, photoUrl: null });
 const GET = key(Av.getStudentAvatar);
 const PUT = key(Av.setStudentAvatar);
@@ -84,6 +87,14 @@ async function openEditor() {
   return { button, dialog: await screen.findByRole('dialog'), creator: await screen.findByTestId('avatar-creator') };
 }
 
+const shown = () => screen.getByTestId('avatar-creator').querySelector('.cc-avatar-preview canvas[role="img"]')!.getAttribute('aria-label');
+/** The next saves wait until the test answers them. */
+function slowSaves() {
+  const waiting: Array<{ works: () => void; fails: (e: unknown) => void }> = [];
+  answers[PUT] = (input) => new Promise((resolve, reject) => waiting.push({ works: () => resolve({ ...info, spec: input.spec }), fails: reject }));
+  return waiting;
+}
+
 beforeEach(() => {
   calls = [];
   info = { spec: cat, generated: READY_MADE[0]!, earned: [], pictureInUse: false };
@@ -92,13 +103,14 @@ beforeEach(() => {
     // Paused for the class: the teacher's button and editor are there all the same.
     [key(Av.getAvatarSettings)]: () => ({ locked: true, fallback: 'generated', uploads: false, picturesAvailable: true }),
     [key(Students.classroomRoster)]: () => ({ students: [kid('st1', 'Ada Kurgu'), kid('st2', 'Bora Kurgu')] }),
-    [GET]: () => info,
+    [GET]: (input) => (input.studentId === 'st1' ? info : { ...info, spec: robot }),
     [PUT]: (input) => ({ ...info, spec: input.spec }),
   };
 });
 afterEach(() => {
   cleanup();
   clearAllToasts();
+  onlineManager.setOnline(true);
 });
 
 describe("the teacher's avatar editor (D-355, STU-9)", () => {
@@ -204,6 +216,68 @@ describe("the teacher's avatar editor (D-355, STU-9)", () => {
     answers[GET] = works;
     await press(within(dialog).getByRole('button', { name: /again/iu }));
     await screen.findByTestId('avatar-creator');
+    expect(shown()).toBe(describeAvatar(robot, 'en'));
+    expect(shown()).not.toBe(describeAvatar(cat, 'en'));
     expect(calls.filter((c) => c.key === GET).map((c) => c.input.studentId)).toEqual(['st1', 'st2', 'st2']);
+  });
+
+  it('a save that fails after the dialog was closed is told in a toast, with the name and the reason', async () => {
+    const waiting = slowSaves();
+    mount();
+    const { creator } = await openEditor();
+    await press(within(creator).getByTestId('avatar-save'));
+    await type('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => waiting[0]!.fails(new TypeError('Failed to fetch')));
+    expect(await screen.findByText(`Ada Kurgu’s avatar was not saved. ${mainEn['error.NETWORK']}`)).toBeTruthy();
+  });
+
+  it('while the dialog is open a failed save is told in it only, not in a toast too', async () => {
+    const waiting = slowSaves();
+    mount();
+    const { creator } = await openEditor();
+    await press(within(creator).getByTestId('avatar-save'));
+    await act(async () => waiting[0]!.fails(new TypeError('Failed to fetch')));
+    expect((await within(creator).findByRole('alert')).textContent).toBe(mainEn['error.NETWORK']);
+    expect(currentToasts()).toEqual([]);
+  });
+
+  it.each([
+    ['the same student', 0],
+    ['another student', 1],
+  ])('a late answer of a slow save leaves the dialog opened since for %s alone, but is told and refreshes the directory', async (_who, row) => {
+    const waiting = slowSaves();
+    const { invalidate } = mount();
+    const { creator } = await openEditor();
+    await press(within(creator).getByTestId('avatar-save'));
+    await type('Escape');
+    await press(screen.getAllByTestId('avatar-teacher-change')[row]!);
+    const again = await screen.findByTestId('avatar-creator');
+    expect(shown()).toBe(describeAvatar(row === 0 ? cat : robot, 'en'));
+    await press(within(again).getByTestId('avatar-ready-family-space'));
+    await press(within(again).getAllByTestId('avatar-ready')[0]!);
+    const made = shown();
+    invalidate.mockClear();
+    await act(async () => waiting[0]!.works());
+    expect(await screen.findByText('Ada Kurgu’s avatar is saved.')).toBeTruthy();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: AVATARS_KEY });
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    expect(shown()).toBe(made);
+  });
+
+  it('offline the editor says so and offers Try again instead of loading for ever', async () => {
+    mount();
+    const button = (await screen.findAllByTestId('avatar-teacher-change'))[0]!;
+    const works = answers[GET]!;
+    answers[GET] = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    act(() => onlineManager.setOnline(false));
+    await press(button);
+    const dialog = await screen.findByRole('dialog');
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(mainEn['error.NETWORK']);
+    answers[GET] = works;
+    await press(within(dialog).getByRole('button', { name: /again/iu }));
+    expect(await screen.findByTestId('avatar-creator')).toBeTruthy();
   });
 });

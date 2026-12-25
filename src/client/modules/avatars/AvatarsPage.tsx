@@ -79,8 +79,7 @@ function ClassAvatars({ classId, linkedStudent }: { classId: string; linkedStude
           ))}
         </ul>
       </section>
-      {/* A save answered after the dialog was closed never closes the one opened since for another student. */}
-      {changing ? <ChangeAvatarDialog key={changing.id} student={changing} onClose={() => setChanging((c) => (c?.id === changing.id ? null : c))} /> : null}
+      {changing ? <ChangeAvatarDialog key={changing.id} student={changing} onClose={() => setChanging(null)} /> : null}
       <ConfirmDestructive
         isOpen={resetting !== null}
         onOpenChange={(open) => (open ? null : setResetting(null))}

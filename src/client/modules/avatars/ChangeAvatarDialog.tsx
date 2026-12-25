@@ -1,9 +1,12 @@
 /**
  * "Change avatar" on the teacher's Avatars page (D-355): the student page's avatar creator in a dialog,
  * with words for a teacher acting for a child. It also works while changes are paused for the class. A
- * save that fails keeps the dialog and the avatar being made and says why beside the buttons; while the
- * child's own picture is in use the creator says that the class keeps seeing it.
+ * save that fails keeps the dialog and the avatar being made and says why beside the buttons (in a toast
+ * when the teacher has closed the dialog meanwhile); while the child's own picture is in use the creator
+ * says that the class keeps seeing it.
  */
+import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AvatarSpecValue } from '../../../shared/avatars.ts';
 import * as Av from '../../../shared/contracts/avatars.ts';
@@ -29,6 +32,14 @@ function Editor({ student, info, onSaved }: { student: Student; info: Av.Teacher
   const qc = useQueryClient();
   const { name } = student;
   const making = useAvatarDraft(info.spec ?? info.generated);
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const reason = (e: unknown) => (reasonOf(e) === 'AVATAR_PART_LOCKED' ? t('avatar.teacher.partLocked') : errorText(t, e));
   const save = useMutation({
     mutationFn: (spec: AvatarSpecValue) => call(Av.setStudentAvatar, { studentId: student.id, spec }),
     // Offline it fails at once and says so, instead of waiting unseen for the connection.
@@ -36,7 +47,10 @@ function Editor({ student, info, onSaved }: { student: Student; info: Av.Teacher
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: AVATARS_KEY });
       showToast({ message: t(r.pictureInUse ? 'avatar.teacher.savedForLater' : 'avatar.teacher.saved', { name }), kind: 'success' });
-      onSaved();
+    },
+    // Closed while saving: there is no place left beside the buttons, so a toast says it.
+    onError: (e) => {
+      if (!open.current) showToast({ message: t('avatar.teacher.notSaved', { name, reason: reason(e) }), kind: 'error' });
     },
   });
   return (
@@ -52,8 +66,11 @@ function Editor({ student, info, onSaved }: { student: Student; info: Av.Teacher
         pictureInUse: t('avatar.teacher.pictureInUse', { name }),
       }}
       saving={save.isPending}
-      onSave={(spec) => save.mutate(spec)}
-      problem={save.isError ? <Alert>{reasonOf(save.error) === 'AVATAR_PART_LOCKED' ? t('avatar.teacher.partLocked') : errorText(t, save.error)}</Alert> : null}
+      // Per call: it does not run once this editor is gone, so a late answer never closes a dialog opened since.
+      // At once (flushSync): closed in a later render, the page behind can still be inert when the focus goes
+      // back to the row's button, and the focus is lost.
+      onSave={(spec) => save.mutate(spec, { onSuccess: () => flushSync(onSaved) })}
+      problem={save.isError ? <Alert>{reason(save.error)}</Alert> : null}
     />
   );
 }
@@ -65,6 +82,8 @@ export function ChangeAvatarDialog({ student, onClose }: { student: Student; onC
     queryKey: [SENSITIVE, 'teacher', 'studentAvatar', student.id],
     queryFn: () => call(Av.getStudentAvatar, { studentId: student.id }),
     gcTime: 0,
+    // Offline it fails at once and offers Try again, instead of "Loading…" for as long as it lasts.
+    networkMode: 'always',
   });
   return (
     <Modal isOpen onOpenChange={(open) => (open ? null : onClose())} title={t('avatar.teacher.title', { name: student.name })} size="wide" closeButton outsideCloses={false} testId="change-avatar">

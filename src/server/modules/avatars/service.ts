@@ -114,6 +114,8 @@ export const teacherAvatar = (ctx: RequestContext, studentId: string): TeacherSt
 export function setStudentAvatar(ctx: RequestContext, input: In<typeof C.setStudentAvatar>): TeacherStudentAvatar {
   return tx(ctx.db, () => {
     const before = teachersStudent(ctx, input.studentId, { write: true });
+    // As the photo upload does; the reset stays possible.
+    if (before.deactivatedAt) throw new AppError('CONFLICT', 'This student is deactivated', { reason: 'STUDENT_DEACTIVATED' });
     const after = storeAvatar(ctx, before.id, input.spec);
     // Both specs (catalogue keys only, no free text), so a child's own avatar can be put back.
     audit(ctx.db, ctx.actor, { action: 'avatar.teacher_set', entity: 'student', entityId: before.id, before: { spec: before.avatarJson }, after: { spec: after.avatarJson } }, ctx.now());

@@ -64,6 +64,29 @@ describe("a teacher changes a student's avatar (D-355, STU-9)", () => {
     expect(auditRows('avatar.teacher_set')).toEqual([]);
   });
 
+  it('a former teacher is refused once the student has moved to another class; the new teacher may (ACC-4)', async () => {
+    await ok(s.teacherA.put(url, { spec: ready }));
+    await ok(s.admin.post('/api/admin/students/move', { studentIds: [ada.id], toClassId: s.c3b.id }));
+    // The old enrolment is kept as history, so only the "live class" rule can refuse.
+    expect((env.db.$client.prepare('select count(*) as n from enrolments where student_id = ? and class_id = ?').get(ada.id, s.c3a.id) as { n: number }).n).toBe(1);
+    env.db.$client.prepare("delete from audit_events where action = 'avatar.teacher_set'").run();
+    expect((await s.teacherA.get(url)).status).toBe(403);
+    expect((await s.teacherA.put(url, { spec: person })).status).toBe(403);
+    expect(auditRows('avatar.teacher_set')).toEqual([]);
+    expect((await ok(s.teacherB.get(url))).spec).toEqual(ready);
+    await ok(s.teacherB.put(url, { spec: person }));
+  });
+
+  it("a deactivated student's avatar cannot be changed; the reset still works", async () => {
+    await ok(s.teacherA.put(url, { spec: ready }));
+    await ok(s.admin.post(`/api/admin/students/${ada.id}/deactivate`));
+    const r = await s.teacherA.put(url, { spec: person });
+    expect([r.status, r.body.error.details?.reason]).toEqual([409, 'STUDENT_DEACTIVATED']);
+    expect(auditRows('avatar.teacher_set')).toHaveLength(1);
+    expect(JSON.parse((env.db.$client.prepare('select avatar_json as a from students where id = ?').get(ada.id) as { a: string }).a)).toEqual(ready);
+    await ok(s.teacherA.req('DELETE', url));
+  });
+
   it('works while avatar changes are paused and while the My avatar tile is off; the student stays stopped', async () => {
     await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/avatar-settings`, { locked: true }));
     await ok(s.teacherA.put(url, { spec: person }));

@@ -404,7 +404,7 @@ Başarılar çabayı ödüllendirir: hiçbiri devama, hıza ya da öğrencileri 
 - bir öğrenci için **Avatarı sıfırla** (yazarak onaylarsınız; öğrenci yeniden seçene kadar otomatik avatarı görür);
 - **Öğrenciler kendi resimlerini gönderebilir** seçeneğini açabilirsiniz (varsayılan olarak kapalı; kendi resimleri okul genelinde kapalıyken bu seçeneğin yerinde, kapalı olduğunu ve bir yöneticinin açabileceğini söyleyen bir not görünür). Avatar değişikliklerine ara verirseniz yeni resim de gönderilemez.
 
-**Avatarı değiştir**, öğrencinin kendi sayfasındaki düzenleyicinin aynısını açar: ailelere göre **Hazır** avatarlar ya da **Parça parça yap**; **Hepsini rastgele seç**, **Sürpriz yap** ve **Geri al** da vardır. **Avatarı kaydet**'e basın; sınıf yeni avatarı hemen, öğrenci ise sayfası bir sonraki açılışında görür.
+**Avatarı değiştir**, öğrencinin kendi sayfasındaki düzenleyicinin aynısını açar: ailelere göre **Hazır** avatarlar ya da **Parça parça yap**; **Hepsini rastgele seç**, **Sürpriz yap** ve **Geri al** da vardır. **Avatarı kaydet**'e basın; yeni avatar bu cihazda hemen, diğer sınıf ekranlarında yaklaşık bir dakika içinde görünür; öğrenci ise sayfası bir sonraki açılışında görür.
 
 - Avatar değişiklikleri durdurulmuşken ve öğrencinin sayfasında **Avatarım** yokken de çalışır.
 - Bir başarıyla açılan parçalar, o öğrenci başarıyı kazanana kadar kilitli kalır; düzenleyici hangi başarı olduğunu söyler.
