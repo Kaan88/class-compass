@@ -78,6 +78,7 @@ const startedAt = Date.UTC(2026, 10, 9, 7, 5); // 10:05 in Istanbul
 const notices: Notices = {
   running: [{ lessonId: 'lesson-run', contextId: 'ctx-3a', className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, localDate: '2026-11-09', startedAt, autoEndAt: startedAt + 2 * 3600_000, timezone: tz }],
   autoEnded: [{ lessonId: 'lesson-auto', contextId: 'ctx-3a', className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, localDate: '2026-11-06', startedAt: Date.UTC(2026, 10, 6, 9, 0), endedAt: Date.UTC(2026, 10, 6, 11, 0), fillInUntil: Date.UTC(2026, 10, 9, 21, 0), timezone: tz }],
+  toFinish: [],
 };
 const wrap = (locale: 'en' | 'tr', node: ReactNode) =>
   render(
@@ -143,7 +144,7 @@ describe('teacher home notices (S37, D-218)', () => {
   }
 
   it('renders nothing without a notice', () => {
-    queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [] });
+    queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
     const { container } = wrap('en', <LessonNotices />);
     expect(container.textContent).toBe('');
   });

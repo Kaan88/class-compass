@@ -136,12 +136,27 @@ export interface StartStep<V = unknown> {
   useWarmup?: (context: ClassroomContext, enabled: boolean) => void;
 }
 
+/**
+ * Who a piece of End Lesson is for (D-356): `class` = the first part, on the class display, which children
+ * see; `teacher` = the second part, behind a neutral cover: records, results, notes, anything private.
+ */
+export type EndStepAudience = 'class' | 'teacher';
+export type EndStepComponent<V> = ComponentType<{ lesson: LessonState; value: V; onChange: (v: V) => void }>;
+
 export interface EndStepUi<V = unknown> {
   /** Same key as the server step (`lesson.endSteps`); the server decides which steps run and in which order. */
   key: string;
   title: MessageKey;
+  /** The part `Component` is shown in. A `class` component never renders anything private, not even hidden or as an accessible name. */
+  audience: EndStepAudience;
   initial: () => V;
-  Component: ComponentType<{ lesson: LessonState; value: V; onChange: (v: V) => void }>;
+  Component: EndStepComponent<V>;
+  /**
+   * Only for a `class` step that also asks the teacher something: that half, shown in the teacher part. Both
+   * halves share the step's one value. Filling in a lesson later (`LessonStateOverride`) shows only this
+   * half, so there it must also offer what the class half does. The server step declares `teacherPart`.
+   */
+  TeacherPart?: EndStepComponent<V>;
 }
 
 /** Extra props a module puts on every student card (S6: weekly count, level, + button). */

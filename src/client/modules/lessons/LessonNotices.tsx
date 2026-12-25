@@ -10,7 +10,10 @@
  *   the end of Monday, 9 November" with Fill in End Lesson (`?fillIn=<lessonId>`: the End Lesson flow
  *   for that lesson right here, `LateEndLesson`) and Got it, which hides the notice (stored per lesson
  *   on the server, so on every device) but does not close the window: the notification still opens
- *   the flow until the deadline. After the deadline the notice is gone by itself (the server).
+ *   the flow until the deadline. After the deadline the notice is gone by itself (the server);
+ * - a lesson the teacher ended with Finish later (D-356): its teacher part waits, until the same deadline,
+ *   with Fill in the teacher part (the same `?fillIn=`) and Leave it empty (hides the notice; no
+ *   notification opens it again).
  *
  * Words and an icon carry the state, never colour alone; buttons are touch targets; nothing moves.
  * Times are shown in the class's timezone.
@@ -53,7 +56,7 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
       />
     );
   }
-  if (!data || (!data.running.length && !data.autoEnded.length)) return null;
+  if (!data || (!data.running.length && !data.autoEnded.length && !data.toFinish.length)) return null;
   const time = (at: number, tz: string) => formatDate(at, locale, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   return (
     <section className="cc-stack cc-lesson-notices" aria-label={t('lessonNotice.region')} data-testid="lesson-notices">
@@ -76,12 +79,12 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
           </div>
         </div>
       ))}
-      {data.autoEnded.map((n) => (
-        <div key={n.lessonId} className="cc-alert cc-lesson-notice" role="status" data-testid="lesson-notice-auto-ended">
-          <IconStop />
+      {[...data.toFinish.map((n) => ({ ...n, later: true })), ...data.autoEnded.map((n) => ({ ...n, later: false }))].map((n) => (
+        <div key={n.lessonId} className="cc-alert cc-lesson-notice" role="status" data-testid={n.later ? 'lesson-notice-to-finish' : 'lesson-notice-auto-ended'}>
+          {n.later ? <IconClock /> : <IconStop />}
           <div className="cc-stack cc-lesson-notice__body">
             <p className="cc-lesson-notice__text">
-              {t('lessonNotice.autoEnded', {
+              {t(n.later ? 'lessonNotice.toFinish' : 'lessonNotice.autoEnded', {
                 cls: classLabel(n, locale),
                 date: formatDate(n.startedAt, locale, n.timezone, { weekday: 'long', day: 'numeric', month: 'long' }),
                 time: time(n.endedAt, n.timezone),
@@ -90,16 +93,16 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
             </p>
             <div className="cc-row">
               <Link to="/teacher" search={{ fillIn: n.lessonId }} className={buttonClass('primary')}>
-                {t('lessonNotice.fillIn')}
+                {t(n.later ? 'lessonNotice.finish' : 'lessonNotice.fillIn')}
               </Link>
               <Button
                 onPress={async () => {
                   const done = await run(() => call(L.dismissLessonNotice, { lessonId: n.lessonId }));
                   // Gone at once; the next read agrees.
-                  if (done) qc.setQueryData<L.LessonNotices>(LESSON_NOTICES_KEY, (d) => (d ? { ...d, autoEnded: d.autoEnded.filter((x) => x.lessonId !== n.lessonId) } : d));
+                  if (done) qc.setQueryData<L.LessonNotices>(LESSON_NOTICES_KEY, (d) => (d ? { ...d, autoEnded: d.autoEnded.filter((x) => x.lessonId !== n.lessonId), toFinish: d.toFinish.filter((x) => x.lessonId !== n.lessonId) } : d));
                 }}
               >
-                {t('lessonNotice.gotIt')}
+                {t(n.later ? 'lessonNotice.leaveEmpty' : 'lessonNotice.gotIt')}
               </Button>
             </div>
           </div>

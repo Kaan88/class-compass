@@ -4410,6 +4410,39 @@ html:has(.cc-classroom) {
   font-weight: 700;
   color: var(--cc-text-muted);
 }
+/* End Lesson's class part (D-356): bigger words for the back row, with air between the steps. */
+[data-testid='end-lesson'][data-part='class'] {
+  gap: 1.25rem;
+}
+.cc-card[data-part='class'] [data-step] {
+  font-size: 1.2rem;
+}
+.cc-card[data-part='class'] .cc-reveal__name {
+  font-size: 2rem;
+}
+.cc-card[data-part='class'] .cc-secret__count {
+  font-size: 1.7rem;
+}
+/* The cover between the parts: one quiet message in the middle, the two ways on under it. */
+.cc-end-cover {
+  align-items: center;
+  text-align: center;
+}
+.cc-end-cover__body {
+  max-width: 40rem;
+  margin: 0;
+  font-size: 1.25rem;
+}
+.cc-end-cover__choices {
+  justify-content: center;
+}
+.cc-end-cover > .cc-muted {
+  max-width: 44rem;
+  margin: 0;
+}
+.cc-end-cover > .cc-end-actions {
+  align-self: stretch;
+}
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
   position: sticky;

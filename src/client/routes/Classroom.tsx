@@ -28,7 +28,7 @@ import { useOutboxStatus } from '../lib/outbox-client.ts';
 import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
-import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft } from '../modules/lessons/EndLesson.tsx';
+import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft, type EndPart } from '../modules/lessons/EndLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
 import { serverNow, useActiveLessons, useLessonState, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
 import { emptyStartDraft, QueuedStartCard, StartLessonFlow, StartWarmup, type StartDraft } from '../modules/lessons/StartLesson.tsx';
@@ -105,10 +105,11 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
  * for another (LES-4).
  */
 type Mode =
-  | { kind: 'idle' }
+  /** `kept`: End Lesson answers of a running lesson the teacher went back to (D-356); opened again, it starts at the class part. */
+  | { kind: 'idle'; kept?: { lessonId: string; draft: EndDraft | null } }
   | { kind: 'starting'; draft: StartDraft }
   /** `lesson`: as it was when End Lesson opened; the flow stays with its draft if the lesson ends underneath (S37). */
-  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null }
+  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null; part?: EndPart }
   | { kind: 'summary'; lessonId: string; summary: LessonSummary | null };
 
 export const classroomContextsKey = ['classroom', 'contexts'] as const;
@@ -173,6 +174,9 @@ function ClassroomScreen({
   const setMode = (id: string, m: Mode) => setModes((all) => ({ ...all, [id]: m }));
   /** Update a flow draft of one class; ignored once that class has left the flow. */
   const updateMode = (id: string, fn: (m: Mode) => Mode) => setModes((all) => ({ ...all, [id]: fn(all[id] ?? { kind: 'idle' }) }));
+
+  const openEnd = (id: string, l: LessonState) =>
+    updateMode(id, (m) => ({ kind: 'ending', lessonId: l.id, lesson: l, draft: m.kind === 'idle' && m.kept?.lessonId === l.id ? m.kept.draft : null }));
 
   useEffect(() => {
     if (!active) return;
@@ -240,7 +244,7 @@ function ClassroomScreen({
     const step = endLessonTarget({ wanted, ids: list.map((c) => c.id), activeId: active?.id ?? null, lessonLoaded, lessonId });
     if (step === 'switch') return switchTo(wanted);
     if (step === 'wait') return;
-    if (step === 'open' && lesson) setMode(wanted, { kind: 'ending', lessonId: lesson.id, lesson, draft: null });
+    if (step === 'open' && lesson) openEnd(wanted, lesson);
     void navigate({ to: '/classroom', search: {}, replace: true });
   }, [wanted, listReady, list, active?.id, lessonLoaded, lessonId]);
 
@@ -280,7 +284,9 @@ function ClassroomScreen({
           live={lesson?.id === shown.id && lesson.status === 'active'}
           draft={mode.draft}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
-          onCancel={() => setMode(active.id, { kind: 'idle' })}
+          part={mode.part}
+          onPart={(part) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, part } : m))}
+          onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }))}
           onEnded={(summary) => setMode(active.id, { kind: 'summary', lessonId: shown.id, summary })}
           onQueued={() => setMode(contextId, { kind: 'idle' })}
         />
@@ -302,7 +308,7 @@ function ClassroomScreen({
         />
       );
     }
-    if (lesson) return <LessonBoard key={active.id} context={active} lesson={lesson} onEnd={() => setMode(active.id, { kind: 'ending', lessonId: lesson.id, lesson, draft: null })} />;
+    if (lesson) return <LessonBoard key={active.id} context={active} lesson={lesson} onEnd={() => openEnd(active.id, lesson)} />;
     // The start screen waits for its own start while it can be sent; a start that waits (offline, or
     // after a reload) is shown here.
     if (queuedStart && mode.kind !== 'starting') return <QueuedStartCard key={queuedStart.opId} context={active} opId={queuedStart.opId} onStarted={startedFromQueue(active.id)} />;

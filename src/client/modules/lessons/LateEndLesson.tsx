@@ -6,7 +6,8 @@
  * normal End Lesson (`EndLessonFlow`) with that lesson's own state (`LessonStateOverride`), sent as the
  * normal 'lesson.end' command (the server's `lateEnd`); steps that can no longer be applied are shown
  * as not available. The window (until the end of the next school day) comes from the server; past it
- * the server answers LESSON_FILL_IN_CLOSED and this page says so.
+ * the server answers LESSON_FILL_IN_CLOSED and this page says so. A lesson the teacher ended with Finish
+ * later (D-356) opens here in the same way, with its teacher part only.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -104,6 +105,7 @@ export function LateEndLesson({
         lessonId={lessonId}
         timezone={d.timezone}
         initial={done.summary}
+        audience="teacher"
         onDone={onClose}
       />
     );
@@ -132,6 +134,7 @@ export function LateEndLesson({
             endedAt: d.endedAt,
             until: d.fillInUntil,
             timezone: d.timezone,
+            teacherPartOnly: d.teacherPartOnly,
           }}
           draft={draft}
           onDraft={(fn) => setDraft((x) => fn(x))}
