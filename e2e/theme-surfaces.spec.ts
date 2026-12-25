@@ -38,7 +38,7 @@ const counterLook = (page: Page) =>
     const seg = getComputedStyle(row.querySelector('.cc-counterbar__seg')!);
     return { pieces: shown.length, smallest: Math.min(...shown.map((r) => Math.min(r.width, r.height))), height: Math.round(row.getBoundingClientRect().height), squares: seg.borderTopColor !== 'rgba(0, 0, 0, 0)' };
   });
-const cardImage = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector('.cc-student-card')!).backgroundImage);
+const cardImage = (page: Page, card = '.cc-student-card:not([data-absent])') => page.evaluate((c) => getComputedStyle(document.querySelector(c)!).backgroundImage, card);
 
 async function openBoard(browser: Browser, level: 'balanced' | 'full', display: Pick<BrowserContextOptions, 'viewport' | 'deviceScaleFactor'> = {}) {
   const ctx = await browser.newContext({ ...DISPLAY, ...display });
@@ -62,6 +62,14 @@ test('the board: counter pieces and texture at Full; squares and plain cards at 
   await endActiveLessons(teacher);
   const started = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: c3A.id, payload: { contextId: c3A.id, othersPresent: true, attendance: [] } }] });
   expect(started.body.results[0].ok).toBe(true);
+  // One child is absent: that card stays plain. The first one, as an earlier test of a full run may have left it.
+  const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${c3A.id}/roster`)).body.students as Array<{ id: string }>;
+  const lessonId = started.body.results[0].result.lessonId as string;
+  const daily = async (status: 'absent' | 'present') => {
+    const r = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'attendance.setDaily', contextId: c3A.id, lessonId, payload: { contextId: c3A.id, lessonId, studentId: roster[0]!.id, status } }] });
+    expect(r.body.results[0].ok, JSON.stringify(r.body.results[0])).toBe(true);
+  };
+  await daily('absent');
   try {
     const balanced = await openBoard(browser, 'balanced');
     const plain = await counterLook(balanced.page);
@@ -75,6 +83,7 @@ test('the board: counter pieces and texture at Full; squares and plain cards at 
       expect(full).toMatchObject({ pieces: 10, squares: false, height: plain.height });
       expect(full.smallest).toBeGreaterThanOrEqual(27.9);
       expect(await cardImage(page)).toContain('texture');
+      expect(await cardImage(page, '.cc-student-card[data-absent]'), 'an absent child').toBe('none');
       expect(await serious(page)).toEqual([]);
 
       await page.emulateMedia({ forcedColors: 'active' });
@@ -91,6 +100,7 @@ test('the board: counter pieces and texture at Full; squares and plain cards at 
       await ctx.close();
     }
   } finally {
+    await daily('present');
     await endActiveLessons(teacher);
   }
 });

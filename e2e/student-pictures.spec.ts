@@ -32,6 +32,9 @@ test.beforeAll(async ({ browser }) => {
   c3A = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
   const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${c3A.id}/roster`)).body.students as Array<{ id: string }>;
   url = await studentLinkUrl(teacher, c3A.classId, roster[0]!.id);
+  // News of an earlier test (an achievement) is celebrated on the first visit, with its own pictures: let it pass.
+  const seen = await openHome(browser);
+  await seen.ctx.close();
 });
 test.afterAll(async () => {
   await teacher.context().close();
