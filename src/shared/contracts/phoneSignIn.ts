@@ -63,3 +63,14 @@ export const approvePhoneSignIn = endpoint({
 
 /** "No": the request ends and the screen says so. */
 export const denyPhoneSignIn = endpoint({ method: 'POST', path: '/api/auth/phone/deny', access: 'teacher', input: z.object({ token: PhoneToken }), output: Ok });
+
+/**
+ * What became of the yes, for the phone session that gave it and nobody else: still waiting for the screen,
+ * signed in, never signed in (the yes lives ten seconds), or signed out again.
+ */
+const Outcome = z.object({ outcome: z.enum(['waiting', 'signed_in', 'not_signed_in', 'signed_out']) });
+export type PhoneOutcome = z.infer<typeof Outcome>['outcome'];
+export const phoneSignInOutcome = endpoint({ method: 'POST', path: '/api/auth/phone/outcome', access: 'teacher', input: z.object({ token: PhoneToken }), output: Outcome });
+
+/** "Not my screen: sign it out": takes this phone's own yes back, or ends the session it made. */
+export const undoPhoneSignIn = endpoint({ method: 'POST', path: '/api/auth/phone/undo', access: 'teacher', input: z.object({ token: PhoneToken }), output: Outcome });

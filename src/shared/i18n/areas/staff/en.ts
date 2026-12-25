@@ -3057,6 +3057,7 @@ export const en = {
   'audit.action.auth.passkey_remove_admin': 'Passkeys removed by an administrator',
   'audit.action.auth.phone_approve': 'Sign-in on a screen approved on a phone',
   'audit.action.auth.phone_deny': 'Sign-in on a screen refused on a phone',
+  'audit.action.auth.phone_undo': 'Sign-in on a screen taken back',
   'audit.action.auth.session_end': 'Own session signed out from Profile',
   'audit.action.auth.sessions_end_others': 'Own other sessions signed out from Profile',
   'audit.action.auth.method_change': 'Sign-in method changed',

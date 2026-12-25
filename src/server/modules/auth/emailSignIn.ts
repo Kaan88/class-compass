@@ -40,6 +40,7 @@ import { emailResetEnabled, type MailMessage } from '../../lib/mailer.ts';
 import { markLockRefusal, recordSignInEvent } from './signInAlerts.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { CHOICE_TTL_MS, MAX_CHOICES, type Choice, type SignedIn } from './providerSignIn.ts';
+import { endPhoneApprovals } from './phoneApprovals.ts';
 import { actorFor, createSession, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
 
 export const INVITE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -622,6 +623,7 @@ export function applyEmailChange(db: Db, userId: string, email: string | null, v
   db.update(users).set({ email, emailVerifiedAt: verifiedAt, googleSub: null, ssoSub: null, updatedAt: now }).where(eq(users.id, userId)).run();
   invalidateResetTokens(db, userId, now);
   revokeEmailLinks(db, userId, now);
+  endPhoneApprovals(db, userId);
   notify({ db, now: () => now }, { category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: userId, actorUserId });
 }
 

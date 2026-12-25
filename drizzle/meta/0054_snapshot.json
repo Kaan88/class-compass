@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "849d7eaa-5fe7-4a57-b706-947c1c3ff616",
+  "id": "a83c54fd-5148-4d31-8acb-6f1cb7b4ab4a",
   "prevId": "ffa57917-bf2f-4afb-9151-5163b5b3be20",
   "tables": {
     "achievement_definitions": {
@@ -8944,6 +8944,20 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
+          "autoincrement": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "address_hash": {
+          "name": "address_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false
         },
         "created_at": {

@@ -363,8 +363,8 @@ export const PHONE_SIGN_IN_STATUSES = ['pending', 'approved', 'denied', 'used'] 
  * Requests of "Sign in with your phone" (D-357): one row per QR code a screen shows, for about two minutes.
  * Two secrets, each kept only as an HMAC: `approveHash` is of the token in the QR code (it lets a signed-in
  * teacher answer), `screenHash` of the one in the screen's HttpOnly cookie (it collects the session).
- * `code` is the short code both screens show for comparing; it opens nothing. No address and no User-Agent,
- * only the coarse device families. Old rows go with the notifications tick.
+ * `code` is the short code both screens show for comparing; it opens nothing. No readable address and no
+ * User-Agent, only the coarse device families. Old rows go with the notifications tick.
  */
 export const phoneSignIns = sqliteTable(
   'phone_sign_ins',
@@ -380,6 +380,10 @@ export const phoneSignIns = sqliteTable(
     approvedBy: text('approved_by').references(() => users.id),
     approverSessionId: text('approver_session_id'),
     approvedAt: integer('approved_at'),
+    /** The session the screen collected, so that the phone that said yes can end it ("Not my screen"). */
+    sessionId: text('session_id'),
+    /** Who asked, as an HMAC of the address key: only to cap the open requests of one address. */
+    addressHash: text('address_hash').notNull(),
     createdAt: integer('created_at').notNull(),
     expiresAt: integer('expires_at').notNull(),
   },

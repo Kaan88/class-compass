@@ -14,6 +14,7 @@ import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { describeDevice } from '../../lib/device.ts';
 import { isPinUnlocked, PIN_UNLOCK_MS, SESSION_IDLE_MS } from '../../lib/http.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
+import { endPhoneApprovals } from './phoneApprovals.ts';
 import { recordSignInEvent } from './signInAlerts.ts';
 import { passwordBlocked } from './signInPolicy.ts';
 
@@ -245,6 +246,7 @@ export function endOwnSession(deps: AppDeps, user: UserRow, current: SessionRow,
     const row = deps.db.select().from(sessions).where(and(eq(sessions.id, sessionId), liveUserSessions(user.id, now))).get();
     if (!row) throw notFound('Session');
     revokeSession(deps.db, row.id, now);
+    endPhoneApprovals(deps.db, user.id);
     audit(deps.db, actorFor(user), { action: 'auth.session_end', entity: 'user', entityId: user.id, before: describeForAudit(row) }, now);
   });
 }
@@ -262,6 +264,7 @@ export function endOtherOwnSessions(deps: AppDeps, user: UserRow, current: Sessi
       .set({ revokedAt: now })
       .where(and(liveUserSessions(user.id, now), ne(sessions.id, current.id)))
       .run().changes;
+    endPhoneApprovals(deps.db, user.id);
     if (ended > 0) audit(deps.db, actorFor(user), { action: 'auth.sessions_end_others', entity: 'user', entityId: user.id, after: { count: ended } }, now);
     return ended;
   });
@@ -272,6 +275,7 @@ export function revokeAllUserSessions(db: Db, userId: string, now: number, excep
     ? and(eq(sessions.userId, userId), isNull(sessions.revokedAt), ne(sessions.id, exceptSessionId))
     : and(eq(sessions.userId, userId), isNull(sessions.revokedAt));
   db.update(sessions).set({ revokedAt: now }).where(cond).run();
+  endPhoneApprovals(db, userId);
 }
 
 /**
@@ -376,6 +380,7 @@ export async function setPin(deps: AppDeps, user: UserRow, session: SessionRow, 
   tx(deps.db, () => {
     assertAccountStillAsVerified(deps.db, user, session, now);
     deps.db.update(users).set({ pinHash, updatedAt: now }).where(eq(users.id, user.id)).run();
+    endPhoneApprovals(deps.db, user.id);
     audit(deps.db, actorFor(user), { action: 'auth.pin_set', entity: 'user', entityId: user.id }, now);
   });
 }

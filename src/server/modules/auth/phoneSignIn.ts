@@ -13,12 +13,14 @@
  * proof that the person is there (`proofFor`), because a new session outlives the moment somebody holds an
  * unlocked phone. Everything is checked again in the transaction that writes the yes, and once more when the
  * screen collects: the switch, the account, and that the phone's session is still live, so ending it, a
- * password reset or a deactivation in between ends the sign-in too.
+ * password reset or a deactivation in between ends the sign-in too. A yes lives ten seconds, and everything
+ * that takes an account back ends it (`endPhoneApprovals`). The phone that said yes sees whether the screen
+ * signed in and can end exactly that session; nobody else can ask, and no other session can be reached.
  *
  * Every refusal of a token or secret (unknown, used, expired, of another browser) is the same answer.
  */
 import crypto from 'node:crypto';
-import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { PHONE_APPROVE_PATH } from '../../../shared/contracts/phoneSignIn.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { phoneSignIns, sessions, users } from '../../db/schema.ts';
@@ -29,25 +31,38 @@ import { describeDevice } from '../../lib/device.ts';
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import { signInCodesLocked } from './emailSignIn.ts';
-import { actorFor, assertLoginNotLocked, assertReauth, createSession, isFreshEmailSession, isUserSessionLive, SESSION_ABSOLUTE_MS, unlockPin, type LoginResult } from './service.ts';
+import { actorFor, assertLoginNotLocked, assertReauth, createSession, isFreshEmailSession, isUserSessionLive, revokeSession, SESSION_ABSOLUTE_MS, unlockPin, type LoginResult } from './service.ts';
 import { recordSignInEvent } from './signInAlerts.ts';
 
 /** How long a QR code works, from the moment it is shown until the screen has its session. */
 export const PHONE_SIGN_IN_MS = 2 * 60_000;
-/** Open requests of the whole school at once; more are refused, so nobody can fill the table. */
+/**
+ * How long a yes waits for its screen. A screen polls every 2 seconds and gives a silent poll up after 5, so
+ * a slow one still collects; one that was offline longer has to show a new code, and says so.
+ */
+export const PHONE_APPROVAL_MS = 10_000;
+/** Open requests of all addresses at once; more are refused, so nobody can fill the table. */
 export const PHONE_MAX_OPEN = 200;
-/** New QR codes per address in 15 minutes (a school's screens share one address). */
-export const PHONE_STARTS_PER_ADDRESS = 60;
-/** Polls per address and minute: thirty a minute from each of about thirty screens. */
-export const PHONE_POLLS_PER_ADDRESS = 900;
+/** Open requests per address: 40 boards of a school behind one address, and one phone cannot use up the 200. */
+export const PHONE_MAX_OPEN_PER_ADDRESS = 40;
+/** New QR codes per address in 15 minutes: three for each of those 40 boards. */
+export const PHONE_STARTS_PER_ADDRESS = 120;
+/** Polls per address and minute: 40 boards at 30 a minute, and some room. */
+export const PHONE_POLLS_PER_ADDRESS = 1500;
+/** Looking, yes and no from the phones of one address in 15 minutes: 40 teachers on the school's network, six each. */
+export const PHONE_ANSWERS_PER_ADDRESS = 240;
+/** After a yes the phone asks every 2 seconds for at most about ten seconds. */
+export const PHONE_OUTCOMES_PER_ADDRESS = 1200;
 /** Screens one account may sign in within `ACCOUNT_WINDOW_MS`, whatever phone or address it uses. */
 export const PHONE_APPROVALS_PER_ACCOUNT = 10;
 const ACCOUNT_WINDOW_MS = 15 * 60_000;
 /**
- * The short code: digits and consonants that cannot be taken for one another across a room (no 0/O, 1/I/L,
- * 5/S, 8/B, 2/Z), none that Turkish lacks, and no vowels, so it never spells a word on a classroom screen.
+ * The short code: ten characters that stay apart from five metres. Of the digits and consonants without the
+ * usual pairs (0/O, 1/I/L, 5/S, 8/B, 2/Z), drawn in the fonts of the page and blurred, these ten lie furthest
+ * apart; H/N/M/K/R, F/P and T/Y run together, so one of each is kept at most. None that Turkish lacks and no
+ * vowels, so no words. 10,000 codes: enough, because a code opens nothing and at most 200 are open at once.
  */
-export const PHONE_CODE_ALPHABET = 'CDFHJKMNPRTVY34679';
+export const PHONE_CODE_ALPHABET = 'CDFJMVY479';
 export const PHONE_CODE_LENGTH = 4;
 
 export const phoneSignInEnabled = (db: Db): boolean => getSchoolSettings(db).phoneSignIn;
@@ -91,7 +106,7 @@ function openByToken(deps: AppDeps, token: string, now: number): Row {
 }
 
 // ---------------------------------------------------------------- the screen
-export function startPhoneSignIn(deps: AppDeps & { userAgent?: string | null }, previousSecret: string | undefined) {
+export function startPhoneSignIn(deps: AppDeps & { ip: string; userAgent?: string | null }, previousSecret: string | undefined) {
   assertEnabled(deps.db);
   const { db } = deps;
   const now = deps.now();
@@ -103,8 +118,10 @@ export function startPhoneSignIn(deps: AppDeps & { userAgent?: string | null }, 
     // One open request per browser: a new code ends the one before it.
     const previous = byScreen(deps, previousSecret);
     if (previous?.status === 'pending') db.delete(phoneSignIns).where(eq(phoneSignIns.id, previous.id)).run();
-    const open = db.select({ n: sql<number>`count(*)` }).from(phoneSignIns).where(and(inArray(phoneSignIns.status, OPEN), gt(phoneSignIns.expiresAt, now))).get()!.n;
-    if (open >= PHONE_MAX_OPEN) throw new AppError('RATE_LIMITED', 'Too many sign-ins are waiting. Try again in a few minutes.');
+    const addressHash = tokenHash(deps.config.SECRET_PEPPER, `phone-address:${deps.ip}`);
+    const isOpen = and(inArray(phoneSignIns.status, OPEN), gt(phoneSignIns.expiresAt, now));
+    const open = (more?: SQL) => db.select({ n: sql<number>`count(*)` }).from(phoneSignIns).where(and(isOpen, more)).get()!.n;
+    if (open(eq(phoneSignIns.addressHash, addressHash)) >= PHONE_MAX_OPEN_PER_ADDRESS || open() >= PHONE_MAX_OPEN) throw new AppError('RATE_LIMITED', 'Too many sign-ins are waiting. Try again in a few minutes.');
     const id = newId();
     const code = makeCode(db, now);
     db.insert(phoneSignIns)
@@ -115,6 +132,7 @@ export function startPhoneSignIn(deps: AppDeps & { userAgent?: string | null }, 
         code,
         deviceBrowser: browser,
         deviceOs: os,
+        addressHash,
         createdAt: now,
         expiresAt: now + PHONE_SIGN_IN_MS,
       })
@@ -122,6 +140,9 @@ export function startPhoneSignIn(deps: AppDeps & { userAgent?: string | null }, 
     return { requestId: id, secret, link: `${deps.config.origins.main}${PHONE_APPROVE_PATH}#t=${token}`, code, expiresInMs: PHONE_SIGN_IN_MS };
   });
 }
+
+/** A yes whose ten seconds, and the code's two minutes, are not over. */
+const isCollectable = (row: Row, now: number) => row.status === 'approved' && row.approvedAt! + PHONE_APPROVAL_MS > now && row.expiresAt > now;
 
 type Collected = { status: 'waiting' } | { status: 'denied' } | { status: 'signed_in'; signedIn: LoginResult };
 
@@ -140,9 +161,11 @@ export function collectPhoneSignIn(deps: AppDeps & { userAgent?: string | null }
     if (row.status === 'pending') return { status: 'waiting' };
     db.update(phoneSignIns).set({ status: 'used' }).where(eq(phoneSignIns.id, row.id)).run();
     if (row.status === 'denied') return { status: 'denied' };
+    if (!isCollectable(row, now)) return null;
     const user = db.select().from(users).where(eq(users.id, row.approvedBy!)).get();
     if (!user || !mayUse(user) || !isUserSessionLive(db, user.id, row.approverSessionId!, now)) return null;
     const { session, token } = createSession(deps, { kind: 'user', userId: user.id }, now, SESSION_ABSOLUTE_MS, 'phone');
+    db.update(phoneSignIns).set({ sessionId: session.id }).where(eq(phoneSignIns.id, row.id)).run();
     audit(db, actorFor(user), { action: 'auth.login', entity: 'user', entityId: user.id, after: { method: 'phone' } }, now);
     return { status: 'signed_in', signedIn: { user, session, token } };
   });
@@ -150,15 +173,30 @@ export function collectPhoneSignIn(deps: AppDeps & { userAgent?: string | null }
   return result;
 }
 
-/** The page is left or asks for a new code. Only its own, still open request; true when there was one. */
+/**
+ * The page is left, asks for a new code, or gives up. Only its own request; true when there was one. The
+ * answer that carried the session can get lost on the way: the screen still has its secret then (a session
+ * that arrives clears it), says that nobody was signed in, and its cancel makes that true.
+ */
 export function cancelPhoneSignIn(deps: AppDeps, secret: string | undefined, requestId: string): boolean {
   assertEnabled(deps.db);
-  const row = byScreen(deps, secret);
-  if (!row || !timingSafeEqualStr(row.id, requestId)) return false;
-  if (row.status === 'pending') deps.db.delete(phoneSignIns).where(eq(phoneSignIns.id, row.id)).run();
-  // After a yes the screen has not collected, too: nobody is in front of it any more. The row stays for the account's count.
-  else if (row.status === 'approved') deps.db.update(phoneSignIns).set({ status: 'used' }).where(eq(phoneSignIns.id, row.id)).run();
-  else return false;
+  return tx(deps.db, () => {
+    const row = byScreen(deps, secret);
+    if (!row || !timingSafeEqualStr(row.id, requestId)) return false;
+    if (row.status === 'pending') deps.db.delete(phoneSignIns).where(eq(phoneSignIns.id, row.id)).run();
+    // After a yes the screen has not collected, too: nobody is in front of it any more. The row stays for the account's count.
+    else if (row.status === 'approved') deps.db.update(phoneSignIns).set({ status: 'used' }).where(eq(phoneSignIns.id, row.id)).run();
+    else if (!endMadeSession(deps.db, row, deps.now(), 'screen')) return false;
+    return true;
+  });
+}
+
+/** Ends the session this request made, if it still works; never another one. Inside the caller's transaction. */
+function endMadeSession(db: Db, row: Row, now: number, by: 'phone' | 'screen'): boolean {
+  if (!row.sessionId || !isUserSessionLive(db, row.approvedBy!, row.sessionId, now)) return false;
+  revokeSession(db, row.sessionId, now);
+  const user = db.select().from(users).where(eq(users.id, row.approvedBy!)).get()!;
+  audit(db, actorFor(user), { action: 'auth.phone_undo', entity: 'user', entityId: user.id, after: { browser: row.deviceBrowser, os: row.deviceOs, by, signedIn: true } }, now);
   return true;
 }
 
@@ -191,9 +229,16 @@ export function inspectPhoneSignIn(deps: AppDeps, user: UserRow, session: Sessio
   return { code: row.code, browser: row.deviceBrowser, os: row.deviceOs, requestedAt: row.createdAt, expiresInMs: row.expiresAt - now, proof: proofFor(user, session, now) };
 }
 
-function assertAccountMayApprove(db: Db, userId: string, now: number) {
-  assertLoginNotLocked(db, userId, now);
-  if (signInCodesLocked(db, userId, now)) throw new AppError('RATE_LIMITED', 'Too many attempts. Try again later.');
+/**
+ * The locks on wrong passwords and codes stop only a yes that rests on the password. Anybody who knows the
+ * username sets them off at the sign-in page, so a pupil could otherwise block the teacher's phone; the PIN
+ * and a fresh sign-in are not what was guessed there, and the PIN has its own pause.
+ */
+function assertAccountMayApprove(db: Db, userId: string, proof: Proof, now: number) {
+  if (proof === 'password') {
+    assertLoginNotLocked(db, userId, now);
+    if (signInCodesLocked(db, userId, now)) throw new AppError('RATE_LIMITED', 'Too many attempts. Try again later.');
+  }
   const recent = db
     .select({ n: sql<number>`count(*)` })
     .from(phoneSignIns)
@@ -213,8 +258,8 @@ export async function approvePhoneSignIn(deps: AppDeps, user: UserRow, session: 
     refuse(deps, user, shown, 'wrong_code');
     throw notWorking();
   }
-  assertAccountMayApprove(db, user.id, deps.now());
   const proof = proofFor(user, session, deps.now());
+  assertAccountMayApprove(db, user.id, proof, deps.now());
   if (proof === 'pin') {
     if (!input.pin) throw invalid('Type your PIN', { reason: 'PHONE_PIN_NEEDED' });
     // The PIN's own count, pause and sign-out (PIN-7) guard a phone somebody else is holding.
@@ -231,7 +276,7 @@ export async function approvePhoneSignIn(deps: AppDeps, user: UserRow, session: 
     if (!freshUser || !mayUse(freshUser) || !freshSession || !isUserSessionLive(db, user.id, session.id, now)) throw new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.');
     if (freshUser.pinHash !== user.pinHash || freshUser.passwordHash !== user.passwordHash) throw new AppError('CONFLICT', 'The account was changed meanwhile. Try again.', { reason: 'ACCOUNT_CHANGED' });
     assertPhone(freshSession);
-    assertAccountMayApprove(db, user.id, now);
+    assertAccountMayApprove(db, user.id, proof, now);
     db.update(phoneSignIns).set({ status: 'approved', approvedBy: user.id, approverSessionId: session.id, approvedAt: now }).where(eq(phoneSignIns.id, row.id)).run();
     audit(db, actorFor(user), { action: 'auth.phone_approve', entity: 'user', entityId: user.id, after: { browser: row.deviceBrowser, os: row.deviceOs } }, now);
   });
@@ -250,6 +295,43 @@ function refuse(deps: AppDeps, user: UserRow, row: Row, why: 'no' | 'wrong_code'
 export function denyPhoneSignIn(deps: AppDeps, user: UserRow, token: string) {
   assertEnabled(deps.db);
   refuse(deps, user, openByToken(deps, token, deps.now()), 'no');
+}
+
+// ---------------------------------------------------------------- after the yes
+export type PhoneOutcome = 'waiting' | 'signed_in' | 'not_signed_in' | 'signed_out';
+
+/** The request this very phone session said yes to. Any other token, person or session: the one answer. */
+function ownApproval(deps: AppDeps, user: UserRow, session: SessionRow, token: string): Row {
+  const row = deps.db
+    .select()
+    .from(phoneSignIns)
+    .where(and(eq(phoneSignIns.approveHash, tokenHash(deps.config.SECRET_PEPPER, token)), eq(phoneSignIns.approvedBy, user.id), eq(phoneSignIns.approverSessionId, session.id)))
+    .get();
+  if (!row) throw notWorking();
+  return row;
+}
+
+/** What became of the yes: only for the phone that gave it, and only about the session it made. */
+export function phoneSignInOutcome(deps: AppDeps, user: UserRow, session: SessionRow, token: string): PhoneOutcome {
+  assertEnabled(deps.db);
+  const row = ownApproval(deps, user, session, token);
+  const now = deps.now();
+  if (row.sessionId) return isUserSessionLive(deps.db, user.id, row.sessionId, now) ? 'signed_in' : 'signed_out';
+  return isCollectable(row, now) ? 'waiting' : 'not_signed_in';
+}
+
+/** "Not my screen: sign it out": takes the yes back, or ends the session it made. No proof: it only takes away. */
+export function undoPhoneSignIn(deps: AppDeps, user: UserRow, session: SessionRow, token: string): PhoneOutcome {
+  assertEnabled(deps.db);
+  return tx(deps.db, () => {
+    const row = ownApproval(deps, user, session, token);
+    const now = deps.now();
+    if (row.status === 'approved') {
+      deps.db.update(phoneSignIns).set({ status: 'used' }).where(eq(phoneSignIns.id, row.id)).run();
+      audit(deps.db, actorFor(user), { action: 'auth.phone_undo', entity: 'user', entityId: user.id, after: { browser: row.deviceBrowser, os: row.deviceOs, by: 'phone', signedIn: false } }, now);
+    } else endMadeSession(deps.db, row, now, 'phone');
+    return phoneSignInOutcome(deps, user, session, token);
+  });
 }
 
 // ---------------------------------------------------------------- housekeeping

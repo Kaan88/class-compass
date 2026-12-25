@@ -3054,6 +3054,7 @@ export const tr = {
   'audit.action.auth.passkey_remove_admin': 'Geçiş anahtarları yönetici tarafından kaldırıldı',
   'audit.action.auth.phone_approve': 'Bir ekrandaki giriş telefondan onaylandı',
   'audit.action.auth.phone_deny': 'Bir ekrandaki giriş telefondan reddedildi',
+  'audit.action.auth.phone_undo': 'Bir ekrandaki giriş geri alındı',
   'audit.action.auth.session_end': 'Kendi oturumlarından biri Profil’den kapatıldı',
   'audit.action.auth.sessions_end_others': 'Diğer oturumların hepsi Profil’den kapatıldı',
   'audit.action.auth.method_change': 'Giriş yöntemi değiştirildi',

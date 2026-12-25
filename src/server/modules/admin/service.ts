@@ -16,6 +16,7 @@ import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { applyAdminPasswordReset } from '../auth/passwordReset.ts';
 import { createUser, insertUser, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions } from '../auth/service.ts';
 import { applyEmailChange, emailLinkEnabled, inviteStatus, issueInvite, revokeEmailLinks, revokeInvite, sendPolicyCode, usePolicyCode } from '../auth/emailSignIn.ts';
+import { endPhoneApprovals } from '../auth/phoneApprovals.ts';
 import { endAllPhoneSignIns, phoneSignInEnabled } from '../auth/phoneSignIn.ts';
 import { emailLinkRequired, passwordBlocked, passwordsOff } from '../auth/signInPolicy.ts';
 import { invalidatePendingRegistrations, passkeyCount, removeAllPasskeys } from '../auth/passkeys.ts';
@@ -262,6 +263,7 @@ export function setPasswordsOff(ctx: RequestContext, on: boolean, code: string |
         invalidateResetTokens(ctx.db, u.id, now);
         if (!hasPassword(u)) continue; // an email-link account already, or an invite that is still open
         ctx.db.update(users).set({ signInMethod: 'email_link', passwordHash: '', mustChangePassword: false, updatedAt: now }).where(eq(users.id, u.id)).run();
+        endPhoneApprovals(ctx.db, u.id); // the open sessions stay, a yes nobody has collected does not
         revokeAllUserMcpTokens(ctx.db, ctx.actor, u.id, now, 'method_change');
         audit(ctx.db, ctx.actor, { action: 'auth.method_change', entity: 'user', entityId: u.id, before: { method: 'password' }, after: { method: 'email_link', reason: 'school_policy' } }, now);
         converted += 1;

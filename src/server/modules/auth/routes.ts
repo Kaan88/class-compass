@@ -470,9 +470,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
       if (phone.cancelPhoneSignIn(ctx, req.cookies?.[phoneCookieName], input.requestId)) reply.clearCookie(phoneCookieName, phoneCookie);
       return { ok: true as const };
     },
-    { rateLimit: { max: 120, timeWindow: '15 minutes' } },
+    { rateLimit: { max: 2 * phone.PHONE_STARTS_PER_ADDRESS, timeWindow: '15 minutes' } },
   );
-  const phoneAnswerLimit = { rateLimit: { max: 60, timeWindow: '15 minutes' } };
+  const phoneAnswerLimit = { rateLimit: { max: phone.PHONE_ANSWERS_PER_ADDRESS, timeWindow: '15 minutes' } };
   route(app, deps, P.inspectPhoneSignIn, (ctx, input) => phone.inspectPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token), phoneAnswerLimit);
   route(
     app,
@@ -494,6 +494,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     },
     phoneAnswerLimit,
   );
+  route(app, deps, P.phoneSignInOutcome, (ctx, input) => ({ outcome: phone.phoneSignInOutcome(ctx, requireUser(ctx), ctx.session!, input.token) }), {
+    rateLimit: { max: phone.PHONE_OUTCOMES_PER_ADDRESS, timeWindow: '15 minutes' },
+  });
+  route(app, deps, P.undoPhoneSignIn, (ctx, input) => ({ outcome: phone.undoPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token) }), phoneAnswerLimit);
   route(app, deps, C.switchToPassword, (ctx, input) =>
     email.switchToPassword(ctx, requireUser(ctx), ctx.session!, input.newPassword, svc.isFreshEmailSession(ctx.session!, ctx.now())),
   );

@@ -33,6 +33,7 @@ import { audit } from '../../lib/audit.ts';
 import type { AppDeps, UserRow } from '../../lib/context.ts';
 import { openSecret, sealSecret } from '../../lib/crypto.ts';
 import type { AppError } from '../../lib/errors.ts';
+import { endPhoneApprovals } from './phoneApprovals.ts';
 import { actorFor, createSession, invalidateResetTokens, passwordNotSet, SESSION_ABSOLUTE_MS } from './service.ts';
 import { passwordlessAllowed } from './signInPolicy.ts';
 
@@ -145,6 +146,7 @@ function signInAccount(deps: AppDeps, provider: Provider, user: UserRow, claims:
       .where(and(eq(oneTimeTokens.kind, 'invite'), eq(oneTimeTokens.userId, user.id), isNull(oneTimeTokens.usedAt), isNull(oneTimeTokens.revokedAt)))
       .run();
     invalidateResetTokens(deps.db, user.id, now);
+    endPhoneApprovals(deps.db, user.id);
     audit(deps.db, actor, { action: 'auth.invite_accept', entity: 'user', entityId: user.id, after: { method: provider.key, emailVerified: true } }, now);
   }
   if (Object.keys(patch).length)

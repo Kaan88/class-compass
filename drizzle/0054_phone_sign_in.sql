@@ -9,6 +9,8 @@ CREATE TABLE `phone_sign_ins` (
 	`approved_by` text,
 	`approver_session_id` text,
 	`approved_at` integer,
+	`session_id` text,
+	`address_hash` text NOT NULL,
 	`created_at` integer NOT NULL,
 	`expires_at` integer NOT NULL,
 	FOREIGN KEY (`approved_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
