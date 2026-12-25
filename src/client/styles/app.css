@@ -76,6 +76,19 @@ h3 {
   outline: 4px solid var(--cc-focus);
   outline-offset: 2px;
 }
+/* S57 (D-324): a control on a theme scene, or at the edge of a card on it, has its ring partly on the picture: the
+   ring then stands on a halo of the surface colour, 2px wider than itself on both sides, so no picture shows under or
+   right beside it. On a toast (its fill is the text colour, and so may be the ring's) the halo keeps the ring visible.
+   A shadow takes no room, follows the control's corners, and forced colours drop it and keep the outline. A control
+   with a shadow of its own names it in --cc-own-shadow (never inherited), which is drawn with the halo. */
+@property --cc-own-shadow {
+  syntax: '*';
+  inherits: false;
+}
+html[data-scene] :is(:focus-visible, [data-focus-visible]):not(.cc-tabs, .cc-tabpanel, .cc-dialog, .cc-popover__body, .cc-dnd__indicator),
+.cc-toast :is(:focus-visible, [data-focus-visible]) {
+  box-shadow: 0 0 0 8px var(--cc-surface), var(--cc-own-shadow, 0 0 transparent);
+}
 a {
   color: var(--cc-accent-strong);
   text-underline-offset: 3px;
@@ -293,7 +306,8 @@ a {
   font-size: 1.15rem;
   font-weight: 700;
   text-decoration: none;
-  box-shadow: var(--cc-shadow);
+  --cc-own-shadow: var(--cc-shadow);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-menu-tile svg {
   width: 2rem;
@@ -1799,6 +1813,11 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
 }
 :is(.cc-lesson-box, .cc-student-card, .cc-classroom-bar, .cc-modal):has(:focus-visible) > .cc-frame--over {
   opacity: 0;
+}
+/* The box under or beside it draws its frame over the gap too, where the ring is: what holds the focus lies above it (S57). */
+:is(.cc-class-switcher, .cc-lesson-box):has(:focus-visible) {
+  position: relative;
+  z-index: 1;
 }
 /* Room for the overlays: the board's rows scroll, so they would clip what sticks out of the first row
    and the side boxes. The room is taken from the page's own padding and gap (negative margins), and
@@ -3446,6 +3465,14 @@ html:has(.cc-classroom) {
   margin-block: calc(2px + 0.1rem) 2px;
   border: 0;
   font-size: 0.6rem;
+}
+/* The name starts right at the lowest card's top edge. One pixel keeps the dots of Ö and İ off the border, and a corner no
+   wider than this keeps the first letter on the card where a theme's cards are rounder (S57: it reached the scene). */
+.cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card {
+  border-radius: min(var(--cc-radius-student), 0.75rem);
+}
+.cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card__name-text {
+  padding-top: 1px;
 }
 /* On the lowest cards the second line of a name runs right under the tag: the tag ends above the dots of Ö and İ. */
 .cc-lesson-board .cc-student-grid[data-corner][data-fit='snug'] .cc-student-card__tag {
@@ -5467,7 +5494,8 @@ html:has(.cc-classroom) {
    view at the bottom, beside the Save that was pressed) and the special pages (loading, link stopped,
    could not open, after Leave). */
 .cc-student__pill.cc-btn[aria-pressed='true'] {
-  box-shadow: 0 0 0 3px var(--cc-focus);
+  --cc-own-shadow: 0 0 0 3px var(--cc-focus);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-student__offline {
   display: flex;
@@ -7203,7 +7231,8 @@ li > .cc-admin-list {
 }
 .cc-avatar-choice[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: 0 0 0 3px var(--cc-accent-soft);
+  --cc-own-shadow: 0 0 0 3px var(--cc-accent-soft);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-avatar-choice:focus-visible {
   outline: 3px solid var(--cc-focus);
@@ -7250,7 +7279,8 @@ li > .cc-admin-list {
 }
 .cc-avatar-family[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: 0 0 0 3px var(--cc-accent-soft);
+  --cc-own-shadow: 0 0 0 3px var(--cc-accent-soft);
+  box-shadow: var(--cc-own-shadow);
   font-weight: var(--cc-weight-strong);
 }
 .cc-avatar-family:focus-visible {
@@ -8194,10 +8224,14 @@ html[data-cursor='off'] * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* An empty track is an outline on the card, never a filled bar: with a warm accent-soft it read as a full score (S57).
+   The line and the bar are 3:1 on the surface in every theme (border-strong and accent, checked with the tokens). */
 .cc-board__bar-track {
+  box-sizing: border-box;
   height: 60%;
   min-height: 0.8vh;
-  background: var(--cc-accent-soft);
+  background: var(--cc-surface);
+  border: max(1px, 0.15vh) solid var(--cc-border-strong);
   border-radius: var(--cc-radius-sm);
   overflow: hidden;
 }
@@ -8205,6 +8239,12 @@ html[data-cursor='off'] * {
   display: block;
   height: 100%;
   background: var(--cc-accent);
+}
+@media (forced-colors: active) {
+  .cc-board__bar {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }
 .cc-board__bar-value {
   font-weight: 800;
@@ -9452,7 +9492,8 @@ html[data-cursor='off'] * {
    whole card is the button (`aria-pressed` carries the state). */
 .cc-character-choices > .cc-btn[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  --cc-own-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-character-choice__art {
   position: relative;
@@ -9726,7 +9767,8 @@ html[data-cursor='off'] * {
    its circle and the word "Chosen". */
 .cc-points__choices .cc-btn[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  --cc-own-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-points__choice-art {
   position: relative;

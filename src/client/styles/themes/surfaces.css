@@ -99,8 +99,9 @@
   object-fit: cover;
   object-position: 50% var(--cc-strip-position);
   opacity: var(--cc-strip-strength);
-  /* Faded on all four edges, so the strip has no border on the page. */
-  mask-image: linear-gradient(to right, transparent, black 3rem, black calc(100% - 3rem), transparent), linear-gradient(to bottom, transparent, black 1.25rem, black calc(100% - 1.25rem), transparent);
+  /* Faded on all four edges, so the strip has no border on the page. The sides fade over a share of the width: a scene's
+     figures stand at its edges, and a fixed 3rem washed them out on a phone. */
+  mask-image: linear-gradient(to right, transparent, black min(3rem, 7%), black calc(100% - min(3rem, 7%)), transparent), linear-gradient(to bottom, transparent, black 1.25rem, black calc(100% - 1.25rem), transparent);
   mask-composite: intersect;
 }
 .cc-student-strip__mascot {

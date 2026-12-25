@@ -34,11 +34,11 @@ export function seededRandom(seed: number): () => number {
 // ---------------------------------------------------------------- the top band
 /**
  * The least free gap between two boxes of the bar that gets a band. The rule is "240 px of gap", raised to
- * the lowest value that keeps the bar plain on the 1536 px classroom display: with every quote of the day in
- * a class like "3-A English" the widest gap there is 326 px (D-326; a three-letter subject leaves 30 px more).
- * The picture in it is then 306 px wide, fades included.
+ * the lowest round value that keeps the bar plain on the 1536 px classroom display: with every quote of the day in
+ * a class like "3-A English" the widest gap there is 334 px (Explorer, whose borders are 1 px; D-326; a three-letter
+ * subject leaves 30 px more). The picture in it is then 316 px wide, fades included.
  */
-export const BAND_MIN_GAP = 330;
+export const BAND_MIN_GAP = 340;
 /** The picture fades in and out over this width at each end, inside the gap. */
 export const BAND_FADE = 48;
 /** Kept clear between the band and a text or control box. */

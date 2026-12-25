@@ -48,8 +48,11 @@ type BundleLike = Record<string, ChunkLike | AssetLike>;
 /** The most the built-in themes' critical pictures may weigh together in the worker's install (D-329). */
 export const THEME_PRECACHE_LIMIT = 1.5 * 1024 * 1024;
 
-/** The v1 mascots (S52, D-305): all of them, since Animal friends, Colourful classroom and packages draw them until S58a. */
-const isV1Mascot = (source: string) => /(?:^|\/)src\/client\/themes\/mascots\/[^/]+\.webp$/u.test(source.replace(/\\/gu, '/'));
+/**
+ * The v1 mascots (S52, D-305): all of them, since Animal friends, Colourful classroom and packages draw them until S58a.
+ * Compy's five poses are among them: they are Explorer's own pictures since S57a, and packages still borrow him.
+ */
+const isV1Mascot = (source: string) => /(?:^|\/)src\/client\/themes\/(?:mascots\/[^/]+|explorer\/pictures\/mascot\.[a-z]+)\.webp$/u.test(source.replace(/\\/gu, '/'));
 
 /**
  * The theme pictures installed with the worker (S56e, D-329): the v1 mascots, and of every built-in picture

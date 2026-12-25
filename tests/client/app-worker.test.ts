@@ -3,7 +3,7 @@
  * which requests it answers, that it never caches or answers an API request, how it versions its
  * caches, and how the build turns it into a classic script with the build's file list.
  */
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -372,16 +372,20 @@ describe('the build of the worker (D-190)', () => {
   };
   const pictures = (list: string[]) => list.filter((f) => f.endsWith('.webp'));
 
-  it('precaches every S52 mascot while v1 themes draw them, whatever else is an asset (with no theme pictures yet)', () => {
-    const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
-    const files = readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files.length).toBeGreaterThan(0);
-    const withMascots = Object.assign({ ...bundle }, ...files.map((f) => picture(`src/client/themes/mascots/${f}`)), picture('src/client/themes/flags/tr-wave-96.webp'), picture('src/client/other.webp'));
-    expect(pictures(precacheList(withMascots))).toEqual(files.map((f) => `/assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`).sort());
+  it('precaches all 15 poses of the S52 mascots while v1 themes and packages draw them, whatever else is an asset', () => {
+    const poses = ['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'];
+    // Compy's are Explorer's own pictures since S57a: a package based on Explorer, or with `mascotFrom`, still draws all five.
+    const names = [...poses.map((p) => `explorer/pictures/mascot.${p}`), ...['findik', 'yildiz'].flatMap((m) => poses.map((p) => `mascots/${m}-${p}`))];
+    expect(names).toHaveLength(15);
+    const themes = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes');
+    for (const n of names) expect(existsSync(join(themes, `${n}.webp`)), n).toBe(true);
+    expect(readdirSync(join(themes, 'mascots')).filter((f) => f.endsWith('.webp')).sort(), 'no other v1 mascot').toEqual(names.filter((n) => n.startsWith('mascots/')).map((n) => `${n.slice('mascots/'.length)}.webp`).sort());
+    const withMascots = Object.assign({ ...bundle }, ...names.map((n) => picture(`src/client/themes/${n}.webp`)), picture('src/client/themes/explorer/pictures/texture.webp'), picture('src/client/themes/flags/tr-wave-96.webp'), picture('src/client/other.webp'));
+    expect(pictures(precacheList(withMascots))).toEqual(names.map((n) => `/assets/${n.slice(n.lastIndexOf('/') + 1)}-Ab1_x.webp`).sort());
   });
 
   it('precaches the critical set of every picture theme, told apart by source path, and none of its other pictures (S56e, D-329)', () => {
-    const themes = ['explorer', 'deepsea'];
+    const themes = ['arena', 'deepsea'];
     const critical = ['scene.back', 'pattern', 'frame.cornerAccent', 'mascot.idle'];
     const other = ['scene.strip', 'texture', 'topBand', 'mascot.cheer', 'illustration.endLesson', 'counter.empty', 'ambient.sprites.0', 'celebration.sprites.3'];
     const all = Object.assign({ ...bundle }, ...themes.flatMap((t) => [...critical, ...other].map((s) => picture(`src/client/themes/${t}/pictures/${s}.webp`, 1000, t))));

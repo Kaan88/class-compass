@@ -33,8 +33,9 @@ describe('bandGap (THM-8: the band only in a free zone of the top bar)', () => {
     expect(gap).toEqual({ left: 480 + BAND_CLEAR, width: 420 - 2 * BAND_CLEAR });
   });
 
-  it('is plain below its least gap, which is wider than any gap on the 1536 px display (326 px, D-326)', () => {
-    expect(BAND_MIN_GAP).toBeGreaterThan(326);
+  it('is plain below its least gap, which is wider than any gap on the 1536 px display (334 px, D-326)', () => {
+    // Explorer's bar, whose borders are 1 px (the other themes' widest gap is 326 px).
+    expect(BAND_MIN_GAP).toBeGreaterThan(334);
     expect(BAND_FADE).toBeGreaterThanOrEqual(48);
     const bar = (free: number) => bandGap(1536, [
       { left: 0, right: 600 },
