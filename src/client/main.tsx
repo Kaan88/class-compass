@@ -19,6 +19,13 @@ import { PUBLIC_PATHS } from './routes/guards.ts';
 import './styles/app.css';
 import { installSoundUnlock, installThemeStyles } from './themes/index.tsx';
 
+// The app's scripts are here, so index.html may reload the page again if a later load loses one (D-361).
+try {
+  sessionStorage.removeItem('cc-start-retry');
+} catch {
+  // No storage (blocked by the browser): index.html does not reload either.
+}
+
 // Theme tokens are generated from the theme registry (D-070) before anything renders.
 installThemeStyles();
 installSoundUnlock();

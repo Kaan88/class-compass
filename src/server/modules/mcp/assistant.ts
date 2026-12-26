@@ -22,6 +22,7 @@ import { pii } from '../../../shared/contracts/define.ts';
 import { ASSISTANT_ATTACHMENT_REF, PSEUDONYM_TEXT } from '../../../shared/assistantChat.ts';
 import { LOCALES, type Locale } from '../../../shared/languages.ts';
 import { scopesForRole, type AiPrivacyMode } from '../../../shared/mcp.ts';
+import { isSkeletonTheme, SELECTABLE_THEME_KEYS } from '../../../shared/themes.ts';
 import type { Db } from '../../db/client.ts';
 import type { UserRow } from '../../lib/context.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -84,7 +85,9 @@ export const THEMING_PARTS = {
 const readThemingGuide: McpTool = {
   name: 'read_theming_guide',
   description:
-    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, SVG allow-list, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (optional scene, frame, ambient snow or leaves, sets), or "example" with exampleKey (a complete valid package: ocean, peppermint-snow-day, or a built-in theme explorer, animals, classroom) to start from. Use theme_schema for the exact JSON Schema and validate_theme before import_theme_draft. No school data.',
+    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, SVG allow-list, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (optional scene, frame, ambient snow or leaves, sets), or "example" with exampleKey (a complete valid package: ocean, peppermint-snow-day, or a built-in theme ' +
+    SELECTABLE_THEME_KEYS.join(', ') +
+    ') to start from. Use theme_schema for the exact JSON Schema and validate_theme before import_theme_draft. No school data.',
   scope: null,
   role: 'any',
   readOnly: true,
@@ -95,8 +98,10 @@ const readThemingGuide: McpTool = {
     const { part, exampleKey } = input as { part: keyof typeof THEMING_PARTS | 'example'; exampleKey?: string };
     if (part === 'example') {
       const key = exampleKey ?? 'ocean';
-      const pkg = exampleKeys().includes(key) ? readExample(key) : null;
-      if (!pkg) throw new AppError('NOT_FOUND', `No example package "${key}". Examples: ${exampleKeys().join(', ')}`);
+      // Hidden skeletons are not offered as a starting point (S56g, D-321).
+      const offered = exampleKeys().filter((k) => !isSkeletonTheme(k));
+      const pkg = offered.includes(key) ? readExample(key) : null;
+      if (!pkg) throw new AppError('NOT_FOUND', `No example package "${key}". Examples: ${offered.join(', ')}`);
       return pkg;
     }
     const doc = allResources().find((x) => x.name === 'theming-guide');

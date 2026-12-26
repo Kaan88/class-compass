@@ -94,6 +94,8 @@ export function rolloverApply(ctx: RequestContext, input: Input & { confirm: str
           timezone: old.timezone ?? undefined,
           soundsEnabled: old.soundsEnabled,
           animationsEnabled: old.animationsEnabled,
+          // Simple look goes with the class into the new year like its sounds and motion (S56f, D-330).
+          simpleLook: old.simpleLook,
         });
         classesCreated += 1;
         if (input.copyAssignments) {

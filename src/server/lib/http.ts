@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Access, Endpoint } from '../../shared/contracts/define.ts';
 import { sessions, users } from '../db/schema.ts';
+import { addressKey } from './address.ts';
 import { AppError } from './errors.ts';
 import { tokenHash } from './crypto.ts';
 import type { Actor, AppDeps, DisplayPrincipal, McpPrincipal, RequestContext, ScorerPrincipal, SessionRow, StudentPrincipal, UserRow } from './context.ts';
@@ -104,7 +105,11 @@ export function bearerOf(req: FastifyRequest): string | null {
 /** The User-Agent header, or null. */
 export const userAgentOf = (req: FastifyRequest): string | null => (typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null);
 
+/** Where a request comes from, only as the key of per-address limits: an IPv6 address counts as its /64 (`addressKey`). */
 export function clientIp(deps: AppDeps, req: FastifyRequest): string {
+  return addressKey(rawAddress(deps, req));
+}
+function rawAddress(deps: AppDeps, req: FastifyRequest): string {
   if (deps.config.TRUST_PROXY) {
     const cf = req.headers['cf-connecting-ip'];
     if (typeof cf === 'string' && cf) return cf;
@@ -220,7 +225,7 @@ export function allowedOrigins(deps: AppDeps, originClass: OriginClass): string[
 }
 
 function enforceAccess(deps: AppDeps, access: Access, ctx: RequestContext, opts: AccessOptions = {}): void {
-  if (access === 'public' || access === 'oauth') return;
+  if (access === 'public' || access === 'oauth' || access === 'emailLink') return;
   if (access === 'student') {
     if (!ctx.student) throw new AppError('UNAUTHENTICATED', 'Student link session required');
     return;
@@ -320,6 +325,12 @@ export function contextFor(deps: AppDeps, req: FastifyRequest, access: Access, o
     // prove themselves with PKCE, codes and refresh tokens), so no CSRF header. A browser page on another
     // site still may not post here: an Origin header on a POST must be the main origin.
     if (MUTATING.has(req.method)) enforceMcpOrigin(deps, req);
+    return { ...deps, ip: clientIp(deps, req), session: null, user: null, student: null, scorer: null, display: null, actor: { type: 'system', id: null } };
+  }
+  if (access === 'emailLink') {
+    // A signed link from an email (S56i, D-352): the token is the only credential, so nothing is ambient to
+    // protect. No cookie is read and no CSRF header is asked for: an RFC 8058 one-click POST comes from the
+    // mail provider's server (or a webmail page on its own origin) without one.
     return { ...deps, ip: clientIp(deps, req), session: null, user: null, student: null, scorer: null, display: null, actor: { type: 'system', id: null } };
   }
   enforceCsrf(deps, req, opts.originClass ?? 'main');

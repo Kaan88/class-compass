@@ -30,6 +30,12 @@ export interface DisplayState {
    * and pattern, without a scene behind tables and forms.
    */
   classScreen: boolean;
+  /**
+   * The class's Simple look (S56a model, D-323; the switch and its value come with S56f, D-330): tones
+   * any picture theme down to Calm (`useDecoLevel`). Mirrored as `<html data-deco="simple">`; v1 themes
+   * draw the same either way.
+   */
+  simpleLook: boolean;
 }
 
 const SOUND_KEY = 'cc.deviceSounds';
@@ -41,7 +47,7 @@ function readDeviceSounds(): boolean {
   }
 }
 
-let state: DisplayState = { theme: DEFAULT_THEME, classAnimations: true, classSounds: true, deviceSounds: true, soundVolume: 80, timeUpSound: 'voice', timeUpClip: false, textScale: 100, locale: 'en', classScreen: false };
+let state: DisplayState = { theme: DEFAULT_THEME, classAnimations: true, classSounds: true, deviceSounds: true, soundVolume: 80, timeUpSound: 'voice', timeUpClip: false, textScale: 100, locale: 'en', classScreen: false, simpleLook: false };
 let initialised = false;
 const listeners = new Set<() => void>();
 
@@ -51,6 +57,9 @@ function apply() {
   html.dataset.theme = state.theme;
   html.dataset.motion = state.classAnimations ? 'on' : 'off';
   html.dataset.sounds = state.classSounds && state.deviceSounds ? 'on' : 'off';
+  // S56a (D-323): the class's Simple look. Components gate their own slots (useDecoLevel); CSS may read
+  // this for engine rules, never as a blanket hide.
+  html.dataset.deco = state.simpleLook ? 'simple' : 'theme';
   html.lang = state.locale;
   html.style.setProperty('--cc-text-scale', String(Math.min(200, Math.max(80, state.textScale)) / 100));
   // For layout rules that only change at a large text size (the admin top bar on a phone, S14i).

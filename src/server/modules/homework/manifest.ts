@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { DEFAULT_HOMEWORK_STATUSES, HomeworkStatusSet } from '../../../shared/contracts/homework.ts';
 import { defineServerModule } from '../manifest.ts';
+import { homeworkCancel } from './lessonCancel.ts';
 import { registerHomeworkRoutes } from './routes.ts';
 import { homeworkSection as homeworkReportSection, homeworkTimeline } from './report.ts';
 import { homeworkSection } from './student.ts';
@@ -13,6 +14,7 @@ export const homeworkManifest = defineServerModule({
   key: 'homework',
   policyKey: 'homework',
   routes: registerHomeworkRoutes,
+  lessonCancel: homeworkCancel,
   reports: [
     {
       key: 'homework',

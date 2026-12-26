@@ -183,7 +183,7 @@ export function Dock({ items, context, lesson, onEnd }: { items: readonly BoxKey
   }, [expanded, itemsKey, locale]);
 
   return (
-    <nav className="cc-dock" aria-label={t('board.dock')} data-testid="lesson-dock" data-expanded={expanded ? '' : undefined} ref={navRef}>
+    <nav className="cc-dock" aria-label={t('board.dock')} data-testid="lesson-dock" data-expanded={expanded ? '' : undefined} data-cc-solid="" ref={navRef}>
       {/* The panels' buttons: part of the dock's own row on wider screens (display: contents); on a
           phone one line that folds the buttons that do not fit behind "More" (S23b, D-183). */}
       <div className="cc-dock__items" ref={rowRef}>

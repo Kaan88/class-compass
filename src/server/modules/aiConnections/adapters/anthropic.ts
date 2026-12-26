@@ -3,10 +3,15 @@
  * `x-api-key` and `anthropic-version`. Tools become Anthropic tools (`name`, `description`,
  * `input_schema`); tool results go back as `tool_result` blocks in a user turn (consecutive turns of
  * the same role are merged, as the API requires alternating roles).
+ *
+ * Thinking (D-358): a chosen level goes as `output_config: {effort}`, with `thinking: {type: 'adaptive'}` for a
+ * model whose capabilities list it (some models think only when it is there). The reply's thinking blocks
+ * then go back unchanged with its tool results (`thinkingTurn`), as Anthropic asks: all of them or none.
+ * Without a level nothing is added and no thinking is sent back.
  */
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
 import { refusalHint, refusedRequest, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
-import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
+import { toolCall, type Adapter, type ChatMessage, type StopReason, type ThinkingTurn, type ToolDefinition } from './types.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
 
@@ -17,7 +22,7 @@ interface Turn {
 }
 
 /** Anthropic names the field a refusal is about at the start of its sentence (`messages.3.content.0.text: ...`). */
-const LEADING_PATH = /^(?:messages|tools|system|model|max_tokens|tool_choice)(?:\.[a-z_0-9]{1,40}){0,8}/u;
+const LEADING_PATH = /^(?:messages|tools|system|model|max_tokens|tool_choice|output_config|thinking)(?:\.[a-z_0-9]{1,40}){0,8}/u;
 
 /**
  * The error of a refused request. A 400, 413 or 422 body (small, capped) is read for the server log
@@ -30,6 +35,18 @@ export const anthropicFailure = (res: AiHttpResponse): Promise<AiCallError> => r
 /** Anthropic's own format for a tool call id. */
 export const anthropicCallId = (id: string) => repairedCallId(id, (s) => /^[A-Za-z0-9_-]{1,64}$/u.test(s));
 
+/**
+ * A reply with thinking as it goes back: the blocks as they came, without a text of white space only (refused
+ * with HTTP 400). Null when a call's id or name would have to be repaired: the reply is then rebuilt
+ * without its thinking, which Anthropic allows (all of it or none).
+ */
+function turnBack(blocks: ThinkingTurn): Block[] | null {
+  if (blocks.some((b) => b.type === 'tool_use' && (anthropicCallId(String(b.id)) !== b.id || repairedToolName(String(b.name)) !== b.name))) return null;
+  return blocks
+    .filter((b) => b.type !== 'text' || String(b.text).trim())
+    .map((b) => (b.type === 'text' ? { ...b, text: wellFormed(String(b.text)) } : b.type === 'tool_use' ? { ...b, input: wellFormedDeep(b.input) } : b));
+}
+
 export function anthropicMessages(messages: ChatMessage[]): Turn[] {
   const out: Turn[] = [];
   const push = (role: Turn['role'], blocks: Block[]) => {
@@ -40,9 +57,14 @@ export function anthropicMessages(messages: ChatMessage[]): Turn[] {
   };
   for (const m of messages) {
     // A text block of white space only is refused with HTTP 400, for a user's text as for an assistant's.
-    if (m.role === 'user') push('user', m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []);
+    // Pictures (the connection test's own, S60) go before the text, as Anthropic recommends.
+    if (m.role === 'user')
+      push('user', [
+        ...(m.images ?? []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.bytes.toString('base64') } })),
+        ...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []),
+      ]);
     else if (m.role === 'assistant')
-      push('assistant', [
+      push('assistant', (m.thinkingTurn && turnBack(m.thinkingTurn)) || [
         // A text block of white space only (a line break written before a tool call) is refused with HTTP 400.
         ...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []),
         ...(m.toolCalls ?? []).map((c) => ({ type: 'tool_use', id: anthropicCallId(c.id), name: repairedToolName(c.name), input: wellFormedDeep(c.arguments) })),
@@ -65,6 +87,7 @@ export const anthropicAdapter: Adapter = async function* (req) {
     ...(req.system ? { system: wellFormed(req.system) } : {}),
     messages: anthropicMessages(req.messages),
     ...(req.tools.length ? { tools: anthropicTools(req.tools) } : {}),
+    ...(req.effort ? { ...(req.effort.form === 'adaptive' ? { thinking: { type: 'adaptive' } } : {}), output_config: { effort: req.effort.level } } : {}),
     stream: true,
   };
   const res = await aiRequest({
@@ -89,6 +112,8 @@ export const anthropicAdapter: Adapter = async function* (req) {
   let reason: string | null = null;
   let wrote = false;
   let called = false;
+  // The reply's blocks by index, kept to go back with the tool results (only when a level was asked for).
+  const turn = req.effort ? new Map<number, Block>() : null;
   try {
     for await (const ev of sseEvents(countBytes(res.body, stats))) {
       stats.events += 1;
@@ -107,6 +132,7 @@ export const anthropicAdapter: Adapter = async function* (req) {
         yield { type: 'usage', inputTokens: input, outputTokens: output };
       } else if (type === 'content_block_start') {
         const b = d.content_block ?? {};
+        if (turn && typeof b.type === 'string') turn.set(Number(d.index), { ...b });
         if (b.type === 'tool_use') {
           blocks.set(Number(d.index), { id: String(b.id ?? `call_${d.index}`), name: String(b.name ?? ''), json: '' });
           stats.toolCalls += 1;
@@ -118,8 +144,21 @@ export const anthropicAdapter: Adapter = async function* (req) {
         }
       } else if (type === 'content_block_delta') {
         const delta = d.delta ?? {};
+        const kept = turn?.get(Number(d.index));
+        if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking) {
+          // Hidden reasoning (a summary at most): never shown, counted for the token estimate (D-203).
+          stats.reasoningChars += delta.thinking.length;
+          assertKept(stats, argChars);
+          if (kept) kept.thinking = `${String(kept.thinking ?? '')}${delta.thinking}`;
+          yield { type: 'reasoning', text: delta.thinking };
+        } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string' && kept) {
+          argChars += delta.signature.length;
+          assertKept(stats, argChars);
+          kept.signature = `${String(kept.signature ?? '')}${delta.signature}`;
+        }
         if (delta.type === 'text_delta' && typeof delta.text === 'string') {
           if (delta.text) wrote = true;
+          if (kept) kept.text = `${String(kept.text ?? '')}${delta.text}`;
           stats.contentChars += delta.text.length;
           assertKept(stats, argChars);
           yield { type: 'text', text: delta.text };
@@ -138,7 +177,9 @@ export const anthropicAdapter: Adapter = async function* (req) {
         if (b) {
           blocks.delete(Number(d.index));
           called = true;
-          yield { type: 'toolCall', call: toolCall(b.id, b.name, b.json) };
+          const call = toolCall(b.id, b.name, b.json);
+          turn?.set(Number(d.index), { type: 'tool_use', id: b.id, name: b.name, input: call.arguments });
+          yield { type: 'toolCall', call };
         }
       } else if (type === 'message_delta') {
         if (d.usage?.output_tokens !== undefined) {
@@ -171,6 +212,10 @@ export const anthropicAdapter: Adapter = async function* (req) {
     // Another stop reason (pause_turn, model_context_window_exceeded, an unknown one, none) with neither
     // text nor tool calls is a failure, not an empty finished answer (as in the OpenAI and Gemini adapters).
     if (!wrote && !called && (reason === null || STOP[reason] === undefined)) throw new AiCallError('PROVIDER_ERROR');
+    // Only a whole turn goes back: every thinking block has its signature, and there are tool calls to answer.
+    const whole = turn && called ? [...turn.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b) : [];
+    const thought = whole.filter((b) => b.type === 'thinking' || b.type === 'redacted_thinking');
+    if (thought.length && thought.every((b) => b.type === 'redacted_thinking' || b.signature)) yield { type: 'thinkingTurn', blocks: whole };
     yield { type: 'done', stop };
   } catch (e) {
     res.cancel();

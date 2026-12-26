@@ -7,8 +7,11 @@
  */
 import { z } from 'zod';
 
-/** A sign-in that was refused, by the way the person tried to sign in. */
-export const SIGN_IN_FAILURE_KINDS = ['password', 'emailLink', 'emailCode', 'google', 'passkey', 'sso'] as const;
+/**
+ * A sign-in that was refused, by the way the person tried to sign in. `phone` (D-357): a screen that asked for
+ * a sign-in it had no working request for, a phone that sent another code, and every "No" on a phone.
+ */
+export const SIGN_IN_FAILURE_KINDS = ['password', 'emailLink', 'emailCode', 'google', 'passkey', 'sso', 'phone'] as const;
 export type SignInFailureKind = (typeof SIGN_IN_FAILURE_KINDS)[number];
 
 /**

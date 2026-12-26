@@ -40,6 +40,7 @@ export function PinPad({
   return (
     <form
       className="cc-pinpad"
+      data-cc-solid=""
       onSubmit={(e) => {
         e.preventDefault();
         void submit();

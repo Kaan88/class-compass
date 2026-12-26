@@ -37,6 +37,7 @@
 import { useSyncExternalStore } from 'react';
 import { REACHED_CUE_FRESH_MS, REACHED_CUE_WINDOW_MS } from '../../../shared/classPoints.ts';
 import type { ReachedCue } from '../../../shared/contracts/classPointsSteps.ts';
+import { takeBackCelebration } from '../../themes/celebrationQueue.ts';
 
 /** `auto`: it came from the poll (another device gave), so the card closes by itself; the giving tab's card waits for OK. */
 export type CelebrationItem = Omit<ReachedCue, 'ageMs'> & { contextId: string; lessonId: string; auto?: boolean; hasPictures?: boolean };
@@ -233,8 +234,9 @@ export function dropContext(contextId: string): void {
   if (queue.some((i) => i.contextId === contextId)) emit(queue.filter((i) => i.contextId !== contextId));
 }
 
-/** An Undo took back a give: whatever of it is still in line is not celebrated (a shown card stays until it closes). */
+/** An Undo took back a give: whatever of it is still in line is not celebrated (a shown card stays until it closes, without a picture that still waits). */
 export function dropCelebrations(batchId: string): void {
+  takeBackCelebration(batchId);
   if (queue.some((i) => i.batchId === batchId)) emit(queue.filter((i) => i.batchId !== batchId));
 }
 

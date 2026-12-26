@@ -182,7 +182,7 @@ function GoalReviewStep({ lesson, value, onChange }: { lesson: LessonState; valu
   );
 }
 
-export const lessonGoalEndStepUi = endStepUi<ReviewValue>({ key: 'lessonGoal', title: 'lessonGoals.review', initial: () => ({ outcome: null }), Component: GoalReviewStep });
+export const lessonGoalEndStepUi = endStepUi<ReviewValue>({ key: 'lessonGoal', title: 'lessonGoals.review', audience: 'class', initial: () => ({ outcome: null }), Component: GoalReviewStep });
 
 // ---------------------------------------------------------------- Class settings (under the module switch)
 export function LessonGoalsSettingsPanel() {

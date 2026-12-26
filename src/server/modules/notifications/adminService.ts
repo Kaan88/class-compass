@@ -2,14 +2,16 @@
  * Notices for administrators (S40, D-228): the read side. Written by the same sink as the teacher
  * notices (`writer.ts`), read here by the signed-in administrator only (`admin` access). A row holds
  * an account id only for categories about a person; that name is read now. No address is stored or shown.
+ * A theme that waits for approval (S56h, D-351) holds the theme key; its name, state and proposing teacher are
+ * read now. The administrator's email switches are on the Emails page (S56i, D-352: `emailPreferences.ts`).
  */
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { AdminNotificationItem } from '../../../shared/contracts/notifications.ts';
 import { ADMIN_CATEGORIES, ADMIN_CATEGORY_RULES, isAdminCategory, type AdminCategory } from '../../../shared/notifications.ts';
 import { SIGN_IN_EVENT_KINDS } from '../../../shared/signInAlerts.ts';
-import { notifications, signInSummaries, users } from '../../db/schema.ts';
+import { auditEvents, customThemes, notifications, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 import { getSchoolSettings } from '../school/policy.ts';
@@ -37,7 +39,46 @@ export const ADMIN_DETAILS: Readonly<Record<AdminCategory, ((deps: Pick<AppDeps,
     }));
     return { ...counts, fromAt: summary.fromAt, toAt: summary.toAt };
   },
+  themeApproval: null,
 };
+
+const ThemeName = z.object({ en: z.string(), tr: z.string() }).partial();
+
+const DeletedName = z.object({ name: z.object({ en: z.string(), tr: z.string() }) });
+
+/**
+ * `themeApproval` rows (S56h, D-351): each theme as it is now and the teacher who proposed it. A deleted
+ * theme has no state; its name comes from its latest `theme.delete` record and the proposer from its
+ * latest `theme.propose` record, so a declined draft's notice still says what it was and who asked.
+ */
+function themesOf(db: Pick<AppDeps, 'db'>['db'], rows: readonly Row[]) {
+  const keys = [...new Set(rows.flatMap((r) => (r.category === 'themeApproval' && r.entityId ? [r.entityId] : [])))];
+  const live = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, createdBy: customThemes.createdBy }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
+  const themes: Array<{ key: string; status: (typeof live)[number]['status'] | null; name: { en?: string; tr?: string } | null; createdBy: string | null }> = live.map((t) => ({
+    key: t.key, status: t.status, createdBy: t.createdBy, name: ThemeName.safeParse((t.packageJson as { name?: unknown }).name).data ?? null,
+  }));
+  const goneKeys = keys.filter((k) => !live.some((t) => t.key === k));
+  if (goneKeys.length) {
+    // Newest first: the first record per key is the latest one.
+    const records = db.select({ action: auditEvents.action, entityId: auditEvents.entityId, actorType: auditEvents.actorType, actorId: auditEvents.actorId, beforeJson: auditEvents.beforeJson }).from(auditEvents)
+      .where(and(eq(auditEvents.entity, 'custom_theme'), inArray(auditEvents.entityId, goneKeys), inArray(auditEvents.action, ['theme.propose', 'theme.delete'])))
+      .orderBy(desc(auditEvents.at), desc(auditEvents.id)).all();
+    for (const key of goneKeys) {
+      const deleted = records.find((r) => r.entityId === key && r.action === 'theme.delete');
+      const proposed = records.find((r) => r.entityId === key && r.action === 'theme.propose');
+      let name: { en: string; tr: string } | null = null;
+      try {
+        name = DeletedName.safeParse(JSON.parse(deleted?.beforeJson ?? 'null')).data?.name ?? null;
+      } catch {
+        // An unreadable record: the notice shows the key.
+      }
+      themes.push({ key, status: null, name, createdBy: proposed?.actorType === 'user' ? proposed.actorId : null });
+    }
+  }
+  const ids = [...new Set(themes.flatMap((t) => (t.createdBy ? [t.createdBy] : [])))];
+  const teachers = new Map((ids.length ? db.select({ id: users.id, displayName: users.displayName, role: users.role }).from(users).where(inArray(users.id, ids)).all() : []).filter((u) => u.role === 'teacher').map((u) => [u.id, { id: u.id, displayName: u.displayName }]));
+  return new Map(themes.map((t) => [t.key, { name: t.name, status: t.status, proposer: (t.createdBy ? teachers.get(t.createdBy) : undefined) ?? null }]));
+}
 
 /** Rows an administrator sees at most on the page (newest first). */
 const PAGE_MAX = 200;
@@ -61,17 +102,22 @@ export function listAdminNotifications(ctx: RequestContext, input: In<typeof C.a
   const page = rows.slice(0, PAGE_MAX).filter((row): row is AdminRow => isAdminCategory(row.category));
   const ids = [...new Set(page.flatMap((r) => (ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? [r.entityId] : [])))];
   const people = new Map((ids.length ? ctx.db.select({ id: users.id, displayName: users.displayName }).from(users).where(inArray(users.id, ids)).all() : []).map((u) => [u.id, u]));
-  const items: AdminNotificationItem[] = page.map((r) => ({
+  const themes = themesOf(ctx.db, page);
+  const items: AdminNotificationItem[] = page.map((r) => {
+    const theme = r.category === 'themeApproval' && r.entityId ? { key: r.entityId, now: themes.get(r.entityId) } : null;
+    return {
     id: r.id,
     category: r.category,
-    person: (ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null,
+    person: theme ? (theme.now?.proposer ?? null) : ((ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null),
+    theme: theme ? { key: theme.key, name: theme.now?.name ? { en: theme.now.name.en, tr: theme.now.name.tr } : null, status: theme.now?.status ?? null } : null,
     localDate: r.localDate,
     detail: ADMIN_DETAILS[r.category]?.(ctx, r) ?? null,
     count: r.count,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     read: r.readAt !== null,
-  }));
+    };
+  });
   return { items, unread: adminUnreadCount(ctx, uid), truncated: rows.length > PAGE_MAX, timezone: getSchoolSettings(ctx.db).timezone };
 }
 

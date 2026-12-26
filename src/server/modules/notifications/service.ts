@@ -11,24 +11,30 @@
  * SNIPPET_MAX characters, only while the record exists and is not hidden, and never a text that the
  * current word lists (school + this teacher) would block. Private teacher notes, Secret Student data
  * and blocked attempts' text are never read (blocked text is never stored at all, D-123).
+ *
+ * A personal notice (S56h, D-351: `themeDecided`) is about the teacher's own theme draft, not a student or a
+ * class+subject: it shows to its owner only (every row here is the owner's), with no class+subject, and its
+ * theme name and outcome are read from the decision's audit record.
  */
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { NotificationItem, NotificationSettingsView } from '../../../shared/contracts/notifications.ts';
-import { CATEGORY_MODULE, groupOf, isGiveEntity, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettings, type NotificationSettingsInput } from '../../../shared/notifications.ts';
+import { CATEGORY_MODULE, groupOf, isGiveEntity, isPersonalCategory, NOTIFICATIONS_PAGE_MAX, snippetOf, type NotificationCategory, type NotificationSettingsInput } from '../../../shared/notifications.ts';
 import { findRiskyWord } from '../../../shared/text/textQuality.ts';
 import { sortByName } from '../../../shared/text/turkish.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { evidence, goalEntries, goals, lessons, notifications, studentAchievements, teachingContexts } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
+import { notificationSettingsEmailFields, setEmailChoicesFromNotificationSettings } from '../../lib/emails.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { privilegesOfGives } from '../classPoints/steps.ts';
 import { canFillIn, lessonFillInUntil } from '../lessons/service.ts';
 import { teacherStudentScopes, type ScopeContext } from '../links/scope.ts';
 import { moduleEnabledLookup } from '../school/modules.ts';
 import { wordListsFor } from '../textChecks/service.ts';
+import { readThemeDecision } from './themeEmails.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 export type NotificationRow = typeof notifications.$inferSelect;
@@ -39,9 +45,10 @@ const SCAN_MAX = 2000;
 /**
  * The rows the teacher may see now, each with the class+subject it is shown in (the row's own when
  * it is still active, otherwise the teacher's first current one for the student in that subject).
+ * A personal notice (S56h, D-351) has none: `sc` is null.
  */
-export function visibleRows(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, rows: readonly NotificationRow[]): Array<{ row: NotificationRow; sc: ScopeContext; fullName: string | null }> {
-  const out: Array<{ row: NotificationRow; sc: ScopeContext; fullName: string | null }> = [];
+export function visibleRows(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, rows: readonly NotificationRow[]): Array<{ row: NotificationRow; sc: ScopeContext | null; fullName: string | null }> {
+  const out: Array<{ row: NotificationRow; sc: ScopeContext | null; fullName: string | null }> = [];
   if (!rows.length) return out;
   // The teacher's current access is read once per call (S15a, D-162): their active class+subjects,
   // who is in those classes today and the module switches, a few queries in all. The rules are the
@@ -53,6 +60,11 @@ export function visibleRows(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, r
     [...new Set(rows.flatMap((r) => (r.studentId === null ? (r.contextId ? [r.contextId] : []) : (access.scopeOf(r.studentId)?.contexts ?? []).map((c) => c.context.id))))],
   );
   for (const row of rows) {
+    if (isPersonalCategory(row.category)) {
+      // About the teacher's own theme draft (S56h, D-351): theirs to see, in no class+subject.
+      if (row.userId === userId) out.push({ row, sc: null, fullName: null });
+      continue;
+    }
     if (row.studentId === null) {
       // A notice about a lesson (S37, D-218): shown while the class+subject is still the teacher's.
       // A notice about one give (S45, D-237) also needs its module on there, like a student's row.
@@ -191,6 +203,12 @@ function details(deps: Pick<AppDeps, 'db' | 'now'>, rows: readonly NotificationR
   return out;
 }
 
+/** `themeDecided` (S56h, D-351): the decision and the theme's name, from the decision's audit record. */
+function themeOf(ctx: RequestContext, decisionId: string): NotificationItem['theme'] {
+  const d = readThemeDecision(ctx, decisionId);
+  return d ? { key: d.key, name: d.name, decision: d.decision } : null;
+}
+
 /** A lesson that ended by itself whose End Lesson can still be filled in now (S37, D-218), or null. */
 function fillInOf(ctx: RequestContext, lessonId: string | null, teacherId: string): NotificationItem['fillIn'] {
   const l = lessonId ? ctx.db.select().from(lessons).where(eq(lessons.id, lessonId)).get() : undefined;
@@ -204,7 +222,7 @@ function fillInOf(ctx: RequestContext, lessonId: string | null, teacherId: strin
 export function listNotifications(ctx: RequestContext, input: In<typeof C.notificationsList>) {
   const uid = requireUser(ctx).id;
   const visible = visibleRows(ctx, uid, userRows(ctx.db, uid, input.unread === '1')).filter(
-    ({ row, sc }) => (!input.group || (groupOf(row.category) ?? '') === input.group) && (!input.contextId || sc.context.id === input.contextId),
+    ({ row, sc }) => (!input.group || (groupOf(row.category) ?? '') === input.group) && (!input.contextId || sc?.context.id === input.contextId),
   );
   const page = visible.slice(0, NOTIFICATIONS_PAGE_MAX);
   const more = details(
@@ -218,7 +236,7 @@ export function listNotifications(ctx: RequestContext, input: In<typeof C.notifi
       id: row.id,
       category: row.category,
       student: row.studentId !== null && fullName !== null ? { id: row.studentId, fullName } : null,
-      context: { id: sc.context.id, classId: sc.cls.id, className: sc.cls.name, subjectName: sc.subject.name },
+      context: sc ? { id: sc.context.id, classId: sc.cls.id, className: sc.cls.name, subjectName: sc.subject.name } : null,
       entity: row.entity,
       goalId: d.goalId,
       // A notice about one give counts the children it names now (S45, D-237).
@@ -233,6 +251,7 @@ export function listNotifications(ctx: RequestContext, input: In<typeof C.notifi
       gone: d.gone,
       fillIn: row.category === 'lessonAutoEnded' ? fillInOf(ctx, row.entityId, uid) : null,
       dueOn: d.dueOn ?? null,
+      theme: row.category === 'themeDecided' && row.entityId ? themeOf(ctx, row.entityId) : null,
     };
   });
   return { items, unread: unreadCount(ctx, uid), truncated: visible.length > page.length };
@@ -253,19 +272,25 @@ export function markRead(ctx: RequestContext, input: In<typeof C.markNotificatio
   return { ok: true as const, unread: unreadCount(ctx, uid) };
 }
 
-function settingsView(ctx: RequestContext, s: NotificationSettings): NotificationSettingsView {
+/** The categories, and the email fields an older page reads, through the email registry (S56i, D-352). */
+function settingsView(ctx: RequestContext): NotificationSettingsView {
   const user = requireUser(ctx);
-  return { ...s, emailReady: Boolean(ctx.mailer), hasEmail: Boolean(user.email) };
+  const { categories } = getUserSetting(ctx.db, user.id, 'notifications.settings');
+  return { categories, ...notificationSettingsEmailFields(ctx.db, user.id), emailReady: Boolean(ctx.mailer), hasEmail: Boolean(user.email) };
 }
 
-export const getSettings = (ctx: RequestContext) => settingsView(ctx, getUserSetting(ctx.db, requireUser(ctx).id, 'notifications.settings'));
+export const getSettings = (ctx: RequestContext) => settingsView(ctx);
 
 export function setSettings(ctx: RequestContext, input: NotificationSettingsInput) {
   const userId = requireUser(ctx).id;
   return tx(ctx.db, () => {
-    const lessonAutoEndedEmail = input.lessonAutoEndedEmail ?? getUserSetting(ctx.db, userId, 'notifications.settings').lessonAutoEndedEmail;
-    const settings = { ...input, lessonAutoEndedEmail };
-    setUserSetting(ctx.db, userId, 'notifications.settings', settings, ctx.now());
-    return settingsView(ctx, settings);
+    const now = ctx.now();
+    // The categories here; everything else stored is kept.
+    const stored = getUserSetting(ctx.db, userId, 'notifications.settings');
+    setUserSetting(ctx.db, userId, 'notifications.settings', { ...stored, categories: input.categories }, now);
+    // S56i (D-352): the email switches are on the Emails page; an older request that still sends them is
+    // written through the email registry, and one that leaves them out keeps them.
+    setEmailChoicesFromNotificationSettings(ctx.db, userId, input, now);
+    return settingsView(ctx);
   });
 }

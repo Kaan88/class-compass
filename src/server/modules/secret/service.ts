@@ -14,10 +14,10 @@
  * client knows (the round id = its own opId, the roster) can reproduce or steer the draw (SEC-3).
  * Replays stay stable without it: a replayed command returns its stored result and a lesson has
  * one live round. Counted:
- * sealed (live), revealed and unrevealed_abandoned (D-010). Not counted: withdrawn_absent and
- * withdrawn_redraw (the student never had the turn).
+ * sealed (live), revealed and unrevealed_abandoned (D-010). Not counted: withdrawn_absent,
+ * withdrawn_redraw and withdrawn_cancelled (the lesson was cancelled, D-360): the student never had the turn.
  */
-import { and, asc, eq, getTableName, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, getTableName, inArray, isNull, ne } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
 import { pickFair, seededRank } from '../../../domain/rotation.ts';
@@ -34,6 +34,7 @@ import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId, randomToken } from '../../lib/crypto.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
 import { rosterWithAttendance, type AttendanceChange } from '../attendance/service.ts';
+import type { LessonCancelRule } from '../lessons/cancelRules.ts';
 import type { LessonRow } from '../lessons/endSteps.ts';
 import { fillInLesson } from '../lessons/autoEnd.ts';
 import { assertLessonRunning, canFillIn, lessonForCommand, lessonForFillIn, updateLesson, type LessonTarget } from '../lessons/service.ts';
@@ -285,8 +286,11 @@ const selectionDto = (s: SelectionRow, st: StudentRow): RevealedSelection => ({
   replacedSelectionId: s.replacedSelectionId,
 });
 
-/** Names of a REVEALED round. Callers must have checked `revealedAt`. */
-function revealDto(db: Db, round: RoundRow): SecretReveal {
+/**
+ * Names of a REVEALED round. Callers must have checked `revealedAt`. `recordedUntil` (D-356, the classroom read):
+ * a result and note recorded after that moment were written in the teacher area and are left out.
+ */
+function revealDto(db: Db, round: RoundRow, recordedUntil: number | null = null): SecretReveal {
   const sels = db.select().from(secretSelections).where(eq(secretSelections.roundId, round.id)).orderBy(asc(secretSelections.selectedAt), asc(secretSelections.id)).all();
   const byId = studentsById(db, sels.map((s) => s.studentId));
   const shown = sels.filter((s) => s.status === 'revealed');
@@ -296,7 +300,10 @@ function revealDto(db: Db, round: RoundRow): SecretReveal {
     selectedCount: round.selectedCount,
     shortfall: round.shortfallReason,
     revealedAt: round.revealedAt ?? 0,
-    selections: shown.map((s) => selectionDto(s, byId.get(s.studentId)!)),
+    selections: shown.map((s) => {
+      const dto = selectionDto(s, byId.get(s.studentId)!);
+      return recordedUntil !== null && s.updatedAt > recordedUntil ? { ...dto, outcome: null, note: null } : dto;
+    }),
     absent: sels
       .filter((s) => s.status === 'withdrawn_absent')
       .map((s) => ({ selectionId: s.id, student: studentDto(byId.get(s.studentId)!), replacedBy: shown.find((x) => x.replacedSelectionId === s.id)?.id ?? null })),
@@ -385,7 +392,8 @@ export function redactSecretReplay(): unknown {
  * The one rule for a late Secret Student answer, wherever it arrives (S42 second review, D-230): the command of the
  * teacher area (reveal, outcome) and the answers bundled in a late End Lesson. The session's PIN is unlocked
  * (a locked classroom-mode device never writes a name-bearing record) and the fill-in window is open by the ARRIVAL
- * time (never a device's `clientTime`). Unrelated steps of a late End Lesson keep the offline rule of D-218.
+ * time (never a device's `clientTime`). The other steps of a delayed end of the board keep the offline rule of D-218; a locked
+ * save of the fill-in page is refused whole before any step runs (`lateEnd`).
  */
 export function mayFillInSecret(ctx: RequestContext, lesson: LessonRow): boolean {
   return Boolean(ctx.session) && isPinUnlocked(ctx.session!, ctx.now()) && canFillIn(ctx.db, lesson, ctx.now());
@@ -440,7 +448,8 @@ export function earnedSecretTurns(db: Db, studentId: string, contextId: string):
     .where(and(eq(secretSelections.studentId, studentId), eq(secretSelections.contextId, contextId), eq(secretSelections.status, 'revealed')))
     .all()
     .filter((r) => r.outcome === 'goal_met')
-    .map((r) => ({ at: r.at, late: isLateSecretRound(r.lesson, { revealedAt: r.revealedAt }) }));
+    // A result recorded after the lesson ended (the teacher part filled in later, D-356) was never seen by the class either.
+    .map((r) => ({ at: r.at, late: isLateSecretRound(r.lesson, { revealedAt: r.revealedAt }) || (r.lesson.endedAt !== null && r.at > r.lesson.endedAt) }));
 }
 
 /** 'secret.recordOutcome' (SEC-5): Goal met / Still practising (/ not assessed), optional note and celebration. */
@@ -476,8 +485,16 @@ export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<ty
   for (const o of data.outcomes ?? []) applyOutcome(ctx, round, o, null, true);
 }
 
-/** `canApplyLate` of the step: the late answers are accepted only under the one late rule (`mayFillInSecret`). */
-export const secretCanApplyLate = (ctx: RequestContext, lesson: LessonRow): boolean => mayFillInSecret(ctx, lesson);
+/**
+ * `canApplyLate` of the step: the late answers are accepted only under the one late rule (`mayFillInSecret`). A lesson
+ * a teacher ended (D-356) never reveals late: with a round that stayed closed (the module was off at the end) there is
+ * nothing to record.
+ */
+export const secretCanApplyLate = (ctx: RequestContext, lesson: LessonRow): boolean => {
+  if (!mayFillInSecret(ctx, lesson)) return false;
+  const round = liveRound(ctx.db, lesson.id);
+  return lesson.autoEndedAt !== null || lesson.wasAutoEnded || !round || round.revealedAt !== null;
+};
 
 /** The round needs a reveal or a result. Only the step label leaves this module. */
 export function missingSecretEmailStep(db: Db, lesson: LessonRow): MessageKey | null {
@@ -507,6 +524,28 @@ export function onLessonClose(ctx: RequestContext, lesson: LessonRow, outcome: '
   audit(ctx.db, ctx.actor, { action: 'secret.close_unrevealed', entity: 'secret_round', entityId: round.id, after: { ...roundAudit(round), lesson: outcome } }, now);
 }
 
+/**
+ * Cancelling a lesson (D-360). A round that was revealed rules it out: the class saw the names. A sealed round does not and
+ * says nothing: it is withdrawn, so it is no turn in the rotation and no round in the history. The audit row holds counts
+ * only (SEC-3).
+ */
+export const secretCancel: LessonCancelRule = {
+  blockedBy: (db, lesson) => (liveRound(db, lesson.id)?.revealedAt ? ['secretStudents'] : []),
+  undo: (ctx, lesson, opId) => {
+    const round = liveRound(ctx.db, lesson.id);
+    if (!round) return { rounds: 0 };
+    const now = ctx.now();
+    ctx.db.update(secretRounds).set({ status: 'withdrawn', withdrawnAt: now }).where(eq(secretRounds.id, round.id)).run();
+    ctx.db
+      .update(secretSelections)
+      .set({ status: 'withdrawn_cancelled', updatedAt: now })
+      .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.status, 'sealed')))
+      .run();
+    audit(ctx.db, ctx.actor, { action: 'secret.withdraw_cancelled', entity: 'secret_round', entityId: round.id, after: roundAudit(round), opId }, now);
+    return { rounds: 1 };
+  },
+};
+
 // ---------------------------------------------------------------- classroom read (today only)
 export function lessonSecret(ctx: RequestContext, lessonId: string) {
   const lesson = ctx.db.select().from(lessons).where(eq(lessons.id, lessonId)).get();
@@ -520,7 +559,7 @@ export function lessonSecret(ctx: RequestContext, lessonId: string) {
   // revealed after the lesson ended (the late fill-in, S42, D-230), are teacher-area only: the board never shows them. A round revealed in a lesson
   // a teacher ended was revealed no later than its end (the end step runs before `endedAt` is set).
   const late = isLateSecretRound(lesson, round);
-  return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt && !late ? revealDto(ctx.db, round) : null };
+  return { state: secretLessonState(ctx.db, context.id, lesson), reveal: round?.revealedAt && !late ? revealDto(ctx.db, round, lesson.endedAt) : null };
 }
 
 /**
@@ -542,11 +581,14 @@ export function history(ctx: RequestContext, contextId: string) {
   const context = assertOwnsContext(ctx, contextId);
   const cls = getClass(ctx.db, context.classId);
   const rounds = ctx.db
-    .select()
+    .select({ round: secretRounds })
     .from(secretRounds)
-    .where(and(eq(secretRounds.contextId, context.id), eq(secretRounds.schoolYearId, cls.schoolYearId)))
+    .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
+    // The rounds of a cancelled lesson are no history (D-360).
+    .where(and(eq(secretRounds.contextId, context.id), eq(secretRounds.schoolYearId, cls.schoolYearId), ne(lessons.status, 'cancelled')))
     .orderBy(asc(secretRounds.drawnAt))
-    .all();
+    .all()
+    .map((r) => r.round);
   const revealedRounds = rounds.filter((r) => r.revealedAt !== null);
   const revealedIds = revealedRounds.map((r) => r.id);
   // Only selections of REVEALED rounds are read with their student (SEC-3, D-010).

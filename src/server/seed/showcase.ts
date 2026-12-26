@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { createClass as createClassEp, assignTeachingContext as assignEp } from '../../shared/contracts/school.ts';
 import { tx } from '../db/client.ts';
-import { classes, schoolSettings, students, subjects, users } from '../db/schema.ts';
+import { classes, schoolSettings, studentLinks, students, subjects, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import type { Actor, AppDeps, RequestContext, UserRow } from '../lib/context.ts';
 import { hashPassword, hashPin, randomToken } from '../lib/crypto.ts';
@@ -38,6 +38,7 @@ import { installModules } from '../modules/index.ts';
 import { ensureSchoolDefaults } from '../modules/school/defaults.ts';
 import { getClass } from '../modules/school/policy.ts';
 import { assignTeachingContext, createClass } from '../modules/school/service.ts';
+import { ensureLinkFor } from '../modules/links/service.ts';
 import { createStudentInClass } from '../modules/students/service.ts';
 import { demoNames, mulberry32, SeedRefused } from './demo.ts';
 import { assertDemoSchool, runHistory, type HistoryResult } from './history.ts';
@@ -174,16 +175,22 @@ export async function seedShowcase(deps: AppDeps, opts: ShowcaseOptions): Promis
     const rand = mulberry32(20261202);
     const made: Array<{ name: string; students: number; subjects: string[] }> = [];
     const classIds = new Set<string>();
+    const studentIds: string[] = [];
     for (const spec of SHOWCASE_CLASSES) {
       const dto = createClass(adminCtx, createClassEp.input.parse({ schoolYearId: demo.year.id, name: spec.name, grade: spec.grade, theme: spec.theme, mainLanguage: 'tr' }));
       const cls = getClass(deps.db, dto.id);
       classIds.add(cls.id);
       for (const n of demoNames(spec.size, rand, used)) {
-        createStudentInClass(fixed, adminCtx.actor, cls, { ...n, studentNumber: null, allowDuplicateName: true }, { visibleClassIds: 'all', fromDate: demo.year.startsOn });
+        const child = createStudentInClass(fixed, adminCtx.actor, cls, { ...n, studentNumber: null, allowDuplicateName: true }, { visibleClassIds: 'all', fromDate: demo.year.startsOn });
+        studentIds.push(child.id);
       }
       for (const en of spec.subjects) assignTeachingContext(adminCtx, assignEp.input.parse({ teacherId: teacher.id, classId: cls.id, subjectId: subjectIds[en]! }));
       made.push({ name: spec.name, students: spec.size, subjects: [...spec.subjects] });
     }
+    // Classes in use, like the demo's: their children have opened their pages, so none is on a first visit
+    // (D-359). Only the students made here: everybody else's links stay as they are.
+    for (const id of studentIds) ensureLinkFor(fixed, id);
+    deps.db.update(studentLinks).set({ lastUsedAt: realNow }).where(inArray(studentLinks.studentId, studentIds)).run();
 
     // The school-wide Super Speakers generator of the demo history stays out: the showcase makes its own link and points.
     const generators = HISTORY_GENERATORS.filter((g) => g.module !== 'superSpeakers');

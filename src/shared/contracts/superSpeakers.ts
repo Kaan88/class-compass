@@ -94,6 +94,8 @@ export const Board = z.object({
   updatedAt: z.number().nullable(),
   /** Changes whenever the board would look different (the SSE stream sends it too). */
   version: z.string(),
+  /** S56d (D-328): the theme review signal of `Me.testHooks`, only under `NODE_ENV=test`. */
+  testHooks: z.literal(true).optional(),
 });
 export type Board = z.infer<typeof Board>;
 
@@ -112,6 +114,8 @@ export const ScorerMe = z.object({
   timezone: z.string(),
   today: z.string(),
   theme: Theme,
+  /** S56d (D-328): the theme review signal of `Me.testHooks`, only under `NODE_ENV=test`. */
+  testHooks: z.literal(true).optional(),
 });
 export type ScorerMe = z.infer<typeof ScorerMe>;
 export const scorerMe = endpoint({ method: 'GET', path: '/api/scorer/me', access: 'scorer', input: z.object({}), output: ScorerMe });

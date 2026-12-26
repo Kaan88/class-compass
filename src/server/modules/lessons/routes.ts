@@ -22,6 +22,7 @@ export function registerLessonRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.lessonRoutines, (ctx, input) => svc.lessonRoutines(ctx, input.contextId));
   route(app, deps, C.lessonRoster, (ctx, input) => svc.lessonRoster(ctx, input.contextId, input.lessonId));
   route(app, deps, C.lessonSummary, (ctx, input) => svc.lessonSummary(ctx, input.lessonId));
+  route(app, deps, C.teacherLessonSummary, (ctx, input) => svc.teacherLessonSummary(ctx, input.lessonId));
   // S37 (D-218): the teacher home's notices about forgotten lessons.
   route(app, deps, C.lessonNotices, (ctx) => autoEnd.lessonNotices(ctx));
   route(app, deps, C.dismissLessonNotice, (ctx, input) => autoEnd.dismissLessonNotice(ctx, input.lessonId));

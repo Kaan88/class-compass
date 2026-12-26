@@ -12,7 +12,7 @@
  * slots are not rendered). The Compact / Normal / Large size control of D-103 was removed in S27c
  * (D-195): the board sizes the student cards itself (D-177).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LessonState, LessonSummary } from '../../shared/contracts/lessons.ts';
@@ -20,6 +20,7 @@ import * as School from '../../shared/contracts/school.ts';
 import { DEFAULT_THEME } from '../../shared/themes.ts';
 import { formatDate, pickText, type MessageKey } from '../../shared/i18n/index.ts';
 import { call } from '../lib/api.ts';
+import { useAudience } from '../lib/audience.ts';
 import { useClassLocale } from '../lib/classroomPrefs.ts';
 import { setDisplay, useDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
@@ -27,16 +28,17 @@ import { useOutboxStatus } from '../lib/outbox-client.ts';
 import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
-import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft } from '../modules/lessons/EndLesson.tsx';
+import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft, type EndPart } from '../modules/lessons/EndLesson.tsx';
+import { QueuedCancelCard } from '../modules/lessons/CancelLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
-import { serverNow, useActiveLessons, useLessonState, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
+import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedCancel, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
 import { emptyStartDraft, QueuedStartCard, StartLessonFlow, StartWarmup, type StartDraft } from '../modules/lessons/StartLesson.tsx';
 import { useClassroomScreen } from '../lib/appWorker.ts';
 import { setClassroomOpen } from '../lib/offlineClassroom.ts';
 import { FullscreenButton } from '../modules/lessons/fullscreen.tsx';
 import { preloadTimeUp } from '../modules/lessons/timeUp.ts';
 import { BigButton, Button, buttonClass } from '../ui/Button.tsx';
-import { EmptyState, OutboxAttentionTray, OutboxSaveBadge, registerCommandDescription } from '../ui/Feedback.tsx';
+import { EmptyState, OutboxAttentionTray, OutboxLockedNote, OutboxSaveBadge, registerCommandDescription } from '../ui/Feedback.tsx';
 import { Toggle } from '../ui/Fields.tsx';
 import { IconCalendar, IconCloudOff, IconLock, IconPlay } from '../ui/icons.tsx';
 import { ClassSwitcher } from '../ui/Layout.tsx';
@@ -71,6 +73,7 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
   'lesson.timer.reset': 'command.lesson.timer',
   'lesson.timer.set': 'command.lesson.timer',
   'lesson.end': 'command.lesson.end',
+  'lesson.cancel': 'command.lesson.cancel',
   'attendance.setDaily': 'command.attendance',
   'attendance.setLessonException': 'command.attendance',
   'attendance.markAllPresent': 'command.attendance',
@@ -104,10 +107,11 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
  * for another (LES-4).
  */
 type Mode =
-  | { kind: 'idle' }
+  /** `kept`: End Lesson answers of a running lesson the teacher went back to (D-356); opened again, it starts at the class part. */
+  | { kind: 'idle'; kept?: { lessonId: string; draft: EndDraft | null } }
   | { kind: 'starting'; draft: StartDraft }
   /** `lesson`: as it was when End Lesson opened; the flow stays with its draft if the lesson ends underneath (S37). */
-  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null }
+  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null; part?: EndPart }
   | { kind: 'summary'; lessonId: string; summary: LessonSummary | null };
 
 export const classroomContextsKey = ['classroom', 'contexts'] as const;
@@ -173,16 +177,20 @@ function ClassroomScreen({
   /** Update a flow draft of one class; ignored once that class has left the flow. */
   const updateMode = (id: string, fn: (m: Mode) => Mode) => setModes((all) => ({ ...all, [id]: fn(all[id] ?? { kind: 'idle' }) }));
 
+  const openEnd = (id: string, l: LessonState) =>
+    updateMode(id, (m) => ({ kind: 'ending', lessonId: l.id, lesson: l, draft: m.kind === 'idle' && m.kept?.lessonId === l.id ? m.kept.draft : null }));
+
   useEffect(() => {
     if (!active) return;
     const hasClip = contexts.data?.timeUpClip ?? false;
-    setDisplay({ theme: active.theme, classAnimations: active.animationsEnabled, classSounds: active.soundsEnabled, soundVolume: active.soundVolume, timeUpSound: active.timeUpSound, timeUpClip: hasClip });
+    // `=== true`: a class list cached offline before Simple look existed has no such field (S56f).
+    setDisplay({ theme: active.theme, classAnimations: active.animationsEnabled, classSounds: active.soundsEnabled, soundVolume: active.soundVolume, timeUpSound: active.timeUpSound, timeUpClip: hasClip, simpleLook: active.simpleLook === true });
     preloadTimeUp(active.timeUpSound, hasClip);
   }, [active, contexts.data?.timeUpClip]);
   // The theme's scene and ambient layer are drawn only while the classroom screen shows (S17b, D-168).
   useEffect(() => {
     setDisplay({ classScreen: true });
-    return () => setDisplay({ theme: DEFAULT_THEME, classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false });
+    return () => setDisplay({ theme: DEFAULT_THEME, classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false, simpleLook: false });
   }, []);
 
   // The needs-attention tray names the class of every refused command (LES-4).
@@ -207,6 +215,28 @@ function ClassroomScreen({
   }, []);
   const queuedStart = useQueuedStart(active?.id ?? null, me?.id ?? null);
   const queuedEnd = useQueuedEnd(active?.id ?? null, me?.id ?? null);
+  const queuedCancel = useQueuedCancel(active?.id ?? null, me?.id ?? null);
+  const cancelQueued = Boolean(lesson && queuedCancel && queuedCancel.lessonId === lesson.id);
+  /** The lesson's end or its cancel waits in the outbox: its board is not shown. */
+  const endQueued = cancelQueued || Boolean(lesson && queuedEnd && queuedEnd.lessonId === lesson.id);
+  // Finish a focus handoff only on the originating class and only if the old control lost focus.
+  const [cancelFocus, setCancelFocus] = useState<{ contextId: string; target: 'start' | 'board' | 'queued' } | null>(null);
+  const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!cancelFocus) return;
+    if (active?.id !== cancelFocus.contextId) {
+      setCancelFocus(null);
+      return;
+    }
+    const selector = { start: '#cc-no-lesson-title', board: '[data-testid="lesson-dashboard"]', queued: '#cc-queued-cancel-title' }[cancelFocus.target];
+    const target = main.current?.querySelector<HTMLElement>(selector);
+    if (!target) return;
+    if (document.activeElement === document.body) target.focus();
+    setCancelFocus(null);
+  }, [active?.id, cancelFocus, cancelQueued, lesson, mode.kind]);
+  const lessonRunning = Boolean(lesson && active) && mode.kind !== 'summary' && !endQueued;
+  // Celebrations belong to this class and its running lesson, and to this screen (S56c, D-326).
+  useAudience('screen', `classroom:${active?.id ?? ''}:${(lessonRunning && lesson?.id) || ''}`);
   // A new build of the app is loaded only at a quiet moment, never with a lesson on screen.
   useClassroomScreen(lesson && mode.kind !== 'summary' ? 'lesson' : mode.kind === 'idle' ? 'idle' : 'flow');
   const startedFromQueue = (contextId: string) => async () => {
@@ -234,7 +264,7 @@ function ClassroomScreen({
     const step = endLessonTarget({ wanted, ids: list.map((c) => c.id), activeId: active?.id ?? null, lessonLoaded, lessonId });
     if (step === 'switch') return switchTo(wanted);
     if (step === 'wait') return;
-    if (step === 'open' && lesson) setMode(wanted, { kind: 'ending', lessonId: lesson.id, lesson, draft: null });
+    if (step === 'open' && lesson) openEnd(wanted, lesson);
     void navigate({ to: '/classroom', search: {}, replace: true });
   }, [wanted, listReady, list, active?.id, lessonLoaded, lessonId]);
 
@@ -260,7 +290,7 @@ function ClassroomScreen({
     if (mode.kind === 'summary') {
       return <LessonSummaryView lessonId={mode.lessonId} timezone={active.timezone} initial={mode.summary} onDone={() => setMode(active.id, { kind: 'idle' })} />;
     }
-    if (lessonQ.isLoading) return <p>{t('common.loading')}</p>;
+    if (lessonQ.isLoading) return <p data-cc-solid="">{t('common.loading')}</p>;
     // End Lesson stays open with its draft even when the lesson ended underneath (S37, D-218): the
     // teacher's answers are never dropped silently; Save still keeps them (a late End Lesson).
     if (mode.kind === 'ending' && (!lesson || lesson.id === mode.lessonId)) {
@@ -272,11 +302,43 @@ function ClassroomScreen({
           context={active}
           lesson={shown}
           live={lesson?.id === shown.id && lesson.status === 'active'}
+          attendanceOn={Boolean(lessonQ.data && lessonQ.data.data.attendanceStamp !== 'off')}
           draft={mode.draft}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
-          onCancel={() => setMode(active.id, { kind: 'idle' })}
+          part={mode.part}
+          onPart={(part) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, part } : m))}
+          onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }))}
           onEnded={(summary) => setMode(active.id, { kind: 'summary', lessonId: shown.id, summary })}
           onQueued={() => setMode(contextId, { kind: 'idle' })}
+          onLessonCancelled={(restoreFocus) => {
+            if (restoreFocus) setCancelFocus({ contextId, target: 'start' });
+            setMode(contextId, { kind: 'idle' });
+            void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
+          }}
+          // Refused later, the lesson goes on: what was typed here is still in End Lesson.
+          onCancelQueued={(restoreFocus) => {
+            if (restoreFocus) setCancelFocus({ contextId, target: 'queued' });
+            updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }));
+          }}
+        />
+      );
+    }
+    if (lesson && queuedCancel && cancelQueued) {
+      const contextId = active.id;
+      return (
+        <QueuedCancelCard
+          key={queuedCancel.opId}
+          context={active}
+          opId={queuedCancel.opId}
+          lessonId={lesson.id}
+          onTakingBack={(restoreFocus) => {
+            if (restoreFocus) setCancelFocus({ contextId, target: 'board' });
+          }}
+          onCancelled={(restoreFocus) => {
+            if (restoreFocus) setCancelFocus({ contextId, target: 'start' });
+            setMode(contextId, { kind: 'idle' });
+            void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
+          }}
         />
       );
     }
@@ -289,6 +351,7 @@ function ClassroomScreen({
           key={queuedEnd.opId}
           context={active}
           opId={queuedEnd.opId}
+          onTakenBack={(draft) => setMode(contextId, { kind: 'idle', kept: { lessonId, draft } })}
           onEnded={(summary) => {
             setMode(contextId, { kind: 'summary', lessonId, summary });
             void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
@@ -296,7 +359,7 @@ function ClassroomScreen({
         />
       );
     }
-    if (lesson) return <LessonBoard key={active.id} context={active} lesson={lesson} onEnd={() => setMode(active.id, { kind: 'ending', lessonId: lesson.id, lesson, draft: null })} />;
+    if (lesson) return <LessonBoard key={active.id} context={active} lesson={lesson} onEnd={() => openEnd(active.id, lesson)} />;
     // The start screen waits for its own start while it can be sent; a start that waits (offline, or
     // after a reload) is shown here.
     if (queuedStart && mode.kind !== 'starting') return <QueuedStartCard key={queuedStart.opId} context={active} opId={queuedStart.opId} onStarted={startedFromQueue(active.id)} />;
@@ -320,9 +383,9 @@ function ClassroomScreen({
       );
     }
     return (
-      <section className="cc-card cc-stack" data-testid="no-lesson">
+      <section className="cc-card cc-stack" data-testid="no-lesson" data-cc-solid="">
         <StartWarmup key={active.id} context={active} />
-        <p className="cc-h2">{t('lesson.noneRunning', { cls: classLabel(active, locale) })}</p>
+        <h2 id="cc-no-lesson-title" className="cc-h2" tabIndex={-1}>{t('lesson.noneRunning', { cls: classLabel(active, locale) })}</h2>
         {closure ? (
           // A school holiday (D-186): a calm note; starting a (make-up) lesson stays possible.
           <p className="cc-closure-note" data-testid="closure-note">
@@ -343,8 +406,6 @@ function ClassroomScreen({
 
   // Full screen while a lesson runs; Leave full screen whenever the page is in full screen, in any mode
   // (S18, D-167); hidden where the browser has none.
-  const endQueued = Boolean(lesson && queuedEnd && queuedEnd.lessonId === lesson.id);
-  const lessonRunning = Boolean(lesson && active) && mode.kind !== 'summary' && !endQueued;
   const tools = (
     <>
       <OutboxSaveBadge />
@@ -369,15 +430,15 @@ function ClassroomScreen({
         canCustomise={Boolean(lesson && active) && mode.kind !== 'ending' && mode.kind !== 'summary' && !endQueued}
         tools={tools}
       />
-      <main className="cc-page cc-page--wide cc-stack cc-classroom__main">
-        {contexts.isLoading ? <p>{t('common.loading')}</p> : null}
+      <main ref={main} className="cc-page cc-page--wide cc-stack cc-classroom__main">
+        {contexts.isLoading ? <p data-cc-solid="">{t('common.loading')}</p> : null}
         {contexts.isSuccess && list.length === 0 ? <EmptyState title={t('classroom.noClasses.title')} body={t('classroom.noClasses.body')} /> : null}
         {active ? (
           <>
             {list.length > 1 ? <ClassSwitcher contexts={list} activeId={active.id} onSwitch={switchTo} inProgress={inProgress} /> : null}
-            <OutboxAttentionTray />
+            <OutboxAttentionTray remove={(op) => endRemoveWords(op, t)} />
             {outbox.online ? null : (
-              <p className="cc-offline-note" role="status" data-testid="offline-note">
+              <p className="cc-offline-note" role="status" data-testid="offline-note" data-cc-solid="">
                 <IconCloudOff />
                 <span>{t('classroom.offlineNote')}</span>
               </p>
@@ -385,6 +446,8 @@ function ClassroomScreen({
             {/* S37 (D-218): a lesson that may be forgotten; floats above the dock, takes no height from the board. */}
             {lesson?.overdue && lessonRunning && mode.kind !== 'ending' ? <OverdueNote lesson={lesson} timezone={active.timezone} /> : null}
             {body()}
+            {/* Below the start screen or the summary, so it moves nothing; never over or beside a running lesson's board, where the save badge in the top bar says it. */}
+            {!lesson && (mode.kind === 'idle' || mode.kind === 'summary') ? <OutboxLockedNote text={t('lessonFillIn.lockedBoard')} /> : null}
           </>
         ) : null}
       </main>

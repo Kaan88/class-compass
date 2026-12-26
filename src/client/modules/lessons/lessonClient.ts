@@ -15,7 +15,9 @@ import { submitCommands } from '../../../shared/contracts/commands.ts';
 import * as L from '../../../shared/contracts/lessons.ts';
 import type { LessonCommandPayload, LessonCommandType, LessonState } from '../../../shared/contracts/lessons.ts';
 import { call, callConditional } from '../../lib/api.ts';
+import type { OutboxOp } from '../../lib/outbox.ts';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
+import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { queryClient } from '../../lib/queryClient.ts';
 
 export type LessonStateData = z.infer<typeof L.getLessonState.output>;
@@ -174,13 +176,28 @@ export function useLessonGroups(contextId: string, roster: readonly { id: string
 /** Refresh what a lesson command touches once the server accepted it. */
 const refreshFor = (contextId: string | undefined): QueryKey[] =>
   contextId ? [lessonKey(contextId), ['classroom', 'roster', contextId], activeLessonsKey] : [['classroom', 'lesson'], ['classroom', 'roster'], activeLessonsKey];
+/**
+ * An end answers its whole lesson unless it leaves a step for later (sent as null, Finish later, D-356): that one never
+ * replaces an earlier end whose answers wait to be saved.
+ */
+const answersLesson = (op: OutboxOp) => op.type === 'lesson.end' && !Object.values((op.payload as { steps?: Record<string, unknown> } | null)?.steps ?? {}).includes(null);
+/** The words for deleting a refused end: it holds what the teacher typed. */
+export const endRemoveWords = (op: OutboxOp, t: (key: MessageKey) => string) =>
+  op.type === 'lesson.end' ? { label: t('lessonFillIn.deleteKept'), question: t('lessonFillIn.deleteKeptConfirm'), cancel: t('common.cancel') } : undefined;
+/** The teacher menu's notices about lessons (`LessonNotices`): an accepted end takes its lesson off them. */
+export const LESSON_NOTICES_KEY = ['sensitive', 'lessonNotices'] as const;
 /** Listed in the lessons and attendance manifests. */
-export const lessonInvalidation: CommandInvalidation = { prefix: 'lesson.', keys: (op) => refreshFor(op.contextId) };
+export const lessonInvalidation: CommandInvalidation = { prefix: 'lesson.', keys: (op) => [...refreshFor(op.contextId), ...(op.type === 'lesson.end' ? [LESSON_NOTICES_KEY] : [])], settles: answersLesson };
 export const attendanceInvalidation: CommandInvalidation = { prefix: 'attendance.', keys: (op) => refreshFor(op.contextId) };
 
 /** Change the cached lesson state right away (optimistic). The ETag is dropped so the next poll is a full read. */
 export function patchLesson(contextId: string, fn: (l: LessonState) => LessonState) {
   queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q?.data.lesson ? { etag: null, data: { ...q.data, lesson: fn(q.data.lesson) } } : q));
+}
+
+/** The lesson was cancelled (D-360): the cached state holds no lesson from now on, also before the next poll. */
+export function dropLesson(contextId: string, lessonId: string) {
+  queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q?.data.lesson?.id === lessonId ? { etag: null, data: { ...q.data, lesson: null } } : q));
 }
 
 export function patchRoster(contextId: string, lessonId: string | null, fn: (s: RosterStudent) => RosterStudent) {
@@ -288,7 +305,7 @@ export function awaitOrQueued(opId: string): Promise<QueuedOutcome> {
 export interface QueuedLessonOp {
   opId: string;
   createdAt: number;
-  /** The lesson an end is for (null for a start). */
+  /** The lesson an end or a cancel is for (null for a start). */
   lessonId: string | null;
 }
 
@@ -302,7 +319,10 @@ export const useQueuedStart = (contextId: string | null, ownerId: string | null)
  */
 export const useQueuedEnd = (contextId: string | null, ownerId: string | null) => useQueuedLessonOp('lesson.end', contextId, ownerId);
 
-function useQueuedLessonOp(type: 'lesson.start' | 'lesson.end', contextId: string | null, ownerId: string | null): QueuedLessonOp | null {
+/** A "Cancel this lesson" that waits in this account's outbox (D-360): its card is shown instead of the board, like a waiting end. */
+export const useQueuedCancel = (contextId: string | null, ownerId: string | null) => useQueuedLessonOp('lesson.cancel', contextId, ownerId);
+
+function useQueuedLessonOp(type: 'lesson.start' | 'lesson.end' | 'lesson.cancel', contextId: string | null, ownerId: string | null): QueuedLessonOp | null {
   const [queued, setQueued] = useState<QueuedLessonOp | null>(null);
   // Every outbox change (a new status object), not only the count: an enqueue first counts as
   // reserved and then as stored, with the same count.

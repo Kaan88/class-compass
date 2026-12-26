@@ -17,9 +17,10 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { NotificationCategory } from '../../../shared/notifications.ts';
 import { isIsoDate, localDate } from '../../../domain/dates.ts';
-import { ADMIN_CATEGORY_RULES, CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate, type AdminCategory, type AdminCategoryRule } from '../../../shared/notifications.ts';
+import { ADMIN_CATEGORY_RULES, CATEGORY_MODULE, categoryOn, isAdminCategory, isAggregate, isPersonalCategory, type AdminCategory, type AdminCategoryRule } from '../../../shared/notifications.ts';
 import { classes, lessonAutoEndEmails, notifications, subjects, teachingContexts, users } from '../../db/schema.ts';
 import { newId } from '../../lib/crypto.ts';
+import { mayQueueEmail } from '../../lib/emails.ts';
 import type { NotifyDeps, NotifyEvent } from '../../lib/notify.ts';
 import { getUserSetting } from '../../lib/userSettings.ts';
 import { studentScope, type ScopeContext } from '../links/scope.ts';
@@ -131,21 +132,45 @@ export function writeAdminNotification(deps: NotifyDeps, e: NotifyEvent, rule: A
   }
 }
 
+/**
+ * A personal notice (S56h, D-351: `PERSONAL_CATEGORIES`): one row for `recipientUserId` while that account is
+ * an active teacher with the category on, never for the actor. An unread row about the same record takes the
+ * event as one more (the same record is decided once, so this only guards a repeated call).
+ */
+export function writePersonalNotification(deps: NotifyDeps, e: NotifyEvent): void {
+  const userId = e.recipientUserId;
+  if (!userId || userId === e.actorUserId) return;
+  const active = deps.db.select({ id: users.id }).from(users).where(and(eq(users.id, userId), eq(users.role, 'teacher'), isNull(users.disabledAt))).get();
+  if (!active || !categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) return;
+  const now = deps.now();
+  const add = Math.max(1, Math.floor(e.count ?? 1));
+  const existing = e.entityId
+    ? deps.db.select().from(notifications).where(and(eq(notifications.userId, userId), eq(notifications.category, e.category), eq(notifications.entityId, e.entityId), isNull(notifications.readAt))).get()
+    : undefined;
+  if (existing) {
+    deps.db.update(notifications).set({ count: existing.count + add, updatedAt: now }).where(eq(notifications.id, existing.id)).run();
+    return;
+  }
+  deps.db
+    .insert(notifications)
+    .values({ id: newId(), userId, studentId: null, subjectId: null, contextId: null, category: e.category, entity: e.entity, entityId: e.entityId, count: add, digestedCount: 0, localDate: localDate(now, getSchoolSettings(deps.db).timezone), createdAt: now, updatedAt: now, readAt: null })
+    .run();
+}
+
 export function writeNotifications(deps: NotifyDeps, e: NotifyEvent): void {
   if (isAdminCategory(e.category)) return writeAdminNotification(deps, e);
+  if (isPersonalCategory(e.category)) return writePersonalNotification(deps, e);
   const recipients = recipientsOf(deps, e);
   if (!recipients.size) return;
   const now = deps.now();
   const date = localDate(now, getSchoolSettings(deps.db).timezone);
   const add = Math.max(1, Math.floor(e.count ?? 1));
   for (const [userId, c] of recipients) {
-    const settings = getUserSetting(deps.db, userId, 'notifications.settings');
-    if (!categoryOn(settings, e.category)) continue;
-    if (e.category === 'lessonAutoEnded' && e.entity === 'lesson' && e.entityId && settings.lessonAutoEndedEmail) {
-      const recipient = deps.db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get();
-      if (recipient?.email) {
-        deps.db.insert(lessonAutoEndEmails).values({ lessonId: e.entityId, userId, status: 'pending' }).onConflictDoNothing().run();
-      }
+    if (!categoryOn(getUserSetting(deps.db, userId, 'notifications.settings'), e.category)) continue;
+    // The lesson-end email's job (S37, D-315), queued only when the email registry says yes (S56i, D-352);
+    // its sender asks `mayEmail` again right before it sends.
+    if (e.category === 'lessonAutoEnded' && e.entity === 'lesson' && e.entityId && mayQueueEmail(deps.db, userId, 'lessonAutoEnded')) {
+      deps.db.insert(lessonAutoEndEmails).values({ lessonId: e.entityId, userId, status: 'pending' }).onConflictDoNothing().run();
     }
     const existing = isAggregate(e.category) && e.studentId !== null
       ? deps.db

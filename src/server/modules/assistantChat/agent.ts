@@ -24,6 +24,22 @@
  * is asked again once; hidden reasoning counts in the token estimate and, for OpenAI-compatible and
  * OpenRouter connections, goes back with tool-call messages during the run (`reasoningById`); every
  * failed provider call writes one warn log line with facts only (`providerFailureLog`).
+ *
+ * Thinking level (D-358): the answers of a run carry the level the connection's manager chose for the model
+ * (the summary of a long chat never does: it has a small limit and needs no thinking). A model that refuses
+ * the level is asked once more without it, and the answer says so (`EFFORT_REFUSED`); the refusal is
+ * stored on the model, so later answers leave the level out; a chat says it once per refused level. Any other
+ * HTTP 400 or 422 to a request with a level is tried without it too, once per output limit, as a refusal can be
+ * worded in any way and the limit may be refused as well: level, no level, then the same two with half the limit.
+ * A refusal that names the limit or the length goes straight to the smaller limit. When the request without the
+ * level goes through right after the same one with it was refused, the level stays out for the rest of the run;
+ * it is stored as refused only when no test had accepted it and the refusal named no other cause (else the chat
+ * says `EFFORT_LEFT_OUT`). With a level, an Anthropic
+ * reply's thinking blocks go back with its tool results during the run (`thinkingById`).
+ *
+ * Bound: a round sends at most 12 requests. The limits are 65,536, 32,768, 16,384, 8,192 and 4,096, each asked at
+ * most twice (10), plus one retry without thinking blocks (once per run) and one after an early end (once per
+ * round). All of them come before anything was shown, and the limit and a left-out level stay for the next rounds.
  */
 import type { FastifyInstance } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -31,11 +47,13 @@ import { ASSISTANT_MAX_CALLS_PER_ROUND, ASSISTANT_MAX_ROUNDS, PSEUDONYM_TEXT } f
 import { localDate } from '../../../domain/dates.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { assistantChats, assistantMessages, sessions, users, type AssistantToolCallJson } from '../../db/schema.ts';
-import { newCallId, type ChatMessage, type StopReason, type ToolCall } from '../aiConnections/adapters/types.ts';
+import { newCallId, type ChatMessage, type StopReason, type ThinkingTurn, type ToolCall } from '../aiConnections/adapters/types.ts';
 import { AiCallError } from '../aiConnections/http.ts';
 import type { AiFailure } from '../../../shared/aiConnections.ts';
-import { DEFAULT_MAX_TOKENS, sendsReasoningBack, streamChat, type ConnectionRow } from '../aiConnections/provider.ts';
-import { connectionForUse, recordTokens } from '../aiConnections/service.ts';
+import type { AssistantNote } from '../../../shared/assistantChat.ts';
+import { otherCauseOf } from '../aiConnections/adapters/repair.ts';
+import { DEFAULT_MAX_TOKENS, effortOf, sendsReasoningBack, streamChat, type ConnectionRow } from '../aiConnections/provider.ts';
+import { connectionForUse, recordEffortRefused, recordTokens } from '../aiConnections/service.ts';
 import type { AppDeps, RequestContext, UserRow } from '../../lib/context.ts';
 import { AppError } from '../../lib/errors.ts';
 import { isPinUnlocked, SESSION_IDLE_MS } from '../../lib/http.ts';
@@ -46,7 +64,7 @@ import type { ToolEnv } from '../mcp/toolkit.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import type { Run, RunRegistry } from './runs.ts';
 import { unavailableReason } from './settings.ts';
-import { appendMessage, callView, CardLookup, historyFor, messagesOf, resolveAttachmentArgs, type ChatRow, type MessageRow } from './store.ts';
+import { alreadySaid, answerCode, appendMessage, callView, CardLookup, historyFor, messagesOf, resolveAttachmentArgs, type ChatRow, type MessageRow, type StoredNote } from './store.ts';
 
 /** When to summarise the earlier part of a chat (estimated tokens of the messages) and how much to keep as it is. Tests lower them. */
 export const ASSISTANT_TUNING = { compactAtTokens: 40_000, keepRecentTokens: 12_000, maxOutputTokens: 65_536 };
@@ -95,7 +113,7 @@ export function usageOrEstimate(seen: Usage | null, sent: { system: string; mess
  * (`providerHint` is documented codes, a kind from a fixed list and a field path rebuilt from the request's own
  * field names; the provider's sentence is never logged, D-229).
  */
-export function providerFailureLog(e: AiCallError, facts: { round: number; connectionType: string; model: string; elapsedMs: number; retry: 'halve' | 'again' | null }) {
+export function providerFailureLog(e: AiCallError, facts: { round: number; connectionType: string; model: string; elapsedMs: number; retry: 'halve' | 'again' | 'noEffort' | 'tryNoEffort' | 'noThinking' | null }) {
   const st = e.stats;
   return {
     failure: e.failure,
@@ -405,6 +423,26 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
    * back exposes nothing it did not already have.
    */
   const reasoningById = new Map<string, string>();
+  /**
+   * The same for Anthropic (D-358): whole replies with their thinking blocks, by message id, only while a
+   * level is sent. They hold only as long as everything before them is unchanged, so a new system prompt
+   * (a summary, a new day) forgets them; a provider that refuses a request with them is asked again
+   * without. Leaving all of them out is allowed: the model only loses its earlier reasoning.
+   */
+  const thinkingById = new Map<string, ThinkingTurn>();
+  let sendThinking = true;
+  let lastSystem: string | null = null;
+  // One level for the whole run: a change by the manager meanwhile holds from the next message on.
+  const level = effortOf(s.connection, model);
+  let effort = level.effort;
+  // The level the model refused in this run, stored once the same request went through without it.
+  let refusedLevel: typeof effort;
+  // The level left out on a guess (a refusal that did not name it), put back when that did not help. One guess per
+  // output limit: a guess that did not help is followed by a smaller limit or the end, never by the same request.
+  let guessed: typeof effort;
+  // What the next message says about the level, unless this chat already did.
+  const toSay = (n: StoredNote): StoredNote | null => (alreadySaid(messagesOf(db, s.chatId), connection.id, model, n) ? null : n);
+  let note: StoredNote | null = level.refused ? toSay(`EFFORT_REFUSED:${level.refused}`) : null;
   try {
     for (let round = 0; ; round += 1) {
       if (run.abort.signal.aborted) return finish('cancelled');
@@ -422,46 +460,103 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
       chat = await maybeCompact(ctx, chat, messagesOf(db, chat.id), { connection, model }, user, run.abort.signal, scrub, summaryFor);
       const rows = messagesOf(db, chat.id);
       const keepReasoning = sendsReasoningBack(connection.type);
-      const history = historyFor(chat, rows.map(forProvider), keepReasoning ? reasoningById : undefined);
       const system = systemPrompt(ctx, user, p.mode, summaryFor(chat, rows));
+      if (system !== lastSystem) thinkingById.clear();
+      lastSystem = system;
+      const history = historyFor(chat, rows.map(forProvider), keepReasoning ? reasoningById : undefined, thinkingById);
       const messageId = newId();
       const text = new TextStream(p, (t) => a.registry.emit(run, { type: 'text', messageId, text: t }));
       const calls: ToolCall[] = [];
+      // Said with the first thing the message shows, so a request that is asked again leaves no empty message on the page.
+      let said = false;
+      const sayNote = () => {
+        if (note && !said) a.registry.emit(run, { type: 'note', messageId, note: note.split(':')[0] as AssistantNote });
+        said = true;
+      };
+      // The same request was answered without the level: a named refusal, or a guess good enough to store, holds.
+      const wentThrough = () => {
+        if (refusedLevel) recordEffortRefused(db, connection, model, refusedLevel.level);
+        refusedLevel = undefined;
+        guessed = undefined;
+      };
       let seenUsage: Usage | null = null;
       let ended: StopReason = 'other';
       // Hidden reasoning: its length always (the estimate), its text only when it goes back (bounded by the adapter's cap).
       let reasoning = '';
       let reasoningChars = 0;
+      let turn: ThinkingTurn | null = null;
       // The provider's latest usage, else an estimate of what was sent and written (a stopped or failed reply too).
       const tokens = (failed?: unknown) => usageOrEstimate(seenUsage, { system, messages: history }, { text: text.raw, calls, reasoningChars }, failed);
       const started = performance.now();
       try {
-        for await (const ev of streamChat(ctx, { connection, model, system, messages: history, tools: defs, maxTokens, signal: run.abort.signal })) {
+        for await (const ev of streamChat(ctx, { connection, model, system, messages: history, tools: defs, maxTokens, effort, signal: run.abort.signal })) {
+          if (ev.type === 'text' || ev.type === 'toolCall') {
+            wentThrough();
+            sayNote();
+          }
           if (ev.type === 'text') text.add(ev.text);
           else if (ev.type === 'reasoning') {
             reasoningChars += ev.text.length;
             if (keepReasoning) reasoning += ev.text;
           } else if (ev.type === 'toolCall') calls.push(ev.call);
+          else if (ev.type === 'thinkingTurn') turn = ev.blocks;
           else if (ev.type === 'usage') seenUsage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens };
           else if (ev.type === 'done') ended = ev.stop;
         }
       } catch (e) {
         const cancelled = run.abort.signal.aborted;
         const failure = e instanceof AiCallError ? e.failure : null;
-        const halve = !cancelled && e instanceof AiCallError && e.httpStatus === 400 && maxTokens > DEFAULT_MAX_TOKENS && !text.raw && !calls.length;
+        const nothingYet = !cancelled && !text.raw && !calls.length;
+        // The level refused before anything was written: asked again without it, once (no level is left to refuse).
+        const noEffort = nothingYet && effort !== undefined && e instanceof AiCallError && e.effortRefusal !== null;
+        // The thinking sent back refused (the only other thing a level adds): asked again without it, once.
+        const noThinking = nothingYet && !noEffort && thinkingById.size > 0 && e instanceof AiCallError && (e.httpStatus === 400 || e.httpStatus === 422);
+        // Any other refusal: the level may still be the reason, so the same request goes once without it. When that is
+        // refused too, this limit does not work either way: the level goes back and the next, smaller limit is tried
+        // (level and limit can both be refused). A refusal that names the limit tries the smaller limit first.
+        const badRequest = nothingYet && failure === 'PROVIDER_ERROR' && e instanceof AiCallError && (e.httpStatus === 400 || e.httpStatus === 422);
+        const cause = e instanceof AiCallError ? otherCauseOf(e.providerHint) : null;
+        const smallerFirst = cause === 'limit' && e instanceof AiCallError && e.httpStatus === 400 && maxTokens > DEFAULT_MAX_TOKENS;
+        const guess = badRequest && !noEffort && !noThinking && !smallerFirst && effort !== undefined;
+        if (badRequest && guessed) {
+          effort = guessed;
+          guessed = undefined;
+          refusedLevel = undefined;
+          note = null;
+        }
+        const halve = !noEffort && !noThinking && !guess && !cancelled && e instanceof AiCallError && e.httpStatus === 400 && maxTokens > DEFAULT_MAX_TOKENS && !text.raw && !calls.length;
         // Stopped by the provider before anything was written or called: asked again once (D-203).
         const again = !cancelled && failure === 'STREAM_ENDED' && !text.raw && !calls.length && !(e as AiCallError).stats?.toolCalls && retriedRound !== round;
         if (!cancelled && e instanceof AiCallError) {
           a.app.log.warn(
-            { assistantProviderFailure: providerFailureLog(e, { round, connectionType: connection.type, model, elapsedMs: performance.now() - started, retry: halve ? 'halve' : again ? 'again' : null }) },
+            { assistantProviderFailure: providerFailureLog(e, { round, connectionType: connection.type, model, elapsedMs: performance.now() - started, retry: noEffort ? 'noEffort' : guess ? 'tryNoEffort' : noThinking ? 'noThinking' : halve ? 'halve' : again ? 'again' : null }) },
             'assistant provider call failed',
           );
+        }
+        if (noEffort || guess || noThinking) {
+          if (seenUsage) recordTokens(ctx, connection.id, user.id, seenUsage);
+          if (effort && (noEffort || guess)) {
+            // A passing error can go away by itself: a guess is stored for everyone on the connection only when no
+            // test had accepted the level and the refusal named no other cause. Else it holds for this run only.
+            const accepted = connection.modelsJson.find((m) => m.name === model)?.efforts?.accepted.includes(effort.level);
+            const sure = noEffort || (!accepted && cause === null);
+            refusedLevel = sure ? effort : undefined;
+            note = toSay(`${sure ? 'EFFORT_REFUSED' : 'EFFORT_LEFT_OUT'}:${effort.level}`);
+            if (guess) guessed = effort;
+            effort = undefined;
+          }
+          if (!guess) sendThinking = false;
+          thinkingById.clear();
+          round -= 1;
+          continue;
         }
         // The output limit refused for this model (HTTP 400 before any output): ask again with half of it
         // (the refused request counts only the provider's own usage, if it sent any).
         if (halve) {
           if (seenUsage) recordTokens(ctx, connection.id, user.id, seenUsage);
           maxTokens = Math.max(DEFAULT_MAX_TOKENS, Math.floor(maxTokens / 2));
+          // From here a success may be the smaller limit's doing: the level is not blamed.
+          refusedLevel = undefined;
           round -= 1;
           continue;
         }
@@ -484,7 +579,8 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
             content: text.raw,
             privacy: p.mode,
             status: cancelled ? 'cancelled' : 'error',
-            errorCode: cancelled ? null : failure,
+            // The note stays when the teacher saw it.
+            errorCode: answerCode(cancelled ? null : failure, said ? note : null),
             connectionId: connection.id,
             model,
             inputTokens: usage.inputTokens,
@@ -496,8 +592,10 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
       text.end();
       const usage = tokens();
       recordTokens(ctx, connection.id, user.id, usage);
+      wentThrough();
       // Cut off by the output limit: what was written is kept, unfinished tool calls are dropped, the teacher is told.
       if (ended === 'length') {
+        sayNote();
         tx(db, () =>
           appendMessage(db, s.chatId, ctx.now(), {
             id: messageId,
@@ -505,7 +603,7 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
             content: text.raw,
             privacy: p.mode,
             status: 'error',
-            errorCode: 'OUT_OF_TOKENS',
+            errorCode: answerCode('OUT_OF_TOKENS', note),
             connectionId: connection.id,
             model,
             inputTokens: usage.inputTokens,
@@ -541,6 +639,8 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
           role: 'assistant',
           content: text.raw,
           toolCallsJson: stored.length ? stored : null,
+          // A finished message has no error; the code then says what the person should know about it (`answerCode`).
+          errorCode: answerCode(null, note),
           privacy: p.mode,
           connectionId: connection.id,
           model,
@@ -548,7 +648,10 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
           outputTokens: usage.outputTokens,
         }),
       );
+      note = null;
       if (!stored.length) return finish('complete');
+      // Whole or not at all: a call that got a new id would no longer match the reply as it came.
+      if (turn && sendThinking && stored.every((c, i) => c.id === calls[i]!.id)) thinkingById.set(messageId, turn);
       if (keepReasoning && reasoning) reasoningById.set(messageId, reasoning);
       for (const c of stored) {
         const tool = assistantToolByName(user.role, c.name);

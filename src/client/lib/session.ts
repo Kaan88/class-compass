@@ -5,6 +5,7 @@ import { markClassroomDevice } from './classroomDevice.ts';
 import { clearPinDestination } from './menuFirst.ts';
 import { purgeSensitive, queryClient } from './queryClient.ts';
 import { clearSignInNext } from './signInNext.ts';
+import { acceptTestHooks } from './testHooks.ts';
 import { clearAllToasts, clearSensitiveToasts } from './toast.ts';
 
 export type Me = Auth.Me;
@@ -67,6 +68,8 @@ export async function fetchMe(): Promise<Me | null> {
     for (;;) {
       if (relockPending) await relock();
       const me = await call(Auth.me, {});
+      // S56a (D-323): the theme review tool's hooks, honoured only when the server is a test server.
+      acceptTestHooks(me);
       // The copy was restored while this answer was on its way: relock and ask again.
       if (!relockPending) return me;
     }

@@ -9,6 +9,7 @@
  */
 import { sql } from 'drizzle-orm';
 import { check, integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import type { AiEffort } from '../../shared/aiConnections.ts';
 import { DEFAULT_SOUND_VOLUME, DEFAULT_WEATHER, TIME_UP_SOUNDS } from '../../shared/classDisplay.ts';
 import { DEVICE_BROWSERS, DEVICE_SYSTEMS } from '../lib/device.ts';
 import { FILE_KINDS } from '../../shared/contracts/files.ts';
@@ -57,6 +58,11 @@ export const schoolSettings = sqliteTable('school_settings', {
    * (audited), which removes the teachers' passwords in the same step.
    */
   passwordsOff: integer('passwords_off', { mode: 'boolean' }).notNull().default(false),
+  /**
+   * "Sign in with your phone" (D-357): a teacher signs in on a classroom screen by scanning its QR code with
+   * a phone that is signed in. Off by default; switched on Admin → Accounts (audited).
+   */
+  phoneSignIn: integer('phone_sign_in', { mode: 'boolean' }).notNull().default(false),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -132,6 +138,12 @@ export const classes = sqliteTable(
     timezone: text('timezone'),
     soundsEnabled: integer('sounds_enabled', { mode: 'boolean' }).notNull().default(true),
     animationsEnabled: integer('animations_enabled', { mode: 'boolean' }).notNull().default(true),
+    /**
+     * Simple look (S56f, D-330, THM-7): tones the class's theme down to the Calm decoration level on the
+     * classroom board and on its students' pages. A Display switch beside sounds and animations, copied
+     * into the next school year. An added column (no table rebuild).
+     */
+    simpleLook: integer('simple_look', { mode: 'boolean' }).notNull().default(false),
     /**
      * Class language mode (S13a, D-099): the language of everything class-facing (classroom display,
      * the class's student pages, seeded defaults, label editors). English only by default; the second
@@ -293,7 +305,7 @@ export const sessions = sqliteTable(
     pinFailures: integer('pin_failures').notNull().default(0),
     pinLockedUntil: integer('pin_locked_until'),
     /** How the session was signed in (S13b, D-108): a fresh email-link/invite session counts as re-authentication for 15 minutes. */
-    authMethod: text('auth_method', { enum: ['password', 'email_link', 'invite', 'google', 'passkey', 'sso', 'student_link', 'scorer_link', 'scorer_pairing', 'display_link'] }),
+    authMethod: text('auth_method', { enum: ['password', 'email_link', 'invite', 'google', 'passkey', 'sso', 'phone', 'student_link', 'scorer_link', 'scorer_pairing', 'display_link'] }),
     /** S39 (D-227): a coarse description of where a person's own session was signed in (browser and system families, `lib/device.ts`); never the User-Agent itself, never an IP address. Null for older sessions. */
     deviceBrowser: text('device_browser', { enum: DEVICE_BROWSERS }),
     deviceOs: text('device_os', { enum: DEVICE_SYSTEMS }),
@@ -345,6 +357,43 @@ export const oneTimeTokens = sqliteTable('one_time_tokens', {
   createdBy: text('created_by'),
   createdAt: integer('created_at').notNull(),
 }, (t) => [uniqueIndex('one_time_tokens_hash_uq').on(t.tokenHash), index('one_time_tokens_user_idx').on(t.userId)]);
+
+export const PHONE_SIGN_IN_STATUSES = ['pending', 'approved', 'denied', 'used'] as const;
+/**
+ * Requests of "Sign in with your phone" (D-357): one row per QR code a screen shows, for about two minutes.
+ * Two secrets, each kept only as an HMAC: `approveHash` is of the token in the QR code (it lets a signed-in
+ * teacher answer), `screenHash` of the one in the screen's HttpOnly cookie (it collects the session).
+ * `code` is the short code both screens show for comparing; it opens nothing. No readable address and no
+ * User-Agent, only the coarse device families. Old rows go with the notifications tick.
+ */
+export const phoneSignIns = sqliteTable(
+  'phone_sign_ins',
+  {
+    id: text('id').primaryKey(),
+    approveHash: text('approve_hash').notNull(),
+    screenHash: text('screen_hash').notNull(),
+    code: text('code').notNull(),
+    deviceBrowser: text('device_browser', { enum: DEVICE_BROWSERS }),
+    deviceOs: text('device_os', { enum: DEVICE_SYSTEMS }),
+    status: text('status', { enum: PHONE_SIGN_IN_STATUSES }).notNull().default('pending'),
+    /** The teacher who said yes, and the session of the phone: it must still be live when the screen collects. */
+    approvedBy: text('approved_by').references(() => users.id),
+    approverSessionId: text('approver_session_id'),
+    approvedAt: integer('approved_at'),
+    /** The session the screen collected, so that the phone that said yes can end it ("Not my screen"). */
+    sessionId: text('session_id'),
+    /** Who asked, as an HMAC of the address key: only to cap the open requests of one address. */
+    addressHash: text('address_hash').notNull(),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('phone_sign_ins_approve_uq').on(t.approveHash),
+    uniqueIndex('phone_sign_ins_screen_uq').on(t.screenHash),
+    index('phone_sign_ins_expires_idx').on(t.expiresAt),
+    index('phone_sign_ins_approver_idx').on(t.approvedBy),
+  ],
+);
 
 /**
  * Passkeys (S33, D-210): the public half of a key that a person's own device keeps. `credentialId` and
@@ -521,7 +570,8 @@ export const lessons = sqliteTable(
     contextId: text('context_id').notNull().references(() => teachingContexts.id),
     teacherId: text('teacher_id').notNull().references(() => users.id),
     classId: text('class_id').notNull().references(() => classes.id),
-    status: text('status', { enum: ['active', 'ended', 'abandoned'] }).notNull(),
+    /** `cancelled` (D-360): started by mistake and taken back. The row stays for the audit; nothing counts it. */
+    status: text('status', { enum: ['active', 'ended', 'abandoned', 'cancelled'] }).notNull(),
     startedAt: integer('started_at').notNull(),
     endedAt: integer('ended_at'),
     localDate: text('local_date').notNull(), // class timezone, at start
@@ -725,7 +775,7 @@ export const counterLessonResets = sqliteTable(
 );
 
 // ---------------------------------------------------------------- secret students (S7)
-export const SECRET_SELECTION_STATUSES = ['sealed', 'withdrawn_absent', 'withdrawn_redraw', 'revealed', 'unrevealed_abandoned'] as const;
+export const SECRET_SELECTION_STATUSES = ['sealed', 'withdrawn_absent', 'withdrawn_redraw', 'withdrawn_cancelled', 'revealed', 'unrevealed_abandoned'] as const;
 export const SECRET_OUTCOMES = ['goal_met', 'still_practising', 'not_assessed'] as const;
 
 /**
@@ -2121,8 +2171,30 @@ export const oauthRefreshTokens = sqliteTable(
 );
 
 // ---------------------------------------------------------------- AI connections for the assistant (S19a, D-179)
-/** One allowed model of a connection and what the last "Test connection" found (null: never tested). */
-export type AiModelJson = { name: string; testedAt: number | null; text: boolean | null; tools: boolean | null };
+/**
+ * One allowed model of a connection and what the last "Test connection" found (null: never tested).
+ * S60 (D-344) adds marks inside the same JSON (no migration; a row stored before has none, read as
+ * never tested): `vision` from the chat test (the model read a test picture), and `image` and
+ * `imageReference` from the separate picture test with its own time `imageTestedAt` (the model made a
+ * picture; it made one from a reference picture).
+ * D-358 adds, the same way, how hard the model thinks: `effort` (the chosen level; none: the provider's
+ * default), `efforts` (the levels a test or a chat saw accepted and refused; none: never found out) and
+ * `effortForm` (how this model takes the level where a provider's form differs by generation: Anthropic
+ * `adaptive` = adaptive thinking is switched on with it; Gemini `budget` = a token budget instead of a level).
+ */
+export type AiModelJson = {
+  name: string;
+  testedAt: number | null;
+  text: boolean | null;
+  tools: boolean | null;
+  vision?: boolean | null;
+  imageTestedAt?: number | null;
+  image?: boolean | null;
+  imageReference?: boolean | null;
+  effort?: AiEffort | null;
+  efforts?: { accepted: AiEffort[]; refused: AiEffort[] } | null;
+  effortForm?: 'adaptive' | 'budget' | null;
+};
 
 /**
  * How the school (`ownerUserId` null) or one teacher (their own, when the administrator allows it)
@@ -2171,16 +2243,28 @@ export const aiConnectionUsage = sqliteTable(
     messages: integer('messages').notNull().default(0),
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
+    /** Pictures made (S60, D-344): counted when a call is reserved, given back only when nothing reached the provider or it refused the request. */
+    images: integer('images').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.userId, t.localDate] }), index('ai_connection_usage_date_idx').on(t.connectionId, t.localDate)],
 );
 
-/** The school default (a school connection and one of its models) and "Teachers may add their own connection" (off by default). One row, id 1, made on first write. */
+/**
+ * The school default (a school connection and one of its models) and "Teachers may add their own connection" (off by default). One row, id 1, made on first write.
+ * S60 (D-344, THM-9): the picture connection (a school connection of a type that makes pictures) and its model, "Teachers may make theme
+ * pictures" (off by default) and the picture budgets (a month on the picture connection, a day per account, per theme build).
+ */
 export const aiConnectionSettings = sqliteTable('ai_connection_settings', {
   id: integer('id').primaryKey(),
   defaultConnectionId: text('default_connection_id'),
   defaultModel: text('default_model'),
   teacherConnectionsAllowed: integer('teacher_connections_allowed', { mode: 'boolean' }).notNull().default(false),
+  pictureConnectionId: text('picture_connection_id'),
+  pictureModel: text('picture_model'),
+  teacherPicturesAllowed: integer('teacher_pictures_allowed', { mode: 'boolean' }).notNull().default(false),
+  pictureMonthlyLimit: integer('picture_monthly_limit').notNull().default(150),
+  pictureDailyLimit: integer('picture_daily_limit').notNull().default(20),
+  pictureBuildLimit: integer('picture_build_limit').notNull().default(60),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -2290,7 +2374,7 @@ export const assistantMessages = sqliteTable(
     isError: integer('is_error', { mode: 'boolean' }).notNull().default(false),
     untrusted: integer('untrusted', { mode: 'boolean' }).notNull().default(false),
     privacy: text('privacy', { enum: ['pseudonymous', 'named'] }).notNull(),
-    /** `cancelled`: stopped by the teacher; `error`: the provider failed (`error_code` from AI_FAILURES or an app reason). */
+    /** `cancelled`: stopped by the teacher; `error`: the provider failed (`error_code` from AI_FAILURES or an app reason); an answer may hold a note there too, after the failure code if there is one (`answerCode`, D-358). */
     status: text('status', { enum: ['complete', 'cancelled', 'error'] }).notNull().default('complete'),
     errorCode: text('error_code'),
     connectionId: text('connection_id'),

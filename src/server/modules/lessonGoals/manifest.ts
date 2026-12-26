@@ -5,6 +5,7 @@
  */
 import { defineServerModule } from '../manifest.ts';
 import { lessonGoalEndStep, lessonGoalStartStep, lessonGoalsCommands } from './commands.ts';
+import { lessonGoalsCancel } from './lessonCancel.ts';
 import { lessonGoalsSection } from './report.ts';
 import { lessonGoalLessonState, lessonGoalSummary } from './routes.ts';
 
@@ -16,6 +17,7 @@ export const lessonGoalsManifest = defineServerModule({
   lessonSummary: [lessonGoalSummary],
   startSteps: [lessonGoalStartStep],
   endSteps: [lessonGoalEndStep],
+  lessonCancel: lessonGoalsCancel,
   reports: [
     {
       key: 'lessonGoals',

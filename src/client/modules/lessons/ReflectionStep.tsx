@@ -35,4 +35,4 @@ function ReflectionStep({ value, onChange }: { lesson: LessonState; value: Refle
   );
 }
 
-export const reflectionStepUi = endStepUi<ReflectionValue>({ key: 'reflection', title: 'reflection.title', initial: () => ({ rating: null, note: '' }), Component: ReflectionStep });
+export const reflectionStepUi = endStepUi<ReflectionValue>({ key: 'reflection', title: 'reflection.title', audience: 'teacher', initial: () => ({ rating: null, note: '' }), Component: ReflectionStep });

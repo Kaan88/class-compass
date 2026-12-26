@@ -22,13 +22,15 @@
  * A notice for administrators (S40, D-228: `ADMIN_CATEGORIES`) has no student or class+subject.
  * A category about a person names the account in `entityId` (never an address); the category
  * rules decide whether to exclude `actorUserId`.
+ * A personal notice (S56h, D-351: `PERSONAL_CATEGORIES`, e.g. `themeDecided`) names its one recipient in
+ * `recipientUserId` and has no student or class+subject.
  */
 import type { NotificationCategory, NotificationEntity } from '../../shared/notifications.ts';
 import type { AppDeps } from './context.ts';
 
 export interface NotifyEvent {
   category: NotificationCategory;
-  /** Null only for the lesson categories (`isLessonCategory`, which name their class+subject in `contextId`), a notice about one give (`isGiveEntity`, also with `contextId`) and the administrator categories (`isAdminCategory`). */
+  /** Null only for the lesson categories (`isLessonCategory`, which name their class+subject in `contextId`), a notice about one give (`isGiveEntity`, also with `contextId`), the administrator categories (`isAdminCategory`) and the personal categories (`isPersonalCategory`). */
   studentId: string | null;
   /** The subject the event belongs to; null = the student as a whole (every current teacher). */
   subjectId: string | null;
@@ -43,6 +45,8 @@ export interface NotifyEvent {
   count?: number;
   /** Administrator categories only: the school-local day (`YYYY-MM-DD`) the notice is about, when it is not the day it is written (a summary written after midnight). Default: today. */
   localDate?: string;
+  /** Personal categories only (S56h, D-351): the one account the notice is for. */
+  recipientUserId?: string | null;
 }
 
 export type NotifyDeps = Pick<AppDeps, 'db' | 'now'>;

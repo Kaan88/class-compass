@@ -40,6 +40,7 @@ import { emailResetEnabled, type MailMessage } from '../../lib/mailer.ts';
 import { markLockRefusal, recordSignInEvent } from './signInAlerts.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { CHOICE_TTL_MS, MAX_CHOICES, type Choice, type SignedIn } from './providerSignIn.ts';
+import { endPhoneApprovals } from './phoneApprovals.ts';
 import { actorFor, createSession, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
 
 export const INVITE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -108,6 +109,8 @@ function codeLocked(db: Db, kind: CodeKind, userId: string, now: number): boolea
   const s = db.select().from(authAttempts).where(eq(authAttempts.key, codeKey(kind, userId))).get();
   return Boolean(s?.lockedUntil && s.lockedUntil > now);
 }
+/** The lock on the account's sign-in codes runs (D-357: signing in with the phone respects it). */
+export const signInCodesLocked = (db: Db, userId: string, now: number): boolean => codeLocked(db, 'email_signin', userId, now);
 function recordCodeFailure(db: Db, kind: CodeKind, userId: string, now: number) {
   const key = codeKey(kind, userId);
   const cur = db.select().from(authAttempts).where(eq(authAttempts.key, key)).get();
@@ -620,6 +623,7 @@ export function applyEmailChange(db: Db, userId: string, email: string | null, v
   db.update(users).set({ email, emailVerifiedAt: verifiedAt, googleSub: null, ssoSub: null, updatedAt: now }).where(eq(users.id, userId)).run();
   invalidateResetTokens(db, userId, now);
   revokeEmailLinks(db, userId, now);
+  endPhoneApprovals(db, userId);
   notify({ db, now: () => now }, { category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: userId, actorUserId });
 }
 

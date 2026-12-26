@@ -35,6 +35,7 @@ import { pickText, translate, type Locale } from '../../shared/i18n/index.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
+import { readTestSignal } from '../lib/testSignal.ts';
 import { Button } from '../ui/Button.tsx';
 import { Toaster } from '../ui/Feedback.tsx';
 import { InlineConfirmButton } from '../ui/InlineConfirm.tsx';
@@ -42,13 +43,16 @@ import { IconBack, IconCheck, IconCloudOff, IconDoor, IconHelp, IconLink, IconNe
 import { Avatar } from '../ui/Students.tsx';
 import { ThemeBackdrop } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
+import { useAudience } from '../lib/audience.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
+import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { useStudentNav, type NavApi, type Screen } from './nav.ts';
 import { couldNotReach, setSaveFailure, useSaveFailure } from './run.ts';
 import { SaveFailed } from './SaveFailed.tsx';
 import { useListenVoice } from './listenVoice.ts';
+import { importTour, type TourView } from './tourChunk.ts';
 import { NavLink } from './NavLink.tsx';
 import { DoneCard, homeOrder, preloadSimpleScreens, preloadWritingScreens, screensOf, tilesOf, type Tile } from './sections.tsx';
 import { GoalCard, NoGoals } from './screens/MyGoals.tsx';
@@ -64,6 +68,12 @@ export const SCREEN_TITLE_ID = 'student-screen-title';
 const HelpPanel = lazy(() => import('../help/HelpPanel.tsx'));
 // S24 (D-184): "Use my own picture" and its editor are lazy chunks (budget D-151).
 const AvatarPictureScreen = lazy(() => import('./AvatarPictureScreen.tsx'));
+// D-359: the short tour, on a child's first visit or from Help. Not `lazy`, which would keep a failed load for good:
+// a first visit then has no offer, and Help says so and loads it again on the next tap.
+let tourView: TourView | null = null;
+const loadTour = (): Promise<TourView> => importTour().then((view) => (tourView = view));
+// S56d (D-328): only a picture theme draws it. It is decoration: a chunk that cannot be loaded draws nothing.
+const StudentStrip = lazy(() => import('./StudentStrip.tsx').catch(() => ({ default: () => null })));
 
 export function readStudentLocale(): Locale {
   try {
@@ -125,7 +135,7 @@ function TopBar({ place, onBack, onHelp, lang, listen = null }: { place: 'home' 
   return (
     <div className="cc-student__bar">
       {place === 'home' ? (
-        <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onHelp}>
+        <Button size="small" className="cc-student__pill cc-student__pill--word" onPress={onHelp} data-tour="help">
           <IconHelp />
           <span className="cc-student__pill-word">{t('help.link')}</span>
         </Button>
@@ -194,7 +204,8 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
   if (!has) return null;
   const press = () => {
     if (reading) return halt();
-    const root = document.querySelector('[data-testid="student-page"]');
+    // While the tour is open its note is what the child is looking at: its title and words are read (D-359).
+    const root = document.querySelector('[data-testid="tour"]') ?? document.querySelector('[data-testid="student-page"]');
     if (!root) return;
     const mine = ++run.current;
     setReading(true);
@@ -220,6 +231,7 @@ function ListenButton({ round, stopKey }: { round: boolean; stopKey: string }) {
       aria-label={round ? t('student.listen') : undefined}
       onPress={press}
       data-testid="student-listen"
+      data-tour="listen"
     >
       <IconSound />
       {round ? null : <span className="cc-student__pill-word">{t('student.listen')}</span>}
@@ -247,7 +259,7 @@ function useOnline(): boolean {
 function OfflineLine() {
   const { t } = useI18n();
   return (
-    <p className="cc-student__offline" role="status" data-testid="student-offline">
+    <p className="cc-student__offline" role="status" data-testid="student-offline" data-cc-solid="">
       <IconCloudOff />
       <span>{t('student.offline')}</span>
     </p>
@@ -266,7 +278,7 @@ function SpecialPage({ testId, icon, title, body, alert = false, focus = false, 
   }, [focus]);
   return (
     <main className="cc-page cc-student cc-student__special" data-testid={testId}>
-      <section className="cc-card cc-stack cc-student__gone" role={alert ? 'alert' : undefined}>
+      <section className="cc-card cc-stack cc-student__gone" role={alert ? 'alert' : undefined} data-cc-solid="">
         <span className="cc-student__special-icon" aria-hidden="true">
           {icon}
         </span>
@@ -285,7 +297,7 @@ function Loading() {
   const { t } = useI18n();
   return (
     <main className="cc-page cc-student cc-student__special" data-testid="student-loading">
-      <p className="cc-muted cc-student__loading" role="status">
+      <p className="cc-muted cc-student__loading" role="status" data-cc-solid="">
         {t('common.loading')}
       </p>
     </main>
@@ -304,12 +316,12 @@ function LeftPage() {
 }
 
 /** A tile on home: a real link to its screen; the points total with its star, or "{n} to do", on it (S47). */
-function TileLink({ tile, subject, go }: { tile: Tile; subject: string | null; go: NavApi['go'] }) {
+function TileLink({ tile, subject, go, tour }: { tile: Tile; subject: string | null; go: NavApi['go']; tour?: string | undefined }) {
   const { t } = useI18n();
   const mark = tile.mark;
   return (
     <li>
-      <NavLink to={{ screen: tile.screen, subject }} go={go} className="cc-menu-tile cc-student-tile" testId={`student-tile-${tile.screen}`}>
+      <NavLink to={{ screen: tile.screen, subject }} go={go} className="cc-menu-tile cc-student-tile" testId={`student-tile-${tile.screen}`} data-tour={tour}>
         {mark?.kind === 'points' ? (
           <span className="cc-student-tile__icon cc-student-tile__icon--points" aria-hidden="true">
             <IconStar />
@@ -332,21 +344,39 @@ function TileLink({ tile, subject, go }: { tile: Tile; subject: string | null; g
 /** The "Saved" line a finished save leaves on the screen the child returns to (D-270). */
 function SavedLine({ text }: { text: string | null }) {
   return text ? (
-    <p className="cc-student__saved" role="status" data-testid="student-saved">
+    <p className="cc-student__saved" role="status" data-testid="student-saved" data-cc-solid="">
       <IconCheck />
       <span>{text}</span>
     </p>
   ) : null;
 }
 
-function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null; onLeave: () => void }) {
+/**
+ * The place of the theme's strip and idle mascot (S56d, D-328): the strip from Balanced, the mascot at Full. The
+ * box is there before its chunk has loaded, so the greeting under it never moves.
+ */
+export function ThemeStrip() {
+  const theme = useTheme();
+  const level = useDecoLevel();
+  const scene = slotPicture(theme, 'scene.strip', level);
+  const mascot = level === 'full' && slotPicture(theme, 'mascot.idle', level) !== null;
+  if (!scene && !mascot) return null;
+  return (
+    <Suspense fallback={<div className="cc-student-strip" aria-hidden="true" />}>
+      <StudentStrip scene={scene} mascot={mascot} />
+    </Suspense>
+  );
+}
+
+function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave, tour }: { tour: ReactNode; page: StudentPage; subject: StudentPage['subjects'][number] | null; view: StudentPageView; tiles: Tile[]; onSubject: (id: string) => void; go: NavApi['go']; saved: string | null; onLeave: () => void }) {
   const { t, locale } = useI18n();
   const subjectId = subject?.subjectId ?? null;
   const goals = subject?.sections.find((s) => s.key === 'goals')?.data as StudentGoalsSection | undefined;
   const homeGoal = goals?.goals.find((g) => g.id === goals.homeGoalId) ?? null;
   return (
     <>
-      <header className="cc-row cc-student__head">
+      <ThemeStrip />
+      <header className="cc-row cc-student__head" data-cc-solid="">
         <Avatar
           name={page.student.fullName}
           hue={page.student.avatarHue}
@@ -368,8 +398,9 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
         </div>
       </header>
       <SavedLine text={saved} />
+      {tour}
       {page.subjects.length > 1 ? (
-        <div className="cc-student__subjects" role="group" aria-label={t('student.home.subject')} data-testid="student-subjects">
+        <div className="cc-student__subjects" role="group" aria-label={t('student.home.subject')} data-testid="student-subjects" data-cc-solid="">
           {page.subjects.map((s) => (
             <Button key={s.subjectId} variant={s.subjectId === subjectId ? 'primary' : 'secondary'} aria-pressed={s.subjectId === subjectId} onPress={() => onSubject(s.subjectId)}>
               {s.subjectId === subjectId ? <IconCheck /> : null}
@@ -378,7 +409,11 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
           ))}
         </div>
       ) : null}
-      {page.subjects.length === 0 ? <p className="cc-card">{t('student.nothingYet')}</p> : null}
+      {page.subjects.length === 0 ? (
+        <p className="cc-card" data-cc-solid="">
+          {t('student.nothingYet')}
+        </p>
+      ) : null}
       {goals && subjectId ? (
         <>
           {homeGoal ? <GoalCard goal={homeGoal} data={goals} subjectId={subjectId} go={go} hero /> : null}
@@ -404,17 +439,17 @@ function Home({ page, subject, view, tiles, onSubject, go, saved, onLeave }: { p
       ) : null}
       {tiles.length ? (
         <nav aria-labelledby="student-tiles-title">
-          <h2 id="student-tiles-title" className="cc-h2">
+          <h2 id="student-tiles-title" className="cc-h2" data-cc-solid="">
             {t('student.home.tiles')}
           </h2>
           <ul className="cc-student-tiles">
-            {tiles.map((tile) => (
-              <TileLink key={tile.screen} tile={tile} subject={subjectId} go={go} />
+            {tiles.map((tile, i) => (
+              <TileLink key={tile.screen} tile={tile} subject={subjectId} go={go} tour={i === 0 ? 'tile' : undefined} />
             ))}
           </ul>
         </nav>
       ) : null}
-      <footer className="cc-stack cc-student__foot">
+      <footer className="cc-stack cc-student__foot" data-cc-solid="">
         <p className="cc-muted">{t('student.privacy')}</p>
         {/* Leave asks first (S47d, D-275): coming back needs the card. */}
         <InlineConfirmButton
@@ -440,11 +475,11 @@ function ScreenFrame({ title, subjectName, saved, children }: { title: string; s
   return (
     <>
       {subjectName ? (
-        <p className="cc-student__nav">
+        <p className="cc-student__nav" data-cc-solid="">
           <span className="cc-chip">{subjectName}</span>
         </p>
       ) : null}
-      <h1 id={SCREEN_TITLE_ID} className="cc-h1 cc-student__title" tabIndex={-1}>
+      <h1 id={SCREEN_TITLE_ID} className="cc-h1 cc-student__title" tabIndex={-1} data-cc-solid="">
         {title}
       </h1>
       <SavedLine text={saved ?? null} />
@@ -453,13 +488,14 @@ function ScreenFrame({ title, subjectName, saved, children }: { title: string; s
   );
 }
 
-function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
+function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boolean; onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
   const { t, locale } = useI18n();
   const online = useOnline();
   const q = useQuery({ queryKey: STUDENT_PAGE_KEY, queryFn: () => call(studentPage, {}) });
   useEffect(() => {
+    readTestSignal(q.data);
     // The class switches are applied before anything is celebrated (the celebration effect below runs after this one).
-    if (q.data) setDisplay({ theme: q.data.theme, classAnimations: q.data.display.animations, classSounds: q.data.display.sounds, soundVolume: q.data.display.soundVolume });
+    if (q.data) setDisplay({ theme: q.data.theme, classAnimations: q.data.display.animations, classSounds: q.data.display.sounds, soundVolume: q.data.display.soundVolume, simpleLook: q.data.display.simpleLook === true });
     if (q.data) onLanguage(q.data.language);
   }, [q.data, onLanguage]);
   // S26c (D-191): once the page has rendered, fetch the lazy writing screens; one opened after that renders at once.
@@ -479,6 +515,10 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     sectionsOf.flatMap((s) => s.sections.flatMap((x) => (x.key === 'classPoints' ? [{ data: x.data }] : []))),
     q.data?.language ?? null,
   );
+  // A celebration belongs to this child's page: it ends when the child leaves, the link stops, or the device
+  // opens another child's (S56c, D-326).
+  const linkGone = q.error instanceof ApiError && q.error.status === 401;
+  useAudience('screen', q.data && !linkGone ? `student:${q.data.student.fullName}:${q.data.student.avatarHue}` : '');
   // Every screen change (not the first one) starts at the top with the focus on the screen's h1.
   const { screen, step } = nav.nav;
   // The well-done card (S47c) is a screen of its own for the focus: its title, then the screen's under it.
@@ -495,6 +535,52 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   // A save that could not be done belongs to the screen it was tried on (D-275).
   useEffect(() => setSaveFailure(null), [screen, step, card]);
   useEffect(() => () => setSaveFailure(null), []);
+  // The tour (D-359) belongs to home. The offer of the first visit is gone once the child has opened something;
+  // a tour that runs waits (in memory only: Page's own state) and goes on at the next stop back on home.
+  const [tour, setTour] = useState<'off' | 'offer' | 'run'>(firstVisit ? 'offer' : 'off');
+  const [tourAt, setTourAt] = useState<string | null>(null);
+  const [Tour, setTourView] = useState<TourView | null>(() => tourView);
+  const [tourFailed, setTourFailed] = useState(false);
+  const screenNow = useRef<Screen | null>(screen);
+  useEffect(() => {
+    if (screenNow.current === 'home' && screen !== 'home') setTour((s) => (s === 'offer' ? 'off' : s));
+    screenNow.current = screen;
+    setTourFailed(false);
+  }, [screen]);
+  useEffect(
+    () => () => {
+      screenNow.current = null;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (linkGone) setTour('off');
+  }, [linkGone]);
+  useEffect(() => {
+    if (!firstVisit) return;
+    let here = true;
+    void loadTour().then(
+      (view) => here && setTourView(() => view),
+      () => undefined,
+    );
+    return () => {
+      here = false;
+    };
+  }, [firstVisit]);
+  const startTour = () => {
+    setTourFailed(false);
+    void loadTour().then(
+      (view) => {
+        // The child has gone somewhere else while it was loading.
+        if (screenNow.current !== 'help') return;
+        setTourView(() => view);
+        setTourAt(null);
+        setTour('run');
+        nav.go({ screen: 'home', subject: nav.nav.subject });
+      },
+      () => setTourFailed(true),
+    );
+  };
   const help = () => nav.go({ screen: 'help', subject: nav.nav.subject });
   // Leave (D-275): the device forgets the session, then "You left your page". Only a request that got
   // no answer keeps the child here, with "You have not left yet." and Try again (S49, D-290: the
@@ -527,14 +613,14 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     window.addEventListener('online', again);
     return () => window.removeEventListener('online', again);
   }, [leaveWaiting]);
-  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}`} /> : null);
+  const listenFor = (on: boolean, round: boolean) => (on ? <ListenButton round={round} stopKey={`${screen}|${nav.nav.subject ?? ''}|${nav.nav.goal ?? ''}|${step}|${card ? 1 : 0}|${tour === 'run' ? tourAt : ''}`} /> : null);
   const bar = (place: 'home' | 'screen' | 'help' | 'none', listen = false) => <TopBar place={place} onBack={() => nav.back()} onHelp={help} lang={lang} listen={listenFor(listen, place !== 'home')} />;
   // No connection (D-275): the device says so, or the last refresh of the page could not reach the server.
   const offline = !online || q.error instanceof TypeError;
 
   // Only a refused link (401) takes the page away. A refetch that fails for another reason (the connection dropped, a busy server)
   // keeps the screen the child is on, with what they typed; a first load that fails offers "Try again" (FR2).
-  if (q.error instanceof ApiError && q.error.status === 401)
+  if (linkGone)
     return (
       <>
         {bar('none')}
@@ -566,9 +652,21 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   let shown: Screen = screen;
   if (screen === 'help')
     content = (
-      <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+      <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
         {/* The guide's h1 is this screen's title; it takes the focus when it has loaded (lazy). */}
-        <HelpPanel guide="student" onClose={() => nav.back()} titleId={SCREEN_TITLE_ID} />
+        <HelpPanel
+          guide="student"
+          onClose={() => nav.back()}
+          titleId={SCREEN_TITLE_ID}
+          underTitle={
+            <>
+              <Button variant="primary" className="cc-help__tour" onPress={startTour} data-testid="student-tour">
+                {t('tour.student.again')}
+              </Button>
+              {tourFailed ? <p role="alert">{t('tour.student.failed')}</p> : null}
+            </>
+          }
+        />
       </Suspense>
     );
   else if (screen === 'avatar' && avatarOn)
@@ -590,7 +688,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   else if (screen === 'avatarPicture' && avatarOn && page.avatar.picture.state !== 'off')
     content = (
       <ScreenFrame title={t('avatar.picture.title')} subjectName={null} saved={nav.saved}>
-        <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+        <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
           <AvatarPictureScreen info={page.avatar.picture} name={page.student.fullName} subjectId={subject?.subjectId} />
         </Suspense>
       </ScreenFrame>
@@ -599,7 +697,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
     content = (
       <ScreenFrame title={t(target.label)} subjectName={subjectName} saved={nav.saved}>
         {/* S26c (D-191): the writing screens are lazy chunks; this fallback shows only before their preload has arrived. */}
-        <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+        <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
           {target.render({ subjectId: subject.subjectId, media: page.media, nav: nav.nav, go: nav.go, finish: nav.finish, back: nav.back, showCard: nav.showCard, titleId: SCREEN_TITLE_ID, view: screenView })}
         </Suspense>
       </ScreenFrame>
@@ -614,6 +712,9 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
         tiles={tiles}
         go={nav.go}
         saved={nav.saved}
+        tour={
+          tour === 'off' || !Tour ? null : <Tour running={tour === 'run'} homeId={SCREEN_TITLE_ID} after={tourAt} onStart={() => setTour('run')} onStop={setTourAt} onEnd={() => setTour('off')} />
+        }
         onSubject={(id) => {
           saveSubject(id);
           nav.go({ screen: 'home', subject: id }, { replace: true });
@@ -629,7 +730,7 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
         <TopBar place="screen" onBack={nav.closeCard} onHelp={help} lang={lang} listen={listenFor(view.listen, true)} />
         <main className="cc-page cc-student cc-stack" data-testid="student-page" data-screen="done" data-layout={view.layout}>
           {offline ? <OfflineLine /> : null}
-          <Suspense fallback={<p className="cc-muted">{t('common.loading')}</p>}>
+          <Suspense fallback={<p className="cc-muted" data-cc-solid="">{t('common.loading')}</p>}>
             <DoneCard page={page} message={nav.card} titleId={SCREEN_TITLE_ID} onOk={nav.closeCard} />
           </Suspense>
         </main>
@@ -647,13 +748,16 @@ function Page({ onLanguage, nav, lang, onLeft }: { onLanguage: (l: ClassLanguage
   );
 }
 
-/** Outcome of posting the link's token: only a 401 means the link itself is refused. */
-export type OpenResult = 'ok' | 'invalid' | 'retry';
+/** Outcome of posting the link's token: only a 401 means the link itself is refused; `first` is ok, on the child's first visit (D-359). */
+export type OpenResult = 'ok' | 'first' | 'invalid' | 'retry';
 
 export async function openLink(token: string): Promise<OpenResult> {
   try {
-    await call(exchangeStudentLink, { token });
-    return 'ok';
+    const opened = await call(exchangeStudentLink, { token });
+    if (!opened.firstVisit) return 'ok';
+    // Fetched beside the page itself, so the offer does not push the page down late.
+    void loadTour().catch(() => undefined);
+    return 'first';
   } catch (e) {
     return e instanceof ApiError && e.status === 401 ? 'invalid' : 'retry';
   }
@@ -731,7 +835,7 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
           <TryAgain onRetry={retry} />
         </>
       ) : (
-        <Page onLanguage={onLanguage} nav={nav} lang={lang} onLeft={onLeft} />
+        <Page onLanguage={onLanguage} nav={nav} lang={lang} onLeft={onLeft} firstVisit={state === 'first'} />
       )}
       <Toaster />
       {/* The student's own new achievements are celebrated on their page (S13c, D-122). */}

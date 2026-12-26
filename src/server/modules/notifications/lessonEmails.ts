@@ -1,12 +1,11 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
-import { categoryOn } from '../../../shared/notifications.ts';
 import { tx } from '../../db/client.ts';
-import { lessonAutoEndEmails, lessons, users } from '../../db/schema.ts';
+import { lessonAutoEndEmails, lessons } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { renderEmail, type EmailBlock } from '../../lib/emailTemplate.ts';
+import { mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { formatDate, pickText, translate, type Locale } from '../../lib/i18n.ts';
-import { getUserSetting } from '../../lib/userSettings.ts';
 import { endStepsFor } from '../lessons/endSteps.ts';
 import { lessonFillInUntil } from '../lessons/service.ts';
 import { effectiveTimezone, getClass, isClassWritable } from '../school/policy.ts';
@@ -22,7 +21,7 @@ interface LessonEmailDetails {
   missing: readonly MessageKey[];
 }
 
-export function lessonAutoEndedMail(origin: string, locale: Locale, details: LessonEmailDetails) {
+export function lessonAutoEndedMail(origin: string, locale: Locale, details: LessonEmailDetails, links: EmailLinks) {
   const t = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
   const heading = t('email.lesson.heading');
   const day = (at: number) => formatDate(at, locale, details.timezone, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -42,11 +41,9 @@ export function lessonAutoEndedMail(origin: string, locale: Locale, details: Les
   }
   blocks.push({ kind: 'button', label: t('lessonNotice.fillIn'), url: fillIn.href });
   return renderEmail(origin, {
+    kind: 'lessonAutoEnded', links,
     locale, subject: t('email.lesson.subject'), heading, preheader: heading, blocks,
-    footer: {
-      reason: t('email.lesson.reason'),
-      settings: { label: t('email.notificationSettings.action'), url: new URL('/teacher/notifications?tab=settings', origin).href },
-    },
+    footer: { reason: t('email.lesson.reason') },
   });
 }
 
@@ -57,11 +54,9 @@ const jobKey = (job: Job) => and(eq(lessonAutoEndEmails.lessonId, job.lessonId),
 function mailDetails(deps: AppDeps, job: Job, now: number) {
   const lesson = deps.db.select().from(lessons).where(eq(lessons.id, job.lessonId)).get();
   if (lesson?.status !== 'ended' || lesson.autoEndedAt === null || lesson.endedAt === null) return;
-  const recipient = deps.db.select({ email: users.email, locale: users.locale }).from(users)
-    .where(and(eq(users.id, job.userId), eq(users.role, 'teacher'), isNull(users.disabledAt))).get();
-  if (!recipient?.email) return;
-  const settings = getUserSetting(deps.db, job.userId, 'notifications.settings');
-  if (!settings.lessonAutoEndedEmail || !categoryOn(settings, 'lessonAutoEnded')) return;
+  // An active teacher with an address, the email switch and the category on (S56i, D-352: the registry).
+  const recipient = mayEmail(deps, job.userId, 'lessonAutoEnded');
+  if (!recipient) return;
   if (!recipientsOf(deps, { category: 'lessonAutoEnded', studentId: null, subjectId: null, contextId: lesson.contextId }).has(job.userId)) return;
   const cls = getClass(deps.db, lesson.classId);
   const until = lessonFillInUntil(deps.db, lesson);
@@ -71,7 +66,7 @@ function mailDetails(deps: AppDeps, job: Job, now: number) {
     return key ? [key] : [];
   });
   return {
-    to: recipient.email, locale: recipient.locale,
+    to: recipient.to, locale: recipient.locale, links: recipient.links,
     details: {
       lessonId: lesson.id, classLabel: `${lesson.classNameSnapshot} · ${pickText(lesson.subjectNameSnapshot, recipient.locale)}`,
       startedAt: lesson.startedAt, endedAt: lesson.endedAt, until, timezone: effectiveTimezone(deps.db, cls), missing,
@@ -97,7 +92,7 @@ export async function sendLessonAutoEndEmails(deps: AppDeps, lessonId?: string):
     if (!mail) continue;
     let status: 'sent' | 'failed';
     try {
-      await mailer.send({ to: mail.to, ...lessonAutoEndedMail(deps.config.origins.main, mail.locale, mail.details) });
+      await mailer.send({ to: mail.to, ...lessonAutoEndedMail(deps.config.origins.main, mail.locale, mail.details, mail.links) });
       status = 'sent';
     } catch {
       status = 'failed';
