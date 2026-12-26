@@ -253,6 +253,11 @@ export function burstSpots(input: { region: Size; blocked: readonly Rect[]; coun
 }
 
 // ---------------------------------------------------------------- ambient
+/** A drifting sprite starts to fade this far from a box: at its speed it is gone before it gets there. */
+export const SPRITE_CLEAR = 28;
+/** Whether a drifting sprite is far enough from every box to be shown (whole, never a slice between two boxes). */
+export const spriteIsClear = (sprite: Rect, solids: readonly Rect[]): boolean => !solids.some((s) => intersects(grow(sprite, SPRITE_CLEAR), s));
+
 /**
  * The region without the solid boxes, as rectangles that never overlap (they may touch). The ambient layer
  * is clipped to them, so a drifting sprite passes behind a box also where the box itself is see-through (a

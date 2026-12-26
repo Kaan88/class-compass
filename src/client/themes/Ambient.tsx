@@ -16,10 +16,11 @@
  *
  * A picture theme (S56c, D-327) has no canvas: its `ambient.sprites` move slowly by CSS transforms, at Full
  * and with full motion only (nothing at all otherwise), paused while the page is hidden, and clipped to the
- * free space around the solid boxes, so no sprite ever passes under text or a control (THM-8).
+ * free space around the solid boxes, so no sprite ever passes under text or a control (THM-8). A sprite shows only
+ * while all of it is clear of every box and fades otherwise: the clip alone left slices of it between two boxes.
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { freeRects } from '../../domain/themePlacement.ts';
+import { freeRects, spriteIsClear, type Rect } from '../../domain/themePlacement.ts';
 import { AMBIENT_COLORS, AMBIENT_SIZE_PX, AMBIENT_SPEED_PX, type AmbientSpec } from '../../shared/themePackage/engine.ts';
 import { AMBIENT_LIMITS } from '../../shared/themePackage/limits.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
@@ -214,6 +215,9 @@ const LANES = [
   { across: '76%', up: '30%', size: 42, seconds: 102 },
 ] as const;
 
+/** How often the sprites' places are compared with the boxes (they move about 30 px a second). */
+const SPRITE_CHECK_MS = 250;
+
 /** The sprites of a picture theme (S56c, D-327): transforms only, clipped to the free space. */
 function PictureAmbient({ sprites, paths, contained }: { sprites: readonly string[]; paths: ThemeDefinition['ambientPaths']; contained: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -222,9 +226,27 @@ function PictureAmbient({ sprites, paths, contained }: { sprites: readonly strin
   useLayoutEffect(() => {
     const layer = ref.current;
     if (!layer) return;
-    const measure = () => setClip(freeRects({ w: layer.clientWidth, h: layer.clientHeight }, solidRects(layer)).map((r) => `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}z`).join(''));
+    let solids: Rect[] = [];
+    const show = () => {
+      if (document.visibilityState === 'hidden') return;
+      const o = layer.getBoundingClientRect();
+      for (const el of layer.children) {
+        const r = el.getBoundingClientRect();
+        el.toggleAttribute('data-shown', spriteIsClear({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }, solids));
+      }
+    };
+    const measure = () => {
+      solids = solidRects(layer);
+      setClip(freeRects({ w: layer.clientWidth, h: layer.clientHeight }, solids).map((r) => `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}z`).join(''));
+      show();
+    };
     measure();
-    return watchLayout(document.body, () => document.querySelectorAll(SOLID_SELECTOR), measure);
+    const timer = setInterval(show, SPRITE_CHECK_MS);
+    const stop = watchLayout(document.body, () => document.querySelectorAll(SOLID_SELECTOR), measure);
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   }, []);
   return (
     <div

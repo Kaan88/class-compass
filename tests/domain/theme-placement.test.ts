@@ -4,7 +4,7 @@
  * sprite spots and the free space of the ambient layer. Boxes are made up; the real screens are in `e2e/theme-placement.spec.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { BAND_CLEAR, BAND_FADE, BAND_MIN_GAP, bandGap, burstSpots, findFreeSpot, fitMoment, fitPlace, fontSteps, freeRects, freeSpots, GROUP_GAP, intersects, MASCOT_MAX, MASCOT_MIN, MOMENT_EDGE, MOMENT_MASCOT_MIN, SOLID_CLEAR, WORDS_MIN_FONT, type MeasureWords, type Rect, type Size } from '../../src/domain/themePlacement.ts';
+import { BAND_CLEAR, BAND_FADE, BAND_MIN_GAP, bandGap, burstSpots, findFreeSpot, fitMoment, fitPlace, fontSteps, freeRects, freeSpots, GROUP_GAP, intersects, MASCOT_MAX, MASCOT_MIN, MOMENT_EDGE, MOMENT_MASCOT_MIN, SOLID_CLEAR, WORDS_MIN_FONT, type MeasureWords, type Rect, type Size, SPRITE_CLEAR, spriteIsClear } from '../../src/domain/themePlacement.ts';
 
 const BOARD: Size = { w: 1536, h: 703 };
 const PHONE: Size = { w: 390, h: 844 };
@@ -288,5 +288,19 @@ describe('freeRects (THM-8: the ambient layer is clipped to the free space)', ()
   it('no box: one rectangle; all box: none', () => {
     expect(freeRects({ w: 100, h: 80 }, [])).toEqual([{ x: 0, y: 0, w: 100, h: 80 }]);
     expect(freeRects({ w: 100, h: 80 }, [{ x: -1, y: -1, w: 200, h: 200 }])).toEqual([]);
+  });
+});
+
+describe('a drifting sprite is whole or not there (D-327)', () => {
+  const sprite = { x: 500, y: 300, w: 60, h: 60 };
+  it('is clear only while every box is SPRITE_CLEAR away', () => {
+    expect(spriteIsClear(sprite, [])).toBe(true);
+    expect(spriteIsClear(sprite, [{ x: 560 + SPRITE_CLEAR, y: 0, w: 100, h: 700 }])).toBe(true);
+    expect(spriteIsClear(sprite, [{ x: 559 + SPRITE_CLEAR, y: 0, w: 100, h: 700 }])).toBe(false);
+  });
+  it('is never shown in the gap between two boxes that it does not fit in (a slice of it was)', () => {
+    const boxes = [{ x: 0, y: 200, w: 1536, h: 120 }, { x: 0, y: 330, w: 1536, h: 70 }];
+    for (let y = 100; y < 500; y += 5) if (spriteIsClear({ ...sprite, y }, boxes)) expect(y + 60 <= 200 || y >= 400).toBe(true);
+    expect(spriteIsClear({ ...sprite, y: 295 }, boxes)).toBe(false);
   });
 });

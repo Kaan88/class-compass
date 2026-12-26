@@ -1068,7 +1068,7 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
     const ambient = d.getByTestId('theme-ambient');
     await expect(ambient).toHaveAttribute('data-running', 'true');
     // Every sprite goes on and on (S57b): the minifier once turned the shorthand into `animation: none`, and each crossed once.
-    const runs = await ambient.locator('.cc-ambient__sprite').evaluateAll((sprites) => sprites.map((s) => s.getAnimations().map((a) => ({ state: a.playState, endless: a.effect!.getTiming().iterations === Infinity, easing: getComputedStyle(s).animationTimingFunction }))));
+    const runs = await ambient.locator('.cc-ambient__sprite').evaluateAll((sprites) => sprites.map((s) => s.getAnimations().filter((a) => a instanceof CSSAnimation).map((a) => ({ state: a.playState, endless: a.effect!.getTiming().iterations === Infinity, easing: getComputedStyle(s).animationTimingFunction }))));
     expect(runs.length).toBeGreaterThan(0);
     for (const run of runs) expect(run).toEqual([{ state: 'running', endless: true, easing: 'linear' }]);
     const clip = await ambient.evaluate((layer, solid) => {
@@ -1089,12 +1089,29 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
       return { inBox, lost, some: open > 0 };
     }, SOLID_SELECTOR);
     expect(clip).toEqual({ inBox: 0, lost: 0, some: true });
+    // Wherever a sprite is on its way, it is whole or not there, never a slice between two boxes.
+    for (const part of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
+      await ambient.evaluate((layer, p) => {
+        for (const a of layer.getAnimations({ subtree: true })) if (a instanceof CSSAnimation) a.currentTime = Number(a.effect!.getTiming().duration) * p + Number(a.effect!.getTiming().delay);
+      }, part);
+      // One check of the places (250 ms) and the fade (600 ms).
+      await d.waitForTimeout(1000);
+      const sliced = await ambient.evaluate((layer, solid) => {
+        const boxes = [...document.querySelectorAll(solid)].filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+        return [...layer.children].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return Number(getComputedStyle(el).opacity) > 0.01 && boxes.some((b) => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom);
+        }).length;
+      }, SOLID_SELECTOR);
+      expect(sliced, `sprites cut by a box at ${part} of the way`).toBe(0);
+    }
     await d.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await expect(ambient).toHaveAttribute('data-running', 'false');
-    expect(await ambient.evaluate((l) => l.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length)).toBe(0);
+    // Polled: a fade that had begun may still end.
+    await expect.poll(() => ambient.evaluate((l) => l.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length)).toBe(0);
 
     const drawn = () => d.evaluate(() => ['.cc-top-band', '.cc-ambient', '.cc-celebration__sprite', '.cc-celebration'].filter((sel) => [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0)));
     await hideStudents(d);

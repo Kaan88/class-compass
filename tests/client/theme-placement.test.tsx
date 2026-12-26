@@ -687,6 +687,25 @@ describe('picture ambient (S56c, D-327; THM-5, THM-8)', () => {
     expect(drawn()).toBe(false);
   });
 
+  it('shows a sprite only while it is clear of every box', () => {
+    pictureTheme('full');
+    const layer = render(
+      <>
+        <Box at={LEFT_HALF} />
+        <ThemeAmbient />
+      </>,
+    ).getByTestId('theme-ambient');
+    const sprites = [...layer.children];
+    const shown = () => sprites.map((el) => el.hasAttribute('data-shown'));
+    // Clear of the box; beside it; half under it; clear again.
+    ['1200 100 60 60', '940 100 60 60', '900 100 60 60', '1000 400 42 42'].forEach((at, i) => sprites[i]!.setAttribute('data-rect', at));
+    act(() => void vi.advanceTimersByTime(300));
+    expect(shown()).toEqual([true, false, false, true]);
+    sprites[1]!.setAttribute('data-rect', '1100 100 60 60');
+    act(() => void vi.advanceTimersByTime(300));
+    expect(shown()).toEqual([true, true, false, true]);
+  });
+
   it('pauses while the page is hidden', () => {
     pictureTheme('full');
     const layer = render(<ThemeAmbient />).getByTestId('theme-ambient');

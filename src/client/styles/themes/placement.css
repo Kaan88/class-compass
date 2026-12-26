@@ -155,11 +155,16 @@
 .cc-ambient__sprite {
   position: absolute;
   max-width: none;
-  opacity: 0.9;
+  /* Shown only while clear of every box (Ambient.tsx). */
+  opacity: 0;
+  transition: opacity 600ms ease-out;
   /* Longhands: the minifier turns a shorthand without a name into `animation: none`, and the repeat is lost. */
   animation-duration: 80s;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+}
+.cc-ambient__sprite[data-shown] {
+  opacity: 0.9;
 }
 .cc-ambient__sprite--drift {
   left: 0;
