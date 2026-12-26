@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login, openTeacherPart } from './helpers.ts';
+import { api, ensurePin, login, openTeacherPart, settled } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -26,7 +26,7 @@ async function endActiveLessons(page: Page) {
 
 async function axe(page: Page, selector: string) {
   // Not while a dialog fades in: half-transparent text has too little contrast.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   const r = await new AxeBuilder({ page }).include(selector).analyze();
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), selector).toEqual([]);
 }
