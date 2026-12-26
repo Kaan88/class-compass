@@ -350,8 +350,8 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       seed(lesson);
       wrap(locale, flowOf(lesson, { live: false }));
       await waitFor(() => expect(reads.some((p) => p.endsWith('/summary'))).toBe(true));
-      await act(async () => undefined);
-      expect(screen.getByTestId('end-lesson-ended-underneath')).toBeTruthy();
+      // The answer is drawn a moment after it was asked for; on a slow machine later than the next tick.
+      expect(await screen.findByTestId('end-lesson-ended-underneath')).toBeTruthy();
       expect(screen.queryByTestId('cancel-lesson')).toBeNull();
     });
   });
