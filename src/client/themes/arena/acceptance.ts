@@ -20,7 +20,8 @@ export const acceptance: ThemeAcceptance = {
     trimStyle: null,
     trimOn: [],
     border: { weight: 1, token: 'border' },
-    cornerBoxes: ['routine'],
+    // The brief's lesson card has the timer 8 px beside it, which cut the bumper's leg (D-334, 2026-12-26).
+    cornerBoxes: ['core.timer'],
     cornerDialogs: [],
     corner: { side: 'right', size: [44, 48], offset: [2, 0] },
     shadow: 'soft',

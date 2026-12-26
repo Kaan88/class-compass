@@ -1,6 +1,6 @@
 /**
  * Arena (S57d, D-334; THM-2, THM-7): a banked play court with Tavi the runner. A picture theme at Full: plain
- * straight cards on the bright court, a padded bumper behind the lesson card's corner, rolling wheels and open
+ * straight cards on the bright court, a padded bumper behind the timer's corner, rolling wheels and open
  * sockets as counter pieces, a header band with the court's bend, and a seed, a ball and a gust that cross slowly.
  */
 import { createElement, useContext } from 'react';
