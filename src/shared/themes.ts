@@ -30,11 +30,9 @@ export const isBuiltinTheme = isThemeKey;
  * every write, is left out of the AI tools' key lists, and a class that stores its key shows the default
  * theme, unless the school has an imported theme stored under the key: that one is used as before. The
  * S57 stage that finishes a theme deletes its line here; nothing else makes it selectable, and from then
- * on the built-in wins over such a package (`builtinWins`).
+ * on the built-in wins over such a package (`builtinWins`). Empty now: all of them are finished.
  */
-export const SKELETON_KEYS: readonly BuiltinThemeKey[] = [
-  'popstage',
-];
+export const SKELETON_KEYS: readonly BuiltinThemeKey[] = [];
 /** Is this a built-in theme that is still a hidden skeleton? */
 export const isSkeletonTheme = (v: string): boolean => (SKELETON_KEYS as readonly string[]).includes(v);
 /** The built-in themes people and AI tools may choose or build on: every key that is not a skeleton. */
