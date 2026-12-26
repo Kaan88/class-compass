@@ -8,6 +8,7 @@ import { attendanceDaily, attendanceLessonExceptions, auditEvents, lessons, user
 import { requireUser } from '../../lib/context.ts';
 import { attendanceKept, startSeq, type LessonCancelRule } from '../lessons/cancelRules.ts';
 import { isModuleEnabled } from '../school/modules.ts';
+import { rosterRowsOn } from '../students/service.ts';
 import { restoreDailyCore } from './service.ts';
 
 type Snapshot = { classId: string; status: AttendanceStatus | null; note: string | null; recordedBy?: string; recordedAt?: number };
@@ -35,6 +36,8 @@ export const attendanceCancel: LessonCancelRule = {
     // Include the original operations and all subsequent changes, but never treat undo itself as a new attendance edit.
     const cancelOps = db.select({ opId: auditEvents.opId }).from(auditEvents).where(and(eq(auditEvents.entity, 'lesson'), eq(auditEvents.action, 'lesson.cancel')));
 
+    // A child who moved to another class since: that class's lesson may be using the mark, so it stays.
+    const roster = new Set(rosterRowsOn(db, lesson.classId, lesson.localDate).map((r) => r.student.id));
     let restored = 0;
     let kept = 0;
     for (const id of ids) {
@@ -66,7 +69,7 @@ export const attendanceCancel: LessonCancelRule = {
       const recordedBy = by ?? requireUser(ctx).id;
       const updatedAt = before.recordedAt ?? priorSnapshot?.recordedAt ?? prior?.at ?? ctx.now();
       if (before.status === current.status && before.classId === current.classId && before.note === current.note && recordedBy === current.recordedBy && updatedAt === current.updatedAt) continue;
-      if (attendanceKept(db, lesson, { classId: current.classId, date: current.localDate, studentId: current.studentId, status: before.status })) {
+      if (!roster.has(current.studentId) || attendanceKept(db, lesson, { classId: current.classId, date: current.localDate, studentId: current.studentId, status: before.status })) {
         kept += 1;
         continue;
       }

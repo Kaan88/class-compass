@@ -159,7 +159,7 @@ describe('attendance goes back to what it was (ATT-2, ACC-9)', () => {
     await done(s.teacherB, 'attendance.' + action, payload);
     expect(attendanceChanges.size).toBe(0);
     const log = q("select * from audit_events where action = 'attendance.confirm_daily'");
-    expect(log).toHaveLength(action === 'setDaily' ? 1 : 4);
+    expect(log).toHaveLength(action === 'setDaily' ? 1 : 3);
     for (const a of log) {
       expect(a).toMatchObject({ actor_id: s.mehmet.id, op_id: opId });
       expect(JSON.parse(a.after_json)).toMatchObject({ recordedBy: s.mehmet.id });
@@ -168,7 +168,28 @@ describe('attendance goes back to what it was (ATT-2, ACC-9)', () => {
     expect(changes.changes).toContainEqual(expect.objectContaining({ before: 'present', after: 'present', studentName: NAMES[0] }));
     expect((await cancel(other, {}, s.teacherB, mathsA)).ok).toBe(true);
     expect((await cancel(mine)).result.attendanceKept).toBe(action === 'setDaily' ? 2 : 4);
-    expect(daily()).toMatchObject({ [kids[0]!]: 'present||mehmet', [kids[1]!]: action === 'setDaily' ? 'absent|Doctor|ayse' : 'absent|Doctor|mehmet' });
+    expect(daily()).toMatchObject({ [kids[0]!]: 'present||mehmet', [kids[1]!]: 'absent|Doctor|ayse' });
+  });
+
+  it('“Mark the rest present” leaves a colleague’s absence, late mark and note as they are, name and time too', async () => {
+    await setDaily(s.teacherA, kids[0]!, 'absent', 'Mother phoned');
+    await setDaily(s.teacherA, kids[1]!, 'late');
+    await setDaily(s.teacherA, kids[2]!, 'present', 'Came by taxi');
+    const rows = () => q('select * from attendance_daily where student_id <> ? order by student_id', kids[3]!);
+    const before = rows();
+    const lessonId = await start({}, s.teacherB, mathsA);
+    env.clock.advance(MIN);
+    await done(s.teacherB, 'attendance.markAllPresent', { contextId: mathsA, lessonId });
+    expect(rows()).toEqual(before);
+    expect(daily()[kids[3]!]).toBe('present||mehmet');
+    expect(q("select 1 from audit_events where action = 'attendance.confirm_daily'")).toHaveLength(0);
+  });
+
+  it('the mark of a child who moved to another class since stays, and the teacher is told', async () => {
+    const lessonId = await start({ othersPresent: true });
+    env.db.$client.prepare('update enrolments set class_id = ? where student_id = ?').run(s.c3b.id, kids[0]!);
+    expect((await cancel(lessonId)).result.attendanceKept).toBe(1);
+    expect(daily()).toEqual({ [kids[0]!]: 'present||ayse' });
   });
 
   it.each([true, false])('two mistaken starts disappear regardless of cancellation order (first start cancelled first: %s)', async (firstFirst) => {

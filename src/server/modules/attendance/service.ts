@@ -189,8 +189,9 @@ export function setExceptionCore(
 }
 
 /**
- * Everyone without a daily record on the lesson's day becomes present; existing records stay (UX-8), confirmed by whoever
- * asked (`setDailyCore`).
+ * Everyone without a daily record on the lesson's day becomes present; existing records stay (UX-8). A plain "present" is
+ * confirmed by whoever asked (`setDailyCore`). An absence, a late mark or a note is not: this says nothing about it, so it
+ * keeps the name of the person who recorded it.
  */
 export function markAllPresentCore(ctx: RequestContext, cls: ClassRow, date: string, opId: string | null, confirm = true): number {
   const existing = dailyFor(ctx.db, cls.id, date);
@@ -198,7 +199,7 @@ export function markAllPresentCore(ctx: RequestContext, cls: ClassRow, date: str
   for (const { student } of rosterRowsOn(ctx.db, cls.id, date)) {
     const mark = existing.get(student.id);
     if (mark) {
-      if (confirm && mark.classId === cls.id) setDailyCore(ctx, cls, date, student.id, mark.status, undefined, opId);
+      if (confirm && mark.classId === cls.id && mark.status === 'present' && mark.note === null) setDailyCore(ctx, cls, date, student.id, 'present', undefined, opId);
       continue;
     }
     setDailyCore(ctx, cls, date, student.id, 'present', undefined, opId);
