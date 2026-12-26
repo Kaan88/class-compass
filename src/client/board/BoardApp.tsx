@@ -144,11 +144,8 @@ export function useFitText(ref: RefObject<HTMLElement | null>, key: string, fine
         ok = fits(scale);
       }
       if (!fine || !ok || scale === 1) return;
-      for (let i = 0; i < 4; i++) {
-        const middle = (scale + tooBig) / 2;
-        if (fits(middle)) scale = middle;
-        else tooBig = middle;
-      }
+      // From the largest down, never by halving: the names wrap, so a size can fit where a smaller one does not.
+      for (let size = tooBig * 0.99; size > scale; size *= 0.99) if (fits(size)) return;
       fits(scale);
     };
     fit();
