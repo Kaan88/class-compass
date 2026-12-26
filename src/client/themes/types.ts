@@ -12,6 +12,9 @@ import type { ThemeKey } from '../../shared/themes.ts';
 import type { AmbientSpec, ResolvedFrame, SceneAnchor, SceneFit, SceneSmallScreens, ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
 import type { Animation } from '../../shared/themePackage/motion.ts';
 import type { ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
+import type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
+import type { DerivedOnlyColors } from '../../shared/themePackage/tokens.ts';
 import type { MascotPictures } from './mascots/index.tsx';
 import { SOUND_EVENTS, type ColorToken, type IllustrationName, type MascotPose, type MotionName, type SoundEvent, type ThemeColors, type ThemeSoundPack } from '../../shared/themePackage/tokens.ts';
 
@@ -37,6 +40,8 @@ export {
   type ToneNote,
 } from '../../shared/themePackage/tokens.ts';
 export type { Animation } from '../../shared/themePackage/motion.ts';
+export type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
+export type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 
 /** @deprecated name kept for older call sites: a sound is named by its event. */
 export type SoundName = SoundEvent;
@@ -65,6 +70,13 @@ export interface ThemeShape {
   shadow: string;
   /** Elevation of dialogs and overlays. */
   shadowRaised: string;
+  /**
+   * S56a (D-322): radius of buttons (`999px` is a pill) and of the plain student cards, emitted as
+   * `--cc-radius-button` and `--cc-radius-student`. Left out: the button radius is `radiusSm` and the
+   * student card radius `radius` (what every v1 theme draws).
+   */
+  radiusButton?: string;
+  radiusStudent?: string;
 }
 
 /** Avatar circles: hue from the student id, saturation/lightness from the theme (CRD-1). */
@@ -111,6 +123,22 @@ export interface ThemeSceneLayer {
   fit: SceneFit;
   anchor: SceneAnchor;
   maxHeightVh?: number;
+}
+
+/**
+ * One point of a scene edge, in pixels of the 1920×879 scene picture. An x that depends on the screen is a list of
+ * `[shift, x]` stops, in rising order: `shift` is how much of the picture the screen cuts off on each side (0 at the
+ * picture's own ratio, 179 at 16:9, 374 at 4:3), and between two stops x moves evenly.
+ */
+export type SceneEdgePoint = readonly [x: number | readonly (readonly [shift: number, x: number])[], y: number];
+/**
+ * The inner outline of the scene's left and right part, from the top of the picture to its bottom. Each part is the
+ * same picture again, held at its side of the screen and cut along this line; the middle shows between them. The cut
+ * is sharp, so it follows the outline of an object in front, or lies where both sides look alike.
+ */
+export interface SceneEdges {
+  left: readonly SceneEdgePoint[];
+  right: readonly SceneEdgePoint[];
 }
 
 export interface ThemeScene {
@@ -170,6 +198,32 @@ export interface ThemeDefinition {
   frame?: ResolvedFrame;
   ambient?: AmbientSpec;
   sets?: ThemeSetsSpec;
+  /**
+   * Theming 2 (S56a, D-320). A definition WITH `pictures` is a picture theme: the v2 engine draws its
+   * slots at its decoration `level` (lowered by the class's Simple look, D-323) and frames its big boxes
+   * with `outline` (S56b). A definition WITHOUT `pictures` (every v1 theme and every package until S58a)
+   * draws exactly as before: `useDecoLevel()` reports `calm` for it, so no new slot draws, and the v1
+   * `frame` keeps its meaning until S58a deletes it. An empty slot is plain, never another theme's art.
+   */
+  level?: DecoLevel;
+  pictures?: ThemePictures;
+  outline?: ThemeOutline;
+  /**
+   * S56d (D-328): how strongly the student page draws the theme's scene strip (its opacity, 0 to 1; a pale
+   * scene needs more) and which part of the strip its low box shows (0 the top, 100 the bottom). Left out:
+   * `STRIP_DEFAULTS` in `css.ts`.
+   */
+  stripStrength?: number;
+  stripPosition?: number;
+  /**
+   * S57c (D-333): keeps the outer parts of the `scene.back` picture on screen when the screen is taller than the
+   * picture's own ratio, where covering it would cut them off. Left out: one picture, as before.
+   */
+  sceneEdges?: SceneEdges;
+  /** How each `ambient.sprites` picture moves, by its index (S56c, D-327): across the screen, or slowly up. Left out: across. */
+  ambientPaths?: readonly ('drift' | 'rise')[];
+  /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. */
+  derivedTokens?: Partial<DerivedOnlyColors>;
   /**
    * Set for an imported theme package (S14g): where it came from and its own names. Built-in themes
    * leave it out. Components never branch on it (use `useThemeLabels`).

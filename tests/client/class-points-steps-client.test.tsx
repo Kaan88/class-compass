@@ -468,7 +468,7 @@ describe('second review (Astra, 2026-11-30): the celebration queue (CPT-4, CPT-1
     );
     expect(screen.getByTestId('step-celebration-text').textContent).toBe('Ada Kurgu reached 3 points!');
     expect(celebration.celebrate).toHaveBeenCalledTimes(1);
-    expect(celebration.celebrate).toHaveBeenCalledWith('Ada Kurgu reached 3 points!');
+    expect(celebration.celebrate).toHaveBeenCalledWith('Ada Kurgu reached 3 points!', { cause: expect.any(String) });
   });
 
   it('a lesson state from an older version of the app (no steps, no cues) does not break the board', () => {

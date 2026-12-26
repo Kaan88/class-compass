@@ -76,7 +76,7 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
     }
   };
   return (
-    <section className="cc-stack cc-points" aria-labelledby={titleId} data-testid="student-points">
+    <section className="cc-stack cc-points" aria-labelledby={titleId} data-testid="student-points" data-cc-solid="">
       {classes.length > 1 ? (
         <div className="cc-row cc-points__classes" role="group" aria-label={t('studentPoints.whichClass')} data-testid="student-points-classes">
           {classes.map((c, i) => (
@@ -86,7 +86,7 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
           ))}
         </div>
       ) : null}
-      <div className="cc-card cc-row cc-points__me">
+      <div className="cc-card cc-row cc-points__me" data-cc-solid="">
         {mine ? (
           <Picture contextId={data.contextId} id={mine.id} size="lg" />
         ) : (
@@ -188,7 +188,7 @@ export function ClassPointsSection({ data: whole, titleId }: { data: StudentClas
       {data.privileges.length ? (
         <ul className="cc-points__privs" data-testid="student-points-privileges">
           {data.privileges.map((p, i) => (
-            <li key={`${p.threshold}-${i}`} className="cc-card cc-row cc-points__priv" data-state={p.state}>
+            <li key={`${p.threshold}-${i}`} className="cc-card cc-row cc-points__priv" data-state={p.state} data-cc-solid="">
               {p.state === 'done' ? <IconCheck /> : <IconTrophy />}
               <span className="cc-stack">
                 <strong>{pickText(p.label, locale)}</strong>

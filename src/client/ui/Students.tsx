@@ -10,7 +10,10 @@ import { generatedAvatar, type AvatarSpecValue } from '../../shared/avatars.ts';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { useAvatarEntry } from '../avatars/context.ts';
 import { avatarHue, initials as initialsOf } from '../../shared/text/turkish.ts';
+import type { DecoLevel } from '../../shared/themePackage/slots.ts';
 import { useI18n } from '../lib/i18n.tsx';
+import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
+import type { ThemeDefinition } from '../themes/types.ts';
 import { Button } from './Button.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { IconCheck, IconClock, IconMinus, IconNote, IconPlus, IconStar, IconUserOff } from './icons.tsx';
@@ -371,7 +374,7 @@ export function StudentCard({
       </span>
     ) : null;
   return (
-    <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName}>
+    <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName} data-cc-solid="">
       {/* Theme frame (S17a, D-166): the edge only, decorative and outside the card's content. */}
       <FrameOverlay surface="studentCards" />
       <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} photoUrl={student.photoUrl} photoAllowed={Boolean(student.photoUrl)} replacementPictureUrl={replacementPictureUrl} />
@@ -450,13 +453,83 @@ export function StudentGrid({ children, count, label, corner = false, digits = 2
   );
 }
 
+/** The smallest side of a counter piece, in CSS pixels: below it the two shapes no longer read apart (the art notes). */
+export const COUNTER_PIECE_MIN_PX = 28;
+
+/**
+ * Draws the pieces only where each gets at least `COUNTER_PIECE_MIN_PX` (a counter can have 30 steps); else the
+ * squares stay. The row is as wide either way, so this never changes its own answer.
+ */
+export function fitCounterPieces(row: HTMLElement): void {
+  row.toggleAttribute('data-pieces', row.clientWidth / Math.max(1, row.childElementCount) >= COUNTER_PIECE_MIN_PX);
+}
+
+/** The theme's two counter pieces at `level`, or null: both shapes must be there, else the squares stay (S56d, D-328). */
+export function counterPieces(def: ThemeDefinition, level: DecoLevel): { empty: string; filled: string } | null {
+  const empty = slotPicture(def, 'counter.empty', level);
+  const filled = slotPicture(def, 'counter.filled', level);
+  return empty && filled ? { empty, filled } : null;
+}
+
+/** A count at its widest: two digits at least, because a count can pass its limit. Digits are all as wide (tabular). */
+export const widestCount = (max: number): number => 10 ** (Math.max(2, String(max).length) - 1);
+
+const loadPicture = (src: string) =>
+  new Promise<void>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error(src));
+    img.src = src;
+  });
+
+/**
+ * The counter row as the theme's pieces (S56d, D-328). The squares are still in the markup and the pieces lie
+ * over them, so a narrow box, forced colours and print all show the squares. So does a picture that is still
+ * loading or cannot be loaded: the row changes only when both shapes are there, and a tap swaps a piece without
+ * an empty moment (`decoding="sync"`).
+ */
+function CounterPieces({ segs, empty, filled }: { segs: boolean[]; empty: string; filled: string }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const urls = `${empty} ${filled}`;
+  const drawn = loaded === urls;
+  useLayoutFit(row, (el) => (drawn ? fitCounterPieces(el) : el.removeAttribute('data-pieces')), [segs.length, drawn]);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([empty, filled].map(loadPicture)).then(
+      () => (alive ? setLoaded(`${empty} ${filled}`) : undefined),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [empty, filled]);
+  return (
+    <div ref={row} className="cc-counterbar__segments cc-counterbar__segments--pictures" aria-hidden="true">
+      {segs.map((on, i) => (
+        <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined}>
+          {drawn ? <img className="cc-counterbar__piece" src={on ? filled : empty} alt="" decoding="sync" draggable={false} onError={() => setLoaded(null)} /> : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * N segments + a numeric "x / N" label (CNT-1/2). Values above N stay readable (e.g. 12 / 10).
  * `colour` is a counter colour key mapped to semantic tokens in the stylesheet (never raw colours);
  * `reached` adds a heavier outline (pattern, not colour alone).
+ * `pieces` (S56d, D-328; THM-7): where the class sees the counter, a picture theme at Full draws its own
+ * empty and filled pieces, which differ in shape. Every other level, and every v1 theme, keeps the squares.
  */
-export function CounterBar({ value, max, label, colour = 'accent', reached = false }: { value: number; max: number; label: string; colour?: string; reached?: boolean }) {
+export function CounterBar({ value, max, label, colour = 'accent', reached = false, pieces = false }: { value: number; max: number; label: string; colour?: string; reached?: boolean; pieces?: boolean }) {
   const segs = Array.from({ length: Math.max(1, max) }, (_, i) => i < value);
+  const theme = useTheme();
+  const level = useDecoLevel();
+  const own = pieces ? counterPieces(theme, level) : null;
+  // With pieces the label keeps the width of its widest text: "9 / 10" to "10 / 10" must not narrow the row and
+  // swap all pieces for squares in front of the class.
+  const widest = own ? `${widestCount(max)} / ${max}` : undefined;
   return (
     <div
       className="cc-counterbar"
@@ -469,12 +542,16 @@ export function CounterBar({ value, max, label, colour = 'accent', reached = fal
       data-colour={colour}
       data-reached={reached ? '' : undefined}
     >
-      <div className="cc-counterbar__segments" aria-hidden="true">
-        {segs.map((on, i) => (
-          <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined} />
-        ))}
-      </div>
-      <span className="cc-counterbar__label" aria-hidden="true">
+      {own ? (
+        <CounterPieces segs={segs} empty={own.empty} filled={own.filled} />
+      ) : (
+        <div className="cc-counterbar__segments" aria-hidden="true">
+          {segs.map((on, i) => (
+            <span key={i} className="cc-counterbar__seg" data-on={on ? '' : undefined} />
+          ))}
+        </div>
+      )}
+      <span className="cc-counterbar__label" data-widest={widest} aria-hidden="true">
         {value} / {max}
       </span>
     </div>

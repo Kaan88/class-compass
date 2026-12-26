@@ -1,0 +1,51 @@
+/* The teacher's avatar editor (D-355): the shared creator in a wide dialog. Save stays in reach at the
+   bottom while the parts scroll; on a screen with room the preview stays at the top too. On a low
+   screen and at a large text size both would leave too little to scroll, so they move with the rest.
+   Tokens only. */
+/* The browser scrolls to the hidden input of a choice: it is as big as the choice, so a choice in view stays
+   where it is when it is clicked, and one reached with the keyboard comes into view whole. */
+.cc-change-avatar .cc-avatar-opt > input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+@media (min-height: 30rem) {
+  :root:not([data-text='large']) .cc-change-avatar .cc-avatar-creator__foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-block: 0.75rem;
+    background: var(--cc-surface);
+    border-top: 1px solid var(--cc-border);
+  }
+  /* A choice reached with the keyboard is never left under the parts that stay in place.
+     The room below is the Save bar, whose buttons stand in three rows on a small phone, in two at most on a
+     tablet and in one on a wide screen. Both selectors, because a framed dialog scrolls in its inner part (D-325). */
+  :root:not([data-text='large']) :is(.cc-modal, .cc-modal__scroll):has(.cc-change-avatar) {
+    scroll-padding-block: 1rem 14rem;
+  }
+}
+@media (min-width: 34rem) and (min-height: 30rem) {
+  :root:not([data-text='large']) :is(.cc-modal, .cc-modal__scroll):has(.cc-change-avatar) {
+    scroll-padding-bottom: 10rem;
+  }
+}
+@media (min-width: 60rem) and (min-height: 30rem) {
+  :root:not([data-text='large']) :is(.cc-modal, .cc-modal__scroll):has(.cc-change-avatar) {
+    scroll-padding-bottom: 6rem;
+  }
+}
+@media (min-width: 60rem) and (min-height: 40rem) {
+  :root:not([data-text='large']) .cc-change-avatar .cc-avatar-preview {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-block: 0.5rem;
+    background: var(--cc-surface);
+    border-bottom: 1px solid var(--cc-border);
+  }
+  :root:not([data-text='large']) :is(.cc-modal, .cc-modal__scroll):has(.cc-change-avatar) {
+    scroll-padding-block: 13rem 6rem;
+  }
+}

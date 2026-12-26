@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { en } from '../../src/shared/i18n/en.ts';
 import { AvatarPanel } from '../../src/client/student/AvatarPanel.tsx';
-import { clashesWith, familyOrder, pickerParts, readyMadeGroups, setPart, surpriseOptions } from '../../src/client/student/avatarPicker.ts';
+import { clashesWith, familyOrder, pickerParts, readyMadeGroups, setPart, surpriseOptions } from '../../src/client/avatars/avatarPicker.ts';
 import { ALL_SPECIES, AVATAR_COLOURS, CREATURE_FAMILY_KEYS, EYE_COLOURS, PERSON_PARTS, READY_MADE, TR_WITH, coloursClash, describeAvatar, type CreatureSpec, type PersonSpec } from '../../src/shared/avatars.ts';
 import { COLOUR_NAMES, OPTION_NAMES } from '../../src/shared/avatars.ts';
 

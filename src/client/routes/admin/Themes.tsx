@@ -9,25 +9,28 @@
  * colours, presets and numbers become tokens, art goes through the SVG sanitiser and `SvgTree`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
 import { OPTION_NAMES } from '../../../shared/avatars.ts';
-import { DEFAULT_THEME } from '../../../shared/themes.ts';
+import { builtinWins, DEFAULT_THEME, isThemeKey } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { PACKAGE_LIMITS, SCENE_LIMITS } from '../../../shared/themePackage/limits.ts';
-import { call } from '../../lib/api.ts';
+import { ApiError, call } from '../../lib/api.ts';
+import { errorText } from '../../lib/errors.ts';
 import { getDisplay } from '../../lib/display.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { showToast } from '../../lib/toast.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { CelebrationPreview } from '../../themes/Celebration.tsx';
 import { AVAILABLE_THEMES_KEY, packageFromDefinition, previewKey, registerThemePackage } from '../../themes/custom.tsx';
-import { motionMode, playThemeSound, THEME_LIST, ThemeProvider, themeOf, useTheme, useThemeLabels } from '../../themes/index.tsx';
+import { motionMode, playThemeSound, SELECTABLE_THEMES, ThemeProvider, themeOf, useTheme, useThemeLabels } from '../../themes/index.tsx';
 import { ThemeAmbient, type AmbientMode } from '../../themes/Ambient.tsx';
 import { ThemeScene } from '../../themes/Scene.tsx';
 import { FrameOverlay } from '../../ui/Frame.tsx';
+import { useOutline } from '../../ui/OutlineFrame.tsx';
 import { customThemesVersion, getCustomTheme, removeCustomTheme, subscribeCustomThemes } from '../../themes/registry.ts';
 import { ILLUSTRATIONS, MASCOT_POSES, SOUND_EVENTS, type ThemeDefinition } from '../../themes/types.ts';
 import { Button } from '../../ui/Button.tsx';
@@ -211,6 +214,7 @@ function ReportView({ report }: { report: Report }) {
 function ClassroomSample({ motion }: { motion: AmbientMode }) {
   const { t } = useI18n();
   const def = useTheme();
+  const framed = useOutline() !== null;
   return (
     <div className="cc-theme-sample cc-stack" data-testid="theme-sample-classroom" data-scene={def.scene ? '' : undefined}>
       <ThemeScene contained />
@@ -220,11 +224,11 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
         <Mascot size={56} pose="idle" />
         <strong className="cc-theme-sample__title">{t('themes.preview.className')}</strong>
       </div>
-      <div className="cc-lesson-box cc-theme-sample__box" data-box="routine">
+      <div className="cc-lesson-box cc-theme-sample__box" data-box="routine" data-cc-framed={framed ? '' : undefined}>
         <FrameOverlay surface="boardBoxes" boxKey="routine" />
         <div className="cc-card cc-stack cc-theme-sample__card">
           <strong>{t('themes.preview.sampleRoutine')}</strong>
-          <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} />
+          <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} pieces />
         </div>
       </div>
       <StudentGrid count={SAMPLE.length} label={t('themes.preview.classroom')}>
@@ -419,12 +423,43 @@ function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string })
   );
 }
 
-/** Every preview of one theme: classroom, student home, board, mascot and art, celebration, sounds, contrast. */
-export function ThemePackagePreview({ themeKey, onClose }: { themeKey: string; onClose?: () => void }) {
+/**
+ * Every preview of one theme: classroom, student home, board, mascot and art, celebration, sounds, contrast.
+ * `focusOnOpen` (S56h, D-351: opened from a theme approval email or notice) scrolls the preview into view and
+ * moves keyboard focus to its heading; `actions` sit beside the heading (the draft's Enable and Delete).
+ */
+export function ThemePackagePreview({
+  themeKey,
+  onClose,
+  focusOnOpen = false,
+  focusRequest = 0,
+  actions,
+}: {
+  themeKey: string;
+  onClose?: () => void;
+  focusOnOpen?: boolean;
+  /** A new number puts the focus back on the heading (after a decision button the preview showed has gone). */
+  focusRequest?: number;
+  actions?: ReactNode;
+}) {
   const { t } = useI18n();
   useCustomThemesVersion();
   const def = themeOf(themeKey);
   const labels = useThemeLabels(def);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const h = heading.current;
+    if (!focusOnOpen || !h) return;
+    h.focus({ preventScroll: true });
+    h.closest('section')?.scrollIntoView?.({ block: 'start' });
+  }, [focusOnOpen, themeKey]);
+  // Only a new request moves the focus: a preview opened later starts from the page's current count and stays put.
+  const focusSeen = useRef(focusRequest);
+  useEffect(() => {
+    if (focusRequest === focusSeen.current) return;
+    focusSeen.current = focusRequest;
+    heading.current?.focus({ preventScroll: true });
+  }, [focusRequest]);
   const [celebrate, setCelebrate] = useState(0);
   // The preview's own Motion on/off (S17a): starts like this device (off with reduced motion).
   const [motion, setMotion] = useState<AmbientMode>(() => (motionMode(getDisplay()) === 'full' ? 'full' : 'still'));
@@ -439,9 +474,10 @@ export function ThemePackagePreview({ themeKey, onClose }: { themeKey: string; o
   return (
     <section className="cc-card cc-stack" aria-labelledby="theme-preview-title" data-testid="theme-package-preview">
       <div className="cc-row cc-theme-preview-head">
-        <h3 className="cc-h3" id="theme-preview-title">
+        <h3 className="cc-h3" id="theme-preview-title" ref={heading} tabIndex={-1}>
           {t('themes.preview.heading', { name: labels.name })}
         </h3>
+        {actions}
         {onClose ? <Button onPress={onClose}>{t('themes.preview.close')}</Button> : null}
       </div>
       <p className="cc-muted">{labels.description}</p>
@@ -464,7 +500,7 @@ export function ThemePackagePreview({ themeKey, onClose }: { themeKey: string; o
           {section('board', t('themes.preview.board'), <BoardSample />)}
           {section('celebration', t('themes.preview.celebration'), (
             <>
-              <CelebrationPreview play={celebrate} />
+              <CelebrationPreview key={def.key} play={celebrate} />
               <Button onPress={() => setCelebrate((n) => n + 1)}>
                 <IconPlay />
                 {t('themes.preview.playCelebration')}
@@ -611,11 +647,75 @@ export function ThemesPage() {
   const q = useQuery({ queryKey: THEMES_KEY, queryFn: () => call(Th.listCustomThemes, {}) });
   const [shown, setShown] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Summary | null>(null);
+  // `?draft=<key>` (S56h, D-351): the theme approval email and notice open that theme's preview, with focus
+  // on its heading and the draft's Enable and Delete beside it. The parameter is then taken out of the
+  // address (so a reload or the administrator's own delete does not read as "no longer here").
+  const { draft } = useSearch({ strict: false }) as { draft?: string };
+  const navigate = useNavigate();
+  const opened = useRef<string | null>(null);
+  /** The draft the link opened (its preview takes focus and shows the decision buttons). */
+  const [fromLink, setFromLink] = useState<string | null>(null);
+  /** The linked theme as the server gave it when the link was opened (the cached list can be older). */
+  const [linkedSummary, setLinkedSummary] = useState<Summary | null>(null);
+  /** The key the link named when the theme was already gone. */
+  const [draftGone, setDraftGone] = useState<string | null>(null);
+  /** After a decision from the preview: the heading that takes the focus back (the buttons have gone). */
+  const [previewFocus, setPreviewFocus] = useState(0);
+  const customHeading = useRef<HTMLHeadingElement>(null);
+  const focusAfterDelete = useRef(false);
 
   const showPreview = async (key: string) => {
     const r = await run(() => call(Th.getCustomTheme, { key }));
-    if (r && registerThemePackage(r.package, 'preview', previewKey(key))) setShown(previewKey(key));
+    if (r && registerThemePackage(r.package, 'preview', previewKey(key))) {
+      setShown(previewKey(key));
+      setFromLink(null);
+    }
   };
+  useEffect(() => {
+    if (!draft) {
+      // The link is taken out of the address once handled: a later link to the same draft opens it again.
+      opened.current = null;
+      return;
+    }
+    if (opened.current === draft) return;
+    opened.current = draft;
+    // Ask the server, not the cached list: a list fetched minutes ago lacks a draft proposed since, or still
+    // holds one another administrator has deleted. Only a "not found" means the theme is gone.
+    const key = draft;
+    void (async () => {
+      try {
+        const r = await call(Th.getCustomTheme, { key });
+        if (registerThemePackage(r.package, 'preview', previewKey(key))) {
+          setDraftGone(null);
+          setLinkedSummary(r.summary);
+          setShown(previewKey(key));
+          setFromLink(key);
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) setDraftGone(key);
+        else showToast({ message: errorText(t, err), kind: 'error' });
+      }
+      // The table catches up with the server too (the new row, or the deleted one gone).
+      void qc.invalidateQueries({ queryKey: THEMES_KEY });
+    })();
+    // Keep the scroll position: the preview scrolls itself into view.
+    void navigate({ to: '/admin/themes', search: {}, replace: true, resetScroll: false });
+    // Once per `draft`.
+  }, [draft]);
+  // A delete removes the button that opened the dialog (its table row, or the preview), so the dialog's own
+  // focus return (a frame after it closes) finds nothing and the focus falls to the page body. Two frames on,
+  // the focus goes to the custom themes heading instead, unless something else has taken it by then.
+  useEffect(() => {
+    if (deleting !== null || !focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body) customHeading.current?.focus();
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [deleting]);
   const exportBuiltin = (def: ThemeDefinition) => {
     const key = `${def.key}-copy`;
     download(`${key}.theme.json`, json(packageFromDefinition(def, { key, copyOf: (l, name) => translate(l, 'themes.export.copyName', { name }) })));
@@ -630,17 +730,25 @@ export function ThemesPage() {
     if (done && !enable) removeCustomTheme(s.key);
   };
   const themes = q.data?.themes ?? [];
+  const linked = fromLink ? (themes.find((x) => x.key === fromLink) ?? (linkedSummary?.key === fromLink ? linkedSummary : undefined)) : undefined;
+  const enableLinked = async (s: Summary) => {
+    const done = await run(() => call(Th.enableCustomTheme, { key: s.key }), { success: t('themes.toast.enabled'), invalidate: [THEMES_KEY, AVAILABLE_THEMES_KEY] });
+    if (!done) return;
+    setLinkedSummary(done);
+    setPreviewFocus((n) => n + 1);
+  };
   return (
     <main className="cc-page cc-stack" data-testid="admin-themes">
       <h1 className="cc-h1">{t('themes.title')}</h1>
       <p className="cc-muted">{t('themes.intro')}</p>
+      {draftGone ? <Alert kind="warning">{t('themes.draftGone', { key: draftGone })}</Alert> : null}
 
       <section className="cc-card cc-stack" aria-labelledby="builtin-themes-title">
         <h2 className="cc-h2" id="builtin-themes-title">
           {t('themes.builtin.heading')}
         </h2>
         <ul className="cc-theme-catalogue">
-          {THEME_LIST.map((def) => (
+          {SELECTABLE_THEMES.map((def) => (
             <li key={def.key} className="cc-stack">
               <ThemePreview theme={def.key} compact />
               <div className="cc-row">
@@ -659,7 +767,7 @@ export function ThemesPage() {
       </section>
 
       <section className="cc-card cc-stack" aria-labelledby="custom-themes-title">
-        <h2 className="cc-h2" id="custom-themes-title">
+        <h2 className="cc-h2" id="custom-themes-title" ref={customHeading} tabIndex={-1}>
           {t('themes.imported.heading')}
         </h2>
         <p className="cc-muted">{t('themes.imported.intro', { limit: q.data?.limit ?? PACKAGE_LIMITS.maxCustomThemes })}</p>
@@ -684,6 +792,12 @@ export function ThemesPage() {
                       {t('themes.proposedBy', { name: r.proposedBy.name })}
                     </span>
                   ) : null}
+                  {/* S56g (D-321): a finished built-in theme has taken this key; the package can only be exported or deleted. */}
+                  {builtinWins(r.key) ? (
+                    <span className="cc-muted" style={{ display: 'block' }} data-testid={`theme-builtin-key-${r.key}`}>
+                      {t('themes.builtinKey')}
+                    </span>
+                  ) : null}
                 </>
               ),
             },
@@ -700,7 +814,7 @@ export function ThemesPage() {
                   <Button size="small" onPress={() => void showPreview(r.key)}>
                     {t('themes.action.preview')}
                   </Button>
-                  {r.status === 'enabled' ? (
+                  {builtinWins(r.key) ? null : r.status === 'enabled' ? (
                     <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                       {t('themes.action.disable')}
                     </Button>
@@ -724,7 +838,34 @@ export function ThemesPage() {
         />
       </section>
 
-      {shown ? <ThemePackagePreview themeKey={shown} onClose={() => setShown(null)} /> : null}
+      {shown ? (
+        <ThemePackagePreview
+          themeKey={shown}
+          onClose={() => setShown(null)}
+          focusOnOpen={fromLink !== null && shown === previewKey(fromLink)}
+          focusRequest={previewFocus}
+          actions={linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
+            <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
+              {builtinWins(linked.key) ? (
+                <span className="cc-muted">{t('themes.builtinKey')}</span>
+              ) : (
+                <Button size="small" variant="primary" onPress={() => void enableLinked(linked)} data-testid="theme-preview-enable">
+                  {t('themes.action.enable')}
+                </Button>
+              )}
+              <Button size="small" variant="danger" onPress={() => setDeleting(linked)} data-testid="theme-preview-delete">
+                <IconTrash />
+                {t('themes.action.delete')}
+              </Button>
+            </div>
+          ) : (
+            // Already decided (by another administrator, or disabled later): say so instead of no buttons at all.
+            <p className="cc-muted" data-testid="theme-preview-state">
+              {t(`notifications.admin.themeState.${linked.status}`)}
+            </p>
+          )) : null}
+        />
+      ) : null}
 
       <ImportPanel onSaved={(key) => void showPreview(key)} />
 
@@ -732,7 +873,13 @@ export function ThemesPage() {
         isOpen={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={t('themes.delete.title', { name: deleting?.name[locale] ?? '' })}
-        description={t(deleting?.board ? 'themes.delete.descriptionBoard' : 'themes.delete.description', { count: deleting?.classCount ?? 0, theme: translate(locale, `theme.${DEFAULT_THEME}`) })}
+        description={[
+          t(deleting?.board ? 'themes.delete.descriptionBoard' : 'themes.delete.description', { count: deleting?.classCount ?? 0, theme: translate(locale, `theme.${DEFAULT_THEME}`) }),
+          // S56g (D-321): a new package under a built-in's key, finished or not, is refused, so an export does not bring this one back.
+          deleting && isThemeKey(deleting.key) ? t('themes.delete.reservedKey', { key: deleting.key }) : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         confirmText={deleting?.key ?? ''}
         actionLabel={t('themes.action.delete')}
         onConfirm={async () => {
@@ -742,6 +889,9 @@ export function ThemesPage() {
           removeCustomTheme(key);
           removeCustomTheme(previewKey(key));
           if (shown === previewKey(key)) setShown(null);
+          if (fromLink === key) setFromLink(null);
+          // The Delete button that opened the dialog (its row, or the preview) has gone.
+          focusAfterDelete.current = true;
           setDeleting(null);
           await qc.invalidateQueries({ queryKey: THEMES_KEY });
           await qc.invalidateQueries({ queryKey: AVAILABLE_THEMES_KEY });

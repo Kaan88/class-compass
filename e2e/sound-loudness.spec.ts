@@ -93,6 +93,18 @@ const LOUD_OVER = 1.25;
  */
 const UNDER = (spec: SoundSpec) => (spec.some((n) => n.type === 'noise') ? 0.5 : 1.6);
 
+/**
+ * Under the model for a tap. A plain tone's attack is at most a quarter of the note, so a tap under 70 ms
+ * loses some of its peak and the model is an upper bound: 1.4 dB measured at 44 ms (the fast square pack),
+ * 0.73 dB at 58 ms (Arena). Styled voices have an attack of a few ms and lose nothing. The limits a class
+ * hears (−12 to −6 dBFS) are the same for every tap.
+ */
+const TAP_UNDER = (spec: SoundSpec) => {
+  const plain = spec.filter((n) => n.type !== 'noise' && (!n.voice || n.voice === 'tones'));
+  const shortest = Math.min(Infinity, ...plain.map((n) => n.dur));
+  return shortest < 50 ? 1.6 : shortest < 70 ? 1 : 0.35;
+};
+
 const snow = JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8')) as { sounds: Parameters<typeof makeSoundPack>[0] & { overrides?: Partial<ThemeSoundPack> } };
 const { overrides: snowOverrides, ...snowParams } = snow.sounds;
 
@@ -147,9 +159,7 @@ test.describe('loudness model against the rendered chain (D-173)', () => {
       const first = await render(page, pack.tap, SOUND_PRIORITY.tap, 80, false);
       const later = await render(page, pack.tap, SOUND_PRIORITY.tap, 80, true);
       rows.push(`${name}: model ${model.toFixed(2)}, first sound ${first.toFixed(2)}, settled ${later.toFixed(2)}`);
-      // The fast square tap is 44 ms long: its attack (a quarter of the note) shaves the peak, so the
-      // model is an upper bound there (about 1.4 dB over); every other tap is 70 ms or longer.
-      const under = name.startsWith('tones (square') ? 1.6 : 0.35;
+      const under = TAP_UNDER(pack.tap);
       for (const out of [first, later]) {
         expect(out, `${name}: ${out.toFixed(2)} vs ${model.toFixed(2)}`).toBeLessThanOrEqual(model + 0.35);
         expect(out, `${name}: ${out.toFixed(2)} vs ${model.toFixed(2)}`).toBeGreaterThanOrEqual(model - under);

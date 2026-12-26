@@ -15,7 +15,7 @@ import './simple.css';
 export function DoneCard({ page, message, titleId, onOk }: { page: StudentPage; message: string; titleId: string; onOk: () => void }) {
   const { t } = useI18n();
   return (
-    <section className="cc-stack cc-simple-done" aria-labelledby={titleId} data-testid="student-done">
+    <section className="cc-stack cc-simple-done" aria-labelledby={titleId} data-testid="student-done" data-cc-solid="">
       <div className="cc-simple-done__pics">
         <Avatar
           name={page.student.fullName}

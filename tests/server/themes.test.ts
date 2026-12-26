@@ -12,7 +12,7 @@ import { auditEvents, classes, customThemes } from '../../src/server/db/schema.t
 import { PACKAGE_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { onBoardChange } from '../../src/server/modules/superSpeakers/events.ts';
 import { buildBoard } from '../../src/server/modules/superSpeakers/service.ts';
-import { DEFAULT_THEME } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME, SKELETON_KEYS } from '../../src/shared/themes.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
@@ -199,6 +199,33 @@ describe('lifecycle', () => {
   it('the theme key in a path is a slug: anything else is a validation error, never a lookup', async () => {
     expect((await s.admin.get('/api/admin/themes/Ocean')).status).toBe(400);
     expect((await new Client(env).get("/api/themes/custom/x'%5D%7B")).status).toBe(400);
+  });
+});
+
+/** S56g (D-321). With an imported theme stored under the key: theme-key-skeleton.test.ts and theme-key-finished.test.ts. */
+describe('hidden skeletons without a stored package', () => {
+  const reason = (r: { body: any }) => r.body.error.details.reason;
+
+  it('a stored skeleton key reads as the default theme everywhere, and the choice is kept', async () => {
+    for (const theme of SKELETON_KEYS) {
+      env.db.update(classes).set({ theme }).where(eq(classes.id, s.c3a.id)).run();
+      expect((await ok(s.teacherA.get('/api/teacher/contexts'))).contexts.find((c: any) => c.classId === s.c3a.id), theme).toMatchObject({ theme: DEFAULT_THEME, chosenTheme: theme });
+      expect((await ok(s.admin.get('/api/admin/classes'))).classes.find((c: any) => c.id === s.c3a.id), theme).toMatchObject({ theme, themeAvailable: false });
+      expect((await new Client(env).get(`/api/themes/custom/${theme}`)).status, theme).toBe(404);
+    }
+  });
+
+  it('a hidden skeleton is refused for a class, the class display and the board, and as the key of a new package', async () => {
+    await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
+    const year = (await ok(s.admin.get('/api/admin/classes'))).classes[0].schoolYearId;
+    for (const theme of SKELETON_KEYS) {
+      expect(reason(await s.admin.post('/api/admin/classes', { schoolYearId: year, name: '5-Z', theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      expect(reason(await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      expect(reason(await s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      expect(reason(await s.admin.put('/api/admin/speakers/settings', { theme })), theme).toBe('THEME_NOT_AVAILABLE');
+      const r = await s.admin.post('/api/admin/themes', { source: withChanges(() => undefined, theme) });
+      expect(r.body.error.details.errors.map((e: any) => e.code), theme).toContain('KEY_BUILTIN');
+    }
   });
 });
 

@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { en } from '../../src/shared/i18n/en.ts';
 import { tr } from '../../src/shared/i18n/tr.ts';
 import { DEFAULT_THEME, THEME_KEYS, type BuiltinThemeKey } from '../../src/shared/themes.ts';
-import { themeTokens } from '../../src/client/themes/css.ts';
+import { pictureVars, themeTokens } from '../../src/client/themes/css.ts';
 import { THEMES } from '../../src/client/themes/registry.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -22,8 +22,9 @@ const APP_CSS = join(CLIENT, 'styles', 'app.css');
 /**
  * The only places where colour values may be written (SX, D-070): the shared theme base and each
  * theme's token file. Everything else uses semantic tokens (`var(--cc-*)` / `tok()` in theme art).
+ * A theme's `acceptance.ts` holds the accent the brief fixed as test data (S56a); only tests import it.
  */
-const isTokenSheet = (f: string) => f === join(THEMES_DIR, 'base.ts') || (rel(f).startsWith('src/client/themes/') && f.endsWith(`${sep}tokens.ts`));
+const isTokenSheet = (f: string) => f === join(THEMES_DIR, 'base.ts') || (rel(f).startsWith('src/client/themes/') && (f.endsWith(`${sep}tokens.ts`) || (f.endsWith(`${sep}acceptance.ts`) && f !== join(THEMES_DIR, 'acceptance.ts'))));
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
@@ -80,9 +81,11 @@ describe('theme lint (THM-3, THM-4)', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('every var(--cc-*) used by a component is a theme token or a layout/component variable declared in app.css', () => {
-    const known = new Set(themeTokens(THEMES[DEFAULT_THEME]).map(([k]) => k));
-    for (const m of readFileSync(APP_CSS, 'utf8').matchAll(/(--cc-[\w-]+)\s*:/g)) known.add(m[1]!);
+  it('every var(--cc-*) used by a component is a theme token or a layout/component variable declared in app.css or frame.css', () => {
+    // S56a: the picture slots' custom properties come from the trusted emitter (`pictureVars`), for every theme.
+    const known = new Set([...themeTokens(THEMES[DEFAULT_THEME]), ...pictureVars(THEMES[DEFAULT_THEME])].map(([k]) => k));
+    // S56b: the frame engine declares its own variables in its own file (D-325).
+    for (const css of [APP_CSS, join(CLIENT, 'styles/themes/frame.css')]) for (const m of readFileSync(css, 'utf8').matchAll(/(--cc-[\w-]+)\s*:/g)) known.add(m[1]!);
     // Variables components set inline (avatar hue from the student id; the text scale on <html>).
     for (const f of sources()) for (const m of readFileSync(f, 'utf8').matchAll(/['"](--cc-[\w-]+)['"]/g)) known.add(m[1]!);
     const unknown: string[] = [];

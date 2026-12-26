@@ -17,7 +17,7 @@ import { useMe } from '../../lib/session.ts';
 import { Button } from '../../ui/Button.tsx';
 import { ConfirmDestructive, DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
-import { Select, TextField } from '../../ui/Fields.tsx';
+import { Select, TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconCheck, IconCopy, IconUserOff } from '../../ui/icons.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
 import { QrCode } from '../teacher/StudentLinks.tsx';
@@ -138,6 +138,34 @@ function SignInPolicySection({ googleEnabled }: { googleEnabled: boolean }) {
           </form>
         )}
       </Modal>
+    </section>
+  );
+}
+
+/** "Signing in with a phone" (D-357): the school's switch, off until an administrator knows the risk it names. */
+function PhoneSignInSection() {
+  const { t } = useI18n();
+  const run = useRun();
+  const [busy, setBusy] = useState(false);
+  const policy = useQuery({ queryKey: POLICY, queryFn: () => call(Admin.getSignInPolicy, {}) }).data;
+  if (!policy) return null;
+  return (
+    <section className="cc-card cc-stack" aria-labelledby="phone-signin-title" data-testid="phone-signin-policy">
+      <h2 id="phone-signin-title" className="cc-h2">
+        {t('users.phoneTitle')}
+      </h2>
+      <p>{t('users.phoneExplain')}</p>
+      <p>{t('users.phoneRisk')}</p>
+      <Toggle
+        label={t('users.phoneSwitch')}
+        isSelected={policy.phoneSignIn}
+        isDisabled={busy}
+        onChange={async (enabled) => {
+          setBusy(true);
+          await run(() => call(Admin.setPhoneSignIn, { enabled }), { success: enabled ? t('users.phoneChangedOn') : t('users.phoneChangedOff'), invalidate: [POLICY, ['public', 'reset-available']] });
+          setBusy(false);
+        }}
+      />
     </section>
   );
 }
@@ -409,6 +437,7 @@ export function UsersPage() {
         </Button>
       </div>
       <SignInPolicySection googleEnabled={googleEnabled} />
+      <PhoneSignInSection />
       <DataTable
         stack
         caption={t('users.caption')}

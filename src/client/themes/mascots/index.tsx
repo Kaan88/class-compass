@@ -1,15 +1,10 @@
 /**
- * Picture mascots of the built-in themes (S52, D-305): one transparent WebP per pose, 512×512, in the
+ * Picture mascots of the v1 built-in themes (S52, D-305; Explorer's Compy lives in explorer/pictures/ since S57a): one transparent WebP per pose, 512×512, in the
  * same crop for all five poses of a mascot (`scripts/mascot-pictures.ts`). Vite hashes and serves them;
  * a file is fetched only when a pose is drawn. Original art (docs/ASSETS.md).
  */
 import type { ComponentType } from 'react';
 import type { MascotPose, MascotProps } from '../types.ts';
-import compyIdle from './compy-idle.webp';
-import compyCheer from './compy-cheer.webp';
-import compyThinking from './compy-thinking.webp';
-import compyCelebrate from './compy-celebrate.webp';
-import compySleepy from './compy-sleepy.webp';
 import findikIdle from './findik-idle.webp';
 import findikCheer from './findik-cheer.webp';
 import findikThinking from './findik-thinking.webp';
@@ -24,7 +19,6 @@ import yildizSleepy from './yildiz-sleepy.webp';
 /** The pictures of one mascot, by pose. */
 export type MascotPictures = Readonly<Record<MascotPose, string>>;
 
-export const COMPY_PICTURES: MascotPictures = { idle: compyIdle, cheer: compyCheer, thinking: compyThinking, celebrate: compyCelebrate, sleepy: compySleepy };
 export const FINDIK_PICTURES: MascotPictures = { idle: findikIdle, cheer: findikCheer, thinking: findikThinking, celebrate: findikCelebrate, sleepy: findikSleepy };
 export const YILDIZ_PICTURES: MascotPictures = { idle: yildizIdle, cheer: yildizCheer, thinking: yildizThinking, celebrate: yildizCelebrate, sleepy: yildizSleepy };
 

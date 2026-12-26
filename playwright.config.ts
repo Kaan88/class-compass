@@ -7,6 +7,7 @@
  */
 import net from 'node:net';
 import { defineConfig, devices } from '@playwright/test';
+import './e2e/pictureImports.ts';
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -32,8 +33,9 @@ export default defineConfig({
   testMatch: /.*\.spec\.ts/,
   // The guide screenshots and the usability crawler are not tests: they run only with
   // playwright.docs.config.ts and playwright.usability.config.ts. The visual baseline (S26a, D-189)
-  // needs its fixed clock and ids: it runs only with playwright.visual.config.ts.
-  testIgnore: /(docs-screenshots|usability-screens|visual)\.spec\.ts/,
+  // needs its fixed clock and ids: it runs only with playwright.visual.config.ts. The theme review tool
+  // (S56a, D-323) is not a test either: e2e/review/ runs only with playwright.review.config.ts.
+  testIgnore: [/(docs-screenshots|usability-screens|visual)\.spec\.ts/, /[\\/]review[\\/]/],
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,

@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, openTeacherPart, settled } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -25,6 +25,8 @@ async function endActiveLessons(page: Page) {
 }
 
 async function axe(page: Page, selector: string) {
+  // Not while a dialog fades in: half-transparent text has too little contrast.
+  await settled(page);
   const r = await new AxeBuilder({ page }).include(selector).analyze();
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), selector).toEqual([]);
 }
@@ -73,8 +75,11 @@ test('start a lesson with a goal, see it on the board, change it, answer it at t
     const dialog = page.getByTestId('lesson-goal-dialog');
     await dialog.getByLabel('Our goal today (optional)').fill(changed);
     await axe(page, '[data-testid="lesson-goal-dialog"]');
+    // The board shows the change before the device has stored it: a reload in that moment would lose it, so wait for the server.
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/commands') && r.ok() && (r.request().postData() ?? '').includes('lessonGoals.set'));
     await dialog.getByRole('button', { name: 'Save goal' }).click();
     await expect(box).toContainText(changed);
+    await saved;
     // A reload reads it back from the server.
     await page.reload();
     await expect(page.getByTestId('lesson-goal')).toContainText(changed);
@@ -95,6 +100,7 @@ test('start a lesson with a goal, see it on the board, change it, answer it at t
     await review.getByRole('radio', { name: 'Yes, we did!' }).click();
     await expect(review.getByRole('radio', { name: 'Yes, we did!' })).toHaveAttribute('aria-checked', 'true');
     await axe(page, '[data-testid="lesson-goal-review"]');
+    await openTeacherPart(page);
     await end.getByRole('button', { name: 'Save and end lesson' }).click();
     await expect(page.getByTestId('lesson-summary')).toBeVisible();
     // The "Lesson saved" summary: the goal and the class's answer, in words (S28a, D-197).

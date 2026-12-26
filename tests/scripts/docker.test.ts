@@ -100,7 +100,7 @@ describe('.dockerignore', () => {
       'src/.DS_Store',
     ];
     for (const p of outside) expect(inContext(p), `${p} stays out of the build context`).toBe(false);
-    expect(inContext('.env.example')).toBe(true);
+    expect(inContext('env.example')).toBe(true);
   });
 
   it('every output, secret and data pattern of .gitignore is also left out of the build context', () => {
@@ -192,8 +192,9 @@ function imagePathOf(rel: string): string | null {
 describe('Docker build context and image layout (S14i)', () => {
   it('the .dockerignore matcher follows Docker rules', () => {
     expect(inContext('.env')).toBe(false);
-    expect(inContext('.env.example')).toBe(true);
+    expect(inContext('env.example')).toBe(true);
     expect(inContext('data/app.db')).toBe(false);
+    expect(inContext('docs/THEMING.md')).toBe(true); // kept by a ! exception
     expect(inContext('docs/ROADMAP.md')).toBe(false);
     expect(inContext('docs/design/x.md')).toBe(false);
     expect(inContext('tests/scripts/docker.test.ts')).toBe(false);
@@ -210,6 +211,9 @@ describe('Docker build context and image layout (S14i)', () => {
     for (const m of read('package.json').matchAll(/node (scripts\/[\w-]+\.ts)/gu)) needed.push(m[1]!);
     // Vite and the staff worker both enumerate the avatar layer files, including the S55 straps.
     needed.push('src/client/avatars/layers.json', ...filesIn('src/client/avatars/layers', '.webp'));
+    // Theme pictures (S56e, D-329): imported by the client, so Vite needs them in the build context.
+    needed.push(...filesIn('src/client/themes', '.webp'));
+    expect(inContext('src/client/themes/explorer/pictures/scene.back.webp')).toBe(true);
     // Help bundles the guides at build time (src/client/help/guides.ts).
     const help = read('src/client/help/guides.ts');
     expect(help).toContain("import.meta.glob<string>('../../../docs/guides/*/*.md'");

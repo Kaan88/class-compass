@@ -29,6 +29,7 @@
     "usability:screens": "playwright test -c playwright.usability.config.ts",
     "test:visual": "playwright test -c playwright.visual.config.ts",
     "test:visual:update": "playwright test -c playwright.visual.config.ts --update-snapshots=changed",
+    "theme:review": "playwright test -c playwright.review.config.ts",
     "check": "node --run typecheck && node --run lint && node --run test",
     "new:module": "node scripts/new-module.ts",
     "new:theme": "node scripts/new-theme.ts",
@@ -38,6 +39,8 @@
     "docs:theme-examples": "node scripts/theme-examples.ts",
     "gen:character-art": "node scripts/character-art.ts",
     "gen:avatar-layers": "node scripts/avatar-layers.ts",
+    "gen:flag-pictures": "node scripts/flag-pictures.ts",
+    "gen:theme-pictures": "node scripts/theme-pictures.ts",
     "gen:word-lists": "node scripts/word-lists.ts"
   },
   "dependencies": {

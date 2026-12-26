@@ -20,13 +20,15 @@
  * screenshots are taken (used once for the "before" set on the S17a code). Fictional demo data only;
  * the class theme and the imported package are put back.
  */
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login } from './helpers.ts';
+import { DEFAULT_THEME, drawnKey, SELECTABLE_THEME_KEYS, THEME_KEYS } from '../src/shared/themes.ts';
+import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
+import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
 
 const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
 const SNOW_KEY = 'peppermint-snow-day';
@@ -42,12 +44,21 @@ const SIZES = [
   { width: 375, height: 812, scale: 2, name: '375x812@2' },
 ] as const;
 
-/** What each built-in theme must show (the brief's choices, D-168). */
-const EXPECT: Record<(typeof THEME_KEYS)[number], { edge: string; trim: string; corner: string; ambient: boolean }> = {
-  explorer: { edge: 'torn', trim: '.cc-frame__stitch', corner: '.cc-frame__corner--top-right', ambient: false },
+/** What each v1 built-in theme must show (the brief's choices, D-168). A picture theme's looks are its acceptance data. */
+const EXPECT: Record<'animals' | 'classroom', { edge: string; trim: string; corner: string; ambient: boolean }> = {
   animals: { edge: 'none', trim: '.cc-frame__swag', corner: '.cc-frame__corner--top-left', ambient: true },
   classroom: { edge: 'scallop', trim: '.cc-frame__pencil', corner: '.cc-frame__corner--top-right', ambient: false },
 };
+
+/** The finished picture themes: their folder has `pictures.ts` (S57). */
+const PICTURE_THEMES = new Set<string>(THEME_KEYS.filter((k) => existsSync(join(import.meta.dirname, '..', 'src', 'client', 'themes', k, 'pictures.ts'))));
+
+/** The acceptance data of a picture theme, or null for any other theme. */
+async function acceptanceOf(theme: string): Promise<ThemeAcceptance | null> {
+  if (!PICTURE_THEMES.has(theme)) return null;
+  const file = join(import.meta.dirname, '..', 'src', 'client', 'themes', theme, 'acceptance.ts');
+  return ((await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance }).acceptance;
+}
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -93,7 +104,7 @@ async function stretchedEdges(page: Page) {
 
 /**
  * Corner ornaments drawn over a control or the class name (S17b review): every visible
- * `.cc-frame__corner` against every button, link, input and the class name on the board. A control is
+ * `.cc-frame__corner` and corner picture (`.cc-outline__accent`, S57b) against every button, link, input and the class name on the board. A control is
  * taken where it is in view: clipped to the box that scrolls it, and left out when less than half of
  * it is in view (S23b: the top few pixels of the cut row's card under "N more students below" peek
  * out at the box's bottom corner; that row is reached by the cue, not by those pixels).
@@ -104,12 +115,15 @@ async function cornersOnControls(page: Page) {
       const cs = getComputedStyle(el);
       return el.getClientRects().length > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0;
     };
-    const corners = [...document.querySelectorAll('.cc-frame__corner')].filter(visible);
+    const corners = [...document.querySelectorAll('.cc-frame__corner, .cc-outline__accent')].filter(visible);
     const targets = [...document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], .cc-classroom-bar__name')].filter(visible);
     const out: string[] = [];
     for (const c of corners) {
       const a = c.getBoundingClientRect();
+      // A corner picture lies behind the surface of its own box: it can only reach what is outside that box.
+      const own = c.matches('.cc-outline__accent') ? c.closest('.cc-lesson-box, .cc-modal') : null;
       for (const t of targets) {
+        if (own?.contains(t)) continue;
         let b = t.getBoundingClientRect();
         for (let p = t.parentElement; p; p = p.parentElement) {
           if (!/(auto|scroll|hidden|clip)/u.test(getComputedStyle(p).overflowY)) continue;
@@ -268,7 +282,9 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
     expect(started.body.results[0].ok).toBe(true);
     await teacherCtx.close();
 
-    for (const theme of [...THEME_KEYS, SNOW_KEY]) {
+    // The looks: scene, frames and ambient. A hidden skeleton has none of them (S56g, D-321).
+    for (const theme of [...SELECTABLE_THEME_KEYS, SNOW_KEY]) {
+      const acc = await acceptanceOf(theme);
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
       for (const size of SIZES) {
         for (const reduced of [false, true]) {
@@ -281,23 +297,44 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
             if (SHOTS_ONLY) continue;
             const phone = size.width < 640;
 
-            // Every theme now has a scene (the phone shows its last layer as a strip).
-            await expect(page.locator('html')).toHaveAttribute('data-scene', '');
-            await expect(page.getByTestId('theme-scene')).toBeVisible();
+            // Every theme now has a scene. On a phone an SVG scene shows its last layer as a strip and a picture
+            // theme (S57, D-320) draws none: its pattern is the ground there, and no scene picture is fetched.
+            if (phone && PICTURE_THEMES.has(theme)) {
+              await expect(page.getByTestId('theme-pattern')).toHaveCount(1);
+              await expect(page.getByTestId('theme-scene')).toHaveCount(0);
+              await expect(page.locator('html')).not.toHaveAttribute('data-scene', /.*/u);
+            } else {
+              await expect(page.locator('html')).toHaveAttribute('data-scene', '');
+              await expect(page.getByTestId('theme-scene')).toBeVisible();
+            }
             expect(await stretchedEdges(page), `${theme} ${size.name}`).toEqual([]);
             expect(await cornersOnControls(page), `${theme} ${size.name} corners on controls`).toEqual([]);
             // S21 review: tab parts wrap as whole units, and the "more students" cue covers no card.
             expect(await splitTabWords(page), `${theme} ${size.name} class tabs`).toEqual([]);
             expect(await cueOnCards(page), `${theme} ${size.name} more-students cue`).toEqual([]);
 
-            const exp = (EXPECT as Record<string, (typeof EXPECT)['explorer'] | undefined>)[theme];
+            const exp = (EXPECT as Record<string, (typeof EXPECT)['animals'] | undefined>)[theme];
             if (exp && !phone) {
               if (exp.edge !== 'none') expect(await page.locator(`.cc-lesson-box > .cc-frame__edge--${exp.edge}`).count(), `${theme} edge`).toBeGreaterThan(0);
               await expect(page.locator(`.cc-lesson-box[data-box="core.timer"] > ${exp.trim}`)).toHaveCount(1);
               expect(await page.locator(`.cc-lesson-box > ${exp.corner}`).count(), `${theme} corners`).toBeGreaterThan(0);
             }
+            if (acc && !phone) {
+              // The scene picture has really arrived, and the engine's frame is on the boxes the data names (S57a).
+              await expect.poll(() => page.locator('.cc-scene__picture').evaluate((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth), `${theme} scene picture`).toBe(1920);
+              if (acc.outline && acc.outline.trim !== 'none' && acc.outline.trimOn.includes('core.timer')) await expect(page.locator('.cc-lesson-box[data-box="core.timer"] .cc-outline__trim'), `${theme} trim`).not.toHaveCount(0);
+              // The corner's box is on this board: a check of a box that is not there would prove nothing.
+              for (const box of acc.outline?.cornerBoxes ?? []) {
+                await expect(page.locator(`.cc-lesson-box[data-box="${box}"]`), `${theme}: ${box} is on the board`).toHaveCount(1);
+                await expect(page.locator(`.cc-lesson-box[data-box="${box}"] .cc-outline__accent`), `${theme} corner of ${box}`).toHaveCount(1);
+              }
+            }
             const ambient = page.getByTestId('theme-ambient');
-            if (exp?.ambient || theme === SNOW_KEY) {
+            if (acc) {
+              // Picture sprites move at Full only, and are not drawn at all with reduced motion (D-327).
+              if (!reduced && acc.level === 'full' && acc.slots.includes('ambient.sprites')) await expect(ambient).toHaveAttribute('data-running', 'true');
+              else await expect(ambient).toHaveCount(0);
+            } else if (exp?.ambient || theme === SNOW_KEY) {
               await expect(ambient).toHaveAttribute('data-mode', reduced ? 'still' : 'full');
               await expect(ambient).toHaveAttribute('data-running', reduced ? 'false' : 'true');
             } else if (exp) {
@@ -371,7 +408,7 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
 });
 
 /**
- * S23b (D-183): the phone dock in every theme (the three built-ins and Snow Day) at 320, 360, 375 and
+ * S23b (D-183): the phone dock in every theme (the built-ins, the hidden skeletons of S56g too, and Snow Day) at 320, 360, 375 and
  * 414 px (812 px high), in English and Turkish (3-A switched to one language; Turkish with reduced
  * motion), and at 375 px with 200 % text: folded it is one line ("More" counts the buttons it holds,
  * and from 360 px with 100 % text at least the first panel button is in it) and opened it shows every
@@ -382,7 +419,7 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
  * put back in `finally`.
  */
 test('phone dock: every button whole and on no other, folded and opened (S23b, D-183)', async ({ browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_350_000);
   const shots = 'test-results/s23b';
   mkdirSync(shots, { recursive: true });
   const adminCtx = await browser.newContext();
@@ -417,14 +454,15 @@ test('phone dock: every button whole and on no other, folded and opened (S23b, D
     for (const lang of ['en', 'tr'] as const) {
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
       for (const theme of [...THEME_KEYS, SNOW_KEY]) {
-        expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
+        await putClassTheme(admin, ctx3a.classId, theme);
         const ctx = await browser.newContext({ viewport: { width: 320, height: 812 }, deviceScaleFactor: 2, hasTouch: true, reducedMotion: lang === 'tr' ? 'reduce' : 'no-preference' });
+        await drawSkeleton(ctx, theme);
         const page = await ctx.newPage();
         try {
           await login(page, 'english');
           await page.goto('/classroom');
           await page.getByRole('button', { name: /^3-A · /u }).first().click();
-          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
           const dock = page.getByTestId('lesson-dock');
           await expect(dock).toBeVisible();
           await expect(page.locator('.cc-student-card').first()).toBeVisible();
@@ -553,5 +591,119 @@ test('phone dock: the fold follows the width with reduced motion (S23b review, D
   } finally {
     await endActiveLessons(teacher).catch(() => undefined);
     await teacherCtx.close();
+  }
+});
+
+/**
+ * The acceptance model on the board (S56a, D-320, D-323; THM-7): every theme folder with an
+ * `acceptance.ts` (`src/client/themes/acceptance.ts` explains the data; S56g adds the skeleton folders,
+ * each S57 stage fills its theme's file) is read here as data. A skeleton is hidden and refused for
+ * writes, so it is checked in Vitest only (`tests/client/theme-builtins.test.tsx`). A picture theme is
+ * opened on 3-A's board at 1536×703 and must draw exactly what its level and slots say: the pattern tile
+ * from the trusted emitter, the scene picture from Balanced, and nothing of the v1 SVG scene. The engine
+ * stages (S56b–d) add their own checks to their specs. Until a folder exists the test is skipped. The
+ * class theme is put back.
+ */
+test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)', async ({ browser }) => {
+  const dir = join(import.meta.dirname, '..', 'src', 'client', 'themes');
+  const all: ThemeAcceptance[] = [];
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const file = join(dir, d.name, 'acceptance.ts');
+    if (d.isDirectory() && existsSync(file)) all.push(((await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance }).acceptance);
+  }
+  const pictureThemes = all.filter((a) => !a.skeleton);
+  test.skip(pictureThemes.length === 0, `no picture theme folder yet (${all.length} skeleton(s); S57 adds them)`);
+  test.setTimeout(60_000 + pictureThemes.length * 30_000);
+  const adminCtx = await browser.newContext();
+  const admin = await adminCtx.newPage();
+  let ctx3a: Ctx | null = null;
+  try {
+    await login(admin, 'admin');
+    const teacherCtx = await browser.newContext();
+    const teacher = await teacherCtx.newPage();
+    await login(teacher, 'english');
+    await ensurePin(teacher);
+    ctx3a = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+    await endActiveLessons(teacher);
+    const started = await api(teacher, 'POST', '/api/commands', {
+      commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx3a.id, payload: { contextId: ctx3a.id, othersPresent: true, attendance: [] } }],
+    });
+    expect(started.body.results[0].ok).toBe(true);
+    await teacherCtx.close();
+    for (const acc of pictureThemes) {
+      expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: acc.key })).status, acc.key).toBe(200);
+      const { ctx, page } = await display(browser, SIZES[0], true);
+      try {
+        await expect(page.locator('html')).toHaveAttribute('data-theme', acc.key);
+        const drawn = await page.evaluate(() => ({
+          pattern: getComputedStyle(document.documentElement).getPropertyValue('--cc-pic-pattern').trim(),
+          patternLayer: document.querySelectorAll('.cc-backdrop--picture').length,
+          scenePicture: document.querySelectorAll('.cc-scene__picture').length,
+          sceneImages: document.querySelectorAll('.cc-scene--picture img').length,
+          svgScene: document.querySelectorAll('.cc-scene:not(.cc-scene--picture)').length,
+        }));
+        const wantsPattern = acc.slots.includes('pattern');
+        const wantsScene = acc.slots.includes('scene.back') && acc.level !== 'calm';
+        expect(drawn.pattern.startsWith('url('), `${acc.key}: --cc-pic-pattern`).toBe(wantsPattern);
+        expect(drawn.patternLayer, `${acc.key}: pattern layer`).toBe(wantsPattern ? 1 : 0);
+        expect(drawn.scenePicture, `${acc.key}: scene picture`).toBe(wantsScene ? 1 : 0);
+        // A theme with `sceneEdges.ts` (S57c, D-333) draws the picture again at each side, whole parts on a 16:9 screen; every other theme draws one.
+        const edges = wantsScene && existsSync(join(dir, acc.key, 'sceneEdges.ts'));
+        expect(drawn.sceneImages, `${acc.key}: images of the scene`).toBe(edges ? 3 : wantsScene ? 1 : 0);
+        if (edges) {
+          const sides = () =>
+            page.evaluate(() =>
+              [...document.querySelectorAll<HTMLImageElement>('.cc-scene__edge')].map((e) => {
+                const r = e.getBoundingClientRect();
+                return { shown: r.width > 0, cut: getComputedStyle(e).clipPath.startsWith('polygon('), held: Math.round(e.dataset.side === 'left' ? r.left : innerWidth - r.right), foot: Math.round(innerHeight - r.bottom), high: r.height >= innerHeight - 1, src: e.currentSrc === document.querySelector<HTMLImageElement>('.cc-scene__picture')!.currentSrc };
+              }),
+            );
+          const whole = { shown: true, cut: true, held: 0, foot: 0, high: true, src: true };
+          for (const size of [SIZES[1], { width: 1024, height: 768 }, SIZES[0]]) {
+            await page.setViewportSize({ width: size.width, height: size.height });
+            await expect.poll(sides, { message: `${acc.key}: scene edges at ${size.width}x${size.height}` }).toEqual([whole, whole]);
+          }
+          await page.setViewportSize({ width: 800, height: 1000 });
+          await expect.poll(async () => (await sides()).map((s) => s.shown), { message: `${acc.key}: no scene edges on a portrait screen` }).toEqual([false, false]);
+          await page.setViewportSize({ width: SIZES[0].width, height: SIZES[0].height });
+        }
+        expect(drawn.svgScene, `${acc.key}: no v1 SVG scene`).toBe(0);
+        // The frame of each big box on the board (S57b): its edge, and the trim and corner picture only where the brief puts them.
+        const frames = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('.cc-lesson-box[data-cc-framed]')].flatMap((box) => {
+            const outline = box.querySelector<HTMLElement>(':scope > .cc-outline');
+            if (!outline || outline.getClientRects().length === 0) return [];
+            return [{ box: box.dataset.box!, edge: outline.dataset.edge, trim: outline.querySelector('.cc-outline__trim') !== null, corner: outline.querySelector('.cc-outline__accent') !== null }];
+          }),
+        );
+        if (acc.outline && acc.level !== 'calm') {
+          const o = acc.outline;
+          expect(frames.map((f) => f.box), `${acc.key}: framed boxes`).toEqual(expect.arrayContaining([...new Set(['routine', 'core.timer', 'counters', ...o.cornerBoxes])]));
+          for (const f of frames)
+            expect(f, `${acc.key}: frame of ${f.box}`).toEqual({
+              box: f.box,
+              edge: o.edge,
+              trim: o.trim !== 'none' && (o.trimOn as readonly string[]).includes(f.box),
+              corner: acc.level === 'full' && acc.slots.includes('frame.cornerAccent') && (o.cornerBoxes as readonly string[]).includes(f.box),
+            });
+        } else expect(frames, `${acc.key}: no frame`).toEqual([]);
+        // The ambient sprites, once movement is allowed (this display asks for less).
+        await expect(page.getByTestId('theme-ambient'), `${acc.key}: nothing moves under reduced motion`).toHaveCount(0);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const moves = acc.slots.includes('ambient.sprites') && acc.level === 'full';
+        await expect(page.getByTestId('theme-ambient'), `${acc.key}: ambient`).toHaveCount(moves ? 1 : 0);
+        if (moves) await expect(page.locator('.cc-ambient__sprite').first()).toBeAttached();
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    const t = await browser.newContext();
+    const p = await t.newPage();
+    await login(p, 'english');
+    await endActiveLessons(p).catch(() => undefined);
+    await t.close();
+    if (ctx3a) await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: ctx3a.theme });
+    await adminCtx.close();
   }
 });

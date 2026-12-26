@@ -134,6 +134,8 @@ describe('categories and defaults (D-155)', () => {
       'signInAlert', // S43 (D-231): administrators' daily sign-in summary, always on
       'privilegeOwed', // S45 (D-237): children reached a privilege step with a give
       'goalDueSoon', // S48 (D-285): a goal's "by when" day is near
+      'themeApproval', // S56h (D-351): for administrators, a theme waits for approval; always on
+      'themeDecided', // S56h (D-351): the teacher's own theme draft was approved or declined
     ]);
     expect((await s.teacherA.put('/api/teacher/notification-settings', { categories: { nope: true }, digest: st.digest })).status).toBe(400);
     expect((await s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { ...st.digest, hour: 24 } })).status).toBe(400);
@@ -334,7 +336,7 @@ describe('recipient rules and access at read time', () => {
     });
     const same = async (c: Client, userId: string) => {
       const mine = env.db.select().from(notifications).where(eq(notifications.userId, userId)).orderBy(desc(notifications.updatedAt), desc(notifications.id)).all();
-      const got = visibleRows(env.deps, userId, mine).map((v) => [v.row.id, v.sc.context.id, v.fullName]);
+      const got = visibleRows(env.deps, userId, mine).map((v) => [v.row.id, v.sc?.context.id, v.fullName]);
       expect(got).toEqual(perStudentVisible(env.deps, userId, mine).map((v) => [v.row.id, v.sc.context.id, v.fullName]));
       expect((await ok(c.get('/api/teacher/notifications/count'))).unread).toBe(got.length);
       return got.length;

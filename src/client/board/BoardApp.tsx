@@ -19,10 +19,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { board as boardEndpoint, exchangeBoardLink, type Board, type BoardPlace } from '../../shared/contracts/superSpeakers.ts';
 import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
 import { ApiError, call, callConditional } from '../lib/api.ts';
+import { useAudience } from '../lib/audience.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
+import { readTestSignal } from '../lib/testSignal.ts';
 import { celebrate, CelebrationLayer } from '../themes/Celebration.tsx';
 import { useThemeMotion } from '../themes/index.tsx';
+import { ThemeScene } from '../themes/Scene.tsx';
 import { ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
 import { Avatar } from '../ui/Students.tsx';
 
@@ -120,19 +123,30 @@ const MIN_FIT = 0.2;
 
 /**
  * Shrinks the text of `ref` (through `--cc-fit`) until its content fits its box without scrolling,
- * and again when the window size changes. Every tied name stays on the board (D-133).
+ * and again when the window size changes. Every tied name stays on the board (D-133). `fine` then looks for the
+ * largest size between the last two steps (a crowded place, where a whole step is worth a pixel or two).
  */
-export function useFitText(ref: RefObject<HTMLElement | null>, key: string) {
+export function useFitText(ref: RefObject<HTMLElement | null>, key: string, fine = false) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const fits = (scale: number) => {
+      el.style.setProperty('--cc-fit', scale.toFixed(3));
+      return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+    };
     const fit = () => {
       let scale = 1;
-      el.style.setProperty('--cc-fit', '1');
-      while (scale > MIN_FIT && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
+      let tooBig = 1;
+      let ok = fits(scale);
+      while (!ok && scale > MIN_FIT) {
+        tooBig = scale;
         scale = Math.max(MIN_FIT, scale * 0.88);
-        el.style.setProperty('--cc-fit', scale.toFixed(3));
+        ok = fits(scale);
       }
+      if (!fine || !ok || scale === 1) return;
+      // From the largest down, never by halving: the names wrap, so a size can fit where a smaller one does not.
+      for (let size = tooBig * 0.99; size > scale; size *= 0.99) if (fits(size)) return;
+      fits(scale);
     };
     fit();
     let live = true;
@@ -145,7 +159,7 @@ export function useFitText(ref: RefObject<HTMLElement | null>, key: string) {
       live = false;
       window.removeEventListener('resize', fit);
     };
-  }, [ref, key]);
+  }, [ref, key, fine]);
 }
 
 /**
@@ -158,10 +172,10 @@ function PlaceCard({ place, slot, changed, waiting }: { place: BoardPlace | unde
   const { t } = useI18n();
   const motion = useThemeMotion('threshold', changed);
   const names = useRef<HTMLUListElement>(null);
-  useFitText(names, place ? place.students.map((s) => s.id).join(',') : '');
+  useFitText(names, place ? place.students.map((s) => s.id).join(',') : '', placeDensity(place?.students.length ?? 0) === 'crowd');
   if (!place) {
     return (
-      <li className={`cc-board__place cc-board__place--${slot} cc-board__place--empty`} data-testid={`board-place-${slot}`} data-empty="yes">
+      <li className={`cc-board__place cc-board__place--${slot} cc-board__place--empty`} data-testid={`board-place-${slot}`} data-empty="yes" data-cc-solid="">
         <span className="cc-board__rank" aria-label={t('speakers.board.placeLabel', { rank: slot })}>
           {slot}
         </span>
@@ -171,7 +185,7 @@ function PlaceCard({ place, slot, changed, waiting }: { place: BoardPlace | unde
   }
   const density = placeDensity(place.students.length);
   return (
-    <li className={`cc-board__place cc-board__place--${slot} ${motion.className ?? ''}`} style={motion.style} data-testid={`board-place-${slot}`} data-many={density ? 'yes' : undefined} data-density={density}>
+    <li className={`cc-board__place cc-board__place--${slot} ${motion.className ?? ''}`} style={motion.style} data-testid={`board-place-${slot}`} data-many={density ? 'yes' : undefined} data-density={density} data-cc-solid="">
       <span className="cc-board__rank" aria-label={t('speakers.board.placeLabel', { rank: place.rank })}>
         {place.rank}
       </span>
@@ -205,7 +219,7 @@ function ClassTotals({ classes }: { classes: Board['classes'] }) {
   const max = Math.max(1, ...classes.map((c) => c.points));
   const grid = classGrid(classes.length);
   return (
-    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes">
+    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-cc-solid="">
       <h2 id="board-classes-title" className="cc-board__subtitle">
         {t('speakers.board.classTotals')}
       </h2>
@@ -234,6 +248,8 @@ const podiumKey = (b: Board) => b.places.map((p) => `${p.rank}:${p.points}:${p.s
 
 function BoardView({ board, live }: { board: Board; live: boolean }) {
   const { t, locale } = useI18n();
+  // Only while this board shows, not over "link gone" or "switched off" (S56c, D-326). Its words name nobody.
+  useAudience('screen', 'hall-board');
   const key = podiumKey(board);
   const previous = useRef<string | null>(null);
   const [changed, setChanged] = useState(0);
@@ -252,7 +268,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const title = pickText(board.title, locale) || t('module.superSpeakers');
   return (
     <main className="cc-board" data-testid="board" data-version={board.version}>
-      <header className="cc-board__head">
+      <header className="cc-board__head" data-cc-solid="">
         <h1 className="cc-board__title">{title}</h1>
         <WeekRange start={board.week.start} end={board.week.end} />
         <p className="cc-board__live" data-live={live ? 'yes' : 'no'} role="status">
@@ -265,7 +281,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
         {empty ? (
           <div className="cc-board__placeholder" data-testid="board-placeholder">
             <ThemeIllustration name="emptyState" width={260} />
-            <p>{placeholder}</p>
+            <p data-cc-solid="">{placeholder}</p>
           </div>
         ) : (
           <ol className="cc-board__podium" key={changed} style={{ '--cc-podium-columns': podiumColumns(board.places) } as CSSProperties}>
@@ -284,8 +300,12 @@ function Message({ title, body, testId }: { title: string; body: string; testId:
   return (
     <main className="cc-board cc-board--message" data-testid={testId}>
       <ThemeIllustration name="emptyState" width={240} />
-      <h1 className="cc-board__title">{title}</h1>
-      <p className="cc-board__week">{body}</p>
+      <h1 className="cc-board__title" data-cc-solid="">
+        {title}
+      </h1>
+      <p className="cc-board__week" data-cc-solid="">
+        {body}
+      </p>
     </main>
   );
 }
@@ -343,12 +363,15 @@ export function BoardApp({ token }: { token: string | null }) {
   const gone = useCallback(() => setPhase('gone'), []);
   const { board, live } = useLiveBoard(phase === 'ready', gone);
   const locale: Locale = board?.language ?? 'en';
-  useEffect(() => {
+  // A layout effect: the theme is set before the podium below celebrates in the same render (S56c, D-326).
+  useLayoutEffect(() => {
+    readTestSignal(board);
     if (board) setDisplay({ theme: board.theme, locale: board.language, classSounds: board.sound, classAnimations: true });
   }, [board]);
   useIdleCursor();
   return (
     <I18nProvider locale={locale}>
+      {board ? <ThemeScene theme={board.theme} picturesOnly documentFlag /> : null}
       <ThemeBackdrop />
       <Inner phase={phase} board={board} live={live} />
       <CelebrationLayer />

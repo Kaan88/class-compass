@@ -21,13 +21,13 @@
     "surface-2": "#efe4cc",
     "text": "#14182b",
     "text-muted": "#4f4a3d",
-    "border": "#cdbf9f",
+    "border": "#c3b49c",
     "border-strong": "#5b5140",
-    "accent": "#1f6f5c",
-    "accent-strong": "#175646",
-    "accent-soft": "#d7ece5",
+    "accent": "#305f4d",
+    "accent-strong": "#244a3c",
+    "accent-soft": "#ebddab",
     "accent-text": "#ffffff",
-    "focus": "#a8480f",
+    "focus": "#14182b",
     "success": "#17733f",
     "success-soft": "#dcf3e5",
     "warning": "#8a5100",
@@ -37,7 +37,7 @@
     "danger-soft": "#fde3e1",
     "on-strong": "#ffffff",
     "overlay": "#14182b8c",
-    "shadow-color": "#14182b1f",
+    "shadow-color": "#51493829",
     "scene-scrim": "#fffaf0",
     "display-banner-bg": "#fff1d1",
     "display-banner-text": "#14182b",
@@ -46,12 +46,12 @@
     "level-1": "#fff1d1",
     "level-2": "#ffd27a",
     "level-3": "#fde3e1",
-    "level-edge-0": "#cdbf9f",
+    "level-edge-0": "#8d7a58",
     "level-edge-1": "#8a5100",
     "level-edge-2": "#6e3f00",
     "level-edge-3": "#b3261e",
-    "counter-accent": "#1f6f5c",
-    "counter-accent-edge": "#175646",
+    "counter-accent": "#305f4d",
+    "counter-accent-edge": "#244a3c",
     "counter-teal": "#1f6f5c",
     "counter-teal-edge": "#175646",
     "counter-plum": "#7a35a6",
@@ -62,7 +62,7 @@
     "counter-leaf-edge": "#17733f",
     "counter-berry": "#d6406a",
     "counter-berry-edge": "#8c1d17",
-    "segment-on": "#1f6f5c",
+    "segment-on": "#305f4d",
     "segment-off": "#efe4cc",
     "avatar-text": "#ffffff",
     "icon-accent": "#a8480f",
@@ -130,17 +130,17 @@
     "display": "friendly",
     "weightBody": 400,
     "weightStrong": 700,
-    "weightHeading": 800,
-    "weightDisplay": 850,
+    "weightHeading": 700,
+    "weightDisplay": 700,
     "trackingBody": 0,
     "trackingDisplay": 0.01
   },
   "shape": {
-    "radiusRem": 0.85,
-    "radiusSmRem": 0.5,
-    "borderPx": 2,
-    "borderStrongPx": 3,
-    "shadow": "paper",
+    "radiusRem": 0.6875,
+    "radiusSmRem": 0.5625,
+    "borderPx": 1,
+    "borderStrongPx": 2,
+    "shadow": "soft",
     "shadowRaised": "raised"
   },
   "avatar": {
@@ -154,7 +154,7 @@
     "linejoin": "round"
   },
   "decoOpacity": 0.22,
-  "patternOpacity": 0.07,
+  "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
       "preset": "hop",
@@ -205,31 +205,7 @@
       "accent",
       "deco-1",
       "deco-2",
-      "deco-3",
-      "success"
-    ]
-  },
-  "frame": {
-    "edge": "torn",
-    "trim": "stitched",
-    "corners": "compass",
-    "apply": [
-      "boardBoxes",
-      "studentCards",
-      "topBar"
-    ],
-    "trimOn": [
-      "routine",
-      "core.timer"
-    ],
-    "snowColor": "surface",
-    "trimColors": [
-      "deco-2",
-      "surface"
-    ],
-    "cornerColors": [
-      "deco-2",
-      "text-muted"
+      "deco-3"
     ]
   },
   "sets": {

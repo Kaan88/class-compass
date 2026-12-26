@@ -17,7 +17,7 @@ import { StudentCard } from '../../src/client/ui/Students.tsx';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { SensitiveGate } from '../../src/client/routes/Lock.tsx';
 import { en, tr } from '../messages.ts';
-import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { drawnKey, THEME_KEYS } from '../../src/shared/themes.ts';
 
 const path = { current: '/teacher/students' };
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -37,7 +37,9 @@ describe('ThemeProvider', () => {
     document.getElementById(STYLE_ELEMENT_ID)?.remove();
   });
 
-  it.each(THEME_KEYS)('applies the %s theme: data-theme on the subtree, its complete token block in the stylesheet, its slots in context', (key) => {
+  it.each(THEME_KEYS)('applies the %s theme: data-theme on the subtree, its complete token block in the stylesheet, its slots in context', (theme) => {
+    // A hidden skeleton is drawn under a key of its own (S56g, D-321).
+    const key = drawnKey(theme);
     installThemeStyles(document);
     function Probe() {
       return <span data-testid="probe">{useTheme().key}</span>;
@@ -55,11 +57,11 @@ describe('ThemeProvider', () => {
     const start = css.indexOf(`[data-theme='${key}'] {`);
     expect(start).toBeGreaterThanOrEqual(0);
     const block = css.slice(start, css.indexOf('}', start));
-    for (const [name, value] of themeTokens(THEMES[key])) expect(block).toContain(`${name}: ${value};`);
+    for (const [name, value] of themeTokens(THEMES[theme])) expect(block).toContain(`${name}: ${value};`);
 
     // jsdom resolves custom properties through the cascade: the subtree really gets this theme's values.
     const bg = getComputedStyle(scope).getPropertyValue('--cc-bg').trim();
-    if (bg !== '') expect(bg.toLowerCase()).toBe(THEMES[key].colors.bg.toLowerCase());
+    if (bg !== '') expect(bg.toLowerCase()).toBe(THEMES[theme].colors.bg.toLowerCase());
   });
 
   it('installThemeStyles is idempotent (one style element)', () => {

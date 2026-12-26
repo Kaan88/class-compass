@@ -4,7 +4,7 @@
  * Profile lists the account's passkeys and holds "Add a passkey" back on a browser that has been a
  * classroom display; Admin → Accounts shows how many an account has. Fictional data only.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -129,6 +129,32 @@ describe('Profile → Passkeys (S33, D-210)', () => {
     cleanup();
     render(wrap(<PasskeysSection me={teacher} />, client([[LIST, one]], teacher), 'tr'));
     expect(screen.getByText(tr['passkey.classroomDevice'])).toBeTruthy();
+  });
+
+  it('removing asks before it sends, and on a screen that a yes on a phone signed in it needs the PIN (D-357)', async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init: RequestInit) => {
+      if (init.method === 'DELETE') sent.push(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    }));
+    for (const [proof, body] of [['none', {}], ['pin', { pin: '4829' }]] as const) {
+      sent.length = 0;
+      render(wrap(<PasskeysSection me={teacher} />, client([[LIST, { ...one, proof }]], teacher)));
+      fireEvent.click(button(en['passkey.remove']));
+      const dialog = await screen.findByRole('dialog');
+      const field = within(dialog).queryByLabelText(new RegExp(`^${en['phone.pin']}`, 'u'));
+      expect(field === null).toBe(proof === 'none');
+      const go = within(dialog).getByRole('button', { name: en['passkey.remove'] });
+      if (field) {
+        fireEvent.click(go);
+        expect(within(dialog).getByRole('alert').textContent).toBe(en['pin.enter']);
+        fireEvent.change(field, { target: { value: '4829' } });
+      }
+      expect(sent).toEqual([]);
+      fireEvent.click(go);
+      await waitFor(() => expect(sent).toEqual([body]));
+      cleanup();
+    }
   });
 
   it('says so when the browser cannot use passkeys', () => {

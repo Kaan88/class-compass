@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, login } from './helpers.ts';
+import { api, login, markThemeDecisionsRead } from './helpers.ts';
 
 const KEY = 'e2e-autumn-draft';
 const ocean = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
@@ -136,6 +136,8 @@ test('Assistant: a theme file attached, a Markdown answer, a teacher draft confi
   } finally {
     for (const c of chats) await api(c.page, 'DELETE', `/api/teacher/assistant-chat/chats/${c.id}`);
     await api(admin, 'DELETE', `/api/admin/themes/${KEY}`, { confirm: KEY });
+    // The delete declines the teacher's draft (S56h): leave no unread notice for later specs.
+    await markThemeDecisionsRead(page);
     await api(admin, 'PUT', '/api/admin/assistant-chat', { enabled: false });
     await api(admin, 'PUT', '/api/admin/ai-tools', { mcpEnabled: false });
     await api(admin, 'PUT', '/api/admin/ai-connection-settings', { defaultConnectionId: null, defaultModel: null });

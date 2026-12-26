@@ -30,9 +30,9 @@ export function SimpleAchievements({ data, titleId }: { data: StudentAchievement
   const next = showAll ? locked : locked.slice(0, SIMPLE_LOCKED_FIRST);
   const earned = showEarned ? data.earned : data.earned.filter((b, i) => i < EARNED_FIRST || b.isNew);
   return (
-    <section className="cc-stack cc-simple" aria-labelledby={titleId} data-testid="student-achievements" data-layout="simple">
+    <section className="cc-stack cc-simple" aria-labelledby={titleId} data-testid="student-achievements" data-layout="simple" data-cc-solid="">
       {data.earned.length === 0 ? (
-        <p className="cc-card cc-student-empty__words cc-simple__calm">{t('achievements.noneYet')}</p>
+        <p className="cc-card cc-student-empty__words cc-simple__calm" data-cc-solid="">{t('achievements.noneYet')}</p>
       ) : (
         <p className="cc-muted">{t('achievements.tapBadge')}</p>
       )}
@@ -42,7 +42,7 @@ export function SimpleAchievements({ data, titleId }: { data: StudentAchievement
             const shown = open === b.id;
             return (
               <li key={b.id}>
-                <button type="button" className="cc-card cc-simple-badge" aria-expanded={shown} onClick={() => setOpen(shown ? null : b.id)} data-testid="student-badge" data-new={b.isNew || undefined}>
+                <button type="button" className="cc-card cc-simple-badge" aria-expanded={shown} onClick={() => setOpen(shown ? null : b.id)} data-testid="student-badge" data-new={b.isNew || undefined} data-cc-solid="">
                   {b.isNew ? <span className="cc-chip cc-chip--success cc-simple-badge__new">{t('student.tile.new')}</span> : null}
                   <BadgeArt icon={b.icon} tier={b.tier} size={72} />
                   <strong>{pickText(b.name, locale)}</strong>

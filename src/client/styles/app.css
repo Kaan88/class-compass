@@ -1,4 +1,9 @@
 @import 'tailwindcss';
+/* Theming 2 engine rules (S56a, D-320): one file per engine stage (brief 5.3). */
+@import './themes/base.css';
+@import './themes/frame.css';
+@import './themes/placement.css';
+@import './themes/surfaces.css';
 
 /*
  * Design tokens (ARCHITECTURE §5, THM-1..6; SX D-070). Two layers:
@@ -71,6 +76,19 @@ h3 {
   outline: 4px solid var(--cc-focus);
   outline-offset: 2px;
 }
+/* S57 (D-324): a control on a theme scene, or at the edge of a card on it, has its ring partly on the picture: the
+   ring then stands on a halo of the surface colour, 2px wider than itself on both sides, so no picture shows under or
+   right beside it. On a toast (its fill is the text colour, and so may be the ring's) the halo keeps the ring visible.
+   A shadow takes no room, follows the control's corners, and forced colours drop it and keep the outline. A control
+   with a shadow of its own names it in --cc-own-shadow (never inherited), which is drawn with the halo. */
+@property --cc-own-shadow {
+  syntax: '*';
+  inherits: false;
+}
+html[data-scene] :is(:focus-visible, [data-focus-visible]):not(.cc-tabs, .cc-tabpanel, .cc-dialog, .cc-popover__body, .cc-dnd__indicator),
+.cc-toast :is(:focus-visible, [data-focus-visible]) {
+  box-shadow: 0 0 0 8px var(--cc-surface), var(--cc-own-shadow, 0 0 transparent);
+}
 a {
   color: var(--cc-accent-strong);
   text-underline-offset: 3px;
@@ -93,6 +111,11 @@ a {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  /* The root's font size is the measure of every rem: with a transition it kept its old value until the next frame,
+     and whatever measured in between (the celebration's words, a layout fit) worked with the old text size. */
+  html {
+    transition-property: none !important;
   }
 }
 [data-motion='off'] *,
@@ -130,7 +153,8 @@ a {
   gap: var(--cc-area-row-gap);
 }
 .cc-card {
-  background: var(--cc-surface);
+  /* --cc-surface-fill: the surface with the theme's texture (S56d, D-328), set only where it draws. */
+  background: var(--cc-surface-fill, var(--cc-surface));
   border: var(--cc-border-width) solid var(--cc-border);
   border-radius: var(--cc-radius);
   padding: var(--cc-area-card-pad);
@@ -287,7 +311,8 @@ a {
   font-size: 1.15rem;
   font-weight: 700;
   text-decoration: none;
-  box-shadow: var(--cc-shadow);
+  --cc-own-shadow: var(--cc-shadow);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-menu-tile svg {
   width: 2rem;
@@ -325,7 +350,8 @@ a {
   min-height: var(--cc-touch);
   min-width: var(--cc-touch);
   padding: 0 1.1rem;
-  border-radius: var(--cc-radius-sm);
+  /* The theme's button shape (S56a, D-322): radiusButton, or radiusSm when the theme sets none. */
+  border-radius: var(--cc-radius-button);
   border: var(--cc-border-width) solid var(--cc-border-strong);
   background: var(--cc-surface);
   color: var(--cc-text);
@@ -376,7 +402,7 @@ a {
   min-height: var(--cc-touch-big);
   padding: 0 1.75rem;
   font-size: 1.3rem;
-  border-radius: var(--cc-radius);
+  border-radius: var(--cc-radius-button-big);
 }
 .cc-btn--small {
   min-height: 2.75rem;
@@ -411,6 +437,13 @@ a {
   color: var(--cc-text);
   font: inherit;
   min-width: 0;
+}
+/* A field that cannot be used right now looks it, like a switch that cannot (its label too). */
+.cc-input:disabled,
+.cc-select:disabled,
+.cc-field:has(> .cc-input:disabled, > .cc-select:disabled) > .cc-field__label {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .cc-textarea {
   padding: 0.6rem 0.8rem;
@@ -881,9 +914,10 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   column-gap: 0.75rem;
   row-gap: 0.25rem;
   padding: 0.7rem 0.8rem;
-  border-radius: var(--cc-radius);
+  /* The theme's student card shape (S56a, D-322): radiusStudent, or radius when the theme sets none. */
+  border-radius: var(--cc-radius-student);
   border: var(--cc-border-width) solid var(--cc-border);
-  background: var(--cc-surface);
+  background: var(--cc-surface-fill, var(--cc-surface));
   min-height: 5.5rem;
   /* The corner tag and the "just got" line are drawn over the card (S46, D-242). */
   position: relative;
@@ -975,7 +1009,7 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   min-width: 4rem;
   min-height: 4rem;
   font-size: 1.8rem;
-  border-radius: var(--cc-radius);
+  border-radius: var(--cc-radius-button-big);
 }
 /* Compact density for large classes (CRD-3): status row spans the card width, smaller + button. */
 .cc-student-grid[data-density='compact'] .cc-student-card {
@@ -1075,6 +1109,22 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   font-size: 1.1em;
   line-height: 0.75;
 }
+/* Forced colours: every fill becomes the page's own colour, so a filled square looked like an empty one; it is
+   filled with the text colour. And the plate the browser paints behind text covered the border where a tightly
+   set name or count reaches the card's, "!" the meter's and the timer's digits their box's: these are drawn without it. */
+@media (forced-colors: active) {
+  .cc-level-meter > i[data-filled] {
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+  .cc-level-meter[data-level='3']::after,
+  .cc-student-card__name-text,
+  .cc-student-card__count,
+  .cc-timer__digits {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+}
 
 /* ------------------------------------------------------------------ counter bar & metrics */
 .cc-counterbar {
@@ -1098,6 +1148,18 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
 .cc-counterbar__seg[data-on] {
   background: var(--cc-segment-on);
   border-color: var(--cc-segment-edge, var(--cc-accent-strong));
+}
+/* Forced colours replace both fills with the same one: system colours keep a filled square apart from an empty one. */
+@media (forced-colors: active) {
+  .cc-counterbar__seg {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .cc-counterbar__seg[data-on] {
+    border-color: CanvasText;
+    background: CanvasText;
+  }
 }
 .cc-counterbar[data-colour='teal'] { --cc-segment-on: var(--cc-counter-teal); --cc-segment-edge: var(--cc-counter-teal-edge); }
 .cc-counterbar[data-colour='plum'] { --cc-segment-on: var(--cc-counter-plum); --cc-segment-edge: var(--cc-counter-plum-edge); }
@@ -1360,6 +1422,15 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
   }
   .cc-table--stack .cc-table__wide-only {
     display: none;
+  }
+  /* The models of an AI connection (buttons and a select each) take the card's full width: beside their
+     label they were cut at 375 px and had no width at all with 200 % text (D-358). */
+  .cc-table--stack tbody td:has(> .cc-ai-models) {
+    display: block;
+  }
+  .cc-table--stack tbody td:has(> .cc-ai-models)::before {
+    display: block;
+    margin-bottom: 0.25rem;
   }
   /* Compact cards: the counts flow side by side ("Present 17  Absent 0 …") under the heading. */
   .cc-table--compact tbody tr {
@@ -1748,6 +1819,12 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
   overflow: visible;
   pointer-events: none;
 }
+/* No frame in forced colours, as in the picture themes: drawn in the theme's own colours, it covered the top border. */
+@media (forced-colors: active) {
+  .cc-frame {
+    display: none;
+  }
+}
 .cc-frame--over {
   z-index: 1;
   transition: opacity 120ms ease-out;
@@ -1772,6 +1849,11 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
 }
 :is(.cc-lesson-box, .cc-student-card, .cc-classroom-bar, .cc-modal):has(:focus-visible) > .cc-frame--over {
   opacity: 0;
+}
+/* The box under or beside it draws its frame over the gap too, where the ring is: what holds the focus lies above it (S57). */
+:is(.cc-class-switcher, .cc-lesson-box):has(:focus-visible) {
+  position: relative;
+  z-index: 1;
 }
 /* Room for the overlays: the board's rows scroll, so they would clip what sticks out of the first row
    and the side boxes. The room is taken from the page's own padding and gap (negative margins), and
@@ -2409,6 +2491,14 @@ html:has(.cc-classroom) {
   width: 0.95em;
   height: 0.95em;
   flex: none;
+}
+/* No plate behind the total in forced colours: it covered the card's border. */
+@media (forced-colors: active) {
+  .cc-student-card__tag {
+    forced-color-adjust: none;
+    background: Canvas;
+    color: CanvasText;
+  }
 }
 /* The band over the counter row: its containing block is the `meta` grid area, left of the + button in every layout,
    and taps pass through it. `placeJustGot` narrows it to the count, its period and the meter (offsets), so the
@@ -3363,9 +3453,13 @@ html:has(.cc-classroom) {
   display: none;
 }
 /* Measured sizes are the sizes themselves, never a step of a transition (the reduced-motion rule gives
-   every property a tiny one, and a size read in the middle of it is the old size). */
+   every property a tiny one, and a size read in the middle of it is the old size). `*` alone leaves out the generated
+   boxes: the room the name keeps for the star tag is one (`::before` below), and it was measured at the width of the
+   layout tried before, so a name stayed on one line and ran under the tag. */
 .cc-lesson-board .cc-student-grid[data-fit-measuring],
-.cc-lesson-board .cc-student-grid[data-fit-measuring] * {
+.cc-lesson-board .cc-student-grid[data-fit-measuring] *,
+.cc-lesson-board .cc-student-grid[data-fit-measuring] *::before,
+.cc-lesson-board .cc-student-grid[data-fit-measuring] *::after {
   transition: none !important;
 }
 .cc-lesson-board .cc-student-grid[data-fit] {
@@ -3406,6 +3500,27 @@ html:has(.cc-classroom) {
     'name name add'
     'avatar meta add';
   column-gap: 0.35rem;
+}
+/* Here the avatar is right under the name's last line. Its ring is drawn 2px outside its box, and the marks under a
+   letter (Ş, ç, ğ) and the dotted underline reach about 0.1rem below the line: the avatar's own margins keep room for
+   both. The avatar and its margins are together as high as the count beside it, so the card is no higher. */
+.cc-lesson-board .cc-student-grid[data-fit='snug']:not([data-fit-name='across']) .cc-student-card .cc-avatar {
+  --cc-avatar-size: 1.125rem;
+  margin-block: calc(2px + 0.1rem) 2px;
+  border: 0;
+  font-size: 0.6rem;
+}
+/* The name starts right at the lowest card's top edge. One pixel keeps the dots of Ö and İ off the border, and a corner no
+   wider than this keeps the first letter on the card where a theme's cards are rounder (S57: it reached the scene). */
+.cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card {
+  border-radius: min(var(--cc-radius-student), 0.75rem);
+}
+.cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card__name-text {
+  padding-top: 1px;
+}
+/* On the lowest cards the second line of a name runs right under the tag: the tag ends above the dots of Ö and İ. */
+.cc-lesson-board .cc-student-grid[data-corner][data-fit='snug'] .cc-student-card__tag {
+  height: calc(var(--cc-card-tag-h) - 0.08 * var(--cc-card-name));
 }
 /* S46 (D-242): with the corner kept, the name's first line leaves room for the tag where the name runs to the card's
    right edge (across, tight, unfitted): a float one line high and as wide as the tag, so only the line beside the tag
@@ -4386,6 +4501,56 @@ html:has(.cc-classroom) {
   font-weight: 700;
   color: var(--cc-text-muted);
 }
+/* End Lesson's class part (D-356): bigger words for the back row, with air between the steps. */
+[data-testid='end-lesson'][data-part='class'] {
+  gap: 1.25rem;
+}
+.cc-card[data-part='class'] [data-step] {
+  font-size: 1.2rem;
+}
+.cc-card[data-part='class'] .cc-reveal__name {
+  font-size: 2rem;
+}
+.cc-card[data-part] .cc-reveal__list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+}
+.cc-card[data-part='class'] .cc-secret__count {
+  font-size: 1.7rem;
+}
+/* The cover between the parts: one quiet message in the middle, the two ways on under it. */
+.cc-end-cover {
+  align-items: center;
+  text-align: center;
+}
+.cc-end-cover__body {
+  max-width: 40rem;
+  margin: 0;
+  font-size: 1.25rem;
+}
+.cc-end-cover__choices {
+  justify-content: center;
+}
+.cc-end-cover > .cc-muted {
+  max-width: 44rem;
+  margin: 0;
+}
+/* The cover is short: nothing scrolls under its buttons, so they are not pinned over the choices. */
+.cc-end-cover > .cc-end-actions {
+  align-self: stretch;
+  position: static;
+}
+/* "Started by mistake? Cancel this lesson" (D-360): quiet, one line under the title, wraps on a phone. */
+.cc-cancel-lesson {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+.cc-end-cover > .cc-cancel-lesson {
+  justify-content: center;
+  text-align: start;
+}
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
   position: sticky;
@@ -4395,6 +4560,70 @@ html:has(.cc-classroom) {
   padding: 0.6rem 0.5rem;
   background: var(--cc-surface);
   border-top: var(--cc-border-width) solid var(--cc-border);
+}
+/* Tab never leaves the focus under the pinned buttons: a control stops above them (their measured height). The input of
+   a switch or tick is out of sight in its label, which reaches further down (three lines of words on a phone). */
+[data-testid='end-lesson'] :is(button, input, textarea, select, a, label, [tabindex], [data-testid='end-lesson-refused']) {
+  scroll-margin-block: 1rem calc(var(--cc-end-pinned, 6.5rem) + 1rem);
+}
+[data-testid='end-lesson'] label :is(input, [tabindex]) {
+  scroll-margin-block-end: calc(var(--cc-end-pinned, 6.5rem) + 6rem);
+}
+/* What is pinned itself needs no room: the whole row, or only the main button (then the ways back need it like any control). */
+[data-testid='end-lesson'] > .cc-end-actions > .cc-push-right,
+[data-testid='end-lesson'].cc-end-cover > .cc-end-actions > .cc-btn,
+:root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
+  scroll-margin-block: 0;
+}
+/* A part or question that just appeared ignores presses for a moment (PRESS_GUARD_MS).
+   Use a dashed edge without dimming the text: contrast and keyboard focus stay intact. */
+[data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']),
+.cc-inline-confirm[data-settling] .cc-btn {
+  border-style: dashed;
+  cursor: progress;
+}
+[data-testid='end-lesson'][data-measuring] > .cc-end-actions,
+[data-testid='end-lesson'][data-measuring] > .cc-end-actions > .cc-btn {
+  transition-property: none !important;
+}
+/* With large text, or when the buttons do not fit in one row (data-pinned, measured), two or three rows of them would
+   cover the steps and the control that Tab reached: only the main one stays pinned, the ways back follow the steps.
+   (The row gives its box up, so the button sticks to the whole card.) */
+:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions {
+  display: contents;
+}
+:is(:root[data-text='large'] .cc-page .cc-end-actions, .cc-page .cc-card[data-pinned='main'] > .cc-end-actions) > .cc-btn {
+  min-height: var(--cc-touch);
+  padding-block: 0.3rem;
+  font-size: 1.05rem;
+}
+:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions > .cc-push-right {
+  position: sticky;
+  bottom: 0.25rem;
+  z-index: 3;
+  margin-inline-start: 0;
+  box-shadow: 0 0 0 0.4rem var(--cc-surface);
+}
+:root[data-text='large'] [data-part] > .cc-flow-head > .cc-illustration,
+:root[data-text='large'] [data-part].cc-end-cover > .cc-illustration {
+  display: none;
+}
+/* On a phone the words matter more than the picture, and the pinned buttons leave room for the steps. */
+@media (max-width: 40rem) {
+  [data-part] > .cc-flow-head > .cc-illustration,
+  [data-part].cc-end-cover > .cc-illustration {
+    display: none;
+  }
+  .cc-end-actions {
+    gap: 0.5rem;
+  }
+  /* (Stronger than the page's phone rules at the end of this file.) */
+  .cc-page .cc-end-actions > .cc-btn {
+    flex: 1 1 auto;
+    min-height: var(--cc-touch);
+    padding-inline: 0.75rem;
+    font-size: 1.05rem;
+  }
 }
 .cc-reveal__outcome {
   min-height: var(--cc-touch);
@@ -4710,8 +4939,9 @@ html:has(.cc-classroom) {
   align-self: stretch;
 }
 @media (prefers-reduced-motion: no-preference) {
+  /* Not the background: a picked name's text changes colour at once, and would be unreadable on a background still on its way. */
   .cc-dnd__item {
-    transition: background-color 120ms ease-out, border-color 120ms ease-out;
+    transition: border-color 120ms ease-out;
   }
 }
 .cc-group-editor__role {
@@ -5108,6 +5338,19 @@ html:has(.cc-classroom) {
   font-size: 1.6rem;
   overflow-wrap: anywhere;
 }
+/* At a large text size the avatar leaves half a phone's line and the greeting broke inside words ("Hell / o"):
+   the words take a line of their own under the avatar when their longest word does not fit beside it, and a
+   word breaks only when that line is too short for it as well (D-286). */
+:root[data-text='large'] .cc-student__head {
+  flex-wrap: wrap;
+}
+:root[data-text='large'] .cc-student__who {
+  flex: 1 1 min-content;
+}
+:root[data-text='large'] .cc-student__who .cc-h1 {
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
 .cc-student__gone {
   align-items: center;
   text-align: center;
@@ -5423,7 +5666,8 @@ html:has(.cc-classroom) {
    view at the bottom, beside the Save that was pressed) and the special pages (loading, link stopped,
    could not open, after Leave). */
 .cc-student__pill.cc-btn[aria-pressed='true'] {
-  box-shadow: 0 0 0 3px var(--cc-focus);
+  --cc-own-shadow: 0 0 0 3px var(--cc-focus);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-student__offline {
   display: flex;
@@ -5611,6 +5855,12 @@ html:has(.cc-classroom) {
   width: 2rem;
   height: 2rem;
   color: var(--cc-on-strong);
+}
+/* Forced colours replace the coloured square behind the icon but keep a colour set on the svg itself. */
+@media (forced-colors: active) {
+  .cc-student-tile .cc-student-tile__icon svg {
+    color: CanvasText;
+  }
 }
 /* Two tiles side by side on a phone (S48, D-286): a label keeps whole words. The words follow the
    screen's width (a tile is about half of it), between 1rem and the layout's size, so "achievements" and
@@ -6002,6 +6252,9 @@ html:has(.cc-classroom) {
 .cc-inline-confirm__message {
   margin: 0;
   font-weight: 700;
+}
+.cc-inline-confirm__detail {
+  margin: 0;
 }
 .cc-inline-confirm__actions {
   display: flex;
@@ -7159,7 +7412,8 @@ li > .cc-admin-list {
 }
 .cc-avatar-choice[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: 0 0 0 3px var(--cc-accent-soft);
+  --cc-own-shadow: 0 0 0 3px var(--cc-accent-soft);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-avatar-choice:focus-visible {
   outline: 3px solid var(--cc-focus);
@@ -7206,7 +7460,8 @@ li > .cc-admin-list {
 }
 .cc-avatar-family[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: 0 0 0 3px var(--cc-accent-soft);
+  --cc-own-shadow: 0 0 0 3px var(--cc-accent-soft);
+  box-shadow: var(--cc-own-shadow);
   font-weight: var(--cc-weight-strong);
 }
 .cc-avatar-family:focus-visible {
@@ -7841,6 +8096,14 @@ html[data-cursor='off'] * {
   color: var(--cc-text);
   font-family: var(--cc-font);
 }
+/* The names are fitted by measuring them (useFitText): a measured size is the size itself, never a step of the
+   tiny transition the reduced-motion rule gives every property (read inside it, the old size never shrinks). */
+@media (prefers-reduced-motion: reduce) {
+  .cc-board,
+  .cc-board * {
+    transition: none !important;
+  }
+}
 .cc-board--message {
   display: flex;
   flex-direction: column;
@@ -7973,7 +8236,11 @@ html[data-cursor='off'] * {
   gap: calc(1vh * var(--cc-fit));
   flex: 0 1 auto;
   min-height: 0;
-  width: 100%;
+  /* The avatars' rings are drawn 2px outside them and the list cuts what sticks out: 3px of room on every side, taken
+     back outside the list, so the names keep their place and the fit its sizes. */
+  width: calc(100% + 6px);
+  margin: -3px;
+  padding: 3px;
   overflow: hidden;
 }
 .cc-board__student {
@@ -8146,10 +8413,14 @@ html[data-cursor='off'] * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* An empty track is an outline on the card, never a filled bar: with a warm accent-soft it read as a full score (S57).
+   The line and the bar are 3:1 on the surface in every theme (border-strong and accent, checked with the tokens). */
 .cc-board__bar-track {
+  box-sizing: border-box;
   height: 60%;
   min-height: 0.8vh;
-  background: var(--cc-accent-soft);
+  background: var(--cc-surface);
+  border: max(1px, 0.15vh) solid var(--cc-border-strong);
   border-radius: var(--cc-radius-sm);
   overflow: hidden;
 }
@@ -8157,6 +8428,12 @@ html[data-cursor='off'] * {
   display: block;
   height: 100%;
   background: var(--cc-accent);
+}
+@media (forced-colors: active) {
+  .cc-board__bar {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }
 .cc-board__bar-value {
   font-weight: 800;
@@ -8252,6 +8529,9 @@ html[data-cursor='off'] * {
 }
 .cc-help__main {
   min-width: 0;
+}
+.cc-help__tour {
+  margin: 0 0 0.75rem;
 }
 .cc-guide {
   background: var(--cc-surface);
@@ -8561,6 +8841,14 @@ html[data-cursor='off'] * {
   align-items: center;
   gap: 0.375rem;
   min-width: 0;
+}
+/* How hard the model thinks (D-358): its own row under the test buttons. */
+.cc-ai-effort {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 26rem;
+  display: grid;
+  gap: 0.25rem;
 }
 .cc-ai-models code {
   overflow-wrap: anywhere;
@@ -8902,6 +9190,7 @@ html[data-cursor='off'] * {
   gap: var(--cc-area-row-gap);
 }
 .cc-lesson-notice__body {
+  flex: 1 1 auto;
   gap: 0.4rem;
   min-width: 0;
 }
@@ -8910,6 +9199,25 @@ html[data-cursor='off'] * {
   margin: 0;
 }
 .cc-lesson-notice__sub {
+  font-weight: 400;
+}
+/* D-356: the teacher parts left for later, one short row per lesson. */
+.cc-lesson-notice__rows {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-lesson-notice__rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+.cc-lesson-notice__row-text {
+  flex: 1 1 18rem;
+  min-width: 0;
   font-weight: 400;
 }
 /* S37 (D-218): the board's "still running" note floats above the dock at the right (the toaster's
@@ -9404,7 +9712,8 @@ html[data-cursor='off'] * {
    whole card is the button (`aria-pressed` carries the state). */
 .cc-character-choices > .cc-btn[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  --cc-own-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-character-choice__art {
   position: relative;
@@ -9678,7 +9987,8 @@ html[data-cursor='off'] * {
    its circle and the word "Chosen". */
 .cc-points__choices .cc-btn[aria-pressed='true'] {
   border-color: var(--cc-accent);
-  box-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  --cc-own-shadow: inset 0 0 0 var(--cc-border-width-strong) var(--cc-accent);
+  box-shadow: var(--cc-own-shadow);
 }
 .cc-points__choice-art {
   position: relative;
@@ -9768,4 +10078,22 @@ html[data-cursor='off'] * {
   .cc-points__rung {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The Emails page (S56i, D-352): the daily email's hour and names switch sit under its switch; the emails that
+   are always sent are a list of names, each with its reason under it. */
+.cc-emails__digest {
+  padding-inline-start: var(--cc-area-card-pad);
+  border-inline-start: 2px solid var(--cc-border);
+}
+.cc-emails__always {
+  display: grid;
+  gap: var(--cc-area-row-gap);
+  margin: 0;
+}
+.cc-emails__always dt {
+  font-weight: 700;
+}
+.cc-emails__always dd {
+  margin: 0;
 }

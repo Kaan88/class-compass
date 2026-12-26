@@ -137,6 +137,7 @@ const ALLOWED: Record<string, { teachers: number[]; admin: number[]; why: string
   admin: { teachers: [403], admin: [200, 400, 404, 409], why: 'administrator only: a teacher is refused' },
   classroom: { teachers: [200, 400, 403, 404], admin: [403, 404], why: 'the teacher of the class reads; another teacher gets 403/404 for a class that is not theirs; the administrator has no classroom' },
   display: { teachers: [401], admin: [401], why: 'a display token is needed; none is sent' },
+  emailLink: { teachers: [303], admin: [303], why: 'a signed email link: a GET only leads to the stop page (S56i, D-352)' },
   oauth: { teachers: [303, 404], admin: [303, 404], why: 'sign-in redirects of the AI tools server' },
   public: { teachers: [200, 400, 404], admin: [200, 400, 404], why: 'reachable without an account' },
   scorer: { teachers: [401], admin: [401], why: 'a scorer token is needed; none is sent' },

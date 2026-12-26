@@ -18,7 +18,6 @@ blob-report/
 # Secrets & local config — never commit
 .env
 .env.*
-!.env.example
 *.pem
 *.key
 secrets/

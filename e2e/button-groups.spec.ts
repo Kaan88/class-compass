@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (S23a, D-182).
 import '../tests/messages.ts';
-import { api, ensurePin, login, openDock, setTextScale, studentLinkUrl } from './helpers.ts';
+import { api, ensurePin, login, openDock, openTeacherPart, setTextScale, studentLinkUrl } from './helpers.ts';
 
 const WIDTHS = [375, 768, 1280] as const;
 const SCALES = [1, 2] as const;
@@ -233,6 +233,7 @@ test('choice buttons fit at 375/768/1280 px, in English and Turkish, at 100 % an
       expect((await api(page, 'PUT', pointsPolicy, { enabled: pointsBefore.enabled, config: pointsBefore.config })).status).toBe(200);
 
       await d.getByRole('button', { name: T('lesson.end'), exact: true }).first().click();
+      await openTeacherPart(d);
       await expect(d.getByTestId('end-lesson').locator('.cc-reflect')).toBeVisible();
       await checkAll(d, '.cc-reflect', `${lang} lesson reflection`);
       await endActiveLessons(page);

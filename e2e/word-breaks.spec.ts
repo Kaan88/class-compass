@@ -4,13 +4,14 @@
  * what each screen draws and lists every word broken between two letters. Checked in English and
  * Turkish (Turkish words are long) at 320 and 375 px (phones), 768 px (a tablet) and the classroom
  * display sizes, on the sign-in page, the teacher and administrator pages the fit audit found breaks on,
- * the classroom board, the student page (Full and Simple, three built-in themes) and the Super Speakers
+ * the classroom board, the student page (Full and Simple; it and the board in every theme a class can choose) and the Super Speakers
  * scorer and hall board. The full audit of every screen is the usability crawl (`npm run usability:screens`
  * writes `_breaks.jsonl` beside its pictures). Fictional demo data only; what this spec changes (languages,
  * themes, module switches, links) is put back in `finally`.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { api, ensurePin, login, setTextScale, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
+import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { api, ensurePin, login, setTextScale, splitWords, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
 
 type Lang = 'en' | 'tr';
 type Ctx = { id: string; classId: string; className: string; subjectId: string; subjectName: { en: string } };
@@ -88,8 +89,8 @@ test('teacher and administrator pages keep whole words on phones and tablets', a
   }
 });
 
-test('the student page keeps whole words: Full and Simple, three themes, both languages, 320 and 375 px', async ({ browser }) => {
-  test.setTimeout(300_000);
+test('the student page keeps whole words: Full and Simple, every theme, both languages, 320 and 375 px', async ({ browser }) => {
+  test.setTimeout(SELECTABLE_THEME_KEYS.length * 100_000);
   const teacher = await browser.newContext();
   const tp = await teacher.newPage();
   const admin = await browser.newContext();
@@ -107,11 +108,11 @@ test('the student page keeps whole words: Full and Simple, three themes, both la
   const simple = await studentLinkUrl(tp, c2d.classId, roster2[1]!.id);
   const language = (classId: string, lang: Lang) => api(tp, 'PUT', `/api/teacher/classes/${classId}/language`, lang === 'tr' ? { mainLanguage: 'tr', secondLanguageEnabled: true } : { mainLanguage: 'en', secondLanguageEnabled: false });
   try {
-    for (const theme of ['explorer', 'animals', 'classroom'] as const) {
+    for (const theme of SELECTABLE_THEME_KEYS) {
       expect((await api(ap, 'PATCH', `/api/admin/classes/${c3a.classId}`, { theme })).status).toBe(200);
       for (const lang of LANGS) {
-        // The default theme in both languages; the other two in English (their layout differs, not their words).
-        if (lang === 'tr' && theme !== 'explorer') continue;
+        // The default theme in both languages; the others in English (their layout differs, not their words).
+        if (lang === 'tr' && theme !== DEFAULT_THEME) continue;
         expect((await language(c3a.classId, lang)).status).toBe(200);
         const { ctx, page } = await newPhone(browser, lang);
         try {
@@ -226,22 +227,76 @@ test('at 200 % text on a 320 px phone in Turkish nothing scrolls sideways: the b
   }
 });
 
-test('the classroom board and the teacher menu on the classroom display keep whole words', async ({ browser }) => {
-  test.setTimeout(180_000);
+test('at 200 % text on a phone the greeting keeps whole words: a word breaks only where a whole line is too short for it', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const teacher = await browser.newContext();
+  const tp = await teacher.newPage();
+  try {
+    await login(tp, 'english');
+    await ensurePin(tp);
+    for (const className of ['3-A', '2-D']) {
+      const c = await contextOf(tp, className);
+      const roster = (await api(tp, 'GET', `/api/classroom/contexts/${c.id}/roster`)).body.students as Array<{ id: string }>;
+      const link = await studentLinkUrl(tp, c.classId, roster[0]!.id);
+      // The last name is one word no phone line holds at this size: it must break, and stay on the screen.
+      for (const [fullName, tooLong] of [['Ayşe Öztürk', []], ['Barış Can Yıldız', []], ['Abdurrahmangazioğullarından', ['Abdurrahmangazioğullarından!']]] as const) {
+        const { ctx, page } = await newPhone(browser, 'en');
+        try {
+          await page.route('**/api/student/page', async (route) => {
+            const res = await route.fetch();
+            const body = (await res.json()) as { student: { fullName: string } };
+            body.student.fullName = fullName;
+            await route.fulfill({ response: res, json: body });
+          });
+          await page.goto(link);
+          await expect(page.getByRole('heading', { level: 1 })).toContainText(fullName);
+          for (const width of [390, 360]) {
+            await page.setViewportSize({ width, height: 844 });
+            await setTextScale(page, 2);
+            await settle(page);
+            const where = `${className}, ${fullName}, ${width} px`;
+            // `wordBreaks` leaves out words of more than 24 letters, `splitWords` does not.
+            expect(await splitWords(page, '.cc-student__who .cc-h1'), where).toEqual(tooLong);
+            expect(await sideways(page, '.cc-student__head, .cc-student__who, .cc-student__who .cc-h1'), where).toEqual([]);
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+  } finally {
+    await teacher.close();
+  }
+});
+test('the classroom board and the teacher menu on the classroom display keep whole words in every theme', async ({ browser }) => {
+  test.setTimeout(SELECTABLE_THEME_KEYS.length * 90_000);
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true, timezoneId: 'Europe/Istanbul' });
   const page = await ctx.newPage();
+  const admin = await browser.newContext();
+  const ap = await admin.newPage();
+  let classId = '';
+  let themeBefore = '';
   try {
     await login(page, 'english');
     await ensurePin(page);
-    for (const lang of LANGS) {
-      expect((await api(page, 'PATCH', '/api/auth/preferences', { locale: lang })).status).toBe(200);
-      await page.goto('/classroom');
-      await page.getByRole('button', { name: /3-A · (English|İngilizce)/u }).click();
-      await expect(page.getByTestId('class-banner-class')).toHaveText('3-A');
-      await wholeWords(page, `classroom board ${lang}`, [1920, 1280, 1536], 720);
+    ({ classId } = await contextOf(page, '3-A'));
+    await login(ap, 'admin');
+    themeBefore = ((await api(ap, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>).find((c) => c.id === classId)!.theme;
+    for (const theme of SELECTABLE_THEME_KEYS) {
+      expect((await api(ap, 'PATCH', `/api/admin/classes/${classId}`, { theme })).status, theme).toBe(200);
+      for (const lang of LANGS) {
+        expect((await api(page, 'PATCH', '/api/auth/preferences', { locale: lang })).status).toBe(200);
+        await page.goto('/classroom');
+        await page.getByRole('button', { name: /3-A · (English|İngilizce)/u }).click();
+        await expect(page.getByTestId('class-banner-class')).toHaveText('3-A');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await wholeWords(page, `classroom board ${theme} ${lang}`, [1920, 1280, 1536], 720);
+      }
     }
   } finally {
     await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+    if (themeBefore) await api(ap, 'PATCH', `/api/admin/classes/${classId}`, { theme: themeBefore });
+    await admin.close();
     await ctx.close();
   }
 });

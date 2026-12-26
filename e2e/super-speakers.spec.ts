@@ -264,3 +264,58 @@ test('two students sharing a place keep big names and avatars on the board (usab
   expect((await api(page, 'POST', `/api/admin/speakers/displays/${link.body.id}/revoke`)).status).toBe(200);
   await ctx.close();
 });
+
+test('shared places keep the size of their names with reduced motion, also after the screen changes its size', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  await login(page, 'admin');
+  const link = await api(page, 'POST', '/api/admin/speakers/displays', { label: `Reduced motion hall ${Date.now().toString(36)}` });
+  expect(link.status).toBe(200);
+  const long = ['Abdurrahman Çiçekdağıoğlu', 'Muhammed Taha Şimşekoğlu', 'Zeynep Nehir Karamustafaoğlu', 'Ayşegül Işıkpınaroğulları', 'Fatma Yağmur Gökyüzüoğlu', 'Mustafa Kerem Büyükörnekli'];
+  const sizes = [
+    { width: 1920, height: 1080 },
+    { width: 1280, height: 720 },
+    { width: 800, height: 450 },
+  ];
+  /** The names' size in each place, at every screen size and then at the first one again. */
+  const namesOf = async (count: number, reducedMotion: 'reduce' | 'no-preference') => {
+    const ctx = await browser.newContext({ viewport: sizes[0]!, reducedMotion });
+    try {
+      const board = await ctx.newPage();
+      const data = crowdedBoard();
+      const pupils = Array.from({ length: count }, (_, i) => ({ ...data.places[0]!.students[i % 40]!, id: `tied-${i}`, fullName: long[i % long.length]! }));
+      data.places = [1, 2, 3].map((rank) => ({ rank, points: 4 - rank, students: pupils.map((p) => ({ ...p, id: `${rank}-${p.id}` })) }));
+      await board.route('**/api/board', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }));
+      await board.goto(link.body.url as string);
+      await expect(board.locator('.cc-board__student')).toHaveCount(count * 3);
+      const seen: number[][] = [];
+      for (const size of [...sizes, sizes[0]!]) {
+        await board.setViewportSize(size);
+        await board.waitForTimeout(300);
+        expect((await boardLayoutProblems(board)).problems, `${count} names, ${size.width}×${size.height}, ${reducedMotion}`).toEqual([]);
+        // As large as the card allows: at full size, or the next size up (a step of the loop; 2 % in a crowded place) no longer fits.
+        const roomLeft = await board.evaluate(() =>
+          [1, 2, 3].filter((slot) => {
+            const place = document.querySelector<HTMLElement>(`.cc-board__place--${slot}`)!;
+            const ul = place.querySelector<HTMLElement>('.cc-board__names')!;
+            const fit = ul.style.getPropertyValue('--cc-fit');
+            if (Number(fit) === 1) return false;
+            ul.style.setProperty('--cc-fit', String(place.dataset.density === 'crowd' ? Number(fit) * 1.02 : Number(fit) / 0.87));
+            const larger = ul.scrollHeight <= ul.clientHeight + 1 && ul.scrollWidth <= ul.clientWidth + 1;
+            ul.style.setProperty('--cc-fit', fit);
+            return larger;
+          }),
+        );
+        expect(roomLeft, `places with room for larger names: ${count} names, ${size.width}×${size.height}, ${reducedMotion}`).toEqual([]);
+        seen.push(await board.evaluate(() => [1, 2, 3].map((slot) => parseFloat(getComputedStyle(document.querySelector(`.cc-board__place--${slot} .cc-board__name`)!).fontSize))));
+      }
+      return seen;
+    } finally {
+      await ctx.close();
+    }
+  };
+  for (const count of [2, 6, 12, 24, 40]) {
+    const still = await namesOf(count, 'reduce');
+    expect(still, `${count} names: the same size with and without reduced motion`).toEqual(await namesOf(count, 'no-preference'));
+  }
+  expect((await api(page, 'POST', `/api/admin/speakers/displays/${link.body.id}/revoke`)).status).toBe(200);
+});

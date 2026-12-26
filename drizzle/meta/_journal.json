@@ -365,6 +365,27 @@
       "when": 1796290194217,
       "tag": "0051_s54_lesson_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1796319740129,
+      "tag": "0052_s56f_simple_look",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1796320327812,
+      "tag": "0053_s60_picture_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1798207866321,
+      "tag": "0054_phone_sign_in",
+      "breakpoints": true
     }
   ]
 }

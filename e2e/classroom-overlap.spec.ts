@@ -1,7 +1,7 @@
 /**
  * S21b (D-174): nothing on the classroom screen covers anything else.
  * - Top bar: at 320, 375 and 414 px, at 100 % and 200 % text, in English and Turkish (class 3-A switched
- *   to Turkish only) and in all four themes (the three built-ins and the Snow Day example package), the
+ *   to Turkish only) and in every theme (the built-ins, the hidden skeletons of S56g too, and the Snow Day example package), the
  *   class name, the subject, the date, the time, the quote and weather slots and the tools never
  *   intersect, a class name word never breaks unless it is wider than the bar, nothing is cut off or
  *   leaves the screen (S17b review: at 375 px "3-A" wrapped and "English" ran over the date line). The
@@ -19,8 +19,8 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { QUOTES_EN, QUOTES_TR } from '../src/shared/quotes.ts';
-import { THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login } from './helpers.ts';
+import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
+import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
 
 const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
 const SNOW_KEY = 'peppermint-snow-day';
@@ -238,16 +238,11 @@ async function topBarMatrix(browser: Browser, long: boolean) {
         ).status,
       ).toBe(200);
       for (const theme of [...THEME_KEYS, SNOW_KEY]) {
-        expect(
-          (
-            await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, {
-              theme,
-            })
-          ).status,
-        ).toBe(200);
+        await putClassTheme(admin, ctx3a.classId, theme);
+        await drawSkeleton(teacher, theme);
         await teacher.setViewportSize({ width: 375, height: 812 });
         await open3A(teacher, className);
-        await expect(teacher.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(teacher.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
         await expect(teacher.getByTestId('lesson-dashboard')).toBeVisible();
         await expect(teacher.getByTestId('topbar-date')).toBeVisible();
         for (const width of [320, 375, 414]) {
@@ -294,15 +289,15 @@ async function topBarMatrix(browser: Browser, long: boolean) {
   }
 }
 
-test('classroom top bar: nothing overlaps at 320/375/414 px, 100 and 200 % text, English and Turkish, all four themes (S21b, D-174)', async ({ browser }) => {
+test('classroom top bar: nothing overlaps at 320/375/414 px, 100 and 200 % text, English and Turkish, every theme (S21b, D-174)', async ({ browser }) => {
   test.skip(test.info().project.name === 'mobile', 'every phone width is set here, on the display project');
-  test.setTimeout(360_000);
+  test.setTimeout(810_000);
   await topBarMatrix(browser, false);
 });
 
 test('classroom top bar: a long Turkish class name and a long subject are never cut off (S21b review, D-174)', async ({ browser }) => {
   test.skip(test.info().project.name === 'mobile', 'every phone width is set here, on the display project');
-  test.setTimeout(300_000);
+  test.setTimeout(675_000);
   await topBarMatrix(browser, true);
 });
 

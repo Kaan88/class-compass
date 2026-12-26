@@ -58,10 +58,10 @@ export function ShowMyWork({ data, subjectId, media, nav, go, finish, view = FUL
           )}
         />
       ) : (
-        <p className="cc-card cc-muted">{t('student.readOnly')}</p>
+        <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p>
       )}
       {nav.step <= 1 ? (
-        <section className="cc-stack" aria-labelledby={`my-work-${subjectId}`}>
+        <section className="cc-stack" aria-labelledby={`my-work-${subjectId}`} data-cc-solid="">
           <h2 id={`my-work-${subjectId}`} className="cc-h2">
             {t('student.work.mine')}
           </h2>

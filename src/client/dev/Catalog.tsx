@@ -32,12 +32,16 @@ import { READY_MADE } from '../../shared/avatars.ts';
 import { BadgeArt } from '../achievements/icons.tsx';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { levelFor, sampleStudents } from './fixtures.ts';
-import { DEFAULT_THEME } from '../../shared/themes.ts';
+import { DEFAULT_THEME, drawnKey } from '../../shared/themes.ts';
 import { FRAME_CORNERS, FRAME_EDGES, FRAME_SURFACES, FRAME_TRIMS, type FrameCorners, type FrameEdge, type FrameTrim } from '../../shared/themePackage/engine.ts';
 import { packageFromDefinition, previewKey, registerThemePackage } from '../themes/custom.tsx';
 import { removeCustomTheme, THEMES } from '../themes/registry.ts';
 import { ThemeProvider } from '../themes/index.tsx';
 import { FrameOverlay } from '../ui/Frame.tsx';
+import { OutlineLayers } from '../ui/OutlineFrame.tsx';
+import '../../shared/i18n/areas/theming.ts';
+import type { MessageKey } from '../../shared/i18n/index.ts';
+import { OUTLINE_EDGES, OUTLINE_TRIMS, type OutlineTrim, type ThemeOutline } from '../../shared/themePackage/frame.ts';
 
 const SUBJECT = { en: 'English', tr: 'İngilizce' };
 const SWITCH = [
@@ -271,9 +275,10 @@ export function CatalogPage() {
       {shown.map((th) =>
         (['en', 'tr'] as const).map((loc) => (
           <I18nProvider key={`${th}-${loc}`} locale={loc}>
-            <ThemeScope.Provider value={th}>
-              <PanelTitle theme={th} />
-              <div className="cc-catalog-panel" data-theme={th} data-testid={`catalog-${th}-${loc}`} lang={loc}>
+            {/* A hidden skeleton is drawn under its own key (S56g, D-321); the test id keeps the plain one. */}
+            <ThemeScope.Provider value={drawnKey(th)}>
+              <PanelTitle theme={drawnKey(th)} />
+              <div className="cc-catalog-panel" data-theme={drawnKey(th)} data-testid={`catalog-${th}-${loc}`} lang={loc}>
                 <ThemeBackdrop />
                 <ThemeDecoration size={200} />
                 <Everything />
@@ -283,7 +288,7 @@ export function CatalogPage() {
         )),
       )}
       <h2 className="cc-h2">{t('catalog.grid', { count: 20 })}</h2>
-      <div className="cc-catalog-panel" data-theme={shown[0]} data-testid="catalog-grid-20">
+      <div className="cc-catalog-panel" data-theme={drawnKey(shown[0]!)} data-testid="catalog-grid-20">
         <StudentGrid count={20} label={t('catalog.grid', { count: 20 })}>
           {grid20.map((s) => (
             <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} absent={s.absent} onAdd={() => undefined} />
@@ -291,7 +296,7 @@ export function CatalogPage() {
         </StudentGrid>
       </div>
       <h2 className="cc-h2">{t('catalog.grid', { count: 34 })}</h2>
-      <div className="cc-catalog-panel" data-theme={shown[0]} data-testid="catalog-grid-34">
+      <div className="cc-catalog-panel" data-theme={drawnKey(shown[0]!)} data-testid="catalog-grid-34">
         <StudentGrid count={34} label={t('catalog.grid', { count: 34 })}>
           {grid34.map((s) => (
             <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} absent={s.absent} onAdd={() => undefined} />
@@ -299,6 +304,7 @@ export function CatalogPage() {
         </StudentGrid>
       </div>
       <FramesDemo />
+      <OutlinesDemo />
     </main>
   );
 }
@@ -347,6 +353,51 @@ function FramesDemo() {
           </StudentGrid>
         </ThemeProvider>
       ) : null}
+    </section>
+  );
+}
+
+const SAMPLE_OUTLINE: ThemeOutline = {
+  radius: 19,
+  edge: 'softWave',
+  amp: 5,
+  ampSmall: 2,
+  border: { weight: 1, token: 'border' },
+  shadow: 'soft',
+  shadowDialog: 'raised',
+  trim: null,
+  trimOn: [],
+  cornerAccent: null,
+};
+const sampleTrim = (preset: OutlineTrim): ThemeOutline['trim'] => ({ preset, token: 'accent', token2: 'surface', weight: preset === 'candyStripe' ? 2.5 : 1.5, opacity: 0.55, offset: 6 });
+
+/**
+ * The engine-drawn frames of the picture themes (S56b, D-324): every edge with a plain trim, every trim on
+ * the straight edge, and a dialog's border, in the colours of the active theme.
+ */
+function OutlinesDemo() {
+  const { t } = useI18n();
+  const samples: Array<{ id: string; label: MessageKey; outline: ThemeOutline; dialog?: boolean }> = [
+    ...OUTLINE_EDGES.map((edge) => ({ id: `edge-${edge}`, label: `theming.outline.edge.${edge}` as const, outline: { ...SAMPLE_OUTLINE, edge, trim: sampleTrim('solid') } })),
+    ...OUTLINE_TRIMS.map((preset) => ({ id: `trim-${preset}`, label: `theming.outline.trim.${preset}` as const, outline: { ...SAMPLE_OUTLINE, edge: 'straight' as const, trim: sampleTrim(preset) } })),
+    { id: 'dialog', label: 'theming.outline.dialog', outline: SAMPLE_OUTLINE, dialog: true },
+  ];
+  return (
+    <section className="cc-stack" aria-labelledby="cc-catalog-outlines" data-testid="catalog-outlines">
+      <h2 className="cc-h2" id="cc-catalog-outlines">
+        {t('theming.outline')}
+      </h2>
+      <div className="cc-theme-engine">
+        {samples.map((s) => (
+          <div key={s.id} className="cc-lesson-box cc-theme-sample__box" data-cc-framed="" data-sample={s.id}>
+            <OutlineLayers outline={s.outline} trim dialog={s.dialog} />
+            <div className="cc-card cc-stack cc-theme-sample__card">
+              <strong>{t(s.label)}</strong>
+              <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} />
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

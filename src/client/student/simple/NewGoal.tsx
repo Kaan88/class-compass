@@ -58,12 +58,12 @@ export function SimpleNewGoal({ data, subjectId, nav, go, finish, view = FULL_VI
     if (step !== nav.step) toStep(step, true);
   });
 
-  if (!data.canWrite) return <p className="cc-card cc-muted">{t('student.readOnly')}</p>;
-  if (!categories.length) return <p className="cc-card cc-muted">{t('student.newGoal.noCategories')}</p>;
+  if (!data.canWrite) return <p className="cc-card cc-muted" data-cc-solid="">{t('student.readOnly')}</p>;
+  if (!categories.length) return <p className="cc-card cc-muted" data-cc-solid="">{t('student.newGoal.noCategories')}</p>;
 
   if (step === 1)
     return (
-      <section className="cc-card cc-stack cc-simple" aria-labelledby="new-goal-q" data-step="1">
+      <section className="cc-card cc-stack cc-simple" aria-labelledby="new-goal-q" data-step="1" data-cc-solid="">
         <StepCount step={1} total={2} />
         <h2 id="new-goal-q" className="cc-h2">
           {t('student.category')}
@@ -123,7 +123,7 @@ export function SimpleNewGoal({ data, subjectId, nav, go, finish, view = FULL_VI
   };
   again.keep(save);
   return (
-    <section className="cc-card cc-stack cc-simple" aria-labelledby="new-goal-q" data-step="2">
+    <section className="cc-card cc-stack cc-simple" aria-labelledby="new-goal-q" data-step="2" data-cc-solid="">
       <StepCount step={2} total={2} />
       {category ? (
         <p className="cc-row cc-simple__topic">

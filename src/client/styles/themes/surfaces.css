@@ -1,0 +1,161 @@
+/*
+ * Theming 2 engine: picture surfaces (S56d, D-328). Counter pieces and the surface texture at Full, the
+ * student page's strip and idle mascot, illustration slot sizes, text over the scene of the hall board and
+ * the scorer. A v1 theme matches none of these rules. Levels are gated in the components (D-323); print and
+ * forced colours are decided here: no texture, no strip, and the counter's plain squares.
+ * Owned by S56d (brief 5.3).
+ */
+
+/* ------------------------------------------------------------------ surface texture (Full, classroom screen) */
+/* The one background .cc-card and .cc-student-card read: 55 % of the surface colour over the theme's tile
+   (TEXTURE_SURFACE_SHARE in shared/themePackage/contrast.ts, where the text on it is measured). */
+@media screen and (forced-colors: none) {
+  html[data-texture] {
+    --cc-surface-fill:
+      linear-gradient(color-mix(in srgb, var(--cc-surface) 55%, transparent) 0 0),
+      var(--cc-pic-texture) 0 0 / 256px 256px,
+      var(--cc-surface);
+  }
+  /* The heading line over the student cards is paper too, not only the cards under it. */
+  html[data-texture] .cc-lesson-board .cc-lesson-box[data-box='core.students'] .cc-students-box__head {
+    background: var(--cc-surface-fill);
+  }
+}
+
+/* ------------------------------------------------------------------ counter pieces (Full) */
+.cc-counterbar__piece {
+  display: none;
+}
+/* The label (and the count under the name, below) is as wide as its widest text, so a tap never changes the
+   row's width. */
+.cc-counterbar__label[data-widest]::after,
+.cc-counter:has(.cc-counterbar__segments--pictures) .cc-counter__supporting::after {
+  content: attr(data-widest);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.cc-counterbar:has(> .cc-counterbar__segments--pictures) {
+  gap: 0.75rem;
+}
+/* Beside another box (Class Points) the name's column is only as wide as its text, not a fixed 15rem: the ten
+   pieces then have their 28 px at 1536×864 too. A wider box has the room already. */
+@container (min-width: 34rem) and (max-width: 48rem) {
+  .cc-lesson-box .cc-counter:has(.cc-counterbar__segments--pictures) {
+    grid-template-columns: fit-content(15rem) minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+  .cc-lesson-box .cc-counter:has(.cc-counterbar__segments--pictures) > .cc-counter__head {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+}
+/* The row keeps the height of the squares, so a level change moves nothing. `data-pieces`: both pictures are
+   there and each piece gets at least 28 px (`fitCounterPieces`); it is never wider than its step. The thin
+   outline (PIECE_OUTLINE in shared/themePackage/contrast.ts, measured there) follows the piece's shape: pale
+   art reaches 3:1 on the card with it. */
+@media screen and (forced-colors: none) {
+  .cc-counterbar__segments--pictures[data-pieces] {
+    gap: 0;
+  }
+  .cc-counterbar__segments--pictures[data-pieces] > .cc-counterbar__seg {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    min-width: 0;
+    border-color: transparent;
+    border-inline-width: 0;
+    background: none;
+  }
+  .cc-counterbar__segments--pictures[data-pieces] .cc-counterbar__piece {
+    display: block;
+    width: min(100%, clamp(28px, 2rem, 36px));
+    max-width: none;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: contain;
+    filter: drop-shadow(0 0 0.5px var(--cc-border-strong)) drop-shadow(0 0 0.5px var(--cc-border-strong)) drop-shadow(0 0 0.5px var(--cc-border-strong));
+    pointer-events: none;
+  }
+}
+
+/* ------------------------------------------------------------------ student page: strip and idle mascot */
+/* In the flow above the greeting, never behind text. The box is as high before its chunk has loaded. */
+.cc-student-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  height: 100px;
+  margin-bottom: 0.25rem;
+  pointer-events: none;
+}
+.cc-student-strip__scene {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: 50% var(--cc-strip-position);
+  opacity: var(--cc-strip-strength);
+  /* Faded on all four edges, so the strip has no border on the page. The sides fade over a share of the width: a scene's
+     figures stand at its edges, and a fixed 3rem washed them out on a phone. */
+  mask-image: linear-gradient(to right, transparent, black min(3rem, 7%), black calc(100% - min(3rem, 7%)), transparent), linear-gradient(to bottom, transparent, black 1.25rem, black calc(100% - 1.25rem), transparent);
+  mask-composite: intersect;
+}
+.cc-student-strip__mascot {
+  flex: none;
+  margin-inline: auto 0.4rem;
+  width: 84px;
+  height: 84px;
+}
+@media print {
+  .cc-student-strip {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .cc-student-strip {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ illustration slots */
+/* The app's box is 10:7, as for the drawn illustrations, whatever the picture's own shape (560×560 or
+   800×560): a theme change never makes a dialog, the lock screen or an empty state higher. */
+.cc-illustration.cc-illustration--picture {
+  aspect-ratio: 10 / 7;
+}
+
+/* ------------------------------------------------------------------ hall board and scorer over the scene */
+/* Text and empty places that stand on the page get a surface of their own while a scene is drawn. */
+html[data-scene] .cc-board__head,
+html[data-scene] .cc-board--message > :is(h1, p) {
+  padding: 0.8vh 1.2vw;
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface);
+}
+html[data-scene] .cc-board--message {
+  gap: 1vh;
+}
+html[data-scene] :is(.cc-board__place--empty, .cc-board__placeholder) {
+  background: var(--cc-surface);
+}
+/* The scorer is one column of lines and cards: the language bar and the column keep the page colour, the scene
+   shows beside them, and a line in the column needs no scrim of its own. */
+html[data-scene] :is(.cc-scorer, .cc-student__bar:has(+ .cc-scorer)) {
+  background: var(--cc-bg);
+}
+html[data-scene] .cc-student__bar:has(+ .cc-scorer) {
+  box-sizing: border-box;
+  max-width: 40rem;
+}
+html[data-scene] .cc-scorer {
+  border-radius: 0 0 var(--cc-radius) var(--cc-radius);
+}
+html[data-scene] .cc-scorer.cc-page > :is(h1, h2, h3, p, .cc-h1, .cc-h2, .cc-h3) {
+  width: auto;
+  padding: 0;
+  background: none;
+}

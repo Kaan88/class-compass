@@ -32,6 +32,8 @@ import { Tabs } from '../../ui/Tabs.tsx';
 import { ClassLanguageSelect, StudentPageLanguageSelect, studentPageOverride } from '../../ui/ClassLanguageSelect.tsx';
 import type { ClassLanguage } from '../../../shared/classLanguage.ts';
 import { ThemeNameLabel, ThemePicker, ThemePreview } from '../../ui/ThemePreview.tsx';
+import { themeOf } from '../../themes/registry.ts';
+import { simpleLookApplies } from '../../themes/simpleLook.ts';
 import { moduleLabelKey } from '../teacher/Classes.tsx';
 import { isSchoolModule } from '../../../shared/modules.ts';
 import { ADMIN } from './Admin.tsx';
@@ -477,6 +479,7 @@ interface ClassDraft {
   timezone: string;
   soundsEnabled: boolean;
   animationsEnabled: boolean;
+  simpleLook: boolean;
   mainLanguage: 'en' | 'tr';
   secondLanguageEnabled: boolean;
   studentPage: ClassLanguage | null;
@@ -494,12 +497,15 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
     timezone: cls?.timezone ?? '',
     soundsEnabled: cls?.soundsEnabled ?? true,
     animationsEnabled: cls?.animationsEnabled ?? true,
+    simpleLook: cls?.simpleLook ?? false,
     mainLanguage: cls?.mainLanguage ?? 'en',
     secondLanguageEnabled: cls?.secondLanguageEnabled ?? false,
     studentPage: cls ? studentPageOverride(cls) : null,
   });
   const [error, setError] = useState<string | null>(null);
   const set = (p: Partial<ClassDraft>) => setD((x) => ({ ...x, ...p }));
+  // The stored choice cannot be used now (D-158): the picker says so, and the preview shows what the class shows.
+  const themeOff = cls !== undefined && !cls.themeAvailable && d.theme === cls.theme;
   return (
     <form
       className="cc-stack"
@@ -517,6 +523,9 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
           timezone: d.timezone.trim() || null,
           soundsEnabled: d.soundsEnabled,
           animationsEnabled: d.animationsEnabled,
+          // Simple look goes only when it was changed (S56f, D-330), like the theme: its switch is hidden for an
+          // old theme, and a value a teacher set after this dialog opened must not be put back by an unrelated save.
+          simpleLook: cls && d.simpleLook === cls.simpleLook ? undefined : d.simpleLook,
           mainLanguage: d.mainLanguage,
           secondLanguageEnabled: d.secondLanguageEnabled,
           studentPage: d.studentPage,
@@ -538,17 +547,21 @@ function ClassForm({ cls, years, onDone }: { cls?: SchoolClass; years: Year[]; o
         <TextField label={t('classes.name')} value={d.name} onChange={(v) => set({ name: v })} isRequired placeholder="3-A" />
         <TextField label={t('classes.grade')} description={t('classes.gradeHint')} placeholder="3" value={d.grade} onChange={(v) => set({ grade: v.replace(/\D/g, '') })} inputMode="numeric" />
       </div>
-      <ThemePicker label={t('classes.theme')} value={d.theme} onChange={(v) => set({ theme: v })} switchedOff={cls !== undefined && !cls.themeAvailable && d.theme === cls.theme} />
+      <ThemePicker label={t('classes.theme')} value={d.theme} onChange={(v) => set({ theme: v })} switchedOff={themeOff} />
       {/* The large preview is folded away inside the dialog so the form's buttons stay close. */}
       <details className="cc-theme-details">
         <summary>{t('classes.themePreview')}</summary>
-        <ThemePreview theme={d.theme} />
+        <ThemePreview theme={themeOff ? DEFAULT_THEME : d.theme} />
       </details>
       <TextField label={t('classes.timezone')} description={t('classes.timezoneHint')} value={d.timezone} onChange={(v) => set({ timezone: v })} placeholder="Europe/Istanbul" />
       <ClassLanguageSelect value={d} onChange={(v) => set(v)} />
       <StudentPageLanguageSelect value={d.studentPage} onChange={(v) => set({ studentPage: v })} />
       <Toggle label={t('classes.sounds')} isSelected={d.soundsEnabled} onChange={(v) => set({ soundsEnabled: v })} />
       <Toggle label={t('classes.animations')} description={t('classes.animationsHint')} isSelected={d.animationsEnabled} onChange={(v) => set({ animationsEnabled: v })} />
+      {/* Simple look (S56f, D-330): only for a picture theme until S58a; the stored value is kept either way. */}
+      {simpleLookApplies(themeOf(d.theme)) ? (
+        <Toggle label={t('classDisplay.simpleLook')} description={t('classDisplay.simpleLookHint')} isSelected={d.simpleLook} onChange={(v) => set({ simpleLook: v })} />
+      ) : null}
       {error ? <Alert>{error}</Alert> : null}
       <DialogActions>
         <Button onPress={onDone}>{t('common.cancel')}</Button>

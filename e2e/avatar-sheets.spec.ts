@@ -11,8 +11,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ALL_SPECIES, AVATAR_COLOURS, SKIN_TONES } from '../src/shared/avatars.ts';
-import { THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, studentLinkUrl } from './helpers.ts';
+import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { api, ensurePin, login, studentLinkUrl, settled } from './helpers.ts';
 
 const PHASE = process.env.S17C_PHASE ?? 'after';
 const out = (name: string) => `review-sheets/s17c/${PHASE}/${name}.png`;
@@ -25,7 +25,8 @@ async function context3A(page: Page) {
 test('avatar sheets: every species × 12 colours at 48 px in every built-in theme', async ({ page }) => {
   test.setTimeout(180_000);
   await login(page, 'english');
-  for (const theme of THEME_KEYS) {
+  // Review pictures of the finished looks: no hidden skeletons (S56g, D-321).
+  for (const theme of SELECTABLE_THEME_KEYS) {
     await page.goto(`/dev/avatars?theme=${theme}`);
     const species = page.getByTestId('sheet-species');
     await expect(species).toBeVisible();
@@ -52,7 +53,7 @@ test('avatar picker sheets on a 375 px phone', async ({ page, browser }) => {
     await p.getByTestId('avatar-change').click();
     const creator = p.getByTestId('avatar-creator');
     await expect(creator).toBeVisible();
-    await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(p);
     await creator.screenshot({ path: out('picker-ready') });
     await creator.getByTestId('avatar-tab-make').click();
     await creator.getByTestId('avatar-type-creature').click();

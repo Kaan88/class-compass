@@ -3,7 +3,7 @@ import { themeLabelKey as sharedThemeLabelKey, type BuiltinThemeKey, type ThemeK
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { useAvailableThemes } from '../themes/custom.tsx';
-import { pickerThemes, ThemeProvider, themeOf, useThemeLabels, useThemeName } from '../themes/index.tsx';
+import { pickerThemes, slotPicture, ThemeProvider, themeOf, useDecoLevel, useThemeLabels, useThemeName } from '../themes/index.tsx';
 import { customThemesVersion, subscribeCustomThemes } from '../themes/registry.ts';
 import { Button } from './Button.tsx';
 import { Alert } from './Feedback.tsx';
@@ -28,6 +28,19 @@ export function ThemeNameLabel({ theme, switchedOff = false }: { theme: ThemeKey
 /** Fictional sample student used only in previews. */
 const SAMPLE = { id: 'sample-student-1', fullName: 'Ada Yıldız' };
 
+/**
+ * One of a picture theme's own pictures in the corner of its picker tile (S57b): the corner accent, or a crop of its
+ * scene when it has none. Clear of the name (base.css keeps the room); a drawn (v1) theme has `ThemeDecoration` there.
+ */
+function CornerPicture({ theme }: { theme: ThemeKey }) {
+  const def = themeOf(theme);
+  const level = useDecoLevel(theme);
+  const accent = slotPicture(def, 'frame.cornerAccent', level);
+  const src = accent ?? slotPicture(def, 'scene.back', level);
+  if (!src) return null;
+  return <img className="cc-preview__corner" data-crop={accent ? undefined : ''} src={src} alt="" aria-hidden="true" width={32} height={32} loading="lazy" decoding="async" draggable={false} />;
+}
+
 /** Live preview of a class theme: same controls and meanings in every theme (THM-3). */
 export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; compact?: boolean }) {
   const { t } = useI18n();
@@ -37,6 +50,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
   return (
     <ThemeProvider theme={def.key} className="cc-preview" testId={`theme-preview-${def.key}`}>
       <ThemeDecoration size={compact ? 90 : 140} />
+      {compact ? <CornerPicture theme={def.key} /> : null}
       <div className="cc-row">
         <Mascot size={compact ? 48 : 72} pose={compact ? 'idle' : 'cheer'} />
         <div>
@@ -47,7 +61,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
       {compact ? null : (
         <div className="cc-stack" style={{ marginTop: '0.75rem' }}>
           <ThemeIllustration name="startLesson" width={200} />
-          <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} />
+          <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} pieces />
           <StudentCard student={SAMPLE} weeklyCount={2} level={1} onAdd={() => undefined} />
           <div className="cc-row">
             <Button variant="primary">{t('catalog.samplePrimary')}</Button>
@@ -61,9 +75,9 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
 
 /**
  * Theme choice as a radio group; each option shows a small live preview. Lists every built-in theme
- * and the school's enabled imported themes (S14g, D-158). `switchedOff`: `value` is an imported theme
- * that is not enabled now; no option is checked and a note says the default is shown until it is
- * enabled again (choosing an option replaces it).
+ * and the school's enabled imported themes (S14g, D-158). `switchedOff`: `value` cannot be used now (an
+ * imported theme that is not enabled, or a hidden skeleton's key with no imported theme stored under it,
+ * S56g); no option is checked and a note says the default is shown (choosing an option replaces it).
  */
 export function ThemePicker({ value, onChange, label, switchedOff = false }: { value: ThemeKey; onChange: (t: ThemeKey) => void; label: string; switchedOff?: boolean }) {
   const { t } = useI18n();

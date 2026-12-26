@@ -21,8 +21,8 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
-import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
+import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { endPartReady, api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LABEL = process.env.USABILITY_LABEL ?? 'before';
@@ -221,7 +221,8 @@ async function classTheme(admin: Page, classId: string): Promise<string> {
   const classes = (await api(admin, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>;
   return classes.find((c) => c.id === classId)!.theme;
 }
-const OTHER_THEMES = THEME_KEYS.filter((k) => k !== DEFAULT_THEME);
+/** The finished looks only: a hidden skeleton is not something to review (S56g, D-321). */
+const OTHER_THEMES = SELECTABLE_THEME_KEYS.filter((k) => k !== DEFAULT_THEME);
 
 /** Selects class 3-A (or "3-A · English") in every class chooser on the page. */
 async function chooseClass(page: Page, cls = '3-A') {
@@ -915,9 +916,7 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
       await expect(cards.first()).toBeVisible();
       await d.waitForTimeout(2500);
       await S('secret-reveal', 'revealed');
-      await cards.nth(0).getByRole('radio', { name: nm('Goal met') }).click();
       if ((await cards.count()) > 1) {
-        await cards.nth(1).getByRole('radio', { name: nm('Still practising') }).click();
         // The switch input is visually hidden: press its visible label ("Celebrate {name}").
         const celebrateLabel = new RegExp(`^(${[EN['secret.celebrate'], TR['secret.celebrate']].map((t) => esc(t ?? '').replace('\\{name\\}', '.+')).join('|')})$`, 'u');
         await cards.nth(1).getByText(celebrateLabel).click();
@@ -931,8 +930,20 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
       const wellDone = end.getByTestId('achievements-well-done');
       // The list holds automatic badges only; without one the step says "No new badges this lesson".
       const hasList = (await wellDone.count()) > 0;
-      await S('end-lesson', hasList ? 'outcomes-and-well-done-list' : 'outcomes-and-well-done-empty');
+      await S('end-lesson', hasList ? 'well-done-list' : 'well-done-empty');
     });
+    // The cover, then the teacher part with the results (D-356).
+    await end.getByRole('button', { name: nm('Finish the class part') }).click();
+    await endPartReady(d, 'cover');
+    await S('end-lesson', 'cover');
+    await end.getByRole('button', { name: nm('Continue to the teacher part') }).click();
+    await endPartReady(d, 'teacher');
+    await step(`classroom secret results ${where}`, async () => {
+      const records = end.getByTestId('secret-records').getByTestId('secret-reveal-card');
+      await records.nth(0).getByRole('radio', { name: nm('Goal met') }).click();
+      if ((await records.count()) > 1) await records.nth(1).getByRole('radio', { name: nm('Still practising') }).click();
+    });
+    await S('end-lesson', 'teacher-part');
     await end.getByRole('button', { name: nm('Save and end lesson') }).click();
     await expect(d.getByTestId('lesson-summary')).toBeVisible();
     await S('end-lesson', 'summary');

@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearch, Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Auth from '../../shared/contracts/auth.ts';
+import { PHONE_APPROVE_PATH } from '../../shared/contracts/phoneSignIn.ts';
 import { ApiError, call } from '../lib/api.ts';
 import { errorText, reasonOf } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { AUTOFILL_TOKENS } from '../lib/passkeyAutofill.ts';
+import { screenLeftOpen, screenToken } from '../lib/phoneApproval.ts';
 import { freshMe, signOut, useMe } from '../lib/session.ts';
 import { Button, buttonClass } from '../ui/Button.tsx';
 import { Alert } from '../ui/Feedback.tsx';
@@ -15,6 +17,7 @@ import { AuthCard } from './AuthCard.tsx';
 import { GoogleSignIn } from './GoogleSignIn.tsx';
 import type { AccountChoice } from './AccountChooser.tsx';
 import { PasskeyAutofill, PasskeyChoiceContext, PasskeyChooser, PasskeySignIn } from './Passkeys.tsx';
+import { PhoneSignInEntry, PhoneSignInPanel } from './PhoneSignIn.tsx';
 import { SsoSignIn } from './SsoSignIn.tsx';
 import { EmailLinkRequest, LinkDeadEnd, useFragmentToken } from './SignIn.tsx';
 import { homeFor } from './guards.ts';
@@ -36,6 +39,8 @@ export function LoginPage() {
   // `?mode=forgot` / `?mode=email-link` (from an expired link's page) opens that form at once.
   const [forgot, setForgot] = useState(search.mode === 'forgot');
   const [byEmail, setByEmail] = useState(search.mode === 'email-link');
+  // D-357: the QR code for a signed-in phone takes the card's place.
+  const [byPhone, setByPhone] = useState(false);
   // S48 (D-283): a passkey whose address other accounts share answers a list; it takes the card's place.
   const [passkeyChoices, setPasskeyChoices] = useState<AccountChoice[] | null>(null);
   const resetInfo = useQuery({ queryKey: ['public', 'reset-available'], queryFn: () => call(Auth.passwordResetAvailable, {}), staleTime: 60_000 });
@@ -63,6 +68,17 @@ export function LoginPage() {
     }
   }
 
+  // A signed-out phone that scanned a screen's code (D-357): why it has to sign in, and what comes after.
+  // Or one that was signed out after its yes: the screen may still be signed in, and that must not get lost here.
+  const forScreen =
+    search.next !== PHONE_APPROVE_PATH ? null : screenLeftOpen() && !screenToken() ? (
+      <div className="cc-stack" data-testid="signin-screen-left">
+        <Alert kind="warning">{t('phone.maybeSignedIn')}</Alert>
+        <p>{t('phone.maybeSignInAgain')}</p>
+      </div>
+    ) : (
+      <p data-testid="signin-for-screen">{t('phone.signInFirst')}</p>
+    );
   if (passkeyChoices) {
     return (
       <AuthCard title={t('auth.signIn')}>
@@ -81,6 +97,7 @@ export function LoginPage() {
   function signInCard() {
     if (forgot && resetInfo.data?.emailResetEnabled !== false) return <ForgotPassword onBack={back(() => setForgot(false))} />;
     if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
+    if (byPhone) return <PhoneSignInPanel onBack={() => setByPhone(false)} />;
     // Until the page knows how this school signs in, it draws no form: otherwise the password form shows
     // for a moment and is then taken away where passwords are off. If the answer cannot be had (no
     // connection), the form below is the fallback.
@@ -98,12 +115,14 @@ export function LoginPage() {
     if (resetInfo.data?.passwordsOff && resetInfo.data.emailLinkEnabled) {
       return (
         <AuthCard title={t('auth.signIn')}>
+          {forScreen}
           <p>{t('signin.noPasswords')}</p>
           {/* A passkey's list of accounts that ended (D-283) says why here. */}
           {error ? <Alert>{error}</Alert> : null}
           <Button variant="primary" size="big" onPress={() => setByEmail(true)}>
             {t('signin.emailMe')}
           </Button>
+          {resetInfo.data.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
           {resetInfo.data.googleSignInEnabled ? <GoogleSignIn /> : null}
           {resetInfo.data.passkeysEnabled ? <PasskeySignIn /> : null}
           {resetInfo.data.sso ? <SsoSignIn sso={resetInfo.data.sso} /> : null}
@@ -112,6 +131,7 @@ export function LoginPage() {
     }
     return (
       <AuthCard title={t('auth.signIn')}>
+        {forScreen}
         <form onSubmit={submit} className="cc-stack">
           <TextField label={t('auth.login')} name="login" autoComplete={resetInfo.data?.passkeysEnabled ? AUTOFILL_TOKENS : 'username'} isRequired value={login} onChange={setLogin} autoFocus />
           <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" isRequired value={password} onChange={setPassword} />
@@ -121,6 +141,8 @@ export function LoginPage() {
             {t('auth.signIn')}
           </Button>
         </form>
+        {/* Right after the form (D-357): a classroom laptop's window ends before the other ways to sign in. */}
+        {resetInfo.data?.phoneSignInEnabled ? <PhoneSignInEntry onPress={() => setByPhone(true)} /> : null}
         {resetInfo.data?.emailResetEnabled ? (
           <Button variant="ghost" onPress={() => setForgot(true)}>
             {t('auth.forgot')}

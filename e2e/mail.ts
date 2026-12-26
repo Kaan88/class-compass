@@ -8,6 +8,8 @@ export interface TestMail {
   to: string;
   subject: string;
   text: string;
+  /** S56i (D-352): `List-Unsubscribe` and `List-Unsubscribe-Post` on optional emails. */
+  headers?: Record<string, string>;
 }
 
 const mailDir = () => path.join(os.tmpdir(), `cc-e2e-mail-${process.env.E2E_PORT}`);

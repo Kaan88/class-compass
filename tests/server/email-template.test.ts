@@ -9,6 +9,7 @@ const url = `${origin}/teacher?a=1&b=%22`;
 describe('the shared email layout (S54, D-316)', () => {
   it('escapes every HTML field and gives text readers the same content and links', () => {
     const mail = renderEmail(origin, {
+      kind: 'signIn',
       locale: 'tr', subject: unsafe, preheader: unsafe, heading: unsafe,
       blocks: [
         { kind: 'paragraph', text: unsafe },
@@ -42,7 +43,7 @@ describe('the shared email layout (S54, D-316)', () => {
     'https://reader:password@school.example.org/',
   ])('rejects invalid button and settings links (%s)', (badUrl) => {
     const link = { label: 'Settings', url };
-    const content = { locale: 'en' as const, subject: 'Subject', preheader: 'Preheader', heading: 'Heading' };
+    const content = { kind: 'signIn' as const, locale: 'en' as const, subject: 'Subject', preheader: 'Preheader', heading: 'Heading' };
     expect(() => renderEmail(origin, {
       ...content, blocks: [{ kind: 'button', ...link, url: badUrl }],
       footer: { reason: 'Reason', settings: link },

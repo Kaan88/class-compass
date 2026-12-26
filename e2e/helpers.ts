@@ -1,4 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { drawnKey, isSkeletonTheme } from '../src/shared/themes.ts';
 
 /** Fixed, test-only password of every demo account (see e2e/server.ts). Fictional data only. */
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'e2e-only-Passw0rd!';
@@ -16,6 +17,17 @@ export async function api(page: Page, method: string, path: string, body?: unkno
   });
   const text = await res.text();
   return { status: res.status(), body: text ? JSON.parse(text) : null };
+}
+
+/**
+ * Marks the teacher's "Your themes" decision notices read (S56h, D-351). An administrator's delete of a
+ * teacher's draft in a spec's cleanup sends that teacher a "declined" notice; on the shared e2e database it
+ * would otherwise show as unread in later specs and screenshots.
+ */
+export async function markThemeDecisionsRead(teacher: Page) {
+  const mine = (await api(teacher, 'GET', '/api/teacher/notifications')).body?.items as Array<{ id: string; category: string }> | undefined;
+  const ids = (mine ?? []).filter((i) => i.category === 'themeDecided').map((i) => i.id);
+  if (ids.length) await api(teacher, 'POST', '/api/teacher/notifications/read', { ids });
 }
 
 /**
@@ -48,6 +60,14 @@ export async function ensurePin(page: Page) {
 export type DockPanel = 'classPoints' | 'assistant' | 'secret' | 'groups' | 'homework' | 'achievements' | 'counters' | 'routine' | 'focus';
 
 /**
+ * Waits until nothing on the page is still fading or sliding. Only the ambient layer is left out: the sprites
+ * of a picture theme drift for minutes behind the board (S56c, D-327), so they never settle.
+ */
+export async function settled(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || Boolean((a.effect as KeyframeEffect | null)?.target?.closest('.cc-ambient'))));
+}
+
+/**
  * Open a panel from the classroom board's dock (S14b, D-148): its button opens the panel full screen.
  * Returns the view (a dialog); close it with `closeDock`.
  */
@@ -56,7 +76,7 @@ export async function openDock(page: Page, panel: DockPanel) {
   const view = page.getByTestId(`dock-view-${panel}`);
   await expect(view).toBeVisible();
   // The dialog fades in: measuring (axe, positions) waits until it has finished.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   return view;
 }
 
@@ -64,6 +84,25 @@ export async function closeDock(page: Page, panel: DockPanel) {
   const view = page.getByTestId(`dock-view-${panel}`);
   await view.getByTestId('dialog-close').click();
   await expect(view).toHaveCount(0);
+}
+
+/** End lesson shows this part, and has stopped ignoring presses (a new part does for 700 ms, D-356). */
+export async function endPartReady(page: Page, part: 'class' | 'cover' | 'teacher') {
+  await expect(page.getByTestId('end-lesson')).toHaveAttribute('data-part', part);
+  await page.waitForTimeout(800);
+}
+
+/**
+ * From an open End lesson to its teacher part (D-356): over the class part (if it has one) and the cover, in
+ * English or Turkish.
+ */
+export async function openTeacherPart(page: Page) {
+  const flow = page.getByTestId('end-lesson');
+  await expect(flow).toBeVisible();
+  if ((await flow.getAttribute('data-part')) === 'class') await flow.getByRole('button', { name: /^(Finish the class part|Sınıf bölümünü bitir)$/u }).click();
+  await endPartReady(page, 'cover');
+  await flow.getByRole('button', { name: /^(Continue to the teacher part|Öğretmen bölümüne geç)$/u }).click();
+  await endPartReady(page, 'teacher');
 }
 
 /** Visible text of the whole document (what a pupil could read on the display). */
@@ -301,3 +340,70 @@ export function studentSizeProblems(page: Page): Promise<string[]> {
     return out;
   });
 }
+
+/**
+ * Class theme for a loop over every built-in key (S56g, D-321). The server refuses a hidden skeleton, so a
+ * skeleton is not written: `drawSkeleton` shows it instead. Returns whether the key was written.
+ */
+export async function putClassTheme(admin: Page, classId: string, theme: string): Promise<boolean> {
+  if (isSkeletonTheme(theme)) return false;
+  expect((await api(admin, 'PATCH', `/api/admin/classes/${classId}`, { theme })).status).toBe(200);
+  return true;
+}
+
+const CONTEXTS_URL = /\/api\/teacher\/contexts$/u;
+/**
+ * Makes the classroom of this page or browser context draw `theme` when it is a hidden skeleton, by naming
+ * the key it is drawn under (`drawnKey`, also the page's `data-theme`) in the class list the page receives
+ * (test only: the server never sends that key). For any other key it removes that again. Call it before the
+ * page loads the classroom.
+ */
+export async function drawSkeleton(target: Page | BrowserContext, theme: string): Promise<void> {
+  await target.unroute(CONTEXTS_URL);
+  if (!isSkeletonTheme(theme)) return;
+  await target.route(CONTEXTS_URL, async (route) => {
+    try {
+      const res = await route.fetch();
+      const body = (await res.json()) as { contexts?: Array<Record<string, unknown>> };
+      await route.fulfill({ response: res, json: body.contexts ? { ...body, contexts: body.contexts.map((c) => ({ ...c, theme: drawnKey(theme) })) } : body });
+    } catch {
+      // The page closed while its class list was on the way.
+    }
+  });
+}
+
+/**
+ * Calls a function of the page's own loaded app modules (S56c, D-326): the built chunks are imported again
+ * by their address, which gives the very instances the page runs, and the function is known by its source
+ * (exports are renamed in a build). So a test needs no global on `window` and no switch in the app. Exactly
+ * one function must match.
+ */
+async function callAppFunction(page: Page, source: string, arg: unknown): Promise<void> {
+  const found = await page.evaluate(
+    async ({ source, arg }) => {
+      // Every chunk is in the page as its entry script or a preload (a lazy one adds its own preload).
+      const urls = [...new Set([...document.querySelectorAll('script[type="module"][src], link[rel="modulepreload"]')].map((e) => (e as HTMLScriptElement).src || (e as HTMLLinkElement).href))];
+      const hits = new Set<(a: unknown) => void>();
+      for (const url of urls) {
+        const mod = (await import(url)) as Record<string, unknown>;
+        for (const f of Object.values(mod)) if (typeof f === 'function' && new RegExp(source, 'u').test(Function.prototype.toString.call(f))) hits.add(f as (a: unknown) => void);
+      }
+      const patches = arg && typeof arg === 'object' && 'patches' in arg ? new Map(Object.entries(arg.patches as object)) : null;
+      if (hits.size === 1) [...hits][0]!(patches ? { ...(arg as object), patches } : arg);
+      return hits.size;
+    },
+    { source, arg },
+  );
+  expect(found, `functions of the page matching ${source}`).toBe(1);
+}
+
+/** Starts a celebration on this page, as a give or a new achievement does (`celebrate()` in `themes/Celebration.tsx`). */
+export const celebrateOn = (page: Page, message: string | null = null) => callAppFunction(page, String.raw`\(\{id:[\w$]+,message:[\w$]+,causes:typeof `, message);
+
+/**
+ * Shows a picture theme on a page that has no review signal of its own (the student page, the hall board):
+ * the review store's state is set directly (`setReviewState`). The classroom takes the same patches through
+ * `GET /api/auth/me` (S56a). Picture URLs must be under `/__review-art/`; the test serves them.
+ */
+export const reviewThemeOn = (page: Page, patches: Record<string, unknown>) =>
+  callAppFunction(page, String.raw`^function [\w$]*\(([\w$]+)\)\{[\w$]+=\1[,;][\w$]+\.clear\(\)`, { on: true, level: null, patches });

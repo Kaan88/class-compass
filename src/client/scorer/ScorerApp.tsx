@@ -35,6 +35,8 @@ import { commandErrorText, errorText } from '../lib/errors.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { isRetryable, saveStateOf, type OutboxOp } from '../lib/outbox.ts';
+import { readTestSignal } from '../lib/testSignal.ts';
+import { ThemeScene } from '../themes/Scene.tsx';
 import { Button } from '../ui/Button.tsx';
 import { NeedsAttentionTray, SaveStateBadge, Toaster } from '../ui/Feedback.tsx';
 import { IconGlobe, IconPlus, IconUndo, IconX } from '../ui/icons.tsx';
@@ -646,6 +648,7 @@ export function ScorerApp({ token, installed, mover = null }: { token: string | 
   const locale: Locale = chosen ?? me.data?.locale ?? 'en';
   useEffect(() => setDisplay({ locale }), [locale]);
   useEffect(() => {
+    readTestSignal(me.data);
     if (me.data) setDisplay({ theme: me.data.theme });
   }, [me.data]);
   const change = (l: Locale) => {
@@ -676,6 +679,7 @@ export function ScorerApp({ token, installed, mover = null }: { token: string | 
   else body = <Scorer me={me.data} installed={installed} welcome={state === 'ok'} onLeave={() => void leave()} mover={mover} />;
   return (
     <I18nProvider locale={locale}>
+      {me.data ? <ThemeScene theme={me.data.theme} picturesOnly documentFlag /> : null}
       <ThemeBackdrop />
       <div className="cc-student__bar">
         <LanguageSwitch locale={locale} onChange={change} />

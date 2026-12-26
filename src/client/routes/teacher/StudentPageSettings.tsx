@@ -34,6 +34,8 @@ import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, Toggle } from '../../ui/Fields.tsx';
 import { IconDown, IconLock, IconUp } from '../../ui/icons.tsx';
 import { OffHint } from '../../ui/OffHint.tsx';
+import { themeOf } from '../../themes/registry.ts';
+import { simpleLookApplies } from '../../themes/simpleLook.ts';
 
 const panelKey = (contextId: string) => [SENSITIVE, 'teacher', 'student-page', contextId] as const;
 
@@ -62,7 +64,7 @@ function moveIn(order: readonly StudentTile[], tile: StudentTile, by: -1 | 1, vi
   return next;
 }
 
-function Panel({ contextId }: { contextId: string }) {
+function Panel({ contextId, theme }: { contextId: string; theme: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const run = useRun();
@@ -265,6 +267,15 @@ function Panel({ contextId }: { contextId: string }) {
               {t(owned.animations ? 'common.on' : 'common.off')}
             </dd>
           </div>
+          {/* Simple look (S56f, D-330): shown only for a picture theme until S58a, like its switch. */}
+          {simpleLookApplies(themeOf(theme)) ? (
+            <div className="cc-row">
+              <dt>{t('studentPage.simpleLook')}</dt>
+              <dd className="cc-chip" data-on={owned.simpleLook ? '' : undefined}>
+                {t(owned.simpleLook ? 'common.on' : 'common.off')}
+              </dd>
+            </div>
+          ) : null}
         </dl>
         <p className="cc-muted">{t('studentPage.movementHint')}</p>
         <Link to="/teacher/$page" params={{ page: 'classes' }} className={buttonClass('secondary', 'md')}>
@@ -291,7 +302,7 @@ export function StudentPageSettingsPage() {
       {ctx ? (
         <>
           <Select label={t('teacher.chooseClass')} value={ctx.id} onChange={setSelected} items={list.map((c) => ({ id: c.id, label: `${c.className} · ${pickText(c.subjectName, locale)}` }))} />
-          <Panel key={ctx.id} contextId={ctx.id} />
+          <Panel key={ctx.id} contextId={ctx.id} theme={ctx.theme} />
         </>
       ) : null}
     </main>

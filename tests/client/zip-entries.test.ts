@@ -17,15 +17,19 @@ async function zipFile(files: Array<[string, Uint8Array | string]>, opts: { comp
   const buf = await zip.generateAsync({ type: 'uint8array', compression: opts.compression ?? 'DEFLATE' });
   return new File([buf as BlobPart], 'set.zip', { type: 'application/zip' });
 }
-/** Offsets of the local and central headers (in entry order). */
+/** Offsets of the local and central headers (in entry order), read from the zip's directory: a picture's own bytes can look like a header. */
 function headers(buf: Uint8Array) {
   const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const end = buf.length - 22; // JSZip writes no comment after the end record
+  expect(v.getUint32(end, true)).toBe(0x06054b50);
   const local: number[] = [];
   const central: number[] = [];
-  for (let i = 0; i + 4 <= buf.length; i += 1) {
-    const sig = v.getUint32(i, true);
-    if (sig === 0x04034b50) local.push(i);
-    else if (sig === 0x02014b50) central.push(i);
+  let at = v.getUint32(end + 16, true);
+  for (let n = v.getUint16(end + 10, true); n > 0; n -= 1) {
+    expect(v.getUint32(at, true)).toBe(0x02014b50);
+    central.push(at);
+    local.push(v.getUint32(at + 42, true));
+    at += 46 + v.getUint16(at + 28, true) + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
   }
   return { v, local, central };
 }
@@ -71,6 +75,8 @@ describe('zipEntries (S46, D-244)', () => {
     // Bytes that do not compress (a video, say): their deflated size stays above the picture limit.
     const noise = new Uint8Array(UPLOAD_LIMITS.character_picture + 256 * 1024);
     for (let i = 0; i < noise.length; i += 65536) crypto.getRandomValues(noise.subarray(i, i + 65536));
+    // Random bytes hold a header's signature now and then (about one run in 500): always here, so it is never luck.
+    noise.set([0x50, 0x4b, 0x01, 0x02], 1000);
     const zip = await zipFile([['good.png', PNG], ['clip.mp4', noise], ['after.png', PNG]]);
     const { v, central } = headers(await bytesOf(zip));
     const packed = v.getUint32(central[1]! + 20, true);

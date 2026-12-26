@@ -66,7 +66,7 @@ export default function PictureEditor({ source, busy, onSend, onCancel }: { sour
   };
 
   return (
-    <section className="cc-card cc-stack cc-picture-editor" aria-labelledby={`${id}-title`} data-testid="picture-editor">
+    <section className="cc-card cc-stack cc-picture-editor" aria-labelledby={`${id}-title`} data-testid="picture-editor" data-cc-solid="">
       <h2 id={`${id}-title`} className="cc-h2">
         {t('avatar.picture.editor.title')}
       </h2>

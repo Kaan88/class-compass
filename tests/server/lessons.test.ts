@@ -377,21 +377,23 @@ describe('end lesson (LES-3, CFG-1/2)', () => {
     env.clock.advance(40 * 60_000);
     const end = await cmd(s.teacherA, 'lesson.end', { contextId: s.ctxA.id, lessonId, steps: { reflection: { rating: 3, note: '  Lovely singing  ' } } });
     expect(end.ok).toBe(true);
-    expect(end.result).toMatchObject({ status: 'ended', attendance: null, stageCount: 0, reflection: { rating: 3, note: 'Lovely singing' } });
+    expect(end.result).toMatchObject({ status: 'ended', attendance: null, stageCount: 0, teacherPart: 'saved' });
     expect(end.result.endedAt - end.result.startedAt).toBe(40 * 60_000);
     expect((await state(s.teacherA, s.ctxA.id)).lesson).toBeNull();
     // No attendance was written while the module was off.
     expect(env.db.$client.prepare('select count(*) n from attendance_daily').get()).toEqual({ n: 0 });
-    // Summary stays readable later.
-    expect((await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))).reflection.rating).toBe(3);
-    expect((await s.teacherB.get(`/api/classroom/lessons/${lessonId}/summary`)).status).toBe(404);
+    // Summary stays readable later; the answers in the teacher area only (D-055, D-356).
+    expect((await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/summary`))).teacherPart).toBe('saved');
+    expect((await ok(s.teacherA.get(`/api/teacher/lessons/${lessonId}/summary`))).reflection).toEqual({ rating: 3, note: 'Lovely singing' });
+    for (const area of ['classroom', 'teacher']) expect((await s.teacherB.get(`/api/${area}/lessons/${lessonId}/summary`)).status).toBe(404);
   });
 
   it('summarises attendance when the module is on', async () => {
     const { lessonId } = await start(s.teacherA, s.ctxA.id, { attendance: [{ studentId: studentsA[0]!.id, status: 'late' }] });
     const end = await cmd(s.teacherA, 'lesson.end', { contextId: s.ctxA.id, lessonId, steps: {} });
     expect(end.result.attendance).toEqual({ present: 0, absent: 0, late: 1, excused: 0, not_recorded: 3 });
-    expect(end.result.reflection).toEqual({ rating: null, note: null });
+    expect(end.result.teacherPart).toBe('saved');
+    expect((await ok(s.teacherA.get(`/api/teacher/lessons/${lessonId}/summary`))).reflection).toEqual({ rating: null, note: null });
   });
 });
 
@@ -430,17 +432,23 @@ describe('local day boundaries (DSH-2)', () => {
     expect(fresh.started).toBe(true);
     expect(fresh.lessonId).not.toBe(old.lessonId);
     const prev = await ok(s.teacherA.get(`/api/classroom/lessons/${old.lessonId}/summary`));
-    expect(prev).toMatchObject({ status: 'ended', endedAt: lastActivity, autoEnded: true, reflection: null, stageReached: 3, localDate: '2026-11-09' });
+    expect(prev).toMatchObject({ status: 'ended', endedAt: lastActivity, autoEnded: true, teacherPart: null, stageReached: 3, localDate: '2026-11-09' });
     expect(prev.attendance.absent).toBe(1);
     expect((await state(s.teacherA, s.ctxA.id)).lesson).toMatchObject({ id: fresh.lessonId, localDate: '2026-11-10', stageIndex: 0 });
-    // An earlier day's private reflection note is not readable through the classroom endpoint (PIN-1/PIN-8).
+    // The private reflection is not readable through the classroom endpoint, on no day (PIN-1/PIN-8, D-055).
     await cmd(s.teacherA, 'lesson.end', { contextId: s.ctxA.id, lessonId: fresh.lessonId, steps: { reflection: { rating: 2, note: 'Private thought' } } });
-    expect((await ok(s.teacherA.get(`/api/classroom/lessons/${fresh.lessonId}/summary`))).reflection).toEqual({ rating: 2, note: 'Private thought' });
+    const boardAndOwn = async () => {
+      const board = await ok(s.teacherA.get(`/api/classroom/lessons/${fresh.lessonId}/summary`));
+      expect(board).not.toHaveProperty('reflection');
+      expect(JSON.stringify(board)).not.toContain('Private thought');
+      expect((await ok(s.teacherA.get(`/api/teacher/lessons/${fresh.lessonId}/summary`))).reflection).toEqual({ rating: 2, note: 'Private thought' });
+    };
+    await boardAndOwn();
     env.clock.advance(24 * 3600_000);
     await signInAgain();
-    expect((await ok(s.teacherA.get(`/api/classroom/lessons/${fresh.lessonId}/summary`))).reflection).toEqual({ rating: 2, note: null });
+    await boardAndOwn();
     await ok(s.admin.post(`/api/admin/teaching-contexts/${s.ctxA.id}/end`));
-    expect((await s.teacherA.get(`/api/classroom/lessons/${fresh.lessonId}/summary`)).status).toBe(404);
+    for (const area of ['classroom', 'teacher']) expect((await s.teacherA.get(`/api/${area}/lessons/${fresh.lessonId}/summary`)).status).toBe(404);
   });
 
   it('AUDIT lesson.start replay: a start queued offline yesterday and sent today is refused, writes no stale attendance (D-190)', async () => {

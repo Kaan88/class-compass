@@ -6,7 +6,7 @@
 import { registerInvalidation } from '../lib/outbox-client.ts';
 import { CLIENT_MODULES } from './index.ts';
 import { availableBoxes, type BoxKey } from '../../shared/classroomLayout.ts';
-import type { BoardWatcher, ClassroomContext, ClientModuleManifest, DashboardSlot, EndStepUi, GiveTab, SetupTab, StartLessonContribution, StartStep, MaintenanceTab, StudentCardAddon, TeacherPage } from './types.ts';
+import type { BoardWatcher, ClassroomContext, ClientModuleManifest, DashboardSlot, EndStepAudience, EndStepUi, GiveTab, SetupTab, StartLessonContribution, StartStep, MaintenanceTab, StudentCardAddon, TeacherPage } from './types.ts';
 import type { ContextModule } from '../../shared/modules.ts';
 
 export type { ClassroomContext, StudentCardExtras } from './types.ts';
@@ -103,6 +103,20 @@ export function endStepUis(keys: readonly string[]): EndStepUi[] {
   return keys.map((k) => byKey.get(k)).filter((s): s is EndStepUi => Boolean(s));
 }
 
+/** One piece of End Lesson on screen: a step, or the half of it that belongs to the part. */
+export type EndStepPiece = Pick<EndStepUi, 'key' | 'title' | 'Component'>;
+/**
+ * The pieces of one part of End Lesson, in the server's order (D-356). `all` is the teacher area's fill-in
+ * of a lesson that ended by itself: every step once, the teacher's half of a split one.
+ */
+export function endPieces(uis: readonly EndStepUi[], part: EndStepAudience | 'all'): EndStepPiece[] {
+  return uis.flatMap(({ key, title, audience, Component, TeacherPart }) => {
+    if (part === 'class') return audience === 'class' ? [{ key, title, Component }] : [];
+    if (TeacherPart) return [{ key, title, Component: TeacherPart }];
+    return part === 'all' || audience === 'teacher' ? [{ key, title, Component }] : [];
+  });
+}
+
 /** Settings panels of the modules that have one, by policy key. */
 export const settingsPanelFor = (policyKey: string) => CLIENT_MODULES.find((m) => m.policyKey === policyKey)?.settingsPanel ?? null;
 
@@ -121,5 +135,5 @@ let installed = false;
 export function installClientModules(): void {
   if (installed) return;
   installed = true;
-  for (const inv of all((m) => m.invalidations)) registerInvalidation(inv.prefix, inv.keys);
+  for (const inv of all((m) => m.invalidations)) registerInvalidation(inv.prefix, inv.keys, inv.settles);
 }

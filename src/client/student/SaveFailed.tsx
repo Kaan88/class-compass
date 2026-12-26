@@ -16,7 +16,7 @@ export function SaveFailed() {
   const failure = useSaveFailure();
   if (!failure) return null;
   return (
-    <div className="cc-student__failed" role="alert" data-testid="student-save-failed">
+    <div className="cc-student__failed" role="alert" data-testid="student-save-failed" data-cc-solid="">
       <p className="cc-row">
         <IconCloudOff />
         <span>{t(failure.leave ? 'student.leaveFailed' : 'student.saveFailed')}</span>

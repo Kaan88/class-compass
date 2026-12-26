@@ -89,7 +89,12 @@
       "enum": [
         "explorer",
         "animals",
-        "classroom"
+        "classroom",
+        "deepsea",
+        "football",
+        "arena",
+        "popstage",
+        "strawberry-milk"
       ],
       "description": "Built-in theme that supplies missing art and colour tokens added after this package was made."
     },
@@ -2041,7 +2046,12 @@
           "enum": [
             "explorer",
             "animals",
-            "classroom"
+            "classroom",
+            "deepsea",
+            "football",
+            "arena",
+            "popstage",
+            "strawberry-milk"
           ]
         }
       },

@@ -6,7 +6,7 @@
  * The teacher and admin pickers and Admin → Themes import `custom.tsx` directly, as before.
  */
 import { publicCustomTheme } from '../../shared/contracts/themes.ts';
-import { isThemeKey, isThemeSlug } from '../../shared/themes.ts';
+import { builtinWins, isThemeSlug } from '../../shared/themes.ts';
 import { callConditional } from '../lib/api.ts';
 import { getCustomTheme } from './registry.ts';
 
@@ -21,8 +21,8 @@ let lastKey: string | null = null;
 export const THEME_RECHECK_MS = 30_000;
 
 /**
- * Makes sure the imported theme the page shows is registered and current (D-158). Built-in keys are
- * skipped. A key that is not registered yet is fetched; one that is registered is re-checked with a
+ * Makes sure the imported theme the page shows is registered and current (D-158). Finished built-in keys are
+ * skipped (a skeleton's key is an imported theme's: S56g, D-321). A key that is not registered yet is fetched; one that is registered is re-checked with a
  * conditional GET (ETag, 304 when unchanged) at most every `THEME_RECHECK_MS`, so a package the
  * administrator replaced reaches open screens. A key the server did not have (404: a draft, a disabled
  * or deleted theme) is tried again after the same interval, or at once when the display switches to
@@ -36,7 +36,7 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     if (!getCustomTheme(key)) checkedAt.delete(key);
     lastKey = key;
   }
-  if (isThemeKey(key) || !isThemeSlug(key) || pending.has(key)) return;
+  if (builtinWins(key) || !isThemeSlug(key) || pending.has(key)) return;
   const last = checkedAt.get(key);
   if (last !== undefined && now - last < THEME_RECHECK_MS) return;
   const known = getCustomTheme(key);

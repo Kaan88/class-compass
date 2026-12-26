@@ -111,7 +111,8 @@ describe.each(PAGES)('the account chooser after $name (S36, D-216)', ({ provider
     show(<Page state="fictional-state-0000000000" code="fictional-code" denied={false} />, 'tr');
     await waitFor(() => expect(screen.getByText(tr['signin.chooseAccount'])).toBeTruthy());
     const prompt = screen.getByText(tr['signin.chooseAccount']);
-    expect(document.activeElement).toBe(prompt);
+    // An effect moves the focus, a moment after the text is there.
+    await waitFor(() => expect(document.activeElement).toBe(prompt));
     expect(prompt.getAttribute('tabindex')).toBe('-1');
   });
 

@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; nothing built. Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S57e, S57f, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -18,7 +18,7 @@ brief is silent, the addendum and then the merged design apply.
 **Numbers reserved here.**
 - Stages **S56a to S64** (the last stage on the ROADMAP is S55). S56g (keys and skeletons) runs in wave 1
   although its letter comes last.
-- Decisions **D-320 to D-350**, with **D-351 to D-354** spare (the last used is D-319). Renumber only if
+- Decisions **D-320 to D-352** (D-351: S56h, D-352: S56i, added 2026-12-03), with **D-353 and D-354** spare (the last used is D-319). Renumber only if
   main already took a number; say so in the commit.
 - Requirements **THM-7 to THM-12** (new; THM-2 is reworded).
 - Migrations: five stages add one (S56f, S58a, S59, S60, S61). Each takes the next free number at
@@ -114,7 +114,7 @@ Checked on `origin/main` at 363a5d1a.
 
 ## 3. Choices this brief makes (the review or the owner may change them)
 
-1. **Keys.** `explorer` (kept, so classes on it stay), `deepsea`, `football`, `arena`, `popstage` and **`strawberry-milk`**. The last is the production package's own key, so production classes that use it keep their choice with no fallback. The purge deletes that `custom_themes` row in the same migration.
+1. **Keys.** `explorer` (kept, so classes on it stay), `deepsea`, `football`, `arena`, `popstage` and **`strawberry-milk`**. The last is the production package's own key, so production classes that use it keep their choice with no fallback: the imported theme stays in use while the built-in is a skeleton (S56g), and the finished built-in takes over with S57f. The purge deletes that `custom_themes` row in the same migration.
 2. **Default.** `DEFAULT_THEME = 'explorer'` from S58a. The `classes.theme` column default stays `'classroom'` (inert: every insert writes a value). The purge rewrites the rows.
 3. **Built-ins are code-defined picture themes** (`src/client/themes/<key>/index.ts`, `tokens.ts`, `pictures.ts`, `pictures/*.webp`), imported through Vite. Their slot map uses **exactly** the v2 slot names of section 4.2, so S59 can re-express them as bundles with no visible change. This keeps format v2 and storage off the switchover's critical path.
 4. **Between the switchover and S59, packages are recolour packages** (field list in S58a). Import keeps colours, typography, shape, the v2 outline presets, level, motion, sounds and sets; `art`, `scene`, the v1 `frame`, `ambient` and `mascotFrom` are dropped with EN/TR warnings (merged design 3.8, "after step 5"). `base` must be one of the six keys, and pictures come from the base. The validator warns when the package palette is far from the base pictures' palette. Teacher Assistant drafts keep working in this reduced form.
@@ -316,6 +316,8 @@ Do not merge or cherry-pick the spike. Port by reading.
 | **S56d** Picture surfaces | Counter pieces, texture, student strip, illustration slot sizes, hall board backdrop, picture budget (e2e), print | S56a (gate after S56g) | S56b, c, e–g | `ui/Students.tsx` (`CounterBar`), `counters/CounterPanel.tsx`, `student/{StudentApp,StudentStrip}.tsx` (not the marker lines), `ui/Feedback.tsx`, `routes/Lock.tsx`, `board/BoardApp.tsx` (backdrop), `styles/themes/surfaces.css`, `scripts/student-budget.ts`, `e2e/student-pictures.spec.ts` | no | D-328 | M / medium |
 | **S56e** Art pipeline and precache | `theme-pictures.ts`, per-slot quality, byte-limit tests, no inlining, worker precache | S56a | S56b–d, f, g | `scripts/theme-pictures.ts`, `scripts/appWorker.ts`, `vite.config.ts`, their tests | no | D-329 | S–M / low |
 | **S56f** Simple look | `classes.simple_look`, Display switch, rollover, student page rule, MCP output | main | S56a–e, g | `school/service.ts`, `contracts/{school,goals}.ts`, `links/{page,studentPageSettings}.ts`, `maintenance/rollover.ts`, `routes/Classroom.tsx` (the `setDisplay` line), `routes/teacher/ClassDisplay.tsx`, `routes/admin/School.tsx`, `schema.ts` (classes), `areas/staff/{en,tr}.ts` (its strings), `e2e/class-display.spec.ts` | yes | D-330 | S / low |
+| **S56h** Theme approval emails | Admin category and email when a theme waits for approval, the teacher's decision email, `notifyThemeApproval` helper | main | wave 0 and 1 | `shared/notifications.ts` (two categories), `modules/notifications/**`, `modules/themes/service.ts` (propose, status and delete lines only), `lib/userSettings.ts`, the admin notices page, `areas/staff/{en,tr}.ts` (its strings) | only if needed | D-351 | S / low |
+| **S56i** Email preferences | One `EMAIL_KINDS` registry and `mayEmail`, an Emails page for teachers and admins, signed one-click stop link with POST confirmation and RFC 8058 headers, stored switches kept | S56h | waves 0 and 1 | `src/shared/emails.ts` (new), `lib/emailTemplate.ts` (footer), `lib/mailer.ts` (headers), the senders' `mayEmail` lines, `lib/userSettings.ts`, Profile and notification settings pages, a public stop page, `areas/staff/{en,tr}.ts` (its strings), guides | no | D-352 | M / low-medium |
 | **S57a** Explorer | Explorer remade on pictures; Compy moves into the folder | S56b–g | S57b–f | `themes/explorer/**`, `themes/mascots/compy*`, `scripts/mascot-pictures.ts`, its baselines (board pair plus the seven Explorer-driven pairs, section 5.3) and `docs/examples/explorer.theme.json` | no | D-331 | M / medium |
 | **S57b** Deep Sea | | S56b–g | S57a, c–f | `themes/deepsea/**`, its baseline pair and example | no | D-332 | S–M / medium |
 | **S57c** Football | | S56b–g | others | `themes/football/**`, its baseline pair and example | no | D-333 | S–M / medium-high (never rendered) |
@@ -330,7 +332,7 @@ Do not merge or cherry-pick the spike. Port by reading.
 | **S62a** AI tools on v2, picture visibility | MCP/Assistant theme tools on v2; built-in pictures visible; uploads never | S59 | S61 | `mcp/{tools,assistant,resources,prompts}.ts`, `shared/mcp.ts`, `shared/pii.ts`, `assistantChat/{agent,store}.ts`, `docs/THEMING.md`, `docs/guides/*/ai-tools.md` (sole owner, also S61's picture-purpose paragraph), AGENTS.md rule 8 | no | D-347 | M / medium-high |
 | **S62b** Generation tools and vision reviewer | Build tools, cards, `themes:generate`, image parts in `ChatMessage`, prompts slice | S61, S62a | none | the same MCP files, `aiConnections/adapters/*` (types only) | no | D-348 | L / medium-high |
 | **S63a** Flag pictures | Official-geometry flags with a cloth look, rendered at build time | main (any time) | everything | `scripts/flag-pictures.ts`, `src/client/themes/flags/**` | no | D-349 | S / medium |
-| **S63b** Flags in packages | A package may place an app flag | S59, S63a | S61, S62 | `shared/themePackage/slots.ts` (flag ref), renderer hook | no | (D-349) | S / low |
+| **S63b** Flags in packages | A package may place an app flag | S59, S63a, a person's reading of the flag regulation (D-349) | S61, S62 | `shared/themePackage/slots.ts` (flag ref), renderer hook | no | (D-349) | S / low |
 | **S64** Sound test and what it decides | The 3.7 test on the six themes; then build the winner | test material any time; build after all S57 and after S59 | S60–S63 | `shared/themePackage/{sound,limits}.ts` (sound parts), `client/themes/sound*.ts`, each theme's `sound` field (after S57) | only if files win | D-350 | S–M / low |
 
 ### 5.2 Waves and the critical path
@@ -356,7 +358,8 @@ S55. Ask the owner whether to deploy them to production first (section 9), so th
 only Theming 2 and is easier to roll back.
 
 **Production freeze.** Waves 0 and 1 keep main deployable: the skeletons are hidden from every picker,
-refused for writes and left out of the AI tools' key lists (S56g), the v2 engine draws nothing for a theme
+refused for writes and left out of the AI tools' key lists (S56g), a theme a school imported under one of
+their keys stays in use (D-321), the v2 engine draws nothing for a theme
 without `pictures`, and Simple look shows only for picture themes (S56f). The freeze starts when the
 **first S57 stage lands** (Explorer changes, and accepted themes become pickable) and ends with S58b.
 Production keeps its commit in that window. A production hotfix then needs the owner's word and follows
@@ -464,6 +467,8 @@ key** (S56g does) and changes nothing a teacher sees.
 
 **Deploy.** Test site after review; nothing visible changes. Production may take it (main stays deployable, section 5.2).
 
+**Done (S56a, 2026-12-03, waiting for review).** Built as scoped, with these choices: the hue threshold is **50°** and Strawberry Milk's pair is candidate D (accent #b52488 / #911c6d, danger #ab3516 / #892407; the candidates and the reasons are in D-322, the sheet in the S56a review folder). Both are **builder proposals pending the owner** (open ROADMAP box): D's accent at 344° lies outside this brief's 350–355° and clears the rule by 0.9°, candidate A (350°, gap 52°) is the one inside the range; the derived-only pairs are tested for every built-in and example but not yet enforced by the package validator (with the hue rule at S58a); `e2e/theme-builtins.spec.ts` reads every `acceptance.ts` and checks each picture theme's pattern and scene on the board (skipped until the first S57 folder; skeletons are refused for writes and checked in Vitest); the review tool shoots the board, close-up, End lesson, empty state and picker screens, and lists the celebration and free rectangle (S56c), the student phone (S56d: it needs the test-only signal on the student page's boot response) and the hall board (owner sign-off in S57) with the stage that brings them. Review fixes (S56a review): the review server seeds the demo history at the mockups' clock and starts each lesson with the whole class present (routine, labels and attendance as in the mockups, the clock as in the round 4 shots; star totals and counts and the quote cannot be reproduced, and a mockup from another round shows another clock: each sheet names these as known differences), the screen list holds every 4.3.1 row (tested), the solid markers cover the student page (Full and Simple), End lesson, the summary, the empty state, the lock screen, Start lesson, the surface of every dialog, the top bar's Display popover, the board's layout editor, and toasts, and are checked by `e2e/solid-markers.spec.ts` (which opens Start lesson on the screen, the student card, the timer keypad, the popover and the layout editor) and in the source, `.cc-btn` and `.cc-student-card` read `--cc-radius-button` and `--cc-radius-student`, a labelled mascot follows the level, and warming the mascot follows the level. **Files outside the hot-file list above** that S56a touched (one or a few lines each): `client/themes/registry.ts` (S56g's hot file: `themeOf` and `allThemeDefinitions` already wrap `withReviewPatch`), `client/themes/reviewState.ts`, `client/lib/testHooks.ts`, `client/lib/session.ts`, `shared/contracts/auth.ts` and `server/modules/auth/routes.ts` (the test-only signal), `shared/themePackage/art.ts`, `client/ui/{Tabs,Dialog,Feedback,PinPad}.tsx`, `client/student/NavLink.tsx` and the student page's screens, `client/routes/{Classroom,Lock}.tsx`, `client/modules/lessons/{StartLesson,EndLesson,OverdueNote}.tsx`, `client/modules/goals/EvidenceAdder.tsx`, `client/help/GuideView.tsx` (the marker lines), and `styles/app.css` (the radius lines). **Merge note for S56b and S56d:** three of these are their hot files: `ui/Dialog.tsx` (S56b: `data-cc-solid` on the react-aria `Dialog` element, the dialog surface, instead of the title), `ui/Feedback.tsx` (S56d: three marker attributes) and `routes/Lock.tsx` (S56d: three marker attributes). Keep these attributes when rebasing; `tests/client/solid-markers.test.ts` fails on a dialog surface without it.
+
 ---
 
 ### S56g Keys and skeletons
@@ -473,8 +478,8 @@ production stays deployable.
 
 **Scope**
 - `THEME_KEYS = ['explorer', 'animals', 'classroom', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk']`; registry entries; five **skeleton** folders: `index.ts`, `tokens.ts` (a **full, validated** palette derived from the art folder's `tokens.json`: border, border-strong, focus, accent-soft, `level-*` and the rest; every WCAG pair passing; the hue rule at the S56a outcome), `acceptance.ts` with `skeleton: true`, level Calm, no pictures, no `art.tsx`.
-- **Hidden while skeleton:** a shared `SKELETON_KEYS` list in `shared/themes.ts` (one key per line; each S57 stage deletes its own line). Skeleton keys are left out of `pickerThemes()`, the admin and teacher pickers, `assertThemeUsable` (writes refused), the package `base` and `mascotFrom` enums offered to the AI tools (`theme_schema` `builtInThemes`) and the Assistant's text. Reads of a skeleton key fall back like any unknown key.
-- **Built-in wins**, for reads and writes: a stored package whose key is now built-in (`strawberry-milk` on the test site) is ignored by the client and server, and delete, enable, disable and replace on such a key never move classes (they leave them alone or refuse with a translated reason).
+- **Hidden while skeleton:** a shared `SKELETON_KEYS` list in `shared/themes.ts` (one key per line; each S57 stage deletes its own line). Skeleton keys are left out of `pickerThemes()`, the admin and teacher pickers, `assertThemeUsable` (writes refused), the package `base` and `mascotFrom` enums offered to the AI tools (`theme_schema` `builtInThemes`) and the Assistant's text. Reads of a skeleton key fall back like any unknown key, unless a package is stored under it (next point).
+- **A finished built-in wins** (amended by the S56g review, D-321), for reads and writes: a stored package whose key a finished built-in has is ignored by the client and server; enable, disable and replace are refused with a translated reason, and delete moves no class. **While the key is in `SKELETON_KEYS`, a package already stored under it (`strawberry-milk` on live sites) stays an ordinary imported theme** in every way: served, offered, counted, managed, and usable for class writes and the rollover. A new package under any built-in key is refused. One shared rule, `builtinWins`; the client draws a skeleton only under `drawnKey`.
 - `tests/client/themes.test.tsx` updated for picture and skeleton themes: files required per kind (`art.tsx` only for v1 themes, `pictures.ts` for picture themes), illustrations and poses checked by slots for picture themes, every WCAG pair for all.
 - `npm run docs:theming` and `npm run docs:theme-examples`: commit the regenerated schema, generated THEMING.md tables and the five skeleton examples (they become AI resources on the test site; mark them "skeleton" in their description). `client/themes/custom.tsx` `packageFromDefinition` exports a definition with `outline` and no v1 `frame` (needed by every S57 example).
 - The six e2e loops over `THEME_KEYS` (`avatar-sheets`, `catalog`, `classroom-overlap`, `theme-builtins`, `usability-screens`, `visual`): skeletons included where the loop checks layout, skipped where it checks looks. Visual: add the skeleton boards' pairs (replaced by S57); look at each.
@@ -482,16 +487,16 @@ production stays deployable.
 
 **Out of scope.** Pictures, frames, the default, deleting anything.
 
-**Tests.** `tests/client/themes.test.tsx`, `tests/server/themes.test.ts` (a stored `strawberry-milk` package is ignored; delete, enable, disable and replace on it leave classes alone; a skeleton key is refused for a class write and absent from pickers and `theme_schema`), `theme-examples` and `theming` drift, `mcp-themes`, `lint-rules`, `i18n-split`, the six e2e loops, `visual`.
+**Tests.** `tests/client/themes.test.tsx`, `tests/server/themes.test.ts` (a skeleton key without a package is refused for a class write and absent from pickers and `theme_schema`), `theme-key-skeleton` and `theme-key-finished` in `tests/server` and `tests/client` (a stored `strawberry-milk` package stays in use while the key is a skeleton, rollover included; it is ignored, and changes to it leave classes alone, once the built-in is finished), `theme-examples` and `theming` drift, `mcp-themes`, `lint-rules`, `i18n-split`, the six e2e loops, `visual`.
 
 **Visual gate.** None (skeletons). Look at each new baseline.
 
 **Docs and ROADMAP.** OPERATIONS hotfix procedure; EXTENDING "Add a theme" notes the skeleton step; tick S56g boxes.
 
 **Decisions**
-- **D-321** The six built-in keys (`explorer` and `strawberry-milk` reused), registered early as hidden skeletons with full palettes; a built-in wins over a stored package of the same key for reads and writes until the purge; the production freeze starts with the first S57 merge, and the hotfix procedure.
+- **D-321** The six built-in keys (`explorer` and `strawberry-milk` reused), registered early as hidden skeletons with full palettes; a finished built-in wins over a stored package of the same key for reads and writes until the purge, and while the key is a skeleton the stored package stays in use; the production freeze starts with the first S57 merge, and the hotfix procedure.
 
-**Deploy.** Test site after review; production may take it (skeletons hidden).
+**Deploy.** Test site after review; production may take it (skeletons hidden, an imported `strawberry-milk` unchanged). Do not delete that package (OPERATIONS).
 
 ---
 
@@ -567,7 +572,7 @@ accent is the only frame picture.
 - Moment: `A/shots4/deepsea-celebration.png`, `A/shots4/explorer-pictures-celebration.png`. Match the layout; improve the scrim (theme shade, not grey).
 - Free rectangle: `A/shots4/arena-celebration-students-hidden.png`: side by side, nothing covered.
 - Band: plain at 1536 for every theme; soft-faded at 1920×1080 where the free zone allows.
-- Phone: the moment on the Deep Sea phone layout; nothing over the greeting, avatar or buttons.
+- Phone: the moment on the Deep Sea phone layout; nothing over the greeting, avatar or buttons outside the moment. (Decided in S56c, D-326: the centred moment itself may cover dimmed buttons for its 1.4 s; taps pass through.)
 - Negatives: `A/shots3/football-celebration.png`, `A/shots3/explorer-pictures-student-phone.png`, the band in `A/shots3/explorer-pictures-classroom-full.png`.
 
 **Docs and ROADMAP.** CONVENTIONS "Celebrations": the placement rule on every screen that celebrates. REQUIREMENTS THM-8. Tick S56c boxes.
@@ -577,6 +582,16 @@ accent is the only frame picture.
 - **D-327** Picture ambient: CSS sprites, Full and full motion only, paused when hidden, dimmed in celebrations.
 
 **Deploy.** Test site after review; production may take it (inert for v1 themes).
+
+**Done (S56c, 2026-12-25, waiting for review).** Built as scoped (D-326, D-327); no picture is committed and themes without `pictures` draw as before. Choices beyond the scope text:
+- The band measures what the bar holds (texts, controls, icons), not its solid blocks, which grow into the free space.
+- The students box's marker moved from the whole box to its heading line and cards; otherwise hidden students would leave no free place.
+- `ThemeDefinition` gains the optional `ambientPaths` (`drift` or `rise` per ambient sprite) for S57.
+- No mount of `CelebrationLayer` changed.
+- The band needs a gap of 340 px (330 until S57), fades and clear space included, not 240 px: at 240 px the bar would not stay plain at 1536 px. So at 1920×1080 the band shows with about half of the quotes of the day (3-A English; a longer subject less often, a three-letter one also now and then at 1536 px). S57 should judge the band with a quote that leaves the gap, and draw its art so that the right 316 px stand alone.
+- Celebrations that come fast wait for their turn in the same layer: at most three, for at most 10 s, and only while the class, lesson, screen and account stay the same; the words always fit the screen (review fixes, D-326).
+- On the student page the composite check leaves out headings that stand on the page itself (their ground is the faint pattern, S56a).
+- Open: the timing of `findFreeSpot` on the classroom PC (a device box).
 
 ---
 
@@ -591,7 +606,7 @@ the student page strip and mascot, illustration slots, the hall board backdrop.
 - Student page: lazy `StudentStrip` above the greeting (Balanced), the idle mascot in its own slot at Full; strip strength per theme (`stripStrength`); never behind text; `aria-hidden`.
 - Illustration slots sized by the app in `Feedback.tsx` (empty state), `Lock.tsx`, Start and End lesson.
 - Hall board (`BoardApp.tsx`, the backdrop lines) and scorer: backdrop from the board theme's scene at its level.
-- **Student picture budget, measured at run time:** `e2e/student-pictures.spec.ts` logs the image requests of the student home at 390×844 for each picture theme (fixtures until S57, then the six) at Balanced and Full: theme pictures ≤ 200 KB, none render-blocking, never the desktop scene; celebration pictures load only when a celebration fires and are not counted (they are checked to be absent from the first load). `scripts/student-budget.ts` keeps the static part: `StudentApp` imports no registry art statically.
+- **Student picture budget, measured at run time:** `e2e/student-pictures.spec.ts` logs the image requests of the student home at 390×844 for each picture theme (fixtures until S57, then the six) at Balanced and Full: theme pictures ≤ 200 KB, exactly the slots the level draws (so never the desktop scene); celebration pictures load only when a celebration fires and are not counted (they are checked to be absent from the first load). `scripts/student-budget.ts` keeps the static part: `StudentApp` imports no registry art statically, and nothing preloads a picture or names one in a stylesheet, so none is render-blocking.
 - `@media print` hides scene, band, texture, ambient, strip, accent and counters' pictures.
 
 **Out of scope.** Frames, placement, per-theme art.
@@ -611,6 +626,28 @@ the student page strip and mascot, illustration slots, the hall board backdrop.
 - **D-328** Picture surfaces: counter pieces by shape at Full, texture, student strip and idle mascot, app-sized illustration slots, print and forced-colours rules, the student home picture budget (measured in e2e; celebration pictures lazy and outside it).
 
 **Deploy.** Test site after review; production may take it (inert for v1 themes).
+
+**Done (S56d, 2026-12-25, waiting for review).** Built as scoped; details in D-328. Beside the scope: the review signal on the student page, hall board and scorer (the review tool now shoots the phone rows), `stripPosition` next to `stripStrength`, and `e2e/theme-surfaces.spec.ts` with a generated picture theme (`e2e/pictureFixture.ts`), so no test needs the art folder.
+- **For S56b:** a framed box owns the surface, so its layer has to read `var(--cc-surface-fill, var(--cc-surface))` as `.cc-card` does, or the texture is lost inside frames. The corner accent needs its own print and forced-colours rule.
+- **For S56c:** the band and the picture ambient need their own print and forced-colours rule (`@media print` hides scene, pattern, texture, strip and counter pictures here).
+- **For S57f (the rainbow and the sun of Strawberry Milk):** at the default strip position a phone shows neither. At strength 1 and position 35 (in the `strawberry-milk` fixture, `e2e/review/fixtures.ts`) both show, but faintly: they stand in the outer tenth of the scene, where the strip fades out. A strip of its own with the two nearer the middle would show them clearly.
+- **For S57c to S57e:** at the default values Football's and Pop stage's strips are strong; Arena's is mostly plain blue with the track along the bottom edge.
+- **For S57a to S57f (the counter pieces' contrast, review 2026-12-25):** no theme needs a darker outline in its art; the engine's thin line (D-328) is enough for all six. Measured on the source art with `scripts/pieceContrast.ts`: the share of the piece's outline with 3:1 on the textured card, at 28 / 32 / 36 px, and the middle contrast at 28 px. The rule is 90 % with the line. Should a design round change `border-strong`, `surface` or the texture, `tests/scripts/theme-counter.test.ts` says whether the pieces still pass.
+
+  | Theme | Piece | Art alone | With the engine's line |
+  |---|---|---|---|
+  | Explorer | empty | 0 / 3 / 48 %, 2.45:1 | 100 / 100 / 100 %, 5.01:1 |
+  | | filled | 100 / 100 / 100 %, 6.11:1 | 100 / 100 / 100 %, 6.51:1 |
+  | Deep Sea | empty | 0 / 18 / 69 %, 2.50:1 | 100 / 100 / 100 %, 3.99:1 |
+  | | filled | 43 / 80 / 100 %, 2.95:1 | 100 / 100 / 100 %, 5.24:1 |
+  | Football | empty | 100 / 100 / 100 %, 9.27:1 | 100 / 100 / 100 %, 9.29:1 |
+  | | filled | 100 / 100 / 100 %, 9.37:1 | 100 / 100 / 100 %, 8.87:1 |
+  | Arena | empty | 100 / 100 / 100 %, 4.59:1 | 100 / 100 / 100 %, 7.36:1 |
+  | | filled | 100 / 100 / 100 %, 8.76:1 | 100 / 100 / 100 %, 10.54:1 |
+  | Pop stage | empty | 100 / 100 / 100 %, 6.42:1 | 100 / 100 / 100 %, 7.38:1 |
+  | | filled | 100 / 100 / 100 %, 9.28:1 | 100 / 100 / 100 %, 9.43:1 |
+  | Strawberry Milk | empty | 0 / 6 / 4 %, 2.20:1 | 95 / 100 / 100 %, 4.18:1 |
+  | | filled | 65 / 76 / 70 %, 3.32:1 | 100 / 100 / 100 %, 4.71:1 |
 
 ---
 
@@ -636,6 +673,24 @@ and are precached sensibly.
 - **D-329** Art pipeline, per-slot encoding (the chosen quality per slot, with the measurements) and byte limits, no inlining, precache policy.
 
 **Deploy.** Test site after review; production may take it (no visible change).
+
+**Done (S56e, 2026-12-25, waiting for review).** Built as scoped; no picture is committed (each S57 stage commits its own). Extra files: `scripts/themePictureFiles.ts` (slot file names, shared by the pipeline, Vite and the worker build) and the script `gen:theme-pictures`. Sizes and qualities per slot are in D-329.
+- **Proof on the real art.** The pipeline ran on all six themes into a temporary folder: 23 pictures each, 472 to 678 KB per theme, every limit met. All six sets were then put into the source tree for one local build and removed again: the picture test passed, the worker's list grew from 348 to 371 files (exactly the critical sets; Explorer's idle pose is the already precached Compy file), no WebP data URI was built, and a planted 285 KB texture failed the test.
+- **By-eye check, every tile and texture at 1:1 beside its source, and again shifted by half a tile so its seam is in the middle** (textures also with contrast raised 8 times):
+
+  | Theme | `pattern` | `texture` |
+  |---|---|---|
+  | Explorer | q100: contour lines, dashes and trees as in the source; no new seam (some contour lines already meet imperfectly at the source's own edge) | q100: grain and dark fibres kept; a tint shift under 1 of 255, seen only with raised contrast |
+  | Deep Sea | exact | exact (q100 broke the wave lines) |
+  | Football | exact; the ball across the edge joins | exact |
+  | Arena | exact; the streak across the edge joins | four colours: shading even, no seam, but more dark flecks than the source (see below; q100 showed faint patches at 1:1) |
+  | Pop stage | exact | exact |
+  | Strawberry Milk | q100: hearts and dots as in the source, the paper slightly less even; no seam | four colours: mottling and grain kept, the flecks a little fainter, no seam (q100 showed patches with raised contrast) |
+
+  Also compared at 1:1: parts of the Strawberry Milk, Deep Sea and Pop stage scenes (q90 against the source and q95: no difference seen) and Pamuk's thinking and sleepy poses (fur grain, thought bubbles and eyelids kept). The other pictures were looked at on reduced contact sheets only.
+- **For S57d: look at Arena's texture on the real board.** Its four-colour version has about twice the dark flecks of the source: 2,394 pixels against 1,212 (luminance under 249 of 255), clustered in the source's darker areas, because the dithering draws those areas with the darkest of its four colours. If they show on the cards, drop `fourColourTexture` for Arena (q100, faint patches) or have the source made lighter.
+- **For S56d and S57f: the bottom strip crop changes nothing.** The scene (3072×1406) and the strip (960×440) have the same shape, so every `--strip` value gives the whole scene to within 2 px. The rainbow and the sun are in the strip file, but they sit at 22 to 42 % of its height: S56d's display position (the spike showed a 100 px high box at 70 %) decides whether a phone shows them.
+- **For S57a:** use the pipeline's file names (`mascot.idle.webp` …), not `compy-*.webp`, in `explorer/pictures/` (the test refuses other names), and change Explorer's `mascot` line in `THEME_ART` when Compy's files move.
 
 ---
 
@@ -668,7 +723,65 @@ and are precached sensibly.
 
 **Deploy.** Test site after review. Teachers see it with Release 1; production may take the code earlier (hidden for v1 themes).
 
+**Done (2026-12-03, merged from branch `s56f-simple-look`; migration `0052_s56f_simple_look`, the single `ALTER TABLE classes ADD simple_look integer DEFAULT false NOT NULL`).** Column, contracts, Display switch, admin editor, rollover, student page ("the quietest class decides": on when any class of the child has it on), the teacher panel's read-only line, `list_my_classes` and `list_classes` booleans, `data-deco` in `lib/display.ts` (`simple` / `theme`, the same value and lines as S56a's copy), D-330, guides and ARCHITECTURE. Open: the e2e check that a **Full** theme draws as Calm and the visual gate against `A/shots4/deepsea-level-calm.png` wait for a picture theme on main (S56a's `useDecoLevel` and S57b); until then the e2e spec checks `data-deco` and that the switch is hidden for an old theme. THM-7 is written by S56a.
+
 ---
+
+### S56h Theme approval emails (owner 2026-12-03)
+
+**Goal.** The owner: "admin theme approvals should be emailed". Anything that waits for an administrator's approval of a theme reaches every administrator by email, and the teacher who asked hears the outcome by email. Today a teacher's proposal (`proposeTheme`, `theme.propose`, D-196) writes no notice and no email at all.
+
+**Scope**
+- **Administrators.** A new admin category `themeApproval` (`ADMIN_CATEGORIES`, `ADMIN_CATEGORY_RULES` with `dedupe: 'entity'`, the theme key as entity; its `ADMIN_DETAILS` and `ADMIN_CATEGORY_VIEWS` entries) written when a teacher proposes a draft. The same transaction queues one email per active administrator with an email address, dispatched after the commit as D-315 does. The email uses the shared layout (`lib/emailTemplate.ts`, D-316) in the administrator's language. It shows the theme's name and the proposing teacher's name, plus one button to Admin → Themes with the draft open (sign-in returns there, D-318), and never the package JSON or any picture. One email per waiting draft: a replacement of a draft that is still waiting sends none. A per-administrator switch "Email me when a theme waits for approval", default **on**, stored with `userSettings.ts`, shown where administrators read their notices.
+- **One helper** (`notifyThemeApproval` in the notifications module) that later approval points call: S59 (a pending revision a teacher submits), S61 (a generated theme submitted for approval) and S62b (drafts made by AI tools). Their stage sections name it.
+- **The teacher.** When an administrator enables (approves) or deletes (declines) a teacher's draft, the proposer gets a teacher notification category `themeDecided` (default on, in the right teacher group) and an email (its own email switch, default on, like D-315's), "Your theme <name> was approved" or "... was not approved", with a button to the theme picker or the Assistant. No email when the administrator acts on their own draft.
+- Strings EN and TR in the right dictionary (D-182); emails natural Turkish.
+- Out of scope: Theming 2 revisions and generation (S59, S61 call the helper).
+
+**Tests.** Server tests with the file mail transport (`CC_TEST_MAIL_DIR`): a proposal emails every active administrator with an address (not disabled ones, not ones without an address, not one whose switch is off), in each one's language; dedupe on replacement; the admin notice row and its read side; approve and decline email the teacher, nothing when the actor proposed it themselves; the email HTML escapes a hostile theme name; the button links are same-origin. Contract allow-lists; `notifications` category tests; `off-hints` if a switch is involved; `i18n-split`.
+
+**Docs and ROADMAP.** Guides EN/TR: `admin.md` (Themes: proposals arrive by email, the switch), `teacher.md` (proposing a theme: you hear the decision by email). ARCHITECTURE notification categories. A ROADMAP box under Theming 2 (or its own short section if the Theming 2 section is not on main yet).
+
+**Decisions.** **D-351** Theme approvals by email: the admin category, one email per waiting draft, the switches and defaults, the teacher's decision email, the helper later stages call.
+
+**Migration.** Only if the category list or a setting needs a schema change (it usually does not); generated at the final rebase.
+
+**Deploy.** Test site after review; production with the next production deploy on the owner's word.
+
+**Done (S56h build and review fixes, 2026-12-03).** Built as scoped with one deviation: no migration and no job table. Mail is queued in memory and sent after the write with one attempt (a failure logs `theme_email_failed`), so it does not survive a restart between the write and the send as D-315's table does (D-351). **Open before merge:** the owner accepts this deviation, or a small job table like `lesson_auto_end_emails` (claim before send, recovery on the tick) is added with its migration at the final rebase; the ROADMAP keeps that box open until then. New requirement **THM-13, provisional**: the brief reserved only THM-7 to THM-12, so the integrator renumbers it if another stage (S56i) took 13. Helper names for S59, S61 and S62b: `notifyThemeApproval(ctx, { themeKey, waitingSince, actorUserId })` and `notifyThemeDecision(ctx, { themeKey, proposerId, actorUserId, decisionId })` in `src/server/modules/notifications/themeEmails.ts`; the dispatch re-checks that the theme is still a `draft`, which S59 widens for pending revisions. Changes outside the hot files: `lib/audit.ts` (returns the row id), `lib/notify.ts` (`recipientUserId`), `router.tsx` and `routes/admin/Themes.tsx` (`?draft=<key>` opens the preview with focus and the draft's Enable and Delete; `ThemePackagePreview` takes `focusOnOpen` and `actions`), `src/shared/contracts/notifications.ts` (the new `GET`/`PUT /api/admin/notification-settings`, a `theme` field on both item schemas), `src/client/modules/notifications/NotificationsPage.tsx` (the "Your themes" group and the decision email switch: S56i rebases on it), `src/server/main.ts` (the failure log reporter), `docs/OPERATIONS.md` and a short S56h section in `docs/ROADMAP.md` (the Theming 2 section is not on main yet). Review box open. Second review fixes: the `?draft=` link asks the server whether the theme exists (a cached themes list fetched before the proposal no longer reads as "deleted"), the focus goes to the preview's heading after Enable and to the custom themes heading after a delete, and the e2e specs that delete a teacher's draft in their cleanup mark the teacher's "declined" notice read.
+
+### S56i Email preferences page and one-click unsubscribe (owner 2026-12-03)
+
+**Goal.** The owner: "since these emailing stuff is getting to be many, have page to subscribe and unsubscribe from these, for both teacher and admin". One place where a teacher or an administrator sees every email the app may send them and switches each optional one on or off. Every optional email can also be stopped from the email itself.
+
+**Starts after S56h is on main** (it folds S56h's two switches in).
+
+**Today's emails** (check the code; this list is the starting point, not the truth):
+- `lib/authEmail.ts`: sign-in link and code, invite, method and policy codes, email change and "email changed". These are **always sent** (security and account); the page lists them as such, with the reason, and with no switch.
+- `notifications/digest.ts`: the teacher's daily digest (off by default, its hour). Switch in `notifications.settings`.
+- `notifications/lessonEmails.ts`: the lesson that ended by itself (D-315, on by default). Switch in `notifications.settings`.
+- `notifications/signInSummary.ts`: the administrators' daily sign-in summary (D-231). No switch today.
+- S56h: the administrators' theme approval email and the teacher's theme decision email.
+
+**Scope**
+- **One registry** `EMAIL_KINDS` in `src/shared/` (key, which roles get it, default, `required` for security and account mail, a translated name and one-line description). Every sender asks one server helper (`mayEmail(db, user, kind)`) before it queues mail; a test fails when a `renderEmail` caller sends an optional kind without asking it. New email kinds in later stages (S59, S61, S62b and beyond) add a registry entry and nothing else.
+- **Stored choices are kept.** The digest and lesson-email switches keep reading `notifications.settings` (or move into one `emails.settings` value through a normaliser that copies the stored choices, never resetting them: the S49 lesson, D-289). The digest's hour stays where it is and shows on the new page beside its switch.
+- **The page.** Teacher area and admin area: Profile gets an "Emails" tab (or a page linked from Profile, the notification settings and the admin notices page, whichever fits the existing navigation better; record the choice). Every kind for the account's role: name, description, switch, "always sent" kinds listed apart. If the account has no email address, or the school has no mail set up, an `OffHint` says so and links to where that is fixed. Touch targets, keyboard, screen reader labels, EN and TR.
+- **One-click unsubscribe from the email.** Every optional email's footer gets "Stop these emails" (this kind only) and "Choose your emails" (the page). The stop link carries a signed token (HMAC with the server secret, bound to the account and the kind, no expiry needed, revocable by a secret rotation). It opens a small public confirmation page (no sign-in) with a button that POSTs, so link scanners cannot unsubscribe anyone by fetching the link. The mail also gets `List-Unsubscribe` (the HTTPS URL) and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058), so Gmail and Outlook show their own button. The endpoint is an `endpoint()` contract with the narrowest access class that fits a signed token (CONVENTIONS lists them), rate-limited, and it writes an audit row. It never says whether an account exists; a bad token gets the same calm page.
+- **Re-subscribing** only from the signed-in page.
+- `docs/guides/{en,tr}/teacher.md` and `admin.md`: an "Emails" section with the list.
+
+**Tests.** The registry covers every `renderEmail` caller (a test that greps the senders, or a typed sender wrapper that needs a kind); `mayEmail` per role, default, stored value and required kind; the normaliser keeps old stored switches (both values, missing keys); the page's contract (own account only, allow-listed output); the token (wrong kind, wrong account, tampered, other server secret), the GET confirmation never changes anything, the POST does, both work signed out; the headers on every optional email and absent on required ones; audit row; EN/TR strings; `e2e`: a teacher switches the digest off on the page and on again; the stop link from a captured email (file transport) switches one kind off.
+
+**Docs and ROADMAP.** CONVENTIONS: "A new email kind is an `EMAIL_KINDS` entry and goes through `mayEmail`; optional emails carry the stop link and the RFC 8058 headers." ARCHITECTURE (emails). A ROADMAP box.
+
+**Decisions.** **D-352** Email preferences: one registry, required versus optional kinds, the page, the signed stop link with a POST confirmation and the RFC 8058 headers, stored choices kept.
+
+**Migration.** None expected (settings are `user_settings` rows).
+
+**Deploy.** Test site after review; production with the next production deploy on the owner's word.
+
+**Done (S56i build, 2026-12-04).** Built as scoped, no migration. The registry is `EMAIL_KINDS` (`src/shared/emails.ts`); `mayEmail`, the switches and the stop token live in `src/server/lib/emails.ts`. Choices recorded in D-352: the Emails page is a page of its own (`/teacher/emails`, `/admin/emails`), linked from a card on Profile, the teacher's notification settings and Admin → Notifications, which no longer carry email switches (Profile is one long page without tabs); nothing stored moves (the digest, lesson and theme switches stay in `notifications.settings`, the sign-in summary's new switch is in `emails.settings`); the stop endpoint has a new access class `emailLink` (the twelfth), because `public` reads the cookie and asks for the CSRF header, which an RFC 8058 POST never sends. Required kinds go to the address their flow names and do not ask `mayEmail`. New requirement **THM-14, provisional** (the brief reserved THM-7 to THM-12 and S56h took 13): the integrator renumbers it if needed. The Theming 2 ROADMAP section is not on main yet, so S56i has a short section of its own like S56h (S56a moves it in). **Changes outside the listed hot files** (rebase with care, especially the shared ones marked ⚑): ⚑ `src/shared/notifications.ts` (`NotificationSettingsInput`: `digest` optional, `themeApprovalEmail` only on the stored schema; `DEFAULT_DIGEST_SETTINGS`; `categoryOn` takes `Pick<…, 'categories'>`), ⚑ `src/shared/contracts/notifications.ts` (S56h's `GET`/`PUT /api/admin/notification-settings` and `AdminNotificationSettings` removed), ⚑ `src/client/styles/app.css` (`.cc-emails__*`), ⚑ `router.tsx`, `lib/http.ts` and `contracts/define.ts` (the access class `emailLink`), `src/client/lib/signInNext.ts` (`/email-stop` in `PUBLIC_PATHS`), `core/manifest.tsx` and `routes/teacher/Teacher.tsx` (the teacher page and the Profile card), `routes/admin/AdminNotifications.tsx`, `ui/OffHint.tsx` (`who: 'profile' | 'server'` and an `action` link), `src/server/modules/notifications/{service,routes,adminService,writer}.ts` (the settings endpoints through the registry, the admin pair removed, the lesson job through `mayQueueEmail`), `lib/authEmail.ts`, `scripts/email-previews.ts`, `e2e/mail.ts`, `e2e/notifications.spec.ts`, `e2e/theme-approval-emails.spec.ts`, `tests/server/{permissions,secret-leak,speakers-origin,theme-approval-emails,lesson-auto-end,email-template}.test.ts`, `tests/client/{manifests,admin-notifications,theme-decided-notices}.test.tsx`, and the docs `ARCHITECTURE`, `CONVENTIONS`, `AGENTS`, `REQUIREMENTS`, `OPERATIONS`, `ROADMAP`. **One-click needs an edge change:** a mail provider's RFC 8058 POST comes from its servers abroad, so the button in Gmail or Outlook works only once `/api/email/stop` is exempt from the country rule and has an Access Bypass (OPERATIONS → "Email choices and the stop link"); this is a deploy step for the test site and production, open in the ROADMAP with a person's check in real mailboxes. Review fixes (2026-12-04): the stop page's token in the fragment, focus to the result after the button, the lesson job queued through `mayQueueEmail`, one reader and writer of the switches (the older endpoints write through it, the admin pair removed, a source scan over `src/server`), the `OffHint` links as their own phrases (administrators get the guide's "Email (SMTP)" section when mail is off), the Emails link after the notification settings form (unsaved categories are saved before it opens the Emails page), Turkish wording. Second review round (2026-12-04): the stop page keeps its token for a reload (session storage), says a link without one is incomplete, takes a second link in the same tab on `hashchange` and shows a pending state; the teacher notification settings answer reads its email fields through `lib/emails.ts`; disabled selects and inputs look disabled (`app.css`, global); the teacher guides send people to the link, not the mail program's button; the S56i row in `fable-review-backlog.md`. Third review round (2026-12-04) passed with no high or medium; five lows are left open in the S56i row of `fable-review-backlog.md` (a cut-off stop link still shows the button, the older settings request can switch an email back on, the Emails page's switches wait for a refetch, one Turkish sentence, the row's count of round 1).
 
 ### S57a–f The six built-ins (one worktree each)
 
@@ -696,25 +809,55 @@ and are precached sensibly.
 - Gate: `A/shots3/explorer-pictures-classroom-full.png` **with a plain top bar at 1536**; `A/shots2/explorer-pictures-{calm,balanced}.png` (counter at the shot's 0 of 10); `A/shots4/explorer-pictures-celebration.png` (scrim improved); `A/shots3/explorer-pictures-stage-closeup.png`; phone in the Deep Sea layout (`A/shots4/deepsea-student-phone-*.png`), never like `A/shots3/explorer-pictures-student-phone.png`; `A/shots/explorer-pictures-{5,6,7}-*` for end lesson, picker and empty state (layout only).
 - **D-331** Explorer as a picture theme: art sources, level Full, settings.
 
+**Done (S57a, 2026-12-25, waiting for review).** Built as scoped; settings and reasons in D-331. For the reviewer and the next stages:
+- **Pattern:** 0.30 as in the mockups, since built-in picture themes may go to 0.3 (D-331, D-332).
+- **A ninth baseline pair changed:** `avatar-picture-editor-en` (display and phone) shows a student page of class 3-A, which is on Explorer. Section 5.3 does not list it. Its Windows pair is updated here: the differences are Explorer's pattern, accent and 1 px borders, and the Help icon, which had already changed on main.
+- **Linux baselines** of the nine pairs are still to be made.
+- **Engine fault, fixed with S57b:** the ambient sprites crossed the screen once and then stopped (D-332).
+- **Engine limit, raised:** at 1536×703 one quote of the day ("Herkese yer aç.") leaves a gap of 334 px in Explorer's top bar, because its borders are 1 px instead of 2. The bar must be plain there, so `BAND_MIN_GAP` went from 330 to 340 px (D-326).
+- **Waiting in browser tests:** every spec waits with `settled()` (`e2e/helpers.ts`), which leaves out only animations inside `.cc-ambient`; a copied wait hangs on a picture theme. The narrow card test in `e2e/student-stats.spec.ts` lets the card fit choose the size.
+- **Tests that used Explorer as "an old theme"** (level, frame, surfaces, Simple look, picture variables) now use Animals or Classroom; what they check is unchanged.
+- **Review tool:** a finished theme is shot as it is, without its fixture. The one exception is the empty state, a page without a class, which is drawn in the default theme.
+- **`lent.tsx`** exists only for packages based on Explorer; S58a deletes it with the v1 art path.
+- Open: the owner's look at the board, the hall board and the projector.
+
 #### S57b Deep Sea
 - Level Full; accent #14647B (coral only inside illustrations).
 - Gate: `A/shots4/deepsea-classroom-full.png`, `deepsea-level-{calm,balanced,full}.png`, `deepsea-celebration.png` (scrim improved), `deepsea-student-phone-{balanced,full}.png`; `A/shots3/deepsea-stage-closeup.png`.
 - **D-332** Deep Sea built-in: art sources, level, accent away from danger.
+
+**Done (S57b, 2026-12-25, waiting for review).** Built as scoped; the shared engine rules its review changed are listed in D-332. The settings, the values this brief left open and the differences from the mockups are in D-332. Beside the scope: the review tool shoots a finished picture theme as committed instead of with its S56 fixture, and scrolls to the theme picker before the shot (its mascots were not painted yet); `theme-builtins` and `catalog` say what a picture theme draws; the open S56f end-to-end test (Simple look on a Full theme) is in `e2e/class-display.spec.ts`. **Open:** the owner's look at the first hall board render and at the theme on the test site; the Linux baselines of the classroom boards come from the CI workflow after the push.
 
 #### S57c Football
 - Level **Full** (choice 5); `routine` softWave 3 px (or straight, choice 9: put both in the sheet for the owner); accent #1855A1.
 - Gate at Full: layout of `A/shots4/football-classroom-full.png` and the whole look of `A/football2/_board-preview.png` (ball counter pieces, bunting band where the free zone allows). At the Balanced override: layout of `A/shots3/football-classroom-balanced.png` (square counters, no band picture, no texture). Phone: `A/shots3/football-student-phone.png` for content, the Deep Sea phone for strip and mascot. The scene's goals must show at the edges, not hide behind cards; negative `A/shots3/football-celebration.png`.
 - **D-333** Football built-in: art, level, the 3 px rule applied.
 
+**Done (S57c, 2026-12-25, waiting for review).** Built as scoped, with one engine addition (`sceneEdges`, see Goals); settings, reasons and differences from the mockups are in D-333. For the reviewer and the next stages:
+- **Edge:** softWave 3 px was kept. The sheet with softWave and `straight` side by side is with the builder's review sheets, not in the repository; the owner has not chosen yet.
+- **`stripPosition` is worth checking in every theme:** a phone shows most of the scene, a wide student page only a third of its height, so the default 70 can show plain ground there.
+- **Goals:** both show whole at 1536×703 with 19 students. On taller screens (1440×787, 16:9, 16:10, 4:3) the optional `sceneEdges` (`football/sceneEdges.ts`, D-333) holds the outer parts of the scene at the sides, so both goals stand whole in the scene there too. Accepted: with 40 children the cards cover the right goal, and the hall board's cards cover most of both. A later theme whose scene loses something at its sides can give the same value; the lines are traced by hand on its picture.
+- **Fault found in the hall board, not fixed here (every theme, older than this stage):** with reduced motion the names of a place shared by many shrink to the smallest size (about 4 px at 1080p). The rule for reduced motion (`app.css`) gives every element a 0.01 ms transition, so `useFitText` (`src/client/board/BoardApp.tsx`) always measures the size before. Smallest fix: `transition: none !important` on `.cc-board__names` and everything in it, with a test.
+- **Open:** the owner's look at the edge, the first hall board render and the theme on the projector; the Linux baselines of its board pair.
+
 #### S57d Arena
 - Level **Full** (choice 5); straight edges; font `clean`; accent #3045B8.
 - Gate at Full: `A/shots4/arena-classroom-full.png` and the whole look of `A/arena2/_board-preview.png` (wheel counter pieces, band picture, corner bumper; punchier than shots4); `A/shots4/arena-celebration.png` and `arena-celebration-students-hidden.png` (layout and behaviour). At the Balanced override: layout of `A/shots3/arena-classroom-balanced.png`. Phone: `A/shots3/arena-student-phone.png` for content, the Deep Sea phone for strip and mascot. The header crest may be mostly hidden by controls (notes); the band rule decides.
 - **D-334** Arena built-in: art, level, font mapping.
 
+**Done (S57d, 2026-12-25, reviewed).** Built as scoped, with no engine change; the settings, the values this brief left open and the differences from the mockups are in D-334. For the reviewer: the pattern is 0.2 (0.12 before the review), because the opaque tile also lies over the scene and made the court pale at 0.3; the student strip is the left 60 % of the scene (`stripPart`, added to the script after the review); the texture's flecks (S56e note) cannot be seen on the cards; the header band is plain at 1536 px and shows at 1920 px with a short quote. Two faults of the student page were seen in Arena and in Explorer alike and are not part of this stage: at 390 px with 200 % text the greeting breaks inside words ("Hell-o"), and in forced colours some tiles lose their icon. **Reviewed** at 0327c567 with nothing blocking; the strip and the pattern were changed after it. **Open:** the owner's look at the board, the hall board and the projector, and the two Linux baselines (`classroom-arena-en`, display and phone).
+
 #### S57e Pop stage
 - Level **Full**; timer trim only; font `rounded`; accent #5044A4; strip strength raised.
 - Gate: `A/shots4/popstage-classroom-full.png`, look of `A/popstage2/_board-preview.png`; at the Balanced override `A/shots3/popstage-classroom-balanced.png` (layout); phone must **improve** `A/shots4/popstage-student-phone-{balanced,full}.png` (compare `A/popstage2/_student-strip.png`); check the soft upscaled footlights by eye.
 - **D-335** Pop stage built-in: art, level Full, stronger strip.
+
+**Done (S57e, built and independently reviewed).** Built as scoped, with no engine change; the settings, the measured numbers and the differences from the mockups are in D-335. For the next stages:
+- **Strip:** full strength; the curtains and spotlights can be read on a 390 px and a 320 px phone. With 200 % text its fades grow and it is pale again.
+- **Scene edges:** the second theme with `sceneEdges`. Its halves meet in the plain middle of the backdrop, so nothing had to be traced along an outline; the look review moved the floor join at medium-wide ratios to avoid an abrupt change from pink to orange boards.
+- **Footlights:** looked at 1:1; they are soft but not blurred on the drawn screens, and the dock covers most of them.
+- **Achievements on the board:** a class with Class Points on has no `dock-achievements` button; its panel is a tab of `dock-classPoints` (D-226). A review script must open that one.
+- **Open:** the owner's look at the board, the hall board and the projector, and the two Linux baselines (`classroom-popstage-en`, display and phone).
 
 #### S57f Strawberry Milk
 - Key `strawberry-milk`; level **Full** (choice 5); scallop 3 px (2 px on shallow info boxes) on main cards and dialogs; candyStripe on `routine` and `core.timer`; star accent 27 px at about −6 px on `routine`, `core.timer`, `counters` and dialogs of size `normal`/`wide`; border 2 px (strong 3 px); `cushion` and `floating` shadows; radii 22/14 px.
@@ -740,7 +883,14 @@ and are precached sensibly.
 
 - Pamuk's poses from ~510 KB each to ≤ 64 KB at 512²: check the gouache grain and the 64 px thought bubble and eyelids by eye. Strip: bottom crop that keeps the rainbow and the sun.
 - Gate at Full: the Deep Sea Full layout (`A/shots4/deepsea-classroom-full.png`) with the whole look of `A/strawberry/_board-preview.png` (meadow, scallop, candyStripe, stars, berry and blossom counter pieces, the sprig band where the free zone allows). At the Balanced override: the Deep Sea Balanced layout with the preview's Balanced parts (square counters, no band picture). `_card-options.png` (scallop, stripe, star), `_old-vs-new.png` (recognisable to the teacher who made the original). Phone: the Deep Sea phone layout with the bottom strip crop. The scallop on a real projector stays a device box.
+- **The handover from the imported theme (D-321).** Deleting `strawberry-milk` from `SKELETON_KEYS` is what makes the built-in win over the package a school has stored under the key; no other code changes. When the line goes, check:
+  1. `theme-key-finished` and `theme-key-skeleton` (server and client) pass unchanged, and `strawberry-milk` is once in every picker.
+  2. With a package stored under the key (as in those tests): a class, a student page and the board that store it show the built-in, also when the package was switched off; "Used by" reads 0; the row has its note; enable, disable and replace are refused; the year rollover works.
+  3. The built-in beside the package on the same board: the teacher's classes change from one to the other at the deploy, so the owner sees both first.
+  4. OPERATIONS → "Before S57f reaches such a site" is still true, and the owner is told which classes change. The `custom_themes` row stays until S58a, because a rollback needs it.
 - **D-336** Strawberry Milk built-in: the field table above, the accent and danger pair, scallop values.
+
+**Done (S57f, 2026-12-26, review fixes applied).** Built as scoped, with one small engine change after the reviews: `candyStripe` runs straight along a shaped top edge. Settings, the field table's outcome and the differences from the mockups are in D-336. For the reviewer: the scene has `sceneEdges` like Football's; the student strip is the berry plant at the scene's bottom left (`stripPart`), without the rainbow and the sun on purpose, so no new art is needed. **Handover** (points 1 to 4 above) rehearsed on one fictional database and one browser profile with the owner's package stored and chosen: the class keeps its key and its open lesson, the screen shows the built-in at the first load, also offline (where the imported theme fell back to the default theme after a reload), the student page follows, the package's row stays with its note and "Used by" 0, and every picker offers the theme once.
 
 ---
 
@@ -846,7 +996,8 @@ the SVG-fragment path is gone completely.
 
 **Goal.** A stored theme carries pictures: import, preview, publish, serve, back up, cache offline.
 
-**Scope** (merged design 3.2, without the conversion and without "a renderer beside SVG")
+**Scope** - When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision. Any new email kind is an `EMAIL_KINDS` entry through `mayEmail` (S56i, D-352).
+(merged design 3.2, without the conversion and without "a renderer beside SVG")
 - Manifest v2 (`THEME_PACKAGE_VERSION = 2`) and `.cctheme` zip (limits counted while inflating; `yauzl` as in `classPoints/characterBatch.ts`). v1 recolour files still import (art dropped with a warning).
 - `custom_themes` gains `format_version`, `manifest_json`, `revision`, `published_revision` (added columns). Recolour packages created since the switchover read as v2 without pictures.
 - File kind `theme_asset` (own encode branch: slot size, keeps alpha, WebP), excluded in `assertCanReadFile`, from student exports and from generic file endpoints; new table `theme_assets { theme_key, revision, slot, file_id, sha256, lock_json, origin builtin | generated | uploaded, created_by, created_at }`; registered in `single-owner-tables`.
@@ -895,6 +1046,8 @@ Ships dark.
 
 **Deploy.** May reach production before it is used: dark, toggle off. Test site first; production on the owner's word with a backup.
 
+**Done (2026-12-03, branch `s60-picture-connection`; reviewed by Claude and merged with migration `0053_s60_picture_connection`; the review's open lows are in `docs/design/fable-review-backlog.md`).** `generateImage` with picture adapters for OpenAI's Images API, OpenRouter and Gemini/Imagen; the `vision` mark in the chat test and "Test pictures" (`image`, `imageReference`); the picture settings, `assertMayGenerate`, `reservePictures` and the three budgets; Admin → AI tools → Theme pictures with its note of what is missing; D-344, THM-9, guides. Review fixes: OpenRouter's moderation 403 is `BLOCKED`; Test pictures names the picture limit that stopped it and keeps the earlier reference mark; a new address or key clears the picture marks; refunds go to the reservation's day; the vision probe uses a random colour and a short answer; the limits form checks the upper bounds. **Not done here:** the `OffHint` for teachers while "Teachers may make theme pictures" is off moves to S61 / S62b (no teacher screen makes pictures yet). The migration (seven added columns, no table rebuilt) is generated at the final rebase and must be committed before the push (`npm run db:generate -- --name s60_picture_connection`, then `npm run check` on that commit); until then the server tests that touch these tables need a local, uncommitted `npm run db:generate` (the branch was checked that way: `npm run check`, `npm run build`, e2e `ai-connections`, `ai-connect`, `ai-tools`, `assistant-chat`, `assistant-theme-drafts`). Open: a monthly money ceiling (needs real prices), the review, the test-site check with a real provider key and a fixed test spend.
+
 ---
 
 ### S61 Generation pipeline, slot grid, preview and reject
@@ -903,6 +1056,7 @@ Ships dark.
 rejects or publishes, and nothing identifying ever leaves the school.
 
 **Scope**
+- When something waits for an administrator's approval, call `notifyThemeApproval` (S56h, D-351) so administrators are emailed, and the teacher hears the decision. Any new email kind is an `EMAIL_KINDS` entry through `mayEmail` (S56i, D-352).
 - `theme_jobs` (ordered by a counter, D-058) and `theme_generations` (provenance); the idempotency row exists before dispatch; "cost uncertain" counts against the budget; a restart never re-dispatches a paid call.
 - Post-processing in a worker thread (sharp): alpha or key, trim, shared crop for poses, seam repair for tiles, encode; OCR text check (existing tesseract) as a warning.
 - **"Nothing identifying leaves" (THM-10):** prompts are composed by the server from fixed templates per slot and level plus a capped plain subject line and the theme's own style note. **Every free-text field that reaches a prompt** (the subject line, the style note, and the theme name or description if a template uses them) is capped and passes the name scrub against **all students and staff, the school name and class names** (a new `NAME_IN_PROMPT` check, built in this stage) in both student-data modes, and the pseudonym refusal. No user, school or class identifier in any provider call. References only pictures generated in the same build or built-in pictures, never an upload. The exact prompt is shown before sending.
@@ -986,7 +1140,10 @@ pictures, never uploaded ones (THM-11).
 
 **Deploy.** Nothing visible until S63b; test site after review.
 
+**Done (2026-12-03, branch `s63a-flags`).** `scripts/flag-pictures.ts` (`npm run gen:flag-pictures`), six lossless WebP files (Turkish flag, `wave` and `pole`, flag heights 96/192/384) with `catalogue.ts` and `index.ts` in `src/client/themes/flags/`, `tests/scripts/flag-pictures.test.ts`, THM-12, D-349, ASSETS row, THEMING "National flags". Open: a person reads the regulation's usage rules and colour (D-349 records the builder's reading; the brief's "before building" step did not happen), **a blocker for S63b**: no package may place a flag until it is done; the owner's verdict on the sheets (`--review <dir> --mockups <dir>`: Chromium draws the flags as `<img>` on the Explorer and Strawberry Milk mockups at 1536×703 CSS px and 1.25 DPR, close-ups at 2 DPR; the sheets of the first fold phase, with the grey star, are kept beside them in `old-phase-0.6/`), the projector check. S56a's ROADMAP section must carry these three as open S63a boxes; until it is on main, this note is the record. The S63b section below repeats the blocker.
+
 ### S63b Flags in packages
+- **Before building:** a person has read the Turkish Flag Regulation's usage rules and red and confirmed or corrected D-349 (S63a recorded only the builder's reading). Until then no package may place a flag.
 - A slot may name an app flag (`{ from: 'flag', flag: 'tr', look: 'wave' | 'pole' }`) for the band, a celebration ornament or beside the scene; drawn only in free zones (S56c), upright, never ambient, never under text.
 - The publish tick (S59) reads "no flags except app flags from S63"; an app flag slot never trips the reviewer's `flag` answer (section 1.1).
 - **Tests.** Validator accepts only app flags; placement respects solid areas; a package with an app flag publishes with the tick.

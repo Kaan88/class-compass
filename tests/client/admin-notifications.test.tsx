@@ -18,7 +18,7 @@ const SCHOOL_ZONE = 'Pacific/Auckland';
 let items: AdminNotificationItem[] = [];
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
-  call: vi.fn(async (ep: { path: string }, input: Record<string, unknown>) => {
+  call: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
     calls.push({ path: ep.path, input });
     if (ep.path === '/api/admin/notifications') return { items, unread: items.filter((i) => !i.read).length, truncated: false, timezone: SCHOOL_ZONE };
     const ids = input.ids as string[] | undefined;
@@ -28,8 +28,8 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 }));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  Link: ({ to, onClick, onAuxClick, children }: { to: string; onClick: MouseEventHandler<HTMLAnchorElement>; onAuxClick?: MouseEventHandler<HTMLAnchorElement>; children: ReactNode }) => (
-    <a href={to} onClick={(event) => { event.preventDefault(); onClick(event); }} onAuxClick={onAuxClick}>{children}</a>
+  Link: ({ to, search, onClick, onAuxClick, children }: { to: string; search?: Record<string, string>; onClick: MouseEventHandler<HTMLAnchorElement>; onAuxClick?: MouseEventHandler<HTMLAnchorElement>; children: ReactNode }) => (
+    <a href={search && Object.keys(search).length ? `${to}?${new URLSearchParams(search).toString()}` : to} onClick={(event) => { event.preventDefault(); onClick(event); }} onAuxClick={onAuxClick}>{children}</a>
   ),
 }));
 
@@ -40,6 +40,7 @@ const item = (extra: Partial<AdminNotificationItem> = {}): AdminNotificationItem
   id: 'n1',
   category: 'emailChanged',
   person: { id: 'u1', displayName: 'Deniz Öğretmen' },
+  theme: null,
   localDate: '2026-11-09',
   detail: null,
   count: 1,
@@ -114,6 +115,12 @@ describe('Admin → Notifications (S40, D-228)', () => {
     const { unmount } = render(wrap('en'));
     await screen.findByText(en['notifications.empty']);
     expect(screen.getByText(en['notifications.admin.emptyBody'])).toBeTruthy();
+    // S56h review fix: the page also receives theme proposals, and its intro and empty text say so.
+    expect(screen.getByText(en['notifications.admin.intro'])).toBeTruthy();
+    for (const key of ['notifications.admin.intro', 'notifications.admin.emptyBody'] as const) {
+      expect(en[key]).toMatch(/themes that wait for your approval/u);
+      expect(tr[key]).toMatch(/onayınızı bekleyen tema/u);
+    }
     unmount();
     items = [item()];
     render(wrap('tr'));
@@ -156,5 +163,62 @@ describe('Admin sign-in summary (S43, D-231; ACC-2)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: en['notifications.markRead'] })).toBeNull());
     expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toEqual([{ path: '/api/admin/notifications/read', input: { ids: ['n1'] } }]);
     expect(screen.getAllByTestId('admin-notification-item').map((row) => row.getAttribute('data-read'))).toEqual(['true', 'false']);
+  });
+});
+
+describe('A theme waits for approval (S56h, D-351; THM-13)', () => {
+  const waiting = (extra: Partial<AdminNotificationItem> = {}) => item({
+    category: 'themeApproval',
+    person: { id: 'u3', displayName: 'Deniz Öğretmen' },
+    theme: { key: 'teacher-autumn', name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' }, status: 'draft' },
+    ...extra,
+  });
+
+  it.each([['en', en], ['tr', tr]] as const)('names the teacher, the theme and its state in %s, and opens the draft (marking the row read)', async (locale, messages) => {
+    items = [waiting()];
+    render(wrap(locale));
+    const row = within(await screen.findByTestId('admin-notification-item'));
+    expect(row.getByText(messages['notifications.adminItem.themeApproval'].replace('{name}', 'Deniz Öğretmen'))).toBeTruthy();
+    expect(row.getByText(messages['notifications.admin.themeName'].replace('{theme}', locale === 'en' ? 'Autumn Leaves' : 'Sonbahar Yaprakları'))).toBeTruthy();
+    expect(row.getByText(messages['notifications.admin.themeState.draft'])).toBeTruthy();
+    // The link is the row's action while the draft waits: no separate "mark read".
+    expect(row.queryByRole('button', { name: messages['notifications.markRead'] })).toBeNull();
+    const open = row.getByRole('link', { name: messages['notifications.admin.openDraft'] });
+    expect(open.getAttribute('href')).toBe('/admin/themes?draft=teacher-autumn');
+    fireEvent.click(open);
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/admin/notifications/read')).toEqual([{ path: '/api/admin/notifications/read', input: { ids: ['n1'] } }]));
+  });
+
+  it('after the decision: enabled links to Themes; deleted says so with the key and offers only "mark read"', async () => {
+    items = [
+      waiting({ theme: { key: 'teacher-autumn', name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' }, status: 'enabled' }, read: true }),
+      waiting({ id: 'n2', person: null, theme: { key: 'old-draft', name: null, status: null } }),
+    ];
+    render(wrap('en'));
+    const [enabled, gone] = (await screen.findAllByTestId('admin-notification-item')).map((r) => within(r));
+    // The title never contradicts the state line under it: it says who proposed, not that it still waits.
+    expect(enabled!.getByText(en['notifications.adminItem.themeApproval'].replace('{name}', 'Deniz Öğretmen'))).toBeTruthy();
+    expect(enabled!.queryByText(/waits for/u)).toBeNull();
+    expect(enabled!.getByText(en['notifications.admin.themeState.enabled'])).toBeTruthy();
+    // The theme's name is plain text, not the italic snippet style used for a student's own words.
+    expect(enabled!.getByTestId('admin-notification-theme').className).not.toContain('snippet');
+    expect(enabled!.getByRole('link', { name: en['notifications.admin.openThemes'] }).getAttribute('href')).toBe('/admin/themes');
+    expect(gone!.getByText(en['notifications.adminItem.themeApprovalUnknown'])).toBeTruthy();
+    expect(gone!.getByText(en['notifications.admin.themeName'].replace('{theme}', 'old-draft'))).toBeTruthy();
+    expect(gone!.getByText(en['notifications.admin.themeState.gone'])).toBeTruthy();
+    expect(gone!.queryByRole('link')).toBeNull();
+    expect(gone!.getByRole('button', { name: en['notifications.markRead'] })).toBeTruthy();
+  });
+
+  it('below the list, a link to the Emails page, where the theme approval email switch is (S56i, D-352)', async () => {
+    for (const [locale, messages] of [['en', en], ['tr', tr]] as const) {
+      render(wrap(locale));
+      const box = within(await screen.findByTestId('admin-notification-emails'));
+      expect(box.getByRole('heading', { name: messages['emails.title'] })).toBeTruthy();
+      expect(box.getByText(messages['emails.adminNotificationsHint'])).toBeTruthy();
+      expect(box.getByRole('link', { name: messages['emails.open'] }).getAttribute('href')).toBe('/admin/emails');
+      expect(box.queryByRole('switch')).toBeNull();
+      cleanup();
+    }
   });
 });

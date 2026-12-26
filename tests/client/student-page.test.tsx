@@ -342,7 +342,8 @@ describe('buttons never go dead on the student page (S47, D-267)', () => {
     for (const must of ['AvatarPanel.tsx', 'PictureEditor.tsx', 'AvatarPictureScreen.tsx', 'StudentApp.tsx']) expect(files).toContain(must);
     expect(files.filter((f) => /^simple[\\/]/u.test(f)).length).toBeGreaterThanOrEqual(4);
     for (const f of files) expect(readFileSync(`src/client/student/${f}`, 'utf8'), f).not.toMatch(/isDisabled/u);
-    expect(readFileSync('src/client/modules/goals/EvidenceAdder.tsx', 'utf8')).not.toMatch(/isDisabled/u);
+    // Shared with the teacher area, but part of the page: the evidence form and the avatar creator (D-355).
+    for (const f of ['src/client/modules/goals/EvidenceAdder.tsx', 'src/client/avatars/AvatarCreator.tsx']) expect(readFileSync(f, 'utf8'), f).not.toMatch(/isDisabled/u);
   });
 
   it('How is it going? (Full): with one goal the faces come first ("Step 1 of 2"); Save with no words says so and sends nothing', async () => {

@@ -553,7 +553,7 @@ export function EvidenceAdder({
 
   if (steps && step === 1)
     return (
-      <div className="cc-card cc-stack cc-evidence-steps" data-testid="evidence-form" data-step="how">
+      <div className="cc-card cc-stack cc-evidence-steps" data-testid="evidence-form" data-step="how" data-cc-solid="">
         {modes.length ? stepCount(1) : null}
         {forFixedGoal}
         {modeButtons(t('student.work.how'))}
@@ -561,7 +561,7 @@ export function EvidenceAdder({
     );
   if (steps && step === 2 && goalStep)
     return (
-      <div className="cc-card cc-stack cc-evidence-steps" data-testid="evidence-form" data-step="goal">
+      <div className="cc-card cc-stack cc-evidence-steps" data-testid="evidence-form" data-step="goal" data-cc-solid="">
         {stepCount(2)}
         <fieldset className="cc-field">
           <legend className="cc-h2 cc-evidence-steps__question">{t('student.work.which')}</legend>
@@ -588,7 +588,7 @@ export function EvidenceAdder({
 
   const wordsKind = current === 'text' ? 'evidence' : 'caption';
   return (
-    <div className={steps ? 'cc-card cc-stack cc-evidence-steps' : 'cc-card cc-stack'} data-testid="evidence-form" data-step={steps ? 'work' : undefined}>
+    <div className={steps ? 'cc-card cc-stack cc-evidence-steps' : 'cc-card cc-stack'} data-testid="evidence-form" data-step={steps ? 'work' : undefined} data-cc-solid="">
       {steps ? (
         <>
           {stepCount(workStep)}

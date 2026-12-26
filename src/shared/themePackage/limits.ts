@@ -53,7 +53,10 @@ export const MOTION_LIMITS = {
 /** Art and its subtlety. */
 export const ART_LIMITS = {
   decoOpacityMax: 0.6,
+  /** A package's pattern and the drawn (v1) patterns. */
   patternOpacityMax: 0.15,
+  /** A built-in picture theme's tile (S57b): its text contrast is measured on the tile itself (`patternContrastFailures`). */
+  picturePatternOpacityMax: 0.3,
   patternSize: [8, 400] as const,
   /** One SVG picture (a pose, an illustration, the decoration or the pattern tile). */
   svgMaxNodes: 400,

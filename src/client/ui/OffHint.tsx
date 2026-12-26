@@ -9,8 +9,11 @@ import type { MessageKey } from '../../shared/i18n/index.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { IconLock } from './icons.tsx';
 
-/** `you`: the reader owns the switch (a module of one of her own class+subjects). */
-export type OffHintWho = 'admin' | 'adminModules' | 'adminAi' | 'teacher' | 'you';
+/**
+ * `you`: the reader owns the switch (a module of one of her own class+subjects). S56i (D-352): `profile`, the
+ * reader's own account lacks something (an email address); `server`, the server's operator sets it up (mail).
+ */
+export type OffHintWho = 'admin' | 'adminModules' | 'adminAi' | 'teacher' | 'you' | 'profile' | 'server';
 
 const WHO: Record<OffHintWho, MessageKey> = {
   admin: 'offHint.who.admin',
@@ -18,15 +21,19 @@ const WHO: Record<OffHintWho, MessageKey> = {
   adminAi: 'offHint.who.adminAi',
   teacher: 'offHint.who.teacher',
   you: 'offHint.who.you',
+  profile: 'offHint.who.profile',
+  server: 'offHint.who.server',
 };
 
-export function OffHint({ who = 'admin', children, testId }: { who?: OffHintWho; children: ReactNode; testId?: string }) {
+/** `action`: a link to where it is fixed, after the two sentences; its label is a translated phrase of its own (S56i, D-352). */
+export function OffHint({ who = 'admin', children, testId, action }: { who?: OffHintWho; children: ReactNode; testId?: string; action?: ReactNode }) {
   const { t } = useI18n();
   return (
     <p className="cc-off-hint" role="note" data-testid={testId ?? 'off-hint'}>
       <IconLock />
       <span>
         {children} {t(WHO[who])}
+        {action ? <> {action}</> : null}
       </span>
     </p>
   );

@@ -88,9 +88,9 @@ test('a student adds a goal: the bell shows 1, the page lists it, Open goes to t
   await expect(page.getByTestId('teacher-student-goals').getByRole('heading', { name: student.fullName })).toBeVisible();
   await expect(page.getByTestId('bell')).toHaveAttribute('aria-label', 'Notifications');
 
-  // Settings: categories and the daily email (off by default); axe.
+  // Settings: the categories, and a link to the Emails page, where the daily email is (S56i, D-352); axe.
   await page.goto('/teacher/notifications?tab=settings');
-  await expect(page.getByRole('switch', { name: 'Send me a daily email' })).not.toBeChecked();
+  await expect(page.getByTestId('notification-emails').getByRole('link', { name: 'Choose your emails' })).toHaveAttribute('href', '/teacher/emails');
   await expect(page.getByRole('switch', { name: 'New goals' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Avatars changed' })).not.toBeChecked();
   expect(await seriousViolations(page)).toEqual([]);

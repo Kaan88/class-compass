@@ -1,7 +1,7 @@
 /**
  * Teacher class display settings (S13b item 8, D-105) and the teacher's own time's-up clip (D-107).
  * - Class display: theme (live preview of every theme), sounds on/off, volume with a try button,
- *   animations, quote of the day, time's-up announcement (voice / own clip / chime / off) with a try
+ *   animations, Simple look (S56f, D-330: only for a picture theme until S58a), quote of the day, time's-up announcement (voice / own clip / chime / off) with a try
  *   button. Saved at once per change (PUT /api/teacher/classes/:classId/display, audited).
  * - Time's-up clip (profile): record up to 5 s with the microphone (or choose a file), listen, save,
  *   delete. Uploaded through the file pipeline (sniffed, 2 MB).
@@ -19,6 +19,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { showToast } from '../../lib/toast.ts';
 import { announceTimeUp, TIME_UP_CLIP_URL } from '../../modules/lessons/timeUp.ts';
 import { playThemeSound, sounds, themeOf } from '../../themes/index.tsx';
+import { simpleLookApplies } from '../../themes/simpleLook.ts';
 import { Button, buttonClass } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { Select, Toggle } from '../../ui/Fields.tsx';
@@ -32,7 +33,7 @@ export function ClassDisplaySection({ ctx, hasClip }: { ctx: School.MyContext; h
   const qc = useQueryClient();
   const [volume, setVolume] = useState(ctx.soundVolume);
   useEffect(() => setVolume(ctx.soundVolume), [ctx.soundVolume, ctx.classId]);
-  const save = async (patch: Partial<Pick<School.ClassDisplay, 'theme' | 'soundsEnabled' | 'soundVolume' | 'animationsEnabled' | 'quoteEnabled' | 'timeUpSound'>>) => {
+  const save = async (patch: Partial<Pick<School.ClassDisplay, 'theme' | 'soundsEnabled' | 'soundVolume' | 'animationsEnabled' | 'simpleLook' | 'quoteEnabled' | 'timeUpSound'>>) => {
     try {
       await call(School.setClassDisplay, { classId: ctx.classId, ...patch });
       await qc.invalidateQueries({ queryKey: CONTEXTS });
@@ -72,6 +73,9 @@ export function ClassDisplaySection({ ctx, hasClip }: { ctx: School.MyContext; h
         </Button>
       </div>
       <Toggle label={t('classDisplay.animations')} isSelected={ctx.animationsEnabled} onChange={(v) => void save({ animationsEnabled: v })} />
+      {simpleLookApplies(themeOf(ctx.theme)) ? (
+        <Toggle label={t('classDisplay.simpleLook')} description={t('classDisplay.simpleLookHint')} isSelected={ctx.simpleLook} onChange={(v) => void save({ simpleLook: v })} />
+      ) : null}
       <Toggle label={t('classDisplay.quote')} description={t('classDisplay.quoteHint')} isSelected={ctx.quoteEnabled} onChange={(v) => void save({ quoteEnabled: v })} />
       <div className="cc-row" style={{ alignItems: 'flex-end' }}>
         <Select

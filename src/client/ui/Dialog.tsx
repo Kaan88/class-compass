@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Dialog, Heading, Modal as RACModal, ModalOverlay } from 'react-aria-components';
 import { lowerTr } from '../../shared/text/turkish.ts';
 import { clearManualCopy, copyText, useManualCopy } from '../lib/clipboard.ts';
@@ -8,6 +8,29 @@ import { Button } from './Button.tsx';
 import { TextField } from './Fields.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { IconAlert, IconCheck, IconCopy, IconX } from './icons.tsx';
+import { DialogScroll, useOutline } from './OutlineFrame.tsx';
+
+/**
+ * Escape while nothing has the focus. A dialog hears Escape only from inside it, and when a dialog above it closes,
+ * the focus is on the page for one frame before it returns: an Escape in that frame was lost (S57; the frame is longer
+ * where a picture theme draws the board). It goes to the topmost dialog, if that one may be closed so.
+ */
+function useEscapeWithoutFocus(overlay: RefObject<HTMLDivElement | null>, active: boolean, close: () => void) {
+  const latest = useRef(close);
+  useEffect(() => {
+    latest.current = close;
+  });
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.target !== document.body) return;
+      const top = [...document.querySelectorAll('.cc-modal-overlay:not([data-exiting])')].at(-1);
+      if (top && top === overlay.current) latest.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [overlay, active]);
+}
 
 /** Accessible modal dialog (focus trap; Escape / outside press close unless `dismissable` is false). */
 export function Modal({
@@ -20,6 +43,7 @@ export function Modal({
   size = 'normal',
   testId,
   closeButton = false,
+  outsideCloses = true,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,32 +59,47 @@ export function Modal({
   testId?: string;
   /** A Close button next to the title, for long dialogs whose own buttons are at the end (D-139). */
   closeButton?: boolean;
+  /** False for a long editor: a stray touch beside it must not throw the work away (D-355). Escape and Close still close it. */
+  outsideCloses?: boolean;
 }) {
   const { t } = useI18n();
+  const overlay = useRef<HTMLDivElement>(null);
+  useEscapeWithoutFocus(overlay, isOpen && dismissable, () => onOpenChange(false));
   const heading = (
     <Heading slot="title" className="cc-h2">
       {title}
     </Heading>
   );
+  const framed = useOutline() !== null;
+  const dialog = (
+    <Dialog className="cc-dialog" role={role} data-cc-solid="">
+      {closeButton ? (
+        <div className="cc-dialog__head">
+          {heading}
+          <Button size="small" onPress={() => onOpenChange(false)} data-testid="dialog-close">
+            <IconX />
+            {t('common.close')}
+          </Button>
+        </div>
+      ) : (
+        heading
+      )}
+      {children}
+    </Dialog>
+  );
+  // Theme frame (S17a, D-166; picture themes S56b, D-325); not on full-screen views and the drawer.
+  const framable = size === 'normal' || size === 'wide';
   return (
-    <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={dismissable} isKeyboardDismissDisabled={!dismissable} className={`cc-modal-overlay cc-modal-overlay--${size}`}>
-      <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId}>
-        {/* Theme frame (S17a, D-166), drawn inside the dialog's top edge; not on full-screen views. */}
-        {size === 'normal' || size === 'wide' ? <FrameOverlay surface="dialogs" /> : null}
-        <Dialog className="cc-dialog" role={role}>
-          {closeButton ? (
-            <div className="cc-dialog__head">
-              {heading}
-              <Button size="small" onPress={() => onOpenChange(false)} data-testid="dialog-close">
-                <IconX />
-                {t('common.close')}
-              </Button>
-            </div>
-          ) : (
-            heading
-          )}
-          {children}
-        </Dialog>
+    <ModalOverlay ref={overlay} isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={dismissable && outsideCloses} isKeyboardDismissDisabled={!dismissable} className={`cc-modal-overlay cc-modal-overlay--${size}`}>
+      <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId} data-cc-framed={framable && framed ? '' : undefined}>
+        {framable ? (
+          <>
+            <FrameOverlay surface="dialogs" dialogSize={size} />
+            <DialogScroll>{dialog}</DialogScroll>
+          </>
+        ) : (
+          dialog
+        )}
       </RACModal>
     </ModalOverlay>
   );

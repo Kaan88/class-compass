@@ -11,6 +11,8 @@
  * - OAuth protocol endpoints (S14h2, D-160, access class `oauth`): nothing while the switch is off (404, the
  *   authorize step our own error page); with it on they answer without any session and ignore cookies;
  *   the consent endpoints are `account` endpoints and so in the 401 and 423 rows above
+ * - Signed email links (S56i, D-352, access class `emailLink`): no session needed and none used, no CSRF
+ *   header needed; the same answer for an anonymous caller and a signed-in browser
  * Access is checked before input validation, so dummy ids and empty bodies are enough.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -53,14 +55,14 @@ async function expectAll(c: Client, filter: (e: Endpoint) => boolean, status: nu
 describe('permission matrix over all endpoints', () => {
   it('registers a meaningful set of endpoints, each with an access class', () => {
     expect(endpoints.length).toBeGreaterThan(50);
-    for (const e of endpoints) expect(['public', 'classroom', 'teacher', 'admin', 'student', 'user', 'account', 'scorer', 'display', 'mcp', 'oauth']).toContain(e.access);
-    expect([...ACCESS_CLASSES].sort()).toEqual(['account', 'admin', 'classroom', 'display', 'mcp', 'oauth', 'public', 'scorer', 'student', 'teacher', 'user']);
+    for (const e of endpoints) expect(['public', 'classroom', 'teacher', 'admin', 'student', 'user', 'account', 'scorer', 'display', 'mcp', 'oauth', 'emailLink']).toContain(e.access);
+    expect([...ACCESS_CLASSES].sort()).toEqual(['account', 'admin', 'classroom', 'display', 'emailLink', 'mcp', 'oauth', 'public', 'scorer', 'student', 'teacher', 'user']);
     // Every access class is in use, so each is covered by the matrix below.
     for (const a of ACCESS_CLASSES) expect(endpoints.some((e) => e.access === a), a).toBe(true);
   });
 
   it('answers 401 to unauthenticated callers on every non-public endpoint', async () => {
-    await expectAll(new Client(env), (e) => e.access !== 'public' && e.access !== 'mcp' && e.access !== 'oauth', 401);
+    await expectAll(new Client(env), (e) => e.access !== 'public' && e.access !== 'mcp' && e.access !== 'oauth' && e.access !== 'emailLink', 401);
   });
 
   it('answers 403 to teachers on every admin endpoint (ACC-1)', async () => {
@@ -88,8 +90,8 @@ describe('permission matrix over all endpoints', () => {
     expect((await scorer.get('/api/scorer/me')).status).toBe(200);
     expect((await board.get('/api/board')).status).toBe(200);
     // …and nowhere else (the session ending endpoint is left out so the matrix keeps its session).
-    await expectAll(scorer, (e) => e.access !== 'public' && e.access !== 'scorer' && e.access !== 'mcp' && e.access !== 'oauth', 401);
-    await expectAll(board, (e) => e.access !== 'public' && e.access !== 'display' && e.access !== 'mcp' && e.access !== 'oauth', 401);
+    await expectAll(scorer, (e) => e.access !== 'public' && e.access !== 'scorer' && e.access !== 'mcp' && e.access !== 'oauth' && e.access !== 'emailLink', 401);
+    await expectAll(board, (e) => e.access !== 'public' && e.access !== 'display' && e.access !== 'mcp' && e.access !== 'oauth' && e.access !== 'emailLink', 401);
     // Staff sessions do not carry the scorer or board cookie.
     const t = new Client(env);
     await t.login('ayse.teacher');
@@ -176,6 +178,25 @@ describe('permission matrix over all endpoints', () => {
       }
     } finally {
       expect((await a.put('/api/admin/ai-tools', { mcpEnabled: false })).status).toBe(200);
+    }
+  });
+
+  it('signed email links: no session needed or used, no CSRF header, the same answer for everyone (S56i, D-352; THM-14)', async () => {
+    const targets = endpoints.filter((e) => e.access === 'emailLink');
+    expect(targets.map((e) => `${e.method} ${e.path}`).sort()).toEqual(['GET /api/email/stop', 'POST /api/email/stop']);
+    const a = new Client(env);
+    await a.login('root.admin');
+    for (const c of [new Client(env), a]) {
+      const got = await c.get('/api/email/stop?t=not-a-token');
+      expect(got.status).toBe(303);
+      expect(got.headers.location).toBe('/email-stop#t=not-a-token');
+      // An RFC 8058 one-click POST: no CSRF header, a form body, and the client's cookie when it has one (signed
+      // out: none; signed in: the session, which is never read).
+      const cookie = [...c.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+      expect(Boolean(cookie)).toBe(c === a);
+      const posted = await env.app.inject({ method: 'POST', url: '/api/email/stop?t=not-a-token', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, payload: 'List-Unsubscribe=One-Click' });
+      expect(posted.statusCode).toBe(200);
+      expect(posted.json()).toEqual({ ok: true });
     }
   });
 });

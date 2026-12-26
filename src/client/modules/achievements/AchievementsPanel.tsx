@@ -22,7 +22,8 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
 import { queryClient } from '../../lib/queryClient.ts';
 import { showToast, showUndoToast } from '../../lib/toast.ts';
-import { celebrate } from '../../themes/Celebration.tsx';
+import { celebrate, celebrationPlace } from '../../themes/Celebration.tsx';
+import { takeBackCelebration } from '../../themes/celebrationQueue.ts';
 import { playEvent } from '../../themes/index.tsx';
 import { BigButton, Button } from '../../ui/Button.tsx';
 import { IconCheck, IconStar, IconTrophy } from '../../ui/icons.tsx';
@@ -53,7 +54,8 @@ function useClassroomAchievements(contextId: string, lessonId?: string, enabled 
   return useQuery({ queryKey: achievementsKey(contextId, lessonId), queryFn: () => call(classroomAchievements, { contextId, ...(lessonId ? { lessonId } : {}) }), refetchInterval: 30_000, enabled });
 }
 
-type Moment = { badgeId: string; studentIds: string[]; names: string[]; awardIds: string[] };
+/** `opId`: the give it is for (two gives can have the same nameless words). */
+type Moment = { opId: string; badgeId: string; studentIds: string[]; names: string[]; awardIds: string[] };
 
 /** Up to three names are said in the celebration and the undo note; more are counted. */
 const NAMED_MAX = 3;
@@ -92,6 +94,8 @@ function AchievementsSlot({ context, lesson, presentation }: DashboardSlotProps)
     if (!badgeId || !picked.length) return;
     const studentIds = [...picked];
     const withMoment = celebrateOn;
+    // The answer below takes a moment: its names are not for another class or account (S56c, D-326).
+    const place = celebrationPlace();
     // A quiet award gets its own short cue; a celebrated one plays the celebration's fanfare (D-145).
     if (!withMoment) playEvent('achievementGiven');
     const opId = await getOutbox().enqueue('achievements.award', { contextId: context.id, lessonId: lesson.id, achievementId: badgeId, studentIds }, { contextId: context.id, lessonId: lesson.id });
@@ -117,8 +121,8 @@ function AchievementsSlot({ context, lesson, presentation }: DashboardSlotProps)
       offerUndo(badgeId, awarded, awardIds);
       return;
     }
-    setMoment({ badgeId, studentIds: awarded, names: awarded.map(nameOf), awardIds });
-    celebrate(celebrationText(badgeId, awarded.map(nameOf)));
+    setMoment({ opId, badgeId, studentIds: awarded, names: awarded.map(nameOf), awardIds });
+    celebrate(celebrationText(badgeId, awarded.map(nameOf)), { cause: [opId, ...awardIds], place });
   };
 
   /** "Well done, Ilgın Çetin! New badge: Kind helper" (names only for a few students). */
@@ -148,6 +152,7 @@ function AchievementsSlot({ context, lesson, presentation }: DashboardSlotProps)
   };
 
   const undo = (awardIds: string[]) => {
+    takeBackCelebration(...awardIds);
     void getOutbox()
       .enqueue('achievements.undo', { contextId: context.id, lessonId: lesson.id, awardIds }, { contextId: context.id, lessonId: lesson.id })
       .then((opId) => awaitCommand(opId))
@@ -269,7 +274,7 @@ function AchievementsSlot({ context, lesson, presentation }: DashboardSlotProps)
           </div>
         ) : null}
         <DialogActions>
-          <Button onPress={() => (moment ? celebrate(celebrationText(moment.badgeId, moment.names)) : undefined)}>{t('achievements.celebrateAgain')}</Button>
+          <Button onPress={() => (moment ? celebrate(celebrationText(moment.badgeId, moment.names), { cause: [moment.opId, ...moment.awardIds] }) : undefined)}>{t('achievements.celebrateAgain')}</Button>
           <Button variant="primary" onPress={closeMoment} data-testid="achievements-moment-close">
             {t('common.close')}
           </Button>
@@ -313,7 +318,7 @@ function WellDoneStep({ lesson }: { lesson: LessonState }) {
   );
 }
 
-export const achievementsEndStepUi = endStepUi<Record<string, never>>({ key: 'achievementsWellDone', title: 'achievements.wellDoneTitle', initial: () => ({}), Component: WellDoneStep });
+export const achievementsEndStepUi = endStepUi<Record<string, never>>({ key: 'achievementsWellDone', title: 'achievements.wellDoneTitle', audience: 'class', initial: () => ({}), Component: WellDoneStep });
 
 /**
  * S22c (D-177): this lesson's achievements on each classroom student card: a trophy and the number of

@@ -16,7 +16,7 @@ import { makeSoundPack, soundPackProblems } from './sound.ts';
 import { packageColors, parseSceneSvg } from './art.ts';
 import { parseSvg, svgToString, type SvgNode } from './svg.ts';
 import { ILLUSTRATIONS, MASCOT_POSES } from './tokens.ts';
-import { THEME_KEYS } from '../themes.ts';
+import { isThemeKey } from '../themes.ts';
 
 import type { ThemeIssueCode } from './contractParts.ts';
 export { THEME_ISSUE_CODES, type ThemeIssueCode } from './contractParts.ts';
@@ -87,8 +87,10 @@ const utf8Length = (s: string) => new TextEncoder().encode(s).length;
 /**
  * Validates a package given as the file text (preferred: the size and JSON syntax are checked too)
  * or as an already parsed value. Returns the report and, when there are no errors, the package.
+ * `keepsKey`: a built-in key this package may have all the same, because it is already stored under it
+ * (S56g, D-321; the themes service decides). Every other package is refused a built-in key.
  */
-export function validateThemePackage(input: unknown): { report: ThemeReport; pkg: ThemePackage | null } {
+export function validateThemePackage(input: unknown, keepsKey: (key: string) => boolean = () => false): { report: ThemeReport; pkg: ThemePackage | null } {
   const errors: ThemeIssue[] = [];
   const warnings: ThemeIssue[] = [];
   let svgNodes = 0;
@@ -139,7 +141,7 @@ export function validateThemePackage(input: unknown): { report: ThemeReport; pkg
   }
   const pkg = parsed.data;
 
-  if ((THEME_KEYS as readonly string[]).includes(pkg.key)) errors.push({ code: 'KEY_BUILTIN', path: 'key', message: `"${pkg.key}" is a built-in theme; choose another key.`, params: { key: pkg.key } });
+  if (isThemeKey(pkg.key) && !keepsKey(pkg.key)) errors.push({ code: 'KEY_BUILTIN', path: 'key', message: `"${pkg.key}" is a built-in theme; choose another key.`, params: { key: pkg.key } });
 
   for (const f of contrastFailures(packageColors(pkg), pkg.avatar)) {
     errors.push({

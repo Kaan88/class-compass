@@ -27,7 +27,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 
 1. **Follow `docs/CONVENTIONS.md` exactly.** It is short and every rule is there for a reason.
 2. **Erasable TypeScript only** (no `enum`, `namespace`, parameter properties); relative imports end in `.ts` / `.tsx`; `import type` for types.
-3. **Every endpoint is a contract** (`endpoint({ method, path, access, input, output })`) registered with `route()`. Pick the right access class (CONVENTIONS lists all eleven; `teacher`, `admin` and `account` are PIN-gated in classroom mode; `mcp` takes a bearer token only and no other class accepts one); output schemas are allow-lists; check ownership in services with the school policy helpers (`src/server/modules/school/policy.ts`: `assertOwnsContext`, `assertTeachesClass`, and `assertClassWritable` / `assertYearWritable` before any write) and gate module data with `assertModuleEnabled` (school-wide modules: `isModuleAvailable`).
+3. **Every endpoint is a contract** (`endpoint({ method, path, access, input, output })`) registered with `route()`. Pick the right access class (CONVENTIONS lists all twelve; `teacher`, `admin` and `account` are PIN-gated in classroom mode; `mcp` takes a bearer token only and no other class accepts one); output schemas are allow-lists; check ownership in services with the school policy helpers (`src/server/modules/school/policy.ts`: `assertOwnsContext`, `assertTeachesClass`, and `assertClassWritable` / `assertYearWritable` before any write) and gate module data with `assertModuleEnabled` (school-wide modules: `isModuleAvailable`).
 4. **Classroom writes go through outbox commands**; important edits write `audit()` in the same transaction; time comes from `ctx.now()`; take a user id from the actor with `actorUserId(ctx.actor)`, because an AI tool acts as `{ type: 'mcp', … }`.
 5. **Every string in English and Turkish** (`en.ts` and `tr.ts` of the right dictionary: the main one only for what the student page shows, otherwise `areas/staff/` or an area file, D-182; natural Turkish, not word-for-word). No literal text in JSX.
 6. **Colours only as semantic tokens** (`var(--cc-*)`); never branch on a theme key; status never by colour alone; touch targets ≥ `var(--cc-touch)`; respect reduced motion and the sound switches.
@@ -44,6 +44,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 | A new module (server and client manifests, scaffold, checklist) | `docs/EXTENDING.md` → "Add a module" |
 | A box or dock button on the classroom board | EXTENDING → client manifest `dashboardSlots`; CONVENTIONS → "Classroom board" |
 | A step in Start or End Lesson | EXTENDING → `startSteps` / `endSteps` (server and client) |
+| An email the app sends (a new kind, a switch, the stop link) | CONVENTIONS → HTTP API, "Emails" (`EMAIL_KINDS` in `src/shared/emails.ts`, `mayEmail` in `src/server/lib/emails.ts`; D-352) |
 | Something a teacher should be notified about | EXTENDING → `notificationSink`; CONVENTIONS → "Teacher notifications" (`notify()` from `src/server/lib/notify.ts`) |
 | An item on the classroom student card | EXTENDING → `classroomCard`; CONVENTIONS → "Classroom student card" |
 | A teacher page in the menu | EXTENDING → client manifest `teacherPages` (`group`, `setupTab`, `module`) |
@@ -64,12 +65,13 @@ disagree, the doc in `docs/` wins (and fix this file).
 | `npm run build` | Build the client and check the student page size budget (must pass). |
 | `npm run size:student` | After `npm run build`: list each file the student page loads with its gzip size (it reads `dist/client`). |
 | `npx playwright test e2e/<spec>.ts` | One end-to-end spec; `npx playwright test` runs them all (both projects). |
-| `npm run dev` | Server and Vite client (needs `.env` from `.env.example`, `npm run db:migrate`, `npm run seed:demo`). |
+| `npm run dev` | Server and Vite client (needs `.env` from `env.example`, `npm run db:migrate`, `npm run seed:demo`). |
 | `npm run db:generate -- --name <stage_desc>` | Generate a migration after a schema change (in a stage: only after your final rebase, Stage workflow step 4); check that SQLite table rebuilds do not cascade-delete data; commit the SQL and `drizzle/meta`. |
 | `npm run new:module -- <key>` / `npm run new:theme -- <key>` | Scaffolds (`docs/EXTENDING.md`). |
 | `npm run docs:theming` | Regenerate the token table and limits in `docs/THEMING.md` and `docs/theme-package.schema.json` (drift-tested). |
 | `npm run docs:theme-examples` | Regenerate `docs/examples/<key>.theme.json` from the built-in themes (served to AI tools; drift-tested). |
 | `npm run gen:avatar-layers -- <folder>` | Regenerate the avatar layer WebP files and `layers.json` from the owner's PNG folder with its `manifest.json` (S53, D-309). |
+| `npm run gen:theme-pictures -- --theme <key> --from <art folder>` | Write a built-in theme's slot pictures (WebP) from its art, checked against the slot table (S56e, D-329; EXTENDING → "Theme pictures"). |
 | `npm run gen:word-lists -- --scowl <dir> --zemberek <dir>` | Regenerate the larger word lists of the student text check from the pinned SCOWL and Zemberek-NLP files (D-198; download steps in `scripts/word-lists.ts`). |
 | `npm run docs:screenshots`, `npm run usability:screens` | Guide screenshots and the usability screen crawl (separate Playwright configs). |
 | `npm run test:visual` / `npm run test:visual:update` | Pixel-diff visual baseline of 19 screens against `e2e/visual-baselines/win32/` (D-189); update only after looking at the diff (OPERATIONS → "Visual baseline"). |

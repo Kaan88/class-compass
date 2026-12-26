@@ -3,15 +3,15 @@
  * which requests it answers, that it never caches or answers an API request, how it versions its
  * caches, and how the build turns it into a classic script with the build's file list.
  */
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
-import { buildIdOf, MASCOT_PICTURE, precacheList, workerScript } from '../../scripts/appWorker.ts';
+import { CARRY_TIMEOUT_MS, cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
+import { buildIdOf, inlinedPictures, precacheList, THEME_PRECACHE_LIMIT, themePictureList, workerScript } from '../../scripts/appWorker.ts';
 import { isQuietMoment, pageBuild } from '../../src/client/lib/appWorker.ts';
+import { FakeCache, FakeCaches, fakeScope, ORIGIN } from './appWorkerFakes.ts';
 
-const ORIGIN = 'https://school.example.org';
 const req = (path: string, mode = 'cors', method = 'GET') => ({ url: `${ORIGIN}${path}`, method, mode });
 
 describe('caching rules (D-190)', () => {
@@ -75,64 +75,6 @@ describe('caching rules (D-190)', () => {
 });
 
 // ---------------------------------------------------------------- the worker with fake caches
-class FakeCache {
-  store = new Map<string, Response>();
-  async match(r: Request | string) {
-    const hit = this.store.get(typeof r === 'string' ? new URL(r, ORIGIN).href : r.url);
-    return hit ? hit.clone() : undefined;
-  }
-  async put(r: Request | string, res: Response) {
-    this.store.set(typeof r === 'string' ? new URL(r, ORIGIN).href : r.url, res);
-  }
-  async addAll(rs: Request[]) {
-    for (const r of rs) await this.put(r, await fetch(r));
-  }
-}
-class FakeCaches {
-  all = new Map<string, FakeCache>();
-  async open(name: string) {
-    if (!this.all.has(name)) this.all.set(name, new FakeCache());
-    return this.all.get(name)!;
-  }
-  async keys() {
-    return [...this.all.keys()];
-  }
-  async delete(name: string) {
-    return this.all.delete(name);
-  }
-}
-
-type Handler = (e: any) => void;
-function fakeScope() {
-  const handlers = new Map<string, Handler>();
-  const scope = {
-    location: { origin: ORIGIN },
-    skipWaiting: vi.fn(async () => undefined),
-    clients: { claim: vi.fn(async () => undefined), get: async (id: string) => (id ? { url: `${ORIGIN}${id}` } : undefined) },
-    addEventListener: (type: string, fn: Handler) => handlers.set(type, fn),
-  };
-  const lifecycle = async (type: 'install' | 'activate') => {
-    const waits: Promise<unknown>[] = [];
-    handlers.get(type)!({ waitUntil: (p: Promise<unknown>) => waits.push(p) });
-    await Promise.all(waits);
-  };
-  /**
-   * Dispatch a fetch; resolves to the response, or null when the worker did not answer. `client` is
-   * the path of the page that asks (the fake `clients.get` takes the path as the client id).
-   */
-  const fetchEvent = async (path: string, mode: RequestMode | 'navigate' = 'cors', client = '') => {
-    let answer: Promise<Response> | null = null;
-    const waits: Promise<unknown>[] = [];
-    const request = { url: `${ORIGIN}${path}`, method: 'GET', mode } as unknown as Request;
-    handlers.get('fetch')!({ request, clientId: client, respondWith: (r: Promise<Response>) => (answer = Promise.resolve(r)), waitUntil: (p: Promise<unknown>) => waits.push(p) });
-    const answered = answer as Promise<Response> | null;
-    const res = answered ? await answered : null;
-    await Promise.all(waits);
-    return res;
-  };
-  return { scope, lifecycle, fetchEvent, handlers };
-}
-
 const CSP = "default-src 'self'; frame-ancestors 'none'";
 const page = (build: string) =>
   new Response(`<html><head><meta name="cc-build" content="${build}" /></head></html>`, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'x-frame-options': 'DENY' } });
@@ -142,7 +84,7 @@ describe('the worker (fake caches, D-190)', () => {
     vi.unstubAllGlobals();
   });
 
-  function setup(build = 'b1') {
+  function setup(build = 'b1', themePictures: readonly string[] = []) {
     const caches = new FakeCaches();
     let online = true;
     const fetched: string[] = [];
@@ -163,7 +105,7 @@ describe('the worker (fake caches, D-190)', () => {
       }
     });
     const w = fakeScope();
-    installWorker(w.scope as never, build, ['/assets/main-1.js', '/assets/app-1.css']);
+    installWorker(w.scope as never, build, ['/assets/main-1.js', '/assets/app-1.css'], themePictures);
     return { caches, w, fetched, setOnline: (v: boolean) => (online = v) };
   }
 
@@ -249,6 +191,146 @@ describe('the worker (fake caches, D-190)', () => {
     expect(await (await w.fetchEvent('/assets/student-7-shared.js', 'cors', '/classroom'))!.text()).toContain('student-7-shared');
   });
 
+  describe('theme pictures of the older caches (S56e, D-329)', () => {
+    const image = (body: string, init: ResponseInit = {}) => new Response(body, { status: 200, headers: { 'content-type': 'image/webp' }, ...init });
+    const A = '/assets/pose-a.webp';
+    const B = '/assets/pose-b.webp';
+    const paths = (c: FakeCache) => [...c.store.keys()].map((u) => u.slice(ORIGIN.length)).sort();
+    const INSTALLED = ['/', '/assets/app-1.css', '/assets/main-1.js'];
+    /** The new worker b2 installed beside an old cache that holds `entries`. */
+    async function update(entries: Record<string, Response>, pictures: string[]) {
+      const s = setup('b2', pictures);
+      const old = await s.caches.open('cc-app-b1');
+      for (const [p, r] of Object.entries(entries)) await old.put(p, r);
+      await s.w.lifecycle('install');
+      return { ...s, old, cache: s.caches.all.get(cacheNameOf('b2'))!, installRequests: s.fetched.length };
+    }
+    const cleanedUp = async (s: Awaited<ReturnType<typeof update>>) => {
+      expect(await s.caches.keys()).toEqual([cacheNameOf('b2')]);
+      expect(s.w.scope.clients.claim).toHaveBeenCalledOnce();
+    };
+
+    it('takes over those of the new build without a download, and nothing else', async () => {
+      const s = await update({ [A]: image('a'), '/assets/gone.webp': image('not in the new build'), '/assets/old-main.js': new Response('js') }, [A, B]);
+      await s.w.lifecycle('activate');
+      expect(paths(s.cache)).toEqual([...INSTALLED, A].sort());
+      expect(await (await s.cache.match(A))!.text()).toBe('a');
+      expect(s.fetched).toHaveLength(s.installRequests);
+      await cleanedUp(s);
+    });
+
+    it('takes over only real pictures, and never replaces an installed file', async () => {
+      const html = '/assets/html.webp', missing = '/assets/missing.webp', untyped = '/assets/untyped.webp', installed = '/assets/main-1.js';
+      const s = await update({ [html]: page('b1'), [missing]: image('x', { status: 404 }), [untyped]: new Response(new Uint8Array(3)), [installed]: image('old'), [A]: image('a') }, [html, missing, untyped, installed, A]);
+      await s.w.lifecycle('activate');
+      expect(paths(s.cache)).toEqual([...INSTALLED, A].sort());
+      expect(await (await s.cache.match(installed))!.text()).toContain('main-1.js');
+      await cleanedUp(s);
+    });
+
+    it('looks further when one older cache holds a bad answer', async () => {
+      const s = await update({ [A]: page('b1') }, [A]);
+      await (await s.caches.open('cc-app-b0')).put(A, image('good'));
+      await s.w.lifecycle('activate');
+      expect(await (await s.cache.match(A))!.text()).toBe('good');
+      await cleanedUp(s);
+    });
+
+    it('a copy that fails (storage full, a broken entry) still activates, cleans up and keeps the rest', async () => {
+      const s = await update({ [A]: image('a'), [B]: image('b'), '/assets/pose-c.webp': image('c') }, [A, B, '/assets/pose-c.webp']);
+      const put = s.cache.put.bind(s.cache);
+      vi.spyOn(s.cache, 'put').mockImplementation(async (r, res) => {
+        if (r === A) throw new DOMException('full', 'QuotaExceededError');
+        return put(r, res);
+      });
+      const match = s.old.match.bind(s.old);
+      vi.spyOn(s.old, 'match').mockImplementation(async (r) => {
+        if (r === B) throw new Error('broken entry');
+        return match(r);
+      });
+      await s.w.lifecycle('activate');
+      expect(paths(s.cache)).toEqual([...INSTALLED, '/assets/pose-c.webp'].sort());
+      await cleanedUp(s);
+    });
+
+    it('an older cache that cannot be opened, or deleted, does not stop activation', async () => {
+      const s = await update({ [A]: image('a') }, [A]);
+      const open = s.caches.open.bind(s.caches);
+      vi.spyOn(s.caches, 'open').mockImplementation(async (name) => {
+        if (name === 'cc-app-b1') throw new Error('cannot open');
+        return open(name);
+      });
+      await s.w.lifecycle('activate');
+      await cleanedUp(s);
+      const t = await update({ [A]: image('a') }, [A]);
+      vi.spyOn(t.caches, 'delete').mockRejectedValue(new Error('cannot delete'));
+      await t.w.lifecycle('activate');
+      expect(paths(t.cache)).toEqual([...INSTALLED, A].sort());
+      expect(t.w.scope.clients.claim).toHaveBeenCalledOnce();
+    });
+
+    it('a build without theme pictures opens no cache to activate, so slow storage holds nothing up', async () => {
+      const s = await update({ [A]: image('a') }, []);
+      const open = vi.spyOn(s.caches, 'open');
+      await s.w.lifecycle('activate');
+      expect(open).not.toHaveBeenCalled();
+      expect(paths(s.cache)).toEqual(INSTALLED);
+      await cleanedUp(s);
+    });
+
+    it('a copy that starts after its time limit does not make the deleted caches again', async () => {
+      const s = await update({ [A]: image('a') }, [A]);
+      const open = s.caches.open.bind(s.caches);
+      let ready = () => {};
+      vi.spyOn(s.caches, 'open').mockImplementation(async (name) => {
+        if (name === cacheNameOf('b2')) await new Promise<void>((r) => (ready = r));
+        return open(name);
+      });
+      vi.useFakeTimers();
+      try {
+        const done = s.w.lifecycle('activate');
+        await vi.advanceTimersByTimeAsync(CARRY_TIMEOUT_MS);
+        await done;
+        ready();
+        await vi.advanceTimersByTimeAsync(10);
+      } finally {
+        vi.useRealTimers();
+      }
+      await cleanedUp(s);
+    });
+
+    it('a copy that hangs holds activation up only until its time limit', async () => {
+      const s = await update({ [A]: image('a') }, [A]);
+      vi.spyOn(s.old, 'match').mockImplementation(() => new Promise(() => undefined));
+      vi.useFakeTimers();
+      try {
+        const done = s.w.lifecycle('activate');
+        await vi.advanceTimersByTimeAsync(CARRY_TIMEOUT_MS - 1);
+        expect(s.caches.all.has('cc-app-b1')).toBe(true);
+        expect(s.w.scope.clients.claim).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await cleanedUp(s);
+        await done;
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(paths(s.cache)).toEqual(INSTALLED);
+    });
+  });
+
+  it('passes on but never stores the HTML page the server sends for a missing file (S56e review)', async () => {
+    const { caches, w } = setup();
+    await w.lifecycle('install');
+    const file = '/assets/pose-a.webp';
+    vi.stubGlobal('fetch', async () => page('b1'));
+    expect(await (await w.fetchEvent(file, 'no-cors', '/classroom'))!.text()).toContain('<html>');
+    expect(caches.all.get(cacheNameOf('b1'))!.store.has(`${ORIGIN}${file}`)).toBe(false);
+    // Once the file is there, it is stored.
+    vi.stubGlobal('fetch', async () => new Response('picture', { status: 200, headers: { 'content-type': 'image/webp' } }));
+    expect(await (await w.fetchEvent(file, 'no-cors', '/classroom'))!.text()).toBe('picture');
+    expect(caches.all.get(cacheNameOf('b1'))!.store.has(`${ORIGIN}${file}`)).toBe(true);
+  });
+
   it('fills the cache with a built file on first use', async () => {
     const { caches, w } = setup();
     await w.lifecycle('install');
@@ -284,26 +366,48 @@ describe('the build of the worker (D-190)', () => {
     expect(precacheList(bundle)).toEqual(['/assets/School-1.js', '/assets/app-1.css', '/assets/main-1.js', '/assets/vendor-1.js']);
   });
 
-  it('precaches the picture mascots (S52), whatever else is an asset', () => {
-    const withPictures = {
-      ...bundle,
-      'assets/compy-celebrate-AbC123.webp': { type: 'asset' as const, fileName: 'assets/compy-celebrate-AbC123.webp' },
-      'assets/yildiz-sleepy-Zz9.webp': { type: 'asset' as const, fileName: 'assets/yildiz-sleepy-Zz9.webp' },
-      'assets/other-1.webp': { type: 'asset' as const, fileName: 'assets/other-1.webp' },
-    };
-    const list = precacheList(withPictures);
-    expect(list).toContain('/assets/compy-celebrate-AbC123.webp');
-    expect(list).toContain('/assets/yildiz-sleepy-Zz9.webp');
-    expect(list).not.toContain('/assets/other-1.webp');
+  const picture = (source: string, bytes = 1000, hash = 'Ab1_x') => {
+    const fileName = `assets/${source.slice(source.lastIndexOf('/') + 1).replace(/\.webp$/u, '')}-${hash}.webp`;
+    return { [fileName]: { type: 'asset' as const, fileName, originalFileNames: [source], source: new Uint8Array(bytes) } };
+  };
+  const pictures = (list: string[]) => list.filter((f) => f.endsWith('.webp'));
+
+  it('precaches all 15 poses of the S52 mascots while v1 themes and packages draw them, whatever else is an asset', () => {
+    const poses = ['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'];
+    // Compy's are Explorer's own pictures since S57a: a package based on Explorer, or with `mascotFrom`, still draws all five.
+    const names = [...poses.map((p) => `explorer/pictures/mascot.${p}`), ...['findik', 'yildiz'].flatMap((m) => poses.map((p) => `mascots/${m}-${p}`))];
+    expect(names).toHaveLength(15);
+    const themes = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes');
+    for (const n of names) expect(existsSync(join(themes, `${n}.webp`)), n).toBe(true);
+    expect(readdirSync(join(themes, 'mascots')).filter((f) => f.endsWith('.webp')).sort(), 'no other v1 mascot').toEqual(names.filter((n) => n.startsWith('mascots/')).map((n) => `${n.slice('mascots/'.length)}.webp`).sort());
+    const withMascots = Object.assign({ ...bundle }, ...names.map((n) => picture(`src/client/themes/${n}.webp`)), picture('src/client/themes/explorer/pictures/texture.webp'), picture('src/client/themes/flags/tr-wave-96.webp'), picture('src/client/other.webp'));
+    expect(pictures(precacheList(withMascots))).toEqual(names.map((n) => `/assets/${n.slice(n.lastIndexOf('/') + 1)}-Ab1_x.webp`).sort());
   });
 
-  it('the mascot precache pattern covers every picture file in the mascots folder (drift)', () => {
-    const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
-    const files = readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files.length).toBeGreaterThan(0);
-    for (const f of files) expect(MASCOT_PICTURE.test(`assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`), f).toBe(true);
+  it('precaches the critical set of every picture theme, told apart by source path, and none of its other pictures (S56e, D-329)', () => {
+    const themes = ['arena', 'deepsea'];
+    const critical = ['scene.back', 'pattern', 'frame.cornerAccent', 'mascot.idle'];
+    const other = ['scene.strip', 'texture', 'topBand', 'mascot.cheer', 'illustration.endLesson', 'counter.empty', 'ambient.sprites.0', 'celebration.sprites.3'];
+    const all = Object.assign({ ...bundle }, ...themes.flatMap((t) => [...critical, ...other].map((s) => picture(`src/client/themes/${t}/pictures/${s}.webp`, 1000, t))));
+    expect(pictures(precacheList(all))).toEqual(themes.flatMap((t) => critical.map((s) => `/assets/${s}-${t}.webp`)).sort());
+    // The list a new worker keeps from the older caches has all of them, and no other picture.
+    expect(themePictureList(Object.assign(all, picture('src/client/themes/mascots/compy-idle.webp'), picture('src/client/other.webp')))).toEqual(themes.flatMap((t) => [...critical, ...other].map((s) => `/assets/${s}-${t}.webp`)).sort());
+    // A critical picture whose bytes equal another file's shares one built file, named after either.
+    const shared = { type: 'asset' as const, fileName: 'assets/texture-same.webp', originalFileNames: ['src/client/themes/arena/pictures/texture.webp', 'src/client/themes/arena/pictures/pattern.webp'] };
+    expect(precacheList({ ...bundle, [shared.fileName]: shared })).toContain('/assets/texture-same.webp');
   });
 
+  it('refuses a build whose critical pictures together outgrow the precache limit (D-329)', () => {
+    const six = (bytes: number) => Object.assign({ ...bundle }, ...['a', 'b', 'c', 'd', 'e', 'f'].map((t) => picture(`src/client/themes/${t}/pictures/scene.back.webp`, bytes, t)));
+    expect(pictures(precacheList(six(THEME_PRECACHE_LIMIT / 6)))).toHaveLength(6);
+    expect(() => precacheList(six(THEME_PRECACHE_LIMIT / 6 + 1))).toThrow(/over the precache limit/u);
+  });
+
+  it('finds a WebP inlined into a script or a stylesheet (S56e, D-329)', () => {
+    expect(inlinedPictures(bundle)).toEqual([]);
+    const uri = 'data:image/webp;base64,UklGRg==';
+    expect(inlinedPictures({ ...bundle, 'assets/x.js': { ...chunk('assets/x.js', 'x'), code: `const a="${uri}"` }, 'assets/x.css': { type: 'asset', fileName: 'assets/x.css', source: `a{background:url(${uri})}` } })).toEqual(['assets/x.js', 'assets/x.css']);
+  });
   it('precaches the lazy avatar renderer and every packaged avatar layer, including all 24 S55 straps', () => {
     const dir = join(import.meta.dirname, '..', '..', 'src', 'client', 'avatars', 'layers');
     const pictures = readdirSync(dir).filter((f) => f.endsWith('.webp')).map((f) => `assets/${f.replace(/\.webp$/u, '')}-Ab1_x.webp`);
@@ -331,10 +435,11 @@ describe('the build of the worker (D-190)', () => {
   it('is a classic script with the build id and file list, without exports or types', async () => {
     const { readFileSync } = await import('node:fs');
     const { WORKER_SOURCE } = await import('../../scripts/appWorker.ts');
-    const code = await workerScript(readFileSync(WORKER_SOURCE, 'utf8'), 'abc', ['/assets/main-1.js']);
+    const code = await workerScript(readFileSync(WORKER_SOURCE, 'utf8'), 'abc', ['/assets/main-1.js'], ['/assets/pose-a.webp']);
     expect(code).not.toMatch(/^export /mu);
     expect(code).toContain('const CC_BUILD_ID = "abc";');
     expect(code).toContain('const CC_PRECACHE = ["/assets/main-1.js"];');
+    expect(code).toContain('const CC_THEME_PICTURES = ["/assets/pose-a.webp"];');
     // Runs as a classic script: it installs its listeners on `self`.
     const types: string[] = [];
     const self = { location: { origin: ORIGIN }, addEventListener: (t: string) => types.push(t), clients: {}, skipWaiting: () => undefined };

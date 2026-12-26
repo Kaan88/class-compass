@@ -26,7 +26,8 @@ import { getDisplay, setDisplay } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { topBarSlots, type TopBarSlotKey } from '../modules/classroomHooks.ts';
 import type { ClassroomContext } from '../modules/types.ts';
-import { playEvent, SELF_UNLOCK_ATTR, sounds, useSoundStatus, type SoundSnapshot, type SoundStatus } from '../themes/index.tsx';
+import { playEvent, SELF_UNLOCK_ATTR, sounds, useDecoLevel, useSoundStatus, type SoundSnapshot, type SoundStatus } from '../themes/index.tsx';
+import { TopBand } from '../themes/TopBand.tsx';
 import { Button } from './Button.tsx';
 import { FrameOverlay } from './Frame.tsx';
 import { lockNow } from '../lib/session.ts';
@@ -39,7 +40,7 @@ function Slot({ slot, context }: { slot: TopBarSlotKey; context: ClassroomContex
   const list = topBarSlots(slot);
   if (!list.length) return null;
   return (
-    <div className={`cc-topbar__slot cc-topbar__slot--${slot}`} data-testid={`topbar-${slot}`}>
+    <div className={`cc-topbar__slot cc-topbar__slot--${slot}`} data-testid={`topbar-${slot}`} data-cc-solid="">
       {list.map(({ key, Component }) => (
         <Component key={key} context={context} locale={locale} />
       ))}
@@ -179,6 +180,7 @@ export function ClassroomTopBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const wide = useWideEnough();
+  const bandFill = useDecoLevel() === 'full';
   /**
    * The PIN was accepted: open the editor only where it can show (a lesson board of this class, a wide
    * enough window); otherwise lock again at once, so the unlock never outlives the editor (PIN-1). If the
@@ -189,10 +191,12 @@ export function ClassroomTopBar({
     else void lockNow().catch(() => undefined);
   };
   return (
-    <header className="cc-topbar cc-classroom-bar" aria-label={t('classroom.activeClass')}>
+    <header className="cc-topbar cc-classroom-bar" data-band-fill={bandFill ? '' : undefined} aria-label={t('classroom.activeClass')}>
       {/* Theme frame (S17a, D-166): decorative, outside the bar's content. */}
       <FrameOverlay surface="topBar" />
-      <div className="cc-classroom-bar__class">
+      {/* A picture theme's band, only in the measured free zone (S56c, D-326). */}
+      <TopBand />
+      <div className="cc-classroom-bar__class" data-cc-solid="">
         {context ? (
           <>
             <span className="cc-classroom-bar__name" data-testid="class-banner-class">
@@ -215,7 +219,7 @@ export function ClassroomTopBar({
       </div>
       {context ? <Slot slot="quote" context={context} /> : null}
       {context ? (
-        <div className="cc-classroom-bar__when">
+        <div className="cc-classroom-bar__when" data-cc-solid="">
           <time className="cc-classroom-bar__date" data-testid="topbar-date">
             <span>{dayLabel}</span> <span>{dateLabel}</span>
           </time>
@@ -225,7 +229,7 @@ export function ClassroomTopBar({
           <Slot slot="weather" context={context} />
         </div>
       ) : null}
-      <div className="cc-classroom-bar__tools">
+      <div className="cc-classroom-bar__tools" data-cc-solid="">
         <SoundChip status={sound.status} />
         <DialogTrigger isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
           <Button data-testid="classroom-settings">
@@ -233,7 +237,7 @@ export function ClassroomTopBar({
             {t('classroom.displaySettings')}
           </Button>
           <Popover placement="bottom end" className="cc-popover" data-testid="classroom-settings-popover">
-            <Dialog className="cc-popover__body" aria-label={t('classroom.displaySettings')}>
+            <Dialog className="cc-popover__body" aria-label={t('classroom.displaySettings')} data-cc-solid="">
               {langs.length > 1 ? (
                 <div className="cc-stack cc-popover__group">
                   <span className="cc-field__label" id="cc-settings-lang">

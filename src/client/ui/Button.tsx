@@ -18,7 +18,8 @@ export const buttonClass = (variant: ButtonVariant = 'secondary', size: ButtonSi
 /** Touch-first button (React Aria handles press on touch, mouse, keyboard; no hover reliance). */
 export function Button({ variant = 'secondary', size = 'md', className = '', children, ...rest }: ButtonProps) {
   return (
-    <RACButton {...rest} className={buttonClass(variant, size, className)}>
+    // S56a (D-320): a control is solid: nothing decorative is placed under it.
+    <RACButton data-cc-solid="" {...rest} className={buttonClass(variant, size, className)}>
       {children}
     </RACButton>
   );

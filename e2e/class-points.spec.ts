@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import sharp from 'sharp';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, ensurePin, login, settled } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const context3A = async (page: Page) =>
@@ -63,7 +63,7 @@ async function openGiveScreen(page: Page, testId = 'dock-classPoints') {
   await button.click();
   const view = page.getByTestId('dock-view-classPoints');
   await expect(view).toBeVisible();
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   return view;
 }
 
@@ -122,7 +122,7 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
     await enterBoard(d);
     // S46 (D-242): the corner is kept while Class Points is on, whatever the totals; the boxes before anything is given.
     await expect(d.locator('.cc-student-grid')).toHaveAttribute('data-corner', '');
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     const before = await boardBoxes(d);
     // CPT-9 (D-226): one button, named after both; the Achievements button is gone while Class Points is on.
     await expect(d.getByTestId('dock-classPoints')).toContainText(/Points and achievements/);
@@ -235,7 +235,7 @@ test('one Points and achievements button: give plus and minus points, Undo, Ever
       const px = (l: typeof tag) => l.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
       expect(await px(tag)).toBeGreaterThanOrEqual(0.8 * (await px(card.getByTestId('student-card-name'))));
     }
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     expectSameBoxes(before, await boardBoxes(d), 'cards and + buttons while the lines show');
     // The band never covers the + button, and a tap on the + while the band shows records a reminder.
     const add = card.locator('.cc-student-card__add');
@@ -373,7 +373,7 @@ test('CPT-12: a character step opens its picture from the giving display; taking
     // The celebrating board offers the choice too (the child may walk up to it); untouched, its card still closes by itself (D-223 second review).
     await expect(remote.getByRole('button', { name: 'Choose now', exact: true })).toBeVisible();
     await expect(remote.getByRole('button', { name: 'Later', exact: true })).toBeVisible();
-    await display.p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(display.p);
     await axe(display.p, 'step-celebration');
     await local.getByRole('button', { name: 'Choose now', exact: true }).click();
     await expect(local.getByRole('heading', { name: 'Choose a character', exact: true })).toBeFocused();
@@ -567,7 +567,7 @@ test('S46 fourth review (D-242): on the card of a Late child the "just got" band
     await login(d, 'english');
     await enterBoard(d);
     await expect(d.locator('.cc-att-chip[data-status="late"]')).toHaveCount(late.length);
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     const before = await boardBoxes(d);
     const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
     const lessonId = active.find((l) => l.contextId === ctx.id)!.lessonId;
@@ -576,7 +576,7 @@ test('S46 fourth review (D-242): on the card of a Late child the "just got" band
     const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: plus.id, ruleValue: plus.value, studentIds: roster.map((s) => s.id) } }] });
     expect(given.body.results[0].ok, JSON.stringify(given.body.results[0])).toBe(true);
     await expect(d.locator('.cc-student-card > .cc-student-card__just-got')).toHaveCount(roster.length);
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     /** On every Late card: the band and the chip apart, the signed value seen whole in the band, the band beside the + button. */
     const lateCards = () =>
       d.locator('.cc-student-card').evaluateAll((cards) =>
@@ -602,7 +602,7 @@ test('S46 fourth review (D-242): on the card of a Late child the "just got" band
     await expect.poll(lateCards, { timeout: 3_000 }).toEqual([]);
     expectSameBoxes(before, await boardBoxes(d), 'cards and + buttons while the bands show');
     await d.setViewportSize({ width: 1280, height: 720 });
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     await expect.poll(lateCards, { timeout: 3_000 }).toEqual([]);
   } finally {
     await context.close();
@@ -638,7 +638,7 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
     await expect(d.locator('.cc-student-card').first()).toBeVisible();
     await expect(d.locator('.cc-student-card__count')).toHaveCount(0);
     await expect(d.locator('.cc-att-chip[data-status="late"]')).toHaveCount(2);
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     const before = await boardBoxes(d);
     const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ contextId: string; lessonId: string }>;
     const lessonId = active.find((l) => l.contextId === ctx.id)!.lessonId;
@@ -647,7 +647,7 @@ for (const className of ['3-B', '4-C'] as const) test(`S46 review (D-242): with 
     const given = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'classPoints.give', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId, ruleId: plus.id, ruleValue: plus.value, studentIds: roster.map((s) => s.id) } }] });
     expect(given.body.results[0].ok, JSON.stringify(given.body.results[0])).toBe(true);
     await expect(d.locator('.cc-student-card > .cc-student-card__just-got')).toHaveCount(roster.length);
-    await d.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(d);
     // The widest value a rule gives (RULE_VALUE_MAX 10) on every line; then every name line, the tag and the card against it.
     const problems = await d.locator('.cc-student-card').evaluateAll((cards) =>
       cards.flatMap((card) => {
@@ -1026,7 +1026,7 @@ test('reward steps (S38b, D-221, D-222, D-224): the editor, a step reached on an
     const cele = display.p.getByTestId('step-celebration');
     await expect(cele).toBeVisible({ timeout: 30_000 });
     await expect(cele.getByTestId('step-celebration-text')).toContainText(`${top.fullName} reached ${target} ${target === 1 ? "point" : "points"}!`);
-    await display.p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled(display.p);
     const celeAxe = await new AxeBuilder({ page: display.p }).include('[data-testid="step-celebration"]').analyze();
     expect(celeAxe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await cele.getByTestId('step-celebration-ok').click();

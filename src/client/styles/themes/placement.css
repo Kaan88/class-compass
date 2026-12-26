@@ -1,0 +1,226 @@
+/*
+ * Theming 2 engine: placement (S56c, D-326, D-327; THM-8). The top band in the measured free zone,
+ * celebrations in the largest free rectangle or the short moment with the `celebration-scrim` token,
+ * bursts and the picture ambient. Nothing decorative over or under an element marked `data-cc-solid`
+ * (S56a): the places come from measuring (`domain/themePlacement.ts`), never from this file.
+ * Owned by S56c (brief 5.3). This file is imported before app.css's own rules, so a rule that changes one
+ * of them names two classes.
+ */
+
+/* At Full a picture theme's top bar has a fill token of its own (the surface colour unless a built-in sets it): the
+   ground of the band picture. Calm and Balanced draw no band and keep the surface. */
+.cc-topbar.cc-classroom-bar[data-band-fill] {
+  background: var(--cc-band);
+}
+.cc-classroom-bar:has(> .cc-top-band) {
+  position: relative;
+  isolation: isolate;
+}
+/* The picture's decoration is in its right quarter: it keeps its right edge and the bar's height. */
+.cc-top-band {
+  position: absolute;
+  inset-block: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--cc-pic-topBand) right center / auto 100% no-repeat;
+  /* Only the opacity counts in a mask: any opaque colour. */
+  mask-image: linear-gradient(to right, transparent, var(--cc-text) var(--cc-band-fade), var(--cc-text) calc(100% - var(--cc-band-fade)), transparent);
+}
+.cc-top-band[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ celebration of a picture theme */
+.cc-celebration.cc-celebration--picture {
+  display: block;
+  padding: 0;
+  background: transparent;
+  /* It comes once and goes once (`data-leaving`), however many celebrations it shows meanwhile. */
+  animation: cc-celebration-in 170ms ease-in 1 both;
+}
+.cc-celebration.cc-celebration--picture[data-leaving] {
+  animation: cc-celebration-out var(--cc-celebration-out) ease-out 1 both;
+}
+@keyframes cc-celebration-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cc-celebration-out {
+  to {
+    opacity: 0;
+  }
+}
+/* No free place: one even scrim over the whole screen, the theme's own dark shade, for a moment. */
+.cc-celebration.cc-celebration--picture[data-layout='moment'],
+.cc-celebration-preview.cc-celebration-preview--picture[data-layout='moment']:not([data-rest]) {
+  background: var(--cc-celebration-scrim);
+}
+/* Being measured: nothing is seen before its place is known, and nothing slides there (under reduced motion
+   app.css gives every change a transition of 0.01 ms, which is one wrong frame). */
+.cc-celebration--picture,
+.cc-celebration-preview--picture,
+.cc-celebration__group,
+.cc-celebration__group > * {
+  transition-property: none;
+}
+[data-layout='measuring'] > .cc-celebration__group {
+  visibility: hidden;
+}
+.cc-celebration__group {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.cc-celebration__group[data-side] {
+  flex-direction: row;
+  align-items: flex-end;
+}
+.cc-celebration__group[data-side] > .cc-celebration__message {
+  align-self: center;
+}
+.cc-celebration__group > .cc-mascot {
+  flex: none;
+  max-width: none;
+}
+.cc-celebration__group > .cc-celebration__message {
+  flex: none;
+  /* The font and the longest line come from measuring (`fitPlace`, `fitMoment`). */
+  width: max-content;
+  padding: 0.2em 0.7em;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  /* A word breaks only when it is too long for a line of its own at the least size. */
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
+/* In a free place its shadow ends inside the clear space the engine keeps (SOLID_CLEAR, 6 px): a theme's own
+   wide shadow would fall on the next box. */
+[data-layout='placed'] > .cc-celebration__group > .cc-celebration__message {
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--cc-text) 30%, transparent);
+}
+[data-layout='moment'] > .cc-celebration__group {
+  inset: 0;
+  justify-content: center;
+}
+.cc-celebration__sprite {
+  position: absolute;
+  max-width: none;
+  opacity: 0;
+  pointer-events: none;
+  animation: cc-celebration-pop var(--cc-celebration-ms) ease-out 1 both;
+}
+/* Stays inside the clear space the engine keeps around each sprite (BURST_CLEAR). */
+@keyframes cc-celebration-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  30% {
+    transform: none;
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-4px) rotate(3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) rotate(-3deg);
+  }
+}
+/* Reduced motion and a preview at rest: a still picture that is there and then gone. */
+.cc-celebration.cc-celebration--picture[data-still],
+.cc-celebration.cc-celebration--picture[data-still][data-leaving],
+[data-still] > .cc-celebration__sprite {
+  opacity: 1;
+  animation: none;
+}
+.cc-celebration-preview.cc-celebration-preview--picture {
+  display: block;
+  min-height: 18rem;
+}
+
+/* ------------------------------------------------------------------ ambient sprites */
+.cc-ambient.cc-ambient--pictures {
+  overflow: hidden;
+  container-type: size;
+}
+.cc-ambient__sprite {
+  position: absolute;
+  max-width: none;
+  opacity: 0.9;
+  /* Longhands: the minifier turns a shorthand without a name into `animation: none`, and the repeat is lost. */
+  animation-duration: 80s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.cc-ambient__sprite--drift {
+  left: 0;
+  animation-name: cc-ambient-drift;
+}
+.cc-ambient__sprite--rise {
+  bottom: 0;
+  animation-name: cc-ambient-rise;
+}
+.cc-ambient--pictures[data-running='false'] > .cc-ambient__sprite {
+  animation-play-state: paused;
+}
+@keyframes cc-ambient-drift {
+  0% {
+    transform: translate(-10cqw, 0) rotate(-4deg);
+  }
+  25% {
+    transform: translate(22cqw, -2.5cqh) rotate(3deg);
+  }
+  50% {
+    transform: translate(51cqw, 1.5cqh) rotate(-3deg);
+  }
+  75% {
+    transform: translate(80cqw, -2cqh) rotate(3deg);
+  }
+  100% {
+    transform: translate(110cqw, 0) rotate(-4deg);
+  }
+}
+@keyframes cc-ambient-rise {
+  0% {
+    transform: translate(0, 20cqh);
+  }
+  33% {
+    transform: translate(2.5cqw, -26cqh);
+  }
+  66% {
+    transform: translate(-2.5cqw, -73cqh);
+  }
+  100% {
+    transform: translate(0, -120cqh);
+  }
+}
+
+/* The style sheet's own guard, beside the component's: no movement, so no sprites. */
+@media (prefers-reduced-motion: reduce) {
+  .cc-ambient.cc-ambient--pictures {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .cc-top-band,
+  .cc-ambient.cc-ambient--pictures,
+  .cc-celebration__sprite {
+    display: none;
+  }
+}
+@media print {
+  .cc-top-band,
+  .cc-ambient.cc-ambient--pictures,
+  .cc-celebration.cc-celebration--picture {
+    display: none;
+  }
+}

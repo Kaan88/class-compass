@@ -16,15 +16,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allThemesCss, safeValue, themeCss, themeTokens } from '../../src/client/themes/css.ts';
 import { definitionFromPackage, loadThemePackage, packageFromDefinition, previewKey, registerThemePackage, resetThemeLoader, THEME_RECHECK_MS } from '../../src/client/themes/custom.tsx';
-import { getCustomTheme, pickerThemes, removeCustomTheme, THEME_LIST, themeOf } from '../../src/client/themes/registry.ts';
+import { getCustomTheme, pickerThemes, removeCustomTheme, THEME_LIST, THEMES, themeOf } from '../../src/client/themes/registry.ts';
 import { SvgTree } from '../../src/client/themes/SvgTree.tsx';
 import { MASCOT_POSES } from '../../src/client/themes/types.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
-import { DEFAULT_THEME } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME, SKELETON_KEYS } from '../../src/shared/themes.ts';
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { parseSvg, SVG_ATTRIBUTES, SVG_ELEMENTS, svgToString, type SvgNode } from '../../src/shared/themePackage/svg.ts';
 import { contrastFailures, CONTRAST_PAIRS, pairContrast } from '../../src/shared/themePackage/contrast.ts';
 import { isDerivedPackageToken, PACKAGE_COLOR_TOKENS, TRANSLUCENT_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
+import { ART_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { SOUND_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { soundPackProblems } from '../../src/shared/themePackage/sound.ts';
@@ -225,12 +226,45 @@ describe('package validator', () => {
       const back = definitionFromPackage(pkg, 'preview')!;
       expect(back.colors).toEqual(def.colors);
       expect(themeTokens(back).slice(0, 5)).toEqual(themeTokens({ ...def, key: back.key }).slice(0, 5));
-      expect(themeTokens(back).map(([, v]) => v)).toEqual(themeTokens(def).map(([, v]) => v));
+      // Package version 1 has no field for the button and student radii or the band, so they fall back (S56g).
+      const own = new Set(['--cc-radius-button', '--cc-radius-button-big', '--cc-radius-student', '--cc-band'].filter(() => def.shape.radiusButton !== undefined || def.derivedTokens !== undefined));
+      const kept = (d: typeof def) => themeTokens(d).filter(([n]) => !own.has(n));
+      // The tile of a built-in picture theme may be stronger than a package's pattern (S57b): it leaves at the package's limit.
+      expect(pkg.patternOpacity).toBeLessThanOrEqual(ART_LIMITS.patternOpacityMax);
+      // Nor has it a strip picture: the strip's strength and position are the defaults again (S57a).
+      expect(kept(back)).toEqual(kept({ ...def, key: back.key, patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax), stripStrength: undefined, stripPosition: undefined }));
       expect(back.motion).toEqual(def.motion);
       expect(back.sounds).toEqual(def.sounds);
       // A built-in key is never accepted in a package.
       expect(validateThemePackage(JSON.stringify({ ...pkg, key: def.key })).report.errors.map((e) => e.code)).toContain('KEY_BUILTIN');
     }
+  });
+});
+
+describe('export of Theming 2 themes (S56g, D-321)', () => {
+  const copyOf = (_l: string, name: string) => name;
+
+  it('a theme with an outline and no v1 frame exports a valid package without a frame, radii in rem', () => {
+    const explorer = themeOf('explorer');
+    const def = {
+      ...explorer,
+      frame: undefined,
+      scene: undefined,
+      level: 'full' as const,
+      pictures: { pattern: '/assets/p.webp' },
+      shape: { ...explorer.shape, radius: '19px', radiusSm: '12px', radiusButton: '999px', borderWidth: '1px' },
+      outline: { radius: 19, edge: 'softWave', amp: 5, ampSmall: 0, border: { weight: 1, token: 'border' }, shadow: 'soft', shadowDialog: 'floating', trim: null, trimOn: [], cornerAccent: null } as const,
+    };
+    const pkg = packageFromDefinition(def, { key: 'explorer-copy', copyOf });
+    expect(validateThemePackage(JSON.stringify(pkg)).report.errors).toEqual([]);
+    expect(pkg).not.toHaveProperty('frame');
+    expect(pkg).not.toHaveProperty('outline');
+    expect(pkg.base).toBe('explorer');
+    expect(pkg.shape).toMatchObject({ radiusRem: 1.1875, radiusSmRem: 0.75, borderPx: 1 });
+  });
+
+  it('a skeleton exports with the default theme as its base (it has no art to lend)', () => {
+    for (const k of SKELETON_KEYS) expect(packageFromDefinition(THEMES[k], { key: `${k}-copy`, copyOf }).base).toBe(DEFAULT_THEME);
   });
 });
 

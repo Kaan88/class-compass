@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { authEmail } from '../src/server/lib/authEmail.ts';
+import { emailLinks } from '../src/server/lib/emails.ts';
 import { digestMail } from '../src/server/modules/notifications/digest.ts';
 import { lessonAutoEndedMail } from '../src/server/modules/notifications/lessonEmails.ts';
 import { signInSummaryMail } from '../src/server/modules/notifications/signInSummary.ts';
@@ -17,6 +18,10 @@ const out = path.resolve(directory);
 await mkdir(out, { recursive: true });
 
 const origin = 'https://school.example.org';
+// Footer links of the optional emails (S56i, D-352), signed with a preview-only pepper for a fictional account.
+const previewConfig = { SECRET_PEPPER: 'preview-only-pepper-not-a-secret', origins: { main: origin } } as const;
+const PREVIEW_USER = '00000000-0000-7000-8000-000000000001';
+const teacherLinks = (kind: 'digest' | 'lessonAutoEnded') => emailLinks(previewConfig, PREVIEW_USER, 'teacher', kind);
 const variants = [600, 375].flatMap((width) => (['light', 'dark'] as const).map((colorScheme) => ({ width, colorScheme, label: `${width}-${colorScheme}` })));
 const header = [
   '# Class Compass email previews',
@@ -42,7 +47,7 @@ try {
         classLabel: locale === 'en' ? '4-C · English' : '4-C · İngilizce',
         startedAt, endedAt: startedAt, until: Date.UTC(2026, 11, 4, 21), timezone: 'Europe/Istanbul',
         missing: ['email.lesson.step.secretReveal', 'email.lesson.step.assistant', 'email.lesson.step.goal', 'email.lesson.step.reflection'],
-      }),
+      }, teacherLinks('lessonAutoEnded')),
       'password-reset': authEmail(origin, teacher, { kind: 'reset', link: `${origin}/reset-password#token=preview-only` }),
       invite: authEmail(origin, teacher, { kind: 'invite', login: 'mira@example.org', link: `${origin}/invite#token=preview-only` }),
       'sign-in': authEmail(origin, teacher, { kind: 'signin', link: signInLink, code }),
@@ -53,11 +58,11 @@ try {
       'email-address-changed': authEmail(origin, teacher, { kind: 'emailchanged' }),
       'daily-digest': digestMail(locale, teacher.displayName, {
         total: 5, byCategory: { goalCreated: 2, evidenceText: 3 }, byStudent: [], covered: [],
-      }, false, origin),
+      }, false, origin, teacherLinks('digest')),
       'admin-sign-in-summary': signInSummaryMail(locale, {
         total: 4, counts: { password: 3, pinPause: 1 },
         window: { from: Date.UTC(2026, 11, 2, 4), to: Date.UTC(2026, 11, 3, 4) }, timezone: 'Europe/Istanbul',
-      }, origin),
+      }, origin, emailLinks(previewConfig, PREVIEW_USER, 'admin', 'signInSummary')),
     };
     for (const [kind, message] of Object.entries(mail)) {
       const base = `${kind}-${locale}`;

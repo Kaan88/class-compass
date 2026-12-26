@@ -5,25 +5,31 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import sharp from 'sharp';
 import { join } from 'node:path';
-import { createElement } from 'react';
+import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { MascotContext } from '../../src/client/themes/art.tsx';
 import { Mascot, ThemeIllustration } from '../../src/client/themes/index.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
-import { MASCOT_POSES } from '../../src/client/themes/types.ts';
+import { ILLUSTRATIONS, MASCOT_POSES } from '../../src/client/themes/types.ts';
 import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
-import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { SELECTABLE_THEME_KEYS } from '../../src/shared/themes.ts';
+import { ILLUSTRATION_POSE_FALLBACK } from '../../src/shared/themePackage/slots.ts';
 
 const oceanPackage = () => JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
-const DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes', 'mascots');
+const THEMES_DIR = join(import.meta.dirname, '..', '..', 'src', 'client', 'themes');
+/** Findik and Yildiz, and Compy's five poses in Explorer's own folder (S57a, D-331). */
+const files = [
+  ...readdirSync(join(THEMES_DIR, 'mascots')).filter((f) => f.endsWith('.webp')).map((f) => join(THEMES_DIR, 'mascots', f)),
+  ...readdirSync(join(THEMES_DIR, 'explorer', 'pictures')).filter((f) => f.startsWith('mascot.')).map((f) => join(THEMES_DIR, 'explorer', 'pictures', f)),
+];
 
 describe('picture mascots', () => {
   it('ship 15 transparent WebP files, 512 x 512, all small', async () => {
-    const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
     expect(files).toHaveLength(15);
     for (const f of files) {
-      expect(statSync(join(DIR, f)).size, f).toBeLessThan(60_000);
-      const meta = await sharp(join(DIR, f)).metadata();
+      expect(statSync(f).size, f).toBeLessThan(60_000);
+      const meta = await sharp(f).metadata();
       expect([meta.format, meta.width, meta.height, meta.hasAlpha], f).toEqual(['webp', 512, 512, true]);
     }
   });
@@ -37,7 +43,8 @@ describe('picture mascots', () => {
   });
 
   it('<Mascot> draws an <img> of the pose, decorative unless labelled, with an explicit size', () => {
-    for (const key of THEME_KEYS) {
+    // A hidden skeleton has no mascot yet (S56g).
+    for (const key of SELECTABLE_THEME_KEYS) {
       for (const pose of MASCOT_POSES) {
         const html = renderToStaticMarkup(createElement(Mascot, { theme: key, pose, size: 72 }));
         expect(html, `${key} ${pose}`).toContain("<img ");
@@ -68,5 +75,80 @@ describe('picture mascots', () => {
     delete p.art.mascot;
     p.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'animals' };
     expect(definitionFromPackage(p as never, 'enabled')!.mascotPictures).toBe(THEMES.animals.mascotPictures);
+  });
+  it('a package whose base is a picture theme gets that theme\'s mascot, illustrations and pattern (S57b, D-332)', () => {
+    const p = oceanPackage();
+    p.base = 'deepsea';
+    delete p.art;
+    const def = definitionFromPackage(p as never, 'enabled')!;
+    const { pictures } = THEMES.deepsea;
+    const svg = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
+    expect(def.pictures).toBeUndefined();
+    for (const pose of MASCOT_POSES) expect(def.mascotPictures![pose], pose).toBe(pictures![`mascot.${pose}`]);
+    for (const name of ILLUSTRATIONS) {
+      const src = pictures![`illustration.${name}`] ?? pictures![`mascot.${ILLUSTRATION_POSE_FALLBACK[`illustration.${name}`]!}`];
+      expect(src, name).toBeTruthy();
+      expect(svg(def.illustrations[name]), name).toContain(src!);
+    }
+    expect(svg(def.Pattern)).toContain(pictures!.pattern!);
+  });
+
+  it('a package on Pop Stage gets its drawn slots, not its picture scene or frame (S57e, D-335)', () => {
+    const p = oceanPackage();
+    p.base = 'popstage';
+    delete p.art;
+    const def = definitionFromPackage(p, 'enabled')!;
+    const pop = THEMES.popstage;
+    const svg = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
+    expect(def.pictures).toBeUndefined();
+    expect(def.sceneEdges).toBeUndefined();
+    expect(def.outline).toBeUndefined();
+    expect(def.mascotPictures).toBe(pop.mascotPictures);
+    expect(svg(def.Pattern)).toContain(pop.pictures!.pattern);
+    for (const name of ILLUSTRATIONS) {
+      const slot = `illustration.${name}` as const;
+      const src = pop.pictures![slot] ?? pop.mascotPictures![ILLUSTRATION_POSE_FALLBACK[slot]!];
+      expect(src, name).toBeTruthy();
+      expect(svg(def.illustrations[name]), name).toContain(src!);
+    }
+  });
+
+  it('a package can borrow Luma without taking Pop Stage as its base (S57e, D-335)', () => {
+    const p = oceanPackage();
+    delete p.art;
+    p.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'popstage' };
+    const def = definitionFromPackage(p, 'enabled')!;
+    for (const pose of MASCOT_POSES) {
+      const svg = renderToStaticMarkup(createElement('svg', null, createElement(def.Mascot, { pose })));
+      expect(svg, pose).toContain(THEMES.popstage.pictures![`mascot.${pose}`]!);
+    }
+  });
+
+  it.each(['explorer', 'deepsea', 'football', 'arena', 'popstage', 'strawberry-milk'] as const)('a package on %s with another mascot shows that one in every illustration, never the base\'s (S57, D-166)', (base) => {
+    // The base's mascot, alone and painted into its illustrations.
+    const painted = Object.entries(THEMES[base].pictures!).flatMap(([slot, src]) => (/^(mascot|illustration)\./u.test(slot) ? [src as string] : []));
+    const drawn = (def: NonNullable<ReturnType<typeof definitionFromPackage>>, name: (typeof ILLUSTRATIONS)[number]) =>
+      renderToStaticMarkup(createElement('svg', null, createElement(MascotContext.Provider, { value: def.Mascot }, createElement(def.illustrations[name]))));
+
+    const borrowed = oceanPackage();
+    borrowed.base = base;
+    delete borrowed.art;
+    borrowed.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'animals' };
+    const from = definitionFromPackage(borrowed as never, 'enabled')!;
+    const own = oceanPackage();
+    own.base = base;
+    expect(own.art.mascot).toBeTruthy();
+    delete own.art.illustrations;
+    const drawnOwn = definitionFromPackage(own as never, 'enabled')!;
+    expect(painted.length).toBeGreaterThan(MASCOT_POSES.length);
+    expect(from.mascotPictures).toBe(THEMES.animals.mascotPictures);
+    expect(drawnOwn.mascotPictures).toBeUndefined();
+    for (const name of ILLUSTRATIONS) {
+      const a = drawn(from, name);
+      expect(Object.values(THEMES.animals.mascotPictures!).some((src) => a.includes(src)), name).toBe(true);
+      const b = drawn(drawnOwn, name);
+      expect(MASCOT_POSES.some((pose) => b.includes(renderToStaticMarkup(createElement(drawnOwn.Mascot, { pose })))), name).toBe(true);
+      for (const src of painted) for (const html of [a, b]) expect(html, name).not.toContain(src);
+    }
   });
 });

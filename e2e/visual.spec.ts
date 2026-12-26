@@ -19,8 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
+import { api, drawSkeleton, ensurePin, login, PIN, putClassTheme, studentLinkUrl, withVoices } from './helpers.ts';
 
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
 const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
@@ -57,6 +57,14 @@ async function snap(page: Page, name: string, opts: { fullPage?: boolean } = {})
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
+  // The board's rows stand on fractions of a device pixel, and Chromium keeps the rounding of the moment it first drew
+  // them, while the board was still finding its place: the same settled board gave three different pictures (edges up
+  // to 1167 pixels). Hidden for two frames they are drawn anew where they stand now, the same every time.
+  const hidden = await page.addStyleTag({ content: '.cc-lesson-board__rows, .cc-lesson-board__rows * { visibility: hidden !important; }' });
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+  await frames();
+  await hidden.evaluate((tag) => (tag as Element).remove());
+  await frames();
   await expect(page).toHaveScreenshot(`${name}.png`, { mask: masks(page), fullPage: opts.fullPage ?? false });
 }
 
@@ -172,7 +180,9 @@ for (const { theme, lang } of boards) {
       await ensurePin(page);
       ctx3a = await context3A(page);
       languageRestore = await class3ALanguage(page, ctx3a.classId, lang);
-      expect((await api(admin.page, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
+      // A hidden skeleton (S56g, D-321) is drawn from its class list; its pair is replaced by its S57 stage.
+      await putClassTheme(admin.page, ctx3a.classId, theme);
+      await drawSkeleton(page, theme);
       await endActiveLessons(page);
       pinServerClock();
       const started = await api(page, 'POST', '/api/commands', {
@@ -183,7 +193,7 @@ for (const { theme, lang } of boards) {
       await page.getByRole('button', { name: /3-A · (English|İngilizce)/u }).first().click();
       await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
       await expect(page.locator('.cc-student-card').first()).toBeVisible();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
       await snap(page, `classroom-${theme}-${lang}`);
     } finally {
       await endActiveLessons(page).catch(() => undefined);

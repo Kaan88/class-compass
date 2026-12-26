@@ -10,10 +10,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, login } from './helpers.ts';
+import { api, login, settled } from './helpers.ts';
 
 async function seriousViolations(page: Page) {
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settled(page);
   const r = await new AxeBuilder({ page }).analyze();
   return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }
@@ -126,6 +126,24 @@ test('Assistant: a streamed answer with a read tool, one change confirmed, one r
     await page.getByTestId('assistant-copy').last().click();
     await expect(page.getByText('Copied. Paste it where you want to send it.')).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(DRAFT);
+    // 5. D-358: the model refuses the thinking level chosen for it: the answer says so once, the next one does not.
+    expect((await api(admin, 'POST', `/api/admin/ai-connections/${connectionId}/test`, { model: 'fake-tools-model' })).status).toBe(200);
+    expect((await api(admin, 'PATCH', `/api/admin/ai-connections/${connectionId}`, { effort: { model: 'fake-tools-model', level: 'max' } })).status).toBe(200);
+    const levels = script(fake, [
+      () => ({ status: 400, error: { type: 'invalid_request_error', param: 'reasoning_effort', message: "Unsupported value: 'max'." } }),
+      () => ({ text: 'A short word game works well.' }),
+      () => ({ text: 'Or a song.' }),
+    ]);
+    await composer.fill('Suggest a warm-up.');
+    await page.getByTestId('assistant-send').click();
+    await expect(messages.getByText('A short word game works well.')).toBeVisible();
+    await expect(page.getByTestId('assistant-effort-note')).toHaveText('The chosen thinking level was not accepted, so the provider’s default was used. Whoever manages this connection can choose another level.');
+    await composer.fill('Another one?');
+    await page.getByTestId('assistant-send').click();
+    await expect(messages.getByText('Or a song.')).toBeVisible();
+    await expect(page.getByTestId('assistant-stop')).toBeHidden();
+    await expect(page.getByTestId('assistant-effort-note')).toHaveCount(1);
+    expect(levels.map((r) => r.body.reasoning_effort ?? null)).toEqual(['max', null, null]);
     // The key never reaches the page.
     expect(await page.evaluate(() => document.body.innerHTML)).not.toContain(FAKE_KEYS.compatible);
     expect(await seriousViolations(page)).toEqual([]);

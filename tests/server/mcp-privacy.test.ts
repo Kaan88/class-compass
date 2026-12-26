@@ -317,6 +317,7 @@ describe('pseudonymous mode (D-161)', () => {
 });
 
 describe('named mode (D-161)', () => {
+  // Goes through every tool (`everything`): 10 to 22 s on a busy Windows runner, around the usual limit of 20 s.
   it('names leave, student text is wrapped, notes, levels and files still never leave', async () => {
     await setAi(s.admin, { aiStudentDataAllowed: true });
     try {
@@ -335,5 +336,5 @@ describe('named mode (D-161)', () => {
     } finally {
       await setAi(s.admin, { aiStudentDataAllowed: false });
     }
-  });
+  }, 60_000);
 });

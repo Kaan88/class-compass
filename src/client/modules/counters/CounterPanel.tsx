@@ -20,7 +20,7 @@ import { Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { IconFlag, IconPlus, IconTally, IconUndo } from '../../ui/icons.tsx';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
-import { CounterBar } from '../../ui/Students.tsx';
+import { CounterBar, widestCount } from '../../ui/Students.tsx';
 import { classLabel } from '../lessons/labels.ts';
 import { serverNow, useLessonState } from '../lessons/lessonClient.ts';
 import type { ClassroomContext, DashboardSlot, StudentCardAddon } from '../types.ts';
@@ -171,7 +171,8 @@ function CounterCard({ context, lesson, counter }: { context: ClassroomContext; 
   useEffect(() => () => (timer.current ? clearTimeout(timer.current) : undefined), []);
   const main = pickText(counter.labels.main, locale);
   const supportingTemplate = pickText(counter.labels.supporting, locale);
-  const supporting = supportingTemplate ? fillCounterText(supportingTemplate, { count: counter.barValue, limit: counter.barSegments }) : `${counter.barValue} / ${counter.barSegments}`;
+  const supportingText = (count: number) => (supportingTemplate ? fillCounterText(supportingTemplate, { count, limit: counter.barSegments }) : `${count} / ${counter.barSegments}`);
+  const supporting = supportingText(counter.barValue);
   const id = `cc-counter-${counter.id}`;
   return (
     <section className="cc-card cc-counter" aria-labelledby={id} data-testid="counter-bar" data-counter-id={counter.id}>
@@ -179,12 +180,12 @@ function CounterCard({ context, lesson, counter }: { context: ClassroomContext; 
         <h2 id={id} className="cc-counter__title">
           {main}
         </h2>
-        <span className="cc-counter__supporting" data-testid="counter-supporting">
+        <span className="cc-counter__supporting" data-testid="counter-supporting" data-widest={supportingText(widestCount(counter.barSegments))}>
           {supporting}
         </span>
       </div>
       <div className="cc-counter__row">
-        <CounterBar value={counter.barValue} max={counter.barSegments} label={main} colour={counter.colour} reached={counter.reached} />
+        <CounterBar value={counter.barValue} max={counter.barSegments} label={main} colour={counter.colour} reached={counter.reached} pieces />
         <Button
           size="big"
           aria-label={t('counter.addClass', { label: main })}
