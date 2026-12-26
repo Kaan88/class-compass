@@ -1,7 +1,7 @@
 /** D-223: one owner for the four character tables, the library policy and classroom choices. */
 import { createHash } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { and, count, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { LocalizedTextValue } from '../../../shared/contracts/define.ts';
 import * as C from '../../../shared/contracts/classPointCharacters.ts';
@@ -338,10 +338,6 @@ export function characterStamp(db: Db, context: ContextRow): string {
 }
 
 export const cardCharacter = currentChoice;
-
-/** Did a child of this class+subject choose a character at or after `since`? (Cancelling a lesson, D-360.) */
-export const choseCharacterSince = (db: Db, contextId: string, since: number): boolean =>
-  !!db.select({ studentId: classPointChoices.studentId }).from(classPointChoices).where(and(eq(classPointChoices.contextId, contextId), gte(classPointChoices.chosenAt, since))).limit(1).get();
 
 export function hasCharacterChoice(db: Db, studentId: string, contextIds: string[]): boolean {
   return contextIds.length > 0 && !!db.select({ studentId: classPointChoices.studentId }).from(classPointChoices)

@@ -3129,6 +3129,7 @@ export const en = {
   'audit.action.assistant.thank': 'Assistant thanked',
   'audit.action.attendance.clear_daily': 'Daily attendance cleared',
   'audit.action.attendance.clear_exception': 'Lesson attendance change cleared',
+  'audit.action.attendance.confirm_daily': 'Daily attendance confirmed',
   'audit.action.attendance.set': 'Attendance recorded',
   'audit.action.attendance.set_daily': 'Daily attendance recorded',
   'audit.action.attendance.set_exception': 'Lesson attendance changed',

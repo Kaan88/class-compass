@@ -3126,6 +3126,7 @@ export const tr = {
   'audit.action.assistant.thank': 'Yardımcıya teşekkür edildi',
   'audit.action.attendance.clear_daily': 'Günlük yoklama silindi',
   'audit.action.attendance.clear_exception': 'Ders yoklama değişikliği silindi',
+  'audit.action.attendance.confirm_daily': 'Günlük yoklama doğrulandı',
   'audit.action.attendance.set': 'Yoklama kaydedildi',
   'audit.action.attendance.set_daily': 'Günlük yoklama kaydedildi',
   'audit.action.attendance.set_exception': 'Ders yoklaması değiştirildi',

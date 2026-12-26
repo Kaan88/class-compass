@@ -2,14 +2,16 @@
  * Cancelling a lesson and the assistant's duties (D-360). The ticks are per class+subject and day (D-100). Those given on
  * the start screen go back to what they were, where nobody ticked or unticked them since; a tick given during the lesson
  * is a record and rules the cancel out. Whose turn it is follows the attendance that is put back (D-065, D-068), and the
- * week's plan is not the lesson's.
+ * week's plan is not the lesson's. In a colleague's class+subject the replacement may have ticks by now: attendance that
+ * would take the day from that child stays (`keepsAttendance`), or the ticks would no longer be seen.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.ts';
-import { assistantDutyChecks } from '../../db/schema.ts';
+import { assistantDutyChecks, teachingContexts } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import { auditsSinceStart, type LessonCancelRule } from '../lessons/cancelRules.ts';
 import type { LessonRow } from '../lessons/endSteps.ts';
+import { hidesDutyTicks } from './service.ts';
 
 type Tick = { date: string; studentId: string; responsibilityId: string };
 interface Change {
@@ -57,4 +59,11 @@ export const assistantCancel: LessonCancelRule = {
     }
     return { duties };
   },
+  keepsAttendance: (db, _lesson, { classId, date, studentId, status }) =>
+    db
+      .select({ id: teachingContexts.id })
+      .from(teachingContexts)
+      .where(and(eq(teachingContexts.classId, classId), isNull(teachingContexts.endedAt)))
+      .all()
+      .some((c) => hidesDutyTicks(db, c.id, date, studentId, status)),
 };

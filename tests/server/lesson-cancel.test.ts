@@ -9,19 +9,25 @@ import { getTableColumns, getTableName, is, Table } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { v7 } from 'uuid';
 import * as schema from '../../src/server/db/schema.ts';
+import { notify } from '../../src/server/lib/notify.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { sweepForgottenLessons } from '../../src/server/modules/lessons/autoEnd.ts';
+import { registerAttendanceListener } from '../../src/server/modules/attendance/service.ts';
 import { SERVER_MODULES } from '../../src/server/modules/index.ts';
 import { defaultAchievementId } from '../../src/shared/achievements.ts';
 import { LESSON_CANCEL_BLOCKS, LESSON_CANCEL_GRACE_MS, LESSON_CANCEL_WINDOW_MS } from '../../src/shared/lessonCancel.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 
+import { linkUrl, openLink } from '../student-helpers.ts';
+
 const MIN = 60_000;
 const NAMES = ['Ece Deniz Kaya', 'Arda Yıldız', 'Işıl Çınar', 'Oliver Clarke'];
 let env: TestEnv;
 let s: School;
 let kids: string[];
+const attendanceChanges = new Set<string>();
+registerAttendanceListener((ctx, change) => { if (ctx.db === env?.db) attendanceChanges.add(change.studentId); });
 /** Mathematics in 3-A, taught by the other teacher: a second lesson of the same class. */
 let mathsA: string;
 const A = () => s.ctxA.id as string;
@@ -58,6 +64,24 @@ const daily = () => Object.fromEntries(q('select student_id, status, note, recor
 const setDaily = (c: Client, studentId: string, status: string | null, note?: string) => ok(c.put(`/api/teacher/classes/${s.c3a.id}/attendance`, { classId: s.c3a.id, date: '2026-11-09', studentId, status, ...(note ? { note } : {}) }));
 
 describe('the lesson is taken back', () => {
+  it('leaves student-page HTTP responses byte-identical, including with an unrevealed draw', async () => {
+    const phone = await openLink(env, await linkUrl(s.teacherA, s.c3a.id, kids[0]!));
+    const paths = [...new Set(registeredEndpoints.filter((e) => e.method === 'GET' && e.access === 'student' && !e.path.includes(':')).map((e) => e.path))];
+    const read = async () => Promise.all(paths.map(async (path) => {
+      const response = await env.app.inject({
+        url: `${path}?subjectId=${s.english.id}&contextId=${A()}`,
+        headers: { cookie: [...phone.cookies].map(([name, value]) => `${name}=${value}`).join('; ') },
+      });
+      return [path, response.statusCode, response.body];
+    }));
+    await read(); // First-load setup, as on the student's phone.
+    const before = await read();
+    expect(before.some(([, status]) => status === 200)).toBe(true);
+    const lessonId = await start({ othersPresent: true, steps: { lessonGoal: { text: 'We can name five animals.' } } });
+    await done(s.teacherA, 'secret.draw', { contextId: A(), lessonId });
+    expect((await cancel(lessonId)).ok).toBe(true);
+    expect(await read()).toEqual(before);
+  });
   it('keeps the row as cancelled, clears the board and leaves an audit row; no End Lesson step runs', async () => {
     const lessonId = await start({ othersPresent: true });
     await done(s.teacherA, 'lesson.timer.set', { contextId: A(), lessonId, durationMs: 5 * MIN });
@@ -100,7 +124,12 @@ describe('the lesson is taken back', () => {
     const waiting = await ok(s.teacherA.get('/api/teacher/lesson-notices'));
     expect(waiting.toFinish.map((x: any) => x.lessonId)).toEqual([earlier]);
     const lessonId = await start({ othersPresent: true });
+    for (const category of ['lessonStillRunning', 'lessonAutoEnded'] as const) {
+      notify(env.deps, { category, studentId: null, subjectId: null, contextId: A(), entity: 'lesson', entityId: lessonId });
+    }
+    expect(q('select 1 from notifications where entity_id = ? and read_at is null', lessonId)).toHaveLength(2);
     expect((await cancel(lessonId)).ok).toBe(true);
+    expect(q('select 1 from notifications where entity_id = ? and read_at is not null', lessonId)).toHaveLength(2);
     expect(await ok(s.teacherA.get('/api/teacher/lesson-notices'))).toEqual(waiting);
     env.clock.advance(5 * 60 * MIN);
     expect(sweepForgottenLessons(env.deps)).toEqual({ ended: 0, reminded: 0, abandoned: 0, failed: 0 });
@@ -115,6 +144,66 @@ describe('the lesson is taken back', () => {
 });
 
 describe('attendance goes back to what it was (ATT-2, ACC-9)', () => {
+  it.each(['setDaily', 'markAllPresent'])('a colleague can confirm without changing the value (%s)', async (action) => {
+    const mine = await start({ othersPresent: true });
+    await setDaily(s.teacherA, kids[1]!, 'absent', 'Doctor');
+    const theirs = await start({}, s.teacherB, mathsA);
+    expect((await cancel(theirs, {}, s.teacherB, mathsA)).ok).toBe(true);
+    const other = await start({}, s.teacherB, mathsA);
+    const payload = { contextId: mathsA, lessonId: other, ...(action === 'setDaily' ? { studentId: kids[0], status: 'present' } : {}) };
+    // Same server timestamp as both starts. Replaying and asking again do not leave any more confirmation rows.
+    attendanceChanges.clear();
+    const opId = v7();
+    await done(s.teacherB, 'attendance.' + action, payload, { opId });
+    expect((await send(s.teacherB, 'attendance.' + action, payload, { opId })).replayed).toBe(true);
+    await done(s.teacherB, 'attendance.' + action, payload);
+    expect(attendanceChanges.size).toBe(0);
+    const log = q("select * from audit_events where action = 'attendance.confirm_daily'");
+    expect(log).toHaveLength(action === 'setDaily' ? 1 : 4);
+    for (const a of log) {
+      expect(a).toMatchObject({ actor_id: s.mehmet.id, op_id: opId });
+      expect(JSON.parse(a.after_json)).toMatchObject({ recordedBy: s.mehmet.id });
+    }
+    const changes = await ok(s.teacherA.get(`/api/teacher/classes/${s.c3a.id}/attendance/history?date=2026-11-09`));
+    expect(changes.changes).toContainEqual(expect.objectContaining({ before: 'present', after: 'present', studentName: NAMES[0] }));
+    expect((await cancel(other, {}, s.teacherB, mathsA)).ok).toBe(true);
+    expect((await cancel(mine)).result.attendanceKept).toBe(action === 'setDaily' ? 2 : 4);
+    expect(daily()).toMatchObject({ [kids[0]!]: 'present||mehmet', [kids[1]!]: action === 'setDaily' ? 'absent|Doctor|ayse' : 'absent|Doctor|mehmet' });
+  });
+
+  it.each([true, false])('two mistaken starts disappear regardless of cancellation order (first start cancelled first: %s)', async (firstFirst) => {
+    await setDaily(s.teacherB, kids[0]!, 'excused', 'Doctor');
+    const before = daily();
+    const mine = await start({ othersPresent: true, attendance: [{ studentId: kids[0], status: 'present' }] });
+    const theirs = await start({ othersPresent: true, attendance: [{ studentId: kids[0], status: 'late' }] }, s.teacherB, mathsA);
+    const order = [() => cancel(mine), () => cancel(theirs, {}, s.teacherB, mathsA)];
+    if (!firstFirst) order.reverse();
+    for (const takeBack of order) expect((await takeBack()).ok).toBe(true);
+    expect(daily()).toEqual(before);
+  });
+
+  it('keeps attendance that would hide a replacement assistant’s ticks', async () => {
+    await ok(s.teacherB.post(`/api/teacher/contexts/${mathsA}/assistant/plan`, {}));
+    const theirs = await start({ othersPresent: true }, s.teacherB, mathsA);
+    const today = () => ok(s.teacherB.get(`/api/classroom/contexts/${mathsA}/assistant/today`));
+    const original = (await today()).assistant.id;
+    const mine = await start({ attendance: [{ studentId: original, status: 'absent' }] });
+    const replacement = await today();
+    expect(replacement.assistant.id).not.toBe(original);
+    const responsibilityId = replacement.responsibilities[0].id;
+    await done(s.teacherB, 'assistant.checkDuty', { contextId: mathsA, lessonId: theirs, responsibilityId, checked: true });
+    expect((await cancel(mine)).result.attendanceKept).toBe(1);
+    expect(daily()[original]).toBe('absent||ayse');
+    expect(await today()).toMatchObject({ assistant: { id: replacement.assistant.id }, checked: [responsibilityId] });
+  });
+
+  it('preserves a colleague’s change even if the clock moved backwards', async () => {
+    const lessonId = await start({ othersPresent: true });
+    env.clock.advance(-2000);
+    await setDaily(s.teacherB, kids[0]!, 'late');
+    expect((await cancel(lessonId)).result.attendanceKept).toBe(1);
+    expect(daily()).toEqual({ [kids[0]!]: 'late||mehmet' });
+  });
   it('puts back status, note, who recorded it and when, and removes what was not recorded before', async () => {
     await setDaily(s.teacherB, kids[0]!, 'absent', 'Doctor');
     await setDaily(s.teacherB, kids[1]!, 'late');
@@ -156,6 +245,7 @@ describe('attendance goes back to what it was (ATT-2, ACC-9)', () => {
     const theirs = await start({ othersPresent: true }, s.teacherB, mathsA);
     expect((await cancel(theirs, {}, s.teacherB, mathsA)).result.attendanceKept).toBe(0);
     expect(Object.keys(daily())).toHaveLength(4);
+    env.clock.advance(-2 * MIN);
     const again = await start({ othersPresent: true }, s.teacherB, mathsA);
     expect((await cancel(mine)).result.attendanceKept).toBe(4);
     expect(Object.keys(daily())).toHaveLength(4);
@@ -267,6 +357,9 @@ describe('once only, and never anything else', () => {
     await cancel(lessonId);
     const ref = { contextId: A(), lessonId };
     const counter = (await ok(s.teacherA.get(`/api/teacher/contexts/${A()}/counters`))).counters[0];
+    const rule = (await ok(s.teacherA.get(`/api/teacher/contexts/${A()}/class-points/rules`))).rules.find((r: { value: number }) => r.value > 0);
+    const template = (await ok(s.teacherA.get(`/api/teacher/contexts/${A()}/grouping`))).templates[0];
+    const assistant = await ok(s.teacherA.get(`/api/classroom/contexts/${A()}/assistant/today`));
     const before = q('select count(*) n from audit_events')[0]!.n;
     const late: Array<[string, Record<string, unknown>]> = [
       ['lesson.setStage', { stageIndex: 1 }],
@@ -282,6 +375,12 @@ describe('once only, and never anything else', () => {
       ['secret.draw', {}],
       ['secret.reveal', {}],
       ['lessonGoals.set', { text: 'We can name five animals.' }],
+      ['classPoints.give', { ruleId: rule.id, ruleValue: rule.value, studentIds: [kids[0]] }],
+      ['classPoints.undo', { batchId: v7() }],
+      ['classPoints.chooseCharacter', { studentId: kids[0], pictureId: v7() }],
+      ['grouping.apply', { templateId: template.id }],
+      ['grouping.clear', {}],
+      ['assistant.checkDuty', { checked: true, responsibilityId: assistant.responsibilities[0].id }],
     ];
     for (const [type, extra] of late) expect(await send(s.teacherA, type, { ...ref, ...extra }, { clientTime: made }), type).toMatchObject(refused('LESSON_CANCELLED'));
     expect(q('select count(*) n from audit_events')[0]!.n).toBe(before);
@@ -345,10 +444,13 @@ describe('what a person recorded rules it out (one per module)', () => {
       await done(s.teacherA, 'classPoints.undo', { ...ref(lessonId), batchId });
       expect(await blockedBy()).toEqual([]);
     }
-    env.db.$client.prepare('insert into class_point_choices (context_id, student_id, picture_id, chosen_at) select ?, ?, id, ? from class_point_pictures limit 1').run(A(), kids[1], env.clock.t);
-    await expectBlocked(lessonId, ['classPoints']);
-    env.db.$client.exec('update class_point_choices set chosen_at = chosen_at - 1'); // chosen before the lesson
-    expect((await cancel(lessonId)).ok).toBe(true);
+    const picture = q('select id from class_point_pictures where owner_user_id = ? and starting = 1 limit 1', s.ayse.id)[0]!;
+    env.clock.advance(-2000);
+    await done(s.teacherA, 'classPoints.chooseCharacter', { ...ref(lessonId), studentId: kids[1], pictureId: picture.id });
+    await expectBlocked(lessonId, ['other']);
+    await done(s.teacherA, 'lesson.end', { ...ref(lessonId), steps: {} });
+    const next = await start();
+    expect((await cancel(next)).ok).toBe(true);
   });
 
   it('Achievements: an award, until it is undone', async () => {
@@ -394,6 +496,7 @@ describe('what a person recorded rules it out (one per module)', () => {
 
   it('Lesson goal: one set or changed in the lesson; not the one typed on the start screen', async () => {
     const lessonId = await start({ steps: { lessonGoal: { text: 'We can name five animals.' } } });
+    env.clock.advance(-2000);
     expect(await blockedBy()).toEqual([]);
     await done(s.teacherA, 'lessonGoals.set', { ...ref(lessonId), text: 'We can name ten animals.' });
     await expectBlocked(lessonId, ['lessonGoal']);
@@ -448,17 +551,32 @@ describe('what a person recorded rules it out (one per module)', () => {
     await expectBlocked(lessonId, ['other']);
   });
 
+  it('an automatic achievement does not add a reason beside duties, and stays after they are unticked', async () => {
+    await ok(s.teacherA.post(`/api/teacher/contexts/${A()}/achievements/start`, { mode: 'quiet' }));
+    await ok(s.teacherA.post(`/api/teacher/contexts/${A()}/assistant/plan`, {}));
+    const today = await ok(s.teacherA.get(`/api/classroom/contexts/${A()}/assistant/today`));
+    const lessonId = await start();
+    const duty = { ...ref(lessonId), responsibilityId: today.responsibilities[0].id };
+    await done(s.teacherA, 'assistant.checkDuty', { ...duty, checked: true });
+    await expectBlocked(lessonId, ['assistant']);
+    await done(s.teacherA, 'assistant.checkDuty', { ...duty, checked: false });
+    await expectBlocked(lessonId, ['other']);
+    expect(q("select id from student_achievements where revoked_at is null").length).toBeGreaterThan(0);
+  });
+
   it('Homework: given or checked for the class since the start; not what was there before', async () => {
     const old = await ok(s.teacherA.post(`/api/teacher/contexts/${A()}/homework`, { title: 'Workbook page 12', assignedOn: '2026-11-09', dueOn: '2026-11-09' }));
     await ok(s.teacherA.post(`/api/teacher/homework/${old.id}/marks`, { changes: [{ studentId: kids[1], status: 'completed' }] }));
-    env.clock.advance(MIN);
-    const lessonId = await start();
+    const lessonId = await start(); // Same clock tick as the homework created before it.
     expect(await blockedBy()).toEqual([]);
+    env.clock.advance(-2000);
     const mark = await ok(s.teacherA.post(`/api/teacher/homework/${old.id}/marks`, { changes: [{ studentId: kids[0], status: 'missing' }] }));
     await expectBlocked(lessonId, ['homework']);
     await ok(s.teacherA.post(`/api/teacher/homework/${old.id}/marks/undo`, { batchId: mark.batchId }));
     expect(await blockedBy()).toEqual([]);
-    await ok(s.teacherA.post(`/api/teacher/contexts/${A()}/homework`, { title: 'Workbook page 13', assignedOn: '2026-11-09', dueOn: '2026-11-10' }));
+    const assigned = await ok(s.teacherA.post(`/api/teacher/contexts/${A()}/homework`, { title: 'Workbook page 13', assignedOn: '2026-11-09', dueOn: '2026-11-10' }));
+    await expectBlocked(lessonId, ['homework']);
+    await ok(s.teacherA.post(`/api/teacher/homework/${assigned.id}/archive`, { archived: true }));
     await expectBlocked(lessonId, ['homework']);
   });
 
@@ -613,8 +731,10 @@ describe('it counts nowhere: every read answers as if the lesson had never been 
 
     const lessonId = await start({ attendance: [{ studentId: kids[1], status: 'absent' }, { studentId: kids[2], status: 'late' }], othersPresent: true, steps: { lessonGoal: { text: 'We can count to ten.' } } });
     await all(lessonId, false);
-    const running = await readEverything(extra);
-    expect(running).not.toEqual(before);
+    // Prove the running lesson is visible without repeating the entire before/after sweep a third time.
+    const running = await ok(s.teacherA.get('/api/classroom/lessons/active'));
+    expect(running).not.toEqual(before['classroom /api/classroom/lessons/active']);
+    expect(running.lessons.map((l: { lessonId: string }) => l.lessonId)).toContain(lessonId);
     expect((await cancel(lessonId)).ok).toBe(true);
     const after = await readEverything(extra);
     const differs = Object.keys(before).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]));

@@ -184,7 +184,7 @@ export interface ServerModuleManifest {
   lessonCloseHooks?: readonly LessonCloseHook[];
   /**
    * D-360: which records of this module rule out "Cancel this lesson", and what a cancel puts back. Required for a module
-   * with a table that names a lesson or with records a person makes during one (tests/server/lesson-cancel-rules.test.ts).
+   * with a table that names a lesson or with records a person makes during one (tests/server/lesson-cancel.test.ts).
    */
   lessonCancel?: LessonCancelRule;
   /** Runs inside every attendance write (D-067). */
