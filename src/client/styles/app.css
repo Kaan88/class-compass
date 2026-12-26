@@ -4939,8 +4939,9 @@ html:has(.cc-classroom) {
   align-self: stretch;
 }
 @media (prefers-reduced-motion: no-preference) {
+  /* Not the background: a picked name's text changes colour at once, and would be unreadable on a background still on its way. */
   .cc-dnd__item {
-    transition: background-color 120ms ease-out, border-color 120ms ease-out;
+    transition: border-color 120ms ease-out;
   }
 }
 .cc-group-editor__role {
