@@ -449,7 +449,7 @@ Achievements reward effort: none depends on attendance, speed or comparing stude
 - **Reset avatar** for one student (you confirm by typing; the student sees the generated avatar until they choose again);
 - turn on **Students may send their own picture** (off by default; while own pictures are switched off for the school, a note in its place says so and that an administrator can turn them on). Pausing avatar changes also stops new pictures.
 
-**Change avatar** opens the same editor the student has: **Ready-made** avatars by family, or **Make part by part**, with **Randomise all**, **Surprise me** and **Undo**. Press **Save avatar**; this device shows it at once, other classroom screens follow within about a minute, and the student sees it the next time their page loads.
+**Change avatar** is on the **Avatars** page and beside each name on the **Students** page. It opens the same editor the student has: **Ready-made** avatars by family, or **Make part by part**, with **Randomise all**, **Surprise me** and **Undo**. Press **Save avatar**; this device shows it at once, other classroom screens follow within about a minute, and the student sees it the next time their page loads.
 
 - It works while avatar changes are paused, and when **My avatar** is not on the student's page.
 - Parts that unlock with an achievement stay locked until that student has earned it; the editor says which achievement.
@@ -683,7 +683,7 @@ More about what leaves the school: [AI tools](ai-tools.md#the-assistant-chat).
 
 ## Students and importing a student list
 
-On the **Students** page you can add a student to your class, add a photo (only when the administrator allowed student photos, otherwise a note above the list says that photos are switched off; you confirm that consent was given) and **Remove from this class**. On a phone each student is a card with the button at the bottom. Deactivating and deleting students is done by the administrator.
+On the **Students** page you can add a student to your class, press **Change avatar** beside a name (see [Achievements and avatars](#achievements-and-avatars)), add a photo (only when the administrator allowed student photos, otherwise a note above the list says that photos are switched off; you confirm that consent was given) and **Remove from this class**. On a phone each student is a card with the button at the bottom. Deactivating and deleting students is done by the administrator.
 
 ![Import a student list](../img/en/import.png)
 

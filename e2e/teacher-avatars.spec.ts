@@ -135,3 +135,19 @@ test("a teacher changes a student's avatar with the student's editor @mobile (D-
 });
 
 const creatorOf = (page: Page) => page.getByTestId('change-avatar').getByTestId('avatar-creator');
+
+test('Change avatar is on the Students page too @mobile (D-355)', async ({ page }) => {
+  await login(page, 'english');
+  await ensurePin(page);
+  await page.goto('/teacher/students');
+  const button = page.getByTestId('students-change-avatar').first();
+  const name = (await button.getAttribute('aria-label'))!.replace('Change avatar: ', '');
+  await button.click();
+  const dialog = page.getByRole('dialog', { name: `Change ${name}’s avatar` });
+  await expect(dialog.getByTestId('avatar-creator')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await wordBreaks(page, 'main')).toEqual([]);
+});

@@ -23,6 +23,7 @@ import { DataTable } from '../../ui/Layout.tsx';
 import { Avatar } from '../../ui/Students.tsx';
 import { StudentName } from '../../ui/StudentName.tsx';
 import { ClassDisplaySection } from './ClassDisplay.tsx';
+import { ChangeAvatarDialog } from '../../modules/avatars/ChangeAvatarDialog.tsx';
 import { settingsPanelFor } from '../../modules/registry.ts';
 import { ClassLanguageSelect, StudentPageLanguageSelect, studentPageOverride } from '../../ui/ClassLanguageSelect.tsx';
 
@@ -133,6 +134,7 @@ export function TeacherStudentsPage() {
   const roster = useQuery({ queryKey: [SENSITIVE, 'teacher', 'roster', cid], queryFn: () => call(Students.teacherRoster, { classId: cid }), enabled: Boolean(cid) });
   const [adding, setAdding] = useState(false);
   const [photoFor, setPhotoFor] = useState<{ id: string; fullName: string; photoUrl: string | null } | null>(null);
+  const [avatarFor, setAvatarFor] = useState<{ id: string; name: string } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; fullName: string } | null>(null);
   // Photo controls only while the admin has turned student photos on (D-014); the server enforces it too.
   // While they are off, one note above the list says so (S45, D-233), not a dead button in every row.
@@ -174,6 +176,16 @@ export function TeacherStudentsPage() {
             },
             { key: 'number', header: t('students.number'), sortValue: (s) => s.studentNumber ?? '', render: (s) => s.studentNumber ?? '—' },
             { key: 'since', header: t('students.since'), stackRole: 'hidden', render: (s) => (s.enrolledFrom ? formatDay(s.enrolledFrom, locale) : '—') },
+            // The Avatars page's own button and dialog (D-355): this list is where teachers look for it.
+            {
+              key: 'avatar',
+              header: t('studentPage.avatar'),
+              render: (s) => (
+                <Button size="small" onPress={() => setAvatarFor({ id: s.id, name: s.fullName })} aria-label={t('avatar.teacher.changeFor', { name: s.fullName })} data-testid="students-change-avatar">
+                  {t('avatar.teacher.change')}
+                </Button>
+              ),
+            },
             ...(photosOn
               ? [
                   {
@@ -231,6 +243,7 @@ export function TeacherStudentsPage() {
         onAdd={(input) => call(Students.addStudentToClass, { classId: cid, ...input })}
         onDone={() => void qc.invalidateQueries({ queryKey: [SENSITIVE, 'teacher', 'roster', cid] })}
       />
+      {avatarFor ? <ChangeAvatarDialog key={avatarFor.id} student={avatarFor} onClose={() => setAvatarFor(null)} /> : null}
       {photoFor ? (
         <StudentPhotoDialog
           student={photoFor}

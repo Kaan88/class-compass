@@ -449,7 +449,7 @@ Başarılar çabayı ödüllendirir: hiçbiri devama, hıza ya da öğrencileri 
 - bir öğrenci için **Avatarı sıfırla** (yazarak onaylarsınız; öğrenci yeniden seçene kadar otomatik avatarı görür);
 - **Öğrenciler kendi resimlerini gönderebilir** seçeneğini açabilirsiniz (varsayılan olarak kapalı; kendi resimleri okul genelinde kapalıyken bu seçeneğin yerinde, kapalı olduğunu ve bir yöneticinin açabileceğini söyleyen bir not görünür). Avatar değişikliklerine ara verirseniz yeni resim de gönderilemez.
 
-**Avatarı değiştir**, öğrencinin kendi sayfasındaki düzenleyicinin aynısını açar: ailelere göre **Hazır** avatarlar ya da **Parça parça yap**; **Hepsini rastgele seç**, **Sürpriz yap** ve **Geri al** da vardır. **Avatarı kaydet**'e basın; yeni avatar bu cihazda hemen, diğer sınıf ekranlarında yaklaşık bir dakika içinde görünür; öğrenci ise sayfası bir sonraki açılışında görür.
+**Avatarı değiştir** düğmesi hem **Avatarlar** sayfasında hem de **Öğrenciler** sayfasında her adın yanındadır. Öğrencinin kendi sayfasındaki düzenleyicinin aynısını açar: ailelere göre **Hazır** avatarlar ya da **Parça parça yap**; **Hepsini rastgele seç**, **Sürpriz yap** ve **Geri al** da vardır. **Avatarı kaydet**'e basın; yeni avatar bu cihazda hemen, diğer sınıf ekranlarında yaklaşık bir dakika içinde görünür; öğrenci ise sayfası bir sonraki açılışında görür.
 
 - Avatar değişiklikleri durdurulmuşken ve öğrencinin sayfasında **Avatarım** yokken de çalışır.
 - Bir başarıyla açılan parçalar, o öğrenci başarıyı kazanana kadar kilitli kalır; düzenleyici hangi başarı olduğunu söyler.
@@ -684,7 +684,7 @@ Okuldan neyin çıktığı hakkında daha fazlası: [Yapay zekâ araçları](ai-
 
 ## Öğrenciler ve öğrenci listesi aktarma
 
-**Öğrenciler** sayfasında sınıfınıza öğrenci ekleyebilir, fotoğraf ekleyebilir (yalnızca yönetici öğrenci fotoğraflarına izin verdiyse, aksi halde listenin üstündeki bir not fotoğrafların kapalı olduğunu söyler; izin alındığını siz onaylarsınız) ve **Bu sınıftan çıkar** diyebilirsiniz. Telefonda her öğrenci, düğmesi altta olan bir karttır. Öğrencileri pasifleştirmek ve silmek yöneticinin işidir.
+**Öğrenciler** sayfasında sınıfınıza öğrenci ekleyebilir, bir adın yanındaki **Avatarı değiştir** düğmesine basabilir (bkz. [Başarılar ve avatarlar](#başarılar-ve-avatarlar)), fotoğraf ekleyebilir (yalnızca yönetici öğrenci fotoğraflarına izin verdiyse, aksi halde listenin üstündeki bir not fotoğrafların kapalı olduğunu söyler; izin alındığını siz onaylarsınız) ve **Bu sınıftan çıkar** diyebilirsiniz. Telefonda her öğrenci, düğmesi altta olan bir karttır. Öğrencileri pasifleştirmek ve silmek yöneticinin işidir.
 
 ![Öğrenci listesi aktar](../img/tr/import.png)
 
