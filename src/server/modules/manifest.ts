@@ -14,6 +14,7 @@ import type { AnyCommandDef } from '../lib/commands.ts';
 import type { NotificationResolver, NotificationSink } from '../lib/notify.ts';
 import type { AppDeps, RequestContext } from '../lib/context.ts';
 import type { AttendanceListener } from './attendance/service.ts';
+import type { LessonCancelRule } from './lessons/cancelRules.ts';
 import type { EndLessonStep } from './lessons/endSteps.ts';
 import type { StartLessonStep } from './lessons/startSteps.ts';
 import type { LessonCloseHook, LessonStateContributor, LessonSummaryContributor } from './lessons/service.ts';
@@ -181,6 +182,11 @@ export interface ServerModuleManifest {
   startSteps?: readonly StartLessonStep[];
   /** Runs inside the transaction that ends or abandons a lesson (D-067). */
   lessonCloseHooks?: readonly LessonCloseHook[];
+  /**
+   * D-360: which records of this module rule out "Cancel this lesson", and what a cancel puts back. Required for a module
+   * with a table that names a lesson or with records a person makes during one (tests/server/lesson-cancel.test.ts).
+   */
+  lessonCancel?: LessonCancelRule;
   /** Runs inside every attendance write (D-067). */
   attendanceListeners?: readonly AttendanceListener[];
   /** Runs inside every write that records something a student did (S13c, `lib/activity.ts`). */

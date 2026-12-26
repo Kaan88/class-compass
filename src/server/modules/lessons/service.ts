@@ -12,6 +12,8 @@
  * Only what needs no person is done: the lesson is closed at its last activity, its timer stopped, the
  * close hooks run. No End Lesson step runs; a teacher's End Lesson that arrives later still applies
  * its steps (`lateEnd`). Every accepted lesson command marks activity (`lessonForCommand`).
+ *
+ * A lesson started by mistake can be cancelled in its first minutes (D-360, `cancel.ts`).
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -26,6 +28,7 @@ import type { ClassPointsLessonState } from '../../../shared/contracts/classPoin
 import type { LessonGoalState } from '../../../shared/contracts/lessonGoals.ts';
 import type { SecretLessonState } from '../../../shared/contracts/secret.ts';
 import type { LessonCommands, LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
+import { LESSON_CANCEL_BLOCKS } from '../../../shared/lessonCancel.ts';
 import { autoEndAt, lastActivityOf, reminderDue } from '../../../shared/lessonLimits.ts';
 import { lessons, subjects, teachingContexts } from '../../db/schema.ts';
 import { tx, type Db } from '../../db/client.ts';
@@ -41,6 +44,7 @@ import { closedDatesBetween, closureOn } from '../school/closures.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, isClassWritable, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
 import { endStepsFor, type EndLessonStep, type LessonRow } from './endSteps.ts';
+import { cancelStateOf } from './cancelRules.ts';
 import { defaultTemplateId, resolveRoutine, usableTemplates } from './routines.ts';
 import { runStartSteps } from './startSteps.ts';
 import { plannedTopics, usableTopicSnapshots } from './topics.ts';
@@ -104,10 +108,11 @@ export function lessonDto(db: Db, l: LessonRow, now: number): LessonState {
     endSteps: endStepsFor(db, l.contextId, l).map((s) => s.key),
     overdue: l.status === 'active' && reminderDue(l, now),
     autoEndAt: autoEndAt(l, lessonDayEnd(db, l)),
+    cancel: cancelStateOf(db, l, now),
   };
 }
 
-function wrongLesson(): never {
+export function wrongLesson(): never {
   throw new AppError('CONFLICT', 'This action belongs to another lesson', { reason: 'WRONG_LESSON' });
 }
 
@@ -119,7 +124,7 @@ export interface LessonTarget {
 
 /**
  * Authorise a lesson command: the teacher owns the context, the class is writable, and `lessonId`
- * is the context's ACTIVE lesson. A lesson that has ended answers LESSON_ENDED; any other mismatch
+ * is the context's ACTIVE lesson. A lesson that has ended answers LESSON_ENDED, a cancelled one LESSON_CANCELLED; any other mismatch
  * (including envelope meta that disagrees with the payload) answers WRONG_LESSON (LES-4).
  */
 export function lessonForCommand(ctx: RequestContext, p: { contextId: string; lessonId: string }, meta: CommandMeta): LessonTarget {
@@ -132,6 +137,8 @@ export function lessonForCommand(ctx: RequestContext, p: { contextId: string; le
     const other = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
     if (other && other.contextId === context.id && other.status !== 'active') {
       if (happenedWhileRunning(ctx, other, cls, meta)) return { context, cls, lesson: lateTarget(ctx, other, meta.clientTime!) };
+      // Another device, or a command queued offline: the lesson was cancelled meanwhile (D-360). Refused whole, never applied elsewhere.
+      if (other.status === 'cancelled') throw new AppError('CONFLICT', 'This lesson was cancelled', { reason: 'LESSON_CANCELLED' });
       throw new AppError('CONFLICT', 'This lesson has already ended', { reason: 'LESSON_ENDED' });
     }
     wrongLesson();
@@ -279,13 +286,13 @@ export function setSettleErrorReporter(fn: (err: unknown, lessonId: string) => v
 }
 
 /** The notices about a lesson that is closed now are done: the bell keeps them as read (no dead "End lesson" link). */
-const closeLessonNotices = (deps: AppDeps, lessonId: string, categories: Array<'lessonStillRunning' | 'lessonAutoEnded'>) => resolveNotifications(deps, { categories, entityId: lessonId });
+export const closeLessonNotices = (deps: AppDeps, lessonId: string, categories: Array<'lessonStillRunning' | 'lessonAutoEnded'>) => resolveNotifications(deps, { categories, entityId: lessonId });
 
 /** A context for work the server does by itself (the automatic end): the system is the actor. */
 export const systemContext = (deps: AppDeps): RequestContext => ({ ...deps, ip: 'system', session: null, user: null, student: null, actor: SYSTEM });
 
 /** The timer as End Lesson leaves it: stopped at `at`, with the time it had left then. */
-function stoppedTimer(t: TimerState, at: number): TimerState {
+export function stoppedTimer(t: TimerState, at: number): TimerState {
   return { ...t, running: false, startedAt: null, remainingMs: t.running ? Math.max(0, t.remainingMs - Math.max(0, at - (t.startedAt ?? at))) : t.remainingMs };
 }
 
@@ -391,7 +398,10 @@ export function lessonState(ctx: RequestContext, contextId: string) {
   const closure = closureOn(ctx.db, cls.schoolYearId, today);
   const dto = lesson ? lessonDto(ctx.db, lesson, now) : null;
   // The reminder follows the clock and the last activity, not the version (S37, D-218): it is in the ETag.
-  const etag = `"${lesson ? `${lesson.id}.${lesson.version}.${dto!.overdue ? 'o' : 'r'}.${dto!.autoEndAt}` : 'none'}.${today}.${stamp}.${extra}.${closure ? `c-${closure.id}-${closure.updatedAt}` : 'open'}"`;
+  // So does "Cancel this lesson": it goes with the clock, and with records that do not bump the version (homework marks, D-360).
+  // One figure per kind of record, so the ETag keeps its length.
+  const cancel = dto?.cancel ? `c${LESSON_CANCEL_BLOCKS.map((b) => (dto.cancel!.blockedBy.includes(b) ? 1 : 0)).join('')}` : 'x';
+  const etag = `"${lesson ? `${lesson.id}.${lesson.version}.${dto!.overdue ? 'o' : 'r'}.${dto!.autoEndAt}.${cancel}` : 'none'}.${today}.${stamp}.${extra}.${closure ? `c-${closure.id}-${closure.updatedAt}` : 'open'}"`;
   const bodies = Object.fromEntries(contributors.map((c) => [c.key, c.body(ctx, context, lesson)]));
   return {
     etag,
@@ -538,7 +548,7 @@ export function startLesson(ctx: RequestContext, p: P<'lesson.start'>, meta: Com
     // LES-2: never a second lesson. The client resumes the running one. The attendance the teacher
     // just confirmed is shared daily data for today and is still applied (D-053), never dropped.
     if (existing.localDate >= today) {
-      const attendanceKept = applyStartAttendance(ctx, context.id, cls, today, p, meta.opId);
+      const attendanceKept = applyStartAttendance(ctx, context.id, cls, today, p, meta.opId, true);
       // Only the steps that record per-day data run on a resume (S14b, D-149: the duty ticks).
       const notes = runStartSteps(ctx, existing, p.steps, { resumed: true, opId: meta.opId });
       return { started: false, reason: 'LESSON_ALREADY_ACTIVE' as const, lessonId: existing.id, attendanceKept, ...notes };
@@ -584,7 +594,7 @@ export function startLesson(ctx: RequestContext, p: P<'lesson.start'>, meta: Com
     autoEndSeenAt: null,
   };
   ctx.db.insert(lessons).values(row).run();
-  const attendanceKept = applyStartAttendance(ctx, context.id, cls, today, p, meta.opId);
+  const attendanceKept = applyStartAttendance(ctx, context.id, cls, today, p, meta.opId, false);
   // Module start steps after attendance, so they see who is in the room (S14b, D-149).
   const notes = runStartSteps(ctx, row, p.steps, { resumed: false, opId: meta.opId });
   audit(ctx.db, ctx.actor, { action: 'lesson.start', entity: 'lesson', entityId: row.id, after: { contextId: context.id, localDate: today, routine: routine.templateId, stages: routine.stages.length, ...(startTopics.dropped.length ? { droppedTopics: startTopics.dropped } : {}) }, opId: meta.opId }, now);
@@ -595,9 +605,10 @@ export function startLesson(ctx: RequestContext, p: P<'lesson.start'>, meta: Com
  * Daily attendance from the start screen (LES-1, ACC-8, D-053). Entries carrying `expected` are
  * written only if the record still has that status (a colleague's newer record wins and is
  * counted in the result); `othersPresent` then marks everyone still without a record present.
+ * `resumed`: the lesson ran already, so marks that are as they were are confirmed by this teacher (`setDailyCore`).
  * Returns how many entries were kept unchanged because the record had changed.
  */
-function applyStartAttendance(ctx: RequestContext, contextId: string, cls: ClassRow, today: string, p: P<'lesson.start'>, opId: string): number {
+function applyStartAttendance(ctx: RequestContext, contextId: string, cls: ClassRow, today: string, p: P<'lesson.start'>, opId: string, resumed: boolean): number {
   if (!isModuleEnabled(ctx.db, contextId, 'attendance')) return 0;
   let kept = 0;
   if (p.attendance?.length) {
@@ -608,10 +619,10 @@ function applyStartAttendance(ctx: RequestContext, contextId: string, cls: Class
         kept += 1;
         continue;
       }
-      setDailyCore(ctx, cls, today, a.studentId, a.status, undefined, opId);
+      setDailyCore(ctx, cls, today, a.studentId, a.status, undefined, opId, resumed);
     }
   }
-  if (p.othersPresent) markAllPresentCore(ctx, cls, today, opId);
+  if (p.othersPresent) markAllPresentCore(ctx, cls, today, opId, resumed);
   return kept;
 }
 

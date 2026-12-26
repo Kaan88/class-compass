@@ -98,6 +98,7 @@ export function BoardRows({
       data-picture-theme={pictureTheme ? '' : undefined}
       role="region"
       aria-label={t('classroom.dashboard')}
+      tabIndex={-1}
     >
       {editing?.toolbar}
       <div className="cc-lesson-board__rows">

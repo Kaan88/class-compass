@@ -82,7 +82,9 @@ function assertOnRoster(db: Db, classId: string, date: string, studentId: string
 
 /**
  * Set (or clear with `status: null`) one student's daily attendance. Audited (ACC-9). Writing the
- * same status again is a no-op. Must run inside a transaction.
+ * same status again changes nothing: by the same person it is a no-op; by somebody else it is a confirmation (D-360),
+ * kept as who recorded the mark and as an audit row of its own, and no listener hears of it. `confirm: false` leaves
+ * that out (a new lesson's start confirms the whole list by being there). Must run inside a transaction.
  */
 export function setDailyCore(
   ctx: RequestContext,
@@ -92,6 +94,7 @@ export function setDailyCore(
   status: AttendanceStatus | null,
   note: string | null | undefined,
   opId: string | null = null,
+  confirm = true,
 ): DailyRowDb | null {
   assertOnRoster(ctx.db, cls.id, date, studentId);
   const uid = requireUser(ctx).id;
@@ -101,7 +104,7 @@ export function setDailyCore(
     .from(attendanceDaily)
     .where(and(eq(attendanceDaily.studentId, studentId), eq(attendanceDaily.localDate, date)))
     .get();
-  const snap = (r: DailyRowDb | null | undefined) => (r ? { studentId, classId: r.classId, date, status: r.status, note: r.note } : { studentId, classId: cls.id, date, status: null, note: null });
+  const snap = (r: DailyRowDb | null | undefined) => (r ? { studentId, classId: r.classId, date, status: r.status, note: r.note, recordedBy: r.recordedBy, recordedAt: r.updatedAt } : { studentId, classId: cls.id, date, status: null, note: null });
   if (status === null) {
     if (!existing) return null;
     ctx.db.delete(attendanceDaily).where(eq(attendanceDaily.id, existing.id)).run();
@@ -110,7 +113,13 @@ export function setDailyCore(
     return null;
   }
   const nextNote = note === undefined ? (existing?.note ?? null) : note?.trim() ? note.trim() : null;
-  if (existing && existing.status === status && existing.note === nextNote && existing.classId === cls.id) return existing;
+  if (existing && existing.status === status && existing.note === nextNote && existing.classId === cls.id) {
+    if (!confirm || existing.recordedBy === uid) return existing;
+    ctx.db.update(attendanceDaily).set({ recordedBy: uid, updatedAt: now }).where(eq(attendanceDaily.id, existing.id)).run();
+    const confirmed = { ...existing, recordedBy: uid, updatedAt: now };
+    audit(ctx.db, ctx.actor, { action: 'attendance.confirm_daily', entity: 'attendance_daily', entityId: existing.id, before: snap(existing), after: snap(confirmed), opId }, now);
+    return confirmed;
+  }
   let row: DailyRowDb;
   if (existing) {
     ctx.db.update(attendanceDaily).set({ status, note: nextNote, classId: cls.id, recordedBy: uid, updatedAt: now }).where(eq(attendanceDaily.id, existing.id)).run();
@@ -122,6 +131,26 @@ export function setDailyCore(
   audit(ctx.db, ctx.actor, { action: 'attendance.set_daily', entity: 'attendance_daily', entityId: row.id, before: snap(existing), after: snap(row), opId }, now);
   notifyAttendance(ctx, { classId: cls.id, date, studentId, lessonId: null, status });
   return row;
+}
+
+/**
+ * Put one daily record back as it was before a lesson start that was cancelled (D-360): `before` null = there was none.
+ * Audited like any change, with whose mark it is again (another cancel reads that), and the listeners hear it (the day's
+ * assistant comes back, D-068). It writes the old class of the record too, and asks for no roster: the child may have
+ * moved since. Must run inside a transaction.
+ */
+export function restoreDailyCore(ctx: RequestContext, current: DailyRowDb, before: { classId: string; status: AttendanceStatus; note: string | null; recordedBy: string; updatedAt: number } | null, opId: string): void {
+  const now = ctx.now();
+  const base = { studentId: current.studentId, date: current.localDate };
+  const was = { ...base, classId: current.classId, status: current.status, note: current.note };
+  if (!before) {
+    ctx.db.delete(attendanceDaily).where(eq(attendanceDaily.id, current.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'attendance.clear_daily', entity: 'attendance_daily', entityId: current.id, before: was, after: { ...base, classId: current.classId, status: null, note: null }, opId }, now);
+  } else {
+    ctx.db.update(attendanceDaily).set({ classId: before.classId, status: before.status, note: before.note, recordedBy: before.recordedBy, updatedAt: before.updatedAt }).where(eq(attendanceDaily.id, current.id)).run();
+    audit(ctx.db, ctx.actor, { action: 'attendance.set_daily', entity: 'attendance_daily', entityId: current.id, before: was, after: { ...base, classId: before.classId, status: before.status, note: before.note, recordedBy: before.recordedBy, recordedAt: before.updatedAt }, opId }, now);
+  }
+  notifyAttendance(ctx, { classId: before?.classId ?? current.classId, date: current.localDate, studentId: current.studentId, lessonId: null, status: before?.status ?? null });
 }
 
 /** Set (or clear) a lesson-only exception (ATT-2). Audited. Must run inside a transaction. */
@@ -159,12 +188,20 @@ export function setExceptionCore(
   return true;
 }
 
-/** Everyone without a daily record on the lesson's day becomes present; existing records stay (UX-8). */
-export function markAllPresentCore(ctx: RequestContext, cls: ClassRow, date: string, opId: string | null): number {
+/**
+ * Everyone without a daily record on the lesson's day becomes present; existing records stay (UX-8). A plain "present" is
+ * confirmed by whoever asked (`setDailyCore`). An absence, a late mark or a note is not: this says nothing about it, so it
+ * keeps the name of the person who recorded it.
+ */
+export function markAllPresentCore(ctx: RequestContext, cls: ClassRow, date: string, opId: string | null, confirm = true): number {
   const existing = dailyFor(ctx.db, cls.id, date);
   let n = 0;
   for (const { student } of rosterRowsOn(ctx.db, cls.id, date)) {
-    if (existing.has(student.id)) continue;
+    const mark = existing.get(student.id);
+    if (mark) {
+      if (confirm && mark.classId === cls.id && mark.status === 'present' && mark.note === null) setDailyCore(ctx, cls, date, student.id, 'present', undefined, opId);
+      continue;
+    }
     setDailyCore(ctx, cls, date, student.id, 'present', undefined, opId);
     n += 1;
   }
@@ -221,6 +258,8 @@ export function getClassAttendance(ctx: RequestContext, input: In<typeof C.getCl
     .from(lessons)
     .where(and(eq(lessons.classId, cls.id), eq(lessons.localDate, date), eq(lessons.teacherId, requireUser(ctx).id)))
     .all()
+    // A cancelled lesson (D-360) was not held: no column of its own, no exceptions to set.
+    .flatMap((l) => (l.status === 'cancelled' ? [] : [{ ...l, status: l.status }]))
     .sort((a, b) => a.startedAt - b.startedAt);
   return {
     classId: cls.id,
@@ -257,6 +296,7 @@ export function setLessonExceptionTeacher(ctx: RequestContext, input: In<typeof 
     // The teacher must still teach this class+subject (ACC-10): an ended assignment is read-only history.
     assertOwnsContext(ctx, lesson.contextId);
     assertClassWritable(ctx.db, getClass(ctx.db, lesson.classId));
+    if (lesson.status === 'cancelled') throw new AppError('CONFLICT', 'This lesson was cancelled', { reason: 'LESSON_CANCELLED' });
     if (setExceptionCore(ctx, lesson, input.studentId, input.status, input.note)) {
       ctx.db.update(lessons).set({ version: lesson.version + 1, updatedAt: ctx.now() }).where(eq(lessons.id, lesson.id)).run();
     }

@@ -570,7 +570,8 @@ export const lessons = sqliteTable(
     contextId: text('context_id').notNull().references(() => teachingContexts.id),
     teacherId: text('teacher_id').notNull().references(() => users.id),
     classId: text('class_id').notNull().references(() => classes.id),
-    status: text('status', { enum: ['active', 'ended', 'abandoned'] }).notNull(),
+    /** `cancelled` (D-360): started by mistake and taken back. The row stays for the audit; nothing counts it. */
+    status: text('status', { enum: ['active', 'ended', 'abandoned', 'cancelled'] }).notNull(),
     startedAt: integer('started_at').notNull(),
     endedAt: integer('ended_at'),
     localDate: text('local_date').notNull(), // class timezone, at start
@@ -774,7 +775,7 @@ export const counterLessonResets = sqliteTable(
 );
 
 // ---------------------------------------------------------------- secret students (S7)
-export const SECRET_SELECTION_STATUSES = ['sealed', 'withdrawn_absent', 'withdrawn_redraw', 'revealed', 'unrevealed_abandoned'] as const;
+export const SECRET_SELECTION_STATUSES = ['sealed', 'withdrawn_absent', 'withdrawn_redraw', 'withdrawn_cancelled', 'revealed', 'unrevealed_abandoned'] as const;
 export const SECRET_OUTCOMES = ['goal_met', 'still_practising', 'not_assessed'] as const;
 
 /**

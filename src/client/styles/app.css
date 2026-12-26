@@ -4539,6 +4539,18 @@ html:has(.cc-classroom) {
   align-self: stretch;
   position: static;
 }
+/* "Started by mistake? Cancel this lesson" (D-360): quiet, one line under the title, wraps on a phone. */
+.cc-cancel-lesson {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+.cc-end-cover > .cc-cancel-lesson {
+  justify-content: center;
+  text-align: start;
+}
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
   position: sticky;
@@ -4563,10 +4575,10 @@ html:has(.cc-classroom) {
 :root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
   scroll-margin-block: 0;
 }
-/* A part that just appeared ignores presses for a moment (PRESS_GUARD_MS): its buttons look not ready until then,
-   by a dashed edge too, not by paleness alone. They stay enabled, so focus stays where it is. */
-[data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']) {
-  opacity: 0.55;
+/* A part or question that just appeared ignores presses for a moment (PRESS_GUARD_MS).
+   Use a dashed edge without dimming the text: contrast and keyboard focus stay intact. */
+[data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']),
+.cc-inline-confirm[data-settling] .cc-btn {
   border-style: dashed;
   cursor: progress;
 }
@@ -6239,6 +6251,9 @@ html:has(.cc-classroom) {
 .cc-inline-confirm__message {
   margin: 0;
   font-weight: 700;
+}
+.cc-inline-confirm__detail {
+  margin: 0;
 }
 .cc-inline-confirm__actions {
   display: flex;

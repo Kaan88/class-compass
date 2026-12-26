@@ -22,6 +22,7 @@ import { goalsManifest } from './goals/manifest.ts';
 import { groupingManifest } from './grouping/manifest.ts';
 import { homeworkManifest } from './homework/manifest.ts';
 import { importManifest } from './import/manifest.ts';
+import { registerLessonCancelRule } from './lessons/cancelRules.ts';
 import { registerEndLessonStep } from './lessons/endSteps.ts';
 import { registerStartLessonStep } from './lessons/startSteps.ts';
 import { lessonsManifest } from './lessons/manifest.ts';
@@ -137,6 +138,7 @@ export function installModules(): void {
       registerStartLessonStep(s);
     }
     for (const h of m.lessonCloseHooks ?? []) registerLessonCloseHook(h);
+    if (m.lessonCancel) registerLessonCancelRule(m.key, m.lessonCancel);
     for (const l of m.attendanceListeners ?? []) registerAttendanceListener(l);
     for (const l of m.activityListeners ?? []) registerActivityListener(l);
     for (const l of m.activityRetractListeners ?? []) registerActivityRetractListener(l);

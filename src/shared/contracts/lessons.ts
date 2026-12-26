@@ -4,6 +4,7 @@
  * `teacher` (PIN-gated in classroom mode). Classroom writes are commands (see LessonCommands).
  */
 import { z } from 'zod';
+import { LESSON_CANCEL_BLOCKS } from '../lessonCancel.ts';
 import { ATTENDANCE_STATUSES, MAX_LESSON_TOPICS, MAX_STAGES, MAX_TIMER_MS, TOPIC_ICONS } from '../lessons.ts';
 import { LocalizedText, Ok, endpoint, pii } from './define.ts';
 import { AssistantToday } from './assistant.ts';
@@ -30,7 +31,7 @@ export const Reflection = z.object({ rating: z.number().int().min(1).max(4).null
 export const LessonState = z.object({
   id: z.string(),
   contextId: z.string(),
-  status: z.enum(['active', 'ended', 'abandoned']),
+  status: z.enum(['active', 'ended', 'abandoned', 'cancelled']),
   startedAt: z.number(),
   endedAt: z.number().nullable(),
   localDate: z.string(),
@@ -54,6 +55,11 @@ export const LessonState = z.object({
   overdue: z.boolean(),
   /** When the lesson ends by itself if nothing more happens in it (S37, D-218: `autoEndAt` in shared/lessonLimits.ts). */
   autoEndAt: z.number(),
+  /**
+   * "Cancel this lesson" (D-360): offered until `until`; `blockedBy` = the kinds of records made in the lesson, which
+   * rule it out (never who or how many). Null once the first minutes are over. Part of the lesson-state ETag.
+   */
+  cancel: z.object({ until: z.number(), blockedBy: z.array(z.enum(LESSON_CANCEL_BLOCKS)) }).nullable(),
 });
 export type LessonState = z.infer<typeof LessonState>;
 
@@ -153,7 +159,8 @@ export const AttendanceCounts = z.object({ present: z.number().int(), absent: z.
 export const LessonSummary = z.object({
   id: z.string(),
   contextId: z.string(),
-  status: z.enum(['active', 'ended', 'abandoned']),
+  /** `cancelled` (D-360): a device that still shows the lesson learns here why it is gone. */
+  status: z.enum(['active', 'ended', 'abandoned', 'cancelled']),
   className: z.string().meta(pii('label')),
   subjectName: LocalizedText,
   localDate: z.string(),
@@ -314,6 +321,8 @@ export const LessonCommands = {
   'lesson.end': z.object({ ...LessonRef, steps: z.record(z.string(), z.unknown()).default({}), fillIn: z.boolean().optional() }),
   /** "Still teaching" (S37, D-218): the forgotten-lesson reminder's button, and End Lesson while open. Activity only. */
   'lesson.stillTeaching': z.object(LessonRef),
+  /** Take back a lesson started by mistake (D-360): it counts nowhere. Only in its first minutes and while nothing was recorded in it. */
+  'lesson.cancel': z.object(LessonRef),
   /** Change today's topic(s) during the lesson (S13a, classroom-safe). */
   'lesson.setTopics': z.object({ ...LessonRef, topicIds: TopicIds }),
   /** Per-lesson display choices (S13a): show or hide the assistant panel (null = class default). */
@@ -340,6 +349,9 @@ export const StartLessonResult = z.object({
   /** Duty changes from the start screen left out because the responsibility was removed meanwhile (D-149). */
   dutiesSkipped: z.number().int().optional(),
 });
+/** Result of 'lesson.cancel' (D-360). `attendanceKept`: marks made by the start that stay, because they were changed or used since. */
+export const CancelLessonResult = z.object({ cancelled: z.literal(true), lessonId: z.string(), attendanceKept: z.number().int() });
+export type CancelLessonResult = z.infer<typeof CancelLessonResult>;
 /** What a Start Lesson step may report back in the start result (S14b). */
 export type StartStepNotes = { dutiesDropped?: number; dutiesSkipped?: number };
 

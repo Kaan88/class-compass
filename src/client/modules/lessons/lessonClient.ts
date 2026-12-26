@@ -195,6 +195,11 @@ export function patchLesson(contextId: string, fn: (l: LessonState) => LessonSta
   queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q?.data.lesson ? { etag: null, data: { ...q.data, lesson: fn(q.data.lesson) } } : q));
 }
 
+/** The lesson was cancelled (D-360): the cached state holds no lesson from now on, also before the next poll. */
+export function dropLesson(contextId: string, lessonId: string) {
+  queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q?.data.lesson?.id === lessonId ? { etag: null, data: { ...q.data, lesson: null } } : q));
+}
+
 export function patchRoster(contextId: string, lessonId: string | null, fn: (s: RosterStudent) => RosterStudent) {
   queryClient.setQueryData<RosterData>(rosterKey(contextId, lessonId), (r) => (r ? { ...r, students: r.students.map(fn) } : r));
   queryClient.setQueryData<LessonQueryData>(lessonKey(contextId), (q) => (q ? { ...q, etag: null } : q));
@@ -300,7 +305,7 @@ export function awaitOrQueued(opId: string): Promise<QueuedOutcome> {
 export interface QueuedLessonOp {
   opId: string;
   createdAt: number;
-  /** The lesson an end is for (null for a start). */
+  /** The lesson an end or a cancel is for (null for a start). */
   lessonId: string | null;
 }
 
@@ -314,7 +319,10 @@ export const useQueuedStart = (contextId: string | null, ownerId: string | null)
  */
 export const useQueuedEnd = (contextId: string | null, ownerId: string | null) => useQueuedLessonOp('lesson.end', contextId, ownerId);
 
-function useQueuedLessonOp(type: 'lesson.start' | 'lesson.end', contextId: string | null, ownerId: string | null): QueuedLessonOp | null {
+/** A "Cancel this lesson" that waits in this account's outbox (D-360): its card is shown instead of the board, like a waiting end. */
+export const useQueuedCancel = (contextId: string | null, ownerId: string | null) => useQueuedLessonOp('lesson.cancel', contextId, ownerId);
+
+function useQueuedLessonOp(type: 'lesson.start' | 'lesson.end' | 'lesson.cancel', contextId: string | null, ownerId: string | null): QueuedLessonOp | null {
   const [queued, setQueued] = useState<QueuedLessonOp | null>(null);
   // Every outbox change (a new status object), not only the count: an enqueue first counts as
   // reserved and then as stored, with the same count.

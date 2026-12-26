@@ -14,6 +14,8 @@ const nothing = () => undefined;
 export interface InlineConfirmProps {
   /** The question ("Delete this? You cannot get it back."). */
   message: string;
+  /** Optional explanation, announced separately from the question. */
+  detail?: string | undefined;
   confirmLabel: string;
   cancelLabel: string;
   onConfirm: () => void;
@@ -25,7 +27,7 @@ export interface InlineConfirmProps {
 }
 
 /** The question with Yes / No. Focuses No (the safe answer) when it appears. */
-export function InlineConfirm({ message, confirmLabel, cancelLabel, onConfirm, onCancel, destructive = false, guarded = false }: InlineConfirmProps) {
+export function InlineConfirm({ message, detail, confirmLabel, cancelLabel, onConfirm, onCancel, destructive = false, guarded = false }: InlineConfirmProps) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const guard = usePressGuard(box, guarded, nothing);
@@ -33,10 +35,20 @@ export function InlineConfirm({ message, confirmLabel, cancelLabel, onConfirm, o
     box.current?.querySelector<HTMLButtonElement>('[data-inline-confirm="no"]')?.focus();
   }, []);
   return (
-    <div ref={box} className="cc-inline-confirm" role="group" aria-labelledby={id} data-testid="inline-confirm" {...(guarded ? guard.handlers : {})}>
+    <div
+      ref={box}
+      className="cc-inline-confirm"
+      role="group"
+      aria-labelledby={id}
+      aria-describedby={detail ? `${id}-detail` : undefined}
+      data-settling={guard.settling || undefined}
+      data-testid="inline-confirm"
+      {...(guarded ? guard.handlers : {})}
+    >
       <p id={id} className="cc-inline-confirm__message">
         {message}
       </p>
+      {detail ? <p id={`${id}-detail`} className="cc-inline-confirm__detail">{detail}</p> : null}
       <div className="cc-inline-confirm__actions">
         <Button variant={destructive ? 'danger' : 'primary'} onPress={onConfirm} data-inline-confirm="yes">
           {confirmLabel}
@@ -53,6 +65,7 @@ export function InlineConfirm({ message, confirmLabel, cancelLabel, onConfirm, o
 export function InlineConfirmButton({
   children,
   message,
+  detail,
   confirmLabel,
   cancelLabel,
   onConfirm,
@@ -80,6 +93,7 @@ export function InlineConfirmButton({
       {asking ? (
         <InlineConfirm
           message={message}
+          detail={detail}
           confirmLabel={confirmLabel}
           cancelLabel={cancelLabel}
           destructive={destructive}

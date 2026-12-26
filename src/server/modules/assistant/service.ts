@@ -18,7 +18,7 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import { planAssistants, nextAssistant, weekDates, type TurnInfo } from '../../../domain/assistant.ts';
-import { isAway } from '../../../domain/attendance.ts';
+import { isAway, type AttendanceStatus } from '../../../domain/attendance.ts';
 import { weekStartOfDate } from '../../../domain/counters.ts';
 import { addDays, weekdayOf } from '../../../domain/dates.ts';
 import { closedDatesBetween, closedDatesOfYear, closureOn } from '../school/closures.ts';
@@ -319,17 +319,37 @@ function replaceIfAway(ctx: RequestContext, context: ContextRow, cls: ClassRow, 
   return { ...row, ...patch };
 }
 
+/** The replacement that ends when `studentId` is back in class, with its carry-forward partner; null once either day was changed (D-068). */
+function endingReplacement(db: Db, row: AssignmentRow, studentId: string): { undo: AssistantAbsenceUndo; partner: AssignmentRow | undefined } | null {
+  const undo = row.absenceUndo;
+  if (!undo || undo.absentId !== studentId) return null;
+  if (row.status !== 'replaced_absent' || row.actualStudentId !== undo.replacement || row.thankedAt !== null) return null;
+  const partner = undo.partner ? db.select().from(assistantAssignments).where(eq(assistantAssignments.id, undo.partner.id)).get() : undefined;
+  if (undo.partner && (!partner || partner.actualStudentId !== studentId || partner.status !== 'swapped' || partner.reason !== 'carry_forward' || partner.thankedAt !== null)) return null;
+  return { undo, partner };
+}
+
+/**
+ * Would this attendance of `studentId` take the day away from an assistant who has duty ticks on it? The ticks are the
+ * child's own (D-100), so they would no longer be seen. For a cancelled lesson (D-360), which then leaves the mark alone.
+ */
+export function hidesDutyTicks(db: Db, contextId: string, date: string, studentId: string, status: AttendanceStatus | null): boolean {
+  const row = isModuleEnabled(db, contextId, 'assistant') ? getAssignment(db, contextId, date) : undefined;
+  const who = row && effective(row);
+  if (!row || !who) return false;
+  const moves = status !== null && isAway(status) ? who === studentId : endingReplacement(db, row, studentId) !== null;
+  return moves && checksOn(db, contextId, [date]).some((c) => c.studentId === who);
+}
+
 /**
  * The absent assistant was marked present again (or the record was cleared) the same day: undo the
  * latest replacement and its carry-forward partner, but only while neither day was changed since
  * (no swap, override, thank-you or later replacement) (D-068).
  */
 function restoreIfBack(ctx: RequestContext, row: AssignmentRow, studentId: string): void {
-  const undo = row.absenceUndo;
-  if (!undo || undo.absentId !== studentId) return;
-  if (row.status !== 'replaced_absent' || row.actualStudentId !== undo.replacement || row.thankedAt !== null) return;
-  const partner = undo.partner ? ctx.db.select().from(assistantAssignments).where(eq(assistantAssignments.id, undo.partner.id)).get() : undefined;
-  if (undo.partner && (!partner || partner.actualStudentId !== studentId || partner.status !== 'swapped' || partner.reason !== 'carry_forward' || partner.thankedAt !== null)) return;
+  const ending = endingReplacement(ctx.db, row, studentId);
+  if (!ending) return;
+  const { undo, partner } = ending;
   const now = ctx.now();
   const uid = ctx.user?.id ?? null;
   const absent = [...row.absentStudentIds];
