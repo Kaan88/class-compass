@@ -25,6 +25,8 @@ async function endActiveLessons(page: Page) {
 }
 
 async function axe(page: Page, selector: string) {
+  // Not while a dialog fades in: half-transparent text has too little contrast.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
   const r = await new AxeBuilder({ page }).include(selector).analyze();
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), selector).toEqual([]);
 }
@@ -73,8 +75,11 @@ test('start a lesson with a goal, see it on the board, change it, answer it at t
     const dialog = page.getByTestId('lesson-goal-dialog');
     await dialog.getByLabel('Our goal today (optional)').fill(changed);
     await axe(page, '[data-testid="lesson-goal-dialog"]');
+    // The board shows the change before the device has stored it: a reload in that moment would lose it, so wait for the server.
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/commands') && r.ok() && (r.request().postData() ?? '').includes('lessonGoals.set'));
     await dialog.getByRole('button', { name: 'Save goal' }).click();
     await expect(box).toContainText(changed);
+    await saved;
     // A reload reads it back from the server.
     await page.reload();
     await expect(page.getByTestId('lesson-goal')).toContainText(changed);
