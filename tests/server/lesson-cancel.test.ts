@@ -701,7 +701,8 @@ describe('it counts nowhere: every read answers as if the lesson had never been 
   async function readEverything(extra: Record<string, string>) {
     const values: Record<string, string> = { contextId: A(), classId: s.c3a.id, studentId: kids[0]!, yearId: s.year.id, ...extra };
     const out: Record<string, unknown> = {};
-    for (const ep of registeredEndpoints) {
+    // Every app of this file adds its endpoints to the one list: each address once, or this reads all of them dozens of times.
+    for (const ep of new Map(registeredEndpoints.map((e) => [`${e.method} ${e.path}`, e])).values()) {
       if (ep.method !== 'GET' || NOT_COMPARED.has(ep.path) || !['teacher', 'admin', 'classroom', 'user', 'account'].includes(ep.access)) continue;
       const names = [...ep.path.matchAll(/:(\w+)/g)].map((m) => m[1]!);
       if (names.some((n) => !values[n])) continue;
