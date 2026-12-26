@@ -93,6 +93,7 @@ export function pictureMark(t: T, m: C.AiModelView): string {
 /** The picture test's result in words (S60). */
 export function pictureTestText(t: T, model: string, r: C.AiPictureTestResult): string {
   // A picture budget stopped a request before it was sent: say which one, not a failure of the connection.
+  if (r.connectionChanged) return t('aiConn.pictureChanged', { model });
   if (r.pictureLimit) {
     const reason = t(`aiConn.pictureLimit.${r.pictureLimit}` as const);
     return r.image ? t('aiConn.pictureTestReferenceNotTried', { model, reason }) : t('aiConn.pictureTestNotRun', { model, reason });

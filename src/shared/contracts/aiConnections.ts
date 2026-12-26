@@ -194,7 +194,7 @@ export type AiTestResult = z.infer<typeof AiTestResult>;
 
 /** "Test pictures" (S60): two pictures with no school data, the second from the first as its reference. */
 export const AiPictureTestResult = z.object({
-  /** The model made a picture: the connection can be the school's picture connection. */
+  /** The model made a picture and that was stored: the connection can be the school's picture connection. */
   ok: z.boolean(),
   image: z.boolean(),
   imageReference: z.boolean(),
@@ -202,6 +202,8 @@ export const AiPictureTestResult = z.object({
   httpStatus: z.number().int().nullable(),
   /** A picture budget stopped the test before a request (nothing was sent for it): the month on the connection or the administrator's day. */
   pictureLimit: z.enum(['month', 'day']).nullable(),
+  /** The key or address was changed while the test ran: what was found is not about the connection as it is now, and nothing was stored. */
+  connectionChanged: z.boolean(),
   ms: z.number().int(),
 });
 export type PictureLimit = 'month' | 'day';

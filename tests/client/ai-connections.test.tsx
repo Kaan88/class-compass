@@ -364,7 +364,7 @@ describe('words', () => {
 
 describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
   it('a school connection that makes pictures has Test pictures and its picture mark; usage counts pictures', async () => {
-    answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, pictureLimit: null, ms: 5 };
+    answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, pictureLimit: null, connectionChanged: false, ms: 5 };
     wrap(<AiConnectionsAdminSection />);
     const section = await screen.findByTestId('ai-connections');
     expect((await within(section).findAllByText('(makes pictures)')).length).toBe(1);
@@ -432,7 +432,7 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
   it('picture test results in words, in English and Turkish', () => {
     const en = (k: string, v?: Record<string, string | number>) => translate('en', k, v);
     const tr = (k: string, v?: Record<string, string | number>) => translate('tr', k, v);
-    const r = { ok: true, image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: null, ms: 1 } as const;
+    const r = { ok: true, image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: null, connectionChanged: false, ms: 1 } as const;
     expect(pictureTestText(en as never, 'm', { ...r, failure: 'PROVIDER_ERROR', httpStatus: 400 })).toBe('m: makes pictures, but not from a reference picture. The provider answered with an error.');
     expect(pictureTestText(en as never, 'm', { ...r, ok: false, image: false, failure: 'BLOCKED', httpStatus: 400 })).toContain('m: the picture test failed. The provider blocked');
     expect(pictureTestText(tr as never, 'm', { ...r, imageReference: true })).toBe('m: resim yapabiliyor, örnek bir resimden de.');
@@ -442,6 +442,9 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     const day = pictureTestText(en as never, 'm', { ...r, pictureLimit: 'day' });
     expect(day).toBe('m: makes pictures; a picture from a reference was not tried. You have made today’s pictures. Raise “Pictures a day per person” under Theme pictures, or test again tomorrow.');
     for (const text of [month, day]) expect(text).not.toContain(translate('en', 'aiConn.failure.OVER_BUDGET'));
+    // A key saved during the test (D-344): never "works", whatever the old key could do.
+    expect(pictureTestText(en as never, 'm', { ...r, ok: false, connectionChanged: true })).toContain('was not saved');
+    expect(pictureTestText(tr as never, 'm', { ...r, ok: false, connectionChanged: true })).toContain('sonuç kaydedilmedi');
     expect(pictureTestText(tr as never, 'm', { ...r, pictureLimit: 'day' })).toContain('Bugünkü resim hakkınızı kullandınız.');
   });
 

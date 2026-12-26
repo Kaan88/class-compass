@@ -529,13 +529,14 @@ export function recordEffortRefused(db: Db, row: ConnectionRow, model: string, l
  * Stores what the picture test found for one model (`image`, `imageReference`), with its own time. An
  * `imageReference` left out keeps the earlier mark (the reference request was never sent, e.g. the
  * picture budget stopped it: that says nothing about the model). The test runs for a while: a key or address changed
- * meanwhile was not the one tested, so nothing is stored (every key is sealed anew, also the same one pasted again).
+ * meanwhile was not the one tested, so nothing is stored and the answer is false (every key is sealed anew, also the same one pasted again).
  */
-export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference?: boolean }, now: number) {
+export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference?: boolean }, now: number): boolean {
   const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
-  if (!fresh || fresh.baseUrl !== row.baseUrl || fresh.localNetwork !== row.localNetwork || fresh.secretCipher !== row.secretCipher) return;
+  if (!fresh || fresh.baseUrl !== row.baseUrl || fresh.localNetwork !== row.localNetwork || fresh.secretCipher !== row.secretCipher) return false;
   const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, imageTestedAt: now, image: result.image, imageReference: result.imageReference ?? m.imageReference ?? null } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
+  return true;
 }
 
 export type PictureReadiness = { ready: true; row: ConnectionRow; model: string } | { ready: false; reason: AiPictureNotReady };

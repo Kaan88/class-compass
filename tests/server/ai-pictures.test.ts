@@ -320,7 +320,7 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
   it('a used-up picture budget: Test pictures names the limit, sends nothing more, and keeps the earlier reference mark', async () => {
     const id = await school('openai', ['gpt-image-1']);
     const marks = async () => (await ok(s.admin.get('/api/admin/ai-connections'))).connections.find((x: any) => x.id === id).models[0];
-    expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ imageReference: true, pictureLimit: null });
+    expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: true, imageReference: true, pictureLimit: null, connectionChanged: false });
     const sent = () => fake.requests.filter((r) => r.path.endsWith('/images/generations') || r.path.endsWith('/images/edits')).length;
     try {
       // Room for one more picture this month on the connection: the reference request is not sent.
@@ -386,7 +386,7 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
       return true;
     };
     try {
-      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ image: true });
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, image: true, connectionChanged: true });
     } finally {
       fake.override = null;
     }

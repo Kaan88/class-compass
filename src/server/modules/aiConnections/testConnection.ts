@@ -232,7 +232,7 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
   if (row.ownerUserId !== null || !makesPictures(row.type)) throw invalid('This kind of connection makes no pictures', { reason: 'AI_PICTURES_NOT_FOR_TYPE' });
   if (!row.modelsJson.some((m) => m.name === model)) throw invalid('Not one of the connection’s models', { reason: 'AI_MODEL_NOT_ALLOWED' });
   const started = performance.now();
-  const done = (r: Omit<z.infer<typeof AiPictureTestResult>, 'ms' | 'ok' | 'pictureLimit'> & { pictureLimit?: PictureLimit | null }) => ({ ...r, pictureLimit: r.pictureLimit ?? null, ok: r.image, ms: Math.round(performance.now() - started) });
+  const done = (r: Omit<z.infer<typeof AiPictureTestResult>, 'ms' | 'ok' | 'pictureLimit' | 'connectionChanged'> & { pictureLimit?: PictureLimit | null }, stored = true) => ({ ...r, pictureLimit: r.pictureLimit ?? null, connectionChanged: !stored, ok: r.image && stored, ms: Math.round(performance.now() - started) });
   const status = statusOf(ctx, row);
   if (status === 'notAvailable') return done({ image: false, imageReference: false, failure: 'NOT_AVAILABLE', httpStatus: null });
   if (status === 'needsKey') return done({ image: false, imageReference: false, failure: 'NEEDS_KEY', httpStatus: null });
@@ -267,20 +267,20 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
   if ('limit' in r1) return done({ image: false, imageReference: false, failure: null, httpStatus: null, pictureLimit: r1.limit });
   const first = await attempt('image', r1.day, TEST_IMAGE_PROMPT, []);
   if (first instanceof AiCallError) {
-    recordImageTest(ctx.db, row, model, { image: false, imageReference: false }, ctx.now());
-    return done({ image: false, imageReference: false, failure: first.failure, httpStatus: first.httpStatus });
+    const stored = recordImageTest(ctx.db, row, model, { image: false, imageReference: false }, ctx.now());
+    return done({ image: false, imageReference: false, failure: first.failure, httpStatus: first.httpStatus }, stored);
   }
   // The second picture uses the first as its reference: no other picture is ever sent by the test.
   // A budget that stops the reference request says nothing about the model: the earlier mark stays.
   const r2 = reserve();
   if ('limit' in r2) {
-    recordImageTest(ctx.db, row, model, { image: true }, ctx.now());
-    return done({ image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: r2.limit });
+    const stored = recordImageTest(ctx.db, row, model, { image: true }, ctx.now());
+    return done({ image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: r2.limit }, stored);
   }
   const second = await attempt('reference', r2.day, TEST_REFERENCE_PROMPT, [{ mimeType: first.mimeType, bytes: first.bytes }]);
   const imageReference = !(second instanceof AiCallError);
-  recordImageTest(ctx.db, row, model, { image: true, imageReference }, ctx.now());
+  const stored = recordImageTest(ctx.db, row, model, { image: true, imageReference }, ctx.now());
   // A model that takes no reference pictures at all (Imagen) is not a failure of the connection: nothing was sent.
   const refFailure = second instanceof AiCallError && !(second.failure === 'NOT_AVAILABLE' && !second.sent) ? second : null;
-  return done({ image: true, imageReference, failure: refFailure?.failure ?? null, httpStatus: refFailure?.httpStatus ?? null });
+  return done({ image: true, imageReference, failure: refFailure?.failure ?? null, httpStatus: refFailure?.httpStatus ?? null }, stored);
 }
