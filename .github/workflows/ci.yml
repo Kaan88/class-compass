@@ -64,8 +64,8 @@ jobs:
     # Browser tests against a throw-away server with the fictional demo school (D-037).
     if: (github.event_name == 'workflow_dispatch' && !inputs.visual_update) || github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    # The whole suite takes about 50 minutes since S56 and a slow browser download can add 10 (2026-12-25).
-    timeout-minutes: 90
+    # The whole suite took 73 and 88 minutes with the six picture themes, depending on the runner (2026-12-26).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
