@@ -44,6 +44,8 @@ export function CancelLessonRow({
   context,
   lesson,
   isDisabled,
+  attendanceOn,
+  focusHeading,
   onSending,
   onCancelled,
   onQueued,
@@ -51,6 +53,8 @@ export function CancelLessonRow({
   context: Pick<ClassroomContext, 'id' | 'className' | 'subjectName'>;
   lesson: LessonState;
   isDisabled: boolean;
+  attendanceOn: boolean;
+  focusHeading: () => void;
   /** The cancel is on its way: nothing else in End Lesson can be pressed meanwhile. */
   onSending: (sending: boolean) => void;
   onCancelled: () => void;
@@ -63,13 +67,27 @@ export function CancelLessonRow({
   const passed = usePassed(state?.until);
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ reason: string; opId: string | null } | null>(null);
+  const row = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
+  const lastFocus = useRef<EventTarget | null>(null);
   useLayoutEffect(() => {
-    if (refused !== null) alert.current?.scrollIntoView?.({ block: 'nearest' });
+    // Dismiss only once this row actually shows the reason. If the teacher left, the tray owns it.
+    if (!refused || !alert.current) return;
+    alert.current.scrollIntoView?.({ block: 'nearest' });
+    if (refused.opId) void getOutbox().dismiss(refused.opId).catch(() => undefined);
   }, [refused]);
+  useLayoutEffect(() => {
+    // An update can remove a focused button (time's up or a new record on another device).
+    // Do not touch focus if the teacher has moved it to another control meanwhile.
+    if (lastFocus.current instanceof HTMLElement && !lastFocus.current.isConnected && document.activeElement === document.body) {
+      lastFocus.current = null;
+      focusHeading();
+    }
+  });
 
   const send = async () => {
+    if (row.current?.contains(document.activeElement)) focusHeading();
     setAsking(false);
     setSending(true);
     setRefused(null);
@@ -82,28 +100,36 @@ export function CancelLessonRow({
       cancelled(t, context, classLabel(context, locale), lesson.id, outcome.result);
       onCancelled();
     } catch (err) {
-      // Said right here, so it does not also wait in "Needs attention".
-      if (opId) await getOutbox().dismiss(opId).catch(() => undefined);
-      setRefused(err instanceof Error ? err.message : 'REJECTED');
+      if (!row.current) return;
+      setRefused({ reason: err instanceof Error ? err.message : 'REJECTED', opId });
       setSending(false);
       onSending(false);
     }
   };
 
-  const reason = refused === null ? null : hasMessage(`error.${refused}`) ? t(`error.${refused}` as MessageKey) : t('lesson.cancel.failed');
+  const key = refused?.reason;
+  const reason = key === undefined ? null : hasMessage(`error.${key}`) ? t(`error.${key}` as MessageKey) : t('lesson.cancel.failed');
   const blocked = state?.blockedBy ?? [];
   // A question that is open stays open: the server still takes the answer for a minute, and it decides anyway.
   const offered = asking || sending || (state !== null && !passed);
   if (!offered && reason === null) return null;
   return (
-    <div className="cc-cancel-lesson" data-testid="cancel-lesson">
+    <div
+      ref={row}
+      className="cc-cancel-lesson"
+      data-testid="cancel-lesson"
+      onFocusCapture={(event) => { lastFocus.current = event.target; }}
+      onBlurCapture={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) lastFocus.current = null;
+      }}
+    >
       {reason ? (
         <div ref={alert}>
           <Alert>{reason}</Alert>
         </div>
       ) : null}
-      {!offered || refused === 'LESSON_CANCEL_BLOCKED' || refused === 'LESSON_CANCEL_TOO_LATE' ? null : blocked.length && !asking && !sending ? (
-        <p className="cc-offline-note" data-testid="cancel-lesson-blocked">
+      {!offered || key === 'LESSON_CANCEL_BLOCKED' || key === 'LESSON_CANCEL_TOO_LATE' ? null : blocked.length && !asking && !sending ? (
+        <p role="status" className="cc-offline-note" data-testid="cancel-lesson-blocked">
           <IconStop />
           <span>{t('lesson.cancel.blocked', { what: blocked.map((b) => t(`lesson.cancel.block.${b}`)).join(', ') })}</span>
         </p>
@@ -114,9 +140,13 @@ export function CancelLessonRow({
             isDisabled={isDisabled || sending}
             guarded
             message={t('lesson.cancel.question')}
+            detail={attendanceOn ? t('lesson.cancel.attendance') : undefined}
             confirmLabel={t('lesson.cancel.yes')}
             cancelLabel={t('lesson.cancel.no')}
-            onAsking={setAsking}
+            onAsking={(open) => {
+              if (!open && passed && row.current?.contains(document.activeElement)) focusHeading();
+              setAsking(open);
+            }}
             onConfirm={() => void send()}
           >
             <IconStop />
@@ -138,18 +168,32 @@ export function CancelLessonRow({
  * there would be refused once the cancel is sent. The server decides when it arrives: refused then (too late, or another
  * device recorded something), the lesson goes on and "Needs attention" says why. Offline it can be taken back.
  */
-export function QueuedCancelCard({ context, opId, lessonId, onCancelled }: { context: ClassroomContext; opId: string; lessonId: string; onCancelled: () => void }) {
+export function QueuedCancelCard({ context, opId, lessonId, onCancelled, onTakingBack }: {
+  context: ClassroomContext;
+  opId: string;
+  lessonId: string;
+  onCancelled: (restoreFocus: boolean) => void;
+  onTakingBack?: (restoreFocus: boolean) => void;
+}) {
   const { t, locale } = useI18n();
   const label = classLabel(context, locale);
   const status = useOutboxStatus();
   const [takingBack, setTakingBack] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const takeBack = useRef<HTMLDivElement>(null);
+  const hadButtonFocus = useRef(false);
+  const canTakeBack = !status.online && !status.sending;
+  useLayoutEffect(() => {
+    if (!canTakeBack && hadButtonFocus.current && document.activeElement === document.body) heading.current?.focus();
+    if (!canTakeBack) hadButtonFocus.current = false;
+  }, [canTakeBack]);
   useEffect(() => {
     let live = true;
     awaitCommand(opId).then(
       (result) => {
         if (!live) return;
+        onCancelled(document.activeElement === heading.current);
         cancelled(t, context, label, lessonId, result);
-        onCancelled();
       },
       () => undefined,
     );
@@ -160,20 +204,27 @@ export function QueuedCancelCard({ context, opId, lessonId, onCancelled }: { con
   }, [opId]);
   return (
     <section className="cc-card cc-stack cc-queued-start" data-testid="queued-cancel" aria-labelledby="cc-queued-cancel-title" data-cc-solid="">
-      <h2 id="cc-queued-cancel-title" className="cc-h2 cc-row">
+      <h2 id="cc-queued-cancel-title" className="cc-h2 cc-row" ref={heading} tabIndex={-1}>
         {status.online ? <IconSync /> : <IconCloudOff />}
         {t('lesson.queuedCancel.title', { cls: label })}
       </h2>
       <p role="status">{t(status.online ? 'lesson.queuedCancel.sending' : 'lesson.queuedCancel.offline')}</p>
-      {!status.online && !status.sending ? (
-        <div>
+      {canTakeBack ? (
+        <div
+          ref={takeBack}
+          onFocusCapture={() => { hadButtonFocus.current = true; }}
+          onBlurCapture={(event) => { if (event.relatedTarget) hadButtonFocus.current = false; }}
+        >
           <Button
             isDisabled={takingBack}
             onPress={() => {
+              const restoreFocus = takeBack.current?.contains(document.activeElement) ?? false;
+              if (restoreFocus) heading.current?.focus();
               setTakingBack(true);
-              void getOutbox()
-                .dismiss(opId)
-                .finally(() => setTakingBack(false));
+              void getOutbox().dismiss(opId).then(
+                () => onTakingBack?.(restoreFocus),
+                () => setTakingBack(false),
+              );
             }}
           >
             <IconPrev />
@@ -186,10 +237,12 @@ export function QueuedCancelCard({ context, opId, lessonId, onCancelled }: { con
 }
 
 /** End Lesson was open here while the lesson was cancelled on another device: nothing is left to save. */
-export function CancelledElsewhereCard({ onDone }: { onDone: () => void }) {
+export function CancelledElsewhereCard({ onDone }: { onDone: (restoreFocus: boolean) => void }) {
   const { t } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, []);
   return (
     <section className="cc-card cc-stack" data-testid="cancelled-elsewhere" aria-labelledby="cc-cancelled-title" data-cc-solid="">
       <h2 id="cc-cancelled-title" className="cc-h2" ref={heading} tabIndex={-1}>
@@ -197,7 +250,7 @@ export function CancelledElsewhereCard({ onDone }: { onDone: () => void }) {
       </h2>
       <p>{t('lesson.cancelledElsewhere.body')}</p>
       <div>
-        <Button size="big" variant="primary" onPress={onDone}>
+        <Button size="big" variant="primary" onPress={() => onDone(document.activeElement !== document.body)}>
           {t('summary.backToClasses')}
         </Button>
       </div>

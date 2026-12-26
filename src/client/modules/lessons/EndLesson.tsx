@@ -153,6 +153,7 @@ export function EndLessonFlow({
   onLessonCancelled,
   onCancelQueued,
   live,
+  attendanceOn = false,
   late,
   part: startPart,
   onPart,
@@ -166,6 +167,7 @@ export function EndLessonFlow({
    * End Lesson. Once it is not, the draft stays and a note says Save still keeps it.
    */
   live: boolean;
+  attendanceOn?: boolean;
   /** null = nothing typed yet (each step starts from its initial value). */
   draft: EndDraft | null;
   onDraft: (update: (d: EndDraft | null) => EndDraft) => void;
@@ -174,9 +176,9 @@ export function EndLessonFlow({
   /** The end could not be sent now and waits in the outbox (S26b, D-190). */
   onQueued: (opId: string) => void;
   /** The lesson was cancelled (D-360), here or on another device: End Lesson has nothing left to do. Absent in the teacher area, where it is not offered. */
-  onLessonCancelled?: (() => void) | undefined;
+  onLessonCancelled?: ((restoreFocus: boolean) => void) | undefined;
   /** "Cancel this lesson" could not be sent now and waits in the outbox. */
-  onCancelQueued?: (() => void) | undefined;
+  onCancelQueued?: ((restoreFocus: boolean) => void) | undefined;
   /**
    * Filling in a lesson that ended by itself, from the teacher area (S37, D-218): an intro with when it
    * ended and until when it can be filled in, and the steps that can no longer be applied
@@ -311,7 +313,7 @@ export function EndLessonFlow({
   const unlockHere = Boolean(late) && refused === 'LESSON_FILL_IN_LOCKED';
 
   const endedUnderneath =
-    live || late ? null : (
+    live || late || (onLessonCancelled && (!gone.data || gone.data.status === 'cancelled')) ? null : (
       <p className="cc-offline-note" role="status" data-testid="end-lesson-ended-underneath">
         <IconClock />
         <span>{t('lesson.endedUnderneath')}</span>
@@ -358,12 +360,14 @@ export function EndLessonFlow({
         context={context}
         lesson={lesson}
         isDisabled={locked}
+        attendanceOn={attendanceOn}
+        focusHeading={() => heading.current?.focus()}
         onSending={setCancelling}
         onCancelled={() => {
-          exitLessonFullscreen(prefs);
-          onLessonCancelled();
+          if (section.current) exitLessonFullscreen(prefs);
+          onLessonCancelled(heading.current !== null && document.activeElement === heading.current);
         }}
-        onQueued={() => onCancelQueued?.()}
+        onQueued={() => onCancelQueued?.(heading.current !== null && document.activeElement === heading.current)}
       />
     );
   const backToLesson = (

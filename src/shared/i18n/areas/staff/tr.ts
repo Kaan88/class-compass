@@ -640,6 +640,7 @@ export const tr = {
   'lesson.cancel.hint': 'Yanlışlıkla mı başlattınız?',
   'lesson.cancel.button': 'Bu dersi iptal et',
   'lesson.cancel.question': 'Bu ders iptal edilsin mi? Ders sayılmayacak.',
+  'lesson.cancel.attendance': 'Yoklama, ders başlamadan önceki hâline döner.',
   'lesson.cancel.yes': 'Evet, iptal et',
   'lesson.cancel.no': 'Hayır, ders sürsün',
   'lesson.cancel.sending': 'Ders iptal ediliyor…',

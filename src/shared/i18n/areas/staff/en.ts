@@ -643,6 +643,7 @@ export const en = {
   'lesson.cancel.hint': 'Started by mistake?',
   'lesson.cancel.button': 'Cancel this lesson',
   'lesson.cancel.question': 'Cancel this lesson? It will not count.',
+  'lesson.cancel.attendance': 'Attendance goes back to what it was before the lesson.',
   'lesson.cancel.yes': 'Yes, cancel it',
   'lesson.cancel.no': 'No, keep the lesson',
   'lesson.cancel.sending': 'Cancelling the lesson…',

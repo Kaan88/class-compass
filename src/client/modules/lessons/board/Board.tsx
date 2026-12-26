@@ -96,6 +96,7 @@ export function BoardRows({
       data-editing={editing ? '' : undefined}
       role="region"
       aria-label={t('classroom.dashboard')}
+      tabIndex={-1}
     >
       {editing?.toolbar}
       <div className="cc-lesson-board__rows">

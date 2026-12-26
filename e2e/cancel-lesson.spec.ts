@@ -123,9 +123,10 @@ for (const lang of ['en', 'tr'] as Locale[]) {
 
       await box.getByRole('button', { name: T('lesson.cancel.button') }).click();
       await page.waitForTimeout(800);
-      await box.getByRole('button', { name: T('lesson.cancel.yes') }).click();
+      await box.getByRole('button', { name: T('lesson.cancel.yes') }).press('Enter');
       // The start screen of the class, without a summary; everything is as it was.
       await expect(page.getByTestId('no-lesson')).toBeVisible();
+      await expect(page.getByTestId('no-lesson').getByRole('heading')).toBeFocused();
       await expect(page.getByText(T('lesson.toast.cancelled').replace('{cls}', lang === 'en' ? '3-A · English' : '3-A · İngilizce'))).toBeVisible();
       if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-3-cancelled.png`) });
       expect(await activeLessons(page)).toEqual([]);
@@ -171,7 +172,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await page.waitForTimeout(800);
       await box.getByRole('button', { name: T('lesson.cancel.yes') }).click();
       await expect(box.getByRole('alert')).toContainText(T('error.LESSON_CANCEL_BLOCKED'));
-      await expect(page.getByTestId('attention-tray')).toHaveCount(0);
+      await expect(page.getByRole('region', { name: T('attention.title').split(' (')[0] })).toHaveCount(0);
       expect((await activeLessons(page)).map((l) => l.lessonId)).toEqual([lessonId]);
       // Opened again: no button, but the reason.
       await openEnd(page, T);
@@ -190,6 +191,44 @@ for (const lang of ['en', 'tr'] as Locale[]) {
   });
 }
 
+test('a refusal after switching class is kept in Needs attention (D-360)', async ({ browser }) => {
+  const T = (k: MessageKey) => translate('en', k);
+  const { page, desk, ctx, close } = await devices(browser);
+  let release: (() => void) | undefined;
+  const sending = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    const lessonId = (await command(page, 'lesson.start', ctx.id)).lessonId as string;
+    await openEnd(page, T);
+    const switched = new Promise<void>((resolve) => {
+      void page.route('**/api/commands', async (route) => {
+        const commands = route.request().postDataJSON()?.commands as Array<{ type: string; opId: string }> | undefined;
+        const cancel = commands?.find((c) => c.type === 'lesson.cancel');
+        if (!cancel) return route.continue();
+        resolve();
+        await sending;
+        await route.fulfill({ json: { results: [{ opId: cancel.opId, ok: false, replayed: false, error: { code: 'CONFLICT', reason: 'LESSON_CANCEL_TOO_LATE', message: 'Refused' } }] } });
+      });
+    });
+    const box = page.getByTestId('cancel-lesson');
+    await box.getByRole('button', { name: T('lesson.cancel.button') }).click();
+    await expect(box.getByRole('group')).not.toHaveAttribute('data-settling');
+    await box.getByRole('button', { name: T('lesson.cancel.yes') }).press('Enter');
+    await switched;
+    await page.getByRole('button', { name: /^3-B · English/u }).first().click();
+    await expect(box).toHaveCount(0);
+    release?.();
+    const tray = page.getByRole('region', { name: T('attention.title').replace('{count}', '1') });
+    await expect(tray).toContainText(T('error.LESSON_CANCEL_TOO_LATE'));
+    await expect(tray).toContainText('3-A');
+    await expect(tray.getByRole('button', { name: T('attention.retry') })).toHaveCount(0);
+    expect((await activeLessons(desk)).map((l) => l.lessonId)).toEqual([lessonId]);
+  } finally {
+    release?.();
+    await endActiveLessons(page);
+    await close();
+  }
+});
+
 test('offline the cancel waits on the device, can be taken back, and is sent when the connection returns (D-190)', async ({ browser }) => {
   test.setTimeout(120_000);
   const T = (k: MessageKey) => translate('en', k);
@@ -207,8 +246,9 @@ test('offline the cancel waits on the device, can be taken back, and is sent whe
     const card = page.getByTestId('queued-cancel');
     await expect(card).toContainText(T('lesson.queuedCancel.offline'));
     if (process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, 'en-5-offline.png') });
-    await card.getByRole('button', { name: T('lesson.queuedCancel.takeBack') }).click();
+    await card.getByRole('button', { name: T('lesson.queuedCancel.takeBack') }).press('Enter');
     await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
+    await expect(page.getByTestId('lesson-dashboard')).toBeFocused();
     await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
     await ask();
     await expect(card).toBeVisible();

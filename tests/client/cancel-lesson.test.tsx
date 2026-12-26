@@ -52,11 +52,16 @@ vi.mock('../../src/client/lib/outbox-client.ts', () => ({
 }));
 /** What the server says about the lesson that is gone. */
 let gone: 'cancelled' | 'ended' = 'ended';
+let resolveSummary: (() => void) | undefined;
+let delaySummary = false;
 const reads: string[] = [];
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: (ep: { path: string }) => {
     reads.push(ep.path);
+    if (ep.path.endsWith('/summary') && delaySummary) {
+      return new Promise((resolve) => { resolveSummary = () => resolve({ id: 'lesson-1', status: gone }); });
+    }
     return Promise.resolve(ep.path.endsWith('/summary') ? { id: 'lesson-1', status: gone } : { results: [] });
   },
 }));
@@ -67,6 +72,7 @@ const { EndLessonFlow } = await import('../../src/client/modules/lessons/EndLess
 const { QueuedCancelCard } = await import('../../src/client/modules/lessons/CancelLesson.tsx');
 const { lessonKey, useQueuedCancel, useQueuedEnd } = await import('../../src/client/modules/lessons/lessonClient.ts');
 const { PRESS_GUARD_MS } = await import('../../src/client/ui/usePressGuard.ts');
+const { OutboxAttentionTray } = await import('../../src/client/ui/Feedback.tsx');
 const { isRetryable } = await import('../../src/client/lib/outbox.ts');
 const { clearAllToasts, useToasts } = await import('../../src/client/lib/toast.ts');
 
@@ -82,8 +88,8 @@ const onCancelQueued = vi.fn();
 function ToastProbe() {
   return <output data-testid="toasts">{useToasts().map((x) => x.message).join(' | ')}</output>;
 }
-const flowOf = (lesson: LessonState, over: { live?: boolean } = {}) => (
-  <EndLessonFlow context={context} lesson={lesson} live={over.live ?? true} draft={null} onDraft={() => {}} onCancel={() => {}} onEnded={() => {}} onQueued={() => {}} onLessonCancelled={onCancelled} onCancelQueued={onCancelQueued} />
+const flowOf = (lesson: LessonState, over: { live?: boolean; attendanceOn?: boolean } = {}) => (
+  <EndLessonFlow context={context} lesson={lesson} live={over.live ?? true} attendanceOn={over.attendanceOn ?? false} draft={null} onDraft={() => {}} onCancel={() => {}} onEnded={() => {}} onQueued={() => {}} onLessonCancelled={onCancelled} onCancelQueued={onCancelQueued} />
 );
 const wrap = (locale: 'en' | 'tr', node: ReactNode) => {
   const tree = (n: ReactNode) => (
@@ -114,6 +120,8 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => now() + skew);
   setStatus();
   gone = 'ended';
+  delaySummary = false;
+  resolveSummary = undefined;
   ops = [];
   for (const list of [queued, dismissed, reads]) list.length = 0;
   onCancelled.mockClear();
@@ -135,10 +143,11 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
     it('asks first with the safe answer focused; No goes back to the button and sends nothing', () => {
       const lesson = lessonWith(open());
       seed(lesson);
-      wrap(locale, flowOf(lesson));
+      wrap(locale, flowOf(lesson, { attendanceOn: true }));
       expect(screen.getByTestId('cancel-lesson').textContent).toBe(`${m['lesson.cancel.hint']}${m['lesson.cancel.button']}`);
       fireEvent.click(button(m['lesson.cancel.button']));
-      const question = screen.getByRole('group', { name: m['lesson.cancel.question'] });
+      const question = screen.getByRole('group', { name: m['lesson.cancel.question'], description: m['lesson.cancel.attendance'] });
+      expect(within(question).getByText(m['lesson.cancel.attendance'])).toBeTruthy();
       expect(document.activeElement).toBe(within(question).getByRole('button', { name: m['lesson.cancel.no'] }));
       press(m['lesson.cancel.no']);
       expect(document.activeElement).toBe(button(m['lesson.cancel.button']));
@@ -150,6 +159,9 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       seed(lesson);
       wrap(locale, flowOf(lesson));
       fireEvent.click(button(m['lesson.cancel.button']));
+      const question = screen.getByRole('group', { name: m['lesson.cancel.question'] });
+      expect(question.hasAttribute('data-settling')).toBe(true);
+      expect(within(question).queryByText(m['lesson.cancel.attendance'])).toBeNull();
       fireEvent.click(button(m['lesson.cancel.yes']));
       expect(queued).toEqual([]);
       expect(screen.getByRole('group', { name: m['lesson.cancel.question'] })).toBeTruthy();
@@ -195,6 +207,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(m[`error.${reason}`]));
         expect(dismissed).toEqual(Array.from({ length: i + 1 }, (_, k) => `op-${k + 1}`));
         expect(screen.queryByRole('button', { name: m['lesson.cancel.button'] })).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: m['lesson.endTitle'].replace('{cls}', locale === 'en' ? '3-A · English' : '3-A · İngilizce') }));
         expect((button(m['lesson.toCover']) as HTMLButtonElement).disabled).toBe(false);
         expect(onCancelled).not.toHaveBeenCalled();
         cleanup();
@@ -202,11 +215,26 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       }
     });
 
+    it.each(['LESSON_CANCEL_BLOCKED', 'LESSON_CANCEL_TOO_LATE'] as const)('leaving before the refusal leaves %s in Needs attention', async (reason) => {
+      const lesson = lessonWith(open());
+      seed(lesson);
+      const view = wrap(locale, flowOf(lesson));
+      fireEvent.click(button(m['lesson.cancel.button']));
+      press(m['lesson.cancel.yes']);
+      await waitFor(() => expect(queued).toHaveLength(1));
+      view.again(<OutboxAttentionTray />);
+      await refuse('op-1', reason);
+      const tray = await screen.findByRole('region', { name: m['attention.title'].replace('{count}', '1') });
+      expect(tray.textContent).toContain(m[`error.${reason}`]);
+      expect(dismissed).toEqual([]);
+    });
+
     it('something was recorded: no button, but why, by kind', () => {
       const lesson = lessonWith(open(['classPoints', 'counters']));
       seed(lesson);
       wrap(locale, flowOf(lesson));
       expect(screen.queryByRole('button', { name: m['lesson.cancel.button'] })).toBeNull();
+      expect(screen.getByTestId('cancel-lesson-blocked').getAttribute('role')).toBe('status');
       expect(screen.getByTestId('cancel-lesson-blocked').textContent).toBe(m['lesson.cancel.blocked'].replace('{what}', `${m['lesson.cancel.block.classPoints']}, ${m['lesson.cancel.block.counters']}`));
       for (const kind of LESSON_CANCEL_BLOCKS) expect(m[`lesson.cancel.block.${kind}`], kind).toBeTruthy();
       // The unnamed kind gives nothing away.
@@ -218,13 +246,34 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       const lesson = lessonWith(open([], 5000));
       seed(lesson);
       const view = wrap(locale, flowOf(lesson));
-      expect(button(m['lesson.cancel.button'])).toBeTruthy();
+      act(() => button(m['lesson.cancel.button']).focus());
       act(() => void vi.advanceTimersByTime(5100));
       expect(screen.queryByTestId('cancel-lesson')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: m['lesson.endTitle'].replace('{cls}', locale === 'en' ? '3-A · English' : '3-A · İngilizce') }).querySelector('h2'));
       view.again(flowOf(lessonWith(null)));
       expect(screen.queryByTestId('cancel-lesson')).toBeNull();
       view.again(flowOf(lessonWith(undefined)));
       expect(screen.queryByTestId('cancel-lesson')).toBeNull();
+    });
+
+    it('No after expiry and a newly blocked button restore focus; a different focused control keeps it', () => {
+      const lesson = lessonWith(open());
+      seed(lesson);
+      const view = wrap(locale, flowOf(lesson));
+      const heading = screen.getByTestId('end-lesson').querySelector('h2');
+      fireEvent.click(button(m['lesson.cancel.button']));
+      view.again(flowOf(lessonWith(null)));
+      press(m['lesson.cancel.no']);
+      expect(document.activeElement).toBe(heading);
+      view.again(flowOf(lesson));
+      act(() => button(m['lesson.cancel.button']).focus());
+      view.again(flowOf(lessonWith(open(['classPoints']))));
+      expect(document.activeElement).toBe(heading);
+      view.again(flowOf(lesson));
+      act(() => button(m['lesson.cancel.button']).focus());
+      act(() => button(m['lesson.backToLesson']).focus());
+      view.again(flowOf(lessonWith(open(['classPoints']))));
+      expect(document.activeElement).toBe(button(m['lesson.backToLesson']));
     });
 
     it('a question that is open when the time runs out can still be answered: the server decides', async () => {
@@ -281,9 +330,13 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
 
     it('cancelled on another device while End Lesson is open here: says so, offers no save', async () => {
       gone = 'cancelled';
+      delaySummary = true;
       const lesson = lessonWith(open());
       seed(lesson);
       wrap(locale, flowOf(lesson, { live: false }));
+      await waitFor(() => expect(resolveSummary).toBeDefined());
+      expect(screen.queryByTestId('end-lesson-ended-underneath')).toBeNull();
+      await act(async () => resolveSummary?.());
       const title = await screen.findByRole('heading', { name: m['lesson.cancelledElsewhere.title'] });
       expect(document.activeElement).toBe(title);
       expect(screen.queryByTestId('end-lesson')).toBeNull();
