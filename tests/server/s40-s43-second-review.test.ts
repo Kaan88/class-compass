@@ -79,8 +79,9 @@ describe('a password check that outlives an administrator reset (ACC-2)', () => 
 
     // The session still lives but the hash moved on by another path: a conflict, nothing written.
     await new Client(env).login('ayse.teacher', TEMPORARY);
-    const verifying = changePassword(env.deps, userRow(s.ayse.id), liveSession(s.ayse.id)!, TEMPORARY, 'a-brand-new-password-2');
+    // Prepare the replacement first so the competing write does not wait for a second hash.
     const other = await hashPassword('someone-elses-password-1');
+    const verifying = changePassword(env.deps, userRow(s.ayse.id), liveSession(s.ayse.id)!, TEMPORARY, 'a-brand-new-password-2');
     env.db.update(users).set({ passwordHash: other }).where(eq(users.id, s.ayse.id)).run();
     await expect(verifying).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'ACCOUNT_CHANGED' } });
     expect(userRow(s.ayse.id).passwordHash).toBe(other);
