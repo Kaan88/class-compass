@@ -6,6 +6,17 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="referrer" content="no-referrer" />
     <title>Class Compass</title>
+    <!-- The browser sometimes drops one of the app's scripts while the page opens: reload once instead of staying white (D-361). A change here changes START_RETRY_HASH in src/server/app.ts. -->
+    <script>
+      addEventListener('error', function (e) {
+        if (!(e.target instanceof HTMLScriptElement)) return;
+        try {
+          if (sessionStorage.getItem('cc-start-retry')) return;
+          sessionStorage.setItem('cc-start-retry', '1');
+          location.reload();
+        } catch (_) {}
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>
