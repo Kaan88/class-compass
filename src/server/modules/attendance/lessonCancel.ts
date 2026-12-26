@@ -2,17 +2,16 @@
  * D-360: daily marks belong to the class's day, not to a lesson. Put back what cancelled starts wrote, but never
  * roll back a person's later change or confirmation, or a mark a later, uncancelled lesson used.
  */
-import { and, asc, eq, getTableColumns, or, sql } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { AttendanceStatus } from '../../../domain/attendance.ts';
 import { attendanceDaily, attendanceLessonExceptions, auditEvents, lessons, users } from '../../db/schema.ts';
 import { requireUser } from '../../lib/context.ts';
-import { attendanceKept, startSeq, type LessonCancelRule } from '../lessons/cancelRules.ts';
+import { attendanceKept, auditColumns, auditSeq, startSeq, type LessonCancelRule } from '../lessons/cancelRules.ts';
 import { isModuleEnabled } from '../school/modules.ts';
 import { rosterRowsOn } from '../students/service.ts';
 import { restoreDailyCore } from './service.ts';
 
 type Snapshot = { classId: string; status: AttendanceStatus | null; note: string | null; recordedBy?: string; recordedAt?: number };
-const seq = sql<number>`audit_events.rowid`;
 
 export const attendanceCancel: LessonCancelRule = {
   // A mark for this lesson only (ATT-2) is a record of the lesson. A change of the day's attendance is not: it stays.
@@ -41,9 +40,9 @@ export const attendanceCancel: LessonCancelRule = {
     let restored = 0;
     let kept = 0;
     for (const id of ids) {
-      const history = db.select({ ...getTableColumns(auditEvents), seq }).from(auditEvents)
+      const history = db.select(auditColumns).from(auditEvents)
         .where(and(eq(auditEvents.entity, 'attendance_daily'), eq(auditEvents.entityId, id), or(sql`${auditEvents.opId} is null`, sql`${auditEvents.opId} not in (${cancelOps})`)))
-        .orderBy(asc(seq)).all();
+        .orderBy(asc(auditSeq)).all();
       const last = history.at(-1);
       if (!last) continue;
       const owner = last.opId ? cancelled.get(last.opId) : undefined;

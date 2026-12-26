@@ -68,13 +68,13 @@ export function cancelStateOf(db: Db, lesson: LessonRow, now: number): { until: 
 }
 
 /** The order rows were written in: many audit rows of one command share a time. */
-const seq = sql<number>`audit_events.rowid`;
-const auditColumns = { ...getTableColumns(auditEvents), seq };
+export const auditSeq = sql<number>`audit_events.rowid`;
+export const auditColumns = { ...getTableColumns(auditEvents), seq: auditSeq };
 export type OrderedAudit = typeof auditEvents.$inferSelect & { seq: number };
 
 /** Where a lesson's start stands in the audit log: its own row, the last one its command wrote. */
 export const startSeq = (db: Db, lessonId: string): number | undefined =>
-  db.select({ seq }).from(auditEvents).where(and(eq(auditEvents.entity, 'lesson'), eq(auditEvents.entityId, lessonId), eq(auditEvents.action, 'lesson.start'))).get()?.seq;
+  db.select({ seq: auditSeq }).from(auditEvents).where(and(eq(auditEvents.entity, 'lesson'), eq(auditEvents.entityId, lessonId), eq(auditEvents.action, 'lesson.start'))).get()?.seq;
 
 /**
  * "Written after this lesson started", by the order of the rows, never by their time: a server clock that was set back
@@ -82,7 +82,7 @@ export const startSeq = (db: Db, lessonId: string): number | undefined =>
  */
 export function afterStart(db: Db, lesson: Pick<LessonRow, 'id' | 'startedAt'>): SQL {
   const start = startSeq(db, lesson.id);
-  return start === undefined ? gte(auditEvents.at, lesson.startedAt) : gt(seq, start);
+  return start === undefined ? gte(auditEvents.at, lesson.startedAt) : gt(auditSeq, start);
 }
 
 /**
@@ -95,7 +95,7 @@ export function auditsSinceStart(db: Db, lesson: LessonRow, entity: string, enti
     .select(auditColumns)
     .from(auditEvents)
     .where(and(eq(auditEvents.entity, entity), entityId ? eq(auditEvents.entityId, entityId) : undefined, or(eq(auditEvents.opId, lesson.id), afterStart(db, lesson))))
-    .orderBy(asc(seq))
+    .orderBy(asc(auditSeq))
     .all()
     .map((r) => ({ ...r, byStart: r.opId === lesson.id }));
 }
@@ -109,5 +109,5 @@ export const actionsAfterStart = (db: Db, lesson: LessonRow, entity: string): Or
     .select(auditColumns)
     .from(auditEvents)
     .where(and(afterStart(db, lesson), sql`+${auditEvents.entity} = ${entity}`))
-    .orderBy(asc(seq))
+    .orderBy(asc(auditSeq))
     .all();
