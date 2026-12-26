@@ -234,7 +234,7 @@ export async function seedDemo(deps: AppDeps, opts: SeedOptions = {}): Promise<D
     // The demo is a school in use: its children have opened their pages, so none is on a first visit (D-359).
     // The accounts above are not new people either: no `offerTour`.
     backfillLinks(deps);
-    deps.db.update(studentLinks).set({ lastUsedAt: now }).run();
+    deps.db.update(studentLinks).set({ lastUsedAt: now, firstVisitAt: now }).run();
 
     audit(deps.db, SYSTEM, { action: 'demo.seed', entity: 'school', after: { schoolYear: span.name, classes: classSpecs.map((c) => c.name) } }, now);
     return { accounts: created, schoolYear: span.name, classes: classSpecs.map((c) => ({ name: c.name, students: c.size })) };

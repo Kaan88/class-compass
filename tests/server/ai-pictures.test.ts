@@ -368,6 +368,32 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
     }
   });
 
+  it.each([
+    ['a new key', () => ({ apiKey: FAKE_KEYS.compatible })],
+    ['a new address', () => ({ baseUrl: `${base}/v2`, apiKey: FAKE_KEYS.compatible })],
+    ['a removed key', () => ({ removeSecret: true })],
+  ])('%s saved while Test pictures runs: the old test does not bring the marks back (D-344)', async (_what, change) => {
+    const id = await school('openaiCompatible', ['gpt-image-1']);
+    recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
+    let saved = 0;
+    fake.override = (r, res) => {
+      if (!r.path.endsWith('/images/generations')) return false;
+      fake.override = null;
+      void s.admin.patch(`/api/admin/ai-connections/${id}`, change()).then((x) => {
+        saved = x.status;
+        fake.answer(r, res);
+      });
+      return true;
+    };
+    try {
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ image: true });
+    } finally {
+      fake.override = null;
+    }
+    expect(saved).toBe(200);
+    expect(rowOf(id).modelsJson[0]).toMatchObject({ image: null, imageReference: null, imageTestedAt: null });
+  });
+
   it('D-229: a name in any quoting style (or none) in a refusal never reaches the error the log is made from', async () => {
     const id = await school('openai', ['gpt-image-1']);
     const sentences = [`Rejected: "${FAKE_REFUSAL_NAME}"`, `Rejected: “${FAKE_REFUSAL_NAME}”`, `Rejected: «${FAKE_REFUSAL_NAME}»`, `Rejected: \`${FAKE_REFUSAL_NAME}\``, `Rejected because ${FAKE_REFUSAL_NAME} is named`];

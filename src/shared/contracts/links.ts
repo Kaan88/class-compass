@@ -25,7 +25,7 @@ export const exchangeStudentLink = endpoint({
   path: '/api/student/session',
   access: 'public',
   input: z.object({ token: z.string().min(20).max(200) }),
-  /** `firstVisit` (D-359): nobody has opened this student's page before, and no staff account is signed in here: the page offers its short tour. */
+  /** `firstVisit` (D-359): nobody has opened this student's page before (a signed-in teacher's look does not count), and no staff account is signed in here: the page offers its short tour. */
   output: Ok.extend({ firstVisit: z.boolean() }),
 });
 /** Forget the link on this device (clears the student session cookie). */

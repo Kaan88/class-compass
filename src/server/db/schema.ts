@@ -1469,6 +1469,8 @@ export const studentLinks = sqliteTable(
     /** The reason typed for an emergency revoke or replacement. */
     revokeReason: text('revoke_reason'),
     lastUsedAt: integer('last_used_at'),
+    /** The first opening where no staff account was signed in (D-359: the tour is offered once); a teacher's look sets only `lastUsedAt`. */
+    firstVisitAt: integer('first_visit_at'),
   },
   (t) => [
     uniqueIndex('student_links_token_uq').on(t.tokenHash),

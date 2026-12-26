@@ -190,7 +190,7 @@ export async function seedShowcase(deps: AppDeps, opts: ShowcaseOptions): Promis
     // Classes in use, like the demo's: their children have opened their pages, so none is on a first visit
     // (D-359). Only the students made here: everybody else's links stay as they are.
     for (const id of studentIds) ensureLinkFor(fixed, id);
-    deps.db.update(studentLinks).set({ lastUsedAt: realNow }).where(inArray(studentLinks.studentId, studentIds)).run();
+    deps.db.update(studentLinks).set({ lastUsedAt: realNow, firstVisitAt: realNow }).where(inArray(studentLinks.studentId, studentIds)).run();
 
     // The school-wide Super Speakers generator of the demo history stays out: the showcase makes its own link and points.
     const generators = HISTORY_GENERATORS.filter((g) => g.module !== 'superSpeakers');

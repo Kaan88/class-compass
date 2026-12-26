@@ -26,7 +26,7 @@ import { openSecret, randomToken, sealSecret, tokenHash } from '../../lib/crypto
 import { AppError, invalid, notFound } from '../../lib/errors.ts';
 import { AiCallError, aiRequest, readJson } from './http.ts';
 import { chatgptTokenRequest, fixedAddress, PROVIDER_BASE, sealChatgptTokens, sealConnectionSecret } from './provider.ts';
-import { assertTeachersAllowed, loadManaged, type Scope } from './service.ts';
+import { assertTeachersAllowed, loadManaged, withoutPictureMarks, type Scope } from './service.ts';
 
 export const OAUTH_STATE_TTL_MS = 10 * 60_000;
 export const OAUTH_PENDING_MAX = 5;
@@ -112,14 +112,17 @@ export async function finishOAuth(ctx: RequestContext, input: { state: string; c
   // The connection may have been deleted while the code was exchanged: the key is then discarded,
   // never written to the deleted row, and nothing is audited as connected (audit 2026-11-12).
   const written = tx(ctx.db, () => {
+    // Another account may have signed in: its models must pass Test pictures again (D-344). Read now, not before the exchange.
+    const models = ctx.db.select({ models: aiConnections.modelsJson }).from(aiConnections).where(eq(aiConnections.id, row.id)).get()?.models;
+    const cleared = models ? withoutPictureMarks(models) : null;
     const done = ctx.db
       .update(aiConnections)
-      .set({ secretCipher: sealed, secretSetAt: now, secretSource: 'oauth', updatedAt: now })
+      .set({ secretCipher: sealed, secretSetAt: now, secretSource: 'oauth', updatedAt: now, ...(cleared ? { modelsJson: cleared } : {}) })
       .where(and(eq(aiConnections.id, row.id), isNull(aiConnections.deletedAt)))
       .returning({ id: aiConnections.id })
       .get();
     if (!done) return false;
-    audit(ctx.db, ctx.actor, { action: 'ai_connection.connect', entity: 'ai_connection', entityId: row.id, after: { scope, type: row.type, via: 'oauth' } }, now);
+    audit(ctx.db, ctx.actor, { action: 'ai_connection.connect', entity: 'ai_connection', entityId: row.id, after: { scope, type: row.type, via: 'oauth', ...(cleared ? { pictureMarksCleared: true } : {}) } }, now);
     return true;
   });
   if (!written) throw notFound('Sign-in request');

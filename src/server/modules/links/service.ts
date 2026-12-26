@@ -89,9 +89,10 @@ function recordExchangeFailure(deps: AppDeps, ip: string, now: number): number {
 /**
  * Exchanges a link token for a student session. `knownLinkId` is the link of the live student session
  * the device already holds (null when none): opening the same link again on that device is not a new
- * device, so it does not notify the teachers (D-155).
+ * device, so it does not notify the teachers (D-155). `staff`: a staff account is signed in in this browser, so the
+ * visit is not the child's: it is never a first visit and does not use the child's up (D-359).
  */
-export function exchangeToken(deps: AppDeps, ip: string, token: string, knownLinkId: string | null = null): { token: string; firstVisit: boolean } {
+export function exchangeToken(deps: AppDeps, ip: string, token: string, knownLinkId: string | null = null, staff = false): { token: string; firstVisit: boolean } {
   const hash = tokenHash(deps.config.SECRET_PEPPER, token);
   const link = deps.db.select().from(studentLinks).where(eq(studentLinks.tokenHash, hash)).get();
   // The lookup is by HMAC (an attacker cannot steer it); the final comparison is constant-time.
@@ -104,9 +105,9 @@ export function exchangeToken(deps: AppDeps, ip: string, token: string, knownLin
   }
   return tx(deps.db, () => {
     // D-359: any earlier link of the student counts, so a replaced card does not make a child new again.
-    const firstVisit = !deps.db.select({ id: studentLinks.id }).from(studentLinks).where(and(eq(studentLinks.studentId, link.studentId), isNotNull(studentLinks.lastUsedAt))).get();
+    const firstVisit = !staff && !deps.db.select({ id: studentLinks.id }).from(studentLinks).where(and(eq(studentLinks.studentId, link.studentId), isNotNull(studentLinks.firstVisitAt))).get();
     const { token: sessionToken } = createSession(deps, { kind: 'student', studentLinkId: link.id }, now, STUDENT_SESSION_ABSOLUTE_MS);
-    deps.db.update(studentLinks).set({ lastUsedAt: now }).where(eq(studentLinks.id, link.id)).run();
+    deps.db.update(studentLinks).set({ lastUsedAt: now, ...(staff || link.firstVisitAt !== null ? {} : { firstVisitAt: now }) }).where(eq(studentLinks.id, link.id)).run();
     audit(deps.db, { type: 'student', id: link.studentId }, { action: 'student_link.open', entity: 'student_link', entityId: link.id, after: { generation: link.generation } }, now);
     // A device without a live session for this link (a new phone, or one whose cookie was cleared or
     // ran out) tells the teachers who want it; the same device opening its link again does not.
@@ -152,6 +153,7 @@ function insertLink(deps: LinkDeps, actor: Actor, studentId: string, origin: Lin
     revokeKind: null,
     revokeReason: null,
     lastUsedAt: null,
+    firstVisitAt: null,
   };
   deps.db.insert(studentLinks).values(row).run();
   audit(deps.db, actor, { action: 'student_link.create', entity: 'student_link', entityId: id, after: { studentId, generation, origin } }, now);

@@ -419,6 +419,18 @@ describe('Connect OpenRouter (OAuth with PKCE)', () => {
     expect(await okBody(s.admin.post(`/api/admin/ai-connections/${conn}/test`, { model: 'vendor/a' }))).toMatchObject({ ok: true });
   });
 
+  it('signing in again clears the picture marks: another account must pass Test pictures itself (D-344)', async () => {
+    const models = () => env.db.select().from(aiConnections).where(eq(aiConnections.id, conn)).get()!.modelsJson;
+    env.db.update(aiConnections).set({ modelsJson: models().map((m) => ({ ...m, image: true, imageReference: true, imageTestedAt: 1 })) }).where(eq(aiConnections.id, conn)).run();
+    const { state, challenge } = await start();
+    fake.expectChallenge = challenge;
+    await okBody(s.admin.post('/api/account/ai-connections/oauth/finish', { state, code: fake.acceptCode }));
+    // Only the picture marks: what the chat test found stays.
+    expect(models()[0]).toMatchObject({ name: 'vendor/a', text: true, image: null, imageReference: null, imageTestedAt: null });
+    const audits = env.db.select().from(auditEvents).where(eq(auditEvents.entityId, conn)).all().filter((a) => a.action === 'ai_connection.connect');
+    expect(String(audits.at(-1)!.afterJson)).toContain('pictureMarksCleared');
+  });
+
   it('a wrong code or verifier fails and uses the state up; an expired state is refused', async () => {
     const a = await start();
     fake.expectChallenge = 'some-other-challenge';

@@ -296,6 +296,16 @@ export function createConnection(ctx: RequestContext, input: In<typeof C.createA
   });
 }
 
+/**
+ * The models without their picture marks (S60), or null when there are none. The marks are the permission to make
+ * theme pictures (D-344), so whatever replaces or removes a connection's key or address stores this: the new one
+ * may reach another server or account, and must pass Test pictures itself.
+ */
+export function withoutPictureMarks(models: AiModelJson[]): AiModelJson[] | null {
+  if (!models.some((m) => m.imageTestedAt != null || m.image != null || m.imageReference != null)) return null;
+  return models.map((m) => ({ ...m, imageTestedAt: null, image: null, imageReference: null }));
+}
+
 export function updateConnection(ctx: RequestContext, input: In<typeof C.updateAiConnection>, scope: Scope): View {
   const row = loadManaged(ctx, input.connectionId, scope);
   if (scope === 'personal') assertTeachersAllowed(ctx.db);
@@ -332,12 +342,10 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
     patch.secretSource = null;
     changed.keyRemoved = true;
   }
-  // The picture marks (S60) are the permission to make theme pictures (D-344): a new address or a new key
-  // may reach another server or account, so its models must pass Test pictures again.
-  if (addressChanged || input.apiKey !== undefined) {
-    const models = patch.modelsJson ?? row.modelsJson;
-    if (models.some((m) => m.imageTestedAt != null || m.image != null || m.imageReference != null)) {
-      patch.modelsJson = models.map((m) => ({ ...m, imageTestedAt: null, image: null, imageReference: null }));
+  if (addressChanged || patch.secretCipher !== undefined) {
+    const cleared = withoutPictureMarks(patch.modelsJson ?? row.modelsJson);
+    if (cleared) {
+      patch.modelsJson = cleared;
       changed.pictureMarksCleared = true;
     }
   }
@@ -520,11 +528,12 @@ export function recordEffortRefused(db: Db, row: ConnectionRow, model: string, l
 /**
  * Stores what the picture test found for one model (`image`, `imageReference`), with its own time. An
  * `imageReference` left out keeps the earlier mark (the reference request was never sent, e.g. the
- * picture budget stopped it: that says nothing about the model).
+ * picture budget stopped it: that says nothing about the model). The test runs for a while: a key or address changed
+ * meanwhile was not the one tested, so nothing is stored (every key is sealed anew, also the same one pasted again).
  */
 export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference?: boolean }, now: number) {
   const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
-  if (!fresh) return;
+  if (!fresh || fresh.baseUrl !== row.baseUrl || fresh.localNetwork !== row.localNetwork || fresh.secretCipher !== row.secretCipher) return;
   const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, imageTestedAt: now, image: result.image, imageReference: result.imageReference ?? m.imageReference ?? null } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
 }

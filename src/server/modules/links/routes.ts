@@ -28,7 +28,8 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
     C.exchangeStudentLink,
     (ctx, input, { req, reply }) => {
       // A device that already holds a live session for this link is not a new device (D-155).
-      const { token, firstVisit } = svc.exchangeToken(ctx, ctx.ip, input.token, currentStudentLinkId(deps, req));
+      // A teacher looking at a child's page in the browser they are signed in with is not that child.
+      const { token, firstVisit } = svc.exchangeToken(ctx, ctx.ip, input.token, currentStudentLinkId(deps, req), ctx.user !== null);
       // A separate, strict cookie (STU-4): never sent on cross-site requests, not readable by scripts.
       reply.setCookie(studentCookieName(deps), token, {
         path: '/',
@@ -37,8 +38,7 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
         sameSite: 'strict',
         maxAge: Math.floor(STUDENT_SESSION_ABSOLUTE_MS / 1000),
       });
-      // A teacher looking at a child's page in the browser they are signed in with is not that child.
-      return { ok: true as const, firstVisit: firstVisit && ctx.user === null };
+      return { ok: true as const, firstVisit };
     },
     { rateLimit: EXCHANGE_RATE },
   );

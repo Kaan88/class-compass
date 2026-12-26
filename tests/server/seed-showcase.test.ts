@@ -96,7 +96,7 @@ describe('seed:showcase', () => {
     // D-359: classes in use, so no child of theirs is on a first visit; nobody else's link was made or touched.
     const newChildren = all(`select student_id id from enrolments where class_id in (select id from classes where name like 'ODTÜ %')`).map((x) => x.id as string);
     expect(newChildren).toHaveLength(58);
-    const links = all(`select student_id s, last_used_at used from student_links`);
+    const links = all(`select student_id s, first_visit_at used from student_links`);
     for (const id of newChildren) expect(links.filter((l) => l.s === id).map((l) => l.used !== null), id).toEqual([true]);
     expect(r.history.contexts).toBe(4);
     expect(r.history.lessons).toBeGreaterThan(30);

@@ -140,6 +140,23 @@ describe('the offer on a child’s first visit (D-359)', () => {
   it('a signed-in teacher who looks at the page is not offered the child’s tour', async () => {
     expect((await open(s.teacherA)).firstVisit).toBe(false);
   });
+
+  it('a signed-in teacher who looks first does not use up the child’s offer', async () => {
+    const link = () => env.db.select().from(studentLinks).where(eq(studentLinks.studentId, ada.id)).get()!;
+    await open(s.teacherA);
+    // The page itself asks the server too, and each request marks the link as used.
+    env.clock.advance(2 * 60_000);
+    await ok(s.teacherA.get('/api/student/page'));
+    expect(link().lastUsedAt).not.toBeNull();
+    expect(link().firstVisitAt).toBeNull();
+    const phone = new Client(env);
+    expect((await open(phone)).firstVisit).toBe(true);
+    const first = link().firstVisitAt;
+    expect(first).not.toBeNull();
+    env.clock.advance(60_000);
+    expect((await open(phone)).firstVisit).toBe(false);
+    expect(link().firstVisitAt).toBe(first);
+  });
 });
 
 it('the demo school is a school in use: no account and no child is new (D-359)', async () => {
@@ -148,5 +165,5 @@ it('the demo school is a school in use: no account and no child is new (D-359)',
   expect(env.db.select().from(userSettings).where(eq(userSettings.key, 'tour.offer')).all()).toEqual([]);
   const links = env.db.select().from(studentLinks).all();
   expect(links.length).toBeGreaterThan(0);
-  expect(links.every((l) => l.lastUsedAt !== null)).toBe(true);
+  expect(links.every((l) => l.lastUsedAt !== null && l.firstVisitAt !== null)).toBe(true);
 });
