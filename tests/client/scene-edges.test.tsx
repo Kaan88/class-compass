@@ -6,7 +6,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import sharp from 'sharp';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -101,41 +100,29 @@ describe('sceneEdges (S57c, D-333)', () => {
     }
   });
 
-  it('Pop Stage’s two outlines do not cross between the sampled widths (S57e, D-335)', () => {
+  it('Pop Stage never joins its floor: below the backdrop the side parts keep to what stands in front (S57e, D-335)', () => {
     const { left, right } = THEMES.popstage.sceneEdges!;
-    expect(left.map(([, y]) => y)).toEqual(right.map(([, y]) => y));
-    for (const [i, [lx, y]] of left.entries()) {
-      const rx = right[i]![0];
-      // At equal heights both x positions are piecewise linear in the cut. Checking their combined
-      // knots covers widths in between too; the horizontal segment at the stage line is intentional.
-      const cutsOf = (x: SceneEdgePoint[0]) => typeof x === 'number' ? [] : x.map(([cut]) => cut);
-      const cuts = [0, ...cutsOf(lx), ...cutsOf(rx)];
-      for (const cut of cuts)
-        expect(xAt(rx, cut) - 2 * cut - xAt(lx, cut), `cut ${cut}, y=${y}`).toBeGreaterThanOrEqual(-1e-9);
-    }
-  });
-
-  it('Pop Stage joins similar floor colours at the chosen cuts (S57e, D-335)', async () => {
-    const { left, right } = THEMES.popstage.sceneEdges!;
-    const path = join(import.meta.dirname, '../../src/client/themes/popstage/pictures/scene.back.webp');
-    const { data, info } = await sharp(path).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const [floorLeft, floor] = left.at(-2)!;
-    const [floorRight] = right.at(-2)!;
-    const meanStep = (a: number, b: number) => {
-      let sum = 0;
-      for (let y = floor; y < info.height; y++) {
-        const from = (y * info.width + Math.round(a - 0.5)) * info.channels;
-        const to = (y * info.width + Math.round(b + 0.5)) * info.channels;
-        for (let c = 0; c < info.channels; c++) sum += Math.abs(data[from + c]! - data[to + c]!);
+    const cutsOf = (x: SceneEdgePoint[0]) => (typeof x === 'number' ? [] : x.map(([cut]) => cut));
+    // The backdrop: the halves never cross, at the widths in between too (both are piecewise linear in the cut).
+    for (const i of [0, 1])
+      for (const cut of [...cutsOf(left[i]![0]), ...cutsOf(right[i]![0])]) expect(xAt(right[i]![0], cut) - 2 * cut - xAt(left[i]![0], cut), `backdrop, cut ${cut}`).toBeGreaterThanOrEqual(-1e-9);
+    const floor = left[1]![1];
+    expect(right[1]![1]).toBe(floor);
+    for (const cut of [60, 100, 148, 179, 257, 374, 390]) {
+      for (const [x, y] of left.slice(2)) {
+        expect(y).toBeGreaterThanOrEqual(floor);
+        // The platform (305 px) at the most, and only down to its foot; below it the sticks and heads.
+        expect(xAt(x, cut), `left at ${y}, cut ${cut}`).toBeLessThanOrEqual(y <= 747 ? 305 : 248);
       }
-      return sum / ((info.height - floor) * info.channels);
-    };
-    for (const cut of [116, 140, 156, 169, 179, 220, 257, 374]) {
-      const a = xAt(floorLeft, cut);
-      const b = xAt(floorRight, cut);
-      const seams = b - 2 * cut - a < 1 ? [meanStep(a, b)] : [meanStep(a, a + cut), meanStep(b - cut, b)];
-      // Measured across the whole floor on either side of each join, in 8-bit RGB levels.
-      expect(Math.max(...seams), `cut ${cut}`).toBeLessThanOrEqual(22);
+      for (const [x, y] of right.slice(2)) {
+        expect(y).toBeGreaterThanOrEqual(floor);
+        expect(xAt(x, cut), `right at ${y}, cut ${cut}`).toBeGreaterThanOrEqual(y <= 747 ? 1614 : 1677);
+      }
+    }
+    // Hardly narrower than the picture: one picture, nothing drawn beside it.
+    for (const cut of [0, 30, 59]) {
+      for (const [x] of left) expect(xAt(x, cut)).toBe(0);
+      for (const [x] of right) expect(xAt(x, cut)).toBe(1920);
     }
   });
 
