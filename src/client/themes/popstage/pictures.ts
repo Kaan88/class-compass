@@ -1,7 +1,8 @@
 /**
  * Pop Stage's pictures (S57e, D-335): one WebP per slot, made from the owner's art by
- * `npm run gen:theme-pictures -- --theme popstage --from <art folder>` (never edited by hand). Vite hashes and
- * serves them; a file is fetched only when its slot is drawn. Origin: docs/ASSETS.md.
+ * `npm run gen:theme-pictures -- --theme popstage --from <theme-spike folder>` (the parent of `popstage2`).
+ * Never edited by hand. Vite serves hashed files, and the classroom worker caches them for offline use.
+ * Origin: docs/ASSETS.md.
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
 import type { MascotPictures } from '../mascots/index.tsx';

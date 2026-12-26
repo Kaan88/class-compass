@@ -92,6 +92,38 @@ describe('picture mascots', () => {
     }
     expect(svg(def.Pattern)).toContain(pictures!.pattern!);
   });
+
+  it('a package on Pop Stage gets its drawn slots, not its picture scene or frame (S57e, D-335)', () => {
+    const p = oceanPackage();
+    p.base = 'popstage';
+    delete p.art;
+    const def = definitionFromPackage(p, 'enabled')!;
+    const pop = THEMES.popstage;
+    const svg = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
+    expect(def.pictures).toBeUndefined();
+    expect(def.sceneEdges).toBeUndefined();
+    expect(def.outline).toBeUndefined();
+    expect(def.mascotPictures).toBe(pop.mascotPictures);
+    expect(svg(def.Pattern)).toContain(pop.pictures!.pattern);
+    for (const name of ILLUSTRATIONS) {
+      const slot = `illustration.${name}` as const;
+      const src = pop.pictures![slot] ?? pop.mascotPictures![ILLUSTRATION_POSE_FALLBACK[slot]!];
+      expect(src, name).toBeTruthy();
+      expect(svg(def.illustrations[name]), name).toContain(src!);
+    }
+  });
+
+  it('a package can borrow Luma without taking Pop Stage as its base (S57e, D-335)', () => {
+    const p = oceanPackage();
+    delete p.art;
+    p.sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'popstage' };
+    const def = definitionFromPackage(p, 'enabled')!;
+    for (const pose of MASCOT_POSES) {
+      const svg = renderToStaticMarkup(createElement('svg', null, createElement(def.Mascot, { pose })));
+      expect(svg, pose).toContain(THEMES.popstage.pictures![`mascot.${pose}`]!);
+    }
+  });
+
   it.each(['explorer', 'deepsea', 'football', 'arena', 'popstage'] as const)('a package on %s with another mascot shows that one in every illustration, never the base\'s (S57, D-166)', (base) => {
     // The base's mascot, alone and painted into its illustrations.
     const painted = Object.entries(THEMES[base].pictures!).flatMap(([slot, src]) => (/^(mascot|illustration)\./u.test(slot) ? [src as string] : []));

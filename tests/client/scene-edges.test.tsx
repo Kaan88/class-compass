@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -97,6 +98,44 @@ describe('sceneEdges (S57c, D-333)', () => {
         const outer = Math.min(...right.map(([x]) => xAt(x, shift)));
         expect(outer - 2 * shift - inner, `${def.key} at a shift of ${shift}`).toBeGreaterThanOrEqual(0);
       }
+    }
+  });
+
+  it('Pop Stage’s two outlines do not cross between the sampled widths (S57e, D-335)', () => {
+    const { left, right } = THEMES.popstage.sceneEdges!;
+    expect(left.map(([, y]) => y)).toEqual(right.map(([, y]) => y));
+    for (const [i, [lx, y]] of left.entries()) {
+      const rx = right[i]![0];
+      // At equal heights both x positions are piecewise linear in the cut. Checking their combined
+      // knots covers widths in between too; the horizontal segment at the stage line is intentional.
+      const cutsOf = (x: SceneEdgePoint[0]) => typeof x === 'number' ? [] : x.map(([cut]) => cut);
+      const cuts = [0, ...cutsOf(lx), ...cutsOf(rx)];
+      for (const cut of cuts)
+        expect(xAt(rx, cut) - 2 * cut - xAt(lx, cut), `cut ${cut}, y=${y}`).toBeGreaterThanOrEqual(-1e-9);
+    }
+  });
+
+  it('Pop Stage joins similar floor colours at the chosen cuts (S57e, D-335)', async () => {
+    const { left, right } = THEMES.popstage.sceneEdges!;
+    const path = join(import.meta.dirname, '../../src/client/themes/popstage/pictures/scene.back.webp');
+    const { data, info } = await sharp(path).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const [floorLeft, floor] = left.at(-2)!;
+    const [floorRight] = right.at(-2)!;
+    const meanStep = (a: number, b: number) => {
+      let sum = 0;
+      for (let y = floor; y < info.height; y++) {
+        const from = (y * info.width + Math.round(a - 0.5)) * info.channels;
+        const to = (y * info.width + Math.round(b + 0.5)) * info.channels;
+        for (let c = 0; c < info.channels; c++) sum += Math.abs(data[from + c]! - data[to + c]!);
+      }
+      return sum / ((info.height - floor) * info.channels);
+    };
+    for (const cut of [116, 140, 156, 169, 179, 220, 257, 374]) {
+      const a = xAt(floorLeft, cut);
+      const b = xAt(floorRight, cut);
+      const seams = b - 2 * cut - a < 1 ? [meanStep(a, b)] : [meanStep(a, a + cut), meanStep(b - cut, b)];
+      // Measured across the whole floor on either side of each join, in 8-bit RGB levels.
+      expect(Math.max(...seams), `cut ${cut}`).toBeLessThanOrEqual(22);
     }
   });
 

@@ -7,12 +7,13 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { acceptTestHooks } from '../../src/client/lib/testHooks.ts';
-import { isTrustedPictureUrl, pictureVar, pictureVars, safeValue, themeCss } from '../../src/client/themes/css.ts';
+import { isTrustedPictureUrl, pictureVar, pictureVars, safeValue, themeCss, themeTokens } from '../../src/client/themes/css.ts';
 import { setReviewState } from '../../src/client/themes/reviewState.ts';
 import { THEMES } from '../../src/client/themes/registry.ts';
-import { SINGLE_PICTURE_SLOTS } from '../../src/shared/themePackage/slots.ts';
+import { ILLUSTRATION_SLOTS, SINGLE_PICTURE_SLOTS } from '../../src/shared/themePackage/slots.ts';
 import type { ThemeDefinition } from '../../src/client/themes/types.ts';
 
 afterEach(() => setReviewState({ on: false, level: null, patches: new Map() }));
@@ -72,6 +73,24 @@ describe('pictureVars (S56a, D-320)', () => {
     expect(sheet).not.toMatch(/--cc-accent:/u);
     // The only url( in a sheet comes from the picture emitter.
     expect([...themeCss(withPictures({ pattern: '/assets/p.webp' })).matchAll(/url\(/gu)]).toHaveLength(1);
+  });
+
+  it('wires each painted illustration to its own theme and slot (THM-7)', () => {
+    for (const def of Object.values(THEMES)) {
+      for (const slot of ILLUSTRATION_SLOTS) {
+        const src = def.pictures?.[slot];
+        if (src) expect(src, `${def.key}: ${slot}`).toContain(`/${def.key}/pictures/${slot}.webp`);
+      }
+    }
+  });
+
+  it('Pop Stage’s top bar matches the plain field of its band (S57e, D-335)', async () => {
+    const token = new Map(themeTokens(THEMES.popstage)).get('--cc-band')!;
+    const rgb = [1, 3, 5].map((offset) => Number.parseInt(token.slice(offset, offset + 2), 16));
+    const band = join(import.meta.dirname, '../../src/client/themes/popstage/pictures/topBand.webp');
+    const pixels = await sharp(band).removeAlpha().extract({ left: 256, top: 90, width: 1, height: 1 }).raw().toBuffer();
+    // Lossy WebP moves the cream by a level; the bar must still blend into the art.
+    expect(Math.max(...rgb.map((value, channel) => Math.abs(value - pixels[channel]!)))).toBeLessThanOrEqual(3);
   });
 
   it('never emits a picture for a v1 theme (no pictures field)', () => {

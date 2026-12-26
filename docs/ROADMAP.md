@@ -891,7 +891,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] S57d: the owner signs off Arena's first hall board render
 - [ ] S57d: the owner looks at Arena on the classroom PC and projector ("matches or improves"; the pattern is fainter than in the other picture themes so that the court keeps its colours, D-334)
 - [x] S57e Pop Stage with a stronger student strip (D-335; built, tested and compared with the mockups by the builder agent)
-- [ ] S57e: an independent review of the build and its sheets
+- [x] S57e: independent code and look reviews; floor join adjusted after the look review (D-335)
 - [ ] S57e: the Linux baselines of its two pictures, `classroom-popstage-en` on display and phone
 - [ ] S57e: the owner signs off Pop Stage's first hall board render
 - [ ] S57e: the owner looks at Pop Stage on the classroom PC and projector ("matches or improves")

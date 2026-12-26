@@ -292,18 +292,21 @@ A picture theme (a definition with `pictures`, D-320) ships its art as WebP file
 2. Try it in a folder outside the repository, and compare every tile and texture with its source at 1:1:
 
    ```sh
-   npm run gen:theme-pictures -- --theme <key> --from <art folder> --out <temporary folder>
+   npm run gen:theme-pictures -- --theme <key> --from <art root> --out <temporary folder>
    ```
+
+   The art root is the folder containing the art rounds. For Pop Stage, use `--theme popstage` and pass the
+   `theme-spike` folder to `--from`, not its `popstage2` subfolder.
 
 3. Run it without `--out`. It writes `src/client/themes/<key>/pictures/<slot>.webp` (`<slot>.0.webp`, `<slot>.1.webp` …
    for sprites) and removes slot pictures the theme no longer has. `--strip top|center|bottom` picks the part of
    the scene the student strip keeps when the two have different shapes. If the whole scene is too small to read on a phone,
    give the theme's `THEME_ART` entry a `stripPart` (left, top and width as shares of the scene): the strip shows only that part.
-   If it is only pale, raise `stripStrength` in the definition (Pop Stage has 1, D-335). If a 16:9 screen cuts off something
-   at the sides of the scene, give the theme `sceneEdges` (THEMING, D-333).
+   If a 16:9 screen cuts off something at the sides of the scene, give the theme `sceneEdges` (THEMING, D-333).
 4. Import the files in the theme's `pictures.ts` and add the art's origin to `docs/ASSETS.md`.
 5. Look at the student page on a phone (`npm run theme:review -- -g phone`). If the strip is too pale or shows the wrong part
    of the scene, set `stripStrength` (0 to 1) and `stripPosition` (0 the top, 100 the bottom) in the definition (D-328).
+   Pop Stage uses full strength to keep its curtains visible (D-335).
 
 6. Look at the class counter at Full. Both pieces must be seen from the back of the room: at 28, 32 and 36 px on the
    textured card, at least 90 % of the way round each piece has 3:1 within 2 px of its edge. The engine's thin line in

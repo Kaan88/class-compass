@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S57e, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -852,9 +852,9 @@ and are precached sensibly.
 - Gate: `A/shots4/popstage-classroom-full.png`, look of `A/popstage2/_board-preview.png`; at the Balanced override `A/shots3/popstage-classroom-balanced.png` (layout); phone must **improve** `A/shots4/popstage-student-phone-{balanced,full}.png` (compare `A/popstage2/_student-strip.png`); check the soft upscaled footlights by eye.
 - **D-335** Pop stage built-in: art, level Full, stronger strip.
 
-**Done (S57e, 2026-12-26, waiting for review).** Built as scoped, with no engine change; the settings, the measured numbers and the differences from the mockups are in D-335. For the reviewer and the next stages:
+**Done (S57e, built and independently reviewed).** Built as scoped, with no engine change; the settings, the measured numbers and the differences from the mockups are in D-335. For the next stages:
 - **Strip:** full strength; the curtains and spotlights can be read on a 390 px and a 320 px phone. With 200 % text its fades grow and it is pale again.
-- **Scene edges:** the second theme with `sceneEdges`. Its halves meet in the plain middle of the backdrop, so nothing had to be traced along an outline; only the lights on the floor needed a search for the places where the colours are closest.
+- **Scene edges:** the second theme with `sceneEdges`. Its halves meet in the plain middle of the backdrop, so nothing had to be traced along an outline; the look review moved the floor join at medium-wide ratios to avoid an abrupt change from pink to orange boards.
 - **Footlights:** looked at 1:1; they are soft but not blurred on the drawn screens, and the dock covers most of them.
 - **Achievements on the board:** a class with Class Points on has no `dock-achievements` button; its panel is a tab of `dock-classPoints` (D-226). A review script must open that one.
 - **Open:** the owner's look at the board, the hall board and the projector, and the two Linux baselines (`classroom-popstage-en`, display and phone).
