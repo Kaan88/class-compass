@@ -367,7 +367,8 @@ export function LayoutEditor({
     const isPicked = picked?.key === key;
     return (
       <div className="cc-layout-frame" data-selected={current === key ? '' : undefined} data-picked={isPicked ? '' : undefined} data-testid={`layout-frame-${key}`}>
-        <div className="cc-layout-frame__bar">
+        {/* S56a (D-320): the frame bar, the dock list and the toolbar are solid (no decoration under them). */}
+        <div className="cc-layout-frame__bar" data-cc-solid="">
           <button
             type="button"
             className="cc-layout-frame__handle"
@@ -437,7 +438,7 @@ export function LayoutEditor({
   );
 
   const dockEditor = (
-    <div className="cc-layout-dock" data-testid="layout-dock">
+    <div className="cc-layout-dock" data-testid="layout-dock" data-cc-solid="">
       <span className="cc-layout-dock__title">{t('board.dock')}</span>
       {draft.dock.length ? (
         <ul className="cc-layout-dock__items">
@@ -494,7 +495,7 @@ export function LayoutEditor({
   };
 
   const toolbar = (
-    <div className="cc-layout-toolbar" data-testid="layout-editor">
+    <div className="cc-layout-toolbar" data-testid="layout-editor" data-cc-solid="">
       <div className="cc-layout-toolbar__row">
         <h2 className="cc-h2">{t('board.editor.title')}</h2>
         <div className="cc-row cc-segmented" role="group" aria-label={t('board.editor.applyTo')} data-testid="layout-scope">

@@ -1,7 +1,8 @@
 /**
  * Avatars in the teacher area (S13c item 11, D-124): per class, pause avatar changes, choose what shows
- * before a student picks (a generated avatar or initials), and reset one student's avatar (typed
- * confirmation with the student's name; audited with the previous spec).
+ * before a student picks (a generated avatar or initials), change one student's avatar with the student
+ * page's own editor (D-355) and reset it (typed confirmation with the student's name). Both are audited
+ * with the previous spec.
  */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ import { Avatar } from '../../ui/Students.tsx';
 import { StudentName } from '../../ui/StudentName.tsx';
 import { useLinkedRow } from '../../ui/linkedRow.ts';
 import type { TeacherPageSearch } from '../types.ts';
+import { ChangeAvatarDialog } from './ChangeAvatarDialog.tsx';
 
 const settingsKey = (classId: string) => [SENSITIVE, 'teacher', 'avatars', classId] as const;
 
@@ -29,6 +31,7 @@ function ClassAvatars({ classId, linkedStudent }: { classId: string; linkedStude
   const linked = useLinkedRow(linkedStudent);
   const { t } = useI18n();
   const run = useRun();
+  const [changing, setChanging] = useState<{ id: string; name: string } | null>(null);
   const [resetting, setResetting] = useState<{ id: string; name: string } | null>(null);
   const s = useQuery({ queryKey: settingsKey(classId), queryFn: () => call(Av.getAvatarSettings, { classId }) });
   const roster = useQuery({ queryKey: ['classroom', 'roster-names', classId], queryFn: () => call(classroomRoster, { classId }) });
@@ -64,13 +67,19 @@ function ClassAvatars({ classId, linkedStudent }: { classId: string; linkedStude
             <li key={st.id} className="cc-row" {...linked(st.id)}>
               <Avatar name={st.fullName} id={st.id} hue={st.avatarHue} initials={st.initials} size="sm" />
               <StudentName id={st.id} name={st.fullName} classId={classId} />
-              <Button size="small" className="cc-push-right" onPress={() => setResetting({ id: st.id, name: st.fullName })} data-testid="avatar-reset">
-                {t('avatar.reset')}
-              </Button>
+              <span className="cc-row cc-push-right">
+                <Button size="small" onPress={() => setChanging({ id: st.id, name: st.fullName })} aria-label={t('avatar.teacher.changeFor', { name: st.fullName })} data-testid="avatar-teacher-change">
+                  {t('avatar.teacher.change')}
+                </Button>
+                <Button size="small" onPress={() => setResetting({ id: st.id, name: st.fullName })} data-testid="avatar-reset">
+                  {t('avatar.reset')}
+                </Button>
+              </span>
             </li>
           ))}
         </ul>
       </section>
+      {changing ? <ChangeAvatarDialog key={changing.id} student={changing} onClose={() => setChanging(null)} /> : null}
       <ConfirmDestructive
         isOpen={resetting !== null}
         onOpenChange={(open) => (open ? null : setResetting(null))}

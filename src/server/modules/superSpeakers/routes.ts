@@ -10,6 +10,7 @@ import { audit } from '../../lib/audit.ts';
 import { executeCommand } from '../../lib/commands.ts';
 import { requireScorer, type AppDeps, type RequestContext } from '../../lib/context.ts';
 import { AppError, notFound } from '../../lib/errors.ts';
+import { testSignal } from '../../lib/testSignal.ts';
 import * as Av from '../../../shared/contracts/avatars.ts';
 import { approvedPicturePath, sendSharedPicture } from '../avatars/pictures.ts';
 import { DISPLAY_SESSION_ABSOLUTE_MS, SCORER_SESSION_ABSOLUTE_MS, displayCookieName, loadDisplaySession, rawRoute, route, scorerCookieName } from '../../lib/http.ts';
@@ -52,7 +53,7 @@ export function registerSpeakersRoutes(app: FastifyInstance, deps: AppDeps) {
     reply.clearCookie(scorerCookieName(deps), { path: '/' });
     return { ok: true as const };
   });
-  route(app, deps, C.scorerMe, (ctx) => svc.scorerMe(ctx));
+  route(app, deps, C.scorerMe, (ctx) => ({ ...svc.scorerMe(ctx), ...testSignal(deps.config) }));
   route(app, deps, C.createPairingCode, (ctx) => svc.createPairingCode(ctx), { rateLimit: { max: 20, timeWindow: '10 minutes' } });
   route(app, deps, C.scorerStudents, (ctx) => svc.scorerStudents(ctx));
   route(app, deps, C.scorerAwards, (ctx) => svc.scorerAwards(ctx));
@@ -80,7 +81,7 @@ export function registerSpeakersRoutes(app: FastifyInstance, deps: AppDeps) {
     const etag = `"${b.version}"`;
     reply.header('ETag', etag);
     if (req.headers['if-none-match'] === etag) reply.code(304).send();
-    return b;
+    return { ...b, ...testSignal(deps.config) };
   });
   /**
    * Server-Sent Events (SSP-8, D-134): `event: version` with the board version at once and on every

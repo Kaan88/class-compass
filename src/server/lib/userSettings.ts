@@ -13,8 +13,9 @@
  */
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { AreaDensity, DEFAULT_AREA_DENSITY } from '../../shared/contracts/auth.ts';
+import { AreaDensity, DEFAULT_AREA_DENSITY, TOUR_ANSWERS } from '../../shared/contracts/auth.ts';
 import { DisplayInfoRecord, EMPTY_DISPLAY_INFO } from '../../shared/contracts/displayInfo.ts';
+import { DEFAULT_EMAIL_SETTINGS, EmailSettings } from '../../shared/emails.ts';
 import { DEFAULT_NOTIFICATION_SETTINGS, NotificationSettings } from '../../shared/notifications.ts';
 import { DEFAULT_VIEW_REF, ViewRef } from '../../shared/reportViews.ts';
 import type { Db } from '../db/client.ts';
@@ -33,6 +34,12 @@ export const USER_SETTINGS = {
   'reports.defaultView.admin': setting(ViewRef, DEFAULT_VIEW_REF),
   /** Notification categories, daily digest (off by default), and automatic-end email (on by default). */
   'notifications.settings': setting(NotificationSettings, DEFAULT_NOTIFICATION_SETTINGS),
+  /**
+   * S56i (D-352): switches of optional email kinds that have no field in `notifications.settings` (the
+   * sign-in summary, later kinds). Read and written only through `server/lib/emails.ts` (`emailChoices`,
+   * `setEmailChoices`), which also reads the older fields there; unknown keys are kept.
+   */
+  'emails.settings': setting(EmailSettings, DEFAULT_EMAIL_SETTINGS),
   /** S16c (D-165): the last classroom screen seen by this account (removable module `displayInfo`; not a preference, account metadata only the admin sees). */
   'displayInfo.lastSeen': setting(DisplayInfoRecord, EMPTY_DISPLAY_INFO),
   /** S18 (D-167): Start lesson enters full screen and End lesson leaves it (off by default since the owner's 2026-11-12 change to D-167; the board's button works either way). */
@@ -41,6 +48,12 @@ export const USER_SETTINGS = {
   'area.density': setting(AreaDensity, DEFAULT_AREA_DENSITY),
   /** S33 (D-210): after a sign-in without a passkey, offer to add one; "Don't ask again" switches it off for the account. */
   'passkeys.offer': setting(z.boolean(), true),
+  /**
+   * D-359: the guided tour's offer. `open` is written once, when an account is made for a new person
+   * (`insertUser` with `offerTour`); then the person's answer. No row (every account from before the tour,
+   * and the demo accounts) means never asked: they can still start the tour from Help.
+   */
+  'tour.offer': setting(z.enum(['none', 'open', ...TOUR_ANSWERS]), 'none'),
 } as const;
 
 export type UserSettingKey = keyof typeof USER_SETTINGS;

@@ -2,6 +2,7 @@
 import { defineServerModule } from '../manifest.ts';
 import { attendanceSection, attendanceTimeline } from './report.ts';
 import { attendanceCommands } from './commands.ts';
+import { attendanceCancel } from './lessonCancel.ts';
 import { registerAttendanceRoutes } from './routes.ts';
 
 export const attendanceManifest = defineServerModule({
@@ -9,6 +10,7 @@ export const attendanceManifest = defineServerModule({
   policyKey: 'attendance',
   routes: registerAttendanceRoutes,
   commands: attendanceCommands,
+  lessonCancel: attendanceCancel,
   reports: [
     {
       key: 'attendance',

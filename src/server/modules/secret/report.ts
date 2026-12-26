@@ -5,19 +5,21 @@
  * revealed, the outcomes, turns kept because they were away (withdrawn_absent: the turn is kept, not
  * used), the last time and the days since it.
  */
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gte, inArray, lte, ne } from 'drizzle-orm';
 import { daysBetween } from '../../../domain/periods.ts';
 import type { ReportSectionData, TimelineEvent } from '../../../shared/contracts/reports.ts';
-import { secretRounds, secretSelections } from '../../db/schema.ts';
+import { lessons, secretRounds, secretSelections } from '../../db/schema.ts';
 import type { RequestContext } from '../../lib/context.ts';
 import type { ReportScope } from '../manifest.ts';
 import { col, date, days, key, n, NA, NR, student, table } from '../reports/cells.ts';
 
+/** The rounds of the period, without those of a cancelled lesson (D-360: it was no round). */
 function roundsIn(ctx: RequestContext, scope: ReportScope) {
   return ctx.db
-    .select()
+    .select(getTableColumns(secretRounds))
     .from(secretRounds)
-    .where(and(eq(secretRounds.contextId, scope.context.id), gte(secretRounds.localDate, scope.from), lte(secretRounds.localDate, scope.to)))
+    .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
+    .where(and(eq(secretRounds.contextId, scope.context.id), ne(lessons.status, 'cancelled'), gte(secretRounds.localDate, scope.from), lte(secretRounds.localDate, scope.to)))
     .orderBy(asc(secretRounds.drawnAt))
     .all();
 }

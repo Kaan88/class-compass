@@ -3,13 +3,14 @@
  * avatar or builds one on their page; the spec is catalogue keys only (validated by the shared
  * contract, so an unknown part is a 400) and is stored on the student row. Teachers can stop changes
  * for a class (`classes.avatars_locked`), choose what shows before a student picks (generated avatar
- * or initials) and reset one student's avatar. Some parts unlock with achievements (any class+subject).
+ * or initials), change one student's avatar with the same editor (D-355) and reset it. Some parts
+ * unlock with achievements (any class+subject), for the teacher's change too.
  */
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import { AVATAR_UNLOCKS, generatedAvatar, lockedPartsOf, type AvatarSpecValue } from '../../../shared/avatars.ts';
 import type * as C from '../../../shared/contracts/avatars.ts';
-import type { StudentAvatarInfo } from '../../../shared/contracts/avatars.ts';
+import type { StudentAvatarInfo, TeacherStudentAvatar } from '../../../shared/contracts/avatars.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { achievementDefinitions, classes, studentAchievements, students } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
@@ -50,6 +51,36 @@ export function studentAvatarInfo(db: Db, student: typeof students.$inferSelect,
   };
 }
 
+type StudentRow = typeof students.$inferSelect;
+
+/** The one place an avatar is saved: parts that unlock with an achievement need the child's own achievement, whoever saves. */
+function storeAvatar(ctx: RequestContext, studentId: string, spec: AvatarSpecValue): StudentRow {
+  const earned = new Set(earnedDefaultKeys(ctx.db, studentId));
+  const missing = lockedPartsOf(spec).filter((k) => !earned.has(AVATAR_UNLOCKS[k]!));
+  if (missing.length) throw new AppError('FORBIDDEN', 'Earn the badge first to use this part', { reason: 'AVATAR_PART_LOCKED', parts: missing });
+  ctx.db.update(students).set({ avatarJson: spec as unknown as Record<string, unknown>, avatarUpdatedAt: ctx.now() }).where(eq(students.id, studentId)).run();
+  return ctx.db.select().from(students).where(eq(students.id, studentId)).get()!;
+}
+
+/**
+ * The student whose avatar this teacher may see and change: one they teach in a live class. With `write`,
+ * at least one of those classes must be writable (DAT-1).
+ */
+function teachersStudent(ctx: RequestContext, studentId: string, opts: { write: boolean }): StudentRow {
+  const user = requireUser(ctx);
+  const s = ctx.db.select().from(students).where(eq(students.id, studentId)).get();
+  if (!s) throw notFound('Student');
+  const live = liveClassIdsOf(ctx, studentId);
+  const taught = user.role === 'admin' ? live : live.filter((c) => taughtClassIds(ctx.db, user.id).includes(c));
+  if (!taught.length && user.role !== 'admin') throw new AppError('FORBIDDEN', 'Not your student');
+  if (opts.write) {
+    // Archived classes and years are read-only (DAT-1): refuse when every class it would act through is archived.
+    const clsRows = taught.map((c) => getClass(ctx.db, c));
+    if (clsRows.length && !clsRows.some((c) => isClassWritable(ctx.db, c))) assertClassWritable(ctx.db, clsRows[0]!);
+  }
+  return s;
+}
+
 export function setOwnAvatar(ctx: RequestContext, input: In<typeof C.studentSetAvatar>): StudentAvatarInfo {
   return tx(ctx.db, () => {
     const { studentId } = requireStudent(ctx);
@@ -57,29 +88,44 @@ export function setOwnAvatar(ctx: RequestContext, input: In<typeof C.studentSetA
     if (!scope.classes.length) throw notFound('Class');
     if (scope.classes.some((c) => c.avatarsLocked)) throw new AppError('FORBIDDEN', 'Your teacher has paused avatar changes', { reason: 'AVATAR_LOCKED' });
     assertAvatarTileOn(ctx, scope, input.subjectId);
-    const earned = new Set(earnedDefaultKeys(ctx.db, studentId));
-    const missing = lockedPartsOf(input.spec).filter((k) => !earned.has(AVATAR_UNLOCKS[k]!));
-    if (missing.length) throw new AppError('FORBIDDEN', 'Earn the badge first to use this part', { reason: 'AVATAR_PART_LOCKED', parts: missing });
-    const now = ctx.now();
-    ctx.db.update(students).set({ avatarJson: input.spec as unknown as Record<string, unknown>, avatarUpdatedAt: now }).where(eq(students.id, studentId)).run();
-    audit(ctx.db, ctx.actor, { action: 'avatar.set', entity: 'student', entityId: studentId, after: { type: input.spec.type } }, now);
+    const student = storeAvatar(ctx, studentId, input.spec);
+    audit(ctx.db, ctx.actor, { action: 'avatar.set', entity: 'student', entityId: studentId, after: { type: input.spec.type } }, ctx.now());
     notify(ctx, { category: 'avatarChanged', studentId, subjectId: null, entity: 'student', entityId: studentId });
-    const student = ctx.db.select().from(students).where(eq(students.id, studentId)).get()!;
     return studentAvatarInfo(ctx.db, student, scope.classes);
+  });
+}
+
+/** Only the achievements that unlock avatar parts: the editor needs no other, so no other is sent. */
+const UNLOCK_KEYS: ReadonlySet<string> = new Set(Object.values(AVATAR_UNLOCKS));
+
+const teacherAvatarOf = (db: Db, student: StudentRow): TeacherStudentAvatar => ({
+  spec: specOf(student),
+  generated: generatedAvatar(student.id),
+  earned: earnedDefaultKeys(db, student.id).filter((k) => UNLOCK_KEYS.has(k)),
+  pictureInUse: approvedPictureIds(db, [student.id]).has(student.id),
+});
+
+export const teacherAvatar = (ctx: RequestContext, studentId: string): TeacherStudentAvatar => teacherAvatarOf(ctx.db, teachersStudent(ctx, studentId, { write: false }));
+
+/**
+ * A teacher changes a student's avatar (D-355). The pause and the My avatar tile stop students, not their
+ * teacher. No `avatarChanged` notification: that one is about what a student did.
+ */
+export function setStudentAvatar(ctx: RequestContext, input: In<typeof C.setStudentAvatar>): TeacherStudentAvatar {
+  return tx(ctx.db, () => {
+    const before = teachersStudent(ctx, input.studentId, { write: true });
+    // As the photo upload does; the reset stays possible.
+    if (before.deactivatedAt) throw new AppError('CONFLICT', 'This student is deactivated', { reason: 'STUDENT_DEACTIVATED' });
+    const after = storeAvatar(ctx, before.id, input.spec);
+    // Both specs (catalogue keys only, no free text), so a child's own avatar can be put back.
+    audit(ctx.db, ctx.actor, { action: 'avatar.teacher_set', entity: 'student', entityId: before.id, before: { spec: before.avatarJson }, after: { spec: after.avatarJson } }, ctx.now());
+    return teacherAvatarOf(ctx.db, after);
   });
 }
 
 export function resetAvatar(ctx: RequestContext, studentId: string) {
   return tx(ctx.db, () => {
-    const user = requireUser(ctx);
-    const s = ctx.db.select().from(students).where(eq(students.id, studentId)).get();
-    if (!s) throw notFound('Student');
-    const live = liveClassIdsOf(ctx, studentId);
-    const taught = user.role === 'admin' ? live : live.filter((c) => taughtClassIds(ctx.db, user.id).includes(c));
-    if (!taught.length && user.role !== 'admin') throw new AppError('FORBIDDEN', 'Not your student');
-    // Archived classes and years are read-only (DAT-1): refuse when every class it would act through is archived.
-    const clsRows = taught.map((c) => getClass(ctx.db, c));
-    if (clsRows.length && !clsRows.some((c) => isClassWritable(ctx.db, c))) assertClassWritable(ctx.db, clsRows[0]!);
+    const s = teachersStudent(ctx, studentId, { write: true });
     ctx.db.update(students).set({ avatarJson: null, avatarUpdatedAt: ctx.now() }).where(eq(students.id, studentId)).run();
     // The previous spec (catalogue keys only, no free text) is kept in the audit row so a mis-tap can be undone.
     audit(ctx.db, ctx.actor, { action: 'avatar.reset', entity: 'student', entityId: studentId, before: { hadAvatar: s.avatarJson !== null, spec: s.avatarJson } }, ctx.now());

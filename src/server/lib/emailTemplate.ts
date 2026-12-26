@@ -1,4 +1,6 @@
-import type { Locale } from './i18n.ts';
+import { isOptionalEmailKind, type OptionalEmailKind, type RequiredEmailKind } from '../../shared/emails.ts';
+import type { EmailLinks } from './emails.ts';
+import { translate, type Locale } from './i18n.ts';
 
 interface EmailLink {
   label: string;
@@ -12,13 +14,29 @@ export type EmailBlock =
   | ({ kind: 'button' } & EmailLink)
   | { kind: 'code'; value: string };
 
-interface EmailContent {
+interface CommonContent {
   locale: Locale;
   subject: string;
   preheader: string;
   heading: string;
   blocks: readonly EmailBlock[];
-  footer: { reason: string; settings: EmailLink };
+}
+
+/**
+ * Every email names its kind in the registry (`shared/emails.ts`, S56i, D-352). A required kind (security and
+ * account mail) keeps its own footer link. An optional kind takes the links of the sender's `mayEmail` answer:
+ * its footer gets "Stop these emails" (the signed confirmation page) and "Choose your emails" (the Emails page),
+ * and the message gets the RFC 8058 headers `List-Unsubscribe` and `List-Unsubscribe-Post`.
+ */
+export type EmailContent = CommonContent &
+  ({ kind: RequiredEmailKind; footer: { reason: string; settings: EmailLink } } | { kind: OptionalEmailKind; footer: { reason: string }; links: EmailLinks });
+
+export interface RenderedEmail {
+  subject: string;
+  html: string;
+  text: string;
+  /** Only on optional kinds: `List-Unsubscribe` (the HTTPS one-click address) and `List-Unsubscribe-Post` (RFC 8058). */
+  headers?: Record<string, string>;
 }
 
 const ACCENT = '#2f5bd3'; // Default Class Compass theme, fixed here for email clients (D-316).
@@ -40,7 +58,7 @@ function webUrl(value: string): URL {
 }
 
 /** Render the same content into both parts of a multipart email. Links stay on PUBLIC_ORIGIN. */
-export function renderEmail(origin: string, content: EmailContent): { subject: string; html: string; text: string } {
+export function renderEmail(origin: string, content: EmailContent): RenderedEmail {
   const emailOrigin = webUrl(origin).origin;
   const urlOf = (value: string) => {
     const url = webUrl(value);
@@ -48,6 +66,14 @@ export function renderEmail(origin: string, content: EmailContent): { subject: s
     return url.href;
   };
   const linkText = (link: EmailLink) => `${link.label}: ${urlOf(link.url)}`;
+  // A caller that bypasses the types (a cast, plain JavaScript) still cannot send an optional kind without its
+  // stop link, nor give a required kind one.
+  const optional = isOptionalEmailKind(content.kind);
+  const links = 'links' in content ? content.links : null;
+  if (optional !== Boolean(links)) throw new Error(optional ? 'An optional email needs the links of its mayEmail answer' : 'A required email has no stop link');
+  const footerLinks: EmailLink[] = links
+    ? [{ label: translate(content.locale, 'email.footer.stop'), url: links.stop }, { label: translate(content.locale, 'email.footer.choose'), url: links.choose }]
+    : 'settings' in content.footer ? [content.footer.settings] : [];
   const textBlocks = content.blocks.map((block) => {
     switch (block.kind) {
       case 'paragraph': return block.text;
@@ -60,7 +86,7 @@ export function renderEmail(origin: string, content: EmailContent): { subject: s
   const text = [
     'Class Compass', content.heading,
     ...(content.preheader === content.heading ? [] : [content.preheader]),
-    ...textBlocks, `${content.footer.reason}\n${linkText(content.footer.settings)}`,
+    ...textBlocks, [content.footer.reason, ...footerLinks.map(linkText)].join('\n'),
   ].join('\n\n');
 
   const body = content.blocks.map((block) => {
@@ -121,7 +147,7 @@ export function renderEmail(origin: string, content: EmailContent): { subject: s
         ${body}
         <div class="cc-email-muted" style="margin-top:4px;padding-top:16px;border-top:1px solid ${LINE};color:${MUTED};font-size:14px;line-height:21px;">
           <p style="margin:0 0 6px;overflow-wrap:anywhere;">${prose(content.footer.reason)}</p>
-          <a class="cc-email-link" href="${escape(urlOf(content.footer.settings.url))}" style="color:${ACCENT};text-decoration:underline;">${escape(content.footer.settings.label)}</a>
+          ${footerLinks.map((link) => `<a class="cc-email-link" href="${escape(urlOf(link.url))}" style="color:${ACCENT};text-decoration:underline;">${escape(link.label)}</a>`).join('<span aria-hidden="true"> &middot; </span>')}
         </div>
       </td></tr>
     </table>
@@ -130,5 +156,7 @@ export function renderEmail(origin: string, content: EmailContent): { subject: s
 </table>
 </body>
 </html>`;
-  return { subject: content.subject, html, text };
+  return links
+    ? { subject: content.subject, html, text, headers: { 'List-Unsubscribe': `<${urlOf(links.oneClick)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+    : { subject: content.subject, html, text };
 }

@@ -14,7 +14,7 @@
  */
 import { AiCallError, aiRequest, assertKept, countBytes, finishWord, newStreamStats, readText, sseEvents, withStats, type AiHttpResponse } from '../http.ts';
 import { refusalHint, refusedRequest, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
-import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMessage, type ReasoningField, type StopReason, type ToolDefinition } from './types.ts';
+import { MAX_CALL_ID_LENGTH, toolCall, type Adapter, type ChatEvent, type ChatMessage, type ReasoningField, type StopReason, type StreamRequest, type ToolDefinition } from './types.ts';
 
 /**
  * A call id as OpenAI accepts it (at most 40 characters). A longer one (another provider's, or one
@@ -25,9 +25,17 @@ export const openAiCallId = (id: string) => repairedCallId(id, (s) => s.length <
 /**
  * The error of a refused request (HTTP 400, 413 or 422) for the server log, as codes (`refusalHint`, D-229): the
  * error type, the code (`context_length_exceeded`), a kind and the `param` the provider names (as allow-listed field names only; never the provider's sentence). OpenAI, DeepSeek and most compatible servers answer
- * `{error: {message, type, param, code}}`; OpenRouter `{error: {code, message}}`.
+ * `{error: {message, type, param, code}}`; OpenRouter `{error: {code, message}}`; some servers (older vLLM) the same
+ * fields without the `error` around them.
  */
-export const openAiFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => (d?.error && typeof d.error === 'object' ? { type: d.error.type, code: d.error.code, field: d.error.param, message: d.error.message } : null));
+export const openAiFailure = (res: AiHttpResponse): Promise<AiCallError> => refusedRequest(res, (d) => {
+  const e = d?.error && typeof d.error === 'object' ? d.error : d?.object === 'error' ? d : null;
+  return e ? { type: e.type, code: e.code, field: e.param, message: e.message } : null;
+});
+
+/** A chosen thinking level in this provider's field (D-358); nothing without one. */
+const effortBody = (req: StreamRequest): Record<string, unknown> =>
+  !req.effort || !req.target.effortField ? {} : req.target.effortField === 'reasoning' ? { reasoning: { effort: req.effort.level } } : { reasoning_effort: req.effort.level };
 
 /** The hint of an error the provider sent inside a stream or a plain JSON answer (the same codes, never its sentence). */
 const errorEventHint = (e: any): string | null => (e && typeof e === 'object' ? refusalHint({ type: e.type, code: e.code, field: e.param, message: e.message }) : null);
@@ -41,8 +49,11 @@ function errorEvent(e: any): AiCallError {
 export function openAiMessages(system: string, messages: ChatMessage[], opts: { reasoning?: ReasoningField } = {}): Array<Record<string, unknown>> {
   const wire = [
     ...(system ? [{ role: 'system', content: wellFormed(system) }] : []),
-    ...messages.flatMap((m) => {
+    ...messages.flatMap((m): Array<Record<string, unknown>> => {
       // White space only is not sent as a user message either (some servers refuse it).
+      // With pictures (the connection test's own, S60) the content is a list of parts: the text, then each picture as a data URL.
+      if (m.role === 'user' && m.images?.length)
+        return [{ role: 'user', content: [...(m.content.trim() ? [{ type: 'text', text: wellFormed(m.content) }] : []), ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.bytes.toString('base64')}` } }))] }];
       if (m.role === 'user') return m.content.trim() ? [{ role: 'user', content: wellFormed(m.content) }] : [];
       if (m.role === 'assistant') {
         // Neither text nor tool calls (white space only): not sent at all, as for Anthropic and Gemini (DeepSeek answers HTTP 400 to it).
@@ -62,7 +73,8 @@ export function openAiMessages(system: string, messages: ChatMessage[], opts: { 
   const out: Array<Record<string, unknown>> = [];
   for (const m of wire) {
     const prev = out[out.length - 1];
-    if (m.role === 'user' && prev?.role === 'user') prev.content = `${String(prev.content)}\n\n${String(m.content)}`;
+    // Only plain texts are joined; a message with pictures (a list of parts) stays its own.
+    if (m.role === 'user' && prev?.role === 'user' && typeof prev.content === 'string' && typeof m.content === 'string') prev.content = `${prev.content}\n\n${m.content}`;
     else out.push(m);
   }
   return out;
@@ -111,6 +123,7 @@ export const openAiAdapter: Adapter = async function* (req) {
     [req.target.maxTokensField ?? 'max_tokens']: req.maxTokens,
     stream: true,
     stream_options: { include_usage: true },
+    ...effortBody(req),
   };
   const res = await aiRequest({
     url: `${req.target.baseUrl}/chat/completions`,

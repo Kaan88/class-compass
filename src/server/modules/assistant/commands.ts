@@ -8,6 +8,7 @@ import { endStep, unthankedAssistant } from './service.ts';
 
 export const assistantEndStep = endLessonStep({
   key: 'assistantThanks', module: 'assistant', order: 60, input: AssistantEndStepInput, apply: endStep,
+  hasAnswer: (data) => data.thanked === true,
   missingEmailStep: (db, lesson) => unthankedAssistant(db, lesson) ? 'email.lesson.step.assistant' : null,
 });
 

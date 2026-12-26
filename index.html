@@ -6,6 +6,18 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="referrer" content="no-referrer" />
     <title>Class Compass</title>
+    <!-- The browser sometimes drops one of the app's scripts while the page opens: reload instead of staying white, at most once a minute, and only for the app's own files: a proxy or an extension may add scripts the CSP blocks (D-361). A change here changes START_RETRY_HASH in src/server/app.ts. -->
+    <script>
+      addEventListener('error', function (e) {
+        var s = e.target;
+        if (!(s instanceof HTMLScriptElement) || s.src.indexOf(location.origin + '/assets/') !== 0) return;
+        try {
+          if (Math.abs(Date.now() - Number(sessionStorage.getItem('cc-start-retry'))) < 60000) return;
+          sessionStorage.setItem('cc-start-retry', String(Date.now()));
+          location.reload();
+        } catch (_) {}
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>

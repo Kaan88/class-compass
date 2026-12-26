@@ -11,20 +11,19 @@
  * Its window stops at school midnight, leaving today's events for the next summary.
  *
  */
-import { and, desc, eq, gte, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import { addDays, endOfLocalDay, localDate, localHour } from '../../../domain/dates.ts';
 import { dateTimeFormat } from '../../../shared/intl.ts';
-import { categoryOn } from '../../../shared/notifications.ts';
 import { hourBucket, SIGN_IN_EVENT_KINDS, SIGN_IN_EVENT_RETENTION_DAYS, SIGN_IN_FIRST_WINDOW_MS, SIGN_IN_MAX_WINDOW_MS, SIGN_IN_SUMMARY_HOUR, SIGN_IN_WINDOW_DATE_OPTIONS, signInTotal, type SignInCounts } from '../../../shared/signInAlerts.ts';
 import { flushSignInEvents, hasQueuedBefore } from '../auth/signInAlerts.ts';
 import { tx } from '../../db/client.ts';
 import { notifications, signInEvents, signInSummaries, users } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { renderEmail } from '../../lib/emailTemplate.ts';
+import { mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { newId } from '../../lib/crypto.ts';
 import { translate, type Locale } from '../../lib/i18n.ts';
 import { notify } from '../../lib/notify.ts';
-import { getUserSetting } from '../../lib/userSettings.ts';
 import { yieldToEventLoop } from '../../lib/yield.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 
@@ -95,12 +94,13 @@ export function runSignInSummary(deps: Pick<AppDeps, 'db' | 'now' | 'config'>, l
 }
 
 /** Counts by kind and the window, in the administrator's language. */
-export function signInSummaryMail(locale: Locale, s: SummaryContent & { timezone: string }, origin: string) {
+export function signInSummaryMail(locale: Locale, s: SummaryContent & { timezone: string }, origin: string, links: EmailLinks) {
   const format = dateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: s.timezone, ...SIGN_IN_WINDOW_DATE_OPTIONS });
   const lines = SIGN_IN_EVENT_KINDS.filter((k) => s.counts[k]).map((k) => translate(locale, `signInAlert.kind.${k}`, { count: s.counts[k]! }));
   const heading = translate(locale, 'email.signInSummary.heading');
   const link = new URL('/admin/notifications', origin).href;
   return renderEmail(origin, {
+    kind: 'signInSummary', links,
     locale,
     subject: translate(locale, 'email.signInSummary.subject'),
     heading, preheader: heading,
@@ -110,10 +110,7 @@ export function signInSummaryMail(locale: Locale, s: SummaryContent & { timezone
       { kind: 'paragraph', text: translate(locale, 'email.signInSummary.countsOnly') },
       { kind: 'button', label: translate(locale, 'email.notifications.action'), url: link },
     ],
-    footer: {
-      reason: translate(locale, 'email.signInSummary.reason'),
-      settings: { label: translate(locale, 'email.profile.action'), url: new URL('/admin/profile', origin).href },
-    },
+    footer: { reason: translate(locale, 'email.signInSummary.reason') },
   });
 }
 
@@ -128,13 +125,14 @@ export async function mailSignInSummary(deps: AppDeps, summary: SignInSummaryRes
   for (const id of summary.recipients) {
     await yieldToEventLoop();
     // An address, role or preference may have changed while a previous send was in flight.
-    const admin = deps.db.select({ email: users.email, locale: users.locale, verifiedAt: users.emailVerifiedAt }).from(users)
-      .where(and(eq(users.id, id), eq(users.role, 'admin'), isNull(users.disabledAt))).get();
+    // An active administrator with an address, the summary's email switch and sign-in alerts on (S56i, D-352).
+    const permit = mayEmail(deps, id, 'signInSummary');
     // Only an address a mail has proven (an administrator's edit leaves it unverified until then): the
     // counts go nowhere else. The in-app notice does not depend on it (second review, 2026-11-30).
-    if (!admin?.email || admin.verifiedAt === null || !categoryOn(getUserSetting(deps.db, id, 'notifications.settings'), 'signInAlert')) continue;
+    const verified = deps.db.select({ verifiedAt: users.emailVerifiedAt }).from(users).where(eq(users.id, id)).get();
+    if (!permit || !verified || verified.verifiedAt === null) continue;
     try {
-      await mailer.send({ to: admin.email, ...signInSummaryMail(admin.locale, summary, deps.config.origins.main) });
+      await mailer.send({ to: permit.to, ...signInSummaryMail(permit.locale, summary, deps.config.origins.main, permit.links) });
     } catch {
       log('signin_summary_mail_failed');
     }

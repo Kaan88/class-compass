@@ -295,6 +295,7 @@ export function classDto(deps: Pick<AppDeps, 'db' | 'now'>, c: ClassRow) {
     timezone: c.timezone,
     soundsEnabled: c.soundsEnabled,
     animationsEnabled: c.animationsEnabled,
+    simpleLook: c.simpleLook,
     mainLanguage: c.mainLanguage,
     secondLanguageEnabled: c.secondLanguageEnabled,
     studentPageMainLanguage: c.studentPageMainLanguage,
@@ -344,6 +345,7 @@ export function createClass(ctx: RequestContext, input: In<typeof C.createClass>
       timezone: input.timezone ?? null,
       soundsEnabled: input.soundsEnabled ?? true,
       animationsEnabled: input.animationsEnabled ?? true,
+      simpleLook: input.simpleLook ?? false,
       mainLanguage: input.mainLanguage ?? 'en',
       secondLanguageEnabled: input.secondLanguageEnabled ?? false,
       studentPageMainLanguage: input.studentPage?.mainLanguage ?? null,
@@ -402,6 +404,8 @@ export function updateClass(ctx: RequestContext, input: In<typeof C.updateClass>
     if (input.timezone !== undefined) patch.timezone = input.timezone;
     if (input.soundsEnabled !== undefined) patch.soundsEnabled = input.soundsEnabled;
     if (input.animationsEnabled !== undefined) patch.animationsEnabled = input.animationsEnabled;
+    // Only a real change is written and audited (S56f, D-330), like the theme above.
+    if (input.simpleLook !== undefined && input.simpleLook !== c.simpleLook) patch.simpleLook = input.simpleLook;
     if (input.mainLanguage !== undefined) patch.mainLanguage = input.mainLanguage;
     if (input.secondLanguageEnabled !== undefined) patch.secondLanguageEnabled = input.secondLanguageEnabled;
     if (input.studentPage !== undefined) Object.assign(patch, studentPagePatch(input.studentPage));
@@ -547,6 +551,7 @@ export function myContexts(ctx: RequestContext) {
         timezone: cls.timezone ?? schoolTz,
         soundsEnabled: cls.soundsEnabled,
         animationsEnabled: cls.animationsEnabled,
+        simpleLook: cls.simpleLook,
         mainLanguage: cls.mainLanguage,
         secondLanguageEnabled: cls.secondLanguageEnabled,
         studentPageMainLanguage: cls.studentPageMainLanguage,
@@ -567,12 +572,13 @@ export function myContexts(ctx: RequestContext) {
   };
 }
 
-const DISPLAY_KEYS = ['theme', 'soundsEnabled', 'soundVolume', 'animationsEnabled', 'quoteEnabled', 'timeUpSound'] as const;
-const displayOf = (db: Db, c: ClassRow) => ({ classId: c.id, theme: effectiveTheme(db, c.theme), soundsEnabled: c.soundsEnabled, soundVolume: c.soundVolume, animationsEnabled: c.animationsEnabled, quoteEnabled: c.quoteEnabled, timeUpSound: c.timeUpSound });
+const DISPLAY_KEYS = ['theme', 'soundsEnabled', 'soundVolume', 'animationsEnabled', 'simpleLook', 'quoteEnabled', 'timeUpSound'] as const;
+const displayOf = (db: Db, c: ClassRow) => ({ classId: c.id, theme: effectiveTheme(db, c.theme), soundsEnabled: c.soundsEnabled, soundVolume: c.soundVolume, animationsEnabled: c.animationsEnabled, simpleLook: c.simpleLook, quoteEnabled: c.quoteEnabled, timeUpSound: c.timeUpSound });
 
 /**
  * Display settings of a class changed by one of its teachers (S13b, D-105; admins also use
- * updateClass): theme, sounds and volume, animations, quote of the day, time's-up announcement.
+ * updateClass): theme, sounds and volume, animations, Simple look (S56f, D-330), quote of the day,
+ * time's-up announcement.
  * Shared by every teacher of the class and audited ('class.display').
  */
 export function setClassDisplay(ctx: RequestContext, input: In<typeof C.setClassDisplay>) {

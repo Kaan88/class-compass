@@ -26,6 +26,8 @@ export const secretEndStep = endLessonStep({
   order: 40,
   input: SecretEndStepInput,
   apply: endStep,
+  // Its class part (the reveal) always runs at the end; the results and notes may follow later (D-356).
+  teacherPart: 'answers',
   canApplyLate: secretCanApplyLate,
   missingEmailStep: missingSecretEmailStep,
   hasAnswer: (data) => Boolean((data as { outcomes?: unknown[] }).outcomes?.length),

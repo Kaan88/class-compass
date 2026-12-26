@@ -2,19 +2,21 @@
  * From a stored connection to a request (S19a, D-179): the secret is opened only here, just before a
  * request, and never leaves the process; the address and its network policy come from the type (the
  * providers' fixed https APIs, public addresses only) or from the administrator's base URL (local
- * addresses only when ticked). `streamChat` is the entry point for the assistant's agent loop (S19b).
+ * addresses only when ticked). `streamChat` is the entry point for the assistant's agent loop (S19b);
+ * `generateImage` (S60, D-344) the one for theme pictures, called only after `reservePictures`.
  */
 import { and, eq, isNull } from 'drizzle-orm';
-import { WIRE_FORMAT, type AiConnectionType } from '../../../shared/aiConnections.ts';
+import { EFFORTS_OF_TYPE, PICTURE_TYPES, WIRE_FORMAT, type AiConnectionType, type AiEffort } from '../../../shared/aiConnections.ts';
 import { chatgptAvailable } from '../../config.ts';
 import { aiConnections } from '../../db/schema.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { openSecret, sealSecret } from '../../lib/crypto.ts';
 import { anthropicAdapter } from './adapters/anthropic.ts';
 import { geminiAdapter } from './adapters/gemini.ts';
+import { geminiImageAdapter, openAiImageAdapter, openRouterImageAdapter } from './adapters/images.ts';
 import { openAiAdapter } from './adapters/openai.ts';
-import type { Adapter, ChatEvent, ChatMessage, ProviderTarget, ReasoningField, ToolDefinition } from './adapters/types.ts';
-import { AiCallError, aiRequest, readJson } from './http.ts';
+import { imageMimeOf, type Adapter, type ChatEvent, type ChatMessage, type EffortRequest, type GeneratedImage, type ImageAdapter, type ImageInput, type ImageRequest, type ProviderTarget, type ReasoningField, type ToolDefinition } from './adapters/types.ts';
+import { AI_IMAGE_TIMEOUT_MS, AiCallError, aiRequest, readJson } from './http.ts';
 import { checkBaseUrl, type NetPolicy } from './urlSafety.ts';
 
 export type ConnectionRow = typeof aiConnections.$inferSelect;
@@ -108,6 +110,18 @@ export const reasoningFieldOf = (type: AiConnectionType): ReasoningField | null 
 /** Whether a connection type sends reasoning back at all (`reasoningFieldOf`). */
 export const sendsReasoningBack = (type: AiConnectionType) => reasoningFieldOf(type) !== null;
 
+/**
+ * The thinking level a chat request of this model carries (D-358): the one its manager chose, in the form
+ * the model takes; undefined for the provider's default. `refused`: a test or an earlier chat saw the model refuse
+ * that chosen level, so it is not sent, and the chat says so once.
+ */
+export function effortOf(row: ConnectionRow, model: string): { effort: EffortRequest | undefined; refused: AiEffort | null } {
+  const m = row.modelsJson.find((x) => x.name === model);
+  if (!m?.effort || !EFFORTS_OF_TYPE[row.type].includes(m.effort)) return { effort: undefined, refused: null };
+  if (m.efforts?.refused.includes(m.effort)) return { effort: undefined, refused: m.effort };
+  return { effort: { level: m.effort, form: m.effortForm ?? null }, refused: null };
+}
+
 /** Where a connection's requests go, with what secret. Throws `AiCallError` (NEEDS_KEY, NOT_AVAILABLE, URL_NOT_ALLOWED). */
 export async function targetOf(deps: AppDeps, row: ConnectionRow): Promise<ProviderTarget> {
   switch (row.type) {
@@ -119,13 +133,13 @@ export async function targetOf(deps: AppDeps, row: ConnectionRow): Promise<Provi
       if (!secret) throw new AiCallError('NEEDS_KEY');
       const a = fixedAddress(deps, row.type, PROVIDER_BASE[row.type]);
       const field = reasoningFieldOf(row.type);
-      return { baseUrl: a.url, policy: a.policy, secret, maxTokensField: row.type === 'openai' ? 'max_completion_tokens' : 'max_tokens', ...(field ? { sendReasoning: field } : {}) };
+      return { baseUrl: a.url, policy: a.policy, secret, maxTokensField: row.type === 'openai' ? 'max_completion_tokens' : 'max_tokens', ...(field ? { sendReasoning: field } : {}), ...(row.type === 'openai' ? { effortField: 'reasoning_effort' as const } : row.type === 'openrouter' ? { effortField: 'reasoning' as const } : {}) };
     }
     case 'openaiCompatible': {
       // Checked again on every use, in case the rules changed since it was saved.
       const checked = checkBaseUrl(row.baseUrl ?? '', row.localNetwork);
       if (!checked.ok) throw new AiCallError('URL_NOT_ALLOWED');
-      return { baseUrl: checked.url, policy: row.localNetwork ? 'local' : 'public', secret: openConnectionSecret(deps, row), maxTokensField: 'max_tokens', sendReasoning: 'reasoning_content' };
+      return { baseUrl: checked.url, policy: row.localNetwork ? 'local' : 'public', secret: openConnectionSecret(deps, row), maxTokensField: 'max_tokens', sendReasoning: 'reasoning_content', effortField: 'reasoning_effort' };
     }
     case 'chatgpt': {
       if (!chatgptAvailable(deps.config)) throw new AiCallError('NOT_AVAILABLE');
@@ -149,6 +163,8 @@ export interface ChatRequest {
   messages: ChatMessage[];
   tools: ToolDefinition[];
   maxTokens?: number;
+  /** A thinking level (D-358). Only the assistant chat's answers and the test's own level questions set it. */
+  effort?: EffortRequest | undefined;
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_TOTAL_TIMEOUT_MS`): the Test button keeps it short. */
   timeoutMs?: number;
@@ -166,5 +182,66 @@ export async function* streamChat(deps: AppDeps, req: ChatRequest): AsyncGenerat
     // No chat request was made (no key, an address refused, a token refresh that failed).
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
-  yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, signal: req.signal, timeoutMs: req.timeoutMs });
+  yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, effort: req.effort, signal: req.signal, timeoutMs: req.timeoutMs });
+}
+
+// ---------------------------------------------------------------- pictures (S60, D-344)
+/** The picture adapter of each type that makes pictures (`PICTURE_TYPES`); Anthropic and ChatGPT have none. */
+const IMAGE_ADAPTERS: Partial<Record<AiConnectionType, ImageAdapter>> = {
+  openai: openAiImageAdapter,
+  openaiCompatible: openAiImageAdapter,
+  openrouter: openRouterImageAdapter,
+  gemini: geminiImageAdapter,
+};
+
+/** Whether a connection type can make pictures. */
+export const makesPictures = (type: AiConnectionType) => PICTURE_TYPES.includes(type) && IMAGE_ADAPTERS[type] !== undefined;
+
+/** At most this many reference pictures go with one request, each at most this many bytes. */
+export const AI_IMAGE_REFERENCES_MAX = 4;
+export const AI_IMAGE_REFERENCE_MAX_BYTES = 4 * 1024 * 1024;
+
+export interface PictureRequest {
+  connection: ConnectionRow;
+  model: string;
+  prompt: string;
+  shape?: ImageRequest['shape'];
+  background?: ImageRequest['background'];
+  quality?: ImageRequest['quality'];
+  references?: ImageInput[];
+  signal?: AbortSignal;
+  /** The total limit of the request (default `AI_IMAGE_TIMEOUT_MS`): the picture test keeps it short. */
+  timeoutMs?: number;
+}
+
+/**
+ * Makes one picture through the connection's picture adapter. The caller has already reserved it
+ * (`reservePictures`, or the picture test's own reservation) and settles it afterwards
+ * (`refundPictures` when `mayHaveCharged` is false). Errors are `AiCallError`s; one that failed before
+ * any request was made has `sent: false`. Reference pictures are bytes the caller holds (S61: pictures
+ * of the same build or built-in pictures, never an upload); they are checked to be pictures here.
+ */
+export async function generateImage(deps: AppDeps, req: PictureRequest): Promise<GeneratedImage> {
+  const adapter = IMAGE_ADAPTERS[req.connection.type];
+  if (!adapter || !PICTURE_TYPES.includes(req.connection.type)) throw new AiCallError('NOT_AVAILABLE', null, false);
+  const references = req.references ?? [];
+  if (references.length > AI_IMAGE_REFERENCES_MAX || references.some((r) => r.bytes.length > AI_IMAGE_REFERENCE_MAX_BYTES || imageMimeOf(r.bytes) !== r.mimeType)) throw new AiCallError('BAD_RESPONSE', null, false, 'NOT_AN_IMAGE');
+  let target: ProviderTarget;
+  try {
+    target = await targetOf(deps, req.connection);
+  } catch (e) {
+    // No picture request was made (no key, an address refused, a token refresh that failed).
+    throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
+  }
+  return adapter({
+    target,
+    model: req.model,
+    prompt: req.prompt,
+    shape: req.shape ?? 'square',
+    background: req.background ?? 'opaque',
+    quality: req.quality,
+    references,
+    signal: req.signal,
+    timeoutMs: req.timeoutMs ?? AI_IMAGE_TIMEOUT_MS,
+  });
 }

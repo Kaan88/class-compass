@@ -60,3 +60,48 @@ export const AI_TEST_WORD = 'ready';
  */
 export const AI_FAILURES = ['KEY_REJECTED', 'MODEL_NOT_FOUND', 'RATE_LIMITED', 'PROVIDER_ERROR', 'UNREACHABLE', 'URL_NOT_ALLOWED', 'BAD_RESPONSE', 'TIMEOUT', 'NEEDS_KEY', 'NOT_AVAILABLE', 'OUT_OF_TOKENS', 'PAUSED', 'OVER_BUDGET', 'BLOCKED', 'STREAM_ENDED'] as const;
 export type AiFailure = (typeof AI_FAILURES)[number];
+
+// ---------------------------------------------------------------- how hard a model thinks (D-358)
+/**
+ * The thinking levels a manager may choose for a model, lowest first. "Provider's default" is no level
+ * (null): nothing is sent. "Off" (`none`) is not offered: several providers refuse it.
+ */
+export const AI_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type AiEffort = (typeof AI_EFFORTS)[number];
+/** The levels each type's documentation names (D-358 lists the pages). None for "Sign in with ChatGPT", which is not available. */
+export const EFFORTS_OF_TYPE: Record<AiConnectionType, readonly AiEffort[]> = {
+  anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
+  openai: AI_EFFORTS,
+  gemini: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+  openrouter: AI_EFFORTS,
+  openaiCompatible: AI_EFFORTS,
+  chatgpt: [],
+};
+/**
+ * What is known about one level of one model: the provider lists or accepted it, it refused it, or it is
+ * documented but was not tried (some providers list nothing, and one request per level would be too many).
+ */
+export const AI_EFFORT_STATES = ['accepted', 'refused', 'untried'] as const;
+export type AiEffortState = (typeof AI_EFFORT_STATES)[number];
+
+// ---------------------------------------------------------------- theme pictures (S60, D-344, THM-9)
+/**
+ * The types whose provider can make pictures (`generateImage`): OpenAI's Images API (OpenAI and
+ * OpenAI-compatible servers), OpenRouter's image models through chat completions, and Gemini (its image
+ * models and Imagen). Anthropic draws no pictures; "Sign in with ChatGPT" is not available. Pictures are
+ * made only on the school's picture connection, never on a teacher's own connection.
+ */
+export const PICTURE_TYPES: readonly AiConnectionType[] = ['openai', 'gemini', 'openrouter', 'openaiCompatible'];
+
+/** The administrator's picture budgets (merged design 3.3): pictures a month on the picture connection, a day per account, per theme build (retries included). */
+export const AI_PICTURES_MONTHLY_DEFAULT = 150;
+export const AI_PICTURES_DAILY_DEFAULT = 20;
+export const AI_PICTURES_BUILD_DEFAULT = 60;
+/** Upper bounds of those budgets (a sanity check, not a recommendation). */
+export const AI_PICTURES_MONTHLY_MAX = 10_000;
+export const AI_PICTURES_DAILY_MAX = 1_000;
+export const AI_PICTURES_BUILD_MAX = 1_000;
+
+/** Why the school cannot make theme pictures yet (`pictureReadiness`): no picture connection chosen, the connection is not ready, or its model has not passed the picture test. */
+export const AI_PICTURE_NOT_READY = ['noConnection', 'notReady', 'notTested'] as const;
+export type AiPictureNotReady = (typeof AI_PICTURE_NOT_READY)[number];

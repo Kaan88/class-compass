@@ -9,11 +9,12 @@ import { eq, sql } from 'drizzle-orm';
 import { schoolYearFor } from '../../domain/dates.ts';
 import { DEFAULT_SOUND_VOLUME } from '../../shared/classDisplay.ts';
 import { tx } from '../db/client.ts';
-import { classes, schoolSettings, schoolYears, students, subjects, teachingContexts, terms, users } from '../db/schema.ts';
+import { classes, schoolSettings, schoolYears, studentLinks, students, subjects, teachingContexts, terms, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import type { Actor, AppDeps } from '../lib/context.ts';
 import { hashPassword, newId, randomToken } from '../lib/crypto.ts';
 import { insertUser, normaliseLogin } from '../modules/auth/service.ts';
+import { backfillLinks } from '../modules/links/service.ts';
 import { ensureSchoolDefaults } from '../modules/school/defaults.ts';
 import { getSchoolSettings, type ClassRow } from '../modules/school/policy.ts';
 import { createStudentInClass } from '../modules/students/service.ts';
@@ -209,6 +210,7 @@ export async function seedDemo(deps: AppDeps, opts: SeedOptions = {}): Promise<D
         timeUpSound: 'voice',
         soundsEnabled: true,
         animationsEnabled: true,
+        simpleLook: false,
         archivedAt: null,
         createdAt: now,
         updatedAt: now,
@@ -228,6 +230,11 @@ export async function seedDemo(deps: AppDeps, opts: SeedOptions = {}): Promise<D
         .run();
     for (const c of Object.keys(classRows)) assign('english', c, 'english');
     for (const s of ['english', 'maths', 'science']) assign('classroom3a', '3-A', s);
+
+    // The demo is a school in use: its children have opened their pages, so none is on a first visit (D-359).
+    // The accounts above are not new people either: no `offerTour`.
+    backfillLinks(deps);
+    deps.db.update(studentLinks).set({ lastUsedAt: now }).run();
 
     audit(deps.db, SYSTEM, { action: 'demo.seed', entity: 'school', after: { schoolYear: span.name, classes: classSpecs.map((c) => c.name) } }, now);
     return { accounts: created, schoolYear: span.name, classes: classSpecs.map((c) => ({ name: c.name, students: c.size })) };

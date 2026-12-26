@@ -5,6 +5,7 @@
  * log as codes only (never the provider's sentence).
  */
 import crypto from 'node:crypto';
+import { AI_EFFORTS, type AiEffort } from '../../../../shared/aiConnections.ts';
 import { AiCallError, readText, statusError, type AiHttpResponse } from '../http.ts';
 
 /** Half of a surrogate pair on its own (text cut in the middle of an emoji): a provider can refuse the whole request. */
@@ -46,15 +47,18 @@ const REFUSAL_KINDS: Array<[RegExp, string]> = [
   [/credit balance|billing|quota/iu, 'BILLING'],
   [/input_schema|json schema|function.{0,30}(?:parameters|schema)|(?:tool|function).{0,30}schema|invalid schema/iu, 'TOOL_SCHEMA'],
   [/roles must alternate|first message|must be a user turn|turn order|interleav\w*|alternat\w* (?:roles|turns)/iu, 'TURN_ORDER'],
-  [/reasoning_content|thinking (?:block|is not|mode|budget)|extended thinking/iu, 'REASONING'],
+  [/content (?:management |safety )?polic(?:y|ies)|usage polic(?:y|ies)|content.?filter|flagged (?:as|by|for)/iu, 'CONTENT_POLICY'],
+  [/reasoning_content|reasoning[_.]effort|output_config|thinking[ _]?(?:block|is not|mode|budget|level)|(?:extended|adaptive) thinking|support thinking|(?:think|reasoning) value/iu, 'REASONING'],
 ];
 
 /** The error types and codes the three providers document for a refused request: anything else is logged as `unknown` / dropped (a code is never free text). */
-const KNOWN_TYPES = new Set(['invalid_request_error', 'request_too_large', 'unprocessable_entity', 'bad_request', 'INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'OUT_OF_RANGE', 'invalid_request', 'error']);
+const KNOWN_TYPES = new Set(['invalid_request_error', 'request_too_large', 'unprocessable_entity', 'bad_request', 'INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'OUT_OF_RANGE', 'invalid_request', 'error', 'image_generation_user_error']);
 const KNOWN_CODES = new Set([
   'context_length_exceeded', 'string_above_max_length', 'array_above_max_length', 'invalid_value', 'invalid_type', 'invalid_prompt',
   'missing_required_parameter', 'unsupported_value', 'unsupported_parameter', 'integer_below_min_value', 'integer_above_max_value',
   'empty_array', 'invalid_request_error', 'invalid_function_parameters', 'tool_use_failed', 'rate_limit_exceeded', 'insufficient_quota',
+  // Picture requests (S60): a safety refusal (OpenRouter's moderation: `moderation_flagged`) and an unsupported size or format.
+  'moderation_blocked', 'moderation_flagged', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
 ]);
 const typeOf = (v: unknown): string | null => (typeof v === 'string' && KNOWN_TYPES.has(v) ? v : null);
 const codeOf = (v: unknown): string | null => {
@@ -73,6 +77,7 @@ const FIELD_NAMES = new Set([
   'content', 'text', 'type', 'id', 'name', 'role', 'parts', 'function', 'function_call', 'function_response', 'functionCall', 'functionResponse',
   'tool_calls', 'tool_call_id', 'tool_use_id', 'tool_use', 'tool_result', 'input_schema', 'parameters', 'function_declarations', 'functionDeclarations',
   'source', 'data', 'reasoning_content', 'thought_signature', 'thoughtSignature', 'inline_data', 'inlineData',
+  'reasoning', 'reasoning_effort', 'effort', 'output_config', 'thinking_config', 'thinkingConfig', 'thinking_level', 'thinkingLevel', 'thinking_budget', 'thinkingBudget',
   'args', 'arguments', 'response', 'input', 'properties', 'required', 'items', 'schema',
 ]);
 /** After one of these the path can hold what the model or a person wrote (an argument's name, a response key, a schema property name): the path ends there. */
@@ -130,6 +135,57 @@ export function refusalHint(f: RefusalFacts): string {
   return [type, code && code !== type ? code : '', kind, path].filter(Boolean).join(' ');
 }
 
+/** Codes that name a cause which is not the thinking level (`otherCauseOf`). */
+const OTHER_CAUSE_CODES = new Set([
+  'string_above_max_length', 'array_above_max_length', 'invalid_prompt', 'empty_array', 'invalid_function_parameters', 'tool_use_failed', 'rate_limit_exceeded', 'insufficient_quota',
+  'moderation_blocked', 'moderation_flagged', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
+]);
+const LIMIT_CAUSE = /^(?:PROMPT_TOO_LONG|MAX_TOKENS|context_length_exceeded|max_tokens|max_completion_tokens|(?:generation_?config\.)?maxOutputTokens)$/iu;
+const OTHER_KINDS = new Set(REFUSAL_KINDS.map(([, kind]) => kind).filter((kind) => kind !== 'REASONING'));
+/**
+ * Whether a `refusalHint` names a cause other than the thinking level (D-358): `limit` when it is the output
+ * limit or the length of the request (a smaller limit can help), `other` for anything else it names (billing, a
+ * tool's schema, a content policy, a field that has nothing to do with thinking), null when it names none.
+ */
+export function otherCauseOf(hint: string | null): 'limit' | 'other' | null {
+  const words = (hint ?? '').split(' ');
+  if (words.some((w) => LIMIT_CAUSE.test(w))) return 'limit';
+  const aboutThinking = (w: string) => /thinking|reasoning|effort|output_config/iu.test(w) || /^generation_?config$/iu.test(w);
+  return words.some((w) => OTHER_KINDS.has(w) || OTHER_CAUSE_CODES.has(w) || (pathOf(w) === w && !aboutThinking(w))) ? 'other' : null;
+}
+
+/**
+ * How the providers name the thinking level in a refusal: the field, or a sentence about effort or thinking levels (D-358).
+ * Ollama names no field: `"<model>" does not support thinking` and `invalid think value: "max" (must be "high", ...)`.
+ */
+const EFFORT_PARAMETER =
+  /reasoning[_ .]effort|reasoning\.effort|output_config|thinking[_ ]?(?:level|budget|config)|adaptive thinking|thinking\.type|\b(?:does not|doesn't) support thinking\b(?! blocks?)|\binvalid (?:think|reasoning) value\b/iu;
+/** The plain word is weaker evidence: read only when the provider names no field, and never in a quoted text. */
+const EFFORT_WORD =
+  /(?:support|unsupported|invalid|unknown|unrecognized|accept)[^.]{0,80}\beffort\b|\beffort\b[^.]{0,60}(?:not |n't |invalid|unsupported)/iu;
+/** A quoted text with a space in it, or a sentence that starts with a message's path: words a person or the model may have written. */
+const QUOTED_TEXT = /["\u201c][^"\u201c\u201d]*\s[^"\u201c\u201d]*["\u201d]/gu;
+const ABOUT_A_MESSAGE = /^\s*(?:messages|contents|system|tools)[.[]/iu;
+const EFFORT_FIELD = /^(?:reasoning(?:_effort|\.effort)?|output_config(?:\.effort)?|thinking(?:\.type)?|generation_?config\.thinking_?config(?:\.\w{1,20})?)$/iu;
+/** The part of a refusal that lists what would be accepted ("Supported values are: 'low', 'medium', and 'high'."). */
+const ACCEPTED_LIST = /\b(?:supported|allowed|valid|accepted|permitted|available)(?: [a-z_]+){0,4}?\s*:\s*([^.]{1,200})|(?:one of|input should be|only supports?|must be)\s*:?\s*([^.]{1,200})/iu;
+
+/**
+ * Whether a refused request was refused because of its thinking level, and the levels the sentence lists as
+ * accepted (D-358). Only our own words are read out of the sentence; it is never kept.
+ */
+export function effortRefusalOf(f: Pick<RefusalFacts, 'field' | 'message'>): { accepted: AiEffort[] | null } | null {
+  const message = typeof f.message === 'string' ? f.message.slice(0, MESSAGE_READ_CHARS) : '';
+  const field = typeof f.field === 'string' ? f.field : '';
+  const said = message.replace(QUOTED_TEXT, ' ');
+  if (!EFFORT_FIELD.test(field) && (ABOUT_A_MESSAGE.test(said) || !(EFFORT_PARAMETER.test(said) || (!field && EFFORT_WORD.test(said))))) return null;
+  const m = ACCEPTED_LIST.exec(message);
+  // "…, got 'max'" after a list names the refused value, not an accepted one.
+  const words = new Set((m?.[1] ?? m?.[2] ?? '').split(/\b(?:got|received|but)\b/iu)[0]!.toLowerCase().match(/[a-z_]+/gu) ?? []);
+  const accepted = AI_EFFORTS.filter((e) => words.has(e));
+  return { accepted: accepted.length ? accepted : null };
+}
+
 /**
  * The error of a refused request. A 400, 413 or 422 body (small, capped) is read for the server log
  * only, through `hintOf` (which gets the parsed body and returns `refusalHint` facts); the provider's
@@ -143,7 +199,10 @@ export async function refusedRequest(res: AiHttpResponse, hintOf: (body: any) =>
   }
   try {
     const facts = hintOf(JSON.parse(await readText(res, 64 * 1024)));
-    if (facts) base.providerHint = refusalHint(facts);
+    if (facts) {
+      base.providerHint = refusalHint(facts);
+      if (res.status !== 413) base.effortRefusal = effortRefusalOf(facts);
+    }
   } catch {
     /* an unreadable body: the status alone is logged */
   }

@@ -289,4 +289,4 @@ function AssistantThanksStep({ lesson, value, onChange }: { lesson: LessonState;
   );
 }
 
-export const assistantEndStepUi = endStepUi<ThanksValue>({ key: 'assistantThanks', title: 'assistant.thanksTitle', initial: () => ({ thanked: false }), Component: AssistantThanksStep });
+export const assistantEndStepUi = endStepUi<ThanksValue>({ key: 'assistantThanks', title: 'assistant.thanksTitle', audience: 'class', initial: () => ({ thanked: false }), Component: AssistantThanksStep });

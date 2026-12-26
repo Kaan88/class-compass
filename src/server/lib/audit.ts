@@ -16,11 +16,13 @@ export interface AuditEntry {
  * Write an audit row. Call inside the same transaction as the change. Never include secrets. An AI
  * tool acting for an account (S14h1, D-160) is recorded as that account with the token in
  * `via_token_id`, so the audit log names the person and says the change came through an AI tool.
+ * Returns the new row's id (S56h, D-351: a notice about a decision names its audit record).
  */
-export function audit(db: Db, actor: Actor, e: AuditEntry, now: number): void {
+export function audit(db: Db, actor: Actor, e: AuditEntry, now: number): string {
+  const id = newId();
   db.insert(auditEvents)
     .values({
-      id: newId(),
+      id,
       at: now,
       actorType: actor.type === 'mcp' ? 'user' : actor.type,
       actorId: actor.id,
@@ -33,4 +35,5 @@ export function audit(db: Db, actor: Actor, e: AuditEntry, now: number): void {
       afterJson: e.after === undefined ? null : JSON.stringify(e.after),
     })
     .run();
+  return id;
 }

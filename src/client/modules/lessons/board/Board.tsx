@@ -16,7 +16,9 @@ import { useCallback, useMemo, type ReactNode, type Ref } from 'react';
 import { BOX_CATALOGUE, effectiveLayout, storableLayout, type BoxKey, type ClassroomLayout } from '../../../../shared/classroomLayout.ts';
 import type { LessonState } from '../../../../shared/contracts/lessons.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
+import { useDecoLevel, useTheme } from '../../../themes/index.tsx';
 import { FrameOverlay } from '../../../ui/Frame.tsx';
+import { isFramedBox, useOutline } from '../../../ui/OutlineFrame.tsx';
 import { allBoardWatchers, availableBoxKeys, type ClassroomContext } from '../../registry.ts';
 import { BoxContent } from './Box.tsx';
 import { LayoutEditor } from './LayoutEditor.tsx';
@@ -81,6 +83,11 @@ export function BoardRows({
   boardRef?: Ref<HTMLDivElement>;
 }) {
   const { t } = useI18n();
+  // Picture themes from Balanced (S56b, D-325): the box owns the surface of its module's card, and the dock
+  // floats. Neither while the layout is edited.
+  const framed = useOutline() !== null && !editing;
+  const floating = useDecoLevel() !== 'calm' && !editing;
+  const pictureTheme = Boolean(useTheme().pictures);
   return (
     <div
       ref={boardRef}
@@ -88,8 +95,10 @@ export function BoardRows({
       data-testid="lesson-dashboard"
       data-lesson-id={lesson.id}
       data-editing={editing ? '' : undefined}
+      data-picture-theme={pictureTheme ? '' : undefined}
       role="region"
       aria-label={t('classroom.dashboard')}
+      tabIndex={-1}
     >
       {editing?.toolbar}
       <div className="cc-lesson-board__rows">
@@ -103,6 +112,7 @@ export function BoardRows({
               className="cc-lesson-row"
               data-row={ri}
               data-dock-row={dockRow ? '' : undefined}
+              data-dock-float={dockRow && floating ? '' : undefined}
               data-students-row={students ? '' : undefined}
               style={{ ['--cc-row-h' as string]: String(row.h) }}
             >
@@ -111,14 +121,17 @@ export function BoardRows({
                   key={b.key}
                   className="cc-lesson-box"
                   data-box={b.key}
+                  data-cc-framed={framed && isFramedBox(b.key) ? '' : undefined}
                   data-w={b.w}
                   data-fill={BOX_CATALOGUE[b.key].defaultPlace === 'dock' ? '' : undefined}
                   style={{ ['--cc-box-w' as string]: String(b.w) }}
                 >
-                  <div className="cc-lesson-box__body" inert={editing ? true : undefined}>
+                  {/* S56a (D-320): a box's content is solid (nothing decorative under it); the dock marks itself, and so do
+                      the students box's heading line and cards (S56c: hidden students leave free space, D-326). */}
+                  <div className="cc-lesson-box__body" inert={editing ? true : undefined} data-cc-solid={dockRow || b.key === 'core.students' ? undefined : ''}>
                     {dockRow && editing ? null : <BoxContent boxKey={b.key} layout={layout} context={context} lesson={lesson} onEnd={onEnd} />}
                   </div>
-                  {/* Theme frame (S17a, D-166): decorative overlays outside the content; none while editing. */}
+                  {/* Theme frame (S17a, D-166; picture themes S56b, D-324): decorative layers beside the content; none while editing. */}
                   {editing ? null : <FrameOverlay surface={dockRow ? 'dock' : 'boardBoxes'} boxKey={b.key} />}
                   {dockRow && editing ? editing.dock : null}
                   {editing && !dockRow ? editing.frame(b.key, ri, bi) : null}

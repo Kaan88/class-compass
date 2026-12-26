@@ -8,8 +8,9 @@
  * one; an id the adapter made up (`generatedId`) stays on our side.
  */
 import { AiCallError, aiRequest, assertKept, countBytes, failureOfStatus, finishWord, newStreamStats, readText, sseEvents, statusError, withStats, type AiHttpResponse } from '../http.ts';
-import { refusalHint, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
-import { toolCall, type Adapter, type ChatMessage, type StopReason, type ToolDefinition } from './types.ts';
+import { effortRefusalOf, refusalHint, repairedCallId, repairedToolName, wellFormed, wellFormedDeep } from './repair.ts';
+import type { AiEffort } from '../../../../shared/aiConnections.ts';
+import { toolCall, type Adapter, type ChatMessage, type StopReason, type StreamRequest, type ToolDefinition } from './types.ts';
 
 const KEEP = new Set(['type', 'format', 'description', 'nullable', 'enum', 'properties', 'required', 'items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'anyOf', 'title']);
 
@@ -65,7 +66,8 @@ export function geminiContents(messages: ChatMessage[]): Content[] {
   // Ids Gemini itself gave (made-up ones are never sent: Gemini would not know them).
   const providerIds = new Set(messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).filter((c) => !c.generatedId).map((c) => c.id) : [])));
   for (const m of messages) {
-    if (m.role === 'user') push('user', m.content.trim() ? [{ text: wellFormed(m.content) }] : []);
+    // Pictures (the connection test's own, S60) follow the text as inline data.
+    if (m.role === 'user') push('user', [...(m.content.trim() ? [{ text: wellFormed(m.content) }] : []), ...(m.images ?? []).map((i) => ({ inlineData: { mimeType: i.mimeType, data: i.bytes.toString('base64') } }))]);
     else if (m.role === 'assistant')
       push('model', [
         // A text part of white space only (a line break written before a tool call) is left out; half an emoji is replaced.
@@ -84,9 +86,23 @@ const errorOf = (d: any): any => (Array.isArray(d) ? d[0] : d)?.error;
 /** The codes of a Gemini error for the server log (`refusalHint`): the status word, the code, the field a violation names; never its sentence. */
 function geminiHint(e: any): string | null {
   if (!e || typeof e !== 'object') return null;
-  const violations: any[] = Array.isArray(e.details) ? e.details.flatMap((x: any) => (Array.isArray(x?.fieldViolations) ? x.fieldViolations : [])) : [];
-  return refusalHint({ type: e.status, code: e.code, field: violations[0]?.field, message: e.message });
+  return refusalHint({ type: e.status, code: e.code, field: violationOf(e), message: e.message });
 }
+
+/** The field a Gemini error's first violation names. */
+function violationOf(e: any): unknown {
+  const violations: any[] = Array.isArray(e?.details) ? e.details.flatMap((x: any) => (Array.isArray(x?.fieldViolations) ? x.fieldViolations : [])) : [];
+  return violations[0]?.field;
+}
+
+/**
+ * A chosen thinking level as Gemini takes it (D-358): `thinkingLevel` (Gemini 3 and 4), or for a model that
+ * refused levels in its test (Gemini 2.5) `thinkingBudget`, with the numbers of Google's own table for
+ * OpenAI's effort words. A budget never takes more than half the output limit, so the answer keeps room.
+ */
+const BUDGETS: Record<AiEffort, number> = { minimal: 1024, low: 1024, medium: 8192, high: 24_576, xhigh: 24_576, max: 24_576 };
+const thinkingConfig = (req: StreamRequest): Record<string, unknown> =>
+  !req.effort ? {} : { thinkingConfig: req.effort.form === 'budget' ? { thinkingBudget: Math.min(BUDGETS[req.effort.level], Math.max(1024, Math.floor(req.maxTokens / 2))) } : { thinkingLevel: req.effort.level } };
 
 /**
  * The failure of a non-2xx answer. Gemini answers a wrong key with 400 and the reason
@@ -106,6 +122,7 @@ export async function geminiFailure(res: AiHttpResponse): Promise<AiCallError> {
     if (status === 400 && Array.isArray(details) && details.some((x) => x?.reason === 'API_KEY_INVALID')) return new AiCallError('KEY_REJECTED', 400);
     const err = new AiCallError(failureOfStatus(status), status);
     err.providerHint = geminiHint(e);
+    if (e && status !== 413) err.effortRefusal = effortRefusalOf({ field: violationOf(e), message: e.message });
     return err;
   } catch {
     res.cancel();
@@ -130,7 +147,7 @@ export const geminiAdapter: Adapter = async function* (req) {
     ...(req.system ? { systemInstruction: { parts: [{ text: wellFormed(req.system) }] } } : {}),
     contents: geminiContents(req.messages),
     ...(req.tools.length ? { tools: geminiTools(req.tools) } : {}),
-    generationConfig: { maxOutputTokens: req.maxTokens },
+    generationConfig: { maxOutputTokens: req.maxTokens, ...thinkingConfig(req) },
   };
   const res = await aiRequest({
     url: `${req.target.baseUrl}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,

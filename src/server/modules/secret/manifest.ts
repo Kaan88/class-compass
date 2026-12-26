@@ -8,7 +8,7 @@ import { defineServerModule } from '../manifest.ts';
 import { secretSection, secretTimeline } from './report.ts';
 import { secretCommands, secretEndStep } from './commands.ts';
 import { registerSecretRoutes, secretLessonState } from './routes.ts';
-import { onAttendanceChange, onLessonClose } from './service.ts';
+import { onAttendanceChange, onLessonClose, secretCancel } from './service.ts';
 
 export const secretConfigSchema = z.object({ count: z.number().int().min(1).max(SECRET_MAX_COUNT) });
 
@@ -28,5 +28,7 @@ export const secretManifest = defineServerModule({
   attendanceListeners: [onAttendanceChange],
   // Unrevealed rounds of abandoned lessons are closed and never shown (D-010).
   lessonCloseHooks: [onLessonClose],
+  // The draw of a cancelled lesson was no turn (D-360).
+  lessonCancel: secretCancel,
   config: { schema: secretConfigSchema, defaults: { count: SECRET_DEFAULT_COUNT } },
 });

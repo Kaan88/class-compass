@@ -50,6 +50,17 @@ export const Me = z.object({
    * `pinUnlockedUntil` with its own (possibly skewed) clock.
    */
   pinUnlocked: z.boolean(),
+  /**
+   * S56a (D-323): present (and true) only when the server runs under `NODE_ENV=test`. The client then
+   * honours the theme review tool's forced decoration level and definition patches (`client/lib/testHooks.ts`);
+   * otherwise it ignores them. Only `GET /api/auth/me` sets it.
+   */
+  testHooks: z.literal(true).optional(),
+  /**
+   * D-359: the guided tour is still to be offered to this account (a new account that has not answered yet).
+   * Absent for everyone else, so an account from before the tour is never asked.
+   */
+  tourOffer: z.literal(true).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -121,6 +132,16 @@ export const updatePreferences = endpoint({
   output: Me,
 });
 
+/** D-359: the answer to the guided tour's offer, asked once per account and kept for every device. */
+export const TOUR_ANSWERS = ['taken', 'declined'] as const;
+export const answerTour = endpoint({
+  method: 'POST',
+  path: '/api/auth/tour',
+  access: 'account',
+  input: z.object({ answer: z.enum(TOUR_ANSWERS) }),
+  output: Ok,
+});
+
 // ---------------------------------------------------------------- email password reset (D-015)
 /** Whether email reset is offered (SMTP configured). Public so the sign-in page can show the link. */
 export const passwordResetAvailable = endpoint({
@@ -142,6 +163,8 @@ export const passwordResetAvailable = endpoint({
     passwordsOff: z.boolean(),
     googleSignInEnabled: z.boolean(),
     passkeysEnabled: z.boolean(),
+    /** D-357: the school lets teachers sign in on a screen by scanning its QR code with their signed-in phone. */
+    phoneSignInEnabled: z.boolean(),
     /** S34 (D-213): the operator's own sign-in server, when set up: the button's name and whether it has an icon. */
     sso: z.object({ name: z.string(), hasIcon: z.boolean() }).nullable(),
     defaultLocale: Locale,
@@ -314,38 +337,6 @@ export const chooseSsoAccount = endpoint({ method: 'POST', path: '/api/auth/sso/
 /** The button's icon (a small image file the operator put in the data folder); 404 when there is none. */
 export const ssoIcon = endpoint({ method: 'GET', path: '/api/auth/sso/icon', access: 'public', input: Empty, output: z.unknown() });
 
-// ---------------------------------------------------------------- the person's own sessions (S39, D-227)
-/**
- * One of the person's own signed-in sessions, described coarsely so they can recognise it: a browser
- * and a system family (from the User-Agent when it was made; null for sessions older than S39), how
- * they signed in, and when. No IP address, no cookie value, no hash: `id` only names the session for
- * ending it.
- */
-export const OwnSession = z.object({
-  id: z.string(),
-  /** The session making this request ("This device"). */
-  current: z.boolean(),
-  browser: z.enum(['chrome', 'edge', 'firefox', 'safari', 'opera', 'samsung', 'other']).nullable(),
-  os: z.enum(['windows', 'macos', 'ios', 'android', 'chromeos', 'linux', 'other']).nullable(),
-  method: z.enum(['password', 'email_link', 'invite', 'google', 'passkey', 'sso']).nullable(),
-  /** The session is in classroom mode (a classroom screen): signing it out locks that screen out. */
-  classroomScreen: z.boolean(),
-  createdAt: z.number(),
-  lastSeenAt: z.number(),
-});
-
-export const listOwnSessions = endpoint({ method: 'GET', path: '/api/auth/sessions', access: 'account', input: Empty, output: z.object({ sessions: z.array(OwnSession) }) });
-
-/** Sign one of the other sessions out (the current one signs out with `logout`). */
-export const endOwnSession = endpoint({ method: 'DELETE', path: '/api/auth/sessions/:sessionId', access: 'account', input: z.object({ sessionId: z.string().min(1).max(64) }), output: Ok });
-
-/**
- * "Sign out everywhere else": every other session of this person ends; AI tool tokens stay. `currentSessionId`
- * is the session the person was shown as "this device": a request made with another session's cookie
- * (another account signed in in another tab) is refused with `WRONG_SESSION`.
- */
-export const endOtherOwnSessions = endpoint({ method: 'POST', path: '/api/auth/sessions/end-others', access: 'account', input: z.object({ currentSessionId: z.string().min(1).max(64) }), output: z.object({ ended: z.number() }) });
-
 // ---------------------------------------------------------------- passkeys (S33, D-210)
 /** WebAuthn options and answers are JSON objects defined by the standard; the server library checks them. */
 const WebAuthnJson = z.record(z.string(), z.unknown());
@@ -358,8 +349,6 @@ export const Passkey = z.object({
   /** The authenticator says the key is synced to the person's other devices. */
   backedUp: z.boolean(),
 });
-
-export const listPasskeys = endpoint({ method: 'GET', path: '/api/auth/passkeys', access: 'account', input: Empty, output: z.object({ passkeys: z.array(Passkey) }) });
 
 /** Adding a passkey, step 1: re-authentication (the password, or a fresh email, Google or passkey sign-in), then the options for the browser. */
 export const startPasskeyRegistration = endpoint({
@@ -378,8 +367,6 @@ export const finishPasskeyRegistration = endpoint({
   input: z.object({ response: WebAuthnJson, name: z.string().trim().max(60).optional() }),
   output: Passkey,
 });
-
-export const removePasskey = endpoint({ method: 'DELETE', path: '/api/auth/passkeys/:passkeyId', access: 'account', input: z.object({ passkeyId: z.string().min(1).max(64) }), output: Ok });
 
 /**
  * Should this session be offered a passkey now (S33, D-210)? True right after a sign-in by email link,

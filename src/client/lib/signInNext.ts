@@ -1,5 +1,5 @@
 /** Pages that work without a session and must never be a post-sign-in destination. */
-export const PUBLIC_PATHS = ['/login', '/reset-password', '/invite', '/signin-link', '/signin-google', '/signin-sso', '/privacy'];
+export const PUBLIC_PATHS = ['/login', '/reset-password', '/invite', '/signin-link', '/signin-google', '/signin-sso', '/privacy', '/email-stop'];
 
 const KEY = 'cc-signin-next';
 const TTL_MS = 30 * 60 * 1000;

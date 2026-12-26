@@ -35,6 +35,8 @@ const isSpeakersPagePath = (url: string) =>
  * by browsers or proxies, so a new deploy's worker is found on the next load.
  */
 export const APP_WORKER_PATH = '/app-sw.js';
+/** The one inline script the pages may run: index.html's reload when the app's scripts did not load (D-361; `tests/server/app-worker.test.ts` compares it with the file). */
+export const START_RETRY_HASH = 'sha256-T/sFEryw+fO+zsGyPRMQsuPsP3Blw1pG+P9fScyAF+8=';
 const isAppWorkerPath = (url: string) => url === APP_WORKER_PATH || url.startsWith(`${APP_WORKER_PATH}?`);
 
 /** Log redaction: never log cookies, auth headers, PINs, passwords or tokens (STU-6). */
@@ -84,7 +86,7 @@ export async function buildApp(deps: AppDeps, opts: { logger?: boolean; logStrea
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: ["'self'", `'${START_RETRY_HASH}'`],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         mediaSrc: ["'self'", 'blob:'],

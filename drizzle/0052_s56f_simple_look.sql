@@ -1,0 +1,1 @@
+ALTER TABLE `classes` ADD `simple_look` integer DEFAULT false NOT NULL;

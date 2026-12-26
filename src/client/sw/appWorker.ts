@@ -2,8 +2,8 @@
  * Service worker of the teacher and classroom app (S26b, D-190; D-006 offline cold start).
  *
  * The build (`scripts/appWorker.ts`) turns this file into `/app-sw.js`: types are stripped, the
- * `export` keywords dropped and `CC_BUILD_ID` / `CC_PRECACHE` defined in front of it. The file has no
- * imports, so the built worker is exactly this code. Tests import the pure rules below.
+ * `export` keywords dropped and `CC_BUILD_ID`, `CC_PRECACHE` and `CC_THEME_PICTURES` defined in front
+ * of it. The file has no imports, so the built worker is exactly this code. Tests import the pure rules below.
  *
  * What it does, and only this:
  * - pages of the main app (sign-in, classroom, teacher, admin, help): network first; when the network
@@ -12,25 +12,35 @@
  *   (`/p`, `/p/app`, `/board`), the API, AI tools and OAuth are never answered here: the browser
  *   fetches them as if there were no worker;
  * - built files under `/assets/` (content-hashed, so a name never changes its content): cache first.
- *   The worker installs with every script and style of the main app of its build (CC_PRECACHE);
- *   pictures are added when first shown. The files of a page left alone (the student page, the hall
- *   board: the scope `/` still covers them) are fetched from the network and never stored;
+ *   The worker installs with CC_PRECACHE: every script and style of the main app of its build, every
+ *   avatar layer (D-309), the v1 mascots (D-305) and each picture theme's critical set (scene, pattern,
+ *   corner accent, idle mascot; D-329). Any other picture is added when it is first asked for; the page
+ *   asks for the rest of the theme in use each time a worker takes control (`themes/keepPictures.ts`).
+ *   An HTML answer (the server's page for a file it does not have) is passed on but never stored.
+ *   The files of a page left alone (the student page, the hall board: the scope `/` still covers them)
+ *   are fetched from the network and never stored;
  * - nothing under `/api/` is ever cached or answered: lesson state, rosters and avatars that the board
  *   needs offline are kept by the page itself (`lib/offlineClassroom.ts`), cleared on sign-out.
  *
- * Versions: one cache per build (`cc-app-<build>`); activating a build deletes the older `cc-app-*`
- * caches (never the scorer's own `cc-scorer-shell-*`). A new build waits until the page says it is a
- * quiet moment (`SKIP_WAITING`, sent by `lib/appWorker.ts`), so a lesson on screen is never reloaded.
+ * Versions: one cache per build (`cc-app-<build>`); activating a build takes over the theme pictures it
+ * shares with the older `cc-app-*` caches (CC_THEME_PICTURES, D-329: other classes' themes stay available
+ * offline), then deletes those caches (never the scorer's own `cc-scorer-shell-*`). A new build waits until
+ * the page says it is a quiet moment (`SKIP_WAITING`, sent by `lib/appWorker.ts`), so a lesson on screen is
+ * never reloaded.
  */
 
 declare const CC_BUILD_ID: string;
 declare const CC_PRECACHE: readonly string[];
+/** Every built-in theme's slot pictures in this build, critical or not (paths under `/assets/`). */
+declare const CC_THEME_PICTURES: readonly string[];
 
 /** The shell is stored under this key (every app page is the same `index.html`). */
 export const SHELL_KEY = '/';
 export const CACHE_PREFIX = 'cc-app-';
 /** A navigation that has not answered after this long is served from the cache (flaky school Wi-Fi). */
 export const NAV_TIMEOUT_MS = 4000;
+/** The longest activation waits for pictures to be copied from the older caches (normally well under a second). */
+export const CARRY_TIMEOUT_MS = 2000;
 
 export const cacheNameOf = (build: string) => `${CACHE_PREFIX}${build}`;
 
@@ -58,6 +68,15 @@ export function isAppPagePath(path: string): boolean {
   const last = path.slice(path.lastIndexOf('/') + 1);
   return !last.includes('.');
 }
+
+type AnswerLike = { ok: boolean; status: number; headers: { get(name: string): string | null } };
+const typeOf = (res: AnswerLike) => (res.headers.get('content-type') ?? '').toLowerCase();
+
+/** May this network answer for a built file be stored? The server answers a file it does not have with its HTML page and status 200. */
+export const isStorableAsset = (res: AnswerLike): boolean => res.ok && res.status === 200 && !typeOf(res).startsWith('text/html');
+
+/** Is this cached answer a real picture (older workers could store that HTML page under a picture's name)? */
+export const isPictureAnswer = (res: AnswerLike): boolean => res.ok && res.status === 200 && typeOf(res).startsWith('image/');
 
 export type RequestKind = 'page' | 'asset' | 'pass';
 
@@ -126,7 +145,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export function installWorker(scope: WorkerScope, build: string, precache: readonly string[]): void {
+export function installWorker(scope: WorkerScope, build: string, precache: readonly string[], themePictures: readonly string[]): void {
   const CACHE = cacheNameOf(build);
 
   /** The path of the page that made a request, or null when unknown (no page, or it is gone). */
@@ -153,12 +172,45 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
     );
   });
 
+  /**
+   * Copies this build's theme pictures out of the older caches (the same hashed name is the same bytes), so
+   * nothing is downloaded. Only names of this build, so the cache never grows past one build's pictures; only
+   * what is not there yet, so an installed file is never replaced. A copy that fails is left out.
+   */
+  const carryPictures = async (olderCaches: readonly string[], stopped: () => boolean): Promise<void> => {
+    const cache = await caches.open(CACHE);
+    // Past the time limit the older caches are gone: opening one now would make it again, empty.
+    if (stopped()) return;
+    const older = await Promise.all(olderCaches.map((k) => caches.open(k)));
+    const carry = async (url: string) => {
+      if (await cache.match(url)) return;
+      for (const from of older) {
+        const hit = await from.match(url).catch(() => undefined);
+        if (hit && isPictureAnswer(hit)) return cache.put(url, hit);
+      }
+    };
+    await Promise.allSettled(themePictures.map(carry));
+  };
+
   scope.addEventListener('activate', (event) => {
+    // Copy, delete, claim. The copy must come before the delete (its source), and both inside `waitUntil`, or
+    // the browser may stop the worker halfway. Every request of a page this worker controls waits until that
+    // promise settles, so the copy is local only (no network) and has a time limit; whatever it did not reach
+    // is fetched again by the page (`themes/keepPictures.ts`) or when shown. Claiming comes last: until then a
+    // page no worker controls still loads from the network instead of waiting too. No failure on the way
+    // (storage full, a broken entry) stops the steps after it.
     event.waitUntil(
-      caches
-        .keys()
-        .then((keys) => Promise.all(keys.filter((k) => isOldAppCache(k, build)).map((k) => caches.delete(k))))
-        .then(() => scope.clients.claim()),
+      (async () => {
+        const older = (await caches.keys()).filter((k) => isOldAppCache(k, build));
+        // A build without theme pictures has nothing to copy, so it opens no cache and waits for none.
+        if (older.length && themePictures.length) {
+          let stopped = false;
+          await withTimeout(carryPictures(older, () => stopped), CARRY_TIMEOUT_MS).catch(() => undefined);
+          stopped = true;
+        }
+        await Promise.allSettled(older.map((k) => caches.delete(k)));
+        await scope.clients.claim();
+      })(),
     );
   });
 
@@ -207,7 +259,7 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
                 (hit) =>
                   hit ??
                   fetch(req).then((res) => {
-                    if (res.ok && res.status === 200) {
+                    if (isStorableAsset(res)) {
                       const copy = res.clone();
                       event.waitUntil(caches.open(CACHE).then((c) => c.put(req, copy)));
                     }
@@ -220,4 +272,4 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
 }
 
 // Runs only inside the built worker (CC_BUILD_ID is defined there), never in tests or the page.
-if (typeof CC_BUILD_ID === 'string') installWorker(self as unknown as WorkerScope, CC_BUILD_ID, CC_PRECACHE);
+if (typeof CC_BUILD_ID === 'string') installWorker(self as unknown as WorkerScope, CC_BUILD_ID, CC_PRECACHE, CC_THEME_PICTURES);

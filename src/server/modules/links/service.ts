@@ -14,7 +14,7 @@
  * - There is no routine revoke or regenerate. In an emergency an administrator or one of the student's
  *   current teachers revokes the link or replaces it (typed full name, reason, audit, D-118).
  */
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import { studentPageLanguage } from '../../../shared/classLanguage.ts';
 import type * as C from '../../../shared/contracts/links.ts';
@@ -91,7 +91,7 @@ function recordExchangeFailure(deps: AppDeps, ip: string, now: number): number {
  * the device already holds (null when none): opening the same link again on that device is not a new
  * device, so it does not notify the teachers (D-155).
  */
-export function exchangeToken(deps: AppDeps, ip: string, token: string, knownLinkId: string | null = null): { token: string } {
+export function exchangeToken(deps: AppDeps, ip: string, token: string, knownLinkId: string | null = null): { token: string; firstVisit: boolean } {
   const hash = tokenHash(deps.config.SECRET_PEPPER, token);
   const link = deps.db.select().from(studentLinks).where(eq(studentLinks.tokenHash, hash)).get();
   // The lookup is by HMAC (an attacker cannot steer it); the final comparison is constant-time.
@@ -103,13 +103,15 @@ export function exchangeToken(deps: AppDeps, ip: string, token: string, knownLin
     throw new AppError('UNAUTHENTICATED', 'This link no longer works', { reason: 'LINK_INVALID' });
   }
   return tx(deps.db, () => {
+    // D-359: any earlier link of the student counts, so a replaced card does not make a child new again.
+    const firstVisit = !deps.db.select({ id: studentLinks.id }).from(studentLinks).where(and(eq(studentLinks.studentId, link.studentId), isNotNull(studentLinks.lastUsedAt))).get();
     const { token: sessionToken } = createSession(deps, { kind: 'student', studentLinkId: link.id }, now, STUDENT_SESSION_ABSOLUTE_MS);
     deps.db.update(studentLinks).set({ lastUsedAt: now }).where(eq(studentLinks.id, link.id)).run();
     audit(deps.db, { type: 'student', id: link.studentId }, { action: 'student_link.open', entity: 'student_link', entityId: link.id, after: { generation: link.generation } }, now);
     // A device without a live session for this link (a new phone, or one whose cookie was cleared or
     // ran out) tells the teachers who want it; the same device opening its link again does not.
     if (knownLinkId !== link.id) notify(deps, { category: 'linkNewDevice', studentId: link.studentId, subjectId: null, entity: 'student_link', entityId: link.id });
-    return { token: sessionToken };
+    return { token: sessionToken, firstVisit };
   });
 }
 

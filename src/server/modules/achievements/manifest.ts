@@ -9,6 +9,7 @@ import { ANNOUNCE_MODES } from '../../../shared/contracts/achievements.ts';
 import { defineServerModule } from '../manifest.ts';
 import { achievementsCard } from './card.ts';
 import { achievementsCommands, achievementsEndStep } from './commands.ts';
+import { achievementsCancel } from './lessonCancel.ts';
 import { achievementsSection, achievementsTimeline } from './report.ts';
 import { registerAchievementRoutes } from './routes.ts';
 import { DEFAULT_SETTINGS, onActivity, onRetract, studentSection } from './service.ts';
@@ -27,6 +28,7 @@ export const achievementsManifest = defineServerModule({
   routes: registerAchievementRoutes,
   commands: achievementsCommands,
   endSteps: [achievementsEndStep],
+  lessonCancel: achievementsCancel,
   activityListeners: [onActivity],
   activityRetractListeners: [onRetract],
   reports: [

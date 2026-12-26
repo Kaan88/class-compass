@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { QueryKey } from '@tanstack/react-query';
 import { submitCommands } from '../../shared/contracts/commands.ts';
 import { ApiError, call } from './api.ts';
-import { createOutbox, type Outbox, type OutboxOp, type OutboxStatus } from './outbox.ts';
+import { createOutbox, inBackground, type Outbox, type OutboxOp, type OutboxStatus } from './outbox.ts';
 import { queryClient } from './queryClient.ts';
 import { ME_KEY, type Me } from './session.ts';
 
@@ -16,11 +16,13 @@ let instance: Outbox | null = null;
 export interface CommandInvalidation {
   prefix: string;
   keys: (op: OutboxOp) => QueryKey[];
+  /** It holds the whole answer for its lesson: a refused one made earlier leaves "Needs attention" (`settles` in outbox.ts). */
+  settles?: (op: OutboxOp) => boolean;
 }
 const invalidations: CommandInvalidation[] = [];
 
-export function registerInvalidation(prefix: string, keys: (op: OutboxOp) => QueryKey[]) {
-  invalidations.push({ prefix, keys });
+export function registerInvalidation(prefix: string, keys: (op: OutboxOp) => QueryKey[], settles?: (op: OutboxOp) => boolean) {
+  invalidations.push({ prefix, keys, ...(settles ? { settles } : {}) });
 }
 
 export function getOutbox(): Outbox {
@@ -40,6 +42,7 @@ export function getOutbox(): Outbox {
         throw err;
       }
     },
+    settles: (op) => invalidations.some((i) => op.type.startsWith(i.prefix) && i.settles?.(op)),
     ...(locks ? { lock: <T,>(fn: () => Promise<T>) => locks.request('cc-outbox', () => fn()) as Promise<T> } : {}),
   });
   // Refetching while later commands are still queued would overwrite their optimistic changes with
@@ -67,13 +70,13 @@ export function getOutbox(): Outbox {
   const box = instance;
   const syncOwner = () => {
     const me = queryClient.getQueryData<Me | null>(ME_KEY);
-    void box.setOwner(me?.id ?? null);
+    inBackground(box.setOwner(me?.id ?? null));
   };
   queryClient.getQueryCache().subscribe((e) => {
     if (e.query.queryKey[0] === ME_KEY[0]) syncOwner();
   });
   syncOwner();
-  void instance.start();
+  inBackground(instance.start());
   return instance;
 }
 

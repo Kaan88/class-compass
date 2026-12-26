@@ -1,7 +1,7 @@
 /**
  * Student avatars (S13c items 9 and 11, D-124, D-125): a core module (always on). The student's own
  * avatar rides on `/api/student/page` (links module); this module serves the student's save, the
- * classroom directory (every card, list and reveal) and the teacher's lock, fallback and reset.
+ * classroom directory (every card, list and reveal) and the teacher's lock, fallback, change and reset.
  */
 import type { FastifyInstance } from 'fastify';
 import * as C from '../../../shared/contracts/avatars.ts';
@@ -18,6 +18,9 @@ const ok = { ok: true as const };
 function registerAvatarRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.classroomAvatars, (ctx) => svc.classroomAvatars(ctx));
   route(app, deps, C.studentSetAvatar, (ctx, input) => svc.setOwnAvatar(ctx, input));
+  // D-355: the teacher's editor (read and save) beside the reset, under the same rule.
+  route(app, deps, C.getStudentAvatar, (ctx, input) => svc.teacherAvatar(ctx, input.studentId));
+  route(app, deps, C.setStudentAvatar, (ctx, input) => svc.setStudentAvatar(ctx, input));
   route(app, deps, C.resetStudentAvatar, (ctx, input) => svc.resetAvatar(ctx, input.studentId));
   route(app, deps, C.getAvatarSettings, (ctx, input) => svc.getSettings(ctx, input.classId));
   route(app, deps, C.setAvatarSettings, (ctx, input) => svc.setSettings(ctx, input));

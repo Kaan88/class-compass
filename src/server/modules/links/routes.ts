@@ -4,6 +4,7 @@ import * as C from '../../../shared/contracts/links.ts';
 import * as P from '../../../shared/contracts/studentPageSettings.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { currentStudentLinkId, route, STUDENT_SESSION_ABSOLUTE_MS, studentCookieName } from '../../lib/http.ts';
+import { testSignal } from '../../lib/testSignal.ts';
 import { onStudentCreated } from '../students/service.ts';
 import { studentPage as buildStudentPage } from './page.ts';
 import * as svc from './service.ts';
@@ -27,7 +28,7 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
     C.exchangeStudentLink,
     (ctx, input, { req, reply }) => {
       // A device that already holds a live session for this link is not a new device (D-155).
-      const { token } = svc.exchangeToken(ctx, ctx.ip, input.token, currentStudentLinkId(deps, req));
+      const { token, firstVisit } = svc.exchangeToken(ctx, ctx.ip, input.token, currentStudentLinkId(deps, req));
       // A separate, strict cookie (STU-4): never sent on cross-site requests, not readable by scripts.
       reply.setCookie(studentCookieName(deps), token, {
         path: '/',
@@ -36,7 +37,8 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
         sameSite: 'strict',
         maxAge: Math.floor(STUDENT_SESSION_ABSOLUTE_MS / 1000),
       });
-      return { ok: true as const };
+      // A teacher looking at a child's page in the browser they are signed in with is not that child.
+      return { ok: true as const, firstVisit: firstVisit && ctx.user === null };
     },
     { rateLimit: EXCHANGE_RATE },
   );
@@ -45,7 +47,7 @@ export function registerLinkRoutes(app: FastifyInstance, deps: AppDeps) {
     reply.clearCookie(studentCookieName(deps), { path: '/' });
     return { ok: true as const };
   });
-  route(app, deps, studentPage, (ctx) => buildStudentPage(ctx));
+  route(app, deps, studentPage, (ctx) => ({ ...buildStudentPage(ctx), ...testSignal(deps.config) }));
 
   // Teacher area (PIN-gated in classroom mode): show and print; emergency actions only (D-118).
   route(app, deps, C.classLinks, (ctx, input) => svc.classLinks(ctx, input.classId));

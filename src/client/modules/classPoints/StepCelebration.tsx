@@ -94,7 +94,7 @@ export function StepCelebrationWatcher({ context }: BoardWatcherProps) {
   // One fanfare and full-screen show per give, when its card appears (never on load: only a step reached by a give is queued). The
   // claim is the tab's, not this component's: a board left and reopened before the card is dismissed shows it without the fanfare.
   useEffect(() => {
-    if (batchId && claimFanfare(context.id, batchId)) celebrate(headline);
+    if (batchId && claimFanfare(context.id, batchId)) celebrate(headline, { cause: batchId });
   }, [batchId]); // once per give: the headline is only its words
 
   // A screen nobody gave on closes the card by itself, after the celebration has had its time.

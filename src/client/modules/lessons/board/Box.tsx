@@ -112,7 +112,7 @@ function StudentsBox({ context, lesson }: { context: ClassroomContext; lesson: L
   };
   return (
     <section ref={sectionRef} className="cc-students-box" aria-labelledby="cc-students-title">
-      <div className="cc-row cc-students-box__head">
+      <div className="cc-row cc-students-box__head" data-cc-solid="">
         <h2 id="cc-students-title" className="cc-h2">
           {t('lesson.students', { count: students.length })}
         </h2>

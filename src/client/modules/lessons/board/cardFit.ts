@@ -68,8 +68,8 @@ function varsAt(t: number): Record<string, string> {
 /**
  * The lowest card with the name beside the + button (S27c review, D-195): the name takes the first line
  * over the avatar and the count (`data-fit="snug"`: 'name name add' / 'avatar meta add'), so its column
- * is the card's width without the + button only, a smaller avatar keeps two lines of a name with the
- * count under them (the level chip without its vertical padding) as low as the + button, and there is
+ * is the card's width without the + button only, a smaller avatar (smaller still under the name, where
+ * app.css also keeps room for its ring, S57b) keeps two lines of a name with the count under them (the level chip without its vertical padding) as low as the + button, and there is
  * no vertical padding and only a narrow gap. A card is then as low as its + button (a touch target) and
  * its border: at the classroom display in its window (1536×703) three rows of cards fit in the Students
  * box, every student of a class of 24, where `s0` and `tight` held two rows.

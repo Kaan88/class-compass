@@ -17,5 +17,6 @@ export const lessonGoalStartStep = startLessonStep({ key: 'lessonGoal', module: 
 /** Before the core reflection (100), after the module steps about students (40–70). Only with a goal. */
 export const lessonGoalEndStep = endLessonStep({
   key: 'lessonGoal', module: 'lessonGoals', order: 90, input: LessonGoalEndInput, when: lessonHasGoal, apply: applyEndGoal,
+  hasAnswer: (data) => data.outcome !== null,
   missingEmailStep: (db, lesson) => goalOf(db, lesson.id)?.outcome === null ? 'email.lesson.step.goal' : null,
 });
