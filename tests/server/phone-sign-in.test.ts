@@ -5,6 +5,7 @@
  * that changes between the yes and the sign-in. Fictional people only.
  */
 import crypto from 'node:crypto';
+import { isIP } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { tx } from '../../src/server/db/client.ts';
@@ -995,9 +996,16 @@ describe('addresses', () => {
       c.ip = `2001:db8:1:2::${(i + 1).toString(16)}`;
       expect((await c.post('/api/auth/phone/start')).status).toBe(i < PHONE_MAX_OPEN_PER_ADDRESS ? 200 : 429);
     }
-    expect(rows()).toHaveLength(PHONE_MAX_OPEN_PER_ADDRESS);
-    // No address is kept, only a keyed hash of its group.
-    expect(JSON.stringify(rows())).not.toContain('2001');
+    const stored = rows();
+    expect(stored).toHaveLength(PHONE_MAX_OPEN_PER_ADDRESS);
+    // Match the address prefix, not a hex fragment that can also occur in a random ID.
+    expect(JSON.stringify(stored)).not.toContain('2001:db8');
+    const generated = new Set(['id', 'approveHash', 'screenHash', 'addressHash', 'code']);
+    for (const row of stored) {
+      const addressFields = Object.entries(row).filter(([key, value]) =>
+        !generated.has(key) && typeof value === 'string' && isIP(value.split('/')[0]!) !== 0);
+      expect(addressFields.map(([key]) => key)).toEqual([]);
+    }
     for (const ip of ['2001:db8:1:3::1', '192.0.2.8']) {
       const c = new Client(env);
       c.ip = ip;
