@@ -244,11 +244,13 @@ function startCues(pending: Set<ReturnType<typeof setTimeout>>, themeNow: () => 
   // A cue sounds only when sound was allowed as the celebration started AND still is when the cue
   // plays: a classroom with sounds off stays silent even when leaving it turns the switches back on
   // (Classroom.tsx) before the clapping, and sound switched off meanwhile silences the rest.
-  if (!soundsAllowed(getDisplay())) return 0;
+  // A package loading at the start must not play only the tail of the sequence when it arrives.
+  const pack = themeNow().sounds;
+  if (!pack || !soundsAllowed(getDisplay())) return 0;
   const play = (event: SoundEvent) => playThemeSound(getDisplay(), themeNow(), event);
   let length = 0;
   for (const cue of celebrationCues(motionMode(getDisplay()))) {
-    length = Math.max(length, ...(themeNow().sounds?.[cue.event] ?? []).map((n) => cue.at + n.at + n.dur));
+    length = Math.max(length, ...pack[cue.event].map((n) => cue.at + n.at + n.dur));
     if (cue.at === 0) play(cue.event);
     else {
       const h = setTimeout(() => {

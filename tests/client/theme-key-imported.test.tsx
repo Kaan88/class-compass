@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDisplay } from '../../src/client/lib/display.ts';
+import { playEvent, sounds } from '../../src/client/themes/index.tsx';
 import { allThemesCss, installThemeStyles } from '../../src/client/themes/css.ts';
 import { previewKey, registerThemePackage, resetThemeLoader } from '../../src/client/themes/custom.tsx';
 import { getCustomTheme, pickerThemes, removeCustomTheme, THEMES, themeOf } from '../../src/client/themes/registry.ts';
@@ -50,6 +51,7 @@ afterEach(() => {
   removeCustomTheme(KEY);
   removeCustomTheme(previewKey(KEY));
   resetThemeLoader();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   packages = [];
   classes = [];
@@ -100,20 +102,26 @@ const pageBg = () => getComputedStyle(document.documentElement).getPropertyValue
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
 describe('an imported theme (D-158, S56g)', () => {
-  it('a screen shows the default theme until the package has loaded, then the package', async () => {
+  it('keeps the default colours but not its audio while loading, then uses the package cues (D-363)', async () => {
     let arrive: (r: Response) => void = () => undefined;
     publicPackage = () => new Promise((r) => (arrive = r));
     installThemeStyles();
-    act(() => setDisplay({ theme: KEY }));
+    const played = vi.spyOn(sounds, 'play').mockReturnValue(true);
+    act(() => setDisplay({ theme: KEY, classSounds: true, deviceSounds: true, soundVolume: 80 }));
     // First load: the class list names the key, the package is on its way.
     expect(document.documentElement.dataset.theme).toBe(KEY);
     expect(asked).toEqual([`/api/themes/custom/${KEY}`]);
     expect(themeOf(KEY).key).toBe(DEFAULT_THEME);
     expect(pageBg()).toBe(THEMES[DEFAULT_THEME].colors.bg);
+    expect(playEvent('tap')).toBe(false);
+    expect(played).not.toHaveBeenCalled();
     arrive(json(PACKAGE, 200, { etag: '"our-milk-1"' }));
     await vi.waitFor(() => expect(getCustomTheme(KEY)).toBeDefined());
     expect(themeOf(KEY).custom?.labels.name.en).toBe('Our milk');
     expect(pageBg()).toBe(PACKAGE_BG);
+    expect(played).not.toHaveBeenCalled();
+    expect(playEvent('tap')).toBe(true);
+    expect(played.mock.calls[0]?.[0]).toBe(getCustomTheme(KEY)?.sounds?.tap);
   });
 
   it('without a connection a cached class list shows the default theme', async () => {

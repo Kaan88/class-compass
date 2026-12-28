@@ -53,7 +53,7 @@ A stored theme key is an open string: a built-in key or the key of a package. Th
 key all show the default theme, never an error. Disabling a package keeps its classes' choice; deleting it moves
 them, and the board, to the default. A screen loads an enabled package from `GET /api/themes/custom/:key` (public,
 no school data) and checks it again when it becomes visible and every five minutes, so a replaced package arrives
-without a reload. Until a package has loaded, the page has the default theme's colours but none of its pictures.
+without a reload. During the first load the page uses the default colours, but none of the default's pictures or sounds (D-363). A celebration started while it loads stays silent; its cues are not replayed when the package arrives.
 
 ## Decoration levels
 

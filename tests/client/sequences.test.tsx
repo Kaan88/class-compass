@@ -9,7 +9,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDisplay } from '../../src/client/lib/display.ts';
 import { CelebrationLayer, celebrate } from '../../src/client/themes/Celebration.tsx';
-import { themeOf } from '../../src/client/themes/registry.ts';
+import { removeCustomTheme, setCustomTheme, setThemeWaiting, themeOf } from '../../src/client/themes/registry.ts';
 import { celebrationCues, revealCue, type RevealStep } from '../../src/client/themes/sequences.ts';
 import { sounds } from '../../src/client/themes/soundManager.ts';
 import { SOUND_EVENTS, type SoundEvent, type SoundSpec } from '../../src/client/themes/types.ts';
@@ -114,6 +114,32 @@ describe('CelebrationLayer under reduced motion', () => {
     act(() => setDisplay({ theme: 'explorer', classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false }));
     act(() => void vi.advanceTimersByTime(1500));
     expect(played).toEqual([]);
+  });
+
+  it('a celebration that starts while its theme loads stays silent after the package arrives (D-363)', () => {
+    const key = 'loading-celebration-theme';
+    stubReducedMotion(false);
+    setThemeWaiting(key, true);
+    setDisplay({ theme: key, classAnimations: true, classSounds: true, deviceSounds: true });
+    try {
+      const view = render(<CelebrationLayer />);
+      act(() => celebrate('Well done, Ada!'));
+      expect(view.getByTestId('celebration').textContent).toContain('Well done, Ada!');
+      expect(played).toEqual([]);
+      act(() => {
+        setCustomTheme({ ...themeOf('deepsea'), key });
+        setThemeWaiting(key, false);
+      });
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(view.queryByTestId('celebration')).toBeNull();
+      expect(played).toEqual([]);
+      act(() => celebrate());
+      expect(played).toEqual([themeOf(key).sounds!.fanfare]);
+    } finally {
+      setDisplay({ theme: 'explorer' });
+      setThemeWaiting(key, false);
+      removeCustomTheme(key);
+    }
   });
 
   it('pending cues are cancelled when the layer unmounts', () => {

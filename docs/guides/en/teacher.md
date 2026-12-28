@@ -341,6 +341,7 @@ If **Allow checking on the classroom screen** is on (Homework → Settings; off 
 - **Simple look** (Classroom display): a calmer screen, for every theme. The theme keeps its colours, sounds and faint pattern but leaves out its big pictures, mascot, frames and moving decorations, on the classroom screen and on the pages of the class's students. It is kept for the class in the next school year.
 - **My own recording**: in **Profile and PIN** → **My time’s-up recording**, record up to 5 seconds or choose a sound file.
 - **Sounds on this device** (classroom top bar → **Display**) mutes this device only.
+- When an imported theme is first loading, the board shows the default colours but stays quiet. A sound missed while loading is not played later.
 - Browsers play sound only after someone has tapped the screen or pressed a key. Until then the top bar shows **Sound is off · Turn sound on**; tap it (any tap works) and a short test sound plays. If you still hear nothing, open **Display** → **Sound check**: it says what is wrong (sounds off for the class or this device, volume 0, the browser waiting for a tap), shows the **Last sound**, has **Test sound**, and **Copy diagnostics** copies the details for whoever looks after Class Compass. Also check the computer's own volume and speakers.
 - Celebrations play only after you do something on the screen (a revealed Secret Student, **Celebrate on the display**), never by themselves. A device that asks for reduced motion gets a calm version without movement.
 
