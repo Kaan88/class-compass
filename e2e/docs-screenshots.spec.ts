@@ -40,12 +40,12 @@ async function save(lang: Locale, name: string, png: Buffer) {
 }
 
 /**
- * Links carry their token after the `#`: every one on the page, in a field or in the text, becomes
- * `#EXAMPLE-NOT-A-REAL-LINK` before a picture is taken. A QR code cannot be cleaned, so none may be shown.
+ * Links carry their token after the `#` (some as `#t=` or `#token=`): every one on the page, in a field or in the text,
+ * becomes `EXAMPLE-NOT-A-REAL-LINK` before a picture is taken, and so does the secret of an AI tools token (`ccmcp_…`). A QR code cannot be cleaned, so none may be shown.
  */
 async function hideLinkTokens(page: Page) {
   const left = await page.evaluate(() => {
-    const token = /(https?:\/\/[^\s#]+#)(?!EXAMPLE-)[\w-]{16,}/gu;
+    const token = /(https?:\/\/[^\s#]+#(?:t=|token=)?|ccmcp_)(?!EXAMPLE-)[\w-]{16,}/gu;
     const clean = (s: string) => s.replace(token, '$1EXAMPLE-NOT-A-REAL-LINK');
     for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) if (clean(el.value) !== el.value) el.value = clean(el.value);
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

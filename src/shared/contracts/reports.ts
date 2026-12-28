@@ -132,7 +132,10 @@ export const reportContexts = endpoint({
   output: z.object({ contexts: z.array(ReportContextInfo) }),
   mcp: { scope: 'reports:read', tool: 'report_contexts', readOnly: true, description: 'The class+subjects you can report on (current and ended), with class, subject, school year, terms, timezone and today. No student data.' },
 });
-/** `keysFrom`: where this tool's reader finds the section keys (administrators have no report_catalog). */
+/**
+ * `keysFrom`: where this tool's reader finds the section keys. Administrators have no report_catalog, and the chat cuts a
+ * full report before its last sections, so their tool names every key (`tests/server/report-views.test.ts` compares them).
+ */
 const reportDescription = (keysFrom: string) =>
   `The report of one class+subject for a period (default: this school year so far), optionally for one student (studentId or student-N). \`sections\` limits it to some sections and tables (comma-separated keys from ${keysFrom}, e.g. "overview,attendance,homework"); ask for fewer sections when a report is large. Sections are tables of typed cells: n = count with its denominator d, nr = not recorded (never zero), absent, na = not in the class. There is no overall score. Class Points are counts of plus points, reward steps and privileges only. Withheld: minus points, a reward taken away and why, character pictures, private notes, levels, Secret Student choices before the reveal, files.`;
 export const contextReport = endpoint({
@@ -205,7 +208,7 @@ export const adminContextReport = endpoint({
   access: 'admin',
   input: ReportInput,
   output: Report,
-  mcp: { scope: 'school:read', tool: 'admin_class_report', readOnly: true, cost: 5, description: `Administrators: ${reportDescription('an earlier report')} Lesson reflection notes are not included for administrators.` },
+  mcp: { scope: 'school:read', tool: 'admin_class_report', readOnly: true, cost: 5, description: `Administrators: ${reportDescription('this list: overview, lessonTopics, lessonGoals, attendance, counters, homework, goals, lessonReflections, studentReflections, assistant, secretStudents, groupingHistory, achievements, classPoints, superSpeakers')} Lesson reflection notes are not included for administrators.` },
 });
 export const adminContextReportCsv = endpoint({ method: 'GET', path: '/api/admin/contexts/:contextId/report/csv', access: 'admin', input: CsvInput, output: z.unknown() });
 

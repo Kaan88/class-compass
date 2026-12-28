@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userSettings } from '../../src/server/db/schema.ts';
 import { getUserSetting, setUserSetting, USER_SETTINGS } from '../../src/server/lib/userSettings.ts';
 import { allReportContributions } from '../../src/server/modules/index.ts';
-import type { Report, ReportSection } from '../../src/shared/contracts/reports.ts';
+import { adminContextReport, type Report, type ReportSection } from '../../src/shared/contracts/reports.ts';
 import { en } from '../messages.ts';
 import { BUILTIN_VIEWS, BUILTIN_VIEW_IDS, MAX_REPORT_VIEWS, parseSectionsParam, sectionsParam, tableMatches } from '../../src/shared/reportViews.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -82,6 +82,11 @@ describe('catalogue (ReportContribution.meta)', () => {
     expectMatchesCatalogue(whole.sections);
     expectMatchesCatalogue((await report(`?studentId=${kids[0]!.id}`)).sections);
     expectMatchesCatalogue((await ok(s.admin.get(`/api/admin/contexts/${s.ctxA.id}/report`))).sections);
+  });
+
+  it('the administrators\' AI report tool names every section key, in order (S58b: they have no report_catalog)', async () => {
+    const keys = (await ok(s.admin.get('/api/admin/reports/catalog'))).sections.map((x: any) => x.key);
+    expect(adminContextReport.mcp?.description).toContain(`from this list: ${keys.join(', ')}, e.g.`);
   });
 
   it('GET …/reports/catalog lists sections with their tables; with a class+subject only the modules switched on there (RPT-6)', async () => {
