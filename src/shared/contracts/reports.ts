@@ -132,15 +132,16 @@ export const reportContexts = endpoint({
   output: z.object({ contexts: z.array(ReportContextInfo) }),
   mcp: { scope: 'reports:read', tool: 'report_contexts', readOnly: true, description: 'The class+subjects you can report on (current and ended), with class, subject, school year, terms, timezone and today. No student data.' },
 });
-const REPORT_DESCRIPTION =
-  'The report of one class+subject for a period (default: this school year so far), optionally for one student (studentId or student-N). `sections` limits it to some sections and tables (comma-separated keys from report_catalog, e.g. "overview,attendance,homework"); ask for fewer sections when a report is large. Sections are tables of typed cells: n = count with its denominator d, nr = not recorded (never zero), absent, na = not in the class. There is no overall score. Class Points are counts of plus points, reward steps and privileges only. Withheld: minus points, a reward taken away and why, character pictures, private notes, levels, Secret Student choices before the reveal, files.';
+/** `keysFrom`: where this tool's reader finds the section keys (administrators have no report_catalog). */
+const reportDescription = (keysFrom: string) =>
+  `The report of one class+subject for a period (default: this school year so far), optionally for one student (studentId or student-N). \`sections\` limits it to some sections and tables (comma-separated keys from ${keysFrom}, e.g. "overview,attendance,homework"); ask for fewer sections when a report is large. Sections are tables of typed cells: n = count with its denominator d, nr = not recorded (never zero), absent, na = not in the class. There is no overall score. Class Points are counts of plus points, reward steps and privileges only. Withheld: minus points, a reward taken away and why, character pictures, private notes, levels, Secret Student choices before the reveal, files.`;
 export const contextReport = endpoint({
   method: 'GET',
   path: '/api/teacher/contexts/:contextId/report',
   access: 'teacher',
   input: ReportInput,
   output: Report,
-  mcp: { scope: 'reports:read', tool: 'class_report', readOnly: true, cost: 5, description: REPORT_DESCRIPTION },
+  mcp: { scope: 'reports:read', tool: 'class_report', readOnly: true, cost: 5, description: reportDescription('report_catalog') },
 });
 
 export const CsvInput = ReportInput.extend({ section: z.string().min(1).max(60), table: z.string().min(1).max(60), delimiter: z.enum(['comma', 'semicolon']).optional() });
@@ -204,7 +205,7 @@ export const adminContextReport = endpoint({
   access: 'admin',
   input: ReportInput,
   output: Report,
-  mcp: { scope: 'school:read', tool: 'admin_class_report', readOnly: true, cost: 5, description: `Administrators: ${REPORT_DESCRIPTION} Lesson reflection notes are not included for administrators.` },
+  mcp: { scope: 'school:read', tool: 'admin_class_report', readOnly: true, cost: 5, description: `Administrators: ${reportDescription('an earlier report')} Lesson reflection notes are not included for administrators.` },
 });
 export const adminContextReportCsv = endpoint({ method: 'GET', path: '/api/admin/contexts/:contextId/report/csv', access: 'admin', input: CsvInput, output: z.unknown() });
 

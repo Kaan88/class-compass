@@ -574,7 +574,7 @@ A theme has one cue for each event. Without an override it is made from the para
 | Event | Played when | At most |
 |---|---|---|
 | `tap` | a class counter or attendance tap; each number of the reveal countdown | 1200 ms |
-| `pointAwarded` | a counter tap for one student | 1200 ms |
+| `pointAwarded` | a counter tap for one student; a Class Points award above zero that reaches no new step; **Try** beside the volume in Class settings | 1200 ms |
 | `undo` | a tap or a shuffle is undone | 1200 ms |
 | `stageChange` | the routine moves to another stage | 1200 ms |
 | `groupShuffle` | groups are shuffled | 1200 ms |

@@ -6,11 +6,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BAND_MIN_GAP } from '../../src/domain/themePlacement.ts';
 import { builtinColors, renderSchema, renderThemingMd, SCHEMA_JSON, THEMING_MD } from '../../scripts/theme-docs.ts';
 import { ASSISTANT_RESULT_MAX } from '../../src/server/modules/mcp/assistant.ts';
 import { THEMING_HEADINGS, THEMING_PART_NAMES, THEMING_PARTS, themingPart } from '../../src/server/modules/mcp/themingGuide.ts';
-import { compressedPeakDb, SOUND_LIMITS, SOUND_PARAM_LIMITS } from '../../src/shared/themePackage/limits.ts';
-import { makeSoundPack, SOUND_SCALES, soundPackProblems } from '../../src/shared/themePackage/sound.ts';
+import { ACCENT_HUE_MIN } from '../../src/shared/themePackage/contrast.ts';
+import { compressedPeakDb, outputPeakDb, SOUND_LIMITS, SOUND_PARAM_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import { makeSoundPack, playedPeak, SOUND_SCALES, soundPackProblems } from '../../src/shared/themePackage/sound.ts';
 import { COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, TOKEN_DOCS } from '../../src/shared/themePackage/tokens.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
@@ -109,6 +111,54 @@ describe('what THEMING.md tells an agent to do passes the validator (S58b)', () 
     expect(compressedPeakDb(2.19, 100)).toBeLessThan(SOUND_LIMITS.clipDbAt100);
     expect(compressedPeakDb(8 * SOUND_LIMITS.noteGainCap, 100)).toBeGreaterThanOrEqual(SOUND_LIMITS.clipDbAt100);
     expect(SOUND_LIMITS).toMatchObject({ toneMinHz: 150, toneMaxHz: 2500, glideMaxHz: 3000, noiseMaxHz: 5000, noteGainCap: 0.3, maxNotesPerCue: 64, tapPeakDbAt80: [-12, -6] });
+  });
+
+  describe('numbers in the text that no generated table holds', () => {
+    /** The loudness table: cue → what it reaches in Explorer, Strawberry Milk and Harbour, as written. */
+    const loudness = (text: string) =>
+      Object.fromEntries([...text.slice(text.indexOf('| Cue | Explorer | Strawberry Milk | Harbour |')).matchAll(/^\| `(\w+)` \| (−\d+\.\d) \| (−\d+\.\d) \| (−\d+\.\d) \|$/gmu)].map((m) => [m[1], m.slice(2, 5)]));
+    const stated = (text: string) => ({
+      topBarGap: /in a gap of at least (\d+) px/u.exec(text)?.[1],
+      accentHue: /at least \*\*(\d+)°\*\* of OKLCH hue/u.exec(text)?.[1],
+      gainSum: /the sum must stay \*\*under (\d\.\d)\*\*/u.exec(text)?.[1],
+      loudness: loudness(text),
+    });
+    /** The same numbers from the code's constants and its loudness model. */
+    const fromCode = () => {
+      const packs = ['explorer', 'strawberry-milk', 'harbour'].map((key) => {
+        const { overrides, ...params } = (example(key) as unknown as { sounds: Parameters<typeof makeSoundPack>[0] & { overrides?: Parameters<typeof makeSoundPack>[1] } }).sounds;
+        return makeSoundPack(params, overrides ?? {});
+      });
+      // The largest sum with one decimal that the clip check still accepts.
+      let sum = 0;
+      while (compressedPeakDb((sum + 1) / 10, 100) < SOUND_LIMITS.clipDbAt100) sum += 1;
+      const cues = ['tap', 'softChime', 'stageChange', 'clapping', 'timeUp', 'fanfare'] as const;
+      return {
+        topBarGap: String(BAND_MIN_GAP),
+        accentHue: String(ACCENT_HUE_MIN),
+        gainSum: (sum / 10).toFixed(1),
+        loudness: Object.fromEntries(cues.map((cue) => [cue, packs.map((p) => outputPeakDb(playedPeak(p[cue]), 80).toFixed(1).replace('-', '−'))])),
+      };
+    };
+
+    it('the top bar gap, the accent hue, the gain sum and the loudness table are those of the code', () => {
+      expect(stated(md)).toEqual(fromCode());
+    });
+
+    it('a changed number would be noticed', () => {
+      const code = fromCode();
+      const changes: Array<[string, string]> = [
+        ['at least 340 px', 'at least 240 px'],
+        ['at least **50°**', 'at least **60°**'],
+        ['**under 2.2**', '**under 2.3**'],
+        ['| `tap` | −8.6 |', '| `tap` | −8.7 |'],
+        ['| `fanfare` | −3.9 | −4.2 | −4.1 |', '| `fanfare` | −3.9 | −4.2 | −4.0 |'],
+      ];
+      for (const [now, then] of changes) {
+        expect(md.split(now), now).toHaveLength(2);
+        expect(stated(md.replace(now, then)), then).not.toEqual(code);
+      }
+    });
   });
 });
 

@@ -25,7 +25,7 @@ import { messageText } from '../../src/server/modules/assistantChat/service.ts';
 import { audit } from '../../src/server/lib/audit.ts';
 import { changeLines } from '../../src/server/modules/assistantChat/store.ts';
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
-import { assistantTools } from '../../src/server/modules/mcp/assistant.ts';
+import { assistantTools, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
 import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mcp/registry.ts';
 import { ASSISTANT_ATTACHMENT_MAX_BYTES, withAttachment } from '../../src/shared/assistantChat.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
@@ -118,6 +118,21 @@ describe('the scope rule (D-196)', () => {
     for (const n of ['create_homework', 'class_roster', 'list_my_classes']) expect(admin).not.toContain(n);
     expect(capabilityLines('teacher').join(' ')).toMatch(/administrator looks at it and decides whether to enable it/u);
     expect(capabilityLines('admin').join(' ')).toMatch(/Enabling a theme is never done by a tool/u);
+  });
+
+  it('no tool the chat offers points to a tool or an MCP resource that this chat does not have (S58b)', () => {
+    const everyTool = new Set([...allTools(), ...assistantTools('teacher'), ...assistantTools('admin')].map((t) => t.name));
+    for (const role of ['teacher', 'admin'] as const) {
+      const offered = new Set(assistantTools(role).map((t) => t.name));
+      const lost = assistantTools(role).flatMap((t) => {
+        const text = JSON.stringify(toolSchema(t));
+        const names = [...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/gu) ?? [])].filter((n) => everyTool.has(n) && !offered.has(n));
+        return [...names, ...(text.match(/classcompass:\/\/[^\s"]*/gu) ?? [])].map((n) => `${t.name}: ${n}`);
+      });
+      expect(lost, role).toEqual([]);
+    }
+    // AI apps keep the resources and export_theme.
+    expect(allTools().find((t) => t.name === 'theme_schema')!.description).toMatch(/classcompass:\/\/docs\/theming.*export_theme/u);
   });
 
   it('AI apps: a teacher token with themes:draft proposes a draft; without it the scope is refused; list_custom_themes is for administrators', async () => {

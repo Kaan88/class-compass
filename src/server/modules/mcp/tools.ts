@@ -188,9 +188,14 @@ const classroomCommand = handTool({
 });
 
 const ThemeReportOut = T.ThemeReport;
-/** Where an MCP agent learns theme work (D-164): said in every theme tool's description. */
-const THEME_GUIDE =
-  `Guide: the resource classcompass://docs/theming (or read_theming_guide in the Assistant chat); complete example packages: classcompass://themes/examples/<key> (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}), or export_theme.`;
+/**
+ * Where an MCP agent learns theme work (D-164): the end of every theme tool's description. The Assistant chat has
+ * no MCP resources and a teacher's chat no export_theme, so it gets `THEME_GUIDE_CHAT` instead (`assistantTools`).
+ */
+export const THEME_GUIDE =
+  `Guide: the resource classcompass://docs/theming; complete example packages: classcompass://themes/examples/<key> (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}), or export_theme.`;
+export const THEME_GUIDE_CHAT =
+  `Guide: read_theming_guide, one part at a time; complete example packages: its part "example" with exampleKey (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}).`;
 
 const themeSchema = handTool({
   name: 'theme_schema',
@@ -250,7 +255,7 @@ const ExportedPackage = T.PackageDto.extend({ name: LocalizedText.optional(), de
 const exportTheme = handTool({
   name: 'export_theme',
   description:
-    `Returns the package JSON of a theme, to start a recolour from it: colours, letters, shapes, motion, frame and sounds, with every field filled in. A built-in key (${THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names; the pictures are not in it, they come from its base (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
+    `Returns the package JSON of a theme, to start a recolour from it: colours, letters, shapes, motion, frame and sounds, with every field filled in. A built-in key (${THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names; the pictures are not in it, they come from its base. An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,

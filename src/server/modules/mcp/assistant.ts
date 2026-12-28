@@ -31,6 +31,7 @@ import { NameScrubber, ownStudentIds, privacyEnv, privateMessage, privateResult,
 import { allTools, inputJsonSchema, toolAccess, type McpTool } from './registry.ts';
 import { allResources, exampleKeys, readExample } from './resources.ts';
 import { THEMING_PART_NAMES, themingPart, type ThemingPart } from './themingGuide.ts';
+import { THEME_GUIDE, THEME_GUIDE_CHAT } from './tools.ts';
 import type { ToolEnv } from './toolkit.ts';
 
 /** The audit rows of the assistant's changes name the account with `via_token_id` = this prefix + the chat id. */
@@ -119,6 +120,9 @@ export const TEACHER_THEME_TOOLS: readonly string[] = ['theme_schema', 'validate
  */
 export const ATTACHMENT_TOOLS: readonly string[] = ['validate_theme', 'preview_theme', 'import_theme_draft'];
 
+/** A tool as the chat describes it: the pointers to MCP resources become `read_theming_guide` (D-340). */
+const forChat = (t: McpTool): McpTool => ({ ...t, description: t.description.replace(THEME_GUIDE, THEME_GUIDE_CHAT) });
+
 const NO_PACKAGE = 'Not done: pass package, or attachment with the reference of a .json file attached in this chat (file-N).';
 function withAttachmentInput(t: McpTool): McpTool {
   const shape = (t.input as z.ZodObject<{ package: z.ZodType }>).shape;
@@ -147,7 +151,7 @@ export function assistantTools(role: AssistantRole): McpTool[] {
   if (!list) {
     const scopes = scopesForRole(role);
     const own = allTools().filter((t) => toolAccess(t, role, scopes) === 'ok' && (t.role === role || role === 'admin' || TEACHER_THEME_TOOLS.includes(t.name)));
-    list = [...own.map((t) => (ATTACHMENT_TOOLS.includes(t.name) ? withAttachmentInput(t) : t)), readGuideFor(role), readThemingGuide];
+    list = [...own.map(forChat).map((t) => (ATTACHMENT_TOOLS.includes(t.name) ? withAttachmentInput(t) : t)), readGuideFor(role), readThemingGuide];
     cache.set(role, list);
   }
   return list;
