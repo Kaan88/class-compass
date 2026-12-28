@@ -233,7 +233,7 @@ export const pointsGenerator: HistoryGenerator = {
 
 **A theme without code (S14g, D-158).** Most new looks do not need a built-in theme: an
 administrator imports a **theme package** (JSON) on Admin → Themes. Start from Export of the closest
-theme and follow THEMING.md → "Theme packages". A package recolours a built-in theme and keeps its
+theme and follow THEMING.md → "Recolour packages". A package recolours a built-in theme and keeps its
 pictures (S58a, D-338), so make a built-in theme only when it needs pictures or motions of its own.
 
 A theme is a folder `src/client/themes/<key>/` that fills **every** slot of `ThemeDefinition`
@@ -324,7 +324,7 @@ and an update keeps the cached ones that are still in the build.
 | `<OutlineFrame boxKey? dialogSize?>` | `src/client/ui/OutlineFrame.tsx` | S56b (D-324): the theme's frame on the board's big boxes and on dialogs; nothing when the theme has none there. |
 | `themeSounds(params, overrides)` | `src/client/themes/soundPack.ts` | A built-in theme's sounds plus the parameters exported into packages. |
 | `presetMotion`, `FONT_PRESETS`, `SHADOW_PRESETS` | `src/shared/themePackage/motion.ts`, `presets.ts` | Motions, fonts and shadows by name (built-in themes use them too). |
-| `npm run docs:theming` | `scripts/theme-docs.ts` | Regenerate the token table, the limits and the package schema in the docs. |
+| `npm run docs:theming` | `scripts/theme-docs.ts` | Regenerate the token table, the picture slots, the limits, the presets and the package schema in the docs. |
 | `npm run docs:theme-examples` | `scripts/theme-examples.ts` | Regenerate `docs/examples/<key>.theme.json` for every built-in theme (served over MCP; drift-tested, D-164). |
 
 ### What the registry gives you

@@ -53,7 +53,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 | A place where a student types text (with or without starters) | CONVENTIONS → "Student text" (`assertStudentText` inside `recordBlockedAttempts`, a `TEXT_KINDS` entry) and "Sentence starters" |
 | Moving students between lists | CONVENTIONS → "Moving students between lists" (`StudentDnd`, never hand-made drag events) |
 | Offering data to AI tools | EXTENDING → "Offering a module's data to AI tools"; CONVENTIONS → "AI tools over MCP" (OAuth rules there too) |
-| A theme, theme package, sound or celebration | `docs/THEMING.md` → "For AI agents: making a package" and "Recipes for agents"; validate every package with `validateThemePackage` |
+| A theme, theme package, sound or celebration | `docs/THEMING.md` → "Recolour packages" (start with "Recipe: a complete package"), "Sound" and "Recipes for agents"; validate every package with `validateThemePackage` |
 | Scorer or board endpoints (Super Speakers) | CONVENTIONS → "Super Speakers origin" (paths under `/api/scorer…` or `/api/board…`) |
 
 ## Commands

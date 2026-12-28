@@ -784,7 +784,7 @@ requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Footba
 replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
 device or the owner's look stays open until a person did it.
 
-**Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production is on `74067ee`; the version prepared for it is `7a5a2a02`, the last one without the S57 themes, because the production freeze has started (OPERATIONS, hotfix procedure). The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a is being built and reviewed on a branch of its own, not on main yet.
+**Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production is on `74067ee`; the version prepared for it is `7a5a2a02`, the last one without the S57 themes, because the production freeze has started (OPERATIONS, hotfix procedure). The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a and S58b are built on branches of their own, not on main yet.
 
 **Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
 - [ ] Hall board: names are readable from about 5 to 8 m by a reviewer's estimate, too little for a large hall; on a phone or upright screen "puan" is cut off and names get tiny; many children tied for a place are too small to read. A layout of its own, after the six themes
@@ -921,7 +921,11 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] Reviewed and on main (it goes out together with S58b, never alone)
 
 **S58b Switchover** (D-340, D-341) — Release 1
-- [ ] THEMING.md rewritten with the slice contract; AI theme tools on recolour packages; guides EN/TR
+- [x] THEMING.md rewritten with the slice contract; AI theme tools, the prompt and the Assistant on recolour packages with sounds of their own; guides EN/TR; tests that the guide's examples and safe ranges pass the validator (D-340)
+- [x] The switchover runbook with its rollback note, written (OPERATIONS → "Theming 2 switchover runbook", D-341); its command for the theme file tried on a throw-away database, not on a server
+- [ ] An independent review of the stage
+- [ ] A theme with sounds of its own made by a real model in the Assistant chat, looked at and listened to by a person (the tests use a scripted model)
+- [ ] The changed Turkish guide pages read by a Turkish-speaking teacher
 - [ ] Switchover on the test site
 - [ ] Switchover on production (owner's word, outside school hours, backup and package dump first)
 - [ ] Linux visual baseline through the CI `visual_update` workflow after the push

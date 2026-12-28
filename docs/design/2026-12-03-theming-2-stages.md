@@ -990,6 +990,8 @@ the SVG-fragment path is gone completely.
 
 **Deploy.** This is Release 1. Test site, then production only on the owner's explicit word, outside school hours, with a verified backup copied to `manual-backups/`.
 
+**Done (S58b, documents and texts, 2026-12-28, waiting for review).** Built as scoped (D-340, D-341). Beside the scope: the picture slot table is generated too, the guide's dark palette, example sounds and safe sound ranges are tested on all six bases, and the uses of tokens that nothing draws any more were corrected in `TOKEN_DOCS`. The runbook above is now in OPERATIONS with the exact commands; follow that one. **Not done, because nothing is deployed:** the switchover itself, the ENG-5 row, the Linux baseline.
+
 ---
 
 ### S59 Format v2 and storage
