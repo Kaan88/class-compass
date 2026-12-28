@@ -189,5 +189,38 @@
       "animals",
       "mythical"
     ]
+  },
+  "level": "full",
+  "outline": {
+    "radius": 18,
+    "edge": "straight",
+    "amp": 0,
+    "ampSmall": 0,
+    "border": {
+      "weight": 1,
+      "token": "border"
+    },
+    "shadow": "cushion",
+    "shadowDialog": "floating",
+    "trim": {
+      "preset": "solid",
+      "token": "deco-1",
+      "weight": 1.5,
+      "opacity": 0.55,
+      "offset": 5
+    },
+    "trimOn": [
+      "core.timer"
+    ],
+    "cornerAccent": {
+      "boxes": [
+        "routine"
+      ],
+      "dialogs": [],
+      "side": "right",
+      "size": 46,
+      "dx": 0,
+      "dy": -5
+    }
   }
 }

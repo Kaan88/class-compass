@@ -5,9 +5,13 @@
  */
 import type { ColorToken, ThemeColors } from './tokens.ts';
 import { AVATAR_COLOURS, SKIN_TONES } from '../avatars.ts';
-import { blendHex, hueDistance, toOklch } from './oklch.ts';
+import { blendHex, colorDistance, hueDistance, toOklch } from './oklch.ts';
+import { TEXTURE_SURFACE_SHARE } from './recolour.ts';
+import { contrast, isOpaqueHex, pairContrast, type Rgb } from './wcag.ts';
 
 export { blendHex, hueDistance, oklchToHex, toOklch, type Oklch } from './oklch.ts';
+export { contrast, isOpaqueHex, luminance, pairContrast, parseHex } from './wcag.ts';
+export { TEXTURE_SURFACE_SHARE };
 
 /** Avatar circles: hue from the student id, saturation/lightness from the theme (CRD-1). */
 export interface AvatarTone {
@@ -17,27 +21,6 @@ export interface AvatarTone {
   lightnessSmall: number;
 }
 
-type Rgb = [number, number, number];
-
-/**
- * `#rgb`, `#rrggbb` or `#rrggbbaa` → [r, g, b] 0..255. The alpha channel is not part of the result:
- * `contrastFailures` refuses a translucent colour in a pair instead (packages may use alpha only on
- * `TRANSLUCENT_COLOR_TOKENS`, which are in no pair).
- */
-export function parseHex(hex: string): Rgb {
-  const h = hex.replace('#', '');
-  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6);
-  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as Rgb;
-}
-
-/** True unless the colour is `#rrggbbaa` / `#rgba` with an alpha below `ff`. */
-export function isOpaqueHex(hex: string): boolean {
-  const h = hex.replace('#', '');
-  if (h.length === 8) return h.slice(6).toLowerCase() === 'ff';
-  if (h.length === 4) return h[3]!.toLowerCase() === 'f';
-  return true;
-}
-
 export function hslToRgb(h: number, s: number, l: number): Rgb {
   const S = s / 100;
   const L = l / 100;
@@ -45,19 +28,6 @@ export function hslToRgb(h: number, s: number, l: number): Rgb {
   const a = S * Math.min(L, 1 - L);
   const f = (n: number) => L - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)) as Rgb;
-}
-
-const channel = (c: number) => {
-  const s = c / 255;
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-};
-export const luminance = ([r, g, b]: Rgb) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-
-export function contrast(a: Rgb | string, b: Rgb | string): number {
-  const la = luminance(typeof a === 'string' ? parseHex(a) : a);
-  const lb = luminance(typeof b === 'string' ? parseHex(b) : b);
-  const [hi, lo] = la > lb ? [la, lb] : [lb, la];
-  return (hi + 0.05) / (lo + 0.05);
 }
 
 /** WCAG levels: normal text AA 4.5, large text / UI parts AA 3, normal text AAA 7. */
@@ -166,12 +136,6 @@ export function avatarFeatureFailures(colors: Pick<ThemeColors, ColorToken>): Co
   return out;
 }
 
-/**
- * Contrast of a pair as the checks count it: a translucent colour shows whatever is under it, so its
- * contrast cannot be guaranteed and counts as 1:1 (a failure).
- */
-export const pairContrast = (fg: string, bg: string): number => (isOpaqueHex(fg) && isOpaqueHex(bg) ? contrast(fg, bg) : 1);
-
 /** Every failing pair of a theme's colours (empty = all pass). */
 export function contrastFailures(colors: ThemeColors, avatar: AvatarTone): ContrastFailure[] {
   const out: ContrastFailure[] = [];
@@ -202,6 +166,14 @@ export function contrastFailures(colors: ThemeColors, avatar: AvatarTone): Contr
  * Milk's source pair was 23° and moves (D-322).
  */
 export const ACCENT_HUE_MIN = 50;
+/**
+ * Below this chroma a colour is grey to the eye and its hue is chance (S58a; `#505052` against `#525050` measures
+ * far apart). A pair with such a colour is judged by its tint instead: the other colour must be at least
+ * `ACCENT_TINT_MIN` away in OKLab without the lightness. So a grey is apart from a clear red or amber, two greys
+ * never are, however light or dark. The six themes' accents, dangers and warnings have a chroma of 0.05 or more.
+ */
+export const GREY_CHROMA = 0.03;
+export const ACCENT_TINT_MIN = 0.06;
 
 export const HUE_PAIRS: ReadonlyArray<{ a: ColorToken; b: ColorToken; why: string }> = [
   { a: 'accent', b: 'danger', why: 'primary buttons apart from destructive ones' },
@@ -212,33 +184,32 @@ export const HUE_PAIRS: ReadonlyArray<{ a: ColorToken; b: ColorToken; why: strin
 export interface HueFailure {
   a: ColorToken;
   b: ColorToken;
-  /** Hue distance in degrees (one decimal). */
+  /** Hue distance in degrees (one decimal); says nothing when `grey`. */
   degrees: number;
+  /** One of the two is grey and the other hardly has a colour either: judged by `ACCENT_TINT_MIN`. */
+  grey: boolean;
   min: number;
   why: string;
 }
 
 /**
- * Every accent pair whose hues are closer than `ACCENT_HUE_MIN` (empty = all apart). Checked for the
- * picture themes (built-ins, tested); the package validator adopts it with the recolour packages (S58a),
- * because a stored v1 example (Snow Day, accent 20° from danger) would otherwise turn invalid (D-322).
+ * Every accent pair whose hues are closer than `ACCENT_HUE_MIN`, or that is as good as grey (empty = all apart). Checked for the
+ * picture themes (built-ins, tested) and, in the package validator, for recolour packages (S58a); not for v1
+ * packages, because the Snow Day example (accent 20° from danger) would turn invalid (D-322).
  */
 export function hueFailures(colors: Pick<ThemeColors, 'accent' | 'accent-strong' | 'danger' | 'danger-strong' | 'warning'>): HueFailure[] {
   const out: HueFailure[] = [];
   for (const p of HUE_PAIRS) {
-    const degrees = Math.round(hueDistance(toOklch(colors[p.a as keyof typeof colors]).h, toOklch(colors[p.b as keyof typeof colors]).h) * 10) / 10;
-    if (degrees < ACCENT_HUE_MIN) out.push({ a: p.a, b: p.b, degrees, min: ACCENT_HUE_MIN, why: p.why });
+    const [a, b] = [colors[p.a as keyof typeof colors], colors[p.b as keyof typeof colors]];
+    const [x, y] = [toOklch(a), toOklch(b)];
+    const grey = Math.min(x.c, y.c) < GREY_CHROMA;
+    const degrees = Math.round(hueDistance(x.h, y.h) * 10) / 10;
+    if (grey ? colorDistance(a, b).tint < ACCENT_TINT_MIN : degrees < ACCENT_HUE_MIN) out.push({ a: p.a, b: p.b, degrees, grey, min: ACCENT_HUE_MIN, why: p.why });
   }
   return out;
 }
 
 // ---------------------------------------------------------------- the surface texture (S56d, D-328)
-/**
- * How much of a card's surface colour lies over the theme's texture tile at Full (the art notes ask for
- * 40 to 50 % texture). `styles/themes/surfaces.css` draws the same number; a test keeps the two equal.
- */
-export const TEXTURE_SURFACE_SHARE = 0.55;
-
 /**
  * Every colour pair on `surface` that fails once the surface is a textured card, measured on the tile's
  * least helpful pixel (`texture`: its darkest for dark text): the texture is the one picture under text.
@@ -284,8 +255,12 @@ export const DERIVED_CONTRAST_PAIRS: ReadonlyArray<{ fg: ColorToken; bg: 'band' 
   { fg: 'surface', bg: 'celebration-scrim', min: AA_LARGE, why: 'celebration banner on the dimmed board (scrim over bg)' },
 ];
 
-/** Failures of the derived pairs; the scrim is measured blended over the theme's `bg`. */
-export function derivedContrastFailures(colors: ThemeColors, derived: { band: string; 'celebration-scrim': string }): ContrastFailure[] {
+/**
+ * Failures of the derived pairs; the scrim is measured blended over the theme's `bg`. `bannerBorder` (recolour
+ * packages, S58a): the banner also stands out when its `border-strong` border does (`.cc-celebration__message`
+ * always draws one). The scrim is a dark shade, so dark cards never reach 3:1 on it; their light border does.
+ */
+export function derivedContrastFailures(colors: ThemeColors, derived: { band: string; 'celebration-scrim': string }, bannerBorder = false): ContrastFailure[] {
   const out: ContrastFailure[] = [];
   for (const p of DERIVED_CONTRAST_PAIRS) {
     let bg = derived[p.bg];
@@ -294,8 +269,9 @@ export function derivedContrastFailures(colors: ThemeColors, derived: { band: st
       const alpha = h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1;
       bg = blendHex(`#${h.slice(0, 6)}`, alpha, colors.bg);
     }
-    const ratio = pairContrast(colors[p.fg], bg);
-    if (ratio < p.min) out.push({ pair: `${p.fg} on ${p.bg} (${p.why})`, fg: p.fg, bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min });
+    const or = bannerBorder && p.bg === 'celebration-scrim' ? ('border-strong' as const) : undefined;
+    const ratio = Math.max(pairContrast(colors[p.fg], bg), or ? pairContrast(colors[or], bg) : 0);
+    if (ratio < p.min) out.push({ pair: `${p.fg}${or ? ` or ${or}` : ''} on ${p.bg} (${p.why})`, fg: p.fg, ...(or ? { or } : {}), bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min });
   }
   return out;
 }

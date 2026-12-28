@@ -13,11 +13,13 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
+import '../../../shared/i18n/areas/theming.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
 import { OPTION_NAMES } from '../../../shared/avatars.ts';
 import { builtinWins, DEFAULT_THEME, isThemeKey } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { PACKAGE_LIMITS, SCENE_LIMITS } from '../../../shared/themePackage/limits.ts';
+import { drawsAt, SLOTS } from '../../../shared/themePackage/slots.ts';
 import { ApiError, call } from '../../lib/api.ts';
 import { errorText } from '../../lib/errors.ts';
 import { getDisplay } from '../../lib/display.ts';
@@ -28,7 +30,7 @@ import { CelebrationPreview } from '../../themes/Celebration.tsx';
 import { AVAILABLE_THEMES_KEY, packageFromDefinition, previewKey, registerThemePackage } from '../../themes/custom.tsx';
 import { motionMode, playThemeSound, SELECTABLE_THEMES, ThemeProvider, themeOf, useTheme, useThemeLabels } from '../../themes/index.tsx';
 import { ThemeAmbient, type AmbientMode } from '../../themes/Ambient.tsx';
-import { ThemeScene } from '../../themes/Scene.tsx';
+import { ThemeScene, useScenePicture } from '../../themes/Scene.tsx';
 import { FrameOverlay } from '../../ui/Frame.tsx';
 import { useOutline } from '../../ui/OutlineFrame.tsx';
 import { customThemesVersion, getCustomTheme, removeCustomTheme, subscribeCustomThemes } from '../../themes/registry.ts';
@@ -104,7 +106,10 @@ export function IssueText({ issue }: { issue: Issue }) {
           ? t(size === 'big' ? 'themes.avatarBg.big' : 'themes.avatarBg.small', { hue: str('hue') })
           : size === 'all'
             ? t('themes.avatarBg.all')
-            : str('bg');
+            : str('bg') === 'celebration-scrim'
+              ? // Not a colour of the package: said in words, with the colour it is made from (S58a).
+                t('themes.scrimBg')
+              : str('bg');
       text = p.or
         ? t('themes.issue.CONTRAST_EITHER', { fg: str('fg'), or: str('or'), bg, ratio: str('ratio'), min: str('min') })
         : t('themes.issue.CONTRAST', { fg: str('fg'), bg, ratio: str('ratio'), min: str('min') });
@@ -124,6 +129,17 @@ export function IssueText({ issue }: { issue: Issue }) {
       break;
     case 'MASCOT_FROM_UNUSED':
       text = t('themes.issue.MASCOT_FROM_UNUSED', { theme: str('theme') });
+      break;
+    case 'HUE':
+      text = p.grey ? t('themes.issue.HUE_GREY', { a: str('a'), b: str('b') }) : t('themes.issue.HUE', { a: str('a'), b: str('b'), degrees: str('degrees'), min: str('min') });
+      break;
+    case 'TILE_LEFT_OUT': {
+      const tile = str('tile');
+      text = t(tile === 'texture' ? 'themes.issue.TILE_LEFT_OUT_TEXTURE' : tile === 'topBand' ? 'themes.issue.TILE_LEFT_OUT_BAND' : 'themes.issue.TILE_LEFT_OUT', { base: str('base') });
+      break;
+    }
+    case 'RECOLOUR_ONLY':
+      text = t('themes.issue.RECOLOUR_ONLY', { field: str('field') });
       break;
     default:
       text = t(`themes.issue.${issue.code}` as MessageKey);
@@ -215,8 +231,9 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
   const { t } = useI18n();
   const def = useTheme();
   const framed = useOutline() !== null;
+  const picture = useScenePicture() !== null;
   return (
-    <div className="cc-theme-sample cc-stack" data-testid="theme-sample-classroom" data-scene={def.scene ? '' : undefined}>
+    <div className="cc-theme-sample cc-stack" data-testid="theme-sample-classroom" data-scene={def.scene || picture ? '' : undefined}>
       <ThemeScene contained />
       <ThemeBackdrop />
       <ThemeAmbient contained motion={motion} />
@@ -352,6 +369,43 @@ function Facts({ id, title, rows }: { id: string; title: string; rows: Array<[st
   );
 }
 
+/** The same three blocks for a picture theme or a package that recolours one (S58a): its level, whose pictures, its frame. */
+function PictureBlocks({ def }: { def: ThemeDefinition }) {
+  const { t } = useI18n();
+  const none = t('themes.engine.none');
+  const level = def.level ?? 'calm';
+  const { trim = null, trimOn = [], cornerAccent = null, edge } = def.outline ?? {};
+  const on = (what: string, places: string[]) => (places.length ? `${what} (${places.join(', ')})` : none);
+  const boxes = (keys: NonNullable<ThemeDefinition['outline']>['trimOn']) => keys.map((b) => t(`themes.engine.box.${b}`));
+  const drifts = Boolean(def.pictures?.['ambient.sprites']?.length) && drawsAt(SLOTS['ambient.sprites'].level, level);
+  return (
+    <>
+      <Facts
+        id="scene"
+        title={t('themes.engine.scene')}
+        rows={[
+          [t('theming.level'), t(`theming.level.${level}`)],
+          [t('themes.engine.pictures'), t(def.custom ? themeOf(def.custom.base).labelKey : def.labelKey)],
+        ]}
+      />
+      <Facts
+        id="frame"
+        title={t('themes.engine.frame')}
+        rows={
+          edge
+            ? [
+                [t('themes.engine.frame.edge'), t(`theming.outline.edge.${edge}`)],
+                [t('themes.engine.frame.trim'), trim && trim.preset !== 'none' ? on(t(`theming.outline.trim.${trim.preset}`), boxes(trimOn)) : none],
+                [t('themes.engine.frame.corners'), cornerAccent ? on(t('theming.slot.cornerAccent'), [...boxes(cornerAccent.boxes), ...(cornerAccent.dialogs.length ? [t('themes.engine.surface.dialogs')] : [])]) : none],
+              ]
+            : [[t('themes.engine.frame.edge'), none]]
+        }
+      />
+      <Facts id="ambient" title={t('themes.engine.ambient')} rows={[[t('themes.engine.ambient.preset'), drifts ? t('theming.slot.ambient') : none]]} />
+    </>
+  );
+}
+
 /** What the theme asks of the engine: scene, frames, ambient, sets (mockup AdminPreview.dc.html). */
 function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string }) {
   const { t, locale } = useI18n();
@@ -363,53 +417,59 @@ function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string })
   const list = (items: string[]) => (items.length ? items.join(', ') : none);
   return (
     <div className="cc-theme-engine">
-      <Facts
-        id="scene"
-        title={t('themes.engine.scene')}
-        rows={
-          scene
-            ? [
-                [
-                  t('themes.engine.scene.layers'),
-                  <ol key="l" className="cc-theme-engine__layers">
-                    {scene.layers.map((l, i) => (
-                      <li key={i}>{t('themes.engine.scene.layer', { n: i + 1, fit: t(`themes.engine.fit.${l.fit}`), anchor: t(`themes.engine.anchor.${l.anchor}`) })}</li>
-                    ))}
-                  </ol>,
-                ],
-                [t('themes.engine.scene.opacity'), String(scene.opacity)],
-                [t('themes.engine.scene.smallScreens'), t(`themes.engine.small.${scene.smallScreens}`)],
-              ]
-            : [[t('themes.engine.scene.layers'), none]]
-        }
-      />
-      <Facts
-        id="frame"
-        title={t('themes.engine.frame')}
-        rows={
-          frame
-            ? [
-                [t('themes.engine.frame.edge'), t(`themes.engine.edge.${frame.edge}`)],
-                [t('themes.engine.frame.trim'), frame.trim === 'none' ? none : `${t(`themes.engine.trim.${frame.trim}`)} (${list(frame.trimOn.map((b) => t(`themes.engine.box.${b}`)))})`],
-                [t('themes.engine.frame.corners'), t(`themes.engine.corners.${frame.corners}`)],
-                [t('themes.engine.frame.apply'), list(frame.apply.map((s) => t(`themes.engine.surface.${s}`)))],
-              ]
-            : [[t('themes.engine.frame.edge'), none]]
-        }
-      />
-      <Facts
-        id="ambient"
-        title={t('themes.engine.ambient')}
-        rows={
-          ambient
-            ? [
-                [t('themes.engine.ambient.preset'), t(`themes.engine.ambientPreset.${ambient.preset}`)],
-                [t('themes.engine.ambient.details'), t('themes.engine.ambient.value', { count: ambient.density, speed: t(`themes.engine.speed.${ambient.speed}`), size: t(`themes.engine.size.${ambient.size}`) })],
-                [t('themes.engine.ambient.still'), t('themes.engine.ambient.stillValue')],
-              ]
-            : [[t('themes.engine.ambient.preset'), none]]
-        }
-      />
+      {def.pictures ? (
+        <PictureBlocks def={def} />
+      ) : (
+        <>
+          <Facts
+            id="scene"
+            title={t('themes.engine.scene')}
+            rows={
+              scene
+                ? [
+                    [
+                      t('themes.engine.scene.layers'),
+                      <ol key="l" className="cc-theme-engine__layers">
+                        {scene.layers.map((l, i) => (
+                          <li key={i}>{t('themes.engine.scene.layer', { n: i + 1, fit: t(`themes.engine.fit.${l.fit}`), anchor: t(`themes.engine.anchor.${l.anchor}`) })}</li>
+                        ))}
+                      </ol>,
+                    ],
+                    [t('themes.engine.scene.opacity'), String(scene.opacity)],
+                    [t('themes.engine.scene.smallScreens'), t(`themes.engine.small.${scene.smallScreens}`)],
+                  ]
+                : [[t('themes.engine.scene.layers'), none]]
+            }
+          />
+          <Facts
+            id="frame"
+            title={t('themes.engine.frame')}
+            rows={
+              frame
+                ? [
+                    [t('themes.engine.frame.edge'), t(`themes.engine.edge.${frame.edge}`)],
+                    [t('themes.engine.frame.trim'), frame.trim === 'none' ? none : `${t(`themes.engine.trim.${frame.trim}`)} (${list(frame.trimOn.map((b) => t(`themes.engine.box.${b}`)))})`],
+                    [t('themes.engine.frame.corners'), t(`themes.engine.corners.${frame.corners}`)],
+                    [t('themes.engine.frame.apply'), list(frame.apply.map((s) => t(`themes.engine.surface.${s}`)))],
+                  ]
+                : [[t('themes.engine.frame.edge'), none]]
+            }
+          />
+          <Facts
+            id="ambient"
+            title={t('themes.engine.ambient')}
+            rows={
+              ambient
+                ? [
+                    [t('themes.engine.ambient.preset'), t(`themes.engine.ambientPreset.${ambient.preset}`)],
+                    [t('themes.engine.ambient.details'), t('themes.engine.ambient.value', { count: ambient.density, speed: t(`themes.engine.speed.${ambient.speed}`), size: t(`themes.engine.size.${ambient.size}`) })],
+                    [t('themes.engine.ambient.still'), t('themes.engine.ambient.stillValue')],
+                  ]
+                : [[t('themes.engine.ambient.preset'), none]]
+            }
+          />
+        </>
+      )}
       <Facts
         id="sets"
         title={t('themes.engine.sets')}

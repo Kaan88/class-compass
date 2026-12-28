@@ -87,6 +87,8 @@ describe('audit log codes in words (ACC-9)', () => {
     // homework.${kind}: the two kinds the marking service uses.
     actions.add('homework.marks_set');
     actions.add('homework.marks_remaining');
+    // Written by the S58a purge migration (SQL); the server names it only in a constant.
+    actions.add('theme.purge');
     return { actions, entities };
   }
 

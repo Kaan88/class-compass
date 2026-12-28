@@ -214,5 +214,41 @@
       "space",
       "animals"
     ]
+  },
+  "level": "full",
+  "outline": {
+    "radius": 11,
+    "edge": "deckled",
+    "amp": 5,
+    "ampSmall": 2,
+    "border": {
+      "weight": 1,
+      "token": "border"
+    },
+    "shadow": "soft",
+    "shadowDialog": "raised",
+    "trim": {
+      "preset": "stitched",
+      "token": "border-strong",
+      "weight": 1.5,
+      "opacity": 0.55,
+      "offset": 6
+    },
+    "trimOn": [
+      "routine",
+      "core.timer",
+      "counters",
+      "classPointsBoard"
+    ],
+    "cornerAccent": {
+      "boxes": [
+        "routine"
+      ],
+      "dialogs": [],
+      "side": "left",
+      "size": 44,
+      "dx": 0,
+      "dy": 0
+    }
   }
 }

@@ -188,5 +188,30 @@
       "robots",
       "space"
     ]
+  },
+  "level": "full",
+  "outline": {
+    "radius": 16,
+    "edge": "straight",
+    "amp": 0,
+    "ampSmall": 0,
+    "border": {
+      "weight": 1,
+      "token": "border"
+    },
+    "shadow": "soft",
+    "shadowDialog": "raised",
+    "trim": null,
+    "trimOn": [],
+    "cornerAccent": {
+      "boxes": [
+        "core.timer"
+      ],
+      "dialogs": [],
+      "side": "right",
+      "size": 47,
+      "dx": 2,
+      "dy": 0
+    }
   }
 }

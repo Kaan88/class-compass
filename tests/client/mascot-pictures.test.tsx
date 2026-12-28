@@ -83,7 +83,8 @@ describe('picture mascots', () => {
     const def = definitionFromPackage(p as never, 'enabled')!;
     const { pictures } = THEMES.deepsea;
     const svg = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
-    expect(def.pictures).toBeUndefined();
+    // S58a: a recolour package is drawn as its picture theme.
+    expect(def.pictures).toEqual(pictures);
     for (const pose of MASCOT_POSES) expect(def.mascotPictures![pose], pose).toBe(pictures![`mascot.${pose}`]);
     for (const name of ILLUSTRATIONS) {
       const src = pictures![`illustration.${name}`] ?? pictures![`mascot.${ILLUSTRATION_POSE_FALLBACK[`illustration.${name}`]!}`];
@@ -93,16 +94,16 @@ describe('picture mascots', () => {
     expect(svg(def.Pattern)).toContain(pictures!.pattern!);
   });
 
-  it('a package on Pop Stage gets its drawn slots, not its picture scene or frame (S57e, D-335)', () => {
+  it('a recolour package on Pop Stage gets its drawn slots, picture scene and frame (S57e, D-335; S58a)', () => {
     const p = oceanPackage();
     p.base = 'popstage';
     delete p.art;
     const def = definitionFromPackage(p, 'enabled')!;
     const pop = THEMES.popstage;
     const svg = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
-    expect(def.pictures).toBeUndefined();
-    expect(def.sceneEdges).toBeUndefined();
-    expect(def.outline).toBeUndefined();
+    expect(def.pictures).toEqual(pop.pictures);
+    expect(def.sceneEdges).toEqual(pop.sceneEdges);
+    expect(def.outline).toEqual(pop.outline);
     expect(def.mascotPictures).toBe(pop.mascotPictures);
     expect(svg(def.Pattern)).toContain(pop.pictures!.pattern);
     for (const name of ILLUSTRATIONS) {

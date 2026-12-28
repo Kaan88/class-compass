@@ -622,6 +622,8 @@ function ChatView({
       () => call(C.answerAssistantCall, { chatId, messageId, callId, approve }),
       { invalidate: [chatKey(chatId)] },
     );
+    // Refused: the card may have changed on the server (answered elsewhere, or expired by the theme update, S58a).
+    if (!r) void qc.invalidateQueries({ queryKey: chatKey(chatId) });
     if (r?.runId) void follow(r.runId);
   };
   const onKey = (e: KeyboardEvent) => {

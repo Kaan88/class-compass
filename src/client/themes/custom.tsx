@@ -4,7 +4,8 @@
  *   package again (`StoredThemePackage`: hex colours, numbers in range, preset names only, so nothing
  *   in it can become arbitrary CSS), maps presets to values, builds the sound pack with
  *   `makeSoundPack`, and draws art only through the SVG sanitiser and `SvgTree`. Anything missing
- *   (art, colour tokens added after the package was made) comes from its base theme.
+ *   (art, colour tokens added after the package was made) comes from its base theme. A recolour package
+ *   (S58a: a picture theme as base, no v1 art) is drawn as that picture theme in its own colours.
  * - `loadThemePackage(key)` (in `customLoader.ts` since S26c, D-191, re-exported here) fetches an enabled
  *   package the page needs (`GET /api/themes/custom/:key`, public, also allowed on the Super Speakers
  *   host) and registers it, and later re-checks it (ETag) so a replaced package appears without a
@@ -27,6 +28,8 @@ import { makeSoundPack } from '../../shared/themePackage/sound.ts';
 import { PACKAGE_COLOR_TOKENS, type ThemeColors } from '../../shared/themePackage/tokens.ts';
 import { derivedColors, FIXED_COLORS, packageArt } from '../../shared/themePackage/art.ts';
 import { resolveFrame } from '../../shared/themePackage/engine.ts';
+import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
+import { barOf, recolourBase, tilesLeftOut } from '../../shared/themePackage/recolour.ts';
 import { call } from '../lib/api.ts';
 import { setCustomTheme, THEMES } from './registry.ts';
 import { SvgTree } from './SvgTree.tsx';
@@ -89,6 +92,7 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
   ) as Record<IllustrationName, ThemeDefinition['illustrations'][IllustrationName]>;
   const deco = art.decoration;
   const pattern = art.pattern;
+  const drawn = recolourFields(pkg, base, colors);
   const t = pkg.typography;
   const s = pkg.shape;
   const sounds = pkg.sounds;
@@ -134,7 +138,36 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
     ...(pkg.frame ? { frame: resolveFrame(pkg.frame) } : {}),
     ...(pkg.ambient ? { ambient: { ...pkg.ambient } } : {}),
     ...(pkg.sets ? { sets: { achievementFrame: pkg.sets.achievementFrame, avatarFamiliesFirst: [...pkg.sets.avatarFamiliesFirst], ...(pkg.sets.mascotFrom ? { mascotFrom: pkg.sets.mascotFrom } : {}) } } : {}),
+    ...drawn,
     custom: { base: pkg.base, status, labels: { name: pkg.name, description: pkg.description, mascot: pkg.mascotName } },
+  };
+}
+
+/**
+ * What makes a recolour package a picture theme (S58a, `recolour.ts`): the base's pictures without the tiles its
+ * text would not read on, the top bar's picture only together with the bar colour it is painted on, the base's
+ * level and frame unless the package has its own, and how the base places its pictures. Nothing for a package that
+ * is still drawn the v1 way.
+ */
+function recolourFields(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors): Partial<ThemeDefinition> {
+  const key = recolourBase(pkg);
+  if (!key || !base.pictures) return {};
+  const pictures = { ...base.pictures };
+  for (const tile of tilesLeftOut(key, colors, pkg.patternOpacity)) delete pictures[tile];
+  const band = barOf(key, colors);
+  if (!band) delete pictures.topBand;
+  const level = pkg.level ?? base.level;
+  const outline = pkg.outline ?? base.outline;
+  const { stripStrength, stripPosition, sceneEdges, ambientPaths } = base;
+  return {
+    pictures,
+    ...(band ? { derivedTokens: { band } } : {}),
+    ...(level ? { level } : {}),
+    ...(outline ? { outline: outline as ThemeOutline } : {}),
+    ...(stripStrength === undefined ? {} : { stripStrength }),
+    ...(stripPosition === undefined ? {} : { stripPosition }),
+    ...(sceneEdges ? { sceneEdges } : {}),
+    ...(ambientPaths ? { ambientPaths } : {}),
   };
 }
 
@@ -168,10 +201,9 @@ const easingOf = (v: string): Easing => ((EASINGS as readonly string[]).includes
  * "(copy)" names, since a package may not reuse a built-in key; its art stays with its base theme.
  * An imported theme is exported from its stored package instead (the server's copy).
  *
- * A theme with a v2 `outline` and no v1 `frame` (every picture theme from S57 on, S56g) exports without a
- * frame: package version 1 has no field for the outline, and a v1 frame would be a different look. Its
- * card radius, borders and shadows are in `shape`. A hidden skeleton has no art to lend, so its package
- * takes the default theme as `base`.
+ * A picture theme exports as a recolour of itself (S58a): its `level` and `outline`, never a v1 `frame`; the
+ * pictures stay with the base. The button and student card radii have no package field. A hidden skeleton has
+ * no art to lend, so its package takes the default theme as `base`.
  */
 export function packageFromDefinition(def: ThemeDefinition, opts: { key: string; copyOf: (locale: Locale, name: string) => string }): ThemePackage {
   const name = (l: Locale) => opts.copyOf(l, def.custom ? def.custom.labels.name[l] : translate(l, def.labelKey));
@@ -236,5 +268,7 @@ export function packageFromDefinition(def: ThemeDefinition, opts: { key: string;
       : {}),
     ...(def.ambient ? { ambient: { ...def.ambient } } : {}),
     ...(def.sets ? { sets: { achievementFrame: def.sets.achievementFrame, avatarFamiliesFirst: [...def.sets.avatarFamiliesFirst], ...(def.sets.mascotFrom ? { mascotFrom: def.sets.mascotFrom } : {}) } } : {}),
+    ...(def.pictures && def.level ? { level: def.level } : {}),
+    ...(def.pictures && def.outline ? { outline: structuredClone(def.outline) as NonNullable<ThemePackage['outline']> } : {}),
   };
 }

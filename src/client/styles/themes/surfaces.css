@@ -8,7 +8,7 @@
 
 /* ------------------------------------------------------------------ surface texture (Full, classroom screen) */
 /* The one background .cc-card and .cc-student-card read: 55 % of the surface colour over the theme's tile
-   (TEXTURE_SURFACE_SHARE in shared/themePackage/contrast.ts, where the text on it is measured). */
+   (TEXTURE_SURFACE_SHARE in shared/themePackage/recolour.ts; `contrast.ts` measures the text on it). */
 @media screen and (forced-colors: none) {
   html[data-texture] {
     --cc-surface-fill:

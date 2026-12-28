@@ -7,13 +7,17 @@
  * avatar eyes and mouths on every avatar colour and skin tone, D-173), a sound limit
  * (length, gain, frequency, loudness), refused SVG, mascot poses that are not all different.
  * Warnings do not: art that comes from the base theme, a silent theme.
+ * A recolour package (S58a, `recolour.ts`) also needs the accent apart from danger and warning (D-322) and a
+ * celebration banner that stands out, like the picture theme it is drawn as; a tile of the base its text would not
+ * read on, or a top bar picture that does not go with its cards, is left out with a warning.
  * Messages are plain English for tools and logs; the admin page translates `code` and shows `params`.
  */
-import { contrastFailures } from './contrast.ts';
+import { contrastFailures, derivedContrastFailures, hueFailures } from './contrast.ts';
 import { PACKAGE_LIMITS } from './limits.ts';
 import { THEME_PACKAGE_FORMAT, ThemePackage } from './schema.ts';
 import { makeSoundPack, soundPackProblems } from './sound.ts';
-import { packageColors, parseSceneSvg } from './art.ts';
+import { derivedOnlyColors, packageColors, parseSceneSvg } from './art.ts';
+import { barOf, recolourBase, tilesLeftOut } from './recolour.ts';
 import { parseSvg, svgToString, type SvgNode } from './svg.ts';
 import { ILLUSTRATIONS, MASCOT_POSES } from './tokens.ts';
 import { isThemeKey } from '../themes.ts';
@@ -143,7 +147,37 @@ export function validateThemePackage(input: unknown, keepsKey: (key: string) => 
 
   if (isThemeKey(pkg.key) && !keepsKey(pkg.key)) errors.push({ code: 'KEY_BUILTIN', path: 'key', message: `"${pkg.key}" is a built-in theme; choose another key.`, params: { key: pkg.key } });
 
-  for (const f of contrastFailures(packageColors(pkg), pkg.avatar)) {
+  const colors = packageColors(pkg);
+  const recolours = recolourBase(pkg);
+  const leftOut = recolours ? tilesLeftOut(recolours, colors, pkg.patternOpacity) : [];
+  if (recolours) {
+    for (const f of hueFailures(colors))
+      errors.push(
+        f.grey
+          ? { code: 'HUE', path: `colors.${f.a}`, message: `${f.a} and ${f.b} are both grey or nearly grey; give at least one of them a clear colour (${f.why}).`, params: { a: f.a, b: f.b, grey: 1 } }
+          : { code: 'HUE', path: `colors.${f.a}`, message: `${f.a} and ${f.b} are ${f.degrees}° apart in hue, need ${f.min}° (${f.why}).`, params: { a: f.a, b: f.b, degrees: f.degrees, min: f.min } },
+      );
+    // The bar is the package's own surface, or the base's colour when the text passes on it (`barOf`), so only the
+    // celebration scrim can add a failure to the pairs below.
+    for (const f of derivedContrastFailures(colors, derivedOnlyColors(colors), true).filter((x) => x.bg === 'celebration-scrim'))
+      errors.push({
+        code: 'CONTRAST',
+        path: `colors.${f.fg}`,
+        message: `${f.pair}: contrast ${f.ratio}:1 at best, one of the two needs ${f.min}:1. celebration-scrim is made from bg (a dark shade over it): make surface lighter, or change border-strong.`,
+        params: { fg: f.fg, ...(f.or ? { or: f.or } : {}), bg: f.bg, ratio: f.ratio, min: f.min },
+      });
+    for (const tile of leftOut)
+      warnings.push({ code: 'TILE_LEFT_OUT', path: 'colors', message: `The ${tile} picture of "${recolours}" is left out: text in this package's colours would not be readable on it.`, params: { tile, base: recolours } });
+    if (barOf(recolours, colors) === null)
+      warnings.push({ code: 'TILE_LEFT_OUT', path: 'colors.surface', message: `The topBand picture of "${recolours}" is left out: its background does not go with this package's surface and text colours. The top bar is plain.`, params: { tile: 'topBand', base: recolours } });
+  } else {
+    for (const field of ['level', 'outline'] as const) {
+      if (pkg[field] === undefined) continue;
+      errors.push({ code: 'RECOLOUR_ONLY', path: field, message: `${field} needs a picture theme as base and no art, scene, frame, ambient or sets.mascotFrom.`, params: { field } });
+    }
+  }
+
+  for (const f of contrastFailures(colors, pkg.avatar)) {
     errors.push({
       code: 'CONTRAST',
       path: f.avatar && f.avatar.size !== 'all' ? 'avatar' : `colors.${f.fg}`,
@@ -216,7 +250,7 @@ export function validateThemePackage(input: unknown, keepsKey: (key: string) => 
       params: { theme: pkg.sets.mascotFrom },
     });
 
-  const fromBase = [
+  const fromBase = recolours ? ['scene', 'mascot', ...ILLUSTRATIONS, ...(leftOut.includes('pattern') ? [] : ['pattern']), ...(pkg.outline ? [] : ['frame'])] : [
     ...(art?.mascot ? [] : [pkg.sets?.mascotFrom ? `mascot (from ${pkg.sets.mascotFrom})` : 'mascot']),
     ...ILLUSTRATIONS.filter((n) => !art?.illustrations?.[n]),
     ...(art?.decoration ? [] : ['decoration']),

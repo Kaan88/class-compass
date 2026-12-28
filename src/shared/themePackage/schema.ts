@@ -27,9 +27,11 @@ import {
   SCENE_SMALL_SCREENS,
   SCENE_VIEWBOX,
 } from './engine.ts';
+import { ThemeOutlineSchema } from './frame.ts';
 import { AMBIENT_LIMITS, ART_LIMITS, FRAME_LIMITS, MOTION_LIMITS, PACKAGE_LIMITS, SCENE_LIMITS, SETS_LIMITS, SOUND_LIMITS, SOUND_PARAM_LIMITS, STYLE_LIMITS } from './limits.ts';
 import { EASINGS, MOTION_PRESETS } from './motion.ts';
 import { FONT_PRESETS, SHADOW_PRESETS } from './presets.ts';
+import { DECO_LEVELS } from './slots.ts';
 import { SOUND_SCALES, SOUND_WAVES } from './sound.ts';
 import { COLOR_TOKENS, ILLUSTRATIONS, isDerivedPackageToken, isTranslucentToken, MASCOT_POSES, PACKAGE_COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type PackageColorToken } from './tokens.ts';
 
@@ -248,6 +250,14 @@ export const ThemePackage = z.strictObject({
   frame: Frame.optional(),
   ambient: Ambient.optional(),
   sets: Sets.optional(),
+  // S58a: only for a recolour package (`recolour.ts`); the validator refuses them on any other.
+  level: z
+    .enum(DECO_LEVELS)
+    .optional()
+    .describe(
+      'How much of the base theme’s pictures is drawn: calm, balanced or full (default: the base’s level). Only for a package on a picture theme without art, scene, frame, ambient and sets.mascotFrom: it shows the base’s scene, mascot, illustrations and pattern in its own colours.',
+    ),
+  outline: ThemeOutlineSchema.optional().describe('The app-drawn frame of the big boxes and dialogs, from presets and colour token names (default: the base’s). Under the same condition as level.'),
 });
 export type ThemePackage = z.infer<typeof ThemePackage>;
 export type ThemePackageScene = z.infer<typeof Scene>;

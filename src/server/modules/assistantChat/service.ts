@@ -14,6 +14,7 @@ import { beginAssistantMessage, connectionForUse } from '../aiConnections/servic
 import { requireUser, type RequestContext, type UserRow } from '../../lib/context.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { ASSISTANT_VIA, assistantPrivacy, assistantToolByName, runAssistantTool, type AssistantPrivacy } from '../mcp/assistant.ts';
+import { beforeThemePurge } from '../themes/service.ts';
 import { expirePending, runAgent, type AgentEnv } from './agent.ts';
 import type { Run } from './runs.ts';
 import { assertAvailable, assistantSettingsOf, defaultChoice, unavailableReason, usableConnections } from './settings.ts';
@@ -161,11 +162,14 @@ export async function answerCall(a: AgentEnv, ctx: RequestContext, input: z.infe
       // tool taken away) leaves the card refused, never approved with nothing done.
       const found = assistantToolByName(user.role, c.name);
       const tool = found && !found.readOnly ? found : null;
-      const state = !input.approve ? 'declined' : tool ? 'approved' : 'refused';
+      // A theme card from before the theme purge never saves its theme (S58a); it is refused below, once this is stored.
+      const removed = input.approve && c.name === 'import_theme_draft' && beforeThemePurge(ctx.db, m.createdAt);
+      const state = !input.approve ? 'declined' : removed ? 'expired' : tool ? 'approved' : 'refused';
       const next: AssistantToolCallJson[] = calls.map((x) => (x.id === c.id ? { ...x, state, decidedAt: now } : x));
       ctx.db.update(assistantMessages).set({ toolCallsJson: next }).where(eq(assistantMessages.id, m.id)).run();
-      return { message: m, call: c, tool, stillPending: next.some((x) => x.state === 'pending') };
+      return { message: m, call: c, tool, removed, stillPending: next.some((x) => x.state === 'pending') };
     });
+    if (call.removed) throw conflict('This theme is from before the theme update', { reason: 'ASSISTANT_THEME_REMOVED' });
     const p = assistantPrivacy(ctx.db, user, now);
     if (input.approve && call.tool) {
       const tool = call.tool;

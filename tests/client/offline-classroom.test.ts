@@ -4,6 +4,7 @@
  */
 import 'fake-indexeddb/auto';
 import { QueryClient } from '@tanstack/react-query';
+import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createOfflineStore,
@@ -152,6 +153,29 @@ describe('the store (D-190)', () => {
     expect(restorable(['classroom', 'contexts'], other)).toBe(other);
     const none = { etag: null, data: { lesson: null, classPoints: null } };
     expect(restorable(['classroom', 'lesson', 'c1'], none)).toBe(none);
+  });
+
+  it('drops the imported themes an older build stored and keeps the rest; its own copy comes back (S58a)', async () => {
+    const themes = { themes: [{ format: 'class-compass-theme', version: 1, key: 'old-look' }] };
+    await store.saveSession(teacher);
+    await store.saveQuery(teacher.id, ['classroom', 'roster', 'c1', 'today'], roster);
+    await store.saveQuery(teacher.id, ['themes', 'available'], themes);
+    expect((await store.load())?.queries.find((q) => q.queryKey[0] === 'themes')?.data).toEqual(themes);
+    // The row as every older build wrote it: the same database, without the stamp.
+    const db = new Dexie(`cc-offline-test-${n}`);
+    await db.open();
+    const table = db.table('queries');
+    const key = JSON.stringify(['themes', 'available']);
+    const old = (await table.get(key)) as Record<string, unknown>;
+    expect(old.themes).toBeDefined();
+    delete old.themes;
+    await table.put(old);
+    const snap = await store.load();
+    expect(snap?.queries.map((q) => q.queryKey[1])).toEqual(['roster']);
+    expect(await table.get(key)).toBeUndefined();
+    db.close();
+    await store.saveQuery(teacher.id, ['themes', 'available'], themes);
+    expect((await store.load())?.queries).toHaveLength(2);
   });
 
   it('keeps nothing for a query without a saved account, or of another account', async () => {

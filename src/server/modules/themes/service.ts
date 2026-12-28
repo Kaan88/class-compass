@@ -30,7 +30,7 @@ import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import type { ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { classes, customThemes, superSpeakersSettings, users } from '../../db/schema.ts';
+import { auditEvents, classes, customThemes, superSpeakersSettings, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
@@ -308,6 +308,19 @@ export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustom
 export function themeRevision(db: Db, key: string): number | null {
   if (builtinWins(key)) return null;
   return db.select({ at: customThemes.updatedAt }).from(customThemes).where(and(eq(customThemes.key, key), eq(customThemes.status, 'enabled'))).get()?.at ?? null;
+}
+
+/** The audit action the S58a purge migration writes (one row, only when it removed something). */
+export const THEME_PURGE_ACTION = 'theme.purge';
+
+/**
+ * Was this written before the theme purge (S58a)? Theme packages held in Assistant chats are not rows of
+ * `custom_themes`, so the purge cannot delete them: a waiting card from before it must never save its theme.
+ * False on a database that was never purged.
+ */
+export function beforeThemePurge(db: Db, writtenAt: number): boolean {
+  const at = db.select({ at: sql<number | null>`max(${auditEvents.at})` }).from(auditEvents).where(eq(auditEvents.action, THEME_PURGE_ACTION)).get()?.at ?? null;
+  return at !== null && writtenAt < at;
 }
 
 /** Tells open Super Speakers boards to re-check when a change to `key` changes what they show. */

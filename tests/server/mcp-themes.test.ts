@@ -7,16 +7,20 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { ASSISTANT_RESULT_MAX, assistantTools } from '../../src/server/modules/mcp/assistant.ts';
+import { customThemes } from '../../src/server/db/schema.ts';
+import { ASSISTANT_RESULT_MAX, assistantTools, THEMING_PARTS } from '../../src/server/modules/mcp/assistant.ts';
 import { exampleKeys, linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
 import { SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS } from '../../src/shared/themes.ts';
 import { CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
-import { COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
+import { makeSoundPack } from '../../src/shared/themePackage/sound.ts';
+import { COLOR_TOKENS, SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
-import { buildSchool, type School } from '../school-fixture.ts';
+import { buildSchool, ok, type School } from '../school-fixture.ts';
+import { CUSTOM_CUES, CUSTOM_SOUNDS, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
 
 // One key is always a hidden skeleton here, also once S57 has finished them all (tests/theme-state.ts).
 vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'popstage', 'skeleton'));
@@ -114,7 +118,15 @@ describe('hidden skeletons and the AI tools (S56g, D-321)', () => {
 
   it('the theming guide parts still fit one Assistant result', async () => {
     const guide = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
-    for (const part of ['palette', 'packages', 'engine']) expect(String(await guide.run({} as never, { part })).length, part).toBeLessThanOrEqual(ASSISTANT_RESULT_MAX);
+    for (const part of Object.keys(THEMING_PARTS)) expect(String(await guide.run({} as never, { part })).length, part).toBeLessThanOrEqual(ASSISTANT_RESULT_MAX);
+  });
+
+  it('the sound part tells the Assistant every event, the note format and the loudness rules (S58a)', async () => {
+    const guide = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
+    const text = String(await guide.run({} as never, guide.input.parse({ part: 'sound' })));
+    for (const event of SOUND_EVENTS) expect(text, event).toContain(`\`${event}\``);
+    for (const word of ['ToneNote', 'marimba', '−12 and −6 dBFS']) expect(text).toContain(word);
+    expect(text).not.toContain('## Celebration');
   });
 });
 
@@ -307,6 +319,68 @@ describe('theme engine fields over MCP (S17a, D-166)', () => {
     const back = await admin.call('export_theme', { key: 'mcp-snow-draft' });
     expect(back.data.package.scene.layers).toHaveLength(3);
     expect(back.data.package.frame).toEqual(pkg.frame);
+  });
+});
+
+describe('custom sounds over MCP (S58a, THM-7)', () => {
+  /** What a package really plays, as the client and the validator build it. */
+  const resolved = (pkg: any) => {
+    const { overrides, ...params } = pkg.sounds;
+    return makeSoundPack(params, overrides ?? {});
+  };
+
+  it('a teacher’s draft keeps every sound parameter and cue through validate, preview, storage, approval and export; a copy imports the same', async () => {
+    const pkg = { ...withCustomSounds(example('ocean')), key: 'mcp-own-sounds' };
+    const author = new Mcp(env, (await makeToken(school.teacherA, { scopes: ['themes:draft'], name: 'Sounds' })).secret);
+    await author.init();
+    const checked = await author.call('validate_theme', { package: pkg });
+    expect(checked.data.report.errors).toEqual([]);
+    const cues = (await author.call('preview_theme', { package: pkg })).data.cues as Array<{ event: string; source: string; lengthMs: number; maxLengthMs: number; peakDbAt100: number; pass: boolean }>;
+    expect(cues.map((c) => c.event)).toEqual([...SOUND_EVENTS]);
+    expect(cues.filter((c) => c.source === 'package').map((c) => c.event).sort()).toEqual(Object.keys(CUSTOM_CUES).sort());
+    expect(cues.every((c) => c.pass && c.lengthMs <= c.maxLengthMs && c.peakDbAt100 < 0)).toBe(true);
+    expect(cues.find((c) => c.event === 'timeUp')).toMatchObject({ lengthMs: 2140, maxLengthMs: 2500 });
+
+    const made = await author.call('import_theme_draft', { package: pkg });
+    expect(made.isError, made.text).toBe(false);
+    expect(made.data.status).toBe('draft');
+    const row = env.db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).get()!;
+    expect(row).toMatchObject({ status: 'draft', createdBy: school.ayse.id });
+    expect((row.packageJson as any).sounds).toEqual(pkg.sounds);
+    // Still a draft: neither the teacher nor a screen gets it before an administrator enables it (THM-6).
+    expect((await author.call('export_theme', { key: pkg.key })).isError).toBe(true);
+    expect((await school.teacherA.get(`/api/themes/custom/${pkg.key}`)).status).toBe(404);
+
+    const exported = (await admin.call('export_theme', { key: pkg.key })).data.package;
+    expect(exported.sounds).toEqual(pkg.sounds);
+    await ok(school.admin.post(`/api/admin/themes/${pkg.key}/enable`, {}));
+    const live = await ok(school.teacherA.get(`/api/themes/custom/${pkg.key}`));
+    expect(live.sounds).toEqual(pkg.sounds);
+    expect((await author.call('export_theme', { key: pkg.key })).data.package).toEqual(live);
+
+    const copy = await admin.call('import_theme_draft', { package: JSON.stringify({ ...exported, key: 'mcp-own-sounds-copy' }) });
+    expect(copy.isError, copy.text).toBe(false);
+    const back = (await admin.call('export_theme', { key: 'mcp-own-sounds-copy' })).data.package;
+    expect(resolved(back)).toEqual(resolved(pkg));
+    // Not the base theme's sounds, nor the generated cues.
+    expect(resolved(back).timeUp).not.toEqual(resolved({ sounds: { ...pkg.sounds, overrides: {} } }).timeUp);
+  });
+
+  it.each(OVER_LIMIT)('$event: a cue with "$kind" is named by validate_theme and preview_theme and never saved', async ({ event, kind, notes }) => {
+    const pkg = { ...withCustomSounds(example('ocean'), { event, notes }), key: 'mcp-too-much' };
+    const { report } = (await admin.call('validate_theme', { package: pkg })).data;
+    expect(report.errors).toEqual([expect.objectContaining({ code: 'SOUND', path: `sounds.overrides.${event}`, params: expect.objectContaining({ event, kind }) })]);
+    const cues = (await admin.call('preview_theme', { package: pkg })).data.cues as Array<{ event: string; pass: boolean }>;
+    expect(cues.filter((c) => !c.pass).map((c) => c.event)).toEqual([event]);
+    const refused = await admin.call('import_theme_draft', { package: pkg });
+    expect(refused.isError).toBe(true);
+    expect(env.db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).all()).toEqual([]);
+  });
+
+  it('a silent package and sounds that do not pass the schema have no cues', async () => {
+    const cuesOf = async (sounds: unknown) => (await teacher.call('preview_theme', { package: { ...example('ocean'), sounds } })).data.cues;
+    expect(await cuesOf(null)).toEqual([]);
+    expect(await cuesOf({ ...CUSTOM_SOUNDS, style: 'kazoo' })).toEqual([]);
   });
 });
 

@@ -38,6 +38,7 @@ import { conflict, notFound } from '../../lib/errors.ts';
 import { categoryName, categoryNamesOf } from '../goals/library.ts';
 import { ATTACHMENT_TOOLS, assistantPseudonymsOf, assistantToolByName, parseAssistantArgs, RESULT_PREFIX, studentNameFor, toBrowser, toBrowserAnswer, type AssistantPrivacy } from '../mcp/assistant.ts';
 import { foldSameLength, NameScrubber } from '../mcp/privacy.ts';
+import { beforeThemePurge } from '../themes/service.ts';
 
 export type ChatRow = typeof assistantChats.$inferSelect;
 export type MessageRow = typeof assistantMessages.$inferSelect;
@@ -196,9 +197,10 @@ export class CardLookup {
  * A theme package on a card (S27d, D-196): what it is, never the whole JSON: the key, the names, the base
  * theme, the size and the warnings, and what happens next (a teacher's draft waits for an administrator).
  */
-function themePackageLines(look: CardLookup, v: unknown): AssistantChangeLine[] {
+function themePackageLines(look: CardLookup, v: unknown, writtenAt: number | undefined): AssistantChangeLine[] {
   const { report, pkg } = validateThemePackage(typeof v === 'string' ? v : JSON.stringify(v));
-  if (!pkg) return [line('package', 'missing')];
+  // S58a: a package from before the theme update that is no longer valid was not the teacher's mistake.
+  if (!pkg) return [writtenAt !== undefined && beforeThemePurge(look.database, writtenAt) ? line('package', 'option', 'removed', [], 'assistantChat.value.themeRemoved') : line('package', 'missing')];
   return [
     line('themeKey', 'text', pkg.key),
     line('themeName', 'list', '', [`EN: ${pkg.name.en}`, `TR: ${pkg.name.tr}`]),
@@ -242,7 +244,7 @@ function plain(v: unknown): string {
  * written (never with names put in: a call whose text holds a pseudonym is refused before it gets a
  * card), ids as the names of the teacher's own things, lists in full (one line per item, never cut).
  */
-export function changeLines(look: CardLookup, tool: string, args: Record<string, unknown>): AssistantChangeLine[] {
+export function changeLines(look: CardLookup, tool: string, args: Record<string, unknown>, writtenAt?: number): AssistantChangeLine[] {
   const out: AssistantChangeLine[] = [];
   // Categories are named as the teacher named them in the call's subject (D-176).
   let subjectId: string | null | undefined;
@@ -250,7 +252,7 @@ export function changeLines(look: CardLookup, tool: string, args: Record<string,
   for (const [key, v] of Object.entries(args)) {
     if (SKIP_KEYS.has(key)) continue;
     if (key === 'package' && tool === 'import_theme_draft') {
-      out.push(...themePackageLines(look, v));
+      out.push(...themePackageLines(look, v, writtenAt));
       continue;
     }
     if ((TARGET_KEYS as readonly string[]).includes(key)) {
@@ -389,8 +391,8 @@ export function resolveAttachmentArgs(db: Db, chatId: string, toolName: string, 
   return { ok: true, args: { ...rest, package: file.text } };
 }
 
-/** A stored call as the browser sees it (`result`: its tool row, when it ran). */
-export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantToolCallJson, result: MessageRow | undefined, chatId: string): CallView {
+/** A stored call as the browser sees it (`result`: its tool row, when it ran; `writtenAt`: its message's time, for a stored chat). */
+export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantToolCallJson, result: MessageRow | undefined, chatId: string, writtenAt?: number): CallView {
   const tool = assistantToolByName(look.role, call.name);
   const readOnly = tool?.readOnly ?? true;
   // The arguments as the tool will get them (an attached file read by its reference; parsed: trimmed,
@@ -398,7 +400,7 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
   const resolved = tool && !readOnly ? resolveAttachmentArgs(look.database, chatId, call.name, call.arguments) : null;
   const parsed = tool && !readOnly && resolved?.ok ? parseAssistantArgs(tool, resolved.args, p) : null;
   const args = parsed?.ok && isRecord(parsed.data) ? parsed.data : call.arguments;
-  const changes = readOnly || call.state === 'refused' ? [] : changeLines(look, call.name, args);
+  const changes = readOnly || call.state === 'refused' ? [] : changeLines(look, call.name, args, writtenAt);
   const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments;
   return { id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args), changes, failed: result ? result.isError : null, theme };
 }
@@ -421,7 +423,7 @@ export function callTheme(ctx: RequestContext, input: { chatId: string; messageI
   const pkg = resolved.ok ? resolved.args.package : undefined;
   if (pkg === undefined || pkg === null) throw notFound('Theme');
   const { report, pkg: valid } = validateThemePackage(typeof pkg === 'string' ? pkg : JSON.stringify(pkg));
-  return { report, package: valid as unknown as z.infer<typeof C.assistantCallTheme.output>['package'] };
+  return { report, package: valid as unknown as z.infer<typeof C.assistantCallTheme.output>['package'], removed: !valid && beforeThemePurge(ctx.db, msg!.createdAt) };
 }
 
 /**
@@ -454,7 +456,7 @@ export function messageViews(p: AssistantPrivacy, look: CardLookup, rows: Messag
       createdAt: r.createdAt,
       status: r.status,
       ...noteOf(r),
-      calls: (r.toolCallsJson ?? []).map((c) => callView(p, look, c, results.get(c.id), r.chatId)),
+      calls: (r.toolCallsJson ?? []).map((c) => callView(p, look, c, results.get(c.id), r.chatId, r.createdAt)),
     }));
 }
 

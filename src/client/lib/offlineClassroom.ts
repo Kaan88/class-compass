@@ -39,8 +39,16 @@ export function isOfflineKey(key: QueryKey): boolean {
     if (part === 'classPoints') return key.length === 4;
     return CLASSROOM_PARTS.has(part);
   }
-  return key[0] === 'themes' && key[1] === 'available' && key.length === 2;
+  return isThemesKey(key);
 }
+
+const isThemesKey = (key: QueryKey) => key[0] === 'themes' && key[1] === 'available' && key.length === 2;
+
+/**
+ * Stamp on the stored imported themes (S58a): a copy without it was written by a build from before the theme
+ * update and may hold removed themes, so it is deleted, never shown. Raise it when stored packages must go again.
+ */
+const THEMES_STAMP = 1;
 
 /** `me` as it is stored and restored: always PIN-locked and in classroom mode. */
 export function lockedMe(me: Me): Me {
@@ -97,6 +105,8 @@ interface SavedQuery {
   queryKey: QueryKey;
   data: unknown;
   savedAt: number;
+  /** `THEMES_STAMP`, on the imported themes only. */
+  themes?: number;
 }
 interface SavedSession {
   id: 'me';
@@ -145,7 +155,7 @@ export function createOfflineStore(opts: { dbName?: string; now?: () => number }
       safe(async () => {
         const session = await db.session.get('me');
         if (!session || session.userId !== userId) return;
-        await db.queries.put({ key: JSON.stringify(queryKey), userId, queryKey, data: storable(queryKey, data), savedAt: now() });
+        await db.queries.put({ key: JSON.stringify(queryKey), userId, queryKey, data: storable(queryKey, data), savedAt: now(), ...(isThemesKey(queryKey) ? { themes: THEMES_STAMP } : {}) });
       }, undefined),
     load: () =>
       safe(async () => {
@@ -157,7 +167,9 @@ export function createOfflineStore(opts: { dbName?: string; now?: () => number }
           return null;
         }
         const rows = await db.queries.where('userId').equals(session.userId).toArray();
-        const fresh = rows.filter((r) => t - r.savedAt <= MAX_AGE_MS && isOfflineKey(r.queryKey));
+        const old = rows.filter((r) => isThemesKey(r.queryKey) && r.themes !== THEMES_STAMP);
+        if (old.length) await db.queries.bulkDelete(old.map((r) => r.key));
+        const fresh = rows.filter((r) => t - r.savedAt <= MAX_AGE_MS && isOfflineKey(r.queryKey) && !old.includes(r));
         return { me: lockedMe(session.me), savedAt: session.savedAt, queries: fresh.map((r) => ({ queryKey: r.queryKey, data: r.data, savedAt: r.savedAt })) };
       }, null),
     clear,

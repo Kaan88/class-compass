@@ -7,7 +7,7 @@
  */
 import { publicCustomTheme } from '../../shared/contracts/themes.ts';
 import { builtinWins, isThemeSlug } from '../../shared/themes.ts';
-import { callConditional } from '../lib/api.ts';
+import { ApiError, callConditional } from '../lib/api.ts';
 import { getCustomTheme } from './registry.ts';
 
 const pending = new Set<string>();
@@ -15,6 +15,8 @@ const pending = new Set<string>();
 const etags = new Map<string, string>();
 /** When each key was last fetched or checked (successfully or not). */
 const checkedAt = new Map<string, number>();
+/** Keys the server answered 404 for (S58a): not asked for again while the display stays on them. */
+const missing = new Set<string>();
 let lastKey: string | null = null;
 
 /** A shown package is re-checked at most this often (a replaced package then appears without a reload). */
@@ -24,9 +26,11 @@ export const THEME_RECHECK_MS = 30_000;
  * Makes sure the imported theme the page shows is registered and current (D-158). Finished built-in keys are
  * skipped (a skeleton's key is an imported theme's: S56g, D-321). A key that is not registered yet is fetched; one that is registered is re-checked with a
  * conditional GET (ETag, 304 when unchanged) at most every `THEME_RECHECK_MS`, so a package the
- * administrator replaced reaches open screens. A key the server did not have (404: a draft, a disabled
- * or deleted theme) is tried again after the same interval, or at once when the display switches to
- * another key and back. Until then, and for those, `themeOf` shows the default theme.
+ * administrator replaced reaches open screens. A key the server did not have (404: a draft, a disabled,
+ * deleted or removed theme) is asked for once (S58a: no request every 30 s for a theme that is gone) and
+ * again when the display switches to another key and back: the server sends the default theme's key for a
+ * theme that is not enabled, so enabling it is such a switch. A failed connection or a server error is no
+ * answer and is tried again after the interval. Until then `themeOf` shows the default theme.
  */
 export async function loadThemePackage(key: string | null | undefined, now: number = Date.now()): Promise<void> {
   if (!key) return;
@@ -34,9 +38,12 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     // The display moved to another theme (a built-in one too): earlier "not found" answers may be stale.
     if (lastKey !== null && !getCustomTheme(lastKey)) checkedAt.delete(lastKey);
     if (!getCustomTheme(key)) checkedAt.delete(key);
+    missing.clear();
     lastKey = key;
   }
   if (builtinWins(key) || !isThemeSlug(key) || pending.has(key)) return;
+  // Registered meanwhile by a picker: checked again like any other.
+  if (missing.has(key) && !getCustomTheme(key)) return;
   const last = checkedAt.get(key);
   if (last !== undefined && now - last < THEME_RECHECK_MS) return;
   const known = getCustomTheme(key);
@@ -50,8 +57,10 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     // S26c (D-191): the package code is a lazy chunk (the student page budget, D-151).
     const { registerThemePackage } = await import('./custom.tsx');
     if (registerThemePackage(r.data, 'enabled') && r.etag) etags.set(key, r.etag);
-  } catch {
+  } catch (e) {
     // Not found or offline: keep what is registered (screens fall back to the default for unknown keys).
+    // An answer that arrives after the display moved on says nothing about its next visit.
+    if (e instanceof ApiError && e.status === 404 && key === lastKey) missing.add(key);
   } finally {
     pending.delete(key);
   }
@@ -62,5 +71,6 @@ export function resetThemeLoader(): void {
   pending.clear();
   etags.clear();
   checkedAt.clear();
+  missing.clear();
   lastKey = null;
 }

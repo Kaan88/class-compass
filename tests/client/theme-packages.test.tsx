@@ -226,13 +226,16 @@ describe('package validator', () => {
       const back = definitionFromPackage(pkg, 'preview')!;
       expect(back.colors).toEqual(def.colors);
       expect(themeTokens(back).slice(0, 5)).toEqual(themeTokens({ ...def, key: back.key }).slice(0, 5));
-      // Package version 1 has no field for the button and student radii or the band, so they fall back (S56g).
-      const own = new Set(['--cc-radius-button', '--cc-radius-button-big', '--cc-radius-student', '--cc-band'].filter(() => def.shape.radiusButton !== undefined || def.derivedTokens !== undefined));
+      // Package version 1 has no field for the button and student radii, so they fall back (S56g). The band comes back with its picture (S58a).
+      const own = new Set(['--cc-radius-button', '--cc-radius-button-big', '--cc-radius-student'].filter(() => def.shape.radiusButton !== undefined || def.derivedTokens !== undefined));
       const kept = (d: typeof def) => themeTokens(d).filter(([n]) => !own.has(n));
       // The tile of a built-in picture theme may be stronger than a package's pattern (S57b): it leaves at the package's limit.
       expect(pkg.patternOpacity).toBeLessThanOrEqual(ART_LIMITS.patternOpacityMax);
-      // Nor has it a strip picture: the strip's strength and position are the defaults again (S57a).
-      expect(kept(back)).toEqual(kept({ ...def, key: back.key, patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax), stripStrength: undefined, stripPosition: undefined }));
+      expect(kept(back)).toEqual(kept({ ...def, key: back.key, patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax) }));
+      // S58a: a picture theme comes back as itself, with every picture, its level, frame and picture placement.
+      if (def.pictures) {
+        for (const field of ['pictures', 'level', 'outline', 'stripStrength', 'stripPosition', 'sceneEdges', 'ambientPaths'] as const) expect(back[field], `${def.key} ${field}`).toEqual(def[field]);
+      } else expect([pkg.level, pkg.outline, back.pictures], def.key).toEqual([undefined, undefined, undefined]);
       expect(back.motion).toEqual(def.motion);
       expect(back.sounds).toEqual(def.sounds);
       // A built-in key is never accepted in a package.
@@ -244,7 +247,7 @@ describe('package validator', () => {
 describe('export of Theming 2 themes (S56g, D-321)', () => {
   const copyOf = (_l: string, name: string) => name;
 
-  it('a theme with an outline and no v1 frame exports a valid package without a frame, radii in rem', () => {
+  it('a theme with an outline and no v1 frame exports a valid package with its level and outline (S58a), without a v1 frame, radii in rem', () => {
     const explorer = themeOf('explorer');
     const def = {
       ...explorer,
@@ -258,7 +261,10 @@ describe('export of Theming 2 themes (S56g, D-321)', () => {
     const pkg = packageFromDefinition(def, { key: 'explorer-copy', copyOf });
     expect(validateThemePackage(JSON.stringify(pkg)).report.errors).toEqual([]);
     expect(pkg).not.toHaveProperty('frame');
-    expect(pkg).not.toHaveProperty('outline');
+    expect(pkg.level).toBe('full');
+    expect(pkg.outline).toEqual(def.outline);
+    // Picture addresses never leave the app.
+    expect(JSON.stringify(pkg)).not.toContain('.webp');
     expect(pkg.base).toBe('explorer');
     expect(pkg.shape).toMatchObject({ radiusRem: 1.1875, radiusSmRem: 0.75, borderPx: 1 });
   });
@@ -359,22 +365,26 @@ describe('loading the imported theme a screen shows (review fix)', () => {
     await loadThemePackage('ocean', t0 + 1000);
     expect(calls).toHaveLength(1);
     expect(themeOf('ocean').key).toBe(DEFAULT_THEME);
-    // Enabled now: tried again after the interval and registered.
+    // S58a: asked for once while the display stays on it (a removed theme's key is not asked for every 30 s).
     status = 200;
     await loadThemePackage('ocean', t0 + THEME_RECHECK_MS + 1);
+    expect(calls).toHaveLength(1);
+    // Enabled now: the server changes the display's key from the default theme's to this one, and it is registered.
+    await loadThemePackage(DEFAULT_THEME, t0 + THEME_RECHECK_MS + 2);
+    await loadThemePackage('ocean', t0 + THEME_RECHECK_MS + 3);
     expect(getCustomTheme('ocean')?.custom?.labels.name.en).toBe('Ocean');
     // Unchanged: a conditional request answered 304.
-    await loadThemePackage('ocean', t0 + 2 * THEME_RECHECK_MS + 2);
+    await loadThemePackage('ocean', t0 + 2 * THEME_RECHECK_MS + 4);
     expect(calls.at(-1)).toBe('"ocean-1"');
     // Replaced on the server: the next check registers the new package.
     version = 2;
-    await loadThemePackage('ocean', t0 + 3 * THEME_RECHECK_MS + 3);
+    await loadThemePackage('ocean', t0 + 3 * THEME_RECHECK_MS + 5);
     expect(getCustomTheme('ocean')?.custom?.labels.name.en).toBe('Deep ocean');
     // A key that was not found is tried again at once when the display moves to another theme and back
     // (a disabled theme reads as the default; enabled again, the class shows it again).
     removeCustomTheme('ocean');
     status = 404;
-    const t1 = t0 + 4 * THEME_RECHECK_MS + 4;
+    const t1 = t0 + 4 * THEME_RECHECK_MS + 6;
     await loadThemePackage('ocean', t1);
     status = 200;
     await loadThemePackage('ocean', t1 + 10);
@@ -384,5 +394,18 @@ describe('loading the imported theme a screen shows (review fix)', () => {
     await loadThemePackage('ocean', t1 + 40);
     expect(calls.length).toBe(before + 1);
     expect(getCustomTheme('ocean')?.custom?.labels.name.en).toBe('Deep ocean');
+  });
+
+  it('a lost connection is not an answer: the key is asked for again after the interval (S58a)', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError('Failed to fetch');
+      if (calls === 2) return new Response(JSON.stringify({ error: { code: 'X', message: 'down' } }), { status: 503 });
+      return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Theme not found' } }), { status: 404 });
+    });
+    for (let i = 0; i < 6; i += 1) await loadThemePackage('gone-theme', 1_000_000 + i * (THEME_RECHECK_MS + 1));
+    expect(calls).toBe(3);
+    expect(themeOf('gone-theme').key).toBe(DEFAULT_THEME);
   });
 });

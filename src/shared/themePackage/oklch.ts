@@ -62,6 +62,14 @@ export function hueDistance(a: number, b: number): number {
   return d > 180 ? 360 - d : d;
 }
 
+/** How far apart two colours are in OKLab: `all` with their lightness, `tint` without it (0 for two greys). */
+export function colorDistance(a: string, b: string): { all: number; tint: number } {
+  const [x, y] = [toOklch(a), toOklch(b)];
+  const angle = ((x.h - y.h) * Math.PI) / 180;
+  const tint = Math.sqrt(Math.max(0, x.c ** 2 + y.c ** 2 - 2 * x.c * y.c * Math.cos(angle)));
+  return { all: Math.hypot(x.l - y.l, tint), tint };
+}
+
 /** `fg` drawn at `alpha` over `bg` (sRGB, as the browser blends), as `#rrggbb`. */
 export function blendHex(fg: string, alpha: number, bg: string): string {
   const f = rgbOf(fg);

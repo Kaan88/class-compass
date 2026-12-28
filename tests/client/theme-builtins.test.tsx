@@ -67,8 +67,9 @@ describe('built-in themes remade with the engine (S17b, D-168)', () => {
     for (const e of SOUND_EVENTS) for (const n of def.sounds![e]) expect(n.voice, e).toBe(n.type === 'noise' ? undefined : 'marimba');
   });
 
-  it('an imported theme based on Explorer still gets a mascot, pictures and a pattern from it (until S58a)', () => {
-    const def = definitionFromPackage({ ...example('ocean'), base: 'explorer', art: undefined }, 'enabled')!;
+  it('a v1 package based on Explorer (it has an ambient layer, so it is no recolour) still gets a mascot, pictures and a pattern from it (until the v1 art path goes)', () => {
+    const def = definitionFromPackage({ ...example('ocean'), base: 'explorer', art: undefined, ambient: example('peppermint-snow-day').ambient }, 'enabled')!;
+    expect(def.ambient).toBeDefined();
     expect(def.pictures).toBeUndefined();
     expect(def.mascotPictures).toBe(THEMES.explorer.mascotPictures);
     const drawn = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));

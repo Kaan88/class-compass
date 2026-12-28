@@ -275,8 +275,12 @@ function leaf(env: PrivacyEnv, value: string, kind: PiiKind | undefined, parent:
   return free ? scrubText(env, value, kind) : idsToAliases(env, value);
 }
 
-/** A key of a record or of an unknown object (it may be a student id or a name). */
-const keyOf = (env: PrivacyEnv, k: string) => (env.mode === 'pseudonymous' ? scrubText(env, k, undefined) : k);
+/**
+ * A key of a record or of an unknown object (it may be a student id or a name). Inside data marked `none` the keys
+ * are field names the app defined (a theme package's `tap`, a JSON Schema's `border`): no name is looked for there,
+ * or a student called like one would break the document (S58a). Ids still become aliases.
+ */
+const keyOf = (env: PrivacyEnv, k: string, kind: PiiKind | undefined) => (env.mode === 'pseudonymous' ? scrubText(env, k, kind === 'none' ? kind : undefined) : k);
 
 /** Applies the marks of `schema` to `value` (already parsed by the same schema, so it is an allow-list result). */
 function walk(env: PrivacyEnv, schema: z.ZodType, value: unknown, inherited: PiiKind | undefined, parent: Record<string, unknown> | undefined): unknown {
@@ -306,7 +310,7 @@ function walk(env: PrivacyEnv, schema: z.ZodType, value: unknown, inherited: Pii
       for (const [k, v] of Object.entries(value)) {
         const field = shape[k] ?? catchall;
         const r = field ? walk(env, field, v, kind, value) : deep(env, v, kind, value);
-        if (r !== REMOVE) out[shape[k] ? k : keyOf(env, k)] = r;
+        if (r !== REMOVE) out[shape[k] ? k : keyOf(env, k, kind)] = r;
       }
       return out;
     }
@@ -319,7 +323,7 @@ function walk(env: PrivacyEnv, schema: z.ZodType, value: unknown, inherited: Pii
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(value)) {
         const r = walk(env, def.valueType as z.ZodType, v, kind, value);
-        if (r !== REMOVE) out[keyOf(env, k)] = r;
+        if (r !== REMOVE) out[keyOf(env, k, kind)] = r;
       }
       return out;
     }
@@ -348,7 +352,7 @@ function deep(env: PrivacyEnv, value: unknown, kind: PiiKind | undefined, parent
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       const r = deep(env, v, kind, value);
-      if (r !== REMOVE) out[keyOf(env, k)] = r;
+      if (r !== REMOVE) out[keyOf(env, k, kind)] = r;
     }
     return out;
   }

@@ -16,7 +16,9 @@ import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
 import { DEFAULT_THEME, isSelectableTheme, SELECTABLE_THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
-import { Ambient, Art, Frame, Scene, Sets, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
+import { compressedPeakDb, SOUND_LIMITS } from '../../../shared/themePackage/limits.ts';
+import { Ambient, Art, Frame, Scene, Sets, Sounds, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
+import { loudestMoment, makeSoundPack, soundLength, soundPackProblems } from '../../../shared/themePackage/sound.ts';
 import {
   ACHIEVEMENT_FRAMES,
   AMBIENT_PRESETS,
@@ -34,7 +36,7 @@ import {
   SCENE_SMALL_SCREENS,
 } from '../../../shared/themePackage/engine.ts';
 import { CREATURE_FAMILY_KEYS, type CreatureFamily } from '../../../shared/avatars.ts';
-import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, ILLUSTRATIONS, isDerivedPackageToken, MASCOT_POSES, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
+import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, ILLUSTRATIONS, isDerivedPackageToken, MASCOT_POSES, SOUND_EVENTS, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
 import { FIXED_COLORS, packageArt, parseSceneSvg, validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { executeCommand } from '../../lib/commands.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -206,7 +208,7 @@ const THEME_GUIDE =
 const themeSchema = handTool({
   name: 'theme_schema',
   description:
-    'The JSON Schema of a Class Compass theme package (format, key slug, names in English and Turkish, base theme, every colour token, typography and shape presets, motion presets, sound parameters with an optional instrument style (sounds.style: tones, the default, bells, marimba, chimes or musicBox), optional SVG art, and the optional theme engine fields: scene (up to 3 SVG layers behind the app), frame (edge, trim and corner presets with colour token names), ambient (snowfall or leaves) and sets (achievement frame, avatar families first, mascotFrom)). Read the theming guide resource (classcompass://docs/theming) for palette design, contrast rules and the SVG allow-list. Holds no school data. ' + THEME_GUIDE,
+    'The JSON Schema of a Class Compass theme package (format, key slug, names in English and Turkish, base theme, every colour token, typography and shape presets, motion presets, sound parameters with an optional instrument style (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and optional hand-made cues per event (sounds.overrides), optional SVG art, and the optional theme engine fields: scene (up to 3 SVG layers behind the app), frame (edge, trim and corner presets with colour token names), ambient (snowfall or leaves) and sets (achievement frame, avatar families first, mascotFrom)). Read the theming guide resource (classcompass://docs/theming) for palette design, contrast rules and the SVG allow-list. Holds no school data. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -251,6 +253,13 @@ const importThemeDraft = handTool({
   run: (env, input) => callEndpoint(env, env.ctx.user?.role === 'admin' ? T.createCustomTheme : T.proposeCustomTheme, { source: packageText(input.package) }),
 });
 
+/**
+ * An exported package (S58a): only the texts people write are filtered for names. The rest passed the package
+ * validator (keys, colours, presets, numbers, SVG without text), so it leaves as it is: a student called "Sine" must
+ * not turn a cue's `"type": "sine"` into `[name]`, which no import would accept.
+ */
+const ExportedPackage = T.PackageDto.extend({ name: LocalizedText.optional(), description: LocalizedText.optional(), mascotName: LocalizedText.optional() }).meta(pii('none'));
+
 const exportTheme = handTool({
   name: 'export_theme',
   description:
@@ -260,7 +269,7 @@ const exportTheme = handTool({
   readOnly: true,
   cost: 2,
   input: z.object({ key: ThemeSlug }),
-  output: z.object({ package: T.PackageDto.meta(pii('label')), note: z.string().meta(pii('none')) }),
+  output: z.object({ package: ExportedPackage, note: z.string().meta(pii('none')) }),
   run: async (env, input) => {
     // A hidden skeleton is not offered (S56g, D-321): its key answers like any imported theme's, so with the
     // school's own package stored under it, else as unknown.
@@ -276,6 +285,30 @@ const exportTheme = handTool({
     return { package: publicTheme(env.ctx, { key: input.key }).body, note };
   },
 });
+
+/**
+ * Every cue a package plays (S58a, THM-7), so an assistant without speakers sees that its own cues are kept and
+ * how far they are from the limits: where the cue comes from (`package` = hand-made in `sounds.overrides`,
+ * `generated` = made from the sound parameters), its length and its level at volume 100. The level is the
+ * validator's own worst case (`loudestMoment`), not `playedPeak`, which simulates long styled notes sample by
+ * sample and is too slow for a request. Empty for a silent theme or sounds that do not pass the schema.
+ */
+function cueSummary(v: unknown) {
+  const sounds = Sounds.safeParse(v);
+  if (!sounds.success || sounds.data === null) return [];
+  const { overrides = {}, ...params } = sounds.data;
+  const pack = makeSoundPack(params, overrides);
+  const broken = new Set(soundPackProblems(pack).map((p) => p.event));
+  return SOUND_EVENTS.map((event) => ({
+    event,
+    source: overrides[event] ? ('package' as const) : ('generated' as const),
+    notes: pack[event].length,
+    lengthMs: soundLength(pack[event]),
+    maxLengthMs: SOUND_LIMITS.longEvents.includes(event) ? SOUND_LIMITS.longCueMaxMs : SOUND_LIMITS.shortCueMaxMs,
+    peakDbAt100: Math.round(compressedPeakDb(loudestMoment(pack[event]), 100) * 10) / 10,
+    pass: !broken.has(event),
+  }));
+}
 
 const soundStyleOf = (v: unknown) => (v === undefined ? 'tones' : (SOUND_STYLES as readonly unknown[]).includes(v) ? (v as (typeof SOUND_STYLES)[number]) : undefined);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -415,6 +448,7 @@ export function previewPackage(source: string) {
     sounds: obj.sounds === null ? ('silent' as const) : isRecord(obj.sounds) ? ('package' as const) : ('base' as const),
     // S17b (D-168): the instrument style the sounds play in (null for a silent theme or an unknown style).
     soundStyle: obj.sounds === null ? null : isRecord(obj.sounds) ? (soundStyleOf(obj.sounds.style) ?? null) : null,
+    cues: cueSummary(obj.sounds),
     engine: engineSummary(obj),
   };
 }
@@ -422,7 +456,7 @@ export function previewPackage(source: string) {
 const previewTheme = handTool({
   name: 'preview_theme',
   description:
-    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), and which mascot poses, illustrations, decoration and pattern come from the base theme, the instrument style of the sounds, and the theme engine fields with every default filled in (scene layers with size and element count, frame, ambient, sets). No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
+    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), and which mascot poses, illustrations, decoration and pattern come from the base theme, the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields with every default filled in (scene layers with size and element count, frame, ambient, sets). No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
     THEME_GUIDE,
   scope: null,
   role: 'any',
@@ -451,6 +485,7 @@ const previewTheme = handTool({
     }),
     sounds: z.enum(['package', 'silent', 'base']),
     soundStyle: z.enum(SOUND_STYLES).nullable(),
+    cues: z.array(z.object({ event: z.enum(SOUND_EVENTS), source: z.enum(['package', 'generated']), notes: z.number(), lengthMs: z.number(), maxLengthMs: z.number(), peakDbAt100: z.number(), pass: z.boolean() })),
     engine: EngineOut,
   }),
   run: (_env, input) => previewPackage(packageText(input.package)),

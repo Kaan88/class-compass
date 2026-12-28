@@ -18,10 +18,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { assistantMessages, auditEvents, customThemes, users } from '../../src/server/db/schema.ts';
+import { assistantMessages, auditEvents, classes, customThemes, users } from '../../src/server/db/schema.ts';
 import { capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
+import { audit } from '../../src/server/lib/audit.ts';
+import { changeLines } from '../../src/server/modules/assistantChat/store.ts';
+import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
 import { assistantTools } from '../../src/server/modules/mcp/assistant.ts';
 import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mcp/registry.ts';
 import { ASSISTANT_ATTACHMENT_MAX_BYTES, withAttachment } from '../../src/shared/assistantChat.ts';
@@ -33,6 +36,7 @@ import { lastToolResult, script } from '../assistant-fake.ts';
 import { makeEnv, type Client, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
+import { CUSTOM_CUES, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const API = '/api/teacher/assistant-chat';
@@ -322,6 +326,151 @@ describe('theme drafts in the chat (D-196)', () => {
       // Chats stay private to their account: the teacher cannot open the administrator's chat.
       expect((await s.teacherA.get(`${API}/chats/${chat.id}`)).status).toBe(404);
     });
+  });
+});
+
+describe('custom sounds in the chat (S58a, THM-7)', () => {
+  it.each(['package', 'attachment'] as const)('by %s: every sound parameter and cue reaches the card’s preview, the draft and the export; the teacher’s Yes is needed', async (by) => {
+    await withAssistant(async () => {
+      const pkg = withCustomSounds(themeWith('chat-own-sounds'));
+      const args = by === 'package' ? { package: pkg } : { attachment: 'file-1' };
+      const seen = script(fake, [
+        () => ({ calls: [{ name: 'preview_theme', args }] }),
+        () => ({ text: 'Valid.', calls: [{ id: 'snd1', name: 'import_theme_draft', args }] }),
+        () => ({ text: 'Saved as a draft.' }),
+      ]);
+      const chat = await ok(s.teacherA.post(`${API}/chats`, {}));
+      const message = { text: 'A theme with its own sounds', ...(by === 'attachment' ? { attachment: { name: 'sounds.theme.json', text: JSON.stringify(pkg) } } : {}) };
+      expect(endOf(await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, message))).runId)).end).toBe('awaiting');
+      const preview = lastToolResult(seen[1]!.body);
+      expect(preview.report.ok).toBe(true);
+      expect(preview.cues.filter((c: any) => c.source === 'package').map((c: any) => c.event).sort()).toEqual(Object.keys(CUSTOM_CUES).sort());
+      // Nothing is saved before the teacher answers; the preview the teacher hears has the custom cues.
+      expect(env.db.select().from(customThemes).all()).toEqual([]);
+      const holder = (await ok(s.teacherA.get(`${API}/chats/${chat.id}`))).messages.find((m: any) => m.calls.some((c: any) => c.id === 'snd1'));
+      const call = `${API}/chats/${chat.id}/messages/${holder.id}/calls/snd1`;
+      expect((await ok(s.teacherA.get(`${call}/theme`))).package.sounds).toEqual(pkg.sounds);
+      await events(s.teacherA, (await ok(s.teacherA.post(call, { approve: true }))).runId);
+      const row = env.db.select().from(customThemes).where(eq(customThemes.key, 'chat-own-sounds')).get()!;
+      expect(row).toMatchObject({ status: 'draft', createdBy: s.ayse.id });
+      expect((row.packageJson as any).sounds).toEqual(pkg.sounds);
+      // What Admin → Themes previews and exports.
+      expect((await ok(s.admin.get('/api/admin/themes/chat-own-sounds'))).package.sounds).toEqual(pkg.sounds);
+    });
+  });
+
+  it('a cue over a length or loudness limit gets no card: the model is told which cue and why, and nothing is saved', async () => {
+    await withAssistant(async () => {
+      const seen = script(fake, [
+        () => ({ calls: OVER_LIMIT.map((cue, i) => ({ id: `over${i}`, name: 'import_theme_draft', args: { package: withCustomSounds(themeWith(`chat-over-${i}`), cue) } })) }),
+        () => ({ text: 'Those cues are over the limits.' }),
+      ]);
+      const chat = await ok(s.teacherA.post(`${API}/chats`, {}));
+      expect(endOf(await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, { text: 'Make it louder' }))).runId)).end).toBe('complete');
+      const calls = (await ok(s.teacherA.get(`${API}/chats/${chat.id}`))).messages[1].calls;
+      expect(calls.map((c: any) => c.state)).toEqual(OVER_LIMIT.map(() => 'refused'));
+      const results = (seen[1]!.body.messages as Array<{ role: string; content: string }>).filter((m) => m.role === 'tool').map((m) => m.content);
+      expect(results).toHaveLength(OVER_LIMIT.length);
+      OVER_LIMIT.forEach(({ event }, i) => expect(results[i]).toMatch(new RegExp(`1 validation error\\(s\\).*sounds\\.overrides\\.${event}: The ${event} cue `, 'su')));
+      expect(env.db.select().from(customThemes).all()).toEqual([]);
+    });
+  });
+});
+
+describe('an attached package over a sound limit (S58a, THM-7)', () => {
+  it('gets no card either: the file is read and checked before anything is offered', async () => {
+    await withAssistant(async () => {
+      const [cue] = OVER_LIMIT;
+      const seen = script(fake, [() => ({ calls: [{ id: 'att1', name: 'import_theme_draft', args: { attachment: 'file-1' } }] }), () => ({ text: 'That cue is too long.' })]);
+      const chat = await ok(s.teacherA.post(`${API}/chats`, {}));
+      const file = { name: 'loud.theme.json', text: JSON.stringify(withCustomSounds(themeWith('chat-over-file'), cue)) };
+      expect(endOf(await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, { text: 'Save this theme', attachment: file }))).runId)).end).toBe('complete');
+      expect((await ok(s.teacherA.get(`${API}/chats/${chat.id}`))).messages[1].calls.map((c: any) => c.state)).toEqual(['refused']);
+      expect(JSON.stringify(seen[1]!.body.messages.at(-1))).toContain(`sounds.overrides.${cue!.event}`);
+      expect(env.db.select().from(customThemes).all()).toEqual([]);
+    });
+  });
+});
+
+describe('theme cards from before the theme update (S58a, THM-7)', () => {
+  /** The row the purge migration writes; the migration itself is made at the final rebase. */
+  const purge = (at: number) => audit(env.db, { type: 'system', id: null } as never, { action: THEME_PURGE_ACTION, entity: 'custom_theme' }, at);
+
+  it('a waiting card can no longer save its theme and is marked expired; its old preview says "removed" only when the package is not valid any more; a new card works', async () => {
+    await withAssistant(async () => {
+      const good = themeWith('before-update');
+      const stale = { ...themeWith('stale-update'), base: 'no-longer-a-theme' };
+      script(fake, [
+        () => ({ calls: [{ id: 'old1', name: 'preview_theme', args: { package: stale } }] }),
+        () => ({ text: 'Save it?', calls: [{ id: 'old2', name: 'import_theme_draft', args: { package: good } }] }),
+        () => ({ text: 'Again?', calls: [{ id: 'new1', name: 'import_theme_draft', args: { package: good } }] }),
+        () => ({ text: 'Saved.' }),
+      ]);
+      const chat = await ok(s.teacherA.post(`${API}/chats`, {}));
+      const send = async (text: string) => events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, { text }))).runId);
+      const find = async (id: string) => {
+        const m = (await ok(s.teacherA.get(`${API}/chats/${chat.id}`))).messages.find((x: any) => x.calls.some((c: any) => c.id === id));
+        return { url: `${API}/chats/${chat.id}/messages/${m.id}/calls/${id}`, call: m.calls.find((c: any) => c.id === id) };
+      };
+      await send('A theme please');
+      const before = await ok(s.teacherA.get(`${(await find('old1')).url}/theme`));
+      expect(before).toMatchObject({ package: null, removed: false });
+
+      env.clock.advance(1000);
+      const rowId = purge(env.clock.now());
+      try {
+        expect(await ok(s.teacherA.get(`${(await find('old1')).url}/theme`))).toMatchObject({ package: null, removed: true });
+        expect(await ok(s.teacherA.get(`${(await find('old2')).url}/theme`))).toMatchObject({ package: { key: 'before-update' }, removed: false });
+        const refused = await s.teacherA.post((await find('old2')).url, { approve: true });
+        expect(refused.status).toBe(409);
+        expect(reason(refused)).toBe('ASSISTANT_THEME_REMOVED');
+        expect((await find('old2')).call.state).toBe('expired');
+        expect(reason(await s.teacherA.post((await find('old2')).url, { approve: true }))).toBe('ASSISTANT_ALREADY_ANSWERED');
+        expect(env.db.select().from(customThemes).all()).toEqual([]);
+
+        env.clock.advance(1000);
+        expect(endOf(await send('Make it again')).end).toBe('awaiting');
+        await events(s.teacherA, (await ok(s.teacherA.post((await find('new1')).url, { approve: true }))).runId);
+        expect(env.db.select().from(customThemes).all().map((t) => [t.key, t.status])).toEqual([['before-update', 'draft']]);
+      } finally {
+        env.db.delete(auditEvents).where(eq(auditEvents.id, rowId)).run();
+      }
+    });
+  });
+
+  it('the purge SQL also covers a school with nothing to purge but a waiting card (package or attached file)', async () => {
+    await withAssistant(async () => {
+      const pkg = themeWith('only-a-card');
+      script(fake, [() => ({ text: 'Save it?', calls: [{ id: 'only1', name: 'import_theme_draft', args: { attachment: 'file-1' } }] })]);
+      const chat = await ok(s.teacherA.post(`${API}/chats`, {}));
+      await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, { text: 'Save this theme', attachment: { name: 'own.theme.json', text: JSON.stringify(pkg) } }))).runId);
+      const stored = env.db.select({ id: classes.id, theme: classes.theme }).from(classes).all();
+      env.db.update(classes).set({ theme: 'explorer' }).run();
+      env.db.$client.exec(readFileSync(join(ROOT, 'docs', 'design', 's58a-theme-purge.sql'), 'utf8'));
+      const rows = env.db.select().from(auditEvents).where(eq(auditEvents.action, THEME_PURGE_ACTION)).all();
+      try {
+        expect(rows.map((r) => JSON.parse(r.afterJson!))).toEqual([{ to: 'explorer', movedClassIds: [], movedBoard: false, deletedThemes: [] }]);
+        const m = (await ok(s.teacherA.get(`${API}/chats/${chat.id}`))).messages.find((x: any) => x.calls.some((c: any) => c.id === 'only1'));
+        const refused = await s.teacherA.post(`${API}/chats/${chat.id}/messages/${m.id}/calls/only1`, { approve: true });
+        expect([refused.status, reason(refused)]).toEqual([409, 'ASSISTANT_THEME_REMOVED']);
+        expect(env.db.select().from(customThemes).all()).toEqual([]);
+      } finally {
+        env.db.delete(auditEvents).where(eq(auditEvents.action, THEME_PURGE_ACTION)).run();
+        for (const c of stored) env.db.update(classes).set({ theme: c.theme }).where(eq(classes.id, c.id)).run();
+      }
+    });
+  });
+
+  it('the card of an old package that is not valid any more says it was removed', () => {
+    const look = { database: env.db, role: 'teacher' } as never;
+    const args = { package: { ...themeWith('stale-card'), base: 'no-longer-a-theme' } };
+    const rowId = purge(5000);
+    try {
+      expect(changeLines(look, 'import_theme_draft', args, 4999)).toEqual([expect.objectContaining({ key: 'package', kind: 'option', optionKey: 'assistantChat.value.themeRemoved' })]);
+      expect(changeLines(look, 'import_theme_draft', args, 5000)).toEqual([expect.objectContaining({ key: 'package', kind: 'missing' })]);
+    } finally {
+      env.db.delete(auditEvents).where(eq(auditEvents.id, rowId)).run();
+    }
   });
 });
 

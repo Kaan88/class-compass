@@ -184,14 +184,15 @@ export const answerAssistantCall = endpoint({
 /**
  * The theme package of one call (`preview_theme` or `import_theme_draft`), checked again with the theme
  * validator, so the page can show the same preview as Admin → Themes (owner 2026-11-12). The owner's
- * own chat only; nothing is saved. `package` is null when the package has errors (the report says which).
+ * own chat only; nothing is saved. `package` is null when the package has errors (the report says which);
+ * `removed` when it has them because the message is from before the theme update (S58a).
  */
 export const assistantCallTheme = endpoint({
   method: 'GET',
   path: '/api/teacher/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/theme',
   access: 'account',
   input: z.object({ chatId: Id, messageId: Id, callId: z.string().min(1).max(200) }),
-  output: z.object({ report: ThemeReport, package: PackageDto.nullable() }),
+  output: z.object({ report: ThemeReport, package: PackageDto.nullable(), removed: z.boolean() }),
 });
 export const cancelAssistantRun = endpoint({ method: 'POST', path: '/api/teacher/assistant-chat/runs/:runId/cancel', access: 'account', input: z.object({ runId: Id }), output: Ok });
 /** Raw route: `text/event-stream` of `AssistantRunEvent`s after `after`; ends with the `end` event. */

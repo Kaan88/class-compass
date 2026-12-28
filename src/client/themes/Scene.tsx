@@ -93,6 +93,14 @@ export function sceneEdgeClip(side: keyof SceneEdges, outline: readonly SceneEdg
   return `polygon(${[`${outer} 0%`, ...outline.map(([x, y]) => `${edgeX(x)} ${percent(y, SCENE.height)}`), `${outer} 100%`].join(', ')})`;
 }
 
+/** The scene picture a picture theme draws here now: from Balanced, never on a phone; else null (plain). */
+export function useScenePicture(theme?: ThemeKey): string | null {
+  const def = useTheme(theme);
+  const small = useSmallScreen();
+  const level = useDecoLevel(theme);
+  return def.pictures && !small ? slotPicture(def, 'scene.back', level) : null;
+}
+
 /**
  * The scene of the active theme (or of `theme`). `contained`: inside a positioned preview box instead
  * of fixed to the viewport. `documentFlag`: mark `<html data-scene>` while it is shown, so the page
@@ -104,11 +112,11 @@ export function sceneEdgeClip(side: keyof SceneEdges, outline: readonly SceneEdg
 export function ThemeScene({ theme, contained = false, documentFlag = false, picturesOnly = false }: { theme?: ThemeKey; contained?: boolean; documentFlag?: boolean; picturesOnly?: boolean }) {
   const def = useTheme(theme);
   const small = useSmallScreen();
-  const level = useDecoLevel(theme);
+  const scenePicture = useScenePicture(theme);
   // A picture theme never draws the v1 SVG scene layers: its scene is the `scene.back` slot or nothing.
   const layers = def.pictures || picturesOnly ? [] : sceneLayers(def, small);
   const known = !picturesOnly || !theme || def.key === theme;
-  const picture = def.pictures && !small && known ? slotPicture(def, 'scene.back', level) : null;
+  const picture = known ? scenePicture : null;
   const on = layers.length > 0 || picture !== null;
   useEffect(() => {
     if (!documentFlag || typeof document === 'undefined') return;

@@ -75,24 +75,26 @@ export const THEMING_PARTS = {
   palette: ['## Palette design and contrast', '## Theme packages'],
   packages: ['## Theme packages', '## Scenes, frames, ambient and sets'],
   engine: ['## Scenes, frames, ambient and sets', '## Sound'],
+  // S58a: without it the chat had the sound schema but not the events, cue lengths and loudness rules.
+  sound: ['## Sound', '## Celebration'],
 } as const;
 
 /**
  * The theming guide for the chat (S27d, D-196), which has no MCP resources: one part of docs/THEMING.md
  * (palette and contrast with the token table; the package format, SVG allow-list, checklist and the
- * notes for AI agents; scenes, frames, ambient and sets) or a complete example package.
+ * notes for AI agents; scenes, frames, ambient and sets; sound) or a complete example package.
  */
 const readThemingGuide: McpTool = {
   name: 'read_theming_guide',
   description:
-    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, SVG allow-list, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (optional scene, frame, ambient snow or leaves, sets), or "example" with exampleKey (a complete valid package: ocean, peppermint-snow-day, or a built-in theme ' +
+    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, SVG allow-list, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (optional scene, frame, ambient snow or leaves, sets), "sound" (the classroom events, sound parameters, instrument styles, hand-made cues per event and the loudness rules), or "example" with exampleKey (a complete valid package: ocean, peppermint-snow-day, or a built-in theme ' +
     SELECTABLE_THEME_KEYS.join(', ') +
     ') to start from. Use theme_schema for the exact JSON Schema and validate_theme before import_theme_draft. No school data.',
   scope: null,
   role: 'any',
   readOnly: true,
   cost: 1,
-  input: z.object({ part: z.enum(['palette', 'packages', 'engine', 'example']), exampleKey: z.string().max(64).optional() }),
+  input: z.object({ part: z.enum(['palette', 'packages', 'engine', 'sound', 'example']), exampleKey: z.string().max(64).optional() }),
   output: z.union([z.string().meta(pii('none')), z.record(z.string(), z.unknown()).meta(pii('none'))]),
   run: async (env, input) => {
     const { part, exampleKey } = input as { part: keyof typeof THEMING_PARTS | 'example'; exampleKey?: string };

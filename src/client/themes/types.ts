@@ -222,7 +222,7 @@ export interface ThemeDefinition {
   sceneEdges?: SceneEdges;
   /** How each `ambient.sprites` picture moves, by its index (S56c, D-327): across the screen, or slowly up. Left out: across. */
   ambientPaths?: readonly ('drift' | 'rise')[];
-  /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. */
+  /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. A recolour package has its base's `band` with the band picture (S58a). */
   derivedTokens?: Partial<DerivedOnlyColors>;
   /**
    * Set for an imported theme package (S14g): where it came from and its own names. Built-in themes

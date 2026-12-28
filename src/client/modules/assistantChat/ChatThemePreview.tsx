@@ -4,7 +4,8 @@
  * package, checked again by the theme validator (`assistantCallTheme`), and shows the same preview as
  * Admin → Themes (classroom, student page, board, celebration, engine, mascot, sounds, contrast). The
  * package is registered only as a preview (`cc-preview--<key>`), never offered to classes; nothing is
- * saved. A package with errors shows how many instead of a preview.
+ * saved. A package with errors shows how many instead of a preview; one from before the theme update that
+ * is not valid any more says that it was removed (S58a).
  */
 import { useState } from "react";
 import * as C from "../../../shared/contracts/assistantChat.ts";
@@ -22,6 +23,7 @@ type State =
   | { kind: "loading" }
   | { kind: "shown"; themeKey: string }
   | { kind: "invalid"; errors: number }
+  | { kind: "removed" }
   | { kind: "failed"; message: string };
 
 export function ChatThemePreview({ chatId, messageId, callId }: { chatId: string; messageId: string; callId: string }) {
@@ -31,6 +33,7 @@ export function ChatThemePreview({ chatId, messageId, callId }: { chatId: string
     setState({ kind: "loading" });
     try {
       const r = await call(C.assistantCallTheme, { chatId, messageId, callId });
+      if (r.removed) return setState({ kind: "removed" });
       if (!r.package) return setState({ kind: "invalid", errors: r.report.errors.length });
       const key = previewKey(r.package.key);
       if (!registerThemePackage(r.package, "preview", key)) return setState({ kind: "invalid", errors: Math.max(1, r.report.errors.length) });
@@ -53,6 +56,7 @@ export function ChatThemePreview({ chatId, messageId, callId }: { chatId: string
         </div>
       )}
       {state.kind === "invalid" ? <Alert kind="warning">{t("assistantChat.themePreview.invalid", { count: state.errors })}</Alert> : null}
+      {state.kind === "removed" ? <Alert kind="warning">{t("assistantChat.value.themeRemoved")}</Alert> : null}
       {state.kind === "failed" ? <Alert>{state.message}</Alert> : null}
     </div>
   );

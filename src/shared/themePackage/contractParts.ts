@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { THEME_SLUG } from '../themes.ts';
 
-export const THEME_ISSUE_CODES = ['TOO_LARGE', 'NOT_JSON', 'SCHEMA', 'KEY_BUILTIN', 'CONTRAST', 'SOUND', 'SVG', 'MASCOT_POSES_SAME', 'ART_FROM_BASE', 'SILENT', 'SCRIM_DEFAULT', 'MASCOT_FROM_UNUSED'] as const;
+export const THEME_ISSUE_CODES = ['TOO_LARGE', 'NOT_JSON', 'SCHEMA', 'KEY_BUILTIN', 'CONTRAST', 'SOUND', 'SVG', 'MASCOT_POSES_SAME', 'ART_FROM_BASE', 'SILENT', 'SCRIM_DEFAULT', 'MASCOT_FROM_UNUSED', 'HUE', 'TILE_LEFT_OUT', 'RECOLOUR_ONLY'] as const;
 export type ThemeIssueCode = (typeof THEME_ISSUE_CODES)[number];
 
 export const ThemeSlug = z.string().regex(THEME_SLUG, 'a slug: 3-32 lower-case letters, digits and single hyphens, starting with a letter');
