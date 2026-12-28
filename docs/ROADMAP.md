@@ -916,7 +916,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] Purge migration (classes, hall board, packages, Assistant chat drafts) with one conditional audit row; offline cache dropped; going back to an older build simulated (`tests/server/theme-purge.test.ts`, `migration-0056.test.ts`, `theme-rollback.test.ts`, `assistant-chat-themes.test.ts`, `tests/client/offline-classroom.test.ts`)
 - [x] `DEFAULT_THEME = 'explorer'`; recolour package schema with its warnings in EN and TR; SVG path and v1 frames deleted; seeds; the `harbour` example; the check for removed names in `npm run build`
 - [x] Windows visual baselines regenerated after looking at each diff (new: `classroom-harbour-en` and `classroom-explorer-simple-en`; the pictures of the deleted themes are gone, on Linux too)
-- [ ] Linux visual baselines regenerated (CI `visual_update`, see S58b)
+- [x] Linux visual baselines regenerated (2026-12-28, GitHub run 52372062894 on `ace70166`: 18 changed and 4 new pictures, looked at beside the Windows ones; of the long report only the top, its height is the same)
 - [x] The full browser suite on the finished branch in one run, on Windows (`92c5c195`, 2026-12-28: 304 passed, 5 skipped, 0 failed; four of the skipped are phone-only tests that passed in the mobile project)
 - [ ] `lesson-auto-end.spec.ts` on Windows: the fifth skipped one, which skips itself after 20:00 Istanbul time; still to be run earlier in the day
 - [ ] The full browser suite on the finished branch in one run, on Linux
@@ -931,7 +931,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] The changed Turkish guide pages read by a Turkish-speaking teacher
 - [ ] Switchover on the test site
 - [ ] Switchover on production (owner's word, outside school hours, backup and package dump first)
-- [ ] Linux visual baseline through the CI `visual_update` workflow after the push
+- [x] Linux visual baseline through the CI `visual_update` workflow after the push of the branch (see S58a)
 
 **S59 Format v2 and storage** (D-342, D-343)
 - [ ] Bundles and `.cctheme`, `theme_assets`, revisions and publish, the picture route, worker cache; built-ins re-expressed with no visible change; backup drill
