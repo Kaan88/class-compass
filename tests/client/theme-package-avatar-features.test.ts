@@ -16,7 +16,7 @@ import { packageColors, validateThemePackage } from '../../src/shared/themePacka
 
 const EXAMPLES = join(import.meta.dirname, '..', '..', 'docs', 'examples');
 const example = (file: string) => JSON.parse(readFileSync(join(EXAMPLES, file), 'utf8')) as Record<string, any>;
-const ocean = () => example('ocean.theme.json');
+const harbour = () => example('harbour.theme.json');
 
 describe('avatar features in the theme package validator (D-173)', () => {
   it('checks the tokens the faces are drawn with, on every catalogue colour and skin tone', () => {
@@ -33,8 +33,7 @@ describe('avatar features in the theme package validator (D-173)', () => {
       expect(contrastFailures(def.colors, def.avatar), def.key).toEqual([]);
     }
     const files = readdirSync(EXAMPLES).filter((f) => f.endsWith('.theme.json'));
-    expect(files).toContain('ocean.theme.json');
-    expect(files).toContain('peppermint-snow-day.theme.json');
+    expect(files).toContain('harbour.theme.json');
     for (const file of files) {
       const pkg = example(file);
       expect(avatarFeatureFailures(packageColors(pkg as never)), file).toEqual([]);
@@ -45,7 +44,7 @@ describe('avatar features in the theme package validator (D-173)', () => {
   });
 
   it('reports a face that is lost on a dark avatar body: a mid-grey rim leaves the dark ink without contrast on navy', () => {
-    const pkg = ocean();
+    const pkg = harbour();
     pkg.colors['avatar-ink'] = '#1d2033';
     pkg.colors['avatar-white'] = '#8a90a0';
     pkg.colors['avatar-navy'] = '#4a5aa0';
@@ -64,7 +63,7 @@ describe('avatar features in the theme package validator (D-173)', () => {
   });
 
   it('reports ink that does not stand out from its rim, and a face lost on the darkest skin tone', () => {
-    const pkg = ocean();
+    const pkg = harbour();
     pkg.colors['avatar-ink'] = '#4a4f5c';
     pkg.colors['avatar-white'] = '#6e7380';
     pkg.colors['avatar-skin-12'] = '#5b3a2a';
@@ -75,7 +74,7 @@ describe('avatar features in the theme package validator (D-173)', () => {
   });
 
   it('a package that only darkens one avatar colour still passes while the white rim reads on it', () => {
-    const pkg = ocean();
+    const pkg = harbour();
     pkg.colors['avatar-navy'] = '#0b0f2a';
     expect(validateThemePackage(pkg).report.errors).toEqual([]);
     const colors = packageColors(pkg as never) as ThemeColors;

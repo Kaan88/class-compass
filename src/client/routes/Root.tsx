@@ -17,7 +17,6 @@ import { ThemeAmbient } from '../themes/Ambient.tsx';
 import { useKeepPictures } from '../themes/keepPictures.ts';
 import { ThemeScene } from '../themes/Scene.tsx';
 import { SurfaceTexture } from '../themes/SurfaceTexture.tsx';
-import { FrameDocumentFlags } from '../ui/Frame.tsx';
 import { AvatarDirectoryProvider } from '../avatars/AvatarDirectory.tsx';
 
 /**
@@ -47,7 +46,6 @@ export function RootLayout() {
       <ThemeBackdrop />
       {classScreen ? <ThemeAmbient /> : null}
       {classScreen ? <SurfaceTexture /> : null}
-      <FrameDocumentFlags />
       <AvatarDirectoryProvider enabled={me?.role === 'teacher'}>
         <Outlet />
       </AvatarDirectoryProvider>

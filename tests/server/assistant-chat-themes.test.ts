@@ -30,6 +30,7 @@ import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mc
 import { ASSISTANT_ATTACHMENT_MAX_BYTES, withAttachment } from '../../src/shared/assistantChat.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
 import { PACKAGE_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import { SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
 import { scopesForRole, TEACHER_SCOPES } from '../../src/shared/mcp.ts';
 import { FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
 import { lastToolResult, script } from '../assistant-fake.ts';
@@ -40,9 +41,9 @@ import { CUSTOM_CUES, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const API = '/api/teacher/assistant-chat';
-const ocean = JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
+const harbour = JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, any>;
 /** A valid package with its own key and names (fictional). */
-const themeWith = (key: string, en = 'Autumn Leaves', tr = 'Sonbahar Yaprakları') => ({ ...ocean, key, name: { en, tr } });
+const themeWith = (key: string, en = 'Autumn Leaves', tr = 'Sonbahar Yaprakları') => ({ ...harbour, key, name: { en, tr } });
 
 let env: TestEnv;
 let s: School;
@@ -217,7 +218,7 @@ describe('theme drafts in the chat (D-196)', () => {
       const lines = Object.fromEntries(card.changes.map((l: any) => [l.key, l]));
       expect(lines.themeKey.value).toBe('chat-autumn');
       expect(lines.themeName.items).toEqual(['EN: Autumn Leaves', 'TR: Sonbahar Yaprakları']);
-      expect(lines.themeBase).toMatchObject({ kind: 'option', optionKey: `theme.${ocean.base}` });
+      expect(lines.themeBase).toMatchObject({ kind: 'option', optionKey: `theme.${harbour.base}` });
       expect(lines.themeNext.optionKey).toBe('assistantChat.value.themeNext.teacher');
       expect(lines.package).toBeUndefined();
       expect(env.db.select().from(customThemes).all()).toEqual([]);
@@ -239,7 +240,7 @@ describe('theme drafts in the chat (D-196)', () => {
   it('Preview theme (owner 2026-11-12): the owner gets a call’s validated package; a package with errors gives the report; nothing is saved; others get 404', async () => {
     await withAssistant(async () => {
       const pkg = themeWith('chat-preview', 'Preview Pines', 'Önizleme Çamları');
-      const bad = { ...themeWith('chat-preview-bad'), colors: { ...ocean.colors, text: '#ffffff', surface: '#ffffff' } };
+      const bad = { ...themeWith('chat-preview-bad'), colors: { ...harbour.colors, text: '#ffffff', surface: '#ffffff' } };
       script(fake, [
         () => ({ text: 'Here it is.', calls: [{ id: 'pv1', name: 'preview_theme', args: { package: pkg } }, { id: 'pv2', name: 'preview_theme', args: { package: bad } }, { id: 'v1', name: 'validate_theme', args: { package: pkg } }] }),
         () => ({ text: 'Shall I save it?', calls: [{ id: 'imp9', name: 'import_theme_draft', args: { package: JSON.stringify(pkg) } }] }),
@@ -269,7 +270,7 @@ describe('theme drafts in the chat (D-196)', () => {
 
   it('an invalid package gets no card (the model gets the errors); enable, list, export and delete are not tools of a teacher', async () => {
     await withAssistant(async () => {
-      const bad = { ...themeWith('chat-bad'), colors: { ...ocean.colors, text: '#ffffff', surface: '#ffffff' } };
+      const bad = { ...themeWith('chat-bad'), colors: { ...harbour.colors, text: '#ffffff', surface: '#ffffff' } };
       const seen = script(fake, [
         () => ({
           calls: [
@@ -393,7 +394,7 @@ describe('an attached package over a sound limit (S58a, THM-7)', () => {
 });
 
 describe('theme cards from before the theme update (S58a, THM-7)', () => {
-  /** The row the purge migration writes; the migration itself is made at the final rebase. */
+  /** The row the purge migration (0056) writes. */
   const purge = (at: number) => audit(env.db, { type: 'system', id: null } as never, { action: THEME_PURGE_ACTION, entity: 'custom_theme' }, at);
 
   it('a waiting card can no longer save its theme and is marked expired; its old preview says "removed" only when the package is not valid any more; a new card works', async () => {
@@ -446,7 +447,7 @@ describe('theme cards from before the theme update (S58a, THM-7)', () => {
       await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, { text: 'Save this theme', attachment: { name: 'own.theme.json', text: JSON.stringify(pkg) } }))).runId);
       const stored = env.db.select({ id: classes.id, theme: classes.theme }).from(classes).all();
       env.db.update(classes).set({ theme: 'explorer' }).run();
-      env.db.$client.exec(readFileSync(join(ROOT, 'docs', 'design', 's58a-theme-purge.sql'), 'utf8'));
+      env.db.$client.exec(readFileSync(join(ROOT, 'drizzle', '0056_s58_theme_purge.sql'), 'utf8'));
       const rows = env.db.select().from(auditEvents).where(eq(auditEvents.action, THEME_PURGE_ACTION)).all();
       try {
         expect(rows.map((r) => JSON.parse(r.afterJson!))).toEqual([{ to: 'explorer', movedClassIds: [], movedBoard: false, deletedThemes: [] }]);
@@ -536,8 +537,10 @@ describe('a file attached to a message (D-196)', () => {
       // Fictional students: a given name only one of the teacher's students has, and another teacher's student.
       await addStudent(s.teacherA, s.c3a.id, { fullName: 'Deniz Yıldızcan' });
       await addStudent(s.teacherB, s.c3b.id, { fullName: 'Ece Kurgu' });
-      const pepper = JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8')) as Record<string, any>;
-      const pkg = { ...pepper, key: 'deniz-snow', name: { en: 'Deniz Snow Day', tr: 'Deniz Kar Günü' }, description: { en: 'Made with Ece in mind.', tr: 'Ece için yapıldı.' } };
+      // Big, as a hand-made package is: 20 notes in every cue but the tap (S58a: a package has no drawings).
+      const notes = Array.from({ length: 20 }, (_, i) => ({ freq: 400 + i * 5, at: i * 50, dur: 40, type: 'sine', gain: 0.05 }));
+      const sounds = { ...harbour.sounds, overrides: Object.fromEntries(SOUND_EVENTS.filter((e) => e !== 'tap').map((e) => [e, notes])) };
+      const pkg = { ...harbour, sounds, key: 'deniz-snow', name: { en: 'Deniz Snow Day', tr: 'Deniz Kar Günü' }, description: { en: 'Made with Ece in mind.', tr: 'Ece için yapıldı.' } };
       const file = JSON.stringify(pkg, null, 2);
       expect(file.length).toBeGreaterThan(30_000);
       const seen = script(fake, [
@@ -564,12 +567,44 @@ describe('a file attached to a message (D-196)', () => {
       await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages/${holder.id}/calls/att1`, { approve: true }))).runId);
       const row = env.db.select().from(customThemes).where(eq(customThemes.key, 'deniz-snow')).get()!;
       expect(row).toMatchObject({ status: 'draft', createdBy: s.ayse.id });
-      // Saved exactly as attached: labels and the scene untouched.
+      // Saved exactly as attached: labels and sounds untouched.
       expect(row.packageJson.name).toEqual({ en: 'Deniz Snow Day', tr: 'Deniz Kar Günü' });
       expect(row.packageJson.description).toEqual({ en: 'Made with Ece in mind.', tr: 'Ece için yapıldı.' });
-      expect(row.packageJson.scene).toEqual(pepper.scene);
+      expect(row.packageJson.sounds).toEqual(sounds);
       // The stored call holds only the reference; the provider never got the package back.
       expect(JSON.stringify(seen.map((r) => r.body))).not.toContain('Deniz');
+    });
+  });
+
+  it('while student data is off, no error about an attached file quotes a student’s name or number (S58a)', async () => {
+    await withAssistant(async () => {
+      await addStudent(s.teacherA, s.c3a.id, { fullName: 'Zeynep Karaca', studentNumber: '48213' });
+      const valid = themeWith('names-inside');
+      const files: Record<string, { text: string; code: string }> = {
+        'an unknown field': { text: JSON.stringify({ ...valid, 'Zeynep Karaca 48213': 1 }), code: 'SCHEMA' },
+        'an unknown field in a part, cut in the detail': { text: JSON.stringify({ ...valid, shape: { ...harbour.shape, [`${'x '.repeat(86)}Zeynep Karaca 48213`]: 1 } }), code: 'SCHEMA' },
+        'the text of an old drawing': { text: JSON.stringify({ ...valid, base: 'ocean', art: { tile: { viewBox: '0 0 10 10', svg: '<text>Zeynep Karaca 48213</text>' } } }), code: 'BASE_REMOVED' },
+        'a base, cut in the message': { text: JSON.stringify({ ...valid, base: `${'x '.repeat(26)}Zeynep Karaca 48213` }), code: 'BASE_REMOVED' },
+        'broken JSON': { text: '[{"name": Zeynep Karaca, "no": 48213}]', code: 'NOT_JSON' },
+        'JSON broken at its end': { text: '{"name": "Zeynep Karaca", "no": 48213', code: 'NOT_JSON' },
+      };
+      for (const [what, file] of Object.entries(files)) {
+        const args = { attachment: 'file-1' };
+        const seen = script(fake, [
+          () => ({ calls: [{ name: 'validate_theme', args }, { name: 'preview_theme', args }] }),
+          () => ({ calls: [{ id: 'leak1', name: 'import_theme_draft', args }] }),
+          () => ({ text: 'It has errors.' }),
+        ]);
+        const chat = await ok(s.teacherA.post(`${API}/chats`, {}));
+        await events(s.teacherA, (await ok(s.teacherA.post(`${API}/chats/${chat.id}/messages`, { text: 'Check my theme', attachment: { name: 'mine.theme.json', text: file.text } }))).runId);
+        const answers = (seen[2]!.body.messages as Array<{ role: string; content: string }>).filter((m) => m.role === 'tool').map((m) => m.content);
+        expect(answers, what).toHaveLength(3);
+        for (const a of answers.slice(0, 2)) expect(a, what).toContain(`"${file.code}"`);
+        expect(answers[2], what).toContain('Not done: the theme package has');
+        // Not a part of the name either: a cut one would pass the filter.
+        expect(JSON.stringify(seen.map((r) => r.body)), what).not.toMatch(/Zey|Karac|48213/u);
+      }
+      expect(env.db.select().from(customThemes).all()).toEqual([]);
     });
   });
 

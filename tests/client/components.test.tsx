@@ -17,7 +17,7 @@ import { StudentCard } from '../../src/client/ui/Students.tsx';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { SensitiveGate } from '../../src/client/routes/Lock.tsx';
 import { en, tr } from '../messages.ts';
-import { drawnKey, THEME_KEYS } from '../../src/shared/themes.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
 
 const path = { current: '/teacher/students' };
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -38,23 +38,21 @@ describe('ThemeProvider', () => {
   });
 
   it.each(THEME_KEYS)('applies the %s theme: data-theme on the subtree, its complete token block in the stylesheet, its slots in context', (theme) => {
-    // A hidden skeleton is drawn under a key of its own (S56g, D-321).
-    const key = drawnKey(theme);
     installThemeStyles(document);
     function Probe() {
       return <span data-testid="probe">{useTheme().key}</span>;
     }
     render(
-      <ThemeProvider theme={key} testId="scope">
+      <ThemeProvider theme={theme} testId="scope">
         <Probe />
       </ThemeProvider>,
     );
     const scope = screen.getByTestId('scope');
-    expect(scope.getAttribute('data-theme')).toBe(key);
-    expect(screen.getByTestId('probe').textContent).toBe(key);
+    expect(scope.getAttribute('data-theme')).toBe(theme);
+    expect(screen.getByTestId('probe').textContent).toBe(theme);
 
     const css = document.getElementById(STYLE_ELEMENT_ID)?.textContent ?? '';
-    const start = css.indexOf(`[data-theme='${key}'] {`);
+    const start = css.indexOf(`[data-theme='${theme}'] {`);
     expect(start).toBeGreaterThanOrEqual(0);
     const block = css.slice(start, css.indexOf('}', start));
     for (const [name, value] of themeTokens(THEMES[theme])) expect(block).toContain(`${name}: ${value};`);

@@ -2,7 +2,7 @@
  * The loudness model against the real chain (S21a, D-173; THM-5, D-145): the SoundManager's own code
  * runs in Chromium on an OfflineAudioContext, so every cue goes through the browser's real
  * DynamicsCompressor, makeup gain and soft ceiling, and the rendered samples are compared with the
- * model `outputPeakDb(playedPeak(cue), volume)`. Every event of every built-in theme, of the Snow Day
+ * model `outputPeakDb(playedPeak(cue), volume)`. Every event of every built-in theme, of the Harbour
  * example and of every sound style at volume 80 and 100 (S21a review: both sides of the model):
  * - a tap, on a chain built for it (the first sound of a page) and on a settled one, peaks within
  *   0.35 dB of the model (a very short tap under it) and between −12 and −6 dBFS (the S17b review
@@ -105,13 +105,13 @@ const TAP_UNDER = (spec: SoundSpec) => {
   return shortest < 50 ? 1.6 : shortest < 70 ? 1 : 0.35;
 };
 
-const snow = JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8')) as { sounds: Parameters<typeof makeSoundPack>[0] & { overrides?: Partial<ThemeSoundPack> } };
-const { overrides: snowOverrides, ...snowParams } = snow.sounds;
+const harbour = JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as { sounds: Parameters<typeof makeSoundPack>[0] & { overrides?: Partial<ThemeSoundPack> } };
+const { overrides: harbourOverrides, ...harbourParams } = harbour.sounds;
 
-/** The packs a class can hear: the built-in themes, the Snow Day example and every style. */
+/** The packs a class can hear: the built-in themes, the Harbour example and every style. */
 const PACKS: Array<[string, ThemeSoundPack]> = [
   ...THEME_LIST.map((t): [string, ThemeSoundPack] => [t.key, t.sounds!]),
-  ['peppermint-snow-day', makeSoundPack(snowParams, snowOverrides ?? {})],
+  ['harbour', makeSoundPack(harbourParams, harbourOverrides ?? {})],
   ...SOUND_STYLES.map((style): [string, ThemeSoundPack] => [`${style} (sine, gain 0.1)`, makeSoundPack({ root: 523, wave: 'sine', style, gain: 0.1 })]),
   ['tones (square, low root, gain 0.12)', makeSoundPack({ root: 160, wave: 'square', gain: 0.12, tempo: 1.6 })],
 ];

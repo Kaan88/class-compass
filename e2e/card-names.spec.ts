@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { THEME_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login } from './helpers.ts';
 
 const SIZES = [
@@ -82,7 +82,7 @@ function nameProblems(page: Page) {
 }
 
 test('in every theme no name meets the star tag or the avatar, and every card is in view', async ({ page, browser }) => {
-  test.setTimeout(60_000 + SELECTABLE_THEME_KEYS.length * 90_000);
+  test.setTimeout(60_000 + THEME_KEYS.length * 90_000);
   const adminCtx = await browser.newContext();
   const admin = await adminCtx.newPage();
   await login(admin, 'admin');
@@ -100,7 +100,7 @@ test('in every theme no name meets the star tag or the avatar, and every card is
     const rule = ((await api(page, 'GET', `/api/teacher/contexts/${c3a.id}/class-points/rules`)).body.rules as Array<{ id: string; value: number }>).find((r) => r.value > 0)!;
     // A total on every card, so every card has its tag.
     await send(page, { type: 'classPoints.give', contextId: c3a.id, lessonId, payload: { contextId: c3a.id, lessonId, ruleId: rule.id, ruleValue: rule.value, studentIds: students.map((s) => s.id) } });
-    for (const key of SELECTABLE_THEME_KEYS) {
+    for (const key of THEME_KEYS) {
       expect((await api(admin, 'PATCH', `/api/admin/classes/${c3a.classId}`, { theme: key })).status, key).toBe(200);
       for (const { width, height, scale } of SIZES) {
         const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The picker tile of a picture theme shows one of its own pictures in a corner (S57b, D-332; THM-2, THM-3). */
+/** The picker tile of a theme shows one of its own pictures in a corner (S57b, D-332; THM-2, THM-3). */
 import { cleanup, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,21 +31,19 @@ describe('the corner picture of a picker tile', () => {
 
   it('is the theme’s corner accent, decorative', () => {
     const img = show(THEMES.deepsea)!;
-    expect(img.getAttribute('src')).toBe(pictures!['frame.cornerAccent']);
+    expect(img.getAttribute('src')).toBe(pictures['frame.cornerAccent']);
     expect([img.alt, img.getAttribute('aria-hidden'), img.dataset.crop]).toEqual(['', 'true', undefined]);
   });
 
   it('is a crop of the scene when the theme has no corner accent, and nothing without either', () => {
     const img = show({ ...THEMES.deepsea, pictures: { ...pictures, 'frame.cornerAccent': undefined } })!;
-    expect(img.getAttribute('src')).toBe(pictures!['scene.back']);
+    expect(img.getAttribute('src')).toBe(pictures['scene.back']);
     expect(img.dataset.crop).toBe('');
     cleanup();
-    expect(show({ ...THEMES.deepsea, pictures: { 'mascot.idle': pictures!['mascot.idle'] } })).toBeNull();
+    expect(show({ ...THEMES.deepsea, pictures: { 'mascot.idle': pictures['mascot.idle'] } })).toBeNull();
   });
 
-  it('is only on the compact tile, and never on a drawn theme', () => {
+  it('is only on the compact tile', () => {
     expect(show(THEMES.deepsea, false)).toBeNull();
-    cleanup();
-    expect(show(THEMES.classroom)).toBeNull();
   });
 });

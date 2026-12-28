@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 /**
- * S56g (D-321; THM-2, THM-3): the school imported a theme under a key that is now a built-in's, and the
- * built-in is still a hidden skeleton. The client draws the stored package and never the skeleton: before
- * the package has loaded and without a connection the default theme, as for any imported theme. The loader
- * and the stylesheet are the ones every entry installs (classroom, student page, board, scorer). The same
- * key once its built-in is finished: theme-key-finished.test.tsx. Fictional data only.
+ * An imported theme on the client (D-158, S56g; THM-2, THM-3): before the package has loaded and without a connection
+ * the default theme is drawn, then the package. The loader and the stylesheet are the ones every entry installs
+ * (classroom, student page, board, scorer). A package under a built-in's key: theme-key-builtin.test.tsx.
+ * Fictional data only.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,16 +16,15 @@ import { allThemesCss, installThemeStyles } from '../../src/client/themes/css.ts
 import { previewKey, registerThemePackage, resetThemeLoader } from '../../src/client/themes/custom.tsx';
 import { getCustomTheme, pickerThemes, removeCustomTheme, THEMES, themeOf } from '../../src/client/themes/registry.ts';
 import { ThemePicker } from '../../src/client/ui/ThemePreview.tsx';
-import { DEFAULT_THEME, drawnKey, isSkeletonTheme } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 import { en, tr } from '../messages.ts';
 
-vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'strawberry-milk', 'skeleton'));
 vi.mock('@tanstack/react-router', async (load) => ({ ...(await load<typeof import('@tanstack/react-router')>()), useSearch: () => ({}) }));
 const { ClassesPage } = await import('../../src/client/routes/admin/School.tsx');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 
-const KEY = 'strawberry-milk';
-const PACKAGE: Record<string, any> = { ...(JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>), key: KEY, name: { en: 'Our milk', tr: 'Bizim süt' } };
+const KEY = 'our-milk';
+const PACKAGE: Record<string, any> = { ...(JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, any>), key: KEY, name: { en: 'Our milk', tr: 'Bizim süt' } };
 const PACKAGE_BG = PACKAGE.colors.bg as string;
 
 /** What the server answers, by path; `packages`: the enabled ones. */
@@ -101,9 +99,8 @@ async function editorPreview(themeAvailable: boolean) {
 const pageBg = () => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim().toLowerCase();
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
-describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', () => {
-  it('a screen shows the default theme until the package has loaded, then the package, never the skeleton', async () => {
-    expect(isSkeletonTheme(KEY)).toBe(true);
+describe('an imported theme (D-158, S56g)', () => {
+  it('a screen shows the default theme until the package has loaded, then the package', async () => {
     let arrive: (r: Response) => void = () => undefined;
     publicPackage = () => new Promise((r) => (arrive = r));
     installThemeStyles();
@@ -113,14 +110,13 @@ describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', (
     expect(asked).toEqual([`/api/themes/custom/${KEY}`]);
     expect(themeOf(KEY).key).toBe(DEFAULT_THEME);
     expect(pageBg()).toBe(THEMES[DEFAULT_THEME].colors.bg);
-    arrive(json(PACKAGE, 200, { etag: '"strawberry-milk-1"' }));
+    arrive(json(PACKAGE, 200, { etag: '"our-milk-1"' }));
     await vi.waitFor(() => expect(getCustomTheme(KEY)).toBeDefined());
     expect(themeOf(KEY).custom?.labels.name.en).toBe('Our milk');
     expect(pageBg()).toBe(PACKAGE_BG);
-    expect(pageBg()).not.toBe(THEMES[KEY].colors.bg);
   });
 
-  it('without a connection a cached class list shows the default theme, not the skeleton', async () => {
+  it('without a connection a cached class list shows the default theme', async () => {
     publicPackage = () => Promise.reject(new TypeError('Failed to fetch'));
     installThemeStyles();
     act(() => setDisplay({ theme: KEY }));
@@ -130,12 +126,11 @@ describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', (
     expect(pageBg()).toBe(THEMES[DEFAULT_THEME].colors.bg);
   });
 
-  it('the stylesheet has one block for the key, the package’s; the skeleton has its own drawn key', () => {
+  it('the stylesheet has a block for the key once the package is there', () => {
     const blocks = (key: string) => allThemesCss().split(`[data-theme='${key}'] {`).length - 1;
-    expect([blocks(KEY), blocks(drawnKey(KEY))]).toEqual([0, 1]);
+    expect(blocks(KEY)).toBe(0);
     registerThemePackage(PACKAGE, 'enabled');
-    expect([blocks(KEY), blocks(drawnKey(KEY))]).toEqual([1, 1]);
-    expect(themeOf(drawnKey(KEY)).colors).toBe(THEMES[KEY].colors);
+    expect(blocks(KEY)).toBe(1);
   });
 
   it('pickers offer it once, under its own name, while the server offers it; not at all without a package', async () => {
@@ -154,7 +149,6 @@ describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', (
     const { preview } = await editorPreview(true);
     await vi.waitFor(() => expect(preview().dataset.theme).toBe(KEY));
     expect(preview().textContent).toContain('Our milk');
-    expect(preview().textContent).not.toContain(en['theme.strawberry-milk']);
   });
 
   it('the class editor previews the default theme when the key cannot be used, like the note above it', async () => {

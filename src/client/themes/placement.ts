@@ -1,7 +1,6 @@
 /**
  * The measuring side of the placement engine (S56c, D-326; THM-8): where text and controls are on the
  * screen right now. The geometry is `domain/themePlacement.ts`; `TopBand`, `Celebration` and `Ambient` draw.
- * Only picture themes use it: a v1 theme measures nothing.
  */
 import type { Rect } from '../../domain/themePlacement.ts';
 import { drawsAt, SLOTS, type DecoLevel, type SpriteSlot } from '../../shared/themePackage/slots.ts';
@@ -35,12 +34,12 @@ const CONTROL = 'button, a[href], input, select, textarea, [role="button"]';
 /**
  * The elements of `root` that show text or are a control. The top bar's solid blocks grow into the free
  * space between them, so the band asks for the boxes of what is in them. A control counts whole; an icon
- * outside a control counts too. The theme's own decoration in the bar (frame, band) does not.
+ * outside a control counts too. The theme's own band picture in the bar does not.
  */
 export function contentElements(root: Element): Element[] {
   const out: Element[] = [];
   const walk = (el: Element) => {
-    if (el.matches('.cc-frame, .cc-top-band')) return;
+    if (el.matches('.cc-top-band')) return;
     const ownText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
     if (ownText || el.matches(CONTROL) || el instanceof SVGElement || el instanceof HTMLImageElement) out.push(el);
     else for (const c of el.children) walk(c);
@@ -105,5 +104,5 @@ export function watchLayout(root: Element, targets: () => Iterable<Element>, mea
 /** The trusted pictures of a sprite slot that the level draws ([] when the slot is empty: plain, D-320). */
 export function slotSprites(def: ThemeDefinition, slot: SpriteSlot, level: DecoLevel): readonly string[] {
   if (!drawsAt(SLOTS[slot].level, level)) return [];
-  return (def.pictures?.[slot] ?? []).filter(isTrustedPictureUrl).slice(0, SLOTS[slot].count);
+  return (def.pictures[slot] ?? []).filter(isTrustedPictureUrl).slice(0, SLOTS[slot].count);
 }

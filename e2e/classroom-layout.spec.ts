@@ -25,7 +25,7 @@ import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { THEME_KEYS } from '../src/shared/themes.ts';
 import { api, closeDock, ensurePin, login, openDock, PIN, type DockPanel } from './helpers.ts';
 
 const MODULES = ['routines', 'attendance', 'counters', 'secretStudents', 'assistant', 'grouping', 'homework', 'goals', 'achievements', 'lessonGoals'] as const;
@@ -33,7 +33,7 @@ type Module = (typeof MODULES)[number];
 /** The modules that are on in a class+subject nobody changed: Lesson goals is opt-in (S25d, D-188). */
 const DEFAULT_ON = MODULES.filter((m) => m !== 'lessonGoals');
 /** Every theme a class can choose: a new one is checked as soon as it can be chosen. */
-const THEMES = SELECTABLE_THEME_KEYS;
+const THEMES = THEME_KEYS;
 /** The board box (dashboard slot key) of each module that has one. */
 const BOX_OF: Partial<Record<Module, string>> = { routines: 'routine', attendance: 'attendance', counters: 'counters', secretStudents: 'secret', assistant: 'assistant', grouping: 'groups', homework: 'homework', achievements: 'achievements', lessonGoals: 'lessonGoal' };
 

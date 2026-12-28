@@ -30,7 +30,7 @@ describe('scaffold planning (in memory)', () => {
 
   it('refuses existing modules and themes', () => {
     expect(() => planModule(workspace(ROOT), 'counters')).toThrow(/already/);
-    expect(() => planTheme(workspace(ROOT), 'animals')).toThrow(/already exists/);
+    expect(() => planTheme(workspace(ROOT), 'deepsea')).toThrow(/already exists/);
   });
 
   it('plans module and theme edits without touching the disk', () => {
@@ -100,7 +100,9 @@ describe('scaffold scripts in a temporary project copy', () => {
       'tests/server/demoWidget.test.ts',
       'src/client/themes/demoTheme/index.ts',
       'src/client/themes/demoTheme/tokens.ts',
-      'src/client/themes/demoTheme/art.tsx',
+      'src/client/themes/demoTheme/pictures.ts',
+      'src/client/themes/demoTheme/acceptance.ts',
+      'src/client/themes/demoTheme/pictures/scene.back.webp',
       'tests/client/theme-demoTheme.test.ts',
       'src/shared/i18n/de.ts',
       'src/shared/i18n/areas/staff/de.ts',

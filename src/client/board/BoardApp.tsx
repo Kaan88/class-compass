@@ -363,17 +363,22 @@ export function BoardApp({ token }: { token: string | null }) {
   const gone = useCallback(() => setPhase('gone'), []);
   const { board, live } = useLiveBoard(phase === 'ready', gone);
   const locale: Locale = board?.language ?? 'en';
+  // Nothing of a theme is drawn before the board says which one it has: it would be the default theme's pictures,
+  // loaded for nothing (S58a). A message without a board stands on the default theme.
+  const [themeKnown, setThemeKnown] = useState(false);
   // A layout effect: the theme is set before the podium below celebrates in the same render (S56c, D-326).
   useLayoutEffect(() => {
     readTestSignal(board);
-    if (board) setDisplay({ theme: board.theme, locale: board.language, classSounds: board.sound, classAnimations: true });
+    if (!board) return;
+    setDisplay({ theme: board.theme, locale: board.language, classSounds: board.sound, classAnimations: true });
+    setThemeKnown(true);
   }, [board]);
   useIdleCursor();
   return (
     <I18nProvider locale={locale}>
-      {board ? <ThemeScene theme={board.theme} picturesOnly documentFlag /> : null}
-      <ThemeBackdrop />
-      <Inner phase={phase} board={board} live={live} />
+      {board ? <ThemeScene theme={board.theme} documentFlag /> : null}
+      {themeKnown || phase === 'gone' || phase === 'retry' ? <ThemeBackdrop /> : null}
+      <Inner phase={phase} board={themeKnown ? board : null} live={live} />
       <CelebrationLayer />
     </I18nProvider>
   );

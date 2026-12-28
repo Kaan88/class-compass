@@ -5,7 +5,6 @@
  * Origin: docs/ASSETS.md.
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import type { MascotPictures } from '../mascots/index.tsx';
 import ambientBow from './pictures/ambient.sprites.0.webp';
 import ambientHeart from './pictures/ambient.sprites.1.webp';
 import ambientTwinkle from './pictures/ambient.sprites.2.webp';
@@ -30,10 +29,8 @@ import sceneStrip from './pictures/scene.strip.webp';
 import texture from './pictures/texture.webp';
 import topBand from './pictures/topBand.webp';
 
-/** Luma the rabbit singer, by pose. */
-export const LUMA_PICTURES: MascotPictures = { idle: lumaIdle, cheer: lumaCheer, thinking: lumaThinking, celebrate: lumaCelebrate, sleepy: lumaSleepy };
-
 export const pictures = {
+  // Luma the rabbit singer, by pose.
   'mascot.idle': lumaIdle,
   'mascot.cheer': lumaCheer,
   'mascot.thinking': lumaThinking,

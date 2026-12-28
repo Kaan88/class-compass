@@ -6,14 +6,14 @@
  * - the texture is on the cards at Full only, and never in print or forced colours; axe clean on the board;
  * - print of the board and of a report: no scene, pattern or texture;
  * - the hall board and the scorer show the scene at their level, with every text on a surface; the hall board
- *   still fits without scrolling; no scene on a phone.
+ *   still fits without scrolling; no scene on a phone; both load their own theme's pattern only (S58a).
  * Fictional demo data only; the links made here are revoked and the module switch is put back.
  */
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { api, ensurePin, login } from './helpers.ts';
-import { drawPictureTheme } from './pictureFixture.ts';
+import { drawPictureTheme, slotOfBuiltFile } from './pictureFixture.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const DISPLAY = { viewport: { width: 1536, height: 703 }, deviceScaleFactor: 1.25, hasTouch: true, reducedMotion: 'reduce' } as const;
@@ -261,5 +261,39 @@ test('the hall board and the scorer show the scene, every text on a surface', as
     await api(admin, 'POST', `/api/admin/speakers/displays/${boardLink.id}/revoke`);
     await api(admin, 'POST', `/api/admin/speakers/scorers/${scorerLink.id}/revoke`);
     if (!wasOn) await api(admin, 'PUT', policy, { availability: 'disabled' });
+  }
+});
+
+test('the hall board and the scorer load the pattern of their own theme only, never the default theme’s (S58a)', async ({ page: admin, browser }) => {
+  await login(admin, 'admin');
+  const policy = '/api/admin/module-policies/superSpeakers';
+  const speakers = (await api(admin, 'GET', '/api/admin/speakers')).body as { enabled: boolean; settings: { theme: string } };
+  expect((await api(admin, 'PUT', policy, { availability: 'enabled' })).status).toBe(200);
+  const label = `Pattern ${randomUUID().slice(0, 8)}`;
+  const boardLink = (await api(admin, 'POST', '/api/admin/speakers/displays', { label })).body as { id: string; url: string };
+  const scorerLink = (await api(admin, 'POST', '/api/admin/speakers/scorers', { label })).body as { id: string; url: string };
+  try {
+    expect((await api(admin, 'PUT', '/api/admin/speakers/settings', { theme: 'football' })).status).toBe(200);
+    for (const [url, shown] of [[boardLink.url, 'board'], [scorerLink.url, 'scorer-welcome']] as const) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+      const page = await ctx.newPage();
+      const patterns: string[] = [];
+      page.on('request', (r) => {
+        if (slotOfBuiltFile(r.url()) === 'pattern') patterns.push(new URL(r.url()).pathname);
+      });
+      await page.goto(url);
+      await expect(page.getByTestId(shown)).toBeVisible();
+      await expect(page.getByTestId('theme-pattern')).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'football');
+      await expect.poll(() => patterns.length, shown).toBeGreaterThan(0);
+      const own = await page.evaluate(() => /url\("([^"]+)"\)/u.exec(getComputedStyle(document.documentElement).getPropertyValue('--cc-pic-pattern'))![1]!);
+      expect([...new Set(patterns)], shown).toEqual([own]);
+      await ctx.close();
+    }
+  } finally {
+    await api(admin, 'PUT', '/api/admin/speakers/settings', { theme: speakers.settings.theme });
+    await api(admin, 'POST', `/api/admin/speakers/displays/${boardLink.id}/revoke`);
+    await api(admin, 'POST', `/api/admin/speakers/scorers/${scorerLink.id}/revoke`);
+    if (!speakers.enabled) await api(admin, 'PUT', policy, { availability: 'disabled' });
   }
 });

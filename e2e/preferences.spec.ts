@@ -77,11 +77,11 @@ test('theme is chosen per class and applied in the classroom', async ({ browser 
     const row = admin.getByRole('row', { name: /3-B/ });
     await row.getByRole('button', { name: 'Edit' }).click();
     const dialog = admin.getByRole('dialog');
-    await dialog.getByTestId('theme-option-classroom').click();
-    await expect(dialog.getByTestId('theme-option-classroom')).toHaveAttribute('aria-checked', 'true');
-    await expect(dialog.getByTestId('theme-preview-classroom').first()).toBeVisible(); // live preview
+    await dialog.getByTestId('theme-option-football').click();
+    await expect(dialog.getByTestId('theme-option-football')).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.getByTestId('theme-preview-football').first()).toBeVisible(); // live preview
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(row).toContainText('Colourful classroom');
+    await expect(row).toContainText('Football Day');
 
     await login(teacher, 'english');
     await ensurePin(teacher);
@@ -90,13 +90,13 @@ test('theme is chosen per class and applied in the classroom', async ({ browser 
     await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'explorer');
     await expect(teacher.getByTestId('class-banner-class')).toHaveText('3-A');
     await teacher.getByRole('button', { name: /3-B · English/ }).click();
-    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'classroom');
+    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'football');
     await expect(teacher.getByTestId('class-banner-class')).toHaveText('3-B');
   } finally {
     // Restore the demo theme so the run is repeatable.
     const classes = await api(admin, 'GET', '/api/admin/classes');
     const c3b = classes.body.classes.find((c: { name: string }) => c.name === '3-B');
-    if (c3b) await api(admin, 'PATCH', `/api/admin/classes/${c3b.id}`, { theme: 'animals' });
+    if (c3b) await api(admin, 'PATCH', `/api/admin/classes/${c3b.id}`, { theme: 'deepsea' });
     await adminCtx.close();
     await teacherCtx.close();
   }

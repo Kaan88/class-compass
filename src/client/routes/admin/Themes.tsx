@@ -6,7 +6,7 @@
  * server stores with) → Preview (built on this page from the checked package, under a preview key, so
  * the live theme never changes) → Save as draft → Enable. A package with errors cannot be saved; fix
  * the file (or the text here) and check again. Nothing on this page runs CSS or markup from a package:
- * colours, presets and numbers become tokens, art goes through the SVG sanitiser and `SvgTree`.
+ * colours, presets and numbers become tokens, and every picture is the base theme's.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
@@ -16,9 +16,9 @@ import type { MessageKey } from '../../../shared/i18n/index.ts';
 import '../../../shared/i18n/areas/theming.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
 import { OPTION_NAMES } from '../../../shared/avatars.ts';
-import { builtinWins, DEFAULT_THEME, isThemeKey } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, isThemeKey } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
-import { PACKAGE_LIMITS, SCENE_LIMITS } from '../../../shared/themePackage/limits.ts';
+import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { drawsAt, SLOTS } from '../../../shared/themePackage/slots.ts';
 import { ApiError, call } from '../../lib/api.ts';
 import { errorText } from '../../lib/errors.ts';
@@ -28,11 +28,10 @@ import { showToast } from '../../lib/toast.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { CelebrationPreview } from '../../themes/Celebration.tsx';
 import { AVAILABLE_THEMES_KEY, packageFromDefinition, previewKey, registerThemePackage } from '../../themes/custom.tsx';
-import { motionMode, playThemeSound, SELECTABLE_THEMES, ThemeProvider, themeOf, useTheme, useThemeLabels } from '../../themes/index.tsx';
+import { motionMode, playThemeSound, THEME_LIST, ThemeProvider, themeOf, useThemeLabels } from '../../themes/index.tsx';
 import { ThemeAmbient, type AmbientMode } from '../../themes/Ambient.tsx';
 import { ThemeScene, useScenePicture } from '../../themes/Scene.tsx';
-import { FrameOverlay } from '../../ui/Frame.tsx';
-import { useOutline } from '../../ui/OutlineFrame.tsx';
+import { OutlineFrame, useOutline } from '../../ui/OutlineFrame.tsx';
 import { customThemesVersion, getCustomTheme, removeCustomTheme, subscribeCustomThemes } from '../../themes/registry.ts';
 import { ILLUSTRATIONS, MASCOT_POSES, SOUND_EVENTS, type ThemeDefinition } from '../../themes/types.ts';
 import { Button } from '../../ui/Button.tsx';
@@ -42,7 +41,7 @@ import { Alert } from '../../ui/Feedback.tsx';
 import { TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconFile, IconPlay, IconTrash, IconUpload } from '../../ui/icons.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
-import { Mascot, ThemeBackdrop, ThemeDecoration, ThemeIllustration } from '../../ui/Mascot.tsx';
+import { Mascot, ThemeBackdrop, ThemeIllustration } from '../../ui/Mascot.tsx';
 import { Avatar, CounterBar, StudentCard, StudentGrid } from '../../ui/Students.tsx';
 import { ThemePreview } from '../../ui/ThemePreview.tsx';
 import { ADMIN } from './Admin.tsx';
@@ -94,9 +93,6 @@ export function IssueText({ issue }: { issue: Issue }) {
         limit: str('limit'),
       });
       break;
-    case 'SVG':
-      text = t('themes.issue.SVG', { reason: t(`themes.svgReason.${str('reason')}` as MessageKey), detail: str('detail') });
-      break;
     case 'CONTRAST': {
       // Avatar faces (D-173): neither the ink nor its rim reads on a body; the tokens stay as they are.
       // Avatar initials: the circles are named in the admin's language (big or small, and the hue).
@@ -124,11 +120,8 @@ export function IssueText({ issue }: { issue: Issue }) {
     case 'KEY_BUILTIN':
       text = t('themes.issue.KEY_BUILTIN', { key: str('key') });
       break;
-    case 'ART_FROM_BASE':
-      text = t('themes.issue.ART_FROM_BASE', { items: str('items'), base: str('base') });
-      break;
-    case 'MASCOT_FROM_UNUSED':
-      text = t('themes.issue.MASCOT_FROM_UNUSED', { theme: str('theme') });
+    case 'BASE_REMOVED':
+      text = t('themes.issue.BASE_REMOVED', { base: str('base'), keys: str('keys') });
       break;
     case 'HUE':
       text = p.grey ? t('themes.issue.HUE_GREY', { a: str('a'), b: str('b') }) : t('themes.issue.HUE', { a: str('a'), b: str('b'), degrees: str('degrees'), min: str('min') });
@@ -138,9 +131,6 @@ export function IssueText({ issue }: { issue: Issue }) {
       text = t(tile === 'texture' ? 'themes.issue.TILE_LEFT_OUT_TEXTURE' : tile === 'topBand' ? 'themes.issue.TILE_LEFT_OUT_BAND' : 'themes.issue.TILE_LEFT_OUT', { base: str('base') });
       break;
     }
-    case 'RECOLOUR_ONLY':
-      text = t('themes.issue.RECOLOUR_ONLY', { field: str('field') });
-      break;
     default:
       text = t(`themes.issue.${issue.code}` as MessageKey);
   }
@@ -154,37 +144,6 @@ export function IssueText({ issue }: { issue: Issue }) {
         </>
       ) : null}
     </>
-  );
-}
-
-/**
- * The scene's size against its limits (S17a review; AdminPreview.dc.html "Checks"): the whole scene,
- * then each layer against the per-layer limits, so an administrator sees how close a layer is.
- */
-function SceneStats({ stats }: { stats: Report['stats'] }) {
-  const { t, locale } = useI18n();
-  if (!stats.sceneLayers) return null;
-  const num = new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-GB', { maximumFractionDigits: 1 });
-  const kb = (bytes: number) => num.format(Math.max(0.1, Math.round((bytes / 1024) * 10) / 10));
-  const limitKb = num.format(SCENE_LIMITS.svgMaxBytes / 1024);
-  const limitNodes = num.format(SCENE_LIMITS.svgMaxNodes);
-  return (
-    <div className="cc-stack" data-testid="theme-report-scene">
-      <p className="cc-theme-report__scene">
-        {t('themes.report.scene', { count: stats.sceneLayers, kb: kb(stats.sceneBytes), nodes: num.format(stats.sceneNodes), limitKb, limitNodes })}
-      </p>
-      {stats.sceneLayerStats.length ? (
-        <ul className="cc-theme-issues">
-          {stats.sceneLayerStats.map((l, i) => (
-            <li key={i} data-layer={i + 1}>
-              {l.nodes === null
-                ? t('themes.report.sceneLayerBad', { n: i + 1, kb: kb(l.bytes), limitKb })
-                : t('themes.report.sceneLayer', { n: i + 1, kb: kb(l.bytes), limitKb, nodes: num.format(l.nodes), limitNodes })}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
   );
 }
 
@@ -217,7 +176,6 @@ function ReportView({ report }: { report: Report }) {
           </ul>
         </>
       ) : null}
-      <SceneStats stats={report.stats} />
     </section>
   );
 }
@@ -229,11 +187,10 @@ function ReportView({ report }: { report: Report }) {
  */
 function ClassroomSample({ motion }: { motion: AmbientMode }) {
   const { t } = useI18n();
-  const def = useTheme();
   const framed = useOutline() !== null;
   const picture = useScenePicture() !== null;
   return (
-    <div className="cc-theme-sample cc-stack" data-testid="theme-sample-classroom" data-scene={def.scene || picture ? '' : undefined}>
+    <div className="cc-theme-sample cc-stack" data-testid="theme-sample-classroom" data-scene={picture ? '' : undefined}>
       <ThemeScene contained />
       <ThemeBackdrop />
       <ThemeAmbient contained motion={motion} />
@@ -242,7 +199,7 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
         <strong className="cc-theme-sample__title">{t('themes.preview.className')}</strong>
       </div>
       <div className="cc-lesson-box cc-theme-sample__box" data-box="routine" data-cc-framed={framed ? '' : undefined}>
-        <FrameOverlay surface="boardBoxes" boxKey="routine" />
+        <OutlineFrame boxKey="routine" />
         <div className="cc-card cc-stack cc-theme-sample__card">
           <strong>{t('themes.preview.sampleRoutine')}</strong>
           <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} pieces />
@@ -369,17 +326,21 @@ function Facts({ id, title, rows }: { id: string; title: string; rows: Array<[st
   );
 }
 
-/** The same three blocks for a picture theme or a package that recolours one (S58a): its level, whose pictures, its frame. */
-function PictureBlocks({ def }: { def: ThemeDefinition }) {
-  const { t } = useI18n();
+/**
+ * What the theme asks of the engine (S17a, S58a): its decoration level and whose pictures it shows, its frame, its
+ * background animation and its sets. Only what is drawn at that level: at Calm there is no frame and no animation.
+ */
+function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string }) {
+  const { t, locale } = useI18n();
   const none = t('themes.engine.none');
-  const level = def.level ?? 'calm';
-  const { trim = null, trimOn = [], cornerAccent = null, edge } = def.outline ?? {};
+  const { level, sets } = def;
+  const list = (items: string[]) => (items.length ? items.join(', ') : none);
+  const { trim = null, trimOn = [], cornerAccent = null, edge } = (drawsAt('balanced', level) ? def.outline : undefined) ?? {};
   const on = (what: string, places: string[]) => (places.length ? `${what} (${places.join(', ')})` : none);
   const boxes = (keys: NonNullable<ThemeDefinition['outline']>['trimOn']) => keys.map((b) => t(`themes.engine.box.${b}`));
-  const drifts = Boolean(def.pictures?.['ambient.sprites']?.length) && drawsAt(SLOTS['ambient.sprites'].level, level);
+  const drifts = Boolean(def.pictures['ambient.sprites']?.length) && drawsAt(SLOTS['ambient.sprites'].level, level);
   return (
-    <>
+    <div className="cc-theme-engine">
       <Facts
         id="scene"
         title={t('themes.engine.scene')}
@@ -402,74 +363,6 @@ function PictureBlocks({ def }: { def: ThemeDefinition }) {
         }
       />
       <Facts id="ambient" title={t('themes.engine.ambient')} rows={[[t('themes.engine.ambient.preset'), drifts ? t('theming.slot.ambient') : none]]} />
-    </>
-  );
-}
-
-/** What the theme asks of the engine: scene, frames, ambient, sets (mockup AdminPreview.dc.html). */
-function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string }) {
-  const { t, locale } = useI18n();
-  const none = t('themes.engine.none');
-  const scene = def.scene;
-  const frame = def.frame;
-  const ambient = def.ambient && def.ambient.preset !== 'none' ? def.ambient : null;
-  const sets = def.sets;
-  const list = (items: string[]) => (items.length ? items.join(', ') : none);
-  return (
-    <div className="cc-theme-engine">
-      {def.pictures ? (
-        <PictureBlocks def={def} />
-      ) : (
-        <>
-          <Facts
-            id="scene"
-            title={t('themes.engine.scene')}
-            rows={
-              scene
-                ? [
-                    [
-                      t('themes.engine.scene.layers'),
-                      <ol key="l" className="cc-theme-engine__layers">
-                        {scene.layers.map((l, i) => (
-                          <li key={i}>{t('themes.engine.scene.layer', { n: i + 1, fit: t(`themes.engine.fit.${l.fit}`), anchor: t(`themes.engine.anchor.${l.anchor}`) })}</li>
-                        ))}
-                      </ol>,
-                    ],
-                    [t('themes.engine.scene.opacity'), String(scene.opacity)],
-                    [t('themes.engine.scene.smallScreens'), t(`themes.engine.small.${scene.smallScreens}`)],
-                  ]
-                : [[t('themes.engine.scene.layers'), none]]
-            }
-          />
-          <Facts
-            id="frame"
-            title={t('themes.engine.frame')}
-            rows={
-              frame
-                ? [
-                    [t('themes.engine.frame.edge'), t(`themes.engine.edge.${frame.edge}`)],
-                    [t('themes.engine.frame.trim'), frame.trim === 'none' ? none : `${t(`themes.engine.trim.${frame.trim}`)} (${list(frame.trimOn.map((b) => t(`themes.engine.box.${b}`)))})`],
-                    [t('themes.engine.frame.corners'), t(`themes.engine.corners.${frame.corners}`)],
-                    [t('themes.engine.frame.apply'), list(frame.apply.map((s) => t(`themes.engine.surface.${s}`)))],
-                  ]
-                : [[t('themes.engine.frame.edge'), none]]
-            }
-          />
-          <Facts
-            id="ambient"
-            title={t('themes.engine.ambient')}
-            rows={
-              ambient
-                ? [
-                    [t('themes.engine.ambient.preset'), t(`themes.engine.ambientPreset.${ambient.preset}`)],
-                    [t('themes.engine.ambient.details'), t('themes.engine.ambient.value', { count: ambient.density, speed: t(`themes.engine.speed.${ambient.speed}`), size: t(`themes.engine.size.${ambient.size}`) })],
-                    [t('themes.engine.ambient.still'), t('themes.engine.ambient.stillValue')],
-                  ]
-                : [[t('themes.engine.ambient.preset'), none]]
-            }
-          />
-        </>
-      )}
       <Facts
         id="sets"
         title={t('themes.engine.sets')}
@@ -553,7 +446,6 @@ export function ThemePackagePreview({
         {t(motion === 'full' ? 'themes.preview.motionNoteOn' : 'themes.preview.motionNoteOff')}
       </p>
       <ThemeProvider theme={def.key} className="cc-theme-preview-area cc-stack" testId={`theme-preview-area-${def.key}`}>
-        <ThemeDecoration size={140} />
         <div className="cc-theme-preview-grid">
           {section('class-board', t('themes.preview.classroom'), <ClassroomSample motion={motion} />)}
           {section('student', t('themes.preview.student'), <StudentSample />)}
@@ -808,7 +700,7 @@ export function ThemesPage() {
           {t('themes.builtin.heading')}
         </h2>
         <ul className="cc-theme-catalogue">
-          {SELECTABLE_THEMES.map((def) => (
+          {THEME_LIST.map((def) => (
             <li key={def.key} className="cc-stack">
               <ThemePreview theme={def.key} compact />
               <div className="cc-row">
@@ -853,7 +745,7 @@ export function ThemesPage() {
                     </span>
                   ) : null}
                   {/* S56g (D-321): a finished built-in theme has taken this key; the package can only be exported or deleted. */}
-                  {builtinWins(r.key) ? (
+                  {isThemeKey(r.key) ? (
                     <span className="cc-muted" style={{ display: 'block' }} data-testid={`theme-builtin-key-${r.key}`}>
                       {t('themes.builtinKey')}
                     </span>
@@ -874,7 +766,7 @@ export function ThemesPage() {
                   <Button size="small" onPress={() => void showPreview(r.key)}>
                     {t('themes.action.preview')}
                   </Button>
-                  {builtinWins(r.key) ? null : r.status === 'enabled' ? (
+                  {isThemeKey(r.key) ? null : r.status === 'enabled' ? (
                     <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                       {t('themes.action.disable')}
                     </Button>
@@ -906,7 +798,7 @@ export function ThemesPage() {
           focusRequest={previewFocus}
           actions={linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
-              {builtinWins(linked.key) ? (
+              {isThemeKey(linked.key) ? (
                 <span className="cc-muted">{t('themes.builtinKey')}</span>
               ) : (
                 <Button size="small" variant="primary" onPress={() => void enableLinked(linked)} data-testid="theme-preview-enable">

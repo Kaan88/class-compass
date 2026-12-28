@@ -5,7 +5,7 @@
  * fail loudly when an anchor is missing, so a changed registry layout never yields a half-applied
  * scaffold. See docs/EXTENDING.md.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 export interface Change {
@@ -13,6 +13,8 @@ export interface Change {
   path: string;
   kind: 'create' | 'update';
   content: string;
+  /** A file that is copied as it is (a picture): its source, relative to the project root; `content` is empty. */
+  from?: string;
 }
 
 export interface CliOptions {
@@ -71,6 +73,14 @@ export function workspace(root: string) {
       if (pending.has(rel) || existsSync(join(root, rel))) throw new Error(`${rel} already exists`);
       pending.set(rel, { path: rel, kind: 'create', content });
     },
+    /** Copies every file of `from` into the new folder `to`, byte by byte (pictures). */
+    copyFolder(from: string, to: string) {
+      for (const name of readdirSync(join(root, from))) {
+        const rel = `${to}/${name}`;
+        if (pending.has(rel) || existsSync(join(root, rel))) throw new Error(`${rel} already exists`);
+        pending.set(rel, { path: rel, kind: 'create', content: '', from: `${from}/${name}` });
+      }
+    },
     /** Inserts `text` right before the first occurrence of `anchor` (after `after`, when given). */
     insertBefore(rel: string, anchor: string, text: string, after?: string) {
       const src = read(rel);
@@ -99,7 +109,8 @@ export function apply(root: string, changes: readonly Change[], dryRun: boolean)
     for (const c of changes) {
       const abs = join(root, c.path);
       mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, c.content);
+      if (c.from) copyFileSync(join(root, c.from), abs);
+      else writeFileSync(abs, c.content);
     }
   }
   return lines.join('\n');

@@ -329,12 +329,16 @@ function assertUniqueClassName(db: Db, yearId: string, name: string, exceptId?: 
   if (clash) throw conflict('A class with this name already exists in this school year', { reason: 'DUPLICATE_CLASS_NAME' });
 }
 
-export function createClass(ctx: RequestContext, input: In<typeof C.createClass>) {
+/**
+ * `keepTheme` (the year rollover, D-158): `input.theme` is another class's stored choice, copied as it is, also when
+ * it is an imported theme that is switched off now. Screens show the default until it is enabled again, as before.
+ */
+export function createClass(ctx: RequestContext, input: In<typeof C.createClass>, { keepTheme = false }: { keepTheme?: boolean } = {}) {
   return tx(ctx.db, () => {
     assertYearWritable(ctx.db, input.schoolYearId);
     const name = normaliseName(input.name);
     assertUniqueClassName(ctx.db, input.schoolYearId, name);
-    if (input.theme !== undefined) assertThemeUsable(ctx.db, input.theme);
+    if (input.theme !== undefined && !keepTheme) assertThemeUsable(ctx.db, input.theme);
     const now = ctx.now();
     const row: ClassRow = {
       id: newId(),

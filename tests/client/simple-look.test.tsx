@@ -1,12 +1,9 @@
 // @vitest-environment jsdom
 /**
  * Simple look on the client (S56f, D-330, THM-7): `setDisplay({ simpleLook })` marks <html> with
- * `data-deco="simple"` (the value S56a's D-323 names); the Display switch shows only for a picture theme until S58a (an old theme or an
- * imported package draws the same at every level, so the switch would do nothing for it), and saving
- * it sends `simpleLook` through `setClassDisplay`. Fictional data only.
+ * `data-deco="simple"` (the value S56a's D-323 names); the Display switch shows for every theme (S58a: built-in and
+ * imported ones all have pictures and a level), and saving it sends `simpleLook` through `setClassDisplay`. Fictional data only.
  */
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -16,7 +13,6 @@ import { defaultStudentPageSettings, effectivePage } from '../../src/shared/stud
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { getDisplay, setDisplay } from '../../src/client/lib/display.ts';
 import { THEMES, removeCustomTheme, setCustomTheme } from '../../src/client/themes/registry.ts';
-import { simpleLookApplies } from '../../src/client/themes/simpleLook.ts';
 import type { ThemeDefinition } from '../../src/client/themes/types.ts';
 import { en } from '../messages.ts';
 
@@ -47,8 +43,8 @@ const { ClassesPage } = await import('../../src/client/routes/admin/School.tsx')
 const { StudentPageSettingsPage } = await import('../../src/client/routes/teacher/StudentPageSettings.tsx');
 
 const PICTURE_KEY = 'simple-look-fixture';
-/** A stand-in picture theme: S56a gives definitions a `pictures` map; the switch only asks whether one is there. */
-const pictureTheme = { ...THEMES.explorer, key: PICTURE_KEY, pictures: { 'scene.back': '/assets/scene-back.webp' } } as ThemeDefinition;
+/** A stand-in for an imported theme. */
+const pictureTheme: ThemeDefinition = { ...THEMES.explorer, key: PICTURE_KEY };
 
 afterEach(() => {
   cleanup();
@@ -95,20 +91,13 @@ describe('Simple look display state (THM-7, D-330)', () => {
 });
 
 describe('Simple look switch (THM-7, D-330)', () => {
-  it('applies to finished picture themes only until S58a: not to an old theme or a hidden skeleton', () => {
-    const isPictureTheme = (key: string) => existsSync(join(import.meta.dirname, '../../src/client/themes', key, 'pictures.ts'));
-    for (const key of THEME_KEYS) expect(simpleLookApplies(THEMES[key]), key).toBe(isPictureTheme(key));
-    expect([simpleLookApplies(THEMES.deepsea), simpleLookApplies(THEMES.animals)]).toEqual([true, false]);
-    expect(simpleLookApplies(pictureTheme)).toBe(true);
-  });
-
-  it('is hidden on Class settings for an old theme', () => {
-    wrap(<ClassDisplaySection ctx={ctx('animals', false)} hasClip={false} />);
+  it.each([...THEME_KEYS, 'animals'])('shows on Class settings for %s, also for a class still stored on a removed theme (S58a)', (key) => {
+    wrap(<ClassDisplaySection ctx={ctx(key, false)} hasClip={false} />);
     expect(screen.getByRole('switch', { name: en['classDisplay.animations'] })).toBeTruthy();
-    expect(simpleSwitch()).toBeNull();
+    expect(simpleSwitch()).toBeTruthy();
   });
 
-  it('shows for a picture theme with its hint and its state, and saves simpleLook', async () => {
+  it('shows for an imported theme with its hint and its state, and saves simpleLook', async () => {
     setCustomTheme(pictureTheme);
     wrap(<ClassDisplaySection ctx={ctx(PICTURE_KEY, false)} hasClip={false} />);
     const sw = simpleSwitch();
@@ -166,16 +155,15 @@ const saveEditor = async (dialog: HTMLElement) => {
 };
 
 describe('Simple look in the administrator\'s class editor (THM-7, D-330)', () => {
-  it('has no switch for an old theme, and saving another field does not send the hidden value', async () => {
-    const dialog = await openEditor('animals', true);
-    expect(within(dialog).getByRole('switch', { name: en['classes.animations'] })).toBeTruthy();
-    expect(within(dialog).queryByRole('switch', { name: en['classDisplay.simpleLook'] })).toBeNull();
+  it('saving another field of a class with Simple look on does not send the value', async () => {
+    const dialog = await openEditor('explorer', true);
+    expect((within(dialog).getByRole('switch', { name: en['classDisplay.simpleLook'] }) as HTMLInputElement).checked).toBe(true);
     const body = await saveEditor(dialog);
     expect(body.classId).toBe(CLASS);
     expect(body.simpleLook).toBeUndefined();
   });
 
-  it('shows the switch for a picture theme and sends the value only when it was changed', async () => {
+  it('shows the switch for an imported theme and sends the value only when it was changed', async () => {
     setCustomTheme(pictureTheme);
     const dialog = await openEditor(PICTURE_KEY, false);
     const sw = within(dialog).getByRole('switch', { name: en['classDisplay.simpleLook'] }) as HTMLInputElement;
@@ -184,7 +172,7 @@ describe('Simple look in the administrator\'s class editor (THM-7, D-330)', () =
     expect((await saveEditor(dialog)).simpleLook).toBe(true);
   });
 
-  it('a picture theme whose switch is left alone keeps a value a teacher set meanwhile', async () => {
+  it('an imported theme whose switch is left alone keeps a value a teacher set meanwhile', async () => {
     setCustomTheme(pictureTheme);
     const dialog = await openEditor(PICTURE_KEY, true);
     expect((within(dialog).getByRole('switch', { name: en['classDisplay.simpleLook'] }) as HTMLInputElement).checked).toBe(true);
@@ -214,17 +202,12 @@ function mountPanel(theme: string, simpleLook: boolean) {
 }
 
 describe('Simple look on the Student page panel (THM-7, D-330)', () => {
-  it('shows the class value read-only for a picture theme', async () => {
+  it('shows the class value read-only', async () => {
     setCustomTheme(pictureTheme);
     const panel = await mountPanel(PICTURE_KEY, true);
     const term = within(panel).getByText(en['studentPage.simpleLook']);
     expect(term.tagName).toBe('DT');
     expect(term.nextElementSibling?.textContent).toBe(en['common.on']);
     expect(within(panel).queryByRole('switch', { name: en['studentPage.simpleLook'] })).toBeNull();
-  });
-
-  it('has no Simple look line for an old theme', async () => {
-    const panel = await mountPanel('animals', true);
-    expect(within(panel).queryByText(en['studentPage.simpleLook'])).toBeNull();
   });
 });

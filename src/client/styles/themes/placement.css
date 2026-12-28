@@ -7,7 +7,7 @@
  * of them names two classes.
  */
 
-/* At Full a picture theme's top bar has a fill token of its own (the surface colour unless a built-in sets it): the
+/* At Full a theme's top bar has a fill token of its own (the surface colour unless a built-in sets it): the
    ground of the band picture. Calm and Balanced draw no band and keep the surface. */
 .cc-topbar.cc-classroom-bar[data-band-fill] {
   background: var(--cc-band);
@@ -30,11 +30,8 @@
   display: none;
 }
 
-/* ------------------------------------------------------------------ celebration of a picture theme */
+/* ------------------------------------------------------------------ celebration */
 .cc-celebration.cc-celebration--picture {
-  display: block;
-  padding: 0;
-  background: transparent;
   /* It comes once and goes once (`data-leaving`), however many celebrations it shows meanwhile. */
   animation: cc-celebration-in 170ms ease-in 1 both;
 }
@@ -143,7 +140,6 @@
   animation: none;
 }
 .cc-celebration-preview.cc-celebration-preview--picture {
-  display: block;
   min-height: 18rem;
 }
 

@@ -129,7 +129,7 @@ const explorer: ReviewPatchJson = {
   },
 };
 
-/** Strawberry Milk (S56b; brief 4.1 and the art notes). Colours, type and shadows are the skeleton's own (S56g, D-322). */
+/** Strawberry Milk (S56b; brief 4.1 and the art notes). Colours, type and shadows are the theme's own (D-322). */
 const strawberryMilk: ReviewPatchJson = {
   shape: { radius: '22px', radiusSm: '14px', radiusButton: '14px', radiusStudent: '14px' },
   outline: {
@@ -171,7 +171,7 @@ export const FIXTURES: Record<string, ReviewPatchJson> = { deepsea, explorer, 's
 
 /**
  * The phone rows of the themes that have no fixture yet (S56d, D-328): only the student page's pictures, over the
- * skeleton's own palette, with the strip values to start from. Each S57 stage replaces its line with the theme itself.
+ * theme's own palette, with the strip values to start from. Each S57 stage replaces its line with the theme itself.
  */
 const phoneOnly = (folder: string, name: string, strip: Pick<ReviewPatchJson, 'stripStrength' | 'stripPosition'> = {}): ReviewPatchJson => ({
   pictures: { ...poses(folder, name), 'scene.strip': art(`_strip/${folder}.webp`), pattern: art(`${folder}/pattern-tile.png`) },

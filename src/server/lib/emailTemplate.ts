@@ -39,7 +39,7 @@ export interface RenderedEmail {
   headers?: Record<string, string>;
 }
 
-const ACCENT = '#2f5bd3'; // Default Class Compass theme, fixed here for email clients (D-316).
+const ACCENT = '#305f4d'; // The default theme's accent (Explorer, D-339), fixed here for email clients (D-316). White on it, and it on white, is 7.3:1.
 const INK = '#17213b';
 const MUTED = '#46536d';
 const BACKGROUND = '#eef2f9';

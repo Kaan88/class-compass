@@ -5,7 +5,7 @@
  * Every screen is compared with a committed picture (e2e/visual-baselines/<platform>/<project>/) at
  * the real classroom display size (1536×703 at pixel ratio 1.25, project `display`) and on a 375×812
  * phone (project `phone`): sign-in, the teacher's Today menu, the classroom board in each built-in
- * theme and in the Snow Day example package, the student page, the avatar picture editor, the admin
+ * theme, in the Harbour example package and with Simple look on (S58a), the student page, the avatar picture editor, the admin
  * home, the Super Speakers board and a report; in English, plus one Turkish screen per area.
  *
  * Stable by construction: the server and the browser run at the same fixed moment (E2E_FIXED_NOW;
@@ -19,13 +19,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, drawSkeleton, ensurePin, login, PIN, putClassTheme, studentLinkUrl, withVoices } from './helpers.ts';
+import { THEME_KEYS } from '../src/shared/themes.ts';
+import { api, ensurePin, login, PIN, putClassTheme, studentLinkUrl, withVoices } from './helpers.ts';
 
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
 const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
-const SNOW = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
-const SNOW_KEY = 'peppermint-snow-day';
+const HARBOUR = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
+const HARBOUR_KEY = 'harbour';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 type Locale = 'en' | 'tr';
@@ -161,28 +161,28 @@ test('report of 3-B English (en)', async ({ page }) => {
 });
 
 // ------------------------------------------------------------------------------------------ classroom board
-const boards: Array<{ theme: string; lang: Locale }> = [...THEME_KEYS.map((theme) => ({ theme, lang: 'en' as const })), { theme: SNOW_KEY, lang: 'en' }, { theme: 'explorer', lang: 'tr' }];
+/** `simple`: the class switch Simple look, which draws any theme at Calm (S56f, D-330). */
+const boards: Array<{ theme: string; lang: Locale; simple?: boolean }> = [...THEME_KEYS.map((theme) => ({ theme, lang: 'en' as const })), { theme: HARBOUR_KEY, lang: 'en' }, { theme: 'explorer', lang: 'tr' }, { theme: 'explorer', lang: 'en', simple: true }];
 
-for (const { theme, lang } of boards) {
-  test(`classroom board, ${theme} (${lang})`, async ({ page, browser }) => {
+for (const { theme, lang, simple = false } of boards) {
+  test(`classroom board, ${theme}${simple ? ', Simple look' : ''} (${lang})`, async ({ page, browser }) => {
     const admin = await device(browser);
     let teacherRestore: () => Promise<void> = async () => undefined;
     let languageRestore: () => Promise<void> = async () => undefined;
     let ctx3a: Ctx | null = null;
     try {
       await login(admin.page, 'admin');
-      if (theme === SNOW_KEY) {
-        if ((await api(admin.page, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200) await api(admin.page, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY });
-        expect((await api(admin.page, 'POST', '/api/admin/themes', { source: SNOW })).status).toBe(200);
-        expect((await api(admin.page, 'POST', `/api/admin/themes/${SNOW_KEY}/enable`)).status).toBe(200);
+      if (theme === HARBOUR_KEY) {
+        if ((await api(admin.page, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200) await api(admin.page, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, { confirm: HARBOUR_KEY });
+        expect((await api(admin.page, 'POST', '/api/admin/themes', { source: HARBOUR })).status).toBe(200);
+        expect((await api(admin.page, 'POST', `/api/admin/themes/${HARBOUR_KEY}/enable`)).status).toBe(200);
       }
       teacherRestore = await signInAs(page, 'english', lang);
       await ensurePin(page);
       ctx3a = await context3A(page);
       languageRestore = await class3ALanguage(page, ctx3a.classId, lang);
-      // A hidden skeleton (S56g, D-321) is drawn from its class list; its pair is replaced by its S57 stage.
       await putClassTheme(admin.page, ctx3a.classId, theme);
-      await drawSkeleton(page, theme);
+      if (simple) expect((await api(page, 'PUT', `/api/teacher/classes/${ctx3a.classId}/display`, { simpleLook: true })).status).toBe(200);
       await endActiveLessons(page);
       pinServerClock();
       const started = await api(page, 'POST', '/api/commands', {
@@ -193,15 +193,17 @@ for (const { theme, lang } of boards) {
       await page.getByRole('button', { name: /3-A · (English|İngilizce)/u }).first().click();
       await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
       await expect(page.locator('.cc-student-card').first()).toBeVisible();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
-      await snap(page, `classroom-${theme}-${lang}`);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page.locator('html')).toHaveAttribute('data-deco', simple ? 'simple' : 'theme');
+      await snap(page, `classroom-${theme}${simple ? '-simple' : ''}-${lang}`);
     } finally {
       await endActiveLessons(page).catch(() => undefined);
       await unlock(page);
+      if (simple && ctx3a) await api(page, 'PUT', `/api/teacher/classes/${ctx3a.classId}/display`, { simpleLook: false });
       await languageRestore();
       await teacherRestore();
       if (ctx3a) await api(admin.page, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: 'explorer' }).catch(() => undefined);
-      if (theme === SNOW_KEY) await api(admin.page, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY }).catch(() => undefined);
+      if (theme === HARBOUR_KEY) await api(admin.page, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, { confirm: HARBOUR_KEY }).catch(() => undefined);
       await admin.ctx.close();
     }
   });

@@ -4,7 +4,6 @@
  * serves them; a file is fetched only when its slot is drawn. Origin: docs/ASSETS.md.
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import type { MascotPictures } from '../mascots/index.tsx';
 import ambientButterfly from './pictures/ambient.sprites.0.webp';
 import ambientDaisy from './pictures/ambient.sprites.1.webp';
 import ambientLeaf from './pictures/ambient.sprites.2.webp';
@@ -29,10 +28,8 @@ import sceneStrip from './pictures/scene.strip.webp';
 import texture from './pictures/texture.webp';
 import topBand from './pictures/topBand.webp';
 
-/** Bramble the hedgehog, by pose. */
-export const BRAMBLE_PICTURES: MascotPictures = { idle: brambleIdle, cheer: brambleCheer, thinking: brambleThinking, celebrate: brambleCelebrate, sleepy: brambleSleepy };
-
 export const pictures = {
+  // Bramble the hedgehog, by pose.
   'mascot.idle': brambleIdle,
   'mascot.cheer': brambleCheer,
   'mascot.thinking': brambleThinking,

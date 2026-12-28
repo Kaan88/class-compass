@@ -15,7 +15,6 @@ import { useI18n } from '../lib/i18n.tsx';
 import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
 import type { ThemeDefinition } from '../themes/types.ts';
 import { Button } from './Button.tsx';
-import { FrameOverlay } from './Frame.tsx';
 import { IconCheck, IconClock, IconMinus, IconNote, IconPlus, IconStar, IconUserOff } from './icons.tsx';
 import { useLayoutFit } from './useLayoutFit.ts';
 
@@ -375,8 +374,6 @@ export function StudentCard({
     ) : null;
   return (
     <article className="cc-student-card" data-absent={away ? '' : undefined} aria-label={student.fullName} data-cc-solid="">
-      {/* Theme frame (S17a, D-166): the edge only, decorative and outside the card's content. */}
-      <FrameOverlay surface="studentCards" />
       <Avatar name={student.fullName} id={student.id} hue={student.avatarHue} initials={student.initials} photoUrl={student.photoUrl} photoAllowed={Boolean(student.photoUrl)} replacementPictureUrl={replacementPictureUrl} />
       {onOpen ? (
         <RACButton className="cc-student-card__name cc-student-card__name-btn" aria-haspopup="dialog" onPress={onOpen} data-testid="student-card-name">
@@ -520,7 +517,7 @@ function CounterPieces({ segs, empty, filled }: { segs: boolean[]; empty: string
  * `colour` is a counter colour key mapped to semantic tokens in the stylesheet (never raw colours);
  * `reached` adds a heavier outline (pattern, not colour alone).
  * `pieces` (S56d, D-328; THM-7): where the class sees the counter, a picture theme at Full draws its own
- * empty and filled pieces, which differ in shape. Every other level, and every v1 theme, keeps the squares.
+ * empty and filled pieces, which differ in shape. Every other level keeps the squares.
  */
 export function CounterBar({ value, max, label, colour = 'accent', reached = false, pieces = false }: { value: number; max: number; label: string; colour?: string; reached?: boolean; pieces?: boolean }) {
   const segs = Array.from({ length: Math.max(1, max) }, (_, i) => i < value);

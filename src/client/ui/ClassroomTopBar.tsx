@@ -29,7 +29,6 @@ import type { ClassroomContext } from '../modules/types.ts';
 import { playEvent, SELF_UNLOCK_ATTR, sounds, useDecoLevel, useSoundStatus, type SoundSnapshot, type SoundStatus } from '../themes/index.tsx';
 import { TopBand } from '../themes/TopBand.tsx';
 import { Button } from './Button.tsx';
-import { FrameOverlay } from './Frame.tsx';
 import { lockNow } from '../lib/session.ts';
 import { isWideEnough, setLayoutEditing, useWideEnough } from '../modules/lessons/board/layoutClient.ts';
 import { IconCopy, IconLayout, IconSettings, IconSound, IconSoundOff } from './icons.tsx';
@@ -192,9 +191,7 @@ export function ClassroomTopBar({
   };
   return (
     <header className="cc-topbar cc-classroom-bar" data-band-fill={bandFill ? '' : undefined} aria-label={t('classroom.activeClass')}>
-      {/* Theme frame (S17a, D-166): decorative, outside the bar's content. */}
-      <FrameOverlay surface="topBar" />
-      {/* A picture theme's band, only in the measured free zone (S56c, D-326). */}
+      {/* The theme's band picture, only in the measured free zone (S56c, D-326). */}
       <TopBand />
       <div className="cc-classroom-bar__class" data-cc-solid="">
         {context ? (

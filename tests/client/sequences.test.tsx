@@ -54,29 +54,31 @@ describe('CelebrationLayer under reduced motion', () => {
     vi.useRealTimers();
   });
   const eventsPlayed = () => {
-    const pack = themeOf('classroom').sounds!;
+    const pack = themeOf('explorer').sounds!;
     return played.map((spec) => SOUND_EVENTS.find((e) => pack[e] === spec));
   };
 
   it('OS reduced motion: still mascot overlay, no particles, only the soft chime', () => {
     stubReducedMotion(true);
-    setDisplay({ theme: 'classroom', classAnimations: true, classSounds: true, deviceSounds: true });
+    setDisplay({ theme: 'explorer', classAnimations: true, classSounds: true, deviceSounds: true });
     const view = render(<CelebrationLayer />);
     act(() => celebrate('Well done, Ada!'));
-    act(() => void vi.advanceTimersByTime(1500));
+    act(() => void vi.advanceTimersByTime(1000));
     const layer = view.getByTestId('celebration');
     expect(layer.dataset.mode).toBe('reduced');
-    expect(layer.querySelector('canvas')).toBeNull();
+    expect(layer.hasAttribute('data-still')).toBe(true);
+    expect(layer.querySelectorAll('canvas, .cc-celebration__sprite[style*="animation"]')).toHaveLength(0);
     expect(layer.textContent).toContain('Well done, Ada!');
     expect(eventsPlayed()).toEqual(['softChime']);
     for (const e of LOUD) expect(eventsPlayed()).not.toContain(e);
-    act(() => void vi.advanceTimersByTime(2000));
+    act(() => void vi.advanceTimersByTime(2500));
     expect(view.queryByTestId('celebration')).toBeNull();
+    expect(eventsPlayed()).toEqual(['softChime']);
   });
 
   it('animations off for the class: no overlay, only the soft chime; sounds off: nothing', () => {
     stubReducedMotion(false);
-    setDisplay({ theme: 'classroom', classAnimations: false, classSounds: true, deviceSounds: true });
+    setDisplay({ theme: 'explorer', classAnimations: false, classSounds: true, deviceSounds: true });
     const view = render(<CelebrationLayer />);
     act(() => celebrate());
     act(() => void vi.advanceTimersByTime(1500));
@@ -91,32 +93,32 @@ describe('CelebrationLayer under reduced motion', () => {
 
   it('full motion: the delayed cues read the switches when they play (sounds switched off after the fanfare stay off)', () => {
     stubReducedMotion(false);
-    setDisplay({ theme: 'classroom', classAnimations: true, classSounds: true, deviceSounds: true });
+    setDisplay({ theme: 'explorer', classAnimations: true, classSounds: true, deviceSounds: true });
     const view = render(<CelebrationLayer />);
     act(() => celebrate());
     expect(eventsPlayed()).toEqual(['fanfare']);
+    expect(view.getByTestId('celebration').dataset.mode).toBe('full');
     act(() => setDisplay({ deviceSounds: false }));
     act(() => void vi.advanceTimersByTime(1500));
     expect(eventsPlayed()).toEqual(['fanfare']);
-    expect(view.getByTestId('celebration').dataset.mode).toBe('full');
     act(() => setDisplay({ deviceSounds: true }));
   });
 
   it('class sounds off when it starts: leaving the classroom (switches reset to on) before the clapping plays nothing', () => {
     stubReducedMotion(false);
-    setDisplay({ theme: 'animals', classAnimations: true, classSounds: false, deviceSounds: true });
+    setDisplay({ theme: 'deepsea', classAnimations: true, classSounds: false, deviceSounds: true });
     render(<CelebrationLayer />);
     act(() => celebrate());
     act(() => void vi.advanceTimersByTime(300));
     // What the classroom screen's cleanup does when the teacher leaves it (Classroom.tsx).
-    act(() => setDisplay({ theme: 'classroom', classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false }));
+    act(() => setDisplay({ theme: 'explorer', classAnimations: true, classSounds: true, soundVolume: 80, classScreen: false }));
     act(() => void vi.advanceTimersByTime(1500));
     expect(played).toEqual([]);
   });
 
   it('pending cues are cancelled when the layer unmounts', () => {
     stubReducedMotion(false);
-    setDisplay({ theme: 'classroom', classAnimations: true, classSounds: true, deviceSounds: true });
+    setDisplay({ theme: 'explorer', classAnimations: true, classSounds: true, deviceSounds: true });
     const view = render(<CelebrationLayer />);
     act(() => celebrate());
     view.unmount();

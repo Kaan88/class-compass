@@ -10,10 +10,6 @@
     "en": "Maps, a compass and warm paper for little explorers.",
     "tr": "Küçük kâşifler için harita, pusula ve sıcak kâğıt."
   },
-  "mascotName": {
-    "en": "Compy the compass explorer",
-    "tr": "Pusula kâşifi Compy"
-  },
   "base": "explorer",
   "colors": {
     "bg": "#f4efe3",
@@ -153,7 +149,6 @@
     "linecap": "round",
     "linejoin": "round"
   },
-  "decoOpacity": 0.22,
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {

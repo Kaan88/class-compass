@@ -22,7 +22,7 @@ import { pii } from '../../../shared/contracts/define.ts';
 import { ASSISTANT_ATTACHMENT_REF, PSEUDONYM_TEXT } from '../../../shared/assistantChat.ts';
 import { LOCALES, type Locale } from '../../../shared/languages.ts';
 import { scopesForRole, type AiPrivacyMode } from '../../../shared/mcp.ts';
-import { isSkeletonTheme, SELECTABLE_THEME_KEYS } from '../../../shared/themes.ts';
+import { THEME_KEYS } from '../../../shared/themes.ts';
 import type { Db } from '../../db/client.ts';
 import type { UserRow } from '../../lib/context.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -81,14 +81,14 @@ export const THEMING_PARTS = {
 
 /**
  * The theming guide for the chat (S27d, D-196), which has no MCP resources: one part of docs/THEMING.md
- * (palette and contrast with the token table; the package format, SVG allow-list, checklist and the
+ * (palette and contrast with the token table; the package format, checklist and the
  * notes for AI agents; scenes, frames, ambient and sets; sound) or a complete example package.
  */
 const readThemingGuide: McpTool = {
   name: 'read_theming_guide',
   description:
-    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, SVG allow-list, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (optional scene, frame, ambient snow or leaves, sets), "sound" (the classroom events, sound parameters, instrument styles, hand-made cues per event and the loudness rules), or "example" with exampleKey (a complete valid package: ocean, peppermint-snow-day, or a built-in theme ' +
-    SELECTABLE_THEME_KEYS.join(', ') +
+    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (what the base theme draws: scene, frames, background animation, sets), "sound" (the classroom events, sound parameters, instrument styles, hand-made cues per event and the loudness rules), or "example" with exampleKey (a complete valid package: harbour, or a built-in theme ' +
+    THEME_KEYS.join(', ') +
     ') to start from. Use theme_schema for the exact JSON Schema and validate_theme before import_theme_draft. No school data.',
   scope: null,
   role: 'any',
@@ -99,9 +99,8 @@ const readThemingGuide: McpTool = {
   run: async (env, input) => {
     const { part, exampleKey } = input as { part: keyof typeof THEMING_PARTS | 'example'; exampleKey?: string };
     if (part === 'example') {
-      const key = exampleKey ?? 'ocean';
-      // Hidden skeletons are not offered as a starting point (S56g, D-321).
-      const offered = exampleKeys().filter((k) => !isSkeletonTheme(k));
+      const key = exampleKey ?? 'harbour';
+      const offered = exampleKeys();
       const pkg = offered.includes(key) ? readExample(key) : null;
       if (!pkg) throw new AppError('NOT_FOUND', `No example package "${key}". Examples: ${offered.join(', ')}`);
       return pkg;
@@ -164,6 +163,15 @@ export function assistantTools(role: AssistantRole): McpTool[] {
 }
 export const assistantToolByName = (role: AssistantRole, name: string): McpTool | undefined => assistantTools(role).find((t) => t.name === name);
 export const toolSchema = (t: McpTool) => ({ name: t.name, description: t.description + (t.readOnly ? '' : ' This changes data: the user is asked to confirm it in the app before it runs.'), inputSchema: inputJsonSchema(t) });
+
+/**
+ * The tool's own check of a change (`precheck`: a theme package with validation errors, D-196), or null when it may
+ * get its card. The text may quote an attached file the model only saw filtered, so it passes the name filter.
+ */
+export function precheckAssistantCall(tool: McpTool, data: unknown, p: AssistantPrivacy): string | null {
+  const problem = tool.precheck?.(data) ?? null;
+  return problem === null ? null : privateMessage(p.env, problem);
+}
 
 // ---------------------------------------------------------------- privacy for one teacher
 export interface AssistantPrivacy {

@@ -31,7 +31,7 @@ const PICTURES: ThemePictures = {
   'ambient.sprites': [P('ambient.sprites.0')],
   'celebration.sprites': BURST,
 };
-const pictureTheme = (level: DecoLevel, pictures = PICTURES) => setReviewState({ on: true, level: null, patches: new Map([['animals', { level, pictures }]]) });
+const pictureTheme = (level: DecoLevel, pictures = PICTURES) => setReviewState({ on: true, level: null, patches: new Map([['deepsea', { level, pictures }]]) });
 
 type Worker = ReturnType<typeof fakeScope>;
 let caches: FakeCaches;
@@ -73,7 +73,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('requestIdleCallback', (cb: () => void) => setTimeout(cb, 0));
   vi.stubGlobal('cancelIdleCallback', (id: number) => clearTimeout(id));
-  setDisplay({ theme: 'animals', classScreen: true, simpleLook: false });
+  setDisplay({ theme: 'deepsea', classScreen: true, simpleLook: false });
 });
 afterEach(() => {
   cleanup();
@@ -248,7 +248,7 @@ describe('the pictures of the theme in use stay available offline (S56e, D-329)'
   });
 
   it('lists only what the staff app draws: by level, by page, never the student strip or a file the worker does not store', () => {
-    const at = (level: DecoLevel, classScreen = true) => drawnPictures(themeOf('animals'), level, classScreen).sort();
+    const at = (level: DecoLevel, classScreen = true) => drawnPictures(themeOf('deepsea'), level, classScreen).sort();
     pictureTheme('full');
     expect(at('full')).toEqual(everything);
     expect(at('balanced')).toEqual(everything.filter((p) => !FULL_ONLY.includes(p)));

@@ -1,7 +1,6 @@
 /*
  * Theming 2 engine: the base rules (S56a, D-320, D-323). Picture slots drawn by the shared renderer
- * (`src/client/themes/index.tsx`, `Scene.tsx`) for a picture theme only; a v1 theme never matches these
- * classes. Every picture is decoration: pointer-events none, aria-hidden in the markup. Colours only as
+ * (`src/client/themes/index.tsx`, `Scene.tsx`). Every picture is decoration: pointer-events none, aria-hidden in the markup. Colours only as
  * tokens; picture URLs only through the trusted emitter (--cc-pic-<slot>, `pictureVars` in css.ts).
  * Levels are gated in the components, never by a blanket hide here.
  * Owned by S56a; S56b writes frame.css, S56c placement.css, S56d surfaces.css (brief 5.3).

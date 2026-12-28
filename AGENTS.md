@@ -20,7 +20,7 @@ disagree, the doc in `docs/` wins (and fix this file).
 | `tests/` | Vitest: `tests/server/` (HTTP through `app.inject`), `tests/client/` (jsdom, lint rules), `tests/domain/`, `tests/docs/`, `tests/scripts/`. |
 | `e2e/` | Playwright specs (`e2e/server.ts` builds and starts a throw-away server with the demo seed; shared steps in `e2e/helpers.ts`). |
 | `scripts/` | Scaffolds (`scripts/new-module.ts`, `scripts/new-theme.ts`), generators (`scripts/theme-docs.ts`), the student page size budget (`scripts/student-budget.ts`) and the build plugin that strips AI tool metadata from client bundles (`scripts/stripMcp.ts`). |
-| `docs/` | Requirements, architecture, conventions, decisions, roadmap, operations, theming, stage briefs (`docs/design/`), user guides (`docs/guides/`), the theme package schema and a worked example (`docs/examples/ocean.theme.json`). |
+| `docs/` | Requirements, architecture, conventions, decisions, roadmap, operations, theming, stage briefs (`docs/design/`), user guides (`docs/guides/`), the theme package schema and a worked example (`docs/examples/harbour.theme.json`). |
 | `deploy/` | Deployment examples (no secrets). |
 
 ## Golden rules

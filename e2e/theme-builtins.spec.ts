@@ -1,11 +1,12 @@
 /**
  * Built-in themes remade with the theme engine (S17b, D-168; THM-2, THM-3, UX-6): the board of 3-A in
- * every built-in theme and in the Snow Day example package, at the real classroom display sizes
+ * every built-in theme and in the Harbour example package, at the real classroom display sizes
  * (1536×703 and 1536×864 at device scale 1.25 with touch, 1920×1080) and on a 375 px phone, with
  * motion on and off (reduced motion):
- * - every built-in theme draws its scene, its frames (edge, trim on the routine and timer, corners) and,
- *   for Animals, falling leaves that stand still with reduced motion;
- * - frame edges keep their proportions (their SVG units are CSS pixels: no stretched path);
+ * - every theme draws what its acceptance data says (the package: its base's data with its own level and
+ *   outline, S58a): the scene picture, the frame with its trim and corner picture, and the drifting pictures,
+ *   which are not there with reduced motion; a phone has the pattern and no scene;
+ * - frame lines keep their proportions (their SVG units are CSS pixels: no stretched path);
  * - with a scene the dock is content-width and centred on wide screens, so the scene shows beside it;
  * - on a phone the dock is one compact line (S23b, D-183: the buttons that fit whole, "More" with the
  *   count of the others, End lesson); no dock button is cut off, covered or drawn on another (every
@@ -26,12 +27,13 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, drawnKey, SELECTABLE_THEME_KEYS, THEME_KEYS } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
 import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
-import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
+import type { ThemePackage } from '../src/shared/themePackage/schema.ts';
+import { api, ensurePin, login, putClassTheme } from './helpers.ts';
 
-const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
-const SNOW_KEY = 'peppermint-snow-day';
+const HARBOUR = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
+const HARBOUR_KEY = 'harbour';
 const SHOTS = process.env.CC_SHOTS_DIR ?? 'test-results/s17b/after';
 const SHOTS_ONLY = process.env.CC_SHOTS_ONLY === '1';
 
@@ -44,20 +46,14 @@ const SIZES = [
   { width: 375, height: 812, scale: 2, name: '375x812@2' },
 ] as const;
 
-/** What each v1 built-in theme must show (the brief's choices, D-168). A picture theme's looks are its acceptance data. */
-const EXPECT: Record<'animals' | 'classroom', { edge: string; trim: string; corner: string; ambient: boolean }> = {
-  animals: { edge: 'none', trim: '.cc-frame__swag', corner: '.cc-frame__corner--top-left', ambient: true },
-  classroom: { edge: 'scallop', trim: '.cc-frame__pencil', corner: '.cc-frame__corner--top-right', ambient: false },
-};
-
-/** The finished picture themes: their folder has `pictures.ts` (S57). */
-const PICTURE_THEMES = new Set<string>(THEME_KEYS.filter((k) => existsSync(join(import.meta.dirname, '..', 'src', 'client', 'themes', k, 'pictures.ts'))));
-
-/** The acceptance data of a picture theme, or null for any other theme. */
-async function acceptanceOf(theme: string): Promise<ThemeAcceptance | null> {
-  if (!PICTURE_THEMES.has(theme)) return null;
-  const file = join(import.meta.dirname, '..', 'src', 'client', 'themes', theme, 'acceptance.ts');
-  return ((await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance }).acceptance;
+/** What a theme must show: its acceptance data. The package shows its base's pictures at its own level, in its own outline (S58a, D-338). */
+async function acceptanceOf(theme: string): Promise<ThemeAcceptance> {
+  const pkg = theme === HARBOUR_KEY ? (JSON.parse(HARBOUR) as Pick<ThemePackage, 'base' | 'level' | 'outline'>) : null;
+  const file = join(import.meta.dirname, '..', 'src', 'client', 'themes', pkg?.base ?? theme, 'acceptance.ts');
+  const { acceptance } = (await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance };
+  const o = pkg?.outline;
+  if (!pkg || !o) return acceptance;
+  return { ...acceptance, key: theme, level: pkg.level ?? acceptance.level, outline: { ...acceptance.outline!, edge: o.edge, trim: o.trim?.preset ?? 'none', trimOn: o.trimOn, cornerBoxes: o.cornerAccent?.boxes ?? [] } };
 }
 
 async function endActiveLessons(page: Page) {
@@ -87,10 +83,10 @@ async function display(browser: Browser, size: (typeof SIZES)[number], reduced: 
   return { ctx, page };
 }
 
-/** Frame edges whose drawing units differ from CSS pixels by more than 10 % (a stretched path). */
+/** Frame lines whose drawing units differ from CSS pixels by more than 10 % (a stretched path). */
 async function stretchedEdges(page: Page) {
   return page.evaluate(() =>
-    [...document.querySelectorAll<SVGSVGElement>('svg.cc-frame__edge, svg.cc-frame__swag, svg.cc-frame__pencil')]
+    [...document.querySelectorAll<SVGSVGElement>('svg.cc-outline__lines')]
       .filter((s) => s.getClientRects().length > 0 && getComputedStyle(s).display !== 'none')
       .flatMap((s) => {
         const vb = s.viewBox.baseVal;
@@ -103,8 +99,8 @@ async function stretchedEdges(page: Page) {
 }
 
 /**
- * Corner ornaments drawn over a control or the class name (S17b review): every visible
- * `.cc-frame__corner` and corner picture (`.cc-outline__accent`, S57b) against every button, link, input and the class name on the board. A control is
+ * Corner pictures drawn over a control or the class name (S17b review): every visible
+ * `.cc-outline__accent` (S57b) against every button, link, input and the class name on the board. A control is
  * taken where it is in view: clipped to the box that scrolls it, and left out when less than half of
  * it is in view (S23b: the top few pixels of the cut row's card under "N more students below" peek
  * out at the box's bottom corner; that row is reached by the cue, not by those pixels).
@@ -115,13 +111,13 @@ async function cornersOnControls(page: Page) {
       const cs = getComputedStyle(el);
       return el.getClientRects().length > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0;
     };
-    const corners = [...document.querySelectorAll('.cc-frame__corner, .cc-outline__accent')].filter(visible);
+    const corners = [...document.querySelectorAll('.cc-outline__accent')].filter(visible);
     const targets = [...document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], .cc-classroom-bar__name')].filter(visible);
     const out: string[] = [];
     for (const c of corners) {
       const a = c.getBoundingClientRect();
       // A corner picture lies behind the surface of its own box: it can only reach what is outside that box.
-      const own = c.matches('.cc-outline__accent') ? c.closest('.cc-lesson-box, .cc-modal') : null;
+      const own = c.closest('.cc-lesson-box, .cc-modal');
       for (const t of targets) {
         if (own?.contains(t)) continue;
         let b = t.getBoundingClientRect();
@@ -257,7 +253,7 @@ async function dockProblems(page: Page) {
   });
 }
 
-test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', async ({ browser }) => {
+test('every theme on the board: scene, frames, drifting pictures, dock (S17b, S58a, D-168, D-338)', async ({ browser }) => {
   test.setTimeout(600_000);
   mkdirSync(SHOTS, { recursive: true });
   const adminCtx = await browser.newContext();
@@ -266,9 +262,9 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
   try {
     await login(admin, 'admin');
     await ensurePin(admin).catch(() => undefined);
-    if ((await api(admin, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY });
-    expect((await api(admin, 'POST', '/api/admin/themes', { source: SNOW })).status).toBe(200);
-    expect((await api(admin, 'POST', `/api/admin/themes/${SNOW_KEY}/enable`)).status).toBe(200);
+    if ((await api(admin, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, { confirm: HARBOUR_KEY });
+    expect((await api(admin, 'POST', '/api/admin/themes', { source: HARBOUR })).status).toBe(200);
+    expect((await api(admin, 'POST', `/api/admin/themes/${HARBOUR_KEY}/enable`)).status).toBe(200);
 
     const teacherCtx = await browser.newContext();
     const teacher = await teacherCtx.newPage();
@@ -282,8 +278,8 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
     expect(started.body.results[0].ok).toBe(true);
     await teacherCtx.close();
 
-    // The looks: scene, frames and ambient. A hidden skeleton has none of them (S56g, D-321).
-    for (const theme of [...SELECTABLE_THEME_KEYS, SNOW_KEY]) {
+    // The looks: scene, frames and ambient.
+    for (const theme of [...THEME_KEYS, HARBOUR_KEY]) {
       const acc = await acceptanceOf(theme);
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme })).status).toBe(200);
       for (const size of SIZES) {
@@ -291,15 +287,14 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
           const { ctx, page } = await display(browser, size, reduced);
           try {
             await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-            // Let the ambient draw a few frames and the fonts settle.
+            // Let the pictures drift a little and the fonts settle.
             await page.waitForTimeout(reduced ? 300 : 900);
             await page.screenshot({ path: `${SHOTS}/board-${theme}-${size.name}-${reduced ? 'still' : 'motion'}.png` });
             if (SHOTS_ONLY) continue;
             const phone = size.width < 640;
 
-            // Every theme now has a scene. On a phone an SVG scene shows its last layer as a strip and a picture
-            // theme (S57, D-320) draws none: its pattern is the ground there, and no scene picture is fetched.
-            if (phone && PICTURE_THEMES.has(theme)) {
+            // On a phone a theme draws no scene (D-320): its pattern is the ground there, and no scene picture is fetched.
+            if (phone) {
               await expect(page.getByTestId('theme-pattern')).toHaveCount(1);
               await expect(page.getByTestId('theme-scene')).toHaveCount(0);
               await expect(page.locator('html')).not.toHaveAttribute('data-scene', /.*/u);
@@ -313,15 +308,10 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
             expect(await splitTabWords(page), `${theme} ${size.name} class tabs`).toEqual([]);
             expect(await cueOnCards(page), `${theme} ${size.name} more-students cue`).toEqual([]);
 
-            const exp = (EXPECT as Record<string, (typeof EXPECT)['animals'] | undefined>)[theme];
-            if (exp && !phone) {
-              if (exp.edge !== 'none') expect(await page.locator(`.cc-lesson-box > .cc-frame__edge--${exp.edge}`).count(), `${theme} edge`).toBeGreaterThan(0);
-              await expect(page.locator(`.cc-lesson-box[data-box="core.timer"] > ${exp.trim}`)).toHaveCount(1);
-              expect(await page.locator(`.cc-lesson-box > ${exp.corner}`).count(), `${theme} corners`).toBeGreaterThan(0);
-            }
-            if (acc && !phone) {
+            if (!phone) {
               // The scene picture has really arrived, and the engine's frame is on the boxes the data names (S57a).
               await expect.poll(() => page.locator('.cc-scene__picture').evaluate((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth), `${theme} scene picture`).toBe(1920);
+              await expect(page.locator('.cc-lesson-box[data-box="core.timer"] > .cc-outline'), `${theme} edge`).toHaveAttribute('data-edge', acc.outline!.edge);
               if (acc.outline && acc.outline.trim !== 'none' && acc.outline.trimOn.includes('core.timer')) await expect(page.locator('.cc-lesson-box[data-box="core.timer"] .cc-outline__trim'), `${theme} trim`).not.toHaveCount(0);
               // The corner's box is on this board: a check of a box that is not there would prove nothing.
               for (const box of acc.outline?.cornerBoxes ?? []) {
@@ -330,16 +320,9 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
               }
             }
             const ambient = page.getByTestId('theme-ambient');
-            if (acc) {
-              // Picture sprites move at Full only, and are not drawn at all with reduced motion (D-327).
-              if (!reduced && acc.level === 'full' && acc.slots.includes('ambient.sprites')) await expect(ambient).toHaveAttribute('data-running', 'true');
-              else await expect(ambient).toHaveCount(0);
-            } else if (exp?.ambient || theme === SNOW_KEY) {
-              await expect(ambient).toHaveAttribute('data-mode', reduced ? 'still' : 'full');
-              await expect(ambient).toHaveAttribute('data-running', reduced ? 'false' : 'true');
-            } else if (exp) {
-              await expect(ambient).toHaveCount(0);
-            }
+            // The pictures drift at Full only, and are not drawn at all with reduced motion (D-327).
+            if (!reduced && acc.level === 'full' && acc.slots.includes('ambient.sprites')) await expect(ambient).toHaveAttribute('data-running', 'true');
+            else await expect(ambient).toHaveCount(0);
 
             const dock = await page.evaluate(() => {
               const row = document.querySelector<HTMLElement>('.cc-lesson-row[data-dock-row]')!.getBoundingClientRect();
@@ -401,14 +384,14 @@ test('built-in themes remade: scenes, frames, ambient, dock (S17b, D-168)', asyn
     await login(p, 'english');
     await endActiveLessons(p).catch(() => undefined);
     await t.close();
-    if ((await api(admin, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY });
+    if ((await api(admin, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, { confirm: HARBOUR_KEY });
     if (ctx3a) await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: ctx3a.theme });
     await adminCtx.close();
   }
 });
 
 /**
- * S23b (D-183): the phone dock in every theme (the built-ins, the hidden skeletons of S56g too, and Snow Day) at 320, 360, 375 and
+ * S23b (D-183): the phone dock in every theme (the built-ins and Harbour) at 320, 360, 375 and
  * 414 px (812 px high), in English and Turkish (3-A switched to one language; Turkish with reduced
  * motion), and at 375 px with 200 % text: folded it is one line ("More" counts the buttons it holds,
  * and from 360 px with 100 % text at least the first panel button is in it) and opened it shows every
@@ -429,9 +412,9 @@ test('phone dock: every button whole and on no other, folded and opened (S23b, D
   try {
     await login(admin, 'admin');
     await ensurePin(admin).catch(() => undefined);
-    if ((await api(admin, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY });
-    expect((await api(admin, 'POST', '/api/admin/themes', { source: SNOW })).status).toBe(200);
-    expect((await api(admin, 'POST', `/api/admin/themes/${SNOW_KEY}/enable`)).status).toBe(200);
+    if ((await api(admin, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, { confirm: HARBOUR_KEY });
+    expect((await api(admin, 'POST', '/api/admin/themes', { source: HARBOUR })).status).toBe(200);
+    expect((await api(admin, 'POST', `/api/admin/themes/${HARBOUR_KEY}/enable`)).status).toBe(200);
     const teacherCtx = await browser.newContext();
     const teacher = await teacherCtx.newPage();
     await login(teacher, 'english');
@@ -453,16 +436,15 @@ test('phone dock: every button whole and on no other, folded and opened (S23b, D
     ];
     for (const lang of ['en', 'tr'] as const) {
       expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
-      for (const theme of [...THEME_KEYS, SNOW_KEY]) {
+      for (const theme of [...THEME_KEYS, HARBOUR_KEY]) {
         await putClassTheme(admin, ctx3a.classId, theme);
         const ctx = await browser.newContext({ viewport: { width: 320, height: 812 }, deviceScaleFactor: 2, hasTouch: true, reducedMotion: lang === 'tr' ? 'reduce' : 'no-preference' });
-        await drawSkeleton(ctx, theme);
         const page = await ctx.newPage();
         try {
           await login(page, 'english');
           await page.goto('/classroom');
           await page.getByRole('button', { name: /^3-A · /u }).first().click();
-          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           const dock = page.getByTestId('lesson-dock');
           await expect(dock).toBeVisible();
           await expect(page.locator('.cc-student-card').first()).toBeVisible();
@@ -524,7 +506,7 @@ test('phone dock: every button whole and on no other, folded and opened (S23b, D
     await endActiveLessons(p).catch(() => undefined);
     await t.close();
     if (ctx3a) await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { mainLanguage: ctx3a.mainLanguage, secondLanguageEnabled: ctx3a.secondLanguageEnabled, theme: ctx3a.theme });
-    if ((await api(admin, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY });
+    if ((await api(admin, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, { confirm: HARBOUR_KEY });
     await adminCtx.close();
   }
 });
@@ -596,13 +578,10 @@ test('phone dock: the fold follows the width with reduced motion (S23b review, D
 
 /**
  * The acceptance model on the board (S56a, D-320, D-323; THM-7): every theme folder with an
- * `acceptance.ts` (`src/client/themes/acceptance.ts` explains the data; S56g adds the skeleton folders,
- * each S57 stage fills its theme's file) is read here as data. A skeleton is hidden and refused for
- * writes, so it is checked in Vitest only (`tests/client/theme-builtins.test.tsx`). A picture theme is
+ * `acceptance.ts` (`src/client/themes/acceptance.ts` explains the data) is read here as data. The theme is
  * opened on 3-A's board at 1536×703 and must draw exactly what its level and slots say: the pattern tile
- * from the trusted emitter, the scene picture from Balanced, and nothing of the v1 SVG scene. The engine
- * stages (S56b–d) add their own checks to their specs. Until a folder exists the test is skipped. The
- * class theme is put back.
+ * from the trusted emitter and the scene picture from Balanced. The engine stages (S56b–d) add their own
+ * checks to their specs. The class theme is put back.
  */
 test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)', async ({ browser }) => {
   const dir = join(import.meta.dirname, '..', 'src', 'client', 'themes');
@@ -611,8 +590,8 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
     const file = join(dir, d.name, 'acceptance.ts');
     if (d.isDirectory() && existsSync(file)) all.push(((await import(pathToFileURL(file).href)) as { acceptance: ThemeAcceptance }).acceptance);
   }
-  const pictureThemes = all.filter((a) => !a.skeleton);
-  test.skip(pictureThemes.length === 0, `no picture theme folder yet (${all.length} skeleton(s); S57 adds them)`);
+  const pictureThemes = all;
+  expect(pictureThemes.map((a) => a.key).toSorted()).toEqual([...THEME_KEYS].toSorted());
   test.setTimeout(60_000 + pictureThemes.length * 30_000);
   const adminCtx = await browser.newContext();
   const admin = await adminCtx.newPage();
@@ -640,7 +619,6 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
           patternLayer: document.querySelectorAll('.cc-backdrop--picture').length,
           scenePicture: document.querySelectorAll('.cc-scene__picture').length,
           sceneImages: document.querySelectorAll('.cc-scene--picture img').length,
-          svgScene: document.querySelectorAll('.cc-scene:not(.cc-scene--picture)').length,
         }));
         const wantsPattern = acc.slots.includes('pattern');
         const wantsScene = acc.slots.includes('scene.back') && acc.level !== 'calm';
@@ -667,7 +645,6 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
           await expect.poll(async () => (await sides()).map((s) => s.shown), { message: `${acc.key}: no scene edges on a portrait screen` }).toEqual([false, false]);
           await page.setViewportSize({ width: SIZES[0].width, height: SIZES[0].height });
         }
-        expect(drawn.svgScene, `${acc.key}: no v1 SVG scene`).toBe(0);
         // The frame of each big box on the board (S57b): its edge, and the trim and corner picture only where the brief puts them.
         const frames = await page.evaluate(() =>
           [...document.querySelectorAll<HTMLElement>('.cc-lesson-box[data-cc-framed]')].flatMap((box) => {

@@ -4,7 +4,6 @@
  * serves them; a file is fetched only when its slot is drawn. Origin: docs/ASSETS.md.
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import type { MascotPictures } from '../mascots/index.tsx';
 import ambientDaisy from './pictures/ambient.sprites.0.webp';
 import ambientHeart from './pictures/ambient.sprites.1.webp';
 import ambientSparkle from './pictures/ambient.sprites.2.webp';
@@ -29,10 +28,8 @@ import sceneStrip from './pictures/scene.strip.webp';
 import texture from './pictures/texture.webp';
 import topBand from './pictures/topBand.webp';
 
-/** Pamuk the bunny, by pose. */
-export const PAMUK_PICTURES: MascotPictures = { idle: pamukIdle, cheer: pamukCheer, thinking: pamukThinking, celebrate: pamukCelebrate, sleepy: pamukSleepy };
-
 export const pictures = {
+  // Pamuk the bunny, by pose.
   'mascot.idle': pamukIdle,
   'mascot.cheer': pamukCheer,
   'mascot.thinking': pamukThinking,

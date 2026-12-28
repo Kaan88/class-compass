@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * Recolour packages (S58a, THM-3, THM-7): a package on a picture theme without v1 art is drawn as that theme in
- * its own colours. Checked here: which packages count, the measured tile table against the committed pictures, the
- * tiles that are left out where the package's text would not read, the top bar's band, the new `level` and `outline`
- * fields, the accent rule for greys, the celebration banner of a dark palette, the new issue codes in English and
- * Turkish, what the admin preview says, and that v1 packages stay as they were. Fictional data only.
+ * Theme packages recolour a built-in theme (S58a, D-338, THM-3, THM-7): a package is drawn as its base theme in its
+ * own colours. Checked here: the measured tile table against the committed pictures, the tiles that are left out
+ * where the package's text would not read, the top bar's band, the `level` and `outline` fields, the fields of older
+ * packages that are left out with a warning, a removed base, the accent rule for greys, the celebration banner of a
+ * dark palette, the issue codes in English and Turkish, and what the admin preview says. Fictional data only.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,24 +16,27 @@ import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { IssueText, ThemePackagePreview } from '../../src/client/routes/admin/Themes.tsx';
 import { pictureVars, themeCss, themeTokens } from '../../src/client/themes/css.ts';
 import { definitionFromPackage, packageFromDefinition, previewKey } from '../../src/client/themes/custom.tsx';
-import { removeCustomTheme, setCustomTheme, THEMES } from '../../src/client/themes/registry.ts';
-import { ART_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import { removeCustomTheme, setCustomTheme, THEMES, themeOf } from '../../src/client/themes/registry.ts';
+import { PATTERN_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { CONTRAST_PAIRS, contrastFailures, DERIVED_CONTRAST_PAIRS, hueFailures, patternContrastFailures, textureContrastFailures } from '../../src/shared/themePackage/contrast.ts';
-import { ON_BAR, ON_TILE, PICTURE_BASES, RECOLOUR_TILES, recolourBase, tilesLeftOut, type PictureBase } from '../../src/shared/themePackage/recolour.ts';
+import { ON_BAR, ON_TILE, PICTURE_BASES, RECOLOUR_TILES, tilesLeftOut } from '../../src/shared/themePackage/recolour.ts';
+import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
 import type { ThemeColors } from '../../src/shared/themePackage/tokens.ts';
 import { validateThemePackage, type ThemeIssue } from '../../src/shared/themePackage/validate.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
-const BASES = Object.keys(PICTURE_BASES) as PictureBase[];
+const BASES = THEME_KEYS;
 const example = (key: string) => JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', `${key}.theme.json`), 'utf8')) as Record<string, any>;
 
-/** Ocean's colours on a picture theme: a made-up "Harbour" with no art of its own. */
+/** The example package on any base, without its own level and outline. */
 function harbour(base: string = 'deepsea', more: Record<string, unknown> = {}): Record<string, any> {
-  const pkg = example('ocean');
-  delete pkg.art;
-  return { ...pkg, key: 'harbour', name: { en: 'Harbour', tr: 'Liman' }, base, ...more };
+  const pkg = example('harbour');
+  delete pkg.level;
+  delete pkg.outline;
+  return { ...pkg, base, ...more };
 }
-/** A complete dark palette on Ocean's fields: light text, dark page and cards. */
+/** A complete dark palette on the example's fields: light text, dark page and cards. */
 const DARK = {
   bg: '#101820', surface: '#1b2a36', 'surface-2': '#22333f', 'scene-scrim': '#1b2a36', text: '#ffffff', 'text-muted': '#c9d6df', border: '#3b5162', 'border-strong': '#8fa9bb',
   accent: '#8fd0ff', 'accent-strong': '#a9dbff', 'accent-soft': '#1f3a4d', 'accent-text': '#0b1720', focus: '#ffffff', success: '#8fdc9f', 'success-soft': '#16301f', warning: '#ffc266', 'warning-soft': '#3a2a10',
@@ -51,18 +54,8 @@ const codes = (issues: readonly ThemeIssue[]) => issues.map((i) => i.code);
 
 afterEach(cleanup);
 
-describe('which packages are recolours', () => {
-  it('a picture theme as base and no v1 field; every other package keeps the v1 way', () => {
-    for (const base of BASES) expect(recolourBase(harbour(base))).toBe(base);
-    for (const base of ['classroom', 'animals', 'toString', 'nope', undefined]) expect(recolourBase({ base })).toBeNull();
-    const v1 = { art: example('ocean').art, scene: {}, frame: {}, ambient: {}, sets: { mascotFrom: 'animals' } };
-    for (const [field, value] of Object.entries(v1)) expect(recolourBase({ ...harbour(), [field]: value }), field).toBeNull();
-    expect(recolourBase({ ...harbour(), sets: { achievementFrame: 'classic', avatarFamiliesFirst: [] } })).toBe('deepsea');
-  });
-
-  it('every finished picture theme can be recoloured, and nothing else', () => {
-    expect([...BASES].sort()).toEqual(Object.values(THEMES).filter((d) => d.pictures).map((d) => d.key).sort());
-  });
+it('every built-in theme can be recoloured, and nothing else', () => {
+  expect(Object.keys(PICTURE_BASES).sort()).toEqual([...THEME_KEYS].sort());
 });
 
 describe('the tiles under text', () => {
@@ -97,7 +90,7 @@ describe('the tiles under text', () => {
   });
 
   it('a built-in keeps both tiles in its own colours', () => {
-    for (const base of BASES) expect(tilesLeftOut(base, THEMES[base].colors, Math.min(THEMES[base].patternOpacity, ART_LIMITS.patternOpacityMax)), base).toEqual([]);
+    for (const base of BASES) expect(tilesLeftOut(base, THEMES[base].colors, Math.min(THEMES[base].patternOpacity, PATTERN_LIMITS.opacityMax)), base).toEqual([]);
   });
 
   it('agrees with the pixel checks of contrast.ts at both ends of each tile', () => {
@@ -119,7 +112,6 @@ describe('a recolour package on the client', () => {
     const from = THEMES[base];
     expect(def.pictures).toEqual(from.pictures);
     for (const field of ['level', 'outline', 'stripStrength', 'stripPosition', 'sceneEdges', 'ambientPaths'] as const) expect(def[field], field).toEqual(from[field]);
-    expect([def.scene, def.frame, def.ambient]).toEqual([undefined, undefined, undefined]);
     expect(def.colors.accent).toBe(pkg.colors.accent);
     expect(def.colors.bg).toBe(pkg.colors.bg);
     // Its stylesheet block names the base's picture files; nothing in the package can add an address.
@@ -132,7 +124,6 @@ describe('a recolour package on the client', () => {
     const pkg = harbour('strawberry-milk', { level: 'calm', outline: { ...outline, radius: 8, cornerAccent: null } });
     const r = report(pkg);
     expect(r.errors).toEqual([]);
-    expect(r.warnings.find((w) => w.code === 'ART_FROM_BASE')?.params?.items).not.toContain('frame');
     const def = definitionFromPackage(pkg, 'enabled')!;
     expect(def.level).toBe('calm');
     expect(def.outline).toEqual(pkg.outline);
@@ -141,18 +132,17 @@ describe('a recolour package on the client', () => {
 
   it('a tile its text would not read on is left out, with a warning, and the base keeps it', () => {
     // Muted text that only just passes on the package's plain page and card (so not on the base's top bar either).
-    const pkg = harbour('explorer', { patternOpacity: ART_LIMITS.patternOpacityMax });
+    const pkg = harbour('explorer', { patternOpacity: PATTERN_LIMITS.opacityMax });
     pkg.colors.bg = '#ffffff';
     pkg.colors['surface-2'] = '#ffffff';
     pkg.colors['text-muted'] = '#757575';
     const r = report(pkg);
     expect(r.errors).toEqual([]);
     expect(r.warnings.filter((w) => w.code === 'TILE_LEFT_OUT').map((w) => w.params?.tile)).toEqual(['pattern', 'texture', 'topBand']);
-    expect(r.warnings.find((w) => w.code === 'ART_FROM_BASE')?.params?.items).not.toContain('pattern');
     const def = definitionFromPackage(pkg, 'enabled')!;
     expect(def.pictures).not.toHaveProperty('pattern');
     expect(def.pictures).not.toHaveProperty('texture');
-    expect(def.pictures?.['scene.back']).toBe(THEMES.explorer.pictures!['scene.back']);
+    expect(def.pictures['scene.back']).toBe(THEMES.explorer.pictures['scene.back']);
     expect(Object.fromEntries(pictureVars(def))).toMatchObject({ '--cc-pic-pattern': 'none', '--cc-pic-texture': 'none' });
     expect(THEMES.explorer.pictures).toHaveProperty('pattern');
     expect(THEMES.explorer.pictures).toHaveProperty('texture');
@@ -176,7 +166,7 @@ describe('the picture in the top bar', () => {
     const pkg = { ...packageFromDefinition(THEMES[base], { key: 'plain-copy', copyOf: (_l, name) => name }) };
     expect(report(pkg).warnings.map((w) => w.params?.tile)).not.toContain('topBand');
     const def = definitionFromPackage(pkg, 'enabled')!;
-    expect(def.pictures?.topBand).toBe(THEMES[base].pictures!.topBand);
+    expect(def.pictures.topBand).toBe(THEMES[base].pictures.topBand);
     expect(band(def)).toBe(band(THEMES[base]));
   });
 
@@ -222,20 +212,20 @@ describe('the admin preview of a recolour', () => {
     expect(screen.getByTestId('theme-sample-classroom').hasAttribute('data-scene')).toBe(true);
   });
 
-  it('at Calm: no scene, so no panel, and nothing drifts; in Turkish too', () => {
+  it('at Calm: no scene, so no panel, no frame and nothing drifts; in Turkish too', () => {
     preview({ level: 'calm' }, 'tr');
     expect(block('scene')).toEqual(['Sakin', 'Çilekli Süt']);
+    // useOutline draws no edge, trim or corner picture at Calm, so the facts name none.
+    expect(block('frame')).toEqual(['Yok']);
     expect(block('ambient')).toEqual(['Yok']);
     expect(screen.getByTestId('theme-sample-classroom').hasAttribute('data-scene')).toBe(false);
   });
 });
 
 describe('the validator', () => {
-  it('an accent too close to danger is an error for a recolour, and still allowed for a v1 package (D-322)', () => {
-    const snow = example('peppermint-snow-day');
-    expect(codes(report(snow).errors)).toEqual([]);
-    const close = harbour('explorer', { colors: snow.colors });
-    const { ok, errors } = report(close);
+  it('an accent too close to danger is an error (D-322)', () => {
+    // A red accent beside the usual red.
+    const { ok, errors } = report(recoloured('explorer', { accent: '#b3261e', 'accent-strong': '#8c1d17' }));
     expect(ok).toBe(false);
     expect(errors.filter((e) => e.code === 'HUE').map((e) => e.path)).toContain('colors.accent');
   });
@@ -255,28 +245,19 @@ describe('the validator', () => {
   });
 
   it('a complete dark palette is accepted: the light border of its celebration banner stands out on the dimmed screen', () => {
-    for (const base of [...BASES, 'classroom']) expect(report(recoloured(base, DARK)).errors, base).toEqual([]);
+    for (const base of BASES) expect(report(recoloured(base, DARK)).errors, base).toEqual([]);
     // The rule rests on this border.
     const css = readFileSync(join(ROOT, 'src/client/styles/app.css'), 'utf8');
     expect(/\n\.cc-celebration__message \{[^}]*\}/u.exec(css)![0]).toContain('border: var(--cc-border-width) solid var(--cc-border-strong);');
   });
 
-  it('a banner that stands out neither by its surface nor by its border is the only error, and only for a recolour', () => {
+  it('a banner that stands out neither by its surface nor by its border is the only error', () => {
     // Grey cards with a middle grey border on a white page.
     const lost = { bg: '#ffffff', surface: '#d0d0d0', 'surface-2': '#ffffff', 'scene-scrim': '#ffffff', 'border-strong': '#6a6a6a', text: '#000000', 'text-muted': '#303030', success: '#0f4a20', warning: '#5c3600', danger: '#8c1d17', 'danger-strong': '#6a120d' };
     const darker = Object.fromEntries(['accent', 'accent-strong', 'focus', 'icon-accent', 'segment-on', 'counter-teal', 'counter-plum', 'counter-rust', 'counter-leaf', 'counter-berry'].map((t) => [t, '#0b3a5c']));
     const { errors } = report(recoloured('explorer', { ...lost, ...darker }));
     expect(errors.map((e) => [e.code, e.path, e.params])).toEqual([['CONTRAST', 'colors.surface', { fg: 'surface', or: 'border-strong', bg: 'celebration-scrim', ratio: 2.49, min: 3 }]]);
     expect(errors[0]!.message).toMatch(/celebration-scrim is made from bg/u);
-    expect(report(recoloured('classroom', { ...lost, ...darker })).errors).toEqual([]);
-  });
-
-  it('level and outline are refused on a package that is not a recolour', () => {
-    const { outline } = example('arena');
-    for (const pkg of [{ ...example('ocean'), level: 'full', outline }, harbour('classroom', { level: 'full', outline })]) {
-      const { errors } = report(pkg);
-      expect(errors.map((e) => [e.code, e.path])).toEqual([['RECOLOUR_ONLY', 'level'], ['RECOLOUR_ONLY', 'outline']]);
-    }
   });
 
   it('an unknown level and an outline outside the limits are refused by the schema', () => {
@@ -322,15 +303,90 @@ describe('the validator', () => {
     expect(words('tr', scrim)).not.toContain('celebration-scrim');
   });
 
-  it('says in the administrator’s language which package may have level and outline', () => {
-    const [issue] = report({ ...example('ocean'), level: 'full' }).errors;
-    const text = (locale: 'en' | 'tr') => {
-      const out = render(createElement(I18nProvider, { locale, children: createElement(IssueText, { issue: issue! }) })).container.textContent ?? '';
-      cleanup();
-      return out;
-    };
-    expect(text('en')).toContain('"level" is only for a package that recolours a picture theme');
-    expect(text('tr')).toContain('"level" yalnızca resimli bir temayı yeniden renklendiren pakette kullanılabilir');
-    expect(text('tr')).not.toMatch(/\b(needs|picture|theme|and|or|only)\b/u);
+  const words = (locale: 'en' | 'tr', issue: ThemeIssue) => {
+    const text = render(createElement(I18nProvider, { locale, children: createElement(IssueText, { issue }) })).container.textContent ?? '';
+    cleanup();
+    return text;
+  };
+
+  it('the fields that stay: a package keeps every one exactly as written; only sets, level and outline may be left out (S58a, D-338)', () => {
+    const FIELDS = ['format', 'version', 'key', 'name', 'description', 'base', 'colors', 'typography', 'shape', 'avatar', 'icons', 'patternOpacity', 'motion', 'sounds', 'celebration', 'sets', 'level', 'outline'];
+    expect(Object.keys(ThemePackage.shape).toSorted()).toEqual(FIELDS.toSorted());
+    const full = example('harbour') as Record<string, unknown>;
+    expect(Object.keys(full).toSorted()).toEqual(FIELDS.toSorted());
+    const { report: r, pkg } = validateThemePackage(JSON.stringify(full));
+    expect(r.errors).toEqual([]);
+    expect(pkg).toEqual(full);
+    for (const field of FIELDS) {
+      const rest = Object.fromEntries(Object.entries(full).filter(([k]) => k !== field));
+      expect(validateThemePackage(rest).report.ok, field).toBe(['sets', 'level', 'outline'].includes(field));
+    }
+  });
+
+  /** What a package from before the theme update still has. */
+  const OLD: ReadonlyArray<readonly [field: string, value: unknown, code: string]> = [
+    ['art', { mascot: { idle: '<circle r="4"/>' } }, 'ART_DROPPED'],
+    ['scene', { layers: [] }, 'ART_DROPPED'],
+    ['frame', { edge: 'snowDrift' }, 'FRAME_DROPPED'],
+    ['ambient', { preset: 'snowfall' }, 'AMBIENT_DROPPED'],
+    ['mascotName', { en: 'Pearl', tr: 'İnci' }, 'MASCOT_FROM_BASE'],
+    ['decoOpacity', 0.1, 'DECO_DROPPED'],
+  ];
+
+  it.each(OLD)('an older package with %s is still read: the field is left out with a warning (S58a, D-338)', (field, value, code) => {
+    const { report: r, pkg } = validateThemePackage(JSON.stringify(harbour('deepsea', { [field]: value })));
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.filter((w) => w.path === field).map((w) => w.code)).toEqual([code]);
+    // The stored package never has it, so it is a package like any other.
+    expect(pkg).not.toHaveProperty(field);
+    expect(validateThemePackage(pkg).report.warnings.map((w) => w.path)).not.toContain(field);
+    const [issue] = r.warnings.filter((w) => w.path === field);
+    const [en, tr] = [words('en', issue!), words('tr', issue!)];
+    expect(en).not.toBe(tr);
+    for (const text of [en, tr]) {
+      expect(text.length).toBeGreaterThan(20);
+      expect(text).not.toMatch(/\{\w+\}|themes\.issue/u);
+    }
+  });
+
+  it('sets.mascotFrom is left out too, with one warning beside mascotName', () => {
+    const sets = { achievementFrame: 'classic', avatarFamiliesFirst: [], mascotFrom: 'animals' };
+    const alone = validateThemePackage(harbour('deepsea', { sets }));
+    expect(alone.report.errors).toEqual([]);
+    expect(alone.report.warnings.filter((w) => w.code === 'MASCOT_FROM_BASE').map((w) => w.path)).toEqual(['sets.mascotFrom']);
+    expect(alone.pkg?.sets).toEqual({ achievementFrame: 'classic', avatarFamiliesFirst: [] });
+    expect(codes(report(harbour('deepsea', { sets, mascotName: { en: 'Pearl', tr: 'İnci' } })).warnings).filter((c) => c === 'MASCOT_FROM_BASE')).toHaveLength(1);
+  });
+
+  it.each(['animals', 'classroom', 'toString', 'nope'])('the base "%s" is refused; the message names the six themes in English and Turkish (BASE_REMOVED)', (base) => {
+    const { ok, errors } = report(harbour(base));
+    expect(ok).toBe(false);
+    expect(errors.map((e) => [e.code, e.path])).toEqual([['BASE_REMOVED', 'base']]);
+    for (const text of [errors[0]!.message, words('en', errors[0]!), words('tr', errors[0]!)]) {
+      expect(text).toContain(base);
+      for (const key of THEME_KEYS) expect(text).toContain(key);
+    }
+    expect(definitionFromPackage(harbour(base), 'enabled')).toBeNull();
+  });
+
+  it('one report names a removed base and everything else there is to fix', () => {
+    const pkg = harbour('animals', { art: {}, level: 'loud' });
+    const r = report(pkg);
+    expect(r.errors.map((e) => e.code)).toEqual(['BASE_REMOVED', 'SCHEMA']);
+    expect(codes(r.warnings)).toContain('ART_DROPPED');
+  });
+
+  it('any other unknown field is still an error', () => {
+    expect(report(harbour('deepsea', { pictures: {} })).errors.map((e) => e.code)).toEqual(['SCHEMA']);
+  });
+});
+
+describe('a copy cached by an older build', () => {
+  it('draws the default: no theme is made from a package on a removed base or with the old drawings (S58a, D-337)', () => {
+    const old = { mascotName: { en: 'Pearl', tr: 'İnci' }, decoOpacity: 0.1 };
+    for (const pkg of [harbour('animals', old), harbour('explorer', { ...old, art: {} }), harbour('explorer', { scene: { layers: [] } })]) {
+      expect(definitionFromPackage(pkg, 'enabled')).toBeNull();
+      expect(themeOf('harbour')).toBe(THEMES.explorer);
+    }
   });
 });

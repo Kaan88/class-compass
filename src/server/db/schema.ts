@@ -133,6 +133,7 @@ export const classes = sqliteTable(
     schoolYearId: text('school_year_id').notNull().references(() => schoolYears.id),
     name: text('name').notNull(), // e.g. '3-A'
     grade: integer('grade'),
+    // The column default is inert (D-339): every insert names a theme, and a removed key reads as the default theme.
     theme: text('theme').notNull().default('classroom'),
     /** Null = use the school timezone. */
     timezone: text('timezone'),

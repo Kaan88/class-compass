@@ -4,7 +4,6 @@
  * serves them; a file is fetched only when its slot is drawn. Origin: docs/ASSETS.md.
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import type { MascotPictures } from '../mascots/index.tsx';
 import ambientSamara from './pictures/ambient.sprites.0.webp';
 import ambientSkipBall from './pictures/ambient.sprites.1.webp';
 import ambientSlipstream from './pictures/ambient.sprites.2.webp';
@@ -29,10 +28,8 @@ import sceneStrip from './pictures/scene.strip.webp';
 import texture from './pictures/texture.webp';
 import topBand from './pictures/topBand.webp';
 
-/** Tavi the court runner, by pose. */
-export const TAVI_PICTURES: MascotPictures = { idle: taviIdle, cheer: taviCheer, thinking: taviThinking, celebrate: taviCelebrate, sleepy: taviSleepy };
-
 export const pictures = {
+  // Tavi the court runner, by pose.
   'mascot.idle': taviIdle,
   'mascot.cheer': taviCheer,
   'mascot.thinking': taviThinking,

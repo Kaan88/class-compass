@@ -1,0 +1,274 @@
+{
+  "format": "class-compass-theme",
+  "version": 1,
+  "key": "harbour",
+  "name": {
+    "en": "Harbour",
+    "tr": "Liman"
+  },
+  "description": {
+    "en": "The Deep Sea pictures in harbour blue and warm sand, with bell and foghorn sounds.",
+    "tr": "Derin Deniz resimleri liman mavisi ve sıcak kum renkleriyle; çan ve sis düdüğü sesleriyle."
+  },
+  "base": "deepsea",
+  "colors": {
+    "bg": "#f4f0e6",
+    "surface": "#fffdf8",
+    "surface-2": "#eae4d5",
+    "text": "#1b2a41",
+    "text-muted": "#4a5568",
+    "border": "#d5ccb8",
+    "border-strong": "#4a5568",
+    "accent": "#2c4f8f",
+    "accent-strong": "#1f3a6d",
+    "accent-soft": "#dde6f5",
+    "accent-text": "#ffffff",
+    "focus": "#1b2a41",
+    "success": "#23664e",
+    "success-soft": "#dbf0e6",
+    "warning": "#80571b",
+    "warning-soft": "#fcf0d3",
+    "danger": "#a13649",
+    "danger-strong": "#7e2a39",
+    "danger-soft": "#fbe3e6",
+    "on-strong": "#ffffff",
+    "overlay": "#1b2a418c",
+    "shadow-color": "#1b2a4124",
+    "scene-scrim": "#fffdf8",
+    "display-banner-bg": "#fff1d1",
+    "display-banner-text": "#1b2a41",
+    "display-banner-border": "#8a5100",
+    "level-0": "#eae4d5",
+    "level-1": "#fff1d1",
+    "level-2": "#ffd27a",
+    "level-3": "#fbe3e6",
+    "level-edge-0": "#6f86ad",
+    "level-edge-1": "#8a5100",
+    "level-edge-2": "#6e3f00",
+    "level-edge-3": "#a13649",
+    "counter-accent": "#2c4f8f",
+    "counter-accent-edge": "#1f3a6d",
+    "counter-teal": "#1f6f5c",
+    "counter-teal-edge": "#175646",
+    "counter-plum": "#7a35a6",
+    "counter-plum-edge": "#642b88",
+    "counter-rust": "#c25a22",
+    "counter-rust-edge": "#6e3f00",
+    "counter-leaf": "#4f8a37",
+    "counter-leaf-edge": "#17733f",
+    "counter-berry": "#d6406a",
+    "counter-berry-edge": "#8c1d17",
+    "segment-on": "#2c4f8f",
+    "segment-off": "#eae4d5",
+    "avatar-text": "#ffffff",
+    "icon-accent": "#2c4f8f",
+    "deco-1": "#8fb0de",
+    "deco-2": "#e9a86f",
+    "deco-3": "#e6cf8a",
+    "pattern": "#2c4f8f",
+    "mascot-body": "#2f5bd3",
+    "mascot-belly": "#dfe7fb",
+    "mascot-accent": "#ffd166",
+    "mascot-ink": "#1b2a41",
+    "mascot-cheek": "#e2557a",
+    "art-sky": "#dfe8f4",
+    "art-ground": "#ead9b4",
+    "art-light": "#fff4d2",
+    "avatar-red": "#d9483b",
+    "avatar-orange": "#e8833a",
+    "avatar-yellow": "#f2c94c",
+    "avatar-green": "#4caf6a",
+    "avatar-teal": "#2a9d8f",
+    "avatar-blue": "#3b7dd8",
+    "avatar-navy": "#2c3e7a",
+    "avatar-purple": "#8a5cc2",
+    "avatar-pink": "#e46aa6",
+    "avatar-brown": "#8d5b3e",
+    "avatar-grey": "#8a93a6",
+    "avatar-mint": "#8fd6c0",
+    "avatar-skin-1": "#fde3cf",
+    "avatar-skin-2": "#f8d5b8",
+    "avatar-skin-3": "#f1c29a",
+    "avatar-skin-4": "#e8b07f",
+    "avatar-skin-5": "#d99a68",
+    "avatar-skin-6": "#c68652",
+    "avatar-skin-7": "#b07142",
+    "avatar-skin-8": "#965c35",
+    "avatar-skin-9": "#7d4a2a",
+    "avatar-skin-10": "#653a22",
+    "avatar-skin-11": "#4f2d1b",
+    "avatar-skin-12": "#3b2115",
+    "avatar-hair-black": "#1f1a17",
+    "avatar-hair-darkBrown": "#3e2a1f",
+    "avatar-hair-brown": "#6b4428",
+    "avatar-hair-auburn": "#8e3b22",
+    "avatar-hair-ginger": "#c4622d",
+    "avatar-hair-blonde": "#d9b45a",
+    "avatar-hair-lightBlonde": "#ecd796",
+    "avatar-hair-grey": "#9a9a9a",
+    "avatar-hair-white": "#ececec",
+    "avatar-hair-blue": "#3b6fd1",
+    "avatar-hair-pink": "#e07bb0",
+    "avatar-hair-purple": "#7d4fc0",
+    "avatar-ink": "#1d2033",
+    "avatar-outline": "#1d203340",
+    "avatar-white": "#ffffff",
+    "avatar-blush": "#f0807f",
+    "badge-bronze": "#c07a3f",
+    "badge-silver": "#a9b2c3",
+    "badge-gold": "#e5b631",
+    "badge-plain": "#6c8cd5",
+    "badge-ink": "#1d2033",
+    "badge-shine": "#ffffff"
+  },
+  "typography": {
+    "body": "rounded",
+    "display": "rounded",
+    "weightBody": 400,
+    "weightStrong": 700,
+    "weightHeading": 700,
+    "weightDisplay": 750,
+    "trackingBody": 0,
+    "trackingDisplay": 0
+  },
+  "shape": {
+    "radiusRem": 1,
+    "radiusSmRem": 0.6,
+    "borderPx": 1,
+    "borderStrongPx": 2,
+    "shadow": "soft",
+    "shadowRaised": "raised"
+  },
+  "avatar": {
+    "saturation": 50,
+    "lightness": 36,
+    "lightnessSmall": 28
+  },
+  "icons": {
+    "strokeWidth": 2.4,
+    "linecap": "round",
+    "linejoin": "round"
+  },
+  "patternOpacity": 0.1,
+  "motion": {
+    "celebrate": {
+      "preset": "sway",
+      "durationMs": 900,
+      "easing": "ease-in-out"
+    },
+    "threshold": {
+      "preset": "rise",
+      "durationMs": 700,
+      "easing": "ease-out"
+    }
+  },
+  "sounds": {
+    "root": 330,
+    "wave": "sine",
+    "style": "bells",
+    "scale": "pentatonic",
+    "gain": 0.1,
+    "tempo": 0.9,
+    "overrides": {
+      "lessonStart": [
+        {
+          "freq": 880,
+          "at": 0,
+          "dur": 420,
+          "type": "sine",
+          "gain": 0.12
+        },
+        {
+          "freq": 880,
+          "at": 480,
+          "dur": 620,
+          "type": "sine",
+          "gain": 0.12
+        }
+      ],
+      "timeUp": [
+        {
+          "freq": 196,
+          "at": 0,
+          "dur": 900,
+          "type": "triangle",
+          "gain": 0.16,
+          "to": 185
+        },
+        {
+          "freq": 196,
+          "at": 1150,
+          "dur": 1100,
+          "type": "triangle",
+          "gain": 0.16,
+          "to": 175
+        }
+      ],
+      "groupMove": [
+        {
+          "freq": 1200,
+          "at": 0,
+          "dur": 160,
+          "type": "noise",
+          "gain": 0.1
+        },
+        {
+          "freq": 294,
+          "at": 170,
+          "dur": 130,
+          "type": "triangle",
+          "gain": 0.12
+        }
+      ]
+    }
+  },
+  "celebration": {
+    "colors": [
+      "accent",
+      "deco-1",
+      "deco-2",
+      "deco-3"
+    ]
+  },
+  "sets": {
+    "achievementFrame": "ornament",
+    "avatarFamiliesFirst": [
+      "sea",
+      "sports"
+    ]
+  },
+  "level": "full",
+  "outline": {
+    "radius": 16,
+    "edge": "scallop",
+    "amp": 4,
+    "ampSmall": 2,
+    "border": {
+      "weight": 1,
+      "token": "border"
+    },
+    "shadow": "cushion",
+    "shadowDialog": "floating",
+    "trim": {
+      "preset": "dashed",
+      "token": "accent",
+      "weight": 1.5,
+      "opacity": 0.5,
+      "offset": 6
+    },
+    "trimOn": [
+      "routine",
+      "core.timer"
+    ],
+    "cornerAccent": {
+      "boxes": [
+        "routine"
+      ],
+      "dialogs": [],
+      "side": "left",
+      "size": 44,
+      "dx": 0,
+      "dy": 0
+    }
+  }
+}

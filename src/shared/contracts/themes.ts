@@ -22,24 +22,23 @@ export const THEME_DRAFTS_PER_TEACHER = 5;
 export const THEME_DRAFTS_PER_SCHOOL = 10;
 export type CustomThemeStatus = (typeof CUSTOM_THEME_STATUSES)[number];
 
+/**
+ * `path`, `message` and the texts in `params` may quote the package (an unknown field's name), and a package can be
+ * an attached file the AI model only saw filtered, so they are free text for the name filter (D-161). The keys of
+ * `params` are the app's own words.
+ */
 const Issue = z.object({
   code: z.enum(THEME_ISSUE_CODES),
-  path: z.string().meta(pii('none')),
-  message: z.string().meta(pii('none')),
-  params: z.record(z.string(), z.union([z.string(), z.number()])).optional().meta(pii('none')),
+  path: z.string().meta(pii('teacherText')),
+  message: z.string().meta(pii('teacherText')),
+  params: z.record(z.string(), z.union([z.string().meta(pii('teacherText')), z.number()])).optional().meta(pii('none')),
 });
 export const ThemeReport = z.object({
   ok: z.boolean(),
   key: z.string().nullable(),
   errors: z.array(Issue),
   warnings: z.array(Issue),
-  stats: z.object({ bytes: z.number(), pictures: z.number(), svgNodes: z.number(), // Scene stats (S17a, D-166); reports stored before S17a have none.
-    sceneLayers: z.number().default(0),
-    sceneBytes: z.number().default(0),
-    sceneNodes: z.number().default(0),
-    // Each scene layer's bytes and elements against the per-layer limits (S17a review).
-    sceneLayerStats: z.array(z.object({ bytes: z.number(), nodes: z.number().nullable() })).default([]),
-  }),
+  stats: z.object({ bytes: z.number() }),
 });
 export type ThemeReportDto = z.infer<typeof ThemeReport>;
 

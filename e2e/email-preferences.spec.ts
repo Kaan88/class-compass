@@ -16,7 +16,7 @@ import { mailsTo, waitForMail } from './mail.ts';
 
 const ADMIN_MAIL = 'admin@demo.example';
 const KEY = 'e2e-email-stop-draft';
-const ocean = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
+const harbour = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
 
 type Kinds = Array<{ kind: string; on: boolean }>;
 const switchOf = async (page: Page, kind: string) => ((await api(page, 'GET', '/api/account/emails')).body.kinds as Kinds).find((k) => k.kind === kind)!.on;
@@ -66,7 +66,7 @@ test('the stop link of a captured email switches that email off; the page brings
   const before = mailsTo(ADMIN_MAIL).length;
   try {
     expect(await switchOf(admin, 'themeApproval')).toBe(true);
-    expect((await api(teacher, 'POST', '/api/teacher/themes/drafts', { source: JSON.stringify({ ...ocean, key: KEY, name: { en: 'E2E Meadow', tr: 'E2E Çayır' } }) })).status).toBe(200);
+    expect((await api(teacher, 'POST', '/api/teacher/themes/drafts', { source: JSON.stringify({ ...harbour, key: KEY, name: { en: 'E2E Meadow', tr: 'E2E Çayır' } }) })).status).toBe(200);
     const mail = await waitForMail(ADMIN_MAIL, before + 1);
     expect(mail.subject).toBe('Class Compass: a theme waits for your approval');
     // The footer's two links and the RFC 8058 headers, all for this one email and this account.

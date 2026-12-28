@@ -10,10 +10,6 @@
     "en": "A bright play court with soft, curved rails and Tavi the leaf-eared runner.",
     "tr": "Yumuşak kenarlı, rengârenk bir oyun pisti ve yaprak kulaklı koşucu Tavi."
   },
-  "mascotName": {
-    "en": "Tavi the court runner",
-    "tr": "Koşucu Tavi"
-  },
   "base": "arena",
   "colors": {
     "bg": "#edf1ff",
@@ -153,7 +149,6 @@
     "linecap": "round",
     "linejoin": "round"
   },
-  "decoOpacity": 0,
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {

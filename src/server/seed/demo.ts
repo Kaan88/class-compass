@@ -180,9 +180,9 @@ export async function seedDemo(deps: AppDeps, opts: SeedOptions = {}): Promise<D
 
     const classSpecs = [
       { name: '3-A', grade: 3, theme: 'explorer', size: 19 },
-      { name: '3-B', grade: 3, theme: 'animals', size: 20 },
-      { name: '4-C', grade: 4, theme: 'classroom', size: 34 },
-      { name: '2-D', grade: 2, theme: 'explorer', size: 3 },
+      { name: '3-B', grade: 3, theme: 'deepsea', size: 20 },
+      { name: '4-C', grade: 4, theme: 'strawberry-milk', size: 34 },
+      { name: '2-D', grade: 2, theme: 'football', size: 3 },
     ] as const;
     const rand = mulberry32(20261107);
     const used = new Set<string>();

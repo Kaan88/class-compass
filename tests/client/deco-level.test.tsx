@@ -8,7 +8,6 @@
  *   Balanced), never by a blanket CSS hide;
  * - an empty slot is plain (nothing drawn, never another theme's picture); the three illustrations
  *   without art draw the theme's own mascot pose;
- * - a v1 definition (no `pictures`) reports Calm and draws exactly as before;
  * - a meaningful empty state stays as text at Calm.
  * The picture theme here is a test patch over a built-in key (fictional URLs); fictional data only.
  */
@@ -18,10 +17,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptTestHooks } from '../../src/client/lib/testHooks.ts';
 import { setDisplay } from '../../src/client/lib/display.ts';
-import { DecoLevelScope, decoLevelOf, Mascot, ThemeBackdrop, ThemeDecoration, ThemeIllustration, ThemeScope, useDecoLevel, useWarmMascot } from '../../src/client/themes/index.tsx';
+import { DecoLevelScope, decoLevelOf, Mascot, ThemeBackdrop, ThemeIllustration, ThemeScope, useDecoLevel, useWarmMascot } from '../../src/client/themes/index.tsx';
 import { ThemeScene } from '../../src/client/themes/Scene.tsx';
 import { forcedDecoLevel, setReviewState, type ReviewPatch } from '../../src/client/themes/reviewState.ts';
-import { THEMES } from '../../src/client/themes/registry.ts';
 import { EmptyState } from '../../src/client/ui/Feedback.tsx';
 import type { DecoLevel } from '../../src/shared/themePackage/slots.ts';
 
@@ -38,21 +36,21 @@ const PICTURES = {
   pattern: P('pattern'),
 } as const;
 
-/** `animals` patched into a picture theme at `level` (the review patch path the tool uses). */
+/** `deepsea` patched into a theme with these pictures at `level` (the review patch path the tool uses). */
 function pictureTheme(level: DecoLevel, extra: Partial<ReviewPatch> = {}) {
-  setReviewState({ on: true, level: null, patches: new Map([['animals', { level, pictures: PICTURES, ...extra }]]) });
+  setReviewState({ on: true, level: null, patches: new Map([['deepsea', { level, pictures: PICTURES, ...extra }]]) });
 }
 
-function Level({ theme }: { theme?: 'animals' | 'classroom' }) {
-  return <span data-testid="level">{useDecoLevel(theme)}</span>;
+function Level() {
+  return <span data-testid="level">{useDecoLevel()}</span>;
 }
 
-const inAnimals = (node: ReactNode, level?: DecoLevel) =>
-  createElement(ThemeScope.Provider, { value: 'animals' }, level ? createElement(DecoLevelScope.Provider, { value: level }, node) : node);
-const html = (node: ReactNode, level?: DecoLevel) => renderToStaticMarkup(inAnimals(node, level));
+const inTheme = (node: ReactNode, level?: DecoLevel) =>
+  createElement(ThemeScope.Provider, { value: 'deepsea' }, level ? createElement(DecoLevelScope.Provider, { value: level }, node) : node);
+const html = (node: ReactNode, level?: DecoLevel) => renderToStaticMarkup(inTheme(node, level));
 
 beforeEach(() => {
-  setDisplay({ theme: 'classroom', simpleLook: false });
+  setDisplay({ theme: 'explorer', simpleLook: false });
 });
 afterEach(() => {
   cleanup();
@@ -61,19 +59,15 @@ afterEach(() => {
 });
 
 describe('useDecoLevel (S56a, D-323; THM-7)', () => {
-  it('is the theme’s own level, Calm under Simple look, and Calm for a v1 theme', () => {
-    expect(decoLevelOf({ pictures: {}, level: 'full' }, false)).toBe('full');
-    expect(decoLevelOf({ pictures: {}, level: 'full' }, true)).toBe('calm');
-    expect(decoLevelOf({ pictures: {}, level: 'balanced' }, false, 'calm')).toBe('calm');
-    expect(decoLevelOf({ pictures: {} }, false)).toBe('calm');
-    // The interim rule (D-320): no pictures, no v2 slot, whatever the level says.
-    expect(decoLevelOf({ level: 'full' }, false)).toBe('calm');
-    expect(decoLevelOf({ level: 'full' }, false, 'full')).toBe('calm');
+  it('is the theme’s own level, or Calm under Simple look', () => {
+    expect(decoLevelOf({ level: 'full' }, false)).toBe('full');
+    expect(decoLevelOf({ level: 'full' }, true)).toBe('calm');
+    expect(decoLevelOf({ level: 'balanced' }, false, 'calm')).toBe('calm');
   });
 
   it('follows the display’s Simple look and a DecoLevelScope', () => {
     pictureTheme('full');
-    const view = render(inAnimals(<Level />));
+    const view = render(inTheme(<Level />));
     expect(view.getByTestId('level').textContent).toBe('full');
     act(() => setDisplay({ simpleLook: true }));
     expect(view.getByTestId('level').textContent).toBe('calm');
@@ -81,11 +75,8 @@ describe('useDecoLevel (S56a, D-323; THM-7)', () => {
     act(() => setDisplay({ simpleLook: false }));
     expect(document.documentElement.dataset.deco).toBe('theme');
     view.unmount();
-    const scoped = render(inAnimals(<Level />, 'balanced'));
+    const scoped = render(inTheme(<Level />, 'balanced'));
     expect(scoped.getByTestId('level').textContent).toBe('balanced');
-    // A v1 theme stays Calm even in a scope.
-    const v1 = render(createElement(DecoLevelScope.Provider, { value: 'full' }, <Level theme="classroom" />));
-    expect(v1.getAllByTestId('level').at(-1)!.textContent).toBe('calm');
   });
 
   it('takes a forced level only while the server allowed test hooks', () => {
@@ -94,9 +85,9 @@ describe('useDecoLevel (S56a, D-323; THM-7)', () => {
     acceptTestHooks({ testHooks: true, review: { level: 'balanced' } });
     expect(forcedDecoLevel()).toBe('balanced');
     // A malformed review object switches nothing on beyond the signal itself.
-    acceptTestHooks({ testHooks: true, review: { level: 'loud', patches: { animals: { pictures: { 'scene.back': 'https://evil.example.org/x.webp' } } } } });
+    acceptTestHooks({ testHooks: true, review: { level: 'loud', patches: { deepsea: { pictures: { 'scene.back': 'https://evil.example.org/x.webp' } } } } });
     expect(forcedDecoLevel()).toBeNull();
-    acceptTestHooks({ testHooks: true, review: { patches: { animals: { pictures: { 'scene.back': '/assets/x.webp' } } } } });
+    acceptTestHooks({ testHooks: true, review: { patches: { deepsea: { pictures: { 'scene.back': '/assets/x.webp' } } } } });
     expect(forcedDecoLevel()).toBeNull();
   });
 });
@@ -139,13 +130,11 @@ describe('slot components gate themselves (S56a, D-323)', () => {
   });
 
   it('an empty slot is plain: no mascot pictures, no scene, no pattern', () => {
-    setReviewState({ on: true, level: null, patches: new Map([['animals', { level: 'full', pictures: {} }]]) });
+    setReviewState({ on: true, level: null, patches: new Map([['deepsea', { level: 'full', pictures: {} }]]) });
     expect(html(<Mascot pose="idle" />)).toBe('');
     expect(html(<ThemeScene />)).toBe('');
     expect(html(<ThemeBackdrop />)).toBe('');
     expect(html(<ThemeIllustration name="emptyState" />)).toBe('');
-    // A picture theme has no decoration slot: the corner accent belongs to the frame engine.
-    expect(html(<ThemeDecoration />)).toBe('');
   });
 
   it('Simple look forces Calm on every slot', () => {
@@ -163,19 +152,6 @@ describe('slot components gate themselves (S56a, D-323)', () => {
     expect(out).not.toContain('<img');
     expect(out).toContain('Nothing here yet');
     expect(out).toContain('Add the first one.');
-  });
-});
-
-describe('v1 themes draw as today (the interim rule, D-320)', () => {
-  it('Mascot, illustrations, backdrop, scene and decoration are unchanged by the model', () => {
-    // The same markup with and without the review store on, at every scoped level and with Simple look.
-    const nodes = () => [<Mascot key="m" theme="classroom" pose="cheer" />, <ThemeIllustration key="i" theme="classroom" name="emptyState" />, <ThemeBackdrop key="b" theme="classroom" />, <ThemeScene key="s" theme="classroom" />, <ThemeDecoration key="d" theme="classroom" />];
-    const before = renderToStaticMarkup(<>{nodes()}</>);
-    expect(before).toContain('cc-mascot');
-    expect(before).toContain('<svg');
-    setDisplay({ simpleLook: true });
-    for (const level of ['calm', 'balanced', 'full'] as const) expect(renderToStaticMarkup(createElement(DecoLevelScope.Provider, { value: level }, <>{nodes()}</>)), level).toBe(before);
-    expect(THEMES.classroom.pictures).toBeUndefined();
   });
 });
 
@@ -200,7 +176,7 @@ describe('warming the mascot follows the level (S56a review, D-323)', () => {
       return null;
     }
     try {
-      const view = render(inAnimals(<Warm />, level));
+      const view = render(inTheme(<Warm />, level));
       act(() => {
         vi.advanceTimersByTime(2000);
       });

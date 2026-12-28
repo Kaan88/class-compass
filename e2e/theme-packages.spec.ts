@@ -5,25 +5,26 @@
  * classroom and the admin page); deleting it moves the class back to the default theme. Fictional data
  * only; the demo data is put back afterwards.
  *
- * Theme engine (S17a, D-166): the Snow Day example (scene, frames, snowfall, sets) is imported,
- * previewed with Motion on and off, enabled and used by 3-A during a lesson at the real classroom
- * display sizes (1536×703 and 1536×864 at device scale 1.25 with touch, and 1920×1080): the scene, the
- * frames and the snowfall are drawn, the still frame with reduced motion, keyboard focus stays visible
- * on framed cards, tap targets keep their size, axe passes, the snowfall makes no long tasks (> 50 ms),
- * and deleting the theme falls back to the default. Screenshots go to test-results/theme-engine/.
+ * On the board (S17a, S58a; D-166, D-338): the Harbour example, a recolour of Deep Sea with its own outline, is
+ * imported, previewed with Motion on and off, enabled and used by 3-A during a lesson at the real classroom
+ * display sizes (1536×703 and 1536×864 at device scale 1.25 with touch, and 1920×1080): the base's scene, corner
+ * picture and drifting pictures and the package's own frame are drawn in its colours, nothing drifts with reduced
+ * motion, keyboard focus stays visible, tap targets keep their size, axe passes, the drifting pictures make no
+ * long tasks (> 50 ms), and deleting the theme falls back to the default. Screenshots go to
+ * test-results/theme-engine/.
  */
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, SKELETON_KEYS } from '../src/shared/themes.ts';
+import { THEMES } from '../src/client/themes/registry.ts';
+import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login } from './helpers.ts';
 
-const OCEAN = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8');
-const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
-const SNOW_KEY = 'peppermint-snow-day';
-const PLAIN_KEY = 'snow-day-plain';
+const HARBOUR = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
+const KEY = 'harbour';
+const CALM_KEY = 'harbour-calm';
 
 async function seriousViolations(page: Page, include?: string) {
   const builder = new AxeBuilder({ page });
@@ -45,17 +46,17 @@ test('import a theme package (bad contrast → fix → enable), use it in a clas
   try {
     await login(admin, 'admin');
     // Leftovers of an interrupted run.
-    if ((await api(admin, 'GET', '/api/admin/themes/ocean')).status === 200) await api(admin, 'DELETE', '/api/admin/themes/ocean', { confirm: 'ocean' });
+    if ((await api(admin, 'GET', '/api/admin/themes/harbour')).status === 200) await api(admin, 'DELETE', '/api/admin/themes/harbour', { confirm: 'harbour' });
 
     await admin.goto('/admin/themes');
     await expect(admin.getByRole('heading', { name: 'Themes', level: 1 })).toBeVisible();
 
     // 1. A package whose muted text is too light: the report says so and nothing can be saved.
-    const bad = JSON.parse(OCEAN) as { colors: Record<string, string> };
-    bad.colors['text-muted'] = '#a9bcc4';
-    await admin.getByTestId('theme-file').setInputFiles({ name: 'ocean.theme.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad, null, 2)) });
+    const bad = JSON.parse(HARBOUR) as { colors: Record<string, string> };
+    bad.colors['text-muted'] = '#b4bcc8';
+    await admin.getByTestId('theme-file').setInputFiles({ name: 'harbour.theme.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad, null, 2)) });
     const textarea = admin.getByLabel('Theme package (JSON)');
-    await expect(textarea).toHaveValue(/"text-muted": "#a9bcc4"/u);
+    await expect(textarea).toHaveValue(/"text-muted": "#b4bcc8"/u);
     await admin.getByRole('button', { name: 'Check package' }).click();
     const report = admin.getByTestId('theme-report');
     await expect(report.getByTestId('theme-report-errors').locator('li[data-code="CONTRAST"]').first()).toContainText('text-muted');
@@ -63,32 +64,45 @@ test('import a theme package (bad contrast → fix → enable), use it in a clas
 
     // 1b. Transparent text would pass the contrast maths but be unreadable: only the dim layer,
     // shadows and avatar outlines may be translucent (review fix).
-    const ghost = JSON.parse(OCEAN) as { colors: Record<string, string> };
-    ghost.colors.text = '#0f243000';
+    const ghost = JSON.parse(HARBOUR) as { colors: Record<string, string> };
+    ghost.colors.text = '#1b2a4100';
     await textarea.fill(JSON.stringify(ghost, null, 2));
     await admin.getByRole('button', { name: 'Check package' }).click();
     await expect(report.getByTestId('theme-report-errors').locator('li[data-code="SCHEMA"]').first()).toContainText('colors.text');
     await expect(admin.getByTestId('theme-save')).toHaveCount(0);
 
-    // 2. Fix it on the page and check again: no errors, a note about the base theme's art, a preview.
-    await textarea.fill(OCEAN);
+    // 1c. A package from before the theme update (S58a, D-338): its removed base is an error that names the six
+    // themes; on one of them it can be imported, with a note for each part that is left out.
+    const old = { ...(JSON.parse(HARBOUR) as object), art: { pattern: '<circle r="4"/>' }, frame: { edge: 'snowDrift' }, ambient: { preset: 'snowfall' }, mascotName: { en: 'Pearl', tr: 'İnci' }, decoOpacity: 0.1 };
+    await textarea.fill(JSON.stringify({ ...old, base: 'animals' }, null, 2));
+    await admin.getByRole('button', { name: 'Check package' }).click();
+    const removed = report.getByTestId('theme-report-errors').locator('li[data-code="BASE_REMOVED"]');
+    for (const key of THEME_KEYS) await expect(removed).toContainText(key);
+    await expect(admin.getByTestId('theme-save')).toHaveCount(0);
+    await textarea.fill(JSON.stringify(old, null, 2));
+    await admin.getByRole('button', { name: 'Check package' }).click();
+    await expect(report).toContainText('No errors.');
+    for (const code of ['ART_DROPPED', 'FRAME_DROPPED', 'AMBIENT_DROPPED', 'MASCOT_FROM_BASE', 'DECO_DROPPED']) await expect(report.getByTestId('theme-report-warnings').locator(`li[data-code="${code}"]`), code).toHaveCount(1);
+
+    // 2. The good package on the page, checked again: no errors, nothing left out, a preview.
+    await textarea.fill(HARBOUR);
     await expect(admin.getByText('The text changed after the check.')).toBeVisible();
     await admin.getByRole('button', { name: 'Check package' }).click();
     await expect(report).toContainText('No errors.');
-    await expect(report.getByTestId('theme-report-warnings')).toContainText('classroom');
+    await expect(report.getByTestId('theme-report-warnings')).toHaveCount(0);
     const preview = admin.getByTestId('theme-package-preview');
-    await expect(preview).toContainText('Preview: Ocean');
-    await expect(preview.getByTestId('theme-preview-area-cc-preview--ocean')).toBeVisible();
-    await expect(admin.locator('html')).not.toHaveAttribute('data-theme', 'ocean'); // the live page is untouched
+    await expect(preview).toContainText('Preview: Harbour');
+    await expect(preview.getByTestId('theme-preview-area-cc-preview--harbour')).toBeVisible();
+    await expect(admin.locator('html')).not.toHaveAttribute('data-theme', 'harbour'); // the live page is untouched
     await preview.getByRole('button', { name: 'Play the celebration' }).click();
     await expect(preview.getByTestId('celebration-preview')).toBeVisible();
     expect(await seriousViolations(admin, '[data-testid="admin-themes"]')).toEqual([]);
 
     // 3. Save as draft, then enable.
     await admin.getByTestId('theme-save').click();
-    const row = admin.getByRole('row', { name: /Ocean/u });
+    const row = admin.getByRole('row', { name: /Harbour/u });
     await expect(row).toContainText('Draft');
-    await admin.getByTestId('theme-enable-ocean').click();
+    await admin.getByTestId('theme-enable-harbour').click();
     await expect(row).toContainText('Enabled');
 
     // 4. A teacher chooses it for 3-A in Class settings; the classroom display uses its tokens.
@@ -101,12 +115,12 @@ test('import a theme package (bad contrast → fix → enable), use it in a clas
     await teacher.goto('/teacher/classes');
     await teacher.getByLabel('Class', { exact: true }).selectOption({ label: '3-A · English' });
     const section = teacher.getByTestId('class-display');
-    await section.getByTestId('theme-option-ocean').click();
-    await expect(section.getByTestId('theme-option-ocean')).toHaveAttribute('aria-checked', 'true');
+    await section.getByTestId('theme-option-harbour').click();
+    await expect(section.getByTestId('theme-option-harbour')).toHaveAttribute('aria-checked', 'true');
     await teacher.goto('/classroom');
     await teacher.getByRole('button', { name: /3-A · English/u }).click();
-    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'ocean');
-    await expect.poll(() => teacher.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim())).toBe('#eef6f8');
+    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'harbour');
+    await expect.poll(() => teacher.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim())).toBe('#f4f0e6');
     expect(await seriousViolations(teacher)).toEqual([]);
 
     // 4b. Disabled for a while: the class shows the default theme but keeps its choice, even when the
@@ -114,25 +128,25 @@ test('import a theme package (bad contrast → fix → enable), use it in a clas
     await row.getByRole('button', { name: 'Disable' }).click();
     await expect(row).toContainText('Disabled');
     const off = await api(teacher, 'GET', '/api/teacher/contexts');
-    expect((off.body.contexts as Array<{ classId: string; theme: string; chosenTheme: string }>).find((c) => c.classId === classId)).toMatchObject({ theme: DEFAULT_THEME, chosenTheme: 'ocean' });
+    expect((off.body.contexts as Array<{ classId: string; theme: string; chosenTheme: string }>).find((c) => c.classId === classId)).toMatchObject({ theme: DEFAULT_THEME, chosenTheme: 'harbour' });
     await admin.goto('/admin/classes');
-    const classRow = admin.getByRole('row').filter({ hasText: 'ocean (switched off)' });
+    const classRow = admin.getByRole('row').filter({ hasText: 'harbour (switched off)' });
     await expect(classRow).toHaveCount(1);
     await classRow.getByRole('button', { name: 'Edit' }).click();
     const editor = admin.getByRole('dialog');
-    await expect(editor.getByTestId('theme-picker-off')).toContainText('ocean');
+    await expect(editor.getByTestId('theme-picker-off')).toContainText('harbour');
     await editor.getByRole('button', { name: 'Save' }).click();
     await expect(editor).toHaveCount(0);
     await admin.goto('/admin/themes');
-    await admin.getByTestId('theme-enable-ocean').click();
+    await admin.getByTestId('theme-enable-harbour').click();
     await expect(row).toContainText('Enabled');
     const back = await api(teacher, 'GET', '/api/teacher/contexts');
-    expect((back.body.contexts as Array<{ classId: string; theme: string }>).find((c) => c.classId === classId)!.theme).toBe('ocean');
+    expect((back.body.contexts as Array<{ classId: string; theme: string }>).find((c) => c.classId === classId)!.theme).toBe('harbour');
 
     // 5. Delete (typed confirmation): the class moves back to the default theme.
     await row.getByRole('button', { name: 'Delete' }).click();
     const dialog = admin.getByRole('alertdialog').or(admin.getByRole('dialog'));
-    await dialog.getByRole('textbox').fill('ocean');
+    await dialog.getByRole('textbox').fill('harbour');
     await dialog.getByRole('button', { name: 'Delete' }).click();
     await expect(admin.getByText('No imported themes yet.')).toBeVisible();
     const after = await api(teacher, 'GET', '/api/teacher/contexts');
@@ -140,51 +154,14 @@ test('import a theme package (bad contrast → fix → enable), use it in a clas
     await teacher.reload();
     await expect(teacher.locator('html')).toHaveAttribute('data-theme', DEFAULT_THEME);
   } finally {
-    if ((await api(admin, 'GET', '/api/admin/themes/ocean')).status === 200) await api(admin, 'DELETE', '/api/admin/themes/ocean', { confirm: 'ocean' });
+    if ((await api(admin, 'GET', '/api/admin/themes/harbour')).status === 200) await api(admin, 'DELETE', '/api/admin/themes/harbour', { confirm: 'harbour' });
     if (classId && before) await api(admin, 'PATCH', `/api/admin/classes/${classId}`, { theme: before });
     await adminCtx.close();
     await teacherCtx.close();
   }
 });
 
-/**
- * S56g (D-321): a school imported a theme under a key that is now a hidden skeleton's. A new package cannot
- * take such a key, so the browser is given what the server sends for a stored one: the key in the class list
- * and the package. The board shows the default theme until the package is there, then the package.
- */
-test('an imported theme under the key of a hidden skeleton: the board never shows the skeleton (S56g, D-321)', async ({ browser }) => {
-  const key = SKELETON_KEYS.at(-1);
-  test.skip(key === undefined, 'no hidden skeleton is left');
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim());
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((r) => (release = r));
-  try {
-    await login(page, 'english');
-    const defaultBg = await bg();
-    await ctx.route(/\/api\/teacher\/contexts$/u, async (route) => {
-      const res = await route.fetch();
-      const body = (await res.json()) as { contexts: Array<Record<string, unknown>> };
-      await route.fulfill({ response: res, json: { ...body, contexts: body.contexts.map((c) => ({ ...c, theme: key, chosenTheme: key })) } });
-    });
-    await ctx.route(`**/api/themes/custom/${key}`, async (route) => {
-      await held;
-      await route.fulfill({ json: { ...(JSON.parse(OCEAN) as object), key }, headers: { etag: `"${key}-1"` } });
-    });
-    await page.goto('/classroom');
-    await page.getByRole('button', { name: /3-A · English/u }).first().click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', key!);
-    expect(await bg()).toBe(defaultBg);
-    release();
-    await expect.poll(bg).toBe('#eef6f8');
-  } finally {
-    release();
-    await ctx.close();
-  }
-});
-
-// ---------------------------------------------------------------- S17a theme engine (D-166)
+// ---------------------------------------------------------------- a package on the board (S17a, S58a)
 type Ctx = { id: string; classId: string; className: string; theme: string; subjectName: { en: string } };
 
 async function endActiveLessons(page: Page) {
@@ -233,7 +210,7 @@ async function tapTargets(page: Page) {
   });
 }
 
-test('Snow Day: scene, frames and snowfall at the classroom display sizes, still with reduced motion (D-166)', async ({ browser }) => {
+test('Harbour: its base’s pictures and its own frame at the classroom display sizes, still with reduced motion (D-166, D-338)', async ({ browser }) => {
   test.setTimeout(300_000);
   mkdirSync('test-results/theme-engine', { recursive: true });
   const adminCtx = await browser.newContext();
@@ -243,34 +220,27 @@ test('Snow Day: scene, frames and snowfall at the classroom display sizes, still
   let ctx3a: Ctx | null = null;
   try {
     await login(admin, 'admin');
-    for (const key of [SNOW_KEY, PLAIN_KEY]) if ((await api(admin, 'GET', `/api/admin/themes/${key}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${key}`, { confirm: key });
+    for (const key of [KEY, CALM_KEY]) if ((await api(admin, 'GET', `/api/admin/themes/${key}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${key}`, { confirm: key });
 
-    // 1. Import, check and preview: scene, frames and snowfall in the classroom sample, Motion on/off.
+    // 1. Import, check and preview: scene, frame and drifting pictures in the classroom sample, Motion on/off.
     await admin.goto('/admin/themes');
-    await admin.getByTestId('theme-file').setInputFiles({ name: `${SNOW_KEY}.theme.json`, mimeType: 'application/json', buffer: Buffer.from(SNOW) });
+    await admin.getByTestId('theme-file').setInputFiles({ name: `${KEY}.theme.json`, mimeType: 'application/json', buffer: Buffer.from(HARBOUR) });
     await admin.getByRole('button', { name: 'Check package' }).click();
     await expect(admin.getByTestId('theme-report')).toContainText('No errors.');
-    // The scene's size against its limits, per layer (S17a review).
-    const sceneReport = admin.getByTestId('theme-report-scene');
-    await expect(sceneReport).toContainText('Scene: 3 layers');
-    await expect(sceneReport).toContainText('limit per layer: 60 KB and 1,500 shapes');
-    await expect(sceneReport.locator('li')).toHaveCount(3);
-    await expect(sceneReport.locator('li').first()).toContainText(/Layer 1: [\d.]+ KB of 60 KB, [\d,]+ of 1,500 shapes/u);
     const preview = admin.getByTestId('theme-package-preview');
     const sample = preview.getByTestId('theme-sample-classroom');
-    await expect(sample.getByTestId('theme-scene')).toHaveAttribute('data-layers', '3');
-    await expect(sample.locator('.cc-frame__ring--candy')).toHaveCount(1);
-    await expect(sample.locator('.cc-student-card > .cc-frame__edge--drift')).toHaveCount(4);
+    await expect(sample.locator('.cc-scene__picture')).toHaveCount(1);
+    await expect(sample.locator('.cc-outline')).toHaveAttribute('data-edge', 'scallop');
+    await expect(sample.locator('.cc-outline__trim')).toHaveAttribute('data-trim', 'dashed');
+    await expect(sample.locator('.cc-outline__accent')).toHaveCount(1);
     const motion = preview.getByTestId('theme-preview-motion');
     await motion.getByRole('button', { name: 'Motion off' }).click();
     await expect(motion.getByRole('button', { name: 'Motion off' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(sample.getByTestId('theme-ambient')).toHaveAttribute('data-mode', 'still');
-    await expect(sample.getByTestId('theme-ambient')).toHaveAttribute('data-running', 'false');
+    await expect(sample.getByTestId('theme-ambient')).toHaveCount(0);
     await motion.getByRole('button', { name: 'Motion on' }).click();
-    await expect(sample.getByTestId('theme-ambient')).toHaveAttribute('data-mode', 'full');
     await expect(sample.getByTestId('theme-ambient')).toHaveAttribute('data-running', 'true');
-    // The preview's scene and snowfall stay inside the classroom sample, never over the admin page
-    // (S17b review: the contained canvas was still position: fixed over the whole window).
+    // The preview's scene and drifting pictures stay inside the classroom sample, never over the admin page
+    // (S17b review: the contained layer was still position: fixed over the whole window).
     const box = (await sample.boundingBox())!;
     for (const id of ['theme-ambient', 'theme-scene']) {
       const r = (await sample.getByTestId(id).boundingBox())!;
@@ -280,24 +250,26 @@ test('Snow Day: scene, frames and snowfall at the classroom display sizes, still
       expect(r.y + r.height, id).toBeLessThanOrEqual(box.y + box.height + 1);
     }
     await expect(sample.getByTestId('theme-ambient')).toHaveCSS('position', 'absolute');
-    await expect(preview.getByTestId('theme-engine-frame')).toContainText('Snow drift');
-    await expect(preview.getByTestId('theme-engine-frame')).toContainText('Candy stripe (Routine, Timer)');
-    await expect(preview.getByTestId('theme-engine-ambient')).toContainText('Snowfall');
-    await expect(preview.getByTestId('theme-engine-sets')).toContainText('Snowflake');
-    await expect(preview.getByTestId('theme-engine-scene')).toContainText('The last layer as a strip at the bottom');
+    await expect(preview.getByTestId('theme-engine-scene')).toContainText('Full');
+    await expect(preview.getByTestId('theme-engine-scene')).toContainText('Deep Sea');
+    await expect(preview.getByTestId('theme-engine-frame')).toContainText('Icing scallops');
+    await expect(preview.getByTestId('theme-engine-frame')).toContainText('Dashed trim (Routine, Timer)');
+    await expect(preview.getByTestId('theme-engine-frame')).toContainText('Corner picture (Routine)');
+    await expect(preview.getByTestId('theme-engine-ambient')).toContainText('Drifting pictures');
+    await expect(preview.getByTestId('theme-engine-sets')).toContainText('Ornament');
     await sample.screenshot({ path: 'test-results/theme-engine/admin-preview.png' });
     expect(await seriousViolations(admin, '[data-testid="admin-themes"]')).toEqual([]);
 
     // 2. Save as draft, enable (a human step; here the test plays the administrator).
     await admin.getByTestId('theme-save').click();
-    await admin.getByTestId(`theme-enable-${SNOW_KEY}`).click();
-    await expect(admin.getByRole('row', { name: /Snow Day/u })).toContainText('Enabled');
+    await admin.getByTestId(`theme-enable-${KEY}`).click();
+    await expect(admin.getByRole('row', { name: /Harbour/u })).toContainText('Enabled');
 
     // 3. 3-A uses it during a lesson.
     await login(teacher, 'english');
     await ensurePin(teacher);
-    ctx3a =((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
-    expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: SNOW_KEY })).status).toBe(200);
+    ctx3a = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[]).find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+    expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: KEY })).status).toBe(200);
     await endActiveLessons(teacher);
     const started = await api(teacher, 'POST', '/api/commands', {
       commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx3a.id, payload: { contextId: ctx3a.id, othersPresent: true, attendance: [] } }],
@@ -314,27 +286,20 @@ test('Snow Day: scene, frames and snowfall at the classroom display sizes, still
     for (const size of sizes) {
       const { ctx, page } = await display(browser, size);
       try {
-        await expect(page.locator('html')).toHaveAttribute('data-theme', SNOW_KEY);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', KEY);
         await expect(page.locator('html')).toHaveAttribute('data-scene', '');
-        await expect(page.getByTestId('theme-scene')).toHaveAttribute('data-layers', '3');
-        // Frames: the snow edge on the boxes and cards, the candy stripe on the timer (trimOn); the top
-        // bar gets its edge only (S17b review: corners there sat on its buttons and the class name).
-        await expect(page.locator('.cc-lesson-box[data-box="core.timer"] > .cc-frame__ring--candy')).toHaveCount(1);
-        expect(await page.locator('.cc-lesson-box > .cc-frame__edge--drift').count()).toBeGreaterThan(1);
-        expect(await page.locator('.cc-student-card > .cc-frame__edge--drift').count()).toBeGreaterThan(3);
-        await expect(page.locator('.cc-classroom-bar > .cc-frame__edge--drift')).toHaveCount(1);
-        await expect(page.locator('.cc-classroom-bar > .cc-frame__corner')).toHaveCount(0);
-        // Snowfall: running, in device pixels.
-        const canvas = page.getByTestId('theme-ambient');
-        await expect(canvas).toHaveAttribute('data-mode', 'full');
-        await expect(canvas).toHaveAttribute('data-running', 'true');
-        await expect(canvas).toHaveAttribute('data-frames', /\d+/u, { timeout: 5000 });
-        const px = await canvas.evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height, cw: c.clientWidth, ch: c.clientHeight, dpr: devicePixelRatio }));
-        // Backing store capped at 2 (S17a review); the classroom PC's 1.25 is below the cap.
-        const ratio = Math.min(2, px.dpr);
-        expect(px.w).toBe(Math.round(px.cw * ratio));
-        expect(px.h).toBe(Math.round(px.ch * ratio));
-        expect(px.dpr).toBe(size.scale);
+        await expect.poll(() => page.locator('.cc-scene__picture').evaluate((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth)).toBe(1920);
+        // The package's own frame: its edge on the big boxes, the trim on the routine and the timer, the base's
+        // corner picture on the routine. The student cards and the top bar stay plain (D-324).
+        for (const key of ['routine', 'core.timer']) {
+          await expect(page.locator(`.cc-lesson-box[data-box="${key}"] > .cc-outline`)).toHaveAttribute('data-edge', 'scallop');
+          await expect(page.locator(`.cc-lesson-box[data-box="${key}"] .cc-outline__trim`)).toHaveAttribute('data-trim', 'dashed');
+        }
+        await expect(page.locator('.cc-outline__accent')).toHaveCount(1);
+        await expect(page.locator('.cc-lesson-box[data-box="routine"] .cc-outline__accent')).toHaveCount(1);
+        await expect(page.locator('.cc-student-card .cc-outline, .cc-classroom-bar .cc-outline')).toHaveCount(0);
+        await expect(page.getByTestId('theme-ambient')).toHaveAttribute('data-running', 'true');
+        await expect(page.locator('.cc-ambient__sprite').first()).toBeAttached();
         if (size.height < 1000) framedClass[size.name] = await visibleClass(page);
         else {
           // Where the grid ends, the scene shows (no full-height card over it; S17a review). Since the
@@ -358,7 +323,7 @@ test('Snow Day: scene, frames and snowfall at the classroom display sizes, still
           expect(free.hitCard).toBe(false);
         }
         if (size.width === 1536 && size.height === 703) {
-          // Performance: no long task (> 50 ms) while the snow falls for three seconds.
+          // Performance: no long task (> 50 ms) while the pictures drift for three seconds.
           const longTasks = await page.evaluate(
             () =>
               new Promise<number[]>((resolve) => {
@@ -377,71 +342,58 @@ test('Snow Day: scene, frames and snowfall at the classroom display sizes, still
         await page.screenshot({ path: `test-results/theme-engine/board-${size.name}-motion.png` });
         expect(await seriousViolations(page)).toEqual([]);
 
-        // Keyboard focus on a framed card: the ring is visible and no overlay covers it.
+        // Keyboard focus on a card over the scene: the ring is visible.
         const name = page.getByTestId('student-card-name').first();
         await name.focus();
         await page.keyboard.press('Shift+Tab');
         await page.keyboard.press('Tab');
         await expect(name).toBeFocused();
-        const focus = await name.evaluate((el) => {
-          const s = getComputedStyle(el);
-          const card = el.closest('.cc-student-card')!;
-          return { outline: s.outlineStyle, width: parseFloat(s.outlineWidth), overlays: [...card.querySelectorAll<HTMLElement>(':scope > .cc-frame--over')].map((o) => getComputedStyle(o).opacity) };
-        });
+        const focus = await name.evaluate((el) => ({ outline: getComputedStyle(el).outlineStyle, width: parseFloat(getComputedStyle(el).outlineWidth) }));
         expect(focus.outline).not.toBe('none');
         expect(focus.width).toBeGreaterThan(0);
-        await expect.poll(async () => name.evaluate((el) => [...el.closest('.cc-student-card')!.querySelectorAll<HTMLElement>(':scope > .cc-frame--over')].every((o) => getComputedStyle(o).opacity === '0'))).toBe(true);
-        expect(focus.overlays.length).toBeGreaterThan(0);
 
-        // Motion off (reduced motion): the snow stops at once, without a reload (S17a review) …
+        // Reduced motion: the drifting pictures go at once, without a reload (S17a review) …
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        await expect(page.getByTestId('theme-ambient')).toHaveAttribute('data-mode', 'still');
-        await expect(page.getByTestId('theme-ambient')).toHaveAttribute('data-running', 'false');
-        // … and after a reload it is the same scene and snow, standing still.
+        await expect(page.getByTestId('theme-ambient')).toHaveCount(0);
+        // … and after a reload it is the same scene and frame with nothing that moves.
         await page.reload();
         await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
         await expect(page.getByTestId('theme-scene')).toBeVisible();
-        await expect(page.getByTestId('theme-ambient')).toHaveAttribute('data-mode', 'still');
-        await expect(page.getByTestId('theme-ambient')).toHaveAttribute('data-running', 'false');
+        await expect(page.locator('.cc-outline__accent')).toHaveCount(1);
+        await expect(page.getByTestId('theme-ambient')).toHaveCount(0);
         await page.screenshot({ path: `test-results/theme-engine/board-${size.name}-still.png` });
       } finally {
         await ctx.close();
       }
     }
 
-    // 3b. A phone: the scene's last layer is a strip standing on the dock, not hidden under it.
+    // 3b. A phone: no scene, the pattern is the ground (D-320), and the dock stands on the screen's edge.
     {
       const { ctx, page } = await display(browser, { width: 375, height: 812, scale: 2 });
       try {
-        await expect(page.getByTestId('theme-scene')).toHaveAttribute('data-strip', '');
-        const strip = await page.evaluate(() => {
-          const layer = document.querySelector<SVGElement>('[data-testid="theme-scene"] .cc-scene__layer')!.getBoundingClientRect();
-          const dock = document.querySelector<HTMLElement>('.cc-lesson-row[data-dock-row]')!.getBoundingClientRect();
-          return { layerBottom: Math.round(layer.bottom), dockTop: Math.round(dock.top), dockBottom: Math.round(dock.bottom), vh: innerHeight };
-        });
-        expect(strip.dockBottom).toBeLessThanOrEqual(strip.vh + 1);
-        expect(Math.abs(strip.layerBottom - strip.dockTop)).toBeLessThanOrEqual(2);
+        await expect(page.getByTestId('theme-pattern')).toHaveCount(1);
+        await expect(page.getByTestId('theme-scene')).toHaveCount(0);
+        await expect(page.locator('html')).not.toHaveAttribute('data-scene', /.*/u);
+        expect(await page.evaluate(() => Math.round(document.querySelector<HTMLElement>('.cc-lesson-row[data-dock-row]')!.getBoundingClientRect().bottom) - innerHeight)).toBeLessThanOrEqual(1);
         await page.screenshot({ path: 'test-results/theme-engine/board-375x812.png' });
       } finally {
         await ctx.close();
       }
     }
 
-    // 4. Tap targets are the same size as without a frame: the same package without scene, frame,
-    // ambient and sets (same fonts and shapes), on the same display. The frames take no room: the
-    // students box is as high and shows as many whole cards as without them (S17a review).
-    const plainPkg = JSON.parse(SNOW) as Record<string, any>;
-    for (const k of ['scene', 'frame', 'ambient', 'sets']) delete plainPkg[k];
-    plainPkg.key = PLAIN_KEY;
-    expect((await api(admin, 'POST', '/api/admin/themes', { source: JSON.stringify(plainPkg) })).status).toBe(200);
-    expect((await api(admin, 'POST', `/api/admin/themes/${PLAIN_KEY}/enable`)).status).toBe(200);
-    expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: PLAIN_KEY })).status).toBe(200);
+    // 4. Tap targets are the same size as without a frame: the same package at Calm (same fonts and shapes, no
+    // scene, frame or drifting pictures), on the same display. The frames take no room: the students box is as
+    // high and shows as many whole cards as without them (S17a review).
+    expect((await api(admin, 'POST', '/api/admin/themes', { source: JSON.stringify({ ...(JSON.parse(HARBOUR) as object), key: CALM_KEY, level: 'calm' }) })).status).toBe(200);
+    expect((await api(admin, 'POST', `/api/admin/themes/${CALM_KEY}/enable`)).status).toBe(200);
+    expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: CALM_KEY })).status).toBe(200);
     for (const size of sizes.slice(0, 2)) {
       const { ctx, page } = await display(browser, size);
       try {
-        await expect(page.locator('html')).toHaveAttribute('data-theme', PLAIN_KEY);
-        await expect(page.locator('.cc-frame')).toHaveCount(0);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', CALM_KEY);
+        await expect(page.locator('.cc-outline')).toHaveCount(0);
         await expect(page.getByTestId('theme-scene')).toHaveCount(0);
+        await expect(page.getByTestId('theme-ambient')).toHaveCount(0);
         expect(await visibleClass(page), size.name).toEqual(framedClass[size.name]);
         if (size !== sizes[0]) continue;
         const plain = await tapTargets(page);
@@ -457,25 +409,25 @@ test('Snow Day: scene, frames and snowfall at the classroom display sizes, still
     }
 
     // 5. Delete: classes that use it fall back to the default theme.
-    expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: SNOW_KEY })).status).toBe(200);
-    expect((await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, { confirm: SNOW_KEY })).status).toBe(200);
+    expect((await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: KEY })).status).toBe(200);
+    expect((await api(admin, 'DELETE', `/api/admin/themes/${KEY}`, { confirm: KEY })).status).toBe(200);
     const after = (await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[];
     expect(after.find((c) => c.id === ctx3a!.id)!.theme).toBe(DEFAULT_THEME);
     {
       const { ctx, page } = await display(browser, sizes[0]!);
       try {
         await expect(page.locator('html')).toHaveAttribute('data-theme', DEFAULT_THEME);
-        // No snow left: the default theme's own scene since S17b (D-168), with no ambient layer.
-        await expect(page.locator('.cc-frame__edge--drift')).toHaveCount(0);
-        await expect(page.getByTestId('theme-scene')).toHaveAttribute('data-layers', '2');
-        await expect(page.getByTestId('theme-ambient')).toHaveCount(0);
+        // Nothing of the package is left: the default theme's own colours and frame.
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim())).toBe(THEMES[DEFAULT_THEME].colors.bg);
+        await expect(page.locator('.cc-outline[data-edge="scallop"]')).toHaveCount(0);
+        await expect(page.locator('.cc-lesson-box[data-box="core.timer"] > .cc-outline')).toHaveAttribute('data-edge', THEMES[DEFAULT_THEME].outline!.edge);
       } finally {
         await ctx.close();
       }
     }
   } finally {
     await endActiveLessons(teacher).catch(() => undefined);
-    for (const key of [SNOW_KEY, PLAIN_KEY]) if ((await api(admin, 'GET', `/api/admin/themes/${key}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${key}`, { confirm: key });
+    for (const key of [KEY, CALM_KEY]) if ((await api(admin, 'GET', `/api/admin/themes/${key}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${key}`, { confirm: key });
     if (ctx3a) await api(admin, 'PATCH', `/api/admin/classes/${ctx3a.classId}`, { theme: ctx3a.theme });
     await adminCtx.close();
     await teacherCtx.close();

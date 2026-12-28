@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
- * S56g (D-321; THM-2, THM-3): what S57f brings to the client when it deletes `strawberry-milk` from
- * `SKELETON_KEYS`: the finished built-in wins over a package stored under its key, on every screen and in
- * every picker. The same key while the built-in is a skeleton: theme-key-skeleton.test.tsx. Fictional data only.
+ * A built-in theme wins over a package stored under its key, on every screen and in every picker (S56g, D-321;
+ * THM-2, THM-3). An ordinary imported theme: theme-key-imported.test.tsx. Fictional data only.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,16 +14,15 @@ import { installThemeStyles, STYLE_ELEMENT_ID } from '../../src/client/themes/cs
 import { definitionFromPackage, previewKey, registerThemePackage, resetThemeLoader } from '../../src/client/themes/custom.tsx';
 import { getCustomTheme, removeCustomTheme, setCustomTheme, THEMES, themeOf } from '../../src/client/themes/registry.ts';
 import { ThemePicker } from '../../src/client/ui/ThemePreview.tsx';
-import { DEFAULT_THEME, isSelectableTheme } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 import { en } from '../messages.ts';
 
-vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'strawberry-milk', 'finished'));
 vi.mock('@tanstack/react-router', async (load) => ({ ...(await load<typeof import('@tanstack/react-router')>()), useSearch: () => ({}) }));
 const { ClassesPage } = await import('../../src/client/routes/admin/School.tsx');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 
 const KEY = 'strawberry-milk';
-const PACKAGE: Record<string, any> = { ...(JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>), key: KEY, name: { en: 'Our milk', tr: 'Bizim süt' } };
+const PACKAGE: Record<string, any> = { ...(JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, any>), key: KEY, name: { en: 'Our milk', tr: 'Bizim süt' } };
 
 /** What the server answers, by path; `packages`: the enabled ones. */
 let packages: unknown[] = [];
@@ -98,9 +96,8 @@ async function editorPreview(themeAvailable: boolean) {
 const pageBg = () => getComputedStyle(document.documentElement).getPropertyValue('--cc-bg').trim().toLowerCase();
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
-describe('a finished built-in theme wins over a stored package of its key (S56g, D-321)', () => {
+describe('a built-in theme wins over a stored package of its key (S56g, D-321)', () => {
   it('a screen draws the built-in at once and never asks for the package', async () => {
-    expect(isSelectableTheme(KEY)).toBe(true);
     publicPackage = async () => json(PACKAGE, 200, { etag: '"strawberry-milk-1"' });
     installThemeStyles();
     act(() => setDisplay({ theme: KEY }));

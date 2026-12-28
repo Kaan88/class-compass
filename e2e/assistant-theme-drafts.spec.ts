@@ -15,8 +15,8 @@ import { lastToolResult, script } from '../tests/assistant-fake.ts';
 import { api, login, markThemeDecisionsRead } from './helpers.ts';
 
 const KEY = 'e2e-autumn-draft';
-const ocean = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
-const pkg = { ...ocean, key: KEY, name: { en: 'E2E Autumn', tr: 'E2E Sonbahar' } };
+const harbour = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
+const pkg = { ...harbour, key: KEY, name: { en: 'E2E Autumn', tr: 'E2E Sonbahar' } };
 
 test('Assistant: a theme file attached, a Markdown answer, a teacher draft confirmed and seen by the administrator', async ({ browser }) => {
   const fake = new FakeProvider();
@@ -44,7 +44,7 @@ test('Assistant: a theme file attached, a Markdown answer, a teacher draft confi
           const fenced = /```json\n([\s\S]*)\n```/u.exec(last.content)?.[1] ?? '{}';
           const ref = /attachment (file-\d+)/u.exec(last.content)?.[1] ?? 'none';
           return {
-            text: '## Your theme\n\n| Part | Value |\n|---|---|\n| Key | `' + KEY + '` |\n| Base | Ocean |\n\nThe package:\n\n```json\n' + fenced + '\n```\n\nSee [the guide](https://example.org/themes).',
+            text: '## Your theme\n\n| Part | Value |\n|---|---|\n| Key | `' + KEY + '` |\n| Base | Deep Sea |\n\nThe package:\n\n```json\n' + fenced + '\n```\n\nSee [the guide](https://example.org/themes).',
             // The file reached the model as fenced text (names filtered while student data is off, D-161);
             // the model saves it by its reference, so the file is imported exactly as attached and never
             // copied back through the model's output (review fix).

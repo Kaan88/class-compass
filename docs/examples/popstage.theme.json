@@ -10,10 +10,6 @@
     "en": "A concert stage with velvet curtains and warm spotlights, and Luma the rabbit singer.",
     "tr": "Kadife perdeli, sıcacık ışıklı bir konser sahnesi ve şarkıcı tavşan Luma."
   },
-  "mascotName": {
-    "en": "Luma the rabbit singer",
-    "tr": "Şarkıcı tavşan Luma"
-  },
   "base": "popstage",
   "colors": {
     "bg": "#fbf5ef",
@@ -153,7 +149,6 @@
     "linecap": "round",
     "linejoin": "round"
   },
-  "decoOpacity": 0,
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {

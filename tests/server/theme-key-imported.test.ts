@@ -1,28 +1,25 @@
 /**
- * S56g (D-321; THM-2, THM-3): a school imported a theme under a key that is now a built-in's, and the
- * built-in is still a hidden skeleton. The stored package stays an ordinary imported theme: served to every
- * screen, offered, counted, managed, and usable for class writes and the year rollover. Only a new package
- * under the key is refused. The same key once its built-in is finished: theme-key-finished.test.ts.
+ * Imported themes on every screen and in every write (D-158, S56g; THM-2, THM-3): an enabled package is served to every
+ * screen, offered, counted, managed, and usable for class writes and the year rollover. A package stored under a
+ * built-in's key: theme-key-builtin.test.ts.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { auditEvents, classes, customThemes, superSpeakersSettings } from '../../src/server/db/schema.ts';
 import { buildBoard } from '../../src/server/modules/superSpeakers/service.ts';
-import { DEFAULT_THEME, isSkeletonTheme } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
 
-vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'strawberry-milk', 'skeleton'));
-
-const KEY = 'strawberry-milk';
-const OCEAN = readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8');
+const KEY = 'our-milk';
+const HARBOUR = readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
 /** The school's own package under the key (fictional: the worked example renamed). */
-const pkg = (name = 'Our milk') => ({ ...(JSON.parse(OCEAN) as Record<string, any>), key: KEY, name: { en: name, tr: name } });
+const pkg = (name = 'Our milk') => ({ ...(JSON.parse(HARBOUR) as Record<string, any>), key: KEY, name: { en: name, tr: name } });
 const source = (name?: string) => JSON.stringify(pkg(name));
 
 let env: TestEnv;
@@ -31,14 +28,14 @@ beforeEach(async () => {
   env = await makeEnv();
   s = await buildSchool(env);
   await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
-  await ok(s.admin.put('/api/admin/speakers/settings', { theme: 'animals' }));
+  await ok(s.admin.put('/api/admin/speakers/settings', { theme: 'deepsea' }));
 });
 afterEach(async () => env.app.close());
 
-/** A row stored before the key became a built-in's: the API no longer lets a new package take it. */
+/** The stored row, as an import leaves it. */
 const store = (status: 'draft' | 'enabled' | 'disabled') => {
   const now = env.clock.now();
-  env.db.insert(customThemes).values({ key: KEY, packageJson: pkg(), reportJson: { ...validateThemePackage(OCEAN).report, key: KEY }, status, bytes: 100, createdAt: now, updatedAt: now }).run();
+  env.db.insert(customThemes).values({ key: KEY, packageJson: pkg(), reportJson: { ...validateThemePackage(HARBOUR).report, key: KEY }, status, bytes: 100, createdAt: now, updatedAt: now }).run();
 };
 /** Class 3-A and the board had chosen it. */
 const choose = () => {
@@ -59,9 +56,8 @@ const actions = () => env.db.select().from(auditEvents).where(eq(auditEvents.ent
 const rollover = { name: '2027–2028', startsOn: '2027-09-01', endsOn: '2028-06-30', copyClasses: true, copyAssignments: true, promote: true, archiveOld: true, confirm: '2026–2027' };
 const themesOfNewYear = () => env.db.$client.prepare('select c.name, c.theme from classes c join school_years y on y.id = c.school_year_id where y.name = ? order by c.name').all('2027–2028');
 
-describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', () => {
+describe('an imported theme (D-158, S56g)', () => {
   it('is served to the classroom, the student page, the hall board and the package endpoint, offered to pickers, and its use is counted', async () => {
-    expect(isSkeletonTheme(KEY)).toBe(true);
     store('enabled');
     choose();
     expect(await context()).toMatchObject({ theme: KEY, chosenTheme: KEY });
@@ -89,6 +85,24 @@ describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', (
     choose();
     expect(await ok(s.admin.post('/api/admin/rollover/apply', { fromYearId: s.year.id, ...rollover }))).toMatchObject({ classesCreated: 2, archivedOld: true });
     expect(themesOfNewYear()).toEqual([{ name: '4-A', theme: KEY }, { name: '4-B', theme: DEFAULT_THEME }]);
+  });
+
+  it('one class on a theme that is switched off does not stop the year rollover: its choice goes along, shown as the default until the theme is enabled again (DAT-2)', async () => {
+    store('disabled');
+    choose();
+    const { confirm, ...plan } = { fromYearId: s.year.id, ...rollover };
+    expect((await ok(s.admin.post('/api/admin/rollover/preview', plan))).problems).toEqual([]);
+    expect(await ok(s.admin.post('/api/admin/rollover/apply', { ...plan, confirm }))).toMatchObject({ classesCreated: 2, archivedOld: true });
+    expect(themesOfNewYear()).toEqual([{ name: '4-A', theme: KEY }, { name: '4-B', theme: DEFAULT_THEME }]);
+    const fourA = async () => (await ok(s.teacherA.get('/api/teacher/contexts'))).contexts.find((c: any) => c.className === '4-A');
+    expect(await fourA()).toMatchObject({ theme: DEFAULT_THEME, chosenTheme: KEY });
+    await ok(s.admin.post(`/api/admin/themes/${KEY}/enable`));
+    expect((await fourA()).theme).toBe(KEY);
+    // Choosing a theme that is switched off is refused as before.
+    await ok(s.admin.post(`/api/admin/themes/${KEY}/disable`));
+    const fourB = (await ok(s.admin.get('/api/admin/classes'))).classes.find((c: any) => c.name === '4-B');
+    expect(reason(await s.admin.patch(`/api/admin/classes/${fourB.id}`, { theme: KEY }))).toBe('THEME_NOT_AVAILABLE');
+    expect(reason(await s.admin.post('/api/admin/classes', { schoolYearId: fourB.schoolYearId, name: '5-Z', theme: KEY }))).toBe('THEME_NOT_AVAILABLE');
   });
 
   it('disable, enable and replace work as for any imported theme, and the choice is kept', async () => {
@@ -121,17 +135,12 @@ describe('an imported theme under the key of a hidden skeleton (S56g, D-321)', (
     expect(await offered()).toEqual([KEY]);
   });
 
-  it('delete moves its classes and the board to the default; after that the key is a skeleton like the others', async () => {
+  it('delete moves its classes and the board to the default', async () => {
     store('enabled');
     choose();
     expect(await ok(s.admin.req('DELETE', `/api/admin/themes/${KEY}`, { confirm: KEY }))).toEqual({ ok: true, movedClasses: 1, movedBoard: true });
     expect(stored()).toEqual([DEFAULT_THEME, DEFAULT_THEME]);
     expect(reason(await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: KEY }))).toBe('THEME_NOT_AVAILABLE');
-    // A new package may not take the key again, neither checked nor saved nor proposed.
-    const check = await ok(s.admin.post('/api/admin/themes/validate', { source: source() }));
-    expect([check.report.errors.map((e: any) => e.code), check.exists]).toEqual([['KEY_BUILTIN'], false]);
-    expect((await s.admin.post('/api/admin/themes', { source: source() })).body.error.details.errors[0].code).toBe('KEY_BUILTIN');
-    expect((await s.admin.put(`/api/admin/themes/${KEY}`, { source: source() })).status).toBe(400);
     expect(env.db.select().from(customThemes).all()).toEqual([]);
   });
 

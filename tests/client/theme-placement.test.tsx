@@ -3,7 +3,7 @@
  * The placement engine's client side (S56c, D-326, D-327; THM-8, THM-5, THM-7): a picture theme's
  * celebration stands in the measured free place or is the short moment, its sprites and its mascot follow
  * the level and reduced motion, the band needs its gap, the ambient sprites draw at Full with full motion
- * only and pause while the page is hidden; a v1 theme draws exactly as before. jsdom has no layout, so the
+ * only and pause while the page is hidden. jsdom has no layout, so the
  * boxes are given by each element's `data-rect`; the real screens are in `e2e/theme-placement.spec.ts`.
  * The picture theme is a test patch over a built-in key (fictional URLs).
  */
@@ -31,8 +31,8 @@ const PICTURES: ThemePictures = {
 const REGION = { w: 1536, h: 703 };
 
 function pictureTheme(level: DecoLevel, pictures: ThemePictures = PICTURES) {
-  setReviewState({ on: true, level: null, patches: new Map([['animals', { level, pictures }]]) });
-  setDisplay({ theme: 'animals', classAnimations: true, classSounds: false, simpleLook: false });
+  setReviewState({ on: true, level: null, patches: new Map([['deepsea', { level, pictures }]]) });
+  setDisplay({ theme: 'deepsea', classAnimations: true, classSounds: false, simpleLook: false });
 }
 function reducedMotion(on: boolean) {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: on && q.includes('reduce'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
@@ -62,7 +62,7 @@ afterEach(() => {
   setAudience('account', '');
   setAudience('screen', '');
   setReviewState({ on: false, level: null, patches: new Map() });
-  setDisplay({ theme: 'classroom', classSounds: true, classAnimations: true, simpleLook: false });
+  setDisplay({ theme: 'explorer', classSounds: true, classAnimations: true, simpleLook: false });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -96,7 +96,7 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
     const sprites = [...layer.querySelectorAll<HTMLElement>('.cc-celebration__sprite')];
     expect(sprites.length).toBeGreaterThan(0);
     for (const s of sprites) expect(parseFloat(s.style.left)).toBeGreaterThan(936);
-    // Never the canvas of the v1 themes: its sparks fly over everything.
+    // Never a canvas: sparks would fly over everything.
     expect(layer.querySelector('canvas')).toBeNull();
     act(() => void vi.advanceTimersByTime(CELEBRATION_MS - 50));
     expect(view.queryByTestId('celebration')).not.toBeNull();
@@ -479,18 +479,18 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
         pictureTheme('full');
         const view = render(ui('teacher-1:open', 'class-1:lesson-1'));
         const place = celebrationPlace();
-        // Left for the teacher area: the default theme there has no pictures.
+        // Left for the teacher area, which has the default theme.
         view.rerender(ui('teacher-1:open', null));
-        act(() => setDisplay({ theme: 'classroom' }));
+        act(() => setDisplay({ theme: 'explorer' }));
         act(() => celebrate(NAMES[0], { place }));
         expect(view.queryByTestId('celebration')).toBeNull();
         expect(named()).toEqual([]);
       });
 
       it.each([
-        ['a v1 theme', 'a picture theme', 'classroom', 'animals'],
-        ['a picture theme', 'a v1 theme', 'animals', 'classroom'],
-        ['a v1 theme', 'a v1 theme', 'classroom', 'explorer'],
+        ['another theme', 'a picture theme', 'football', 'deepsea'],
+        ['a picture theme', 'another theme', 'deepsea', 'football'],
+        ['a removed theme', 'the default theme', 'classroom', 'explorer'],
       ] as const)('a late answer from a class with %s never names its child to a class with %s', (_from, _to, from, to) => {
         pictureTheme('full');
         setDisplay({ theme: from, classSounds: true });
@@ -501,25 +501,11 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
         act(() => celebrate(NAMES[0], { place }));
         expect(view.queryByTestId('celebration')).toBeNull();
         expect(named()).toEqual([]);
-        // The same class still sees its own, in both kinds of theme.
+        // The same class still sees its own.
         act(() => celebrate(NAMES[1], { place: celebrationPlace() }));
         expect(view.getByTestId('celebration').textContent).toContain(NAMES[1]);
       });
 
-      it('a change to a v1 theme midway: nothing is played again as an overlay', () => {
-        pictureTheme('full');
-        const view = render(ui('teacher-1:open', 'class-1:lesson-1'));
-        full(view);
-        act(() => setDisplay({ theme: 'classroom' }));
-        expect(document.querySelectorAll('.cc-celebration:not(.cc-celebration--picture)')).toHaveLength(0);
-        expectNobody(view);
-        // The v1 theme's own celebration is as always.
-        act(() => celebrate('Oya'));
-        expect(view.getByTestId('celebration').className.trim()).toBe('cc-celebration');
-        expect(view.getByTestId('celebration').textContent).toContain('Oya');
-        act(() => void vi.advanceTimersByTime(CELEBRATION_MS + 10));
-        expect(view.queryByTestId('celebration')).toBeNull();
-      });
     });
 
     it('an unmount stops everything', async () => {
@@ -560,15 +546,6 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
     pictureTheme('full', {});
     const layer = start(<Box at={LEFT_HALF} />).getByTestId('celebration');
     expect(layer.querySelectorAll('img, svg, canvas')).toHaveLength(0);
-  });
-
-  it('a v1 theme is measured nowhere and keeps its overlay', () => {
-    setDisplay({ theme: 'animals', classAnimations: true, classSounds: false });
-    const layer = start(<Box at={FULL_BOARD} />).getByTestId('celebration');
-    expect(layer.className.trim()).toBe('cc-celebration');
-    expect(layer.dataset.layout).toBeUndefined();
-    expect(layer.querySelector('canvas')).not.toBeNull();
-    expect(layer.querySelector('.cc-celebration__mascot')).not.toBeNull();
   });
 
   it('the preview follows the same rule in its box and rests still before and after', () => {
@@ -628,7 +605,7 @@ describe('top band (S56c, D-326; THM-8)', () => {
     expect(band.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('is plain when the gap is too narrow, below Full, and for a v1 theme', () => {
+  it('is plain when the gap is too narrow, below Full, and for a theme without a band picture', () => {
     pictureTheme('full');
     const full = render(
       <header data-rect="0 0 700 60">
@@ -643,7 +620,7 @@ describe('top band (S56c, D-326; THM-8)', () => {
     const balanced = bar(1420);
     expect(balanced.queryByTestId('top-band')).toBeNull();
     balanced.unmount();
-    setReviewState({ on: false, level: null, patches: new Map() });
+    pictureTheme('full', { ...PICTURES, topBand: undefined });
     expect(bar(1420).queryByTestId('top-band')).toBeNull();
   });
 });
@@ -766,7 +743,9 @@ describe('measuring (S56c, D-326)', () => {
   it('what a bar holds: texts, whole controls and icons, not the theme’s own decoration', () => {
     const view = render(
       <header data-testid="bar">
-        <svg className="cc-frame" aria-hidden="true" />
+        <span className="cc-top-band" aria-hidden="true">
+          <svg />
+        </span>
         <div>
           <strong>3-A</strong>
           <button type="button">

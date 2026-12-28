@@ -10,7 +10,7 @@
  * themes, module switches, links) is put back in `finally`.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login, setTextScale, splitWords, studentLinkUrl, wordBreaks, withVoices, type WordBreak } from './helpers.ts';
 
 type Lang = 'en' | 'tr';
@@ -90,7 +90,7 @@ test('teacher and administrator pages keep whole words on phones and tablets', a
 });
 
 test('the student page keeps whole words: Full and Simple, every theme, both languages, 320 and 375 px', async ({ browser }) => {
-  test.setTimeout(SELECTABLE_THEME_KEYS.length * 100_000);
+  test.setTimeout(THEME_KEYS.length * 100_000);
   const teacher = await browser.newContext();
   const tp = await teacher.newPage();
   const admin = await browser.newContext();
@@ -108,7 +108,7 @@ test('the student page keeps whole words: Full and Simple, every theme, both lan
   const simple = await studentLinkUrl(tp, c2d.classId, roster2[1]!.id);
   const language = (classId: string, lang: Lang) => api(tp, 'PUT', `/api/teacher/classes/${classId}/language`, lang === 'tr' ? { mainLanguage: 'tr', secondLanguageEnabled: true } : { mainLanguage: 'en', secondLanguageEnabled: false });
   try {
-    for (const theme of SELECTABLE_THEME_KEYS) {
+    for (const theme of THEME_KEYS) {
       expect((await api(ap, 'PATCH', `/api/admin/classes/${c3a.classId}`, { theme })).status).toBe(200);
       for (const lang of LANGS) {
         // The default theme in both languages; the others in English (their layout differs, not their words).
@@ -269,7 +269,7 @@ test('at 200 % text on a phone the greeting keeps whole words: a word breaks onl
   }
 });
 test('the classroom board and the teacher menu on the classroom display keep whole words in every theme', async ({ browser }) => {
-  test.setTimeout(SELECTABLE_THEME_KEYS.length * 90_000);
+  test.setTimeout(THEME_KEYS.length * 90_000);
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true, timezoneId: 'Europe/Istanbul' });
   const page = await ctx.newPage();
   const admin = await browser.newContext();
@@ -282,7 +282,7 @@ test('the classroom board and the teacher menu on the classroom display keep who
     ({ classId } = await contextOf(page, '3-A'));
     await login(ap, 'admin');
     themeBefore = ((await api(ap, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>).find((c) => c.id === classId)!.theme;
-    for (const theme of SELECTABLE_THEME_KEYS) {
+    for (const theme of THEME_KEYS) {
       expect((await api(ap, 'PATCH', `/api/admin/classes/${classId}`, { theme })).status, theme).toBe(200);
       for (const lang of LANGS) {
         expect((await api(page, 'PATCH', '/api/auth/preferences', { locale: lang })).status).toBe(200);

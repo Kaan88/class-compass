@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Warming the mascot pictures (S52, D-305): the layer every app root mounts (`CelebrationLayer`) fetches
- * them when idle: all five poses in the staff app, only `celebrate` on the student page and the board.
+ * them when idle: all five poses in the staff app; the student page and the board fetch the celebration pose only
+ * when a celebration fires (S56a).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CelebrationLayer } from '../../src/client/themes/Celebration.tsx';
 import { themeOf } from '../../src/client/themes/registry.ts';
+import { MASCOT_POSES } from '../../src/client/themes/types.ts';
 import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 
 const SRC = join(import.meta.dirname, '..', '..', 'src', 'client');
@@ -39,13 +41,14 @@ describe('mascot warm-up', () => {
 
   it('the staff app (warm="all") loads the five poses of the active theme', () => {
     render(<CelebrationLayer warm="all" />);
-    const pics = themeOf(DEFAULT_THEME).mascotPictures!;
-    expect(new Set(loaded)).toEqual(new Set(Object.values(pics)));
+    const { pictures } = themeOf(DEFAULT_THEME);
+    expect(new Set(loaded)).toEqual(new Set(MASCOT_POSES.map((p) => pictures[`mascot.${p}`])));
+    expect(loaded).toHaveLength(MASCOT_POSES.length);
   });
 
-  it('the default (student page, board) loads only the celebrate picture', () => {
+  it('the default (student page, board) loads no mascot picture ahead of a celebration', () => {
     render(<CelebrationLayer />);
-    expect(loaded).toEqual([themeOf(DEFAULT_THEME).mascotPictures!.celebrate]);
+    expect(loaded).toEqual([]);
   });
 
   it('the real roots mount the layer: staff with all poses, student page and board with the default', () => {

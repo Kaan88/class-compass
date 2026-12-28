@@ -22,7 +22,7 @@ import { CUSTOM_CUES, withCustomSounds } from '../theme-sounds.ts';
 
 const CHAT = '/api/teacher/assistant-chat';
 const example = (key: string) => JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', `${key}.theme.json`), 'utf8')) as Record<string, any>;
-const packageFor = (key: string) => ({ ...withCustomSounds(example('ocean')), key, name: { en: 'Quiet Harbour', tr: 'Sessiz Liman' } }) as Record<string, any>;
+const packageFor = (key: string) => ({ ...withCustomSounds(example('harbour')), key, name: { en: 'Quiet Harbour', tr: 'Sessiz Liman' } }) as Record<string, any>;
 /** What a screen plays: the generated cues with the package's own on top. */
 const played = (pkg: Record<string, any>) => {
   const { overrides, ...params } = pkg.sounds;
@@ -141,7 +141,7 @@ describe('the name filter and a theme package (D-161)', () => {
     const { schema } = (await admin.call('theme_schema')).data;
     expect(Object.keys(schema.properties.colors.properties)).toContain('accent');
     expect(Object.keys(schema.properties.shape.properties)).toContain('borderPx');
-    const text = (await admin.rpc('resources/read', { uri: 'classcompass://themes/examples/ocean' })).result.contents[0].text as string;
-    expect(JSON.parse(text)).toEqual(example('ocean'));
+    const text = (await admin.rpc('resources/read', { uri: 'classcompass://themes/examples/harbour' })).result.contents[0].text as string;
+    expect(JSON.parse(text)).toEqual(example('harbour'));
   });
 });

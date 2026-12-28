@@ -7,7 +7,7 @@
  *
  * `npm run docs:theme-examples` runs this file with CC_WRITE_THEME_EXAMPLES=1 to (re)write the files;
  * otherwise it fails when a built-in theme changed and the files were not regenerated. It runs under
- * jsdom because the client theme definitions carry TSX art.
+ * jsdom because the client theme definitions import their pictures.
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

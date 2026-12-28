@@ -7,7 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { BADGE_ICONS } from '../src/shared/achievements.ts';
 import { READY_MADE } from '../src/shared/avatars.ts';
-import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
+import { THEME_KEYS } from '../src/shared/themes.ts';
 import { login } from './helpers.ts';
 
 const seriousViolations = async (page: Page, include?: string[]) => {
@@ -22,8 +22,7 @@ const seriousViolations = async (page: Page, include?: string[]) => {
 test('catalog: every theme × language, grids for 20 and 34 students, 200 % text', async ({ page }) => {
   await login(page, 'english');
   await page.goto('/dev/catalog');
-  // Iterates the theme registry: a new theme is covered without editing this test (SX, D-070). The hidden
-  // skeletons too (S56g, D-321): their palettes must pass axe before their pictures arrive.
+  // Iterates the theme registry: a new theme is covered without editing this test (SX, D-070).
   for (const theme of THEME_KEYS) {
     for (const loc of ['en', 'tr']) {
       const panel = page.getByTestId(`catalog-${theme}-${loc}`);
@@ -31,7 +30,7 @@ test('catalog: every theme × language, grids for 20 and 34 students, 200 % text
       await expect(panel.locator('.cc-student-card')).toHaveCount(5);
       // Every slot is filled: 5 mascot poses and 6 illustrations. A picture theme's illustration without art of its
       // own is the theme's mascot pose (D-320), so it is counted in its row, by what each figure shows.
-      const slots = panel.getByTestId(`theme-slots-${drawnKey(theme)}`).locator('.cc-row');
+      const slots = panel.getByTestId(`theme-slots-${theme}`).locator('.cc-row');
       await expect(slots.nth(0).locator('figure > [data-pose]')).toHaveCount(5);
       await expect(slots.nth(1).locator('figure > :is([data-illustration], [data-pose])')).toHaveCount(6);
       // S13c review: every badge glyph and every ready-made avatar renders in every theme (axe below).
@@ -40,10 +39,10 @@ test('catalog: every theme × language, grids for 20 and 34 students, 200 % text
     }
   }
   // S46 (D-241, CRD-4): the level on a classroom card is the wordless meter; its level word is the accessible name.
-  await expect(page.getByTestId('catalog-animals-tr').locator('.cc-level-meter[data-level="3"]').first()).toHaveAttribute('aria-label', 'Düzey: Çok sayıda');
-  await expect(page.getByTestId('catalog-animals-en').locator('.cc-level-meter[data-level="3"]').first()).toHaveAttribute('aria-label', 'Level: Many');
+  await expect(page.getByTestId('catalog-explorer-tr').locator('.cc-level-meter[data-level="3"]').first()).toHaveAttribute('aria-label', 'Düzey: Çok sayıda');
+  await expect(page.getByTestId('catalog-explorer-en').locator('.cc-level-meter[data-level="3"]').first()).toHaveAttribute('aria-label', 'Level: Many');
 
-  await page.getByLabel('Themes').selectOption('classroom');
+  await page.getByLabel('Themes').selectOption('explorer');
   const g20 = page.getByTestId('catalog-grid-20');
   await expect(g20.locator('.cc-student-card')).toHaveCount(20);
   expect((await g20.boundingBox())!.height).toBeLessThan(760); // room left for banner + counter on 1080p

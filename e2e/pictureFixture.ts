@@ -61,7 +61,7 @@ const SIGNAL_URL = /\/api\/(?:auth\/me|student\/page|board|scorer\/me)$/u;
  * Draws `keys` (built-in keys that classes and pages use now) as the picture theme `fixture` at `level` in every
  * page of `ctx`. Call it before a page opens. The database is not touched.
  */
-export async function drawPictureTheme(ctx: BrowserContext, { fixture = 'deepsea', level, keys = ['explorer', 'classroom'] }: { fixture?: string; level: 'calm' | 'balanced' | 'full'; keys?: readonly string[] }): Promise<void> {
+export async function drawPictureTheme(ctx: BrowserContext, { fixture = 'deepsea', level, keys = ['explorer'] }: { fixture?: string; level: 'calm' | 'balanced' | 'full'; keys?: readonly string[] }): Promise<void> {
   const patch: ReviewPatchJson = { ...FIXTURES[fixture]!, level, pictures };
   const review = { patches: Object.fromEntries(keys.map((k) => [k, patch])) };
   await ctx.route(SIGNAL_URL, async (route) => {

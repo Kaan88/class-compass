@@ -23,7 +23,7 @@
  * S56b–d compare boxes, not these numbers and words.
  *
  * Screen kinds whose engine is not built yet (`needs`) are skipped with the stage named. A sheet shot on
- * a host key (a theme not registered, or a hidden skeleton in the picker) says so in its caption: the picker card then
+ * a host key (a theme not registered) says so in its caption: the picker card then
  * reads "Explorer". Fictional data only; the class theme is put back at the end.
  */
 import fs from 'node:fs';
@@ -35,8 +35,8 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { themeOf } from '../../src/client/themes/registry.ts';
 import { FONT_PRESETS, presetName, SHADOW_PRESETS } from '../../src/shared/themePackage/presets.ts';
 import { SLOTS } from '../../src/shared/themePackage/slots.ts';
-import { DEFAULT_THEME, drawnKey, isSelectableTheme, THEME_KEYS } from '../../src/shared/themes.ts';
-import { api, celebrateOn, drawSkeleton, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
+import { DEFAULT_THEME, THEME_KEYS } from '../../src/shared/themes.ts';
+import { api, celebrateOn, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
 import { FIXTURES, PHONE_FIXTURES, type ReviewPatchJson } from './fixtures.ts';
 import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
@@ -63,7 +63,7 @@ function reviewDir(): string {
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 
-/** The key the class shows: the theme itself once registered (a hidden skeleton through `drawSkeleton`, S56g), else Explorer carrying the fixture. */
+/** The key the class shows: the theme itself once registered, else Explorer carrying the fixture. */
 const hostKey = (theme: string) => ((THEME_KEYS as readonly string[]).includes(theme) ? theme : 'explorer');
 
 /**
@@ -150,14 +150,12 @@ async function prepareLesson(teacher: Page, ctx: Ctx, value: number) {
 async function reviewPage(browser: Browser, s: ReviewScreen, host: string, patch: ReviewPatchJson | undefined) {
   const ctx = await browser.newContext({ viewport: { width: s.viewport.width, height: s.viewport.height }, deviceScaleFactor: s.viewport.scale, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
   if (Number.isFinite(FIXED_NOW)) await ctx.clock.setFixedTime(FIXED_NOW);
-  const review = { level: s.level, patches: patch ? { [drawnKey(host)]: patch } : {} };
+  const review = { level: s.level, patches: patch ? { [host]: patch } : {} };
   await ctx.route(/\/api\/(?:auth\/me|student\/page)$/u, async (route) => {
     const res = await route.fetch();
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || body.testHooks !== true) return route.fulfill({ response: res });
-    // A hidden skeleton cannot be the class's theme: the student page is given the key it is drawn under.
-    const theme = s.kind === 'phone' ? { theme: drawnKey(host) } : {};
-    return route.fulfill({ response: res, json: { ...body, ...theme, review } });
+    return route.fulfill({ response: res, json: { ...body, review } });
   });
   await ctx.route('**/__review-art/**', async (route) => {
     const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/__review-art\//u, ''));
@@ -245,13 +243,11 @@ test.describe('theme review sheets (S56a, D-323)', () => {
       // The empty state is a classroom with no class: the page shows the default theme, so the fixture is
       // put on the default key there (a registered theme without a fixture cannot be shown on it).
       test.skip(s.kind === 'emptyState' && !patch && s.theme !== DEFAULT_THEME, `${s.kind} of ${s.theme} needs a fixture (the page without a class shows the default theme)`);
-      // The picker offers no hidden skeleton (S56g): its card is shown on Explorer's until S57.
-      const host = s.kind === 'emptyState' ? DEFAULT_THEME : s.kind === 'picker' && !isSelectableTheme(s.theme) ? 'explorer' : hostKey(s.theme);
+      const host = s.kind === 'emptyState' ? DEFAULT_THEME : hostKey(s.theme);
       if (s.kind !== 'emptyState') await putClassTheme(admin, c3A.classId, host);
       pinServerClock();
       await prepareLesson(teacher, c3A, s.counter);
       const ctx = await reviewPage(browser, s, host, patch);
-      await drawSkeleton(ctx, host);
       try {
         const page = await ctx.newPage();
         let shot: Buffer;
@@ -261,7 +257,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
           const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${c3A.id}/roster`)).body.students as Array<{ id: string; fullName: string }>;
           await page.goto(await studentLinkUrl(teacher, c3A.classId, (roster.find((st) => st.fullName === 'Asya Şimşek') ?? roster[0]!).id));
           await expect(page.getByTestId('student-page')).toBeVisible();
-          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(host));
+          await expect(page.locator('html')).toHaveAttribute('data-theme', host);
           await settle(page);
           // The demo history has news for the child: its first visit plays a celebration over the page.
           await expect(page.locator('.cc-celebration')).toHaveCount(0, { timeout: 15_000 });
@@ -295,7 +291,7 @@ test.describe('theme review sheets (S56a, D-323)', () => {
           await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
           await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
           await expect(page.locator('.cc-student-card').first()).toBeVisible();
-          await expect(page.locator('html')).toHaveAttribute('data-theme', drawnKey(host));
+          await expect(page.locator('html')).toHaveAttribute('data-theme', host);
           if (s.kind === 'endLesson') {
             await page.getByRole('button', { name: 'End lesson', exact: true }).click();
             await expect(page.getByTestId('end-lesson')).toBeVisible();

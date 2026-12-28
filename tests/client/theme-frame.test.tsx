@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Engine-drawn frames of the picture themes (S56b, D-324, D-325; THM-7):
+ * Engine-drawn frames (S56b, D-324, D-325; THM-7):
  * - every edge and trim preset draws from one outline (a candy stripe runs straight along a shaped edge); nothing outside the vocabulary gets through;
  * - `candyStripe` has its own pattern id per frame;
  * - frames start at Balanced, on the board's module boxes and on normal and wide dialogs only; trim and
  *   corner accent only where the theme names the box or the dialog size;
  * - the box owns the surface: for every row box of `BOX_CATALOGUE` the rule of frame.css reaches the
  *   module's root card in a framed box and never without the attribute;
- * - a v1 theme and Calm get no layer, no attribute and no floating dock.
+ * - Calm gets no layer, no attribute and no floating dock.
  * The picture theme is a test patch over a built-in key (fictional URLs); fictional data only.
  */
 import { readFileSync } from 'node:fs';
@@ -17,10 +17,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDisplay } from '../../src/client/lib/display.ts';
 import { BoardRows } from '../../src/client/modules/lessons/board/Board.tsx';
 import type { ClassroomContext } from '../../src/client/modules/types.ts';
+import { removeCustomTheme, setCustomTheme, THEMES } from '../../src/client/themes/registry.ts';
 import { setReviewState, type ReviewPatch } from '../../src/client/themes/reviewState.ts';
 import { Modal } from '../../src/client/ui/Dialog.tsx';
-import { FrameOverlay } from '../../src/client/ui/Frame.tsx';
-import { isFramedBox, OutlineLayers, shadowFilter } from '../../src/client/ui/OutlineFrame.tsx';
+import { isFramedBox, OutlineFrame, OutlineLayers, shadowFilter } from '../../src/client/ui/OutlineFrame.tsx';
 import { outlinePath } from '../../src/domain/themeOutline.ts';
 import { BOX_CATALOGUE, BOX_KEYS, type BoxKey, type ClassroomLayout } from '../../src/shared/classroomLayout.ts';
 import type { LessonState } from '../../src/shared/contracts/lessons.ts';
@@ -41,10 +41,10 @@ const OUTLINE: ThemeOutline = {
 };
 const ACCENT = '/assets/corner-T3st.webp';
 const picture = (level: DecoLevel, extra: Partial<ReviewPatch> = {}) =>
-  setReviewState({ on: true, level: null, patches: new Map([['animals', { level, outline: OUTLINE, pictures: { 'frame.cornerAccent': ACCENT }, ...extra }]]) });
+  setReviewState({ on: true, level: null, patches: new Map([['deepsea', { level, outline: OUTLINE, pictures: { 'frame.cornerAccent': ACCENT }, ...extra }]]) });
 
 beforeEach(() => {
-  setDisplay({ theme: 'animals', simpleLook: false });
+  setDisplay({ theme: 'deepsea', simpleLook: false });
   // jsdom has no layout: every element is a 600×140 box.
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 140));
 });
@@ -55,7 +55,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const box = (boxKey: BoxKey) => render(<FrameOverlay surface="boardBoxes" boxKey={boxKey} />).container;
+const box = (boxKey: BoxKey) => render(<OutlineFrame boxKey={boxKey} />).container;
 
 describe('OutlineLayers (D-324)', () => {
   it('draws every edge and trim preset; clip, border and trim come from the one outline', () => {
@@ -130,7 +130,7 @@ describe('OutlineLayers (D-324)', () => {
 });
 
 describe('where a frame is drawn (THM-7)', () => {
-  it('on a module box from Balanced; never at Calm, under Simple look or for a v1 theme', () => {
+  it('on a module box from Balanced; never at Calm, under Simple look or for a theme without an outline', () => {
     picture('balanced');
     expect(box('routine').querySelector('.cc-outline')).not.toBeNull();
     cleanup();
@@ -142,14 +142,14 @@ describe('where a frame is drawn (THM-7)', () => {
     expect(box('routine').innerHTML).toBe('');
     cleanup();
     act(() => setDisplay({ simpleLook: false }));
-    // An outline without pictures is still a v1 theme (the interim rule, D-320).
-    setReviewState({ on: true, level: null, patches: new Map([['animals', { level: 'full', outline: OUTLINE }]]) });
+    setCustomTheme({ ...THEMES.deepsea, key: 'no-outline', outline: undefined });
+    act(() => setDisplay({ theme: 'no-outline' }));
     expect(box('routine').querySelector('.cc-outline')).toBeNull();
+    removeCustomTheme('no-outline');
   });
 
-  it('student cards, the top bar, the dock and the students box stay plain', () => {
+  it('the dock and the students box stay plain', () => {
     picture('full');
-    for (const surface of ['studentCards', 'topBar', 'dock', 'cards'] as const) expect(render(<FrameOverlay surface={surface} />).container.innerHTML, surface).toBe('');
     expect(box('core.students').innerHTML).toBe('');
     expect(box('core.dock').innerHTML).toBe('');
   });
@@ -168,7 +168,7 @@ describe('where a frame is drawn (THM-7)', () => {
     expect([has(routine, '.cc-outline__trim'), has(routine, '.cc-outline__accent')]).toEqual([true, false]);
     const counters = box('counters');
     expect([has(counters, '.cc-outline__trim'), has(counters, '.cc-outline__accent')]).toEqual([false, false]);
-    const dialog = (dialogSize: 'normal' | 'wide') => render(<FrameOverlay surface="dialogs" dialogSize={dialogSize} />).container;
+    const dialog = (dialogSize: 'normal' | 'wide') => render(<OutlineFrame dialogSize={dialogSize} />).container;
     expect(has(dialog('normal'), '.cc-outline__accent')).toBe(false);
     const wide = dialog('wide');
     expect([has(wide, '.cc-outline__trim'), has(wide, '.cc-outline__accent')]).toEqual([false, true]);
@@ -202,7 +202,7 @@ describe('dialogs (D-325)', () => {
     }
   });
 
-  it('full-screen views and the drawer are not framed, nor is any dialog of a v1 theme', () => {
+  it('full-screen views and the drawer are not framed, nor is any dialog at Calm', () => {
     picture('full');
     for (const size of ['full', 'drawer'] as const) {
       open(size);
@@ -210,7 +210,7 @@ describe('dialogs (D-325)', () => {
       expect(screen.getByTestId('dlg').querySelector('.cc-outline, .cc-modal__scroll')).toBeNull();
       cleanup();
     }
-    setReviewState({ on: false, level: null, patches: new Map() });
+    picture('calm');
     open('normal');
     expect(screen.getByTestId('dlg').hasAttribute('data-cc-framed')).toBe(false);
     expect(screen.getByTestId('dlg').querySelector('.cc-outline')).toBeNull();
@@ -218,6 +218,7 @@ describe('dialogs (D-325)', () => {
   });
 
   it('a theme change keeps an open dialog and what was typed in it', () => {
+    picture('calm');
     render(
       <Modal isOpen onOpenChange={() => undefined} title="Fictional dialog" testId="dlg">
         <input aria-label="Note" />
@@ -330,16 +331,13 @@ describe('the board (D-325)', () => {
     };
   };
 
-  it('marks the module boxes and floats the dock from Balanced; Calm, a v1 theme and the layout editor stay as they are', () => {
+  it('marks the module boxes and floats the dock from Balanced; Calm and the layout editor stay as they are', () => {
     picture('balanced');
     expect(board()).toEqual({ framed: ['core.timer', 'focus'], layers: 2, float: true });
     cleanup();
     expect(board(true)).toEqual({ framed: [], layers: 0, float: false });
     cleanup();
     picture('calm');
-    expect(board()).toEqual({ framed: [], layers: 0, float: false });
-    cleanup();
-    setReviewState({ on: false, level: null, patches: new Map() });
     expect(board()).toEqual({ framed: [], layers: 0, float: false });
   });
 

@@ -233,8 +233,8 @@ export const pointsGenerator: HistoryGenerator = {
 
 **A theme without code (S14g, D-158).** Most new looks do not need a built-in theme: an
 administrator imports a **theme package** (JSON) on Admin → Themes. Start from Export of the closest
-theme and follow THEMING.md → "Theme packages". Make a built-in theme only when it needs art or
-motions the package format cannot express.
+theme and follow THEMING.md → "Theme packages". A package recolours a built-in theme and keeps its
+pictures (S58a, D-338), so make a built-in theme only when it needs pictures or motions of its own.
 
 A theme is a folder `src/client/themes/<key>/` that fills **every** slot of `ThemeDefinition`
 (`src/client/themes/types.ts`). Start with the scaffold, which copies the default theme with renamed
@@ -245,44 +245,32 @@ npm run new:theme -- ocean --dry-run
 npm run new:theme -- ocean
 ```
 
-It adds the key to `THEME_KEYS` (so the server accepts `classes.theme = 'ocean'`), the folder, the
-registry line, the names in en and tr (Turkish marked TODO) and `tests/client/theme-<key>.test.ts`.
+It adds the key to `THEME_KEYS` (so the server accepts `classes.theme = 'ocean'`), the folder with a copy
+of the pictures, the registry line, the line in `PICTURE_BASES` (so a package may recolour it), the names in en and tr (Turkish marked TODO) and `tests/client/theme-<key>.test.ts`.
 
-**Hidden skeletons (S56g, D-321).** A key can be registered before its theme is finished, so that several
-themes can be built at the same time without touching the shared lists. A skeleton folder has `index.ts`
-(`skeletonTheme(key, {...})` from `themes/skeleton.ts`), `tokens.ts` (a full palette that passes every
-check) and `acceptance.ts` (`skeleton: true`), and no `art.tsx` or `pictures.ts`. Its key is in
-`THEME_KEYS` **and** in `SKELETON_KEYS` (`src/shared/themes.ts`), which keeps it out of the pickers, the
-theme writes, the package `base` and `mascotFrom` lists and the AI tools. To finish the theme, fill its
-folder, set `skeleton: false` in `acceptance.ts`, delete its line from `SKELETON_KEYS`, and run
-`npm run docs:theming` and `npm run docs:theme-examples`. Loop over `SELECTABLE_THEME_KEYS` where people
-choose or look at themes, and over `THEME_KEYS` where every registered theme must hold (tokens, contrast,
-layout). A skeleton is drawn only under `drawnKey(key)` (the catalogue, the tests); in e2e,
-`putClassTheme` and `drawSkeleton` (`e2e/helpers.ts`) show it on the board.
-
-**A finished built-in wins over an imported theme with the same key** (`builtinWins`, D-321). Before you
-add a key, check whether a school has imported a package under it. While the key is a skeleton its classes
-keep that package; from the deploy that finishes the theme they show the built-in.
+**A built-in wins over an imported theme with the same key** (D-321). Before you
+add a key, check whether a school has imported a package under it: from the deploy on, its classes show the
+built-in.
 
 ### Slots
 
 | File | Slot | Notes |
 |---|---|---|
-| `tokens.ts` | `colors` (`COLOR_TOKENS`) | Use `themeColors({...})` from `../base.ts`; it derives counter, segment, icon and pattern colours. Covers surfaces, text, accent, focus, success/warning/danger, display banner, counter levels 0–3 with edges, counter colour keys, avatar text, icon accent, decoration, pattern, mascot and art colours. **Colour literals live only in `base.ts` and the `tokens.ts` files** (lint-enforced). |
+| `tokens.ts` | `colors` (`COLOR_TOKENS`) | Use `themeColors({...})` from `../base.ts`; it derives counter, segment, icon and pattern colours. Covers surfaces, text, accent, focus, success/warning/danger, display banner, counter levels 0–3 with edges, counter colour keys, avatar text, icon accent, decoration and pattern colours. **Colour literals live only in `base.ts` and the `tokens.ts` files** (lint-enforced). |
 | `tokens.ts` | `typography` | Body and display font stacks (system fonts only: nothing is downloaded and CSP is `font-src 'self'`), four weights, letter-spacing. |
 | `tokens.ts` | `shape` | Radii, border widths, shadows (use `var(--cc-shadow-color)`). |
 | `tokens.ts` | `avatar` | Saturation and lightness for avatar circles (big, and small with 4.5:1 initials). |
 | `tokens.ts` | `icons` | Stroke width, linecap and linejoin of the line icons (the icon accent style). |
-| `art.tsx` | `Mascot` | Five poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all distinct (test-enforced). Animals and Classroom use pictures: `pictureMascot(PICTURES)` from `themes/mascots/index.tsx` plus `mascotPictures: PICTURES` in `index.ts` (S52, D-305; convert new art with `scripts/mascot-pictures.ts`). A scaffolded theme starts with the default theme's pictures; SVG in a 100×100 box (tokens only) still works. |
-| `art.tsx` | `Decoration`, `Pattern` (+ `patternSize`) | Corner decoration and background tile. Kept subtle by `decoOpacity` ≤ 0.6 and `patternOpacity` ≤ 0.15. |
-| `art.tsx` | `illustrations` | `lockScreen`, `emptyState`, `threshold`, `startLesson`, `endLesson`, `celebration`, each in a 200×140 box and decorative (`aria-hidden`). The lock screen art must not hint at the page behind it. |
+| `pictures.ts` | `pictures` (S56a, D-320) | The WebP files by slot: five mascot poses (all or none), six illustrations, scene and strip, pattern, texture, top band, counter pieces, corner accent, ambient and celebration sprites. Slots, sizes and limits: `src/shared/themePackage/slots.ts`. An empty slot is plain, never another theme's art. The lock screen picture must not hint at the page behind it. |
+| `index.ts` | `level`, `patternOpacity` | `calm`, `balanced` or `full` (D-323); `patternOpacity` ≤ 0.3, with the contrast measured on the tile. |
+| `index.ts` | `outline` (optional, S56b, D-324) | The engine-drawn frame of the big boxes and dialogs, from presets and numbers (`src/shared/themePackage/frame.ts`). |
 | `index.ts` | `motion` | `celebrate` and `threshold`. Each has `full` and `reduced` variants, plays once and lasts 150–1500 ms. `reduced` is opacity only (`FADE_IN`). No flashing: opacity changes direction at most once. |
 | `index.ts` | `sounds` | A sound pack with one cue per classroom event (`SOUND_EVENTS`), usually `themeSounds({ root, wave, style, scale, gain, tempo }, overrides)` (`style`: an instrument style, S17b); `null` means silent. Synthesized only, gain ≤ 0.3, short cues ≤ 1.2 s, celebration cues ≤ 2.5 s (THEMING.md). |
-| `index.ts` | `celebration` | `colors`: 2+ colour tokens for the celebration fireworks. |
-| `scene.tsx` + `index.ts` (optional, S17a; Animals and Classroom) | `scene`, `frame`, `ambient`, `sets` | The theme engine (THEMING.md → "Scenes, frames, ambient and sets"): scene layers as React SVG components in `scene.tsx` with `viewBox`, `fit`, `anchor` (tokens only, within the package scene limits; the last layer is the phone strip); a frame from presets (`resolveFrame`); an ambient preset; sets. |
+| `index.ts` | `celebration` | `colors`: 2+ colour tokens. Kept in the format; nothing draws them since the canvas fireworks went (S58a, D-338). |
+| `index.ts` (optional) | `sets`, `sceneEdges`, `ambientPaths`, `stripStrength`, `stripPosition` | Built-in sets (achievement frame, avatar families first); how the scene, the moving sprites and the student strip are placed (`themes/types.ts`). |
+| `acceptance.ts` | – | What the finished theme must be; `tests/client/theme-builtins.test.tsx` and `e2e/theme-builtins.spec.ts` compare. |
 
-All art is coloured with `tok('name')` (that is, `var(--cc-name)`), never literals. Shared building
-blocks (`Face`, `Arms`, `Scene`, `Sparkles`, `Confetti`, …) are in `src/client/themes/art.tsx`.
+There is no drawn (SVG) theme art any more (S58a, D-338): a theme's art is its picture files.
 
 ### Theme pictures (S56e, D-329)
 
@@ -332,10 +320,8 @@ and an update keeps the cached ones that are still in the build.
 | `registerThemePackage(pkg, status, key?)`, `loadThemePackage(key)`, `useAvailableThemes()` | `src/client/themes/custom.tsx` | Make a package a live theme or a preview; load the one the display needs and re-check it (ETag) so a replaced package appears; load the enabled ones for pickers. |
 | `<ThemePicker value switchedOff>`, `<ThemeNameLabel theme switchedOff>` | `src/client/ui/ThemePreview.tsx` | Choose a theme; `switchedOff` when the stored choice is an imported theme that is not enabled now. |
 | `useThemeLabels(def)`, `useThemeName(key)` | `src/client/themes/index.tsx` | A theme's names (imported themes carry their own). |
-| `<SvgTree nodes>` | `src/client/themes/SvgTree.tsx` | Draw sanitised package art. |
-| `<ThemeScene contained?>`, `<ThemeAmbient contained? motion?>` | `src/client/themes/Scene.tsx`, `Ambient.tsx` | S17a (D-166): the theme's scene and ambient animation (root layout; previews pass `contained`). |
-| `<FrameOverlay surface boxKey? dialogSize?>` | `src/client/ui/Frame.tsx` | S17a: the theme's frame around a card (decorative overlays; nothing when the theme has no frame there). S56b: for a picture theme it draws the engine outline (`ui/OutlineFrame.tsx`) on the board's boxes and dialogs only. |
-| `mascotSlot(OwnMascot)`, `MascotContext` | `src/client/themes/art.tsx` | S17a: built-in illustrations draw the active theme's mascot. |
+| `<ThemeScene contained?>`, `<ThemeAmbient contained? motion?>` | `src/client/themes/Scene.tsx`, `Ambient.tsx` | The theme's scene picture and moving sprites (root layout; previews pass `contained`; S17a, S56c). |
+| `<OutlineFrame boxKey? dialogSize?>` | `src/client/ui/OutlineFrame.tsx` | S56b (D-324): the theme's frame on the board's big boxes and on dialogs; nothing when the theme has none there. |
 | `themeSounds(params, overrides)` | `src/client/themes/soundPack.ts` | A built-in theme's sounds plus the parameters exported into packages. |
 | `presetMotion`, `FONT_PRESETS`, `SHADOW_PRESETS` | `src/shared/themePackage/motion.ts`, `presets.ts` | Motions, fonts and shadows by name (built-in themes use them too). |
 | `npm run docs:theming` | `scripts/theme-docs.ts` | Regenerate the token table, the limits and the package schema in the docs. |
@@ -345,7 +331,7 @@ and an update keeps the cached ones that are still in the build.
 
 - **CSS.** `installThemeStyles()` writes one complete token block per theme (`[data-theme='<key>']`, the default theme also on `:root`) plus its keyframes, so nested previews work.
 - **React.** `ThemeProvider` (previews and catalogue), `useTheme()`, `<Mascot pose motion>`, `<ThemeIllustration name motion>`, `<ThemeDecoration>`, `<ThemeBackdrop>`, `useThemeMotion()` and `useThemeSound()`. Components use these and never branch on a theme key (theme lint).
-- **Every check of the built-in themes iterates `THEME_LIST`**, hidden skeletons included (`SELECTABLE_THEMES` leaves them out: Admin → Themes) (`/dev/catalog`, the e2e axe loop with per-theme screenshots, the contrast and slot tests); the pickers (admin class editor, Class settings, Super Speakers) use `pickerThemes()`, which adds the enabled packages.
+- **Every check of the built-in themes iterates `THEME_LIST`** (`/dev/catalog`, the e2e axe loop with per-theme screenshots, the contrast and slot tests); the pickers (admin class editor, Class settings, Super Speakers) use `pickerThemes()`, which adds the enabled packages.
 
 ### THM-3: same controls, same meanings
 
@@ -354,7 +340,7 @@ labels, the same counter levels (number + pattern + word) and the same flows.
 
 ### Checklist
 
-- [ ] `npm run new:theme -- <key>`, then edit `tokens.ts`, `art.tsx`, `scene.tsx` and `index.ts`.
+- [ ] `npm run new:theme -- <key>`, then edit `tokens.ts` and `index.ts`, replace the pictures ("Theme pictures" above), write in `acceptance.ts` what the theme must be, and measure its tiles for `PICTURE_BASES`.
 - [ ] `npm run check`, which runs:
   - `tests/client/themes.test.tsx`: every slot, WCAG pairs (AA body text, AAA classroom text on page and cards, 3:1 UI and focus), avatar hue sweep, motion and sound limits;
   - `tests/client/lint-rules.test.ts`: no literals outside token sheets, identical token sets, no theme branching.

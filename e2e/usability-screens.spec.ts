@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
-import { DEFAULT_THEME, SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
 import { endPartReady, api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -221,8 +221,7 @@ async function classTheme(admin: Page, classId: string): Promise<string> {
   const classes = (await api(admin, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>;
   return classes.find((c) => c.id === classId)!.theme;
 }
-/** The finished looks only: a hidden skeleton is not something to review (S56g, D-321). */
-const OTHER_THEMES = SELECTABLE_THEME_KEYS.filter((k) => k !== DEFAULT_THEME);
+const OTHER_THEMES = THEME_KEYS.filter((k) => k !== DEFAULT_THEME);
 
 /** Selects class 3-A (or "3-A · English") in every class chooser on the page. */
 async function chooseClass(page: Page, cls = '3-A') {
@@ -1061,7 +1060,7 @@ async function adminExtras(page: Page, p: string, base: Omit<ShotSpec, 'state'>,
     }
     case 'themes': {
       // S14g (D-158): the worked example checked and previewed (not saved).
-      await page.getByTestId('theme-file').setInputFiles({ name: 'ocean.theme.json', mimeType: 'application/json', buffer: Buffer.from(read('docs/examples/ocean.theme.json')) });
+      await page.getByTestId('theme-file').setInputFiles({ name: 'harbour.theme.json', mimeType: 'application/json', buffer: Buffer.from(read('docs/examples/harbour.theme.json')) });
       await page.getByRole('button', { name: nm('Check package') }).click();
       await expect(page.getByTestId('theme-package-preview')).toBeVisible();
       await page.waitForTimeout(600);
@@ -1699,7 +1698,7 @@ test('S14 screens at 200 % text', async ({ browser }) => {
         await step(`text 200 admin/themes ${where}`, async () => {
           await a.page.goto('/admin/themes');
           await waitForHeading(a.page);
-          await a.page.getByTestId('theme-file').setInputFiles({ name: 'ocean.theme.json', mimeType: 'application/json', buffer: Buffer.from(read('docs/examples/ocean.theme.json')) });
+          await a.page.getByTestId('theme-file').setInputFiles({ name: 'harbour.theme.json', mimeType: 'application/json', buffer: Buffer.from(read('docs/examples/harbour.theme.json')) });
           await a.page.getByRole('button', { name: nm('Check package') }).click();
           await expect(a.page.getByTestId('theme-package-preview')).toBeVisible();
           await a.page.waitForTimeout(600);

@@ -1,14 +1,14 @@
 /**
  * Loads the imported theme a page shows (S14g, D-158), split from `custom.tsx` in S26c (D-191): every
  * entry (classroom, student page, board, scorer) loads this small loader through `installThemeStyles`,
- * while the code that checks a package again and builds its theme (`custom.tsx`: the package schema,
- * the SVG sanitiser, the art) is a lazy chunk fetched only when a page really shows an imported theme.
+ * while the code that checks a package again and builds its theme (`custom.tsx`: the package schema) is a lazy
+ * chunk fetched only when a page really shows an imported theme.
  * The teacher and admin pickers and Admin → Themes import `custom.tsx` directly, as before.
  */
 import { publicCustomTheme } from '../../shared/contracts/themes.ts';
-import { builtinWins, isThemeSlug } from '../../shared/themes.ts';
+import { isThemeKey, isThemeSlug } from '../../shared/themes.ts';
 import { ApiError, callConditional } from '../lib/api.ts';
-import { getCustomTheme } from './registry.ts';
+import { getCustomTheme, setThemeWaiting } from './registry.ts';
 
 const pending = new Set<string>();
 /** ETag of each package this loader registered, for the conditional re-check. */
@@ -17,20 +17,23 @@ const etags = new Map<string, string>();
 const checkedAt = new Map<string, number>();
 /** Keys the server answered 404 for (S58a): not asked for again while the display stays on them. */
 const missing = new Set<string>();
+/** Keys whose last request brought no theme (404, no connection, a package that cannot be drawn): the page stands on the default theme. */
+const without = new Set<string>();
 let lastKey: string | null = null;
 
 /** A shown package is re-checked at most this often (a replaced package then appears without a reload). */
 export const THEME_RECHECK_MS = 30_000;
 
 /**
- * Makes sure the imported theme the page shows is registered and current (D-158). Finished built-in keys are
- * skipped (a skeleton's key is an imported theme's: S56g, D-321). A key that is not registered yet is fetched; one that is registered is re-checked with a
+ * Makes sure the imported theme the page shows is registered and current (D-158). Built-in keys are
+ * skipped. A key that is not registered yet is fetched; one that is registered is re-checked with a
  * conditional GET (ETag, 304 when unchanged) at most every `THEME_RECHECK_MS`, so a package the
  * administrator replaced reaches open screens. A key the server did not have (404: a draft, a disabled,
  * deleted or removed theme) is asked for once (S58a: no request every 30 s for a theme that is gone) and
  * again when the display switches to another key and back: the server sends the default theme's key for a
  * theme that is not enabled, so enabling it is such a switch. A failed connection or a server error is no
- * answer and is tried again after the interval. Until then `themeOf` shows the default theme.
+ * answer and is tried again after the interval. Until then `themeOf` shows the default theme: without its
+ * pictures during the first request (they would be loaded for nothing), with them once that request brought no theme.
  */
 export async function loadThemePackage(key: string | null | undefined, now: number = Date.now()): Promise<void> {
   if (!key) return;
@@ -39,9 +42,10 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     if (lastKey !== null && !getCustomTheme(lastKey)) checkedAt.delete(lastKey);
     if (!getCustomTheme(key)) checkedAt.delete(key);
     missing.clear();
+    without.clear();
     lastKey = key;
   }
-  if (builtinWins(key) || !isThemeSlug(key) || pending.has(key)) return;
+  if (isThemeKey(key) || !isThemeSlug(key) || pending.has(key)) return;
   // Registered meanwhile by a picker: checked again like any other.
   if (missing.has(key) && !getCustomTheme(key)) return;
   const last = checkedAt.get(key);
@@ -51,6 +55,8 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
   const etag = known ? (etags.get(key) ?? null) : null;
   pending.add(key);
   checkedAt.set(key, now);
+  // A later try leaves the page as it is: the default's pictures do not go and come back.
+  if (!known && !without.has(key)) setThemeWaiting(key, true);
   try {
     const r = await callConditional(publicCustomTheme, { key }, etag);
     if (r.notModified) return;
@@ -63,12 +69,16 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     if (e instanceof ApiError && e.status === 404 && key === lastKey) missing.add(key);
   } finally {
     pending.delete(key);
+    if (!getCustomTheme(key)) without.add(key);
+    setThemeWaiting(key, false);
   }
 }
 
 /** Forgets what the loader knows (tests). */
 export function resetThemeLoader(): void {
+  pending.forEach((key) => setThemeWaiting(key, false));
   pending.clear();
+  without.clear();
   etags.clear();
   checkedAt.clear();
   missing.clear();

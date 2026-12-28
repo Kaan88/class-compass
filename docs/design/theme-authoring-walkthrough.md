@@ -1,7 +1,7 @@
 # Making a picture theme with an assistant: walkthrough and acceptance scenario
 
-**Status:** design preparation, 2026-12-26, read from the code at `d0013c23`. Nothing here is built, decided or
-approved by this file. The rules come from the [stage brief](2026-12-03-theming-2-stages.md) (S58 to S62) and, where
+**Status:** design preparation, 2026-12-26; the parts about today were brought up to date with S58a on 2026-12-28 (the
+recolour packages of D-338, on its branch and not deployed yet). Nothing here is built, decided or approved by this file. The rules come from the [stage brief](2026-12-03-theming-2-stages.md) (S58 to S62) and, where
 it is silent, the [merged design](2026-12-02-theming-2-design.md). Points neither settles are in section 6.
 
 **Gate update (owner, 2026-12-26).** The owner has reviewed the six themes and approved proceeding with the
@@ -21,15 +21,17 @@ audio recordings are a separate S64 listening decision, not a prerequisite for a
 
 ## 1. What works now, and what does not
 
-| Step | Now | After S58a/b (recolour) | After S59, S61, S62 (pictures) |
-|---|---|---|---|
-| Design and check a package | Chat and MCP: `theme_schema`, `validate_theme`, `preview_theme`. Chat only: `read_theming_guide` | Same tools, recolour fields only | Same tools on format v2 (S62a) |
-| Art | SVG in the JSON, or the base theme's mascot, illustrations and pattern. No scene or frame of a picture theme | Pictures come from the base; SVG `art` and `scene` are dropped with a warning | Own pictures per slot |
-| Make a picture | **No screen or tool.** S60 has only the connection, the teacher switch, the budgets and "Test pictures" | Same | Slot grid (S61); `theme_build_*`, `theme_art_generate` (S62b) |
-| Save | `import_theme_draft`: a **draft** | Same | `theme_build_submit`: a pending revision |
-| See it | `preview_theme` is **text only**. Real preview: the chat's **Preview theme** button, or Admin → Themes | Same | Adds every level, board and phone size |
-| Change a saved draft | Only an administrator (**Replace the saved theme**). The same key again is `THEME_KEY_TAKEN` | Same | A new revision |
-| Put it live | An administrator presses **Enable**. No tool can | Same | An administrator publishes one exact revision, with the tick |
+| Step | Now (recolour packages, since S58a) | After S59, S61, S62 (pictures) |
+|---|---|---|
+| Design and check a package | Chat and MCP: `theme_schema`, `validate_theme`, `preview_theme`. Chat only: `read_theming_guide` | Same tools on format v2 (S62a) |
+| Art | All pictures come from the base: scene, mascot with its name, illustrations, pattern, moving pictures. `art`, `scene`, the old `frame` and `ambient` in a file are left out with a warning | Own pictures per slot |
+| Frame and level | `outline` (presets and numbers) and `level`; left out, they are the base's | The same |
+| Sound | `sounds` settings and hand-made cues per event (`overrides`), kept exactly through draft, preview and export | The same; recordings are a separate decision (S64) |
+| Make a picture | **No screen or tool.** S60 has only the connection, the teacher switch, the budgets and "Test pictures" | Slot grid (S61); `theme_build_*`, `theme_art_generate` (S62b) |
+| Save | `import_theme_draft`: a **draft** | `theme_build_submit`: a pending revision |
+| See it | `preview_theme` is **text only**. Real preview: the chat's **Preview theme** button, or Admin → Themes | Adds every level, board and phone size |
+| Change a saved draft | Only an administrator (**Replace the saved theme**). The same key again is `THEME_KEY_TAKEN` | A new revision |
+| Put it live | An administrator presses **Enable**. No tool can | An administrator publishes one exact revision, with the tick |
 
 **Who may do it now**
 - **Teacher, in the chat:** the chat and "AI tools" must both be on, with a ready chat connection. The teacher
@@ -38,8 +40,8 @@ audio recordings are a separate S64 listening decision, not a prerequisite for a
   has no real preview: only an administrator can open the saved draft.
 - **Administrator:** the same with `themes:write`, plus `list_custom_themes`, import, replace, enable and delete.
 
-**A draft made now does not last.** S58a deletes every stored package and draft and expires waiting chat cards. Use
-today's flow for practice, not for a theme the school wants to keep.
+**A draft from before S58a does not last.** On each site the first start with S58a deletes every stored package and draft
+and ends the waiting chat cards (D-337). A draft made after that stays.
 
 ## 2. The fictional brief
 
@@ -60,14 +62,18 @@ person, so a full theme needs at least two days or a higher limit.
 1. Ask: "Make a calm tide pool theme from Deep Sea. Sand, soft teal, a little coral."
 2. The assistant reads the example `deepsea` (chat: `read_theming_guide`; MCP: `export_theme` or the example resource),
    then changes the key, both names and the colours.
-3. `validate_theme` until there are no errors. The note `ART_FROM_BASE` is expected.
+3. `validate_theme` until there are no errors. Notes are allowed. `TILE_LEFT_OUT` is likely here: with sand-coloured cards
+   Deep Sea's picture in the top bar does not fit, and a pattern or texture the text could not be read on is left out too;
+   that place is then plain. `SCRIM_DEFAULT` only says that `scene-scrim` was not set.
 4. Chat: `import_theme_draft` shows a card. Press **Preview theme**, look, then **Yes**. MCP: the tool saves the draft
    when called; the app shows no card, so the AI app's own confirmation is the only one.
 5. Administrators get a notice and one email. One of them opens the draft, looks, then presses **Enable** or **Delete**.
 6. The teacher hears the decision and, if it was enabled, chooses the theme in Class settings.
 
-Result: the new colours with Deep Sea's turtle, illustrations and pattern. No reef scene, no wavy frame, no hermit
-crab. The assistant must say so and never promise pictures.
+Result: Deep Sea in the new colours, with its reef scene, its turtle Deniz, its illustrations and its wavy frame (or an
+`outline` of the package's own). The pictures keep their own colours. No rock pool and no hermit crab: the assistant must
+say so and never promise pictures. Hand-made cues in `sounds.overrides` are allowed today and are checked for length and
+loudness.
 
 ### 3.2 Planned: the same brief with its own pictures
 
@@ -163,7 +169,7 @@ Today there are no revisions: **Replace the saved theme** on an enabled theme go
 
 None is decided here.
 
-1. **Empty slots (S59).** The merged design takes a missing slot from `base`; D-320 says an empty slot is plain and is
+1. **Empty slots (S59).** Today's recolour packages take every picture from `base` (D-338). The merged design takes a missing slot from `base`; D-320 says an empty slot is plain and is
    never filled from another theme. A theme with only 8 pictures depends on the answer.
 2. **Where a teacher works (S61).** The brief lets an allowed teacher build, but its only named screen is
    `routes/admin/ThemeBuild.tsx`. The preview and the MCP approval need a place a teacher can open.
@@ -174,5 +180,6 @@ None is decided here.
    called Deniz. The refusal text needs to help the teacher.
 5. **Switch off, build finished (S61/S62b).** May a teacher still start or submit a build that needs no new picture?
 6. **Uploaded slots in tool results (S62a).** May a tool say "this slot was filled by a person", without the picture?
-7. **Old wording (S58b).** The `design_theme` prompt and the MCP server instructions say only administrators may save
+7. **Old wording (S58b).** THEMING.md still has sections about drawn scenes and frames, under a note that they are
+   history. The `design_theme` prompt and the MCP server instructions say only administrators may save
    a draft; teachers with `themes:draft` can too.

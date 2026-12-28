@@ -2,8 +2,7 @@
 import { presetMotion } from '../motion.ts';
 import { themeSounds } from '../soundPack.ts';
 import type { ThemeDefinition } from '../types.ts';
-import { LENT_PATTERN_SIZE, LentDecoration, lentIllustrations, LentMascot, LentPattern } from './lent.tsx';
-import { COMPY_PICTURES, explorerPictures } from './pictures.ts';
+import { pictures } from './pictures.ts';
 import { avatar, colors, derivedTokens, icons, shape, typography } from './tokens.ts';
 
 export const explorerTheme: ThemeDefinition = {
@@ -18,7 +17,7 @@ export const explorerTheme: ThemeDefinition = {
   avatar,
   icons,
   level: 'full',
-  pictures: explorerPictures,
+  pictures,
   patternOpacity: 0.3,
   // On a wide screen the strip shows only a third of the scene's height: here the tree crowns are whole, the tent
   // stands in the sand, and the rocks at the very foot stay out.
@@ -54,12 +53,4 @@ export const explorerTheme: ThemeDefinition = {
   }),
   celebration: { colors: ['accent', 'deco-1', 'deco-2', 'deco-3'] },
   sets: { achievementFrame: 'shield', avatarFamiliesFirst: ['space', 'animals'] },
-  // The v1 slots, only for imported themes based on Explorer (until S58a).
-  Mascot: LentMascot,
-  mascotPictures: COMPY_PICTURES,
-  Decoration: LentDecoration,
-  decoOpacity: 0.22,
-  Pattern: LentPattern,
-  patternSize: LENT_PATTERN_SIZE,
-  illustrations: lentIllustrations,
 };

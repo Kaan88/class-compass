@@ -72,7 +72,7 @@ describe('school years and terms (DAT-1)', () => {
       await s.admin.patch(`/api/admin/years/${s.year.id}`, { name: 'x' }),
       await s.admin.post(`/api/admin/years/${s.year.id}/terms`, { name: { en: 'T' }, startsOn: '2026-09-01', endsOn: '2026-10-01' }),
       await s.admin.post('/api/admin/classes', { schoolYearId: s.year.id, name: '5-Z' }),
-      await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: 'animals' }),
+      await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: 'deepsea' }),
       await s.admin.post('/api/admin/teaching-contexts', { teacherId: s.mehmet.id, classId: s.c3a.id, subjectId: s.maths.id }),
       await s.teacherA.post(`/api/teacher/classes/${s.c3a.id}/students`, { fullName: 'Can Demir' }),
       await s.teacherA.patch(`/api/teacher/students/${stu.id}`, { fullName: 'Elif Su Kaya' }),
@@ -87,7 +87,7 @@ describe('school years and terms (DAT-1)', () => {
     const cls = await ok(s.admin.get(`/api/admin/classes?yearId=${s.year.id}`));
     expect(cls.classes.find((c: any) => c.id === s.c3a.id)).toMatchObject({ yearArchived: true, studentCount: 1 });
     await ok(s.admin.post(`/api/admin/years/${s.year.id}/unarchive`));
-    await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: 'animals' }));
+    await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: 'deepsea' }));
   });
 });
 
@@ -106,11 +106,11 @@ describe('subjects, classes, teaching contexts', () => {
   });
 
   it('updates class display settings (theme, timezone, sounds, animations)', async () => {
-    const c = await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: 'animals', timezone: 'Europe/London', soundsEnabled: false, animationsEnabled: false }));
-    expect(c).toMatchObject({ theme: 'animals', timezone: 'Europe/London', soundsEnabled: false, animationsEnabled: false });
+    const c = await ok(s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { theme: 'deepsea', timezone: 'Europe/London', soundsEnabled: false, animationsEnabled: false }));
+    expect(c).toMatchObject({ theme: 'deepsea', timezone: 'Europe/London', soundsEnabled: false, animationsEnabled: false });
     expect((await s.admin.patch(`/api/admin/classes/${s.c3a.id}`, { timezone: 'Nowhere/Land' })).status).toBe(400);
     const mine = await ok(s.teacherA.get('/api/teacher/contexts'));
-    expect(mine.contexts[0]).toMatchObject({ className: '3-A', theme: 'animals', timezone: 'Europe/London', soundsEnabled: false });
+    expect(mine.contexts[0]).toMatchObject({ className: '3-A', theme: 'deepsea', timezone: 'Europe/London', soundsEnabled: false });
   });
 
   it('allows one active assignment per teacher+class+subject and ending it removes access but keeps the row', async () => {

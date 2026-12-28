@@ -1,27 +1,24 @@
 /**
- * S56g (D-321; THM-2, THM-3): what S57f brings when it deletes `strawberry-milk` from `SKELETON_KEYS`. The
- * finished built-in wins over the package a school stored under its key: classes and the board keep their
- * choice and show the built-in, and nothing done to the package moves them. The same key while the built-in
- * is a hidden skeleton: theme-key-skeleton.test.ts.
+ * A built-in theme wins over a package a school stored under its key (S56g, D-321; THM-2, THM-3): classes and the
+ * board keep their choice and show the built-in, and nothing done to the package moves them. An ordinary imported
+ * theme: theme-key-imported.test.ts.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { auditEvents, classes, customThemes, superSpeakersSettings } from '../../src/server/db/schema.ts';
 import { buildBoard } from '../../src/server/modules/superSpeakers/service.ts';
-import { DEFAULT_THEME, isSelectableTheme } from '../../src/shared/themes.ts';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
 
-vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'strawberry-milk', 'finished'));
-
 const KEY = 'strawberry-milk';
-const OCEAN = readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8');
+const HARBOUR = readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
 /** The school's own package under the key (fictional: the worked example renamed). */
-const pkg = (name = 'Our milk') => ({ ...(JSON.parse(OCEAN) as Record<string, any>), key: KEY, name: { en: name, tr: name } });
+const pkg = (name = 'Our milk') => ({ ...(JSON.parse(HARBOUR) as Record<string, any>), key: KEY, name: { en: name, tr: name } });
 const source = (name?: string) => JSON.stringify(pkg(name));
 
 let env: TestEnv;
@@ -30,14 +27,14 @@ beforeEach(async () => {
   env = await makeEnv();
   s = await buildSchool(env);
   await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
-  await ok(s.admin.put('/api/admin/speakers/settings', { theme: 'animals' }));
+  await ok(s.admin.put('/api/admin/speakers/settings', { theme: 'deepsea' }));
 });
 afterEach(async () => env.app.close());
 
 /** A row stored before the key became a built-in's: the API no longer lets a new package take it. */
 const store = (status: 'draft' | 'enabled' | 'disabled') => {
   const now = env.clock.now();
-  env.db.insert(customThemes).values({ key: KEY, packageJson: pkg(), reportJson: { ...validateThemePackage(OCEAN).report, key: KEY }, status, bytes: 100, createdAt: now, updatedAt: now }).run();
+  env.db.insert(customThemes).values({ key: KEY, packageJson: pkg(), reportJson: { ...validateThemePackage(HARBOUR).report, key: KEY }, status, bytes: 100, createdAt: now, updatedAt: now }).run();
 };
 /** Class 3-A and the board had chosen it. */
 const choose = () => {
@@ -58,9 +55,8 @@ const actions = () => env.db.select().from(auditEvents).where(eq(auditEvents.ent
 const rollover = { name: '2027–2028', startsOn: '2027-09-01', endsOn: '2028-06-30', copyClasses: true, copyAssignments: true, promote: true, archiveOld: true, confirm: '2026–2027' };
 const themesOfNewYear = () => env.db.$client.prepare('select c.name, c.theme from classes c join school_years y on y.id = c.school_year_id where y.name = ? order by c.name').all('2027–2028');
 
-describe('a finished built-in theme wins over a stored package of its key (S56g, D-321)', () => {
+describe('a built-in theme wins over a stored package of its key (S56g, D-321)', () => {
   it('every screen gets the built-in key, also while the package is disabled; the package is not public, not offered and not counted', async () => {
-    expect(isSelectableTheme(KEY)).toBe(true);
     store('disabled');
     choose();
     expect(await context()).toMatchObject({ theme: KEY, chosenTheme: KEY });

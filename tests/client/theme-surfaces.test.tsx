@@ -2,7 +2,7 @@
 /**
  * Picture surfaces (S56d, D-328; THM-7):
  * - counter pieces, the surface texture and the student page's idle mascot draw at Full only, the strip from
- *   Balanced; Simple look and every v1 theme draw none of them;
+ *   Balanced; Simple look draws none of them;
  * - the pieces need 28 px each and both pictures loaded, and the plain squares stay in the markup under them;
  * - text on the textured card still passes every contrast pair of `surface`;
  * - illustrations keep the app's 10:7 box, and the scene of the hall board and the scorer is a picture or nothing;
@@ -49,8 +49,8 @@ const PICTURES = {
 } as const;
 const LEVELS: readonly DecoLevel[] = ['calm', 'balanced', 'full'];
 
-/** `animals` as a picture theme at `level`; it is also the display's theme here. */
-const pictureTheme = (level: DecoLevel, extra: Partial<ReviewPatch> = {}) => setReviewState({ on: true, level: null, patches: new Map([['animals', { level, pictures: PICTURES, ...extra }]]) });
+/** Deep Sea with the test pictures at `level`; it is also the display's theme here. */
+const pictureTheme = (level: DecoLevel, extra: Partial<ReviewPatch> = {}) => setReviewState({ on: true, level: null, patches: new Map([['deepsea', { level, pictures: PICTURES, ...extra }]]) });
 
 /** Pictures the page asked for with `new Image()`: a test says when each arrives. */
 let asked: Array<{ src: string; onload?: () => void; onerror?: () => void }> = [];
@@ -70,13 +70,13 @@ beforeEach(() => {
       }
     },
   );
-  setDisplay({ theme: 'animals', simpleLook: false });
+  setDisplay({ theme: 'deepsea', simpleLook: false });
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   setReviewState({ on: false, level: null, patches: new Map() });
-  setDisplay({ theme: 'classroom', simpleLook: false });
+  setDisplay({ theme: 'explorer', simpleLook: false });
 });
 
 const Bar = () => <CounterBar value={4} max={10} label="Turkish reminders" pieces />;
@@ -102,7 +102,7 @@ describe('counter pieces (THM-7)', () => {
     }
   });
 
-  it('never under Simple look, for a v1 theme, for one missing shape, or where the caller did not ask', async () => {
+  it('never under Simple look, for one missing shape, or where the caller did not ask', async () => {
     pictureTheme('full');
     act(() => setDisplay({ simpleLook: true }));
     expect(pieces((await drawBar()).container)).toEqual([]);
@@ -113,11 +113,11 @@ describe('counter pieces (THM-7)', () => {
     pictureTheme('full', { pictures: { 'counter.filled': PICTURES['counter.filled'] } });
     expect(pieces((await drawBar()).container)).toEqual([]);
     cleanup();
-    act(() => setDisplay({ theme: 'classroom' }));
-    const v1 = (await drawBar()).container.innerHTML;
-    expect(v1).not.toContain('<img');
-    expect(v1).not.toContain('--pictures');
-    expect(v1).not.toContain('data-widest');
+    pictureTheme('full', { pictures: {} });
+    const plain = (await drawBar()).container.innerHTML;
+    expect(plain).not.toContain('<img');
+    expect(plain).not.toContain('--pictures');
+    expect(plain).not.toContain('data-widest');
   });
 
   it('need 28 px each: a long counter or a narrow box keeps the squares', () => {
@@ -195,7 +195,10 @@ describe('surface texture (THM-7)', () => {
     render(<SurfaceTexture />);
     act(() => setDisplay({ simpleLook: true }));
     expect(on()).toBe(false);
-    act(() => setDisplay({ simpleLook: false, theme: 'classroom' }));
+    act(() => {
+      pictureTheme('full', { pictures: {} });
+      setDisplay({ simpleLook: false });
+    });
     expect(on()).toBe(false);
   });
 
@@ -237,12 +240,13 @@ describe('student page strip and idle mascot (THM-7)', () => {
     }
   });
 
-  it('nothing under Simple look or for a v1 theme', () => {
+  it('nothing under Simple look or for a theme without these pictures', () => {
     pictureTheme('full');
     act(() => setDisplay({ simpleLook: true }));
     expect(render(<ThemeStrip />).container.innerHTML).toBe('');
     cleanup();
-    act(() => setDisplay({ simpleLook: false, theme: 'classroom' }));
+    pictureTheme('full', { pictures: {} });
+    act(() => setDisplay({ simpleLook: false }));
     expect(render(<ThemeStrip />).container.innerHTML).toBe('');
   });
 
@@ -256,8 +260,8 @@ describe('student page strip and idle mascot (THM-7)', () => {
   it('strength and position are the theme’s, with defaults', () => {
     // The shared defaults are part of the look of picture themes that do not set these values (D-328).
     expect(STRIP_DEFAULTS).toEqual({ strength: 0.9, position: 70 });
-    // Classroom sets neither value; Explorer sets its position (S57a).
-    const vars = (extra: object) => Object.fromEntries(themeTokens({ ...THEMES.classroom, ...extra }));
+    // Explorer sets its position only (S57a).
+    const vars = (extra: object) => Object.fromEntries(themeTokens({ ...THEMES.explorer, stripStrength: undefined, stripPosition: undefined, ...extra }));
     expect(Object.fromEntries(themeTokens(THEMES.explorer))).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': '80%' });
     expect(vars({})).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': `${STRIP_DEFAULTS.position}%` });
     expect(vars({ stripStrength: 1, stripPosition: 20 })).toMatchObject({ '--cc-strip-strength': '1', '--cc-strip-position': '20%' });
@@ -265,34 +269,26 @@ describe('student page strip and idle mascot (THM-7)', () => {
 });
 
 describe('illustration slots and scenes', () => {
-  it('a picture and the mascot that stands in for one are as high as the drawn illustration', () => {
+  it('a picture and the mascot that stands in for one are equally high', () => {
     pictureTheme('full');
     const size = (el: Element | null) => [el?.getAttribute('width'), el?.getAttribute('height')];
     expect(size(render(<ThemeIllustration name="emptyState" width={180} />).container.querySelector('img'))).toEqual(['180', '126']);
     cleanup();
     expect(size(render(<ThemeIllustration name="lockScreen" width={220} />).container.querySelector('img'))).toEqual(['154', '154']);
-    cleanup();
-    expect(size(render(<ThemeIllustration theme="classroom" name="lockScreen" width={220} />).container.querySelector('svg'))).toEqual(['220', '154']);
   });
 
-  it('`picturesOnly` (hall board, scorer) draws a picture scene from Balanced and never a v1 scene', () => {
+  it('the scene draws from Balanced and marks the page while it is shown', () => {
     for (const level of LEVELS) {
       pictureTheme(level);
-      const { container, unmount } = render(<ThemeScene picturesOnly documentFlag />);
+      const { container, unmount } = render(<ThemeScene documentFlag />);
       expect(container.querySelector('img')?.getAttribute('src') ?? null, level).toBe(level === 'calm' ? null : PICTURES['scene.back']);
       expect(document.documentElement.hasAttribute('data-scene'), level).toBe(level !== 'calm');
       unmount();
     }
-    // `animals` is the patched picture theme here.
-    const v1 = Object.values(THEMES).find((d) => d.scene && !d.pictures && d.key !== 'animals')!;
-    expect(render(<ThemeScene theme={v1.key} />).container.innerHTML).not.toBe('');
-    cleanup();
-    expect(render(<ThemeScene theme={v1.key} picturesOnly documentFlag />).container.innerHTML).toBe('');
-    expect(document.documentElement.hasAttribute('data-scene')).toBe(false);
   });
 });
 
-describe('the scene of the hall board and the scorer waits for their data (D-328)', () => {
+describe('the scene and the pattern of the hall board and the scorer wait for their data (D-328, S58a)', () => {
   /** Every picture an `<img>` of the page was given, also one that was replaced at once. */
   const watchPictures = () => {
     const seen = new Set<string>();
@@ -303,7 +299,7 @@ describe('the scene of the hall board and the scorer waits for their data (D-328
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'], attributeOldValue: true });
     return { seen, stop: () => mo.disconnect() };
   };
-  const OWN = P('scene-animals');
+  const OWN = P('scene-own');
   const DEFAULT = P('scene-default');
   /** Both the default theme and the board's own are picture themes, as from S57 on. */
   const bothThemes = () =>
@@ -311,14 +307,14 @@ describe('the scene of the hall board and the scorer waits for their data (D-328
       on: true,
       level: null,
       patches: new Map([
-        [DEFAULT_THEME, { level: 'full', pictures: { 'scene.back': DEFAULT } }],
-        ['animals', { level: 'full', pictures: { 'scene.back': OWN } }],
+        [DEFAULT_THEME, { level: 'full', pictures: { 'scene.back': DEFAULT, 'illustration.emptyState': DEFAULT, pattern: DEFAULT } }],
+        ['deepsea', { level: 'full', pictures: { 'scene.back': OWN, 'illustration.emptyState': OWN, pattern: OWN } }],
       ]),
     });
   const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', etag: '"1"' } });
 
-  const BOARD = { version: '1', enabled: false, language: 'en', theme: 'animals', sound: false };
-  const ME = { id: 'sc1', locale: 'en', theme: 'animals', timezone: 'Europe/Istanbul', label: 'Hall', enabled: true, undoWindowMinutes: 5 };
+  const BOARD = { version: '1', enabled: false, language: 'en', theme: 'deepsea', sound: false };
+  const ME = { id: 'sc1', locale: 'en', theme: 'deepsea', timezone: 'Europe/Istanbul', label: 'Hall', enabled: true, undoWindowMinutes: 5 };
   const PAGES = {
     board: { data: BOARD, page: () => <BoardApp token={null} /> },
     scorer: {
@@ -332,7 +328,7 @@ describe('the scene of the hall board and the scorer waits for their data (D-328
   };
 
   for (const [name, { data, page }] of Object.entries(PAGES)) {
-    it(`${name}: no scene before the data, then only its own theme's`, async () => {
+    it(`${name}: no scene, pattern or illustration before the data, then only its own theme's`, async () => {
       let send: (r: Response) => void = () => undefined;
       const first = new Promise<Response>((r) => (send = r));
       vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
@@ -345,25 +341,49 @@ describe('the scene of the hall board and the scorer waits for their data (D-328
         await act(async () => new Promise((r) => setTimeout(r, 20)));
         expect(container.querySelector('.cc-scene')).toBeNull();
         expect(document.documentElement.hasAttribute('data-scene')).toBe(false);
+        expect(screen.queryByTestId('theme-pattern')).toBeNull();
+        // The pattern is a CSS background: the page's theme must be right from its first moment.
+        const patternThemes: Array<string | undefined> = [];
+        const patterns = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n instanceof Element && n.matches('.cc-backdrop') && patternThemes.push(document.documentElement.dataset.theme))));
+        patterns.observe(container, { childList: true, subtree: true });
         await act(async () => send(answer(data)));
         await waitFor(() => expect(container.querySelector('.cc-scene img')?.getAttribute('src')).toBe(OWN));
         expect([...watch.seen]).not.toContain(DEFAULT);
+        expect(await screen.findByTestId('theme-pattern')).toBeTruthy();
+        expect(patternThemes).toEqual(['deepsea']);
+        patterns.disconnect();
       } finally {
         watch.stop();
       }
     });
   }
 
+  it('a refused or unreachable link has the default theme’s pattern (S58a)', async () => {
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
+    const pages = [
+      { page: <BoardApp token="t" />, gone: 'board-link-gone', retry: 'board-retry' },
+      { page: PAGES.scorer.page(), gone: 'scorer-link-gone', retry: 'scorer-link-retry' },
+    ];
+    for (const { page, gone, retry } of pages)
+      for (const [status, testId] of [[401, gone], [503, retry]] as const) {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: status === 401 ? 'UNAUTHENTICATED' : 'INTERNAL', message: 'x' } }), { status })));
+        render(page);
+        await screen.findByTestId(testId);
+        expect(screen.getByTestId('theme-pattern'), testId).toBeTruthy();
+        cleanup();
+      }
+  });
+
   it('a theme that is not registered yet draws nothing, never the default theme’s scene', () => {
     bothThemes();
-    expect(render(<ThemeScene picturesOnly theme={DEFAULT_THEME} />).container.innerHTML).toContain(DEFAULT);
+    expect(render(<ThemeScene theme={DEFAULT_THEME} />).container.innerHTML).toContain(DEFAULT);
     cleanup();
-    expect(render(<ThemeScene theme={'imported-later' as never} picturesOnly documentFlag />).container.innerHTML).toBe('');
+    expect(render(<ThemeScene theme={'imported-later' as never} documentFlag />).container.innerHTML).toBe('');
   });
 });
 
 describe('the line under a counter’s Colour (D-328)', () => {
-  const context = (over: object) => ({ contexts: [{ id: 'c1', classId: 'k1', className: '3-A', subjectId: 's1', subjectName: { en: 'English' }, theme: 'animals', simpleLook: false, timezone: 'Europe/Istanbul', mainLanguage: 'en', secondLanguageEnabled: true, ...over }] });
+  const context = (over: object) => ({ contexts: [{ id: 'c1', classId: 'k1', className: '3-A', subjectId: 's1', subjectName: { en: 'English' }, theme: 'deepsea', simpleLook: false, timezone: 'Europe/Istanbul', mainLanguage: 'en', secondLanguageEnabled: true, ...over }] });
   const hint = (over: object, locale: 'en' | 'tr' = 'en') => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     client.setQueryData(['classroom', 'contexts'], context(over));
@@ -384,7 +404,8 @@ describe('the line under a counter’s Colour (D-328)', () => {
     expect(hint({})).toBe(true);
     expect(hint({}, 'tr')).toBe(true);
     expect(hint({ simpleLook: true })).toBe(false);
-    expect(hint({ theme: 'classroom' })).toBe(false);
+    pictureTheme('full', { pictures: {} });
+    expect(hint({})).toBe(false);
     pictureTheme('balanced');
     expect(hint({})).toBe(false);
   });

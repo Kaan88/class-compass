@@ -9,27 +9,14 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { BOX_KEYS } from '../src/shared/classroomLayout.ts';
 import { THEME_KEYS } from '../src/shared/themes.ts';
 import { AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS } from '../src/shared/themePackage/contrast.ts';
-import {
-  ACHIEVEMENT_FRAMES,
-  AMBIENT_PRESETS,
-  AMBIENT_SIZES,
-  AMBIENT_SPEEDS,
-  CORNER_COLORS,
-  DEFAULT_FRAME_SURFACES,
-  DEFAULT_TRIM_ON,
-  EDGE_COLOR,
-  FRAME_CORNERS,
-  FRAME_EDGES,
-  FRAME_SURFACES,
-  FRAME_TRIMS,
-  SCENE_ANCHORS,
-  SCENE_FITS,
-  SCENE_SMALL_SCREENS,
-  TRIM_COLORS,
-} from '../src/shared/themePackage/engine.ts';
-import { AMBIENT_LIMITS, ART_LIMITS, FRAME_LIMITS, MOTION_LIMITS, PACKAGE_LIMITS, SCENE_LIMITS, SETS_LIMITS, SOUND_LIMITS, SOUND_PARAM_LIMITS, STYLE_LIMITS } from '../src/shared/themePackage/limits.ts';
+import { ACHIEVEMENT_FRAMES } from '../src/shared/themePackage/engine.ts';
+import { OUTLINE_DIALOG_SIZES, OUTLINE_EDGES, OUTLINE_LIMITS, OUTLINE_TRIMS } from '../src/shared/themePackage/frame.ts';
+import { MOTION_LIMITS, PACKAGE_LIMITS, PATTERN_LIMITS, SETS_LIMITS, SOUND_LIMITS, SOUND_PARAM_LIMITS, STYLE_LIMITS } from '../src/shared/themePackage/limits.ts';
+import { SHADOW_PRESET_NAMES } from '../src/shared/themePackage/presets.ts';
+import { DECO_LEVELS } from '../src/shared/themePackage/slots.ts';
 import { themePackageJsonSchema } from '../src/shared/themePackage/schema.ts';
 import { COLOR_TOKENS, FIXED_COLOR_TOKENS, SOUND_STYLES, TOKEN_DOCS, TOKEN_GROUPS, type ColorToken, type TokenGroup } from '../src/shared/themePackage/tokens.ts';
 
@@ -78,12 +65,13 @@ export function renderTokenTable(colors: Record<string, Record<ColorToken, strin
 }
 
 const r = (x: readonly [number, number], unit = '') => `${x[0]}–${x[1]}${unit}`;
+const lim = (x: { min: number; max: number }) => `${x.min}–${x.max}`;
 export function renderLimits(): string {
   const S = SOUND_LIMITS;
+  const O = OUTLINE_LIMITS;
   const rows: Array<[string, string]> = [
     ['Package file', `≤ ${PACKAGE_LIMITS.maxBytes / 1024} KB; names ≤ ${PACKAGE_LIMITS.nameMax} characters, descriptions ≤ ${PACKAGE_LIMITS.descriptionMax}; at most ${PACKAGE_LIMITS.maxCustomThemes} imported themes per school`],
-    ['One SVG picture', `≤ ${ART_LIMITS.svgMaxNodes} elements, ≤ ${ART_LIMITS.svgMaxBytes / 1024} KB, groups nested ≤ ${ART_LIMITS.svgMaxDepth} deep`],
-    ['Decoration / pattern opacity', `≤ ${ART_LIMITS.decoOpacityMax} / ≤ ${ART_LIMITS.patternOpacityMax} (≤ ${ART_LIMITS.picturePatternOpacityMax} for a built-in picture theme's tile, contrast measured on it); pattern tile ${r(ART_LIMITS.patternSize, ' px')}`],
+    ['Pattern opacity', `≤ ${PATTERN_LIMITS.opacityMax} (≤ ${PATTERN_LIMITS.builtinOpacityMax} for a built-in theme, contrast measured on its tile)`],
     ['Motion', `${MOTION_LIMITS.minMs}–${MOTION_LIMITS.maxMs} ms, plays once, opacity turns at most ${MOTION_LIMITS.maxOpacityTurns}×; reduced motion = fade only`],
     ['Sound cue length', `≤ ${S.shortCueMaxMs} ms; ${S.longEvents.join(', ')} ≤ ${S.longCueMaxMs} ms; ≤ ${S.maxNotesPerCue} notes`],
     ['Sound note', `gain ≤ ${S.noteGainCap}; tones ${S.toneMinHz}–${S.toneMaxHz} Hz (a glide may end at ≤ ${S.glideMaxHz} Hz); noise band ≤ ${S.noiseMaxHz} Hz`],
@@ -98,11 +86,9 @@ export function renderLimits(): string {
     ['Icons and avatars', `icon stroke ${r(STYLE_LIMITS.iconStroke)}; avatar saturation ${r(STYLE_LIMITS.avatarSaturation, ' %')}, lightness ${r(STYLE_LIMITS.avatarLightness, ' %')}`],
     ['Celebration colours', `${r(PACKAGE_LIMITS.celebrationColors)} colour tokens`],
     [
-      'Scene (S17a)',
-      `${r(SCENE_LIMITS.layers)} layers; each ≤ ${SCENE_LIMITS.svgMaxNodes} elements, ≤ ${SCENE_LIMITS.svgMaxBytes / 1024} KB, groups nested ≤ ${SCENE_LIMITS.svgMaxDepth} deep; opacity ${r(SCENE_LIMITS.opacity)}; maxHeightVh ${r(SCENE_LIMITS.maxHeightVh)}`,
+      'Outline (S56b)',
+      `radius ${lim(O.radius)} px; amp ${lim(O.amp)} px (0 for a straight edge), ampSmall ${lim(O.ampSmall)} px; border ${lim(O.border)} px; trim weight ${lim(O.trimWeight)} px, opacity ${lim(O.trimOpacity)}, offset ${lim(O.trimOffset)} px; corner picture ${lim(O.cornerSize)} px, moved ${O.cornerOffset.min} to ${O.cornerOffset.max} px`,
     ],
-    ['Frames (S17a)', `presets only; trimColors ${r(FRAME_LIMITS.trimColors)} colour tokens, cornerColors ${r(FRAME_LIMITS.cornerColors)}`],
-    ['Ambient (S17a)', `density ${r(AMBIENT_LIMITS.density)} particles on 1920×1080 (fewer on smaller screens); ≤ ${AMBIENT_LIMITS.maxFps} frames a second; one still frame without full motion`],
     ['Sets (S17a)', `avatarFamiliesFirst ${r(SETS_LIMITS.avatarFamiliesFirst)} families`],
   ];
   return [begin('limits'), '', '| What | Limit |', '|---|---|', ...rows.map(([a, b]) => `| ${a} | ${b} |`), '', end('limits')].join('\n');
@@ -110,19 +96,15 @@ export function renderLimits(): string {
 
 const names = (list: readonly string[]) => list.map((x) => `\`${x}\``).join(', ');
 
-/** The theme engine presets (S17a, D-166) with their default colour tokens. */
+/** The presets a package may choose from for the theme engine (S17a, S58a). */
 export function renderEngine(): string {
   const rows: Array<[string, string]> = [
-    ['`scene.layers[].fit`', names(SCENE_FITS)],
-    ['`scene.layers[].anchor`', names(SCENE_ANCHORS)],
-    ['`scene.smallScreens`', names(SCENE_SMALL_SCREENS)],
-    ['`frame.edge` (default `snowColor`)', FRAME_EDGES.map((e) => `\`${e}\` (${EDGE_COLOR[e]})`).join(', ')],
-    ['`frame.trim` (default `trimColors`)', FRAME_TRIMS.map((t) => `\`${t}\` (${TRIM_COLORS[t].join(', ')})`).join('; ')],
-    ['`frame.corners` (default `cornerColors`)', FRAME_CORNERS.map((c) => `\`${c}\` (${CORNER_COLORS[c].join(', ')})`).join('; ')],
-    ['`frame.apply`', `${names(FRAME_SURFACES)}; default ${names(DEFAULT_FRAME_SURFACES)}`],
-    ['`frame.trimOn`', `board box keys; default ${names(DEFAULT_TRIM_ON)}`],
-    ['`ambient.preset`', names(AMBIENT_PRESETS)],
-    ['`ambient.speed` / `ambient.size`', `${names(AMBIENT_SPEEDS)} / ${names(AMBIENT_SIZES)}`],
+    ['`level`', names(DECO_LEVELS)],
+    ['`outline.edge`', names(OUTLINE_EDGES)],
+    ['`outline.trim.preset`', names(OUTLINE_TRIMS)],
+    ['`outline.shadow` / `outline.shadowDialog`', names(SHADOW_PRESET_NAMES)],
+    ['`outline.cornerAccent.dialogs`', names(OUTLINE_DIALOG_SIZES)],
+    ['`outline.trimOn` / `outline.cornerAccent.boxes`', names(BOX_KEYS)],
     ['`sets.achievementFrame`', names(ACHIEVEMENT_FRAMES)],
   ];
   return [begin('engine'), '', '| Field | Presets |', '|---|---|', ...rows.map(([a, b]) => `| ${a} | ${b} |`), '', end('engine')].join('\n');

@@ -4,7 +4,7 @@
  * image copies them); a missing file is simply not listed. Everything passes the privacy gate like a
  * tool result.
  *
- * S16b (D-164): every `docs/examples/*.theme.json` is a resource too (the worked `ocean` example and
+ * S16b (D-164): every `docs/examples/*.theme.json` is a resource too (the worked `harbour` example and
  * one generated package per built-in theme), and Markdown documents are served with their
  * repository-relative links rewritten (`linkDocs`): a link to a document that is a resource becomes
  * its `classcompass://` URI, any other link becomes plain text naming the repository file. The files
@@ -18,7 +18,7 @@ import { LocalizedText, pii } from '../../../shared/contracts/define.ts';
 import * as S from '../../../shared/contracts/school.ts';
 import { isLocale, LANGUAGES, LOCALES } from '../../../shared/languages.ts';
 import type { McpScope } from '../../../shared/mcp.ts';
-import { isSelectableTheme, isSkeletonTheme } from '../../../shared/themes.ts';
+import { isThemeKey } from '../../../shared/themes.ts';
 import { themePackageJsonSchema } from '../../../shared/themePackage/schema.ts';
 import { callEndpoint, type ToolEnv, type ToolRole } from './toolkit.ts';
 
@@ -134,7 +134,7 @@ export function allResources(): McpResource[] {
       uri: `${RESOURCE_SCHEME}docs/theming`,
       name: 'theming-guide',
       title: 'Theming guide',
-      description: 'docs/THEMING.md: palette design, every colour token, contrast pairs, limits, the SVG allow-list, the theme package format with a worked example and a checklist. Links to other resources are classcompass:// URIs (the schema, the example packages classcompass://themes/examples/<key>). Markdown, no school data.',
+      description: 'docs/THEMING.md: palette design, every colour token, contrast pairs, limits, the theme package format with a worked example and a checklist. Links to other resources are classcompass:// URIs (the schema, the example packages classcompass://themes/examples/<key>). Markdown, no school data.',
       mimeType: 'text/markdown',
       scope: null,
       role: 'any',
@@ -143,18 +143,14 @@ export function allResources(): McpResource[] {
     });
   }
   for (const key of exampleKeys()) {
-    const builtin = isSelectableTheme(key);
-    // S56g (D-321): a built-in theme that is not finished says so, so an agent does not build on it.
-    const skeleton = isSkeletonTheme(key);
+    const builtin = isThemeKey(key);
     docs.push({
       uri: `${RESOURCE_SCHEME}themes/examples/${key}`,
       name: `theme-example-${key}`,
-      title: skeleton ? `Skeleton of the coming built-in theme "${key}"` : builtin ? `Theme package of the built-in theme "${key}"` : `Example theme package "${key}"`,
-      description: skeleton
-        ? `docs/examples/${key}.theme.json: a skeleton. The built-in theme "${key}" is not finished: this package has its palette, typography, motion and sounds, and no pictures or frame of its own yet. The theme cannot be chosen, exported or used as a base; start from a finished example instead. No school data.`
-        : builtin
-        ? `docs/examples/${key}.theme.json: the package Admin → Themes → Export gives for the built-in theme "${key}" (key "${key}-copy", "(copy)" names; its art stays with the base theme). A starting point: change the key, names and colours, then validate_theme. No school data.`
-        : `docs/examples/${key}.theme.json: an example of the theming guide, a complete valid package${typeof readExample(key)?.scene === 'object' ? ' with a scene, frames, a background animation and sets (S17a)' : ''}. A starting point: change the key, names and colours, then validate_theme. No school data.`,
+      title: builtin ? `Theme package of the built-in theme "${key}"` : `Example theme package "${key}"`,
+      description: builtin
+        ? `docs/examples/${key}.theme.json: the package Admin → Themes → Export gives for the built-in theme "${key}" (key "${key}-copy", "(copy)" names; its pictures are the base theme's). A starting point: change the key, names and colours, then validate_theme. No school data.`
+        : `docs/examples/${key}.theme.json: an example of the theming guide, a complete valid package that recolours a built-in theme. A starting point: change the key, names and colours, then validate_theme. No school data.`,
       mimeType: 'application/json',
       scope: null,
       role: 'any',

@@ -1,7 +1,7 @@
 /**
- * Recolour packages (S58a, THM-7, brief choice 4): a package on a picture theme that brings no v1 art is that
- * theme in other colours. It draws the base's pictures, decoration level and outline frame (its own `level` and
- * `outline` when it sets them) with its own colours, shapes, motion and sounds.
+ * Theme packages recolour a built-in theme (S58a, THM-7, D-338): a package is its base theme in other colours. It
+ * draws the base's pictures, decoration level and outline frame (its own `level` and `outline` when it sets them)
+ * with its own colours, shapes, motion and sounds.
  *
  * Two of the base's pictures lie under text: the surface texture on cards and the pattern on the page. They were
  * measured with the base's colours, so a recolour gets each only while its own text still passes on it; otherwise
@@ -31,7 +31,7 @@ export const BAR_SURFACE_DISTANCE = 0.022;
 export const ON_BAR: ReadonlyArray<readonly [ColorToken, number]> = [['text', 7], ['text-muted', 4.5]];
 
 /**
- * The picture themes a package may recolour, with the darkest and the lightest value each colour channel has in
+ * The themes a package may recolour (every built-in), with the darkest and the lightest value each colour channel has in
  * their two tiles. No pixel lies outside these, so text that passes on both ends passes everywhere. `bar`: the
  * theme's own `surface` and its `band`, the ground its band picture is painted on.
  * `tests/client/theme-recolour.test.tsx` measures the committed files.
@@ -43,8 +43,7 @@ export const PICTURE_BASES = {
   arena: { pattern: ['#d6def3', '#eff3ff'], texture: ['#faf8f4', '#fffef9'], bar: { surface: '#fffcf5', band: '#fff3db' } },
   popstage: { pattern: ['#d9ced2', '#f7f2f6'], texture: ['#f2edee', '#fffcfa'], bar: { surface: '#fffcf7', band: '#fff3df' } },
   'strawberry-milk': { pattern: ['#edd6e2', '#fff5fd'], texture: ['#fbf7f8', '#fefcfd'], bar: { surface: '#ffffff', band: '#fff0f6' } },
-} as const satisfies Partial<Record<BuiltinThemeKey, Record<RecolourTile, readonly [string, string]> & { bar: { surface: string; band: string } }>>;
-export type PictureBase = keyof typeof PICTURE_BASES;
+} as const satisfies Record<BuiltinThemeKey, Record<RecolourTile, readonly [string, string]> & { bar: { surface: string; band: string } }>;
 
 /** The colours that stand on each tile and what they need: `CONTRAST_PAIRS` on `bg` and on `surface` (tested equal). */
 export const ON_TILE: Record<RecolourTile, { under: 'bg' | 'surface'; tokens: ReadonlyArray<readonly [ColorToken, number]> }> = {
@@ -71,29 +70,8 @@ export const ON_TILE: Record<RecolourTile, { under: 'bg' | 'surface'; tokens: Re
   },
 };
 
-interface RecolourFields {
-  base?: unknown;
-  art?: unknown;
-  scene?: unknown;
-  frame?: unknown;
-  ambient?: unknown;
-  sets?: unknown;
-}
-
-/**
- * The picture theme a package recolours, or null for one that is still drawn the v1 way: another base, or any
- * field of the SVG art path (`art`, `scene`, the v1 `frame`, `ambient`, `sets.mascotFrom`). S58a drops those
- * fields when it deletes that path.
- */
-export function recolourBase(pkg: RecolourFields): PictureBase | null {
-  if (typeof pkg.base !== 'string' || !Object.hasOwn(PICTURE_BASES, pkg.base)) return null;
-  if ([pkg.art, pkg.scene, pkg.frame, pkg.ambient].some((v) => v !== undefined)) return null;
-  const sets = pkg.sets as { mascotFrom?: unknown } | null | undefined;
-  return sets?.mascotFrom === undefined ? (pkg.base as PictureBase) : null;
-}
-
 /** The tiles of `base` on which text in `colors` would not pass; `patternOpacity` is the package's own. */
-export function tilesLeftOut(base: PictureBase, colors: ThemeColors, patternOpacity: number): RecolourTile[] {
+export function tilesLeftOut(base: BuiltinThemeKey, colors: ThemeColors, patternOpacity: number): RecolourTile[] {
   return RECOLOUR_TILES.filter((tile) => {
     const { under, tokens } = ON_TILE[tile];
     return PICTURE_BASES[base][tile].some((end) => {
@@ -104,7 +82,7 @@ export function tilesLeftOut(base: PictureBase, colors: ThemeColors, patternOpac
 }
 
 /** The base's top bar colour when a package in `colors` keeps the base's band picture, else null (neither is drawn). */
-export function barOf(base: PictureBase, colors: ThemeColors): string | null {
+export function barOf(base: BuiltinThemeKey, colors: ThemeColors): string | null {
   const { surface, band } = PICTURE_BASES[base].bar;
   if (colorDistance(colors.surface, surface).all > BAR_SURFACE_DISTANCE) return null;
   return ON_BAR.every(([fg, min]) => pairContrast(colors[fg], band) >= min) ? band : null;

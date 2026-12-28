@@ -14,30 +14,17 @@ import { TimelineEvent } from '../../../shared/contracts/reports.ts';
 import * as R from '../../../shared/contracts/reports.ts';
 import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
-import { DEFAULT_THEME, isSelectableTheme, SELECTABLE_THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, isThemeKey, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { compressedPeakDb, SOUND_LIMITS } from '../../../shared/themePackage/limits.ts';
-import { Ambient, Art, Frame, Scene, Sets, Sounds, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
+import { Sets, Sounds, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
 import { loudestMoment, makeSoundPack, soundLength, soundPackProblems } from '../../../shared/themePackage/sound.ts';
-import {
-  ACHIEVEMENT_FRAMES,
-  AMBIENT_PRESETS,
-  AMBIENT_SIZES,
-  AMBIENT_SPEEDS,
-  FRAME_BOX_KEYS,
-  FRAME_CORNERS,
-  FRAME_EDGES,
-  FRAME_SURFACES,
-  FRAME_TRIMS,
-  resolveFrame,
-  type ResolvedFrame,
-  SCENE_ANCHORS,
-  SCENE_FITS,
-  SCENE_SMALL_SCREENS,
-} from '../../../shared/themePackage/engine.ts';
+import { ACHIEVEMENT_FRAMES } from '../../../shared/themePackage/engine.ts';
+import { ThemeOutlineSchema } from '../../../shared/themePackage/frame.ts';
+import { DECO_LEVELS } from '../../../shared/themePackage/slots.ts';
 import { CREATURE_FAMILY_KEYS, type CreatureFamily } from '../../../shared/avatars.ts';
-import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, ILLUSTRATIONS, isDerivedPackageToken, MASCOT_POSES, SOUND_EVENTS, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
-import { FIXED_COLORS, packageArt, parseSceneSvg, validateThemePackage } from '../../../shared/themePackage/validate.ts';
+import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, isDerivedPackageToken, SOUND_EVENTS, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
+import { FIXED_COLORS, validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { executeCommand } from '../../lib/commands.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -203,24 +190,24 @@ const classroomCommand = handTool({
 const ThemeReportOut = T.ThemeReport;
 /** Where an MCP agent learns theme work (D-164): said in every theme tool's description. */
 const THEME_GUIDE =
-  'Guide: the resource classcompass://docs/theming; complete example packages: classcompass://themes/examples/<key> (ocean; peppermint-snow-day with a scene, frames, snowfall and sets; one per built-in theme), or export_theme.';
+  'Guide: the resource classcompass://docs/theming; complete example packages: classcompass://themes/examples/<key> (harbour, a recolour with its own sounds; one per built-in theme), or export_theme.';
 
 const themeSchema = handTool({
   name: 'theme_schema',
   description:
-    'The JSON Schema of a Class Compass theme package (format, key slug, names in English and Turkish, base theme, every colour token, typography and shape presets, motion presets, sound parameters with an optional instrument style (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and optional hand-made cues per event (sounds.overrides), optional SVG art, and the optional theme engine fields: scene (up to 3 SVG layers behind the app), frame (edge, trim and corner presets with colour token names), ambient (snowfall or leaves) and sets (achievement frame, avatar families first, mascotFrom)). Read the theming guide resource (classcompass://docs/theming) for palette design, contrast rules and the SVG allow-list. Holds no school data. ' + THEME_GUIDE,
+    'The JSON Schema of a Class Compass theme package (format, key slug, names in English and Turkish, base: the built-in theme it recolours and whose pictures it shows, every colour token, typography and shape presets, motion presets, sound parameters with an optional instrument style (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and optional hand-made cues per event (sounds.overrides), and the optional fields level (calm, balanced or full: how much of the pictures is drawn), outline (the frame of the big boxes from presets and colour token names) and sets (achievement frame, avatar families first)). Read the theming guide resource (classcompass://docs/theming) for palette design and contrast rules. Holds no school data. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
   input: z.object({}),
-  output: z.object({ schema: z.record(z.string(), z.unknown()).meta(pii('none')), builtInThemes: z.array(z.enum(SELECTABLE_THEME_KEYS)) }),
-  run: () => ({ schema: themePackageJsonSchema(), builtInThemes: [...SELECTABLE_THEME_KEYS] }),
+  output: z.object({ schema: z.record(z.string(), z.unknown()).meta(pii('none')), builtInThemes: z.array(z.enum(THEME_KEYS)) }),
+  run: () => ({ schema: themePackageJsonSchema(), builtInThemes: [...THEME_KEYS] }),
 });
 
 const validateTheme = handTool({
   name: 'validate_theme',
   description:
-    'Checks a theme package (JSON object or text) with the same validator the admin page uses: schema, colour contrast (WCAG pairs), sound limits, SVG allow-list and size, scene layers with the scene limits (60 KB, 1500 elements per layer). Returns the report (errors with a path and message, warnings, stats including the scene layers, bytes and elements); nothing is saved. Fix every error before import_theme_draft; preview_theme shows every contrast ratio and what falls back to the base theme. ' + THEME_GUIDE,
+    'Checks a theme package (JSON object or text) with the same validator the admin page uses: schema, colour contrast (WCAG pairs), sound limits. Returns the report (errors with a path and message, warnings such as a picture of the base that is left out, and the size); nothing is saved. A package has no pictures of its own: the fields of older packages (art, scene, frame, ambient, mascotName, decoOpacity) are left out with a warning. Fix every error before import_theme_draft; preview_theme shows every contrast ratio. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -255,15 +242,15 @@ const importThemeDraft = handTool({
 
 /**
  * An exported package (S58a): only the texts people write are filtered for names. The rest passed the package
- * validator (keys, colours, presets, numbers, SVG without text), so it leaves as it is: a student called "Sine" must
+ * validator (keys, colours, presets, numbers), so it leaves as it is: a student called "Sine" must
  * not turn a cue's `"type": "sine"` into `[name]`, which no import would accept.
  */
-const ExportedPackage = T.PackageDto.extend({ name: LocalizedText.optional(), description: LocalizedText.optional(), mascotName: LocalizedText.optional() }).meta(pii('none'));
+const ExportedPackage = T.PackageDto.extend({ name: LocalizedText.optional(), description: LocalizedText.optional() }).meta(pii('none'));
 
 const exportTheme = handTool({
   name: 'export_theme',
   description:
-    `Returns the package JSON of a theme, to start a new theme from it. A built-in key (${SELECTABLE_THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names, its art stays with the base theme (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
+    `Returns the package JSON of a theme, to start a new theme from it. A built-in key (${THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names, its pictures are the base theme's (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -271,9 +258,7 @@ const exportTheme = handTool({
   input: z.object({ key: ThemeSlug }),
   output: z.object({ package: ExportedPackage, note: z.string().meta(pii('none')) }),
   run: async (env, input) => {
-    // A hidden skeleton is not offered (S56g, D-321): its key answers like any imported theme's, so with the
-    // school's own package stored under it, else as unknown.
-    if (isSelectableTheme(input.key)) {
+    if (isThemeKey(input.key)) {
       const pkg = readExample(input.key);
       if (!pkg) throw new AppError('NOT_FOUND', 'The built-in theme package file is missing from this server', { reason: 'THEME_EXAMPLE_MISSING' });
       return { package: T.PackageDto.parse(pkg), note: `The built-in theme "${input.key}" as Admin → Themes exports it (key "${input.key}-copy"). Give it your own key and names before import_theme_draft.` };
@@ -315,70 +300,30 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const Source = z.enum(['package', 'base', 'fixed', 'derived']);
 
 /**
- * What a package asks of the theme engine (S17a, D-166), with every default filled in: the scene's
- * layers (size and element count each), the frame, the ambient animation and the sets. Null where the
- * package has none or the part does not pass the schema (the report says why).
+ * What a package asks of the theme engine (S58a): the decoration level and the outline frame, its own or else the
+ * base's, and its sets. Null where a part does not pass the schema (the report says why).
  */
-const mutableFrame = (f: ResolvedFrame) => ({ ...f, apply: [...f.apply], trimOn: [...f.trimOn], trimColors: [...f.trimColors], cornerColors: [...f.cornerColors] });
-
-function engineSummary(obj: Record<string, unknown>) {
-  const scene = Scene.safeParse(obj.scene);
-  const frame = Frame.safeParse(obj.frame);
-  const ambient = Ambient.safeParse(obj.ambient);
-  const sets = Sets.safeParse(obj.sets);
-  return {
-    scene: scene.success
-      ? {
-          opacity: scene.data.opacity,
-          smallScreens: scene.data.smallScreens,
-          layers: scene.data.layers.map((l) => {
-            const r = parseSceneSvg(l.art);
-            return { viewBox: l.viewBox, fit: l.fit, anchor: l.anchor, maxHeightVh: l.maxHeightVh ?? null, bytes: new TextEncoder().encode(l.art).length, elements: r.ok ? r.count : null };
-          }),
-        }
-      : null,
-    frame: frame.success ? mutableFrame(resolveFrame(frame.data)) : null,
-    ambient: ambient.success ? ambient.data : null,
-    sets: sets.success ? { achievementFrame: sets.data.achievementFrame, avatarFamiliesFirst: sets.data.avatarFamiliesFirst, mascotFrom: sets.data.mascotFrom ?? null } : null,
+function engineSummary(obj: Record<string, unknown>, base: Record<string, unknown> | null) {
+  const pick = <T>(field: 'level' | 'outline', schema: z.ZodType<T>) => {
+    const own = obj[field] !== undefined;
+    const r = schema.safeParse(own ? obj[field] : base?.[field]);
+    return { value: r.success ? r.data : null, source: own ? ('package' as const) : ('base' as const) };
   };
+  const sets = Sets.safeParse(obj.sets);
+  return { level: pick('level', z.enum(DECO_LEVELS)), outline: pick('outline', ThemeOutlineSchema), sets: sets.success ? sets.data : null };
 }
 
+const EngineSource = z.enum(['package', 'base']);
 const EngineOut = z.object({
-  scene: z
-    .object({
-      opacity: z.number(),
-      smallScreens: z.enum(SCENE_SMALL_SCREENS),
-      layers: z.array(
-        z.object({ viewBox: z.string().meta(pii('none')), fit: z.enum(SCENE_FITS), anchor: z.enum(SCENE_ANCHORS), maxHeightVh: z.number().nullable(), bytes: z.number(), elements: z.number().nullable() }),
-      ),
-    })
-    .nullable(),
-  frame: z
-    .object({
-      edge: z.enum(FRAME_EDGES),
-      trim: z.enum(FRAME_TRIMS),
-      corners: z.enum(FRAME_CORNERS),
-      apply: z.array(z.enum(FRAME_SURFACES)),
-      trimOn: z.array(z.enum(FRAME_BOX_KEYS)),
-      snowColor: z.enum(COLOR_TOKENS),
-      trimColors: z.array(z.enum(COLOR_TOKENS)),
-      cornerColors: z.array(z.enum(COLOR_TOKENS)),
-    })
-    .nullable(),
-  ambient: z.object({ preset: z.enum(AMBIENT_PRESETS), density: z.number(), speed: z.enum(AMBIENT_SPEEDS), color: z.enum(COLOR_TOKENS).optional(), size: z.enum(AMBIENT_SIZES) }).nullable(),
-  sets: z
-    .object({
-      achievementFrame: z.enum(ACHIEVEMENT_FRAMES),
-      avatarFamiliesFirst: z.array(z.enum(CREATURE_FAMILY_KEYS as [CreatureFamily, ...CreatureFamily[]])),
-      mascotFrom: z.enum(SELECTABLE_THEME_KEYS).nullable(),
-    })
-    .nullable(),
+  level: z.object({ value: z.enum(DECO_LEVELS).nullable(), source: EngineSource }),
+  outline: z.object({ value: ThemeOutlineSchema.nullable(), source: EngineSource }),
+  sets: z.object({ achievementFrame: z.enum(ACHIEVEMENT_FRAMES), avatarFamiliesFirst: z.array(z.enum(CREATURE_FAMILY_KEYS as [CreatureFamily, ...CreatureFamily[]])) }).nullable(),
 });
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * What a theme package looks like without a browser (D-164): the colour set after the base-theme
- * fallback, every contrast pair with its ratio, and which pictures come from the base theme. The base
+ * fallback, every contrast pair with its ratio, the sounds, and what the theme engine draws. The base
  * theme's colours come from its generated example package (docs/examples/<base>.theme.json).
  */
 export function previewPackage(source: string) {
@@ -390,7 +335,7 @@ export function previewPackage(source: string) {
     raw = null;
   }
   const obj = isRecord(raw) ? raw : {};
-  const base: BuiltinThemeKey = typeof obj.base === 'string' && isSelectableTheme(obj.base) ? obj.base : DEFAULT_THEME;
+  const base: BuiltinThemeKey = typeof obj.base === 'string' && isThemeKey(obj.base) ? obj.base : DEFAULT_THEME;
   const baseColors = (readExample(base)?.colors ?? {}) as Record<string, string>;
   const own = isRecord(obj.colors) ? obj.colors : {};
   const fixed = FIXED_COLORS as Record<string, string>;
@@ -431,32 +376,24 @@ export function previewPackage(source: string) {
     worstBody: { body: worstBody.body, ratio: round2(worstBody.ratio), min: AVATAR_FEATURE_MIN, pass: worstBody.ratio >= AVATAR_FEATURE_MIN },
   };
   const avatars = { tone: avatarTone, big: worst(avatarTone.lightness, AA_LARGE), small: worst(avatarTone.lightnessSmall, AA), features };
-  const art = Art.safeParse(obj.art);
-  const parsed = packageArt({ art: art.success ? art.data : undefined });
   return {
     report,
     base,
     colors,
     contrast,
     avatars,
-    art: {
-      mascot: MASCOT_POSES.map((pose) => ({ pose, source: parsed.mascot ? ('package' as const) : ('base' as const) })),
-      illustrations: ILLUSTRATIONS.map((name) => ({ name, source: parsed.illustrations[name] ? ('package' as const) : ('base' as const) })),
-      decoration: parsed.decoration ? ('package' as const) : ('base' as const),
-      pattern: parsed.pattern ? ('package' as const) : ('base' as const),
-    },
     sounds: obj.sounds === null ? ('silent' as const) : isRecord(obj.sounds) ? ('package' as const) : ('base' as const),
     // S17b (D-168): the instrument style the sounds play in (null for a silent theme or an unknown style).
     soundStyle: obj.sounds === null ? null : isRecord(obj.sounds) ? (soundStyleOf(obj.sounds.style) ?? null) : null,
     cues: cueSummary(obj.sounds),
-    engine: engineSummary(obj),
+    engine: engineSummary(obj, readExample(base)),
   };
 }
 
 const previewTheme = handTool({
   name: 'preview_theme',
   description:
-    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), and which mascot poses, illustrations, decoration and pattern come from the base theme, the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields with every default filled in (scene layers with size and element count, frame, ambient, sets). No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
+    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields (decoration level and outline frame, from the package or the base theme, and sets). Every picture comes from the base theme; the warnings of the report name the ones left out. No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
     THEME_GUIDE,
   scope: null,
   role: 'any',
@@ -465,7 +402,7 @@ const previewTheme = handTool({
   input: z.object({ package: PackageInput }),
   output: z.object({
     report: ThemeReportOut,
-    base: z.enum(SELECTABLE_THEME_KEYS),
+    base: z.enum(THEME_KEYS),
     colors: z.array(z.object({ token: z.enum(COLOR_TOKENS), value: z.string().meta(pii('none')), source: Source })),
     contrast: z.array(z.object({ fg: z.enum(COLOR_TOKENS), bg: z.enum(COLOR_TOKENS), ratio: z.number(), min: z.number(), pass: z.boolean(), why: z.string().meta(pii('none')) })),
     avatars: z.object({
@@ -476,12 +413,6 @@ const previewTheme = handTool({
         inkOnRim: z.object({ ratio: z.number(), min: z.number(), pass: z.boolean() }),
         worstBody: z.object({ body: z.enum(COLOR_TOKENS), ratio: z.number(), min: z.number(), pass: z.boolean() }),
       }),
-    }),
-    art: z.object({
-      mascot: z.array(z.object({ pose: z.enum(MASCOT_POSES), source: Source })),
-      illustrations: z.array(z.object({ name: z.enum(ILLUSTRATIONS), source: Source })),
-      decoration: Source,
-      pattern: Source,
     }),
     sounds: z.enum(['package', 'silent', 'base']),
     soundStyle: z.enum(SOUND_STYLES).nullable(),

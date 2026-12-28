@@ -29,7 +29,6 @@ describe('student page imports (S26c, D-191)', () => {
     for (const f of [
       'src/client/themes/custom.tsx',
       'src/shared/themePackage/schema.ts',
-      'src/shared/themePackage/svg.ts',
       'src/client/student/screens/NewGoal.tsx',
       'src/client/student/screens/HowIsItGoing.tsx',
       'src/client/student/screens/ShowMyWork.tsx',

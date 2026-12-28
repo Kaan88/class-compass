@@ -1,18 +1,17 @@
 /**
- * Full-screen celebration (S13b, D-110): fanfare, then clapping and fireworks sounds; the theme mascot
- * in its celebrate pose fills the screen for about 2.5 s with canvas fireworks in the theme's
- * celebration colours (tokens, read from the CSS variables).
- * - Reduced motion (OS setting): no flying particles; the mascot and a few still stars fade in and
- *   out; one soft chime instead of the fanfare, clapping and fireworks (`celebrationCues`).
+ * Full-screen celebration (S13b, D-110; pictures S56c, D-326; THM-8): fanfare, then clapping and fireworks sounds;
+ * the theme mascot in its celebrate pose with the words, and the theme's celebration sprites around it.
+ * It never covers a text or a control: the mascot and the banner stand in the largest free rectangle between the
+ * solid boxes (`domain/themePlacement.ts`), the sprites on free spots only. When no rectangle fits, the celebration
+ * is a short moment (at most 1.5 s): the whole screen steps back behind the theme's scrim, mascot and banner in the
+ * middle. The same rule on every screen that mounts the layer (classroom, student page, hall board) and in the preview.
+ * - Reduced motion (OS setting): a still picture that comes and goes; one soft chime instead of the fanfare,
+ *   clapping and fireworks (`celebrationCues`).
  * - Animations switched off for the class: no overlay at all, and only the soft chime (the sound
  *   switches still decide whether it plays).
- * A picture theme (S56c, D-326; THM-8) never covers a text or a control: the mascot and the banner stand
- * in the largest free rectangle between the solid boxes (`domain/themePlacement.ts`), its sprites on free
- * spots only. When no rectangle fits, the celebration is a short moment (at most 1.5 s): the whole screen
- * steps back behind the theme's scrim, mascot and banner in the middle. The same rule on every screen that
- * mounts the layer (classroom, student page, hall board) and in the preview. A celebration that comes while
- * another is on screen waits for its turn (`celebrationQueue.ts`): the scrim never starts again under it, few
- * wait, none for long, and none after the class, the lesson or the account has changed (`lib/audience.ts`).
+ * A celebration that comes while another is on screen waits for its turn (`celebrationQueue.ts`): the scrim never
+ * starts again under it, few wait, none for long, and none after the class, the lesson or the account has changed
+ * (`lib/audience.ts`).
  * The overlay never takes clicks (pointer-events: none) and is announced once to screen readers.
  * Anything can call `celebrate()`; the layer is mounted once in the root layout.
  */
@@ -26,7 +25,7 @@ import { CelebrationQueue, MOMENT_TURNS, type Turn } from './celebrationQueue.ts
 import { slotSprites, solidRects, watchLayout } from './placement.ts';
 import { celebrationCues } from './sequences.ts';
 import { SOLID_SELECTOR } from './solid.ts';
-import type { ColorToken, SoundEvent, ThemeDefinition } from './types.ts';
+import type { SoundEvent, ThemeDefinition } from './types.ts';
 
 export const CELEBRATION_MS = 2500;
 /** The moment over the whole screen (no free place): gone within 1.5 s of its start (D-326). */
@@ -38,8 +37,7 @@ let seq = 0;
 
 /**
  * The audience a celebration is for, for a caller that has to wait for the server first: taken at the tap and
- * given to `celebrate()`, which then shows nothing if the class, lesson or account has changed meanwhile. In every
- * theme: the class at the tap and the class now may have different ones.
+ * given to `celebrate()`, which then shows nothing if the class, lesson or account has changed meanwhile.
  */
 export const celebrationPlace = audienceNow;
 
@@ -52,94 +50,6 @@ export function celebrate(message: string | null = null, { cause = [], place = n
   seq += 1;
   for (const l of listeners) l({ id: seq, message, causes: typeof cause === 'string' ? [cause] : cause, place });
 }
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  color: string;
-  born: number;
-}
-
-/** Colour values of tokens where `el` is drawn (inside a theme preview they are the preview's). */
-function tokenColors(tokens: readonly ColorToken[], el: Element): string[] {
-  const css = getComputedStyle(el);
-  const out = tokens.map((t) => css.getPropertyValue(`--cc-${t}`).trim()).filter(Boolean);
-  return out.length ? out : ['currentColor'];
-}
-
-/** Canvas fireworks: five bursts over the celebration, gravity, fading trails. */
-function Fireworks({ colors }: { colors: readonly ColorToken[] }) {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const palette = tokenColors(colors, canvas);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const resize = () => {
-      canvas.width = canvas.clientWidth * dpr;
-      canvas.height = canvas.clientHeight * dpr;
-    };
-    resize();
-    const parts: Particle[] = [];
-    const start = performance.now();
-    let bursts = 0;
-    let frame = 0;
-    const burst = (now: number) => {
-      const cx = canvas.width * (0.2 + ((bursts * 0.37) % 0.6));
-      const cy = canvas.height * (0.2 + ((bursts * 0.23) % 0.3));
-      for (let i = 0; i < 42; i++) {
-        const a = (i / 42) * Math.PI * 2;
-        const speed = (2.2 + (i % 5) * 0.5) * dpr;
-        parts.push({ x: cx, y: cy, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, color: palette[(i + bursts) % palette.length]!, born: now });
-      }
-      bursts += 1;
-    };
-    const tick = (now: number) => {
-      const t = now - start;
-      if (bursts < 5 && t > bursts * 420) burst(now);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const p of parts) {
-        const age = (now - p.born) / 1100;
-        if (age >= 1) continue;
-        p.vy += 0.05 * dpr;
-        p.x += p.vx;
-        p.y += p.vy;
-        ctx.globalAlpha = 1 - age;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 3 * dpr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (t < CELEBRATION_MS) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [colors]);
-  return <canvas ref={ref} className="cc-celebration__fireworks" aria-hidden="true" />;
-}
-
-/** Still stars for reduced motion (no movement, only the layer's fade). */
-function Stars({ colors }: { colors: readonly ColorToken[] }) {
-  const spots = [
-    [12, 18],
-    [82, 14],
-    [24, 70],
-    [74, 64],
-    [50, 10],
-    [90, 82],
-    [8, 88],
-  ];
-  return (
-    <svg className="cc-celebration__stars" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      {spots.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r="1.6" style={{ fill: `var(--cc-${colors[i % colors.length]})` }} />
-      ))}
-    </svg>
-  );
-}
-
 /** Sprites on a full screen; a smaller region gets fewer. */
 const BURST_COUNT = 12;
 /** The layer goes in this time (its last part); without motion it goes at once. */
@@ -184,7 +94,7 @@ function wordsMeter(banner: HTMLElement): { measure: MeasureWords; restore: () =
 }
 
 /**
- * A picture theme's celebration, over the screen or in a preview's box: one turn, or several one after the
+ * The celebration, over the screen or in a preview's box: one turn, or several one after the
  * other in the same layer (new words in place; the scrim stays as it is). Measured before the first paint. If
  * the page changes, sprites that a box now touches go, and a placed celebration moves to another free place or
  * becomes the moment. The moment stays one until the layer goes: the screen gets dark once and light once.
@@ -351,7 +261,7 @@ function startCues(pending: Set<ReturnType<typeof setTimeout>>, themeNow: () => 
   return length;
 }
 
-/** A picture theme's line of celebrations, for the life of the component. */
+/** The line of celebrations, for the life of the component. */
 function useQueue(themeNow: () => ThemeDefinition): CelebrationQueue {
   const [queue] = useState(() => {
     const pending = new Set<ReturnType<typeof setTimeout>>();
@@ -371,59 +281,36 @@ function useQueue(themeNow: () => ThemeDefinition): CelebrationQueue {
 }
 
 /**
- * The celebration inside a box, in the theme of the nearest ThemeProvider (Admin → Themes preview,
- * S14g): the same mascot, motion, fireworks or still stars and sounds as the full-screen layer, for
- * CELEBRATION_MS after `play` changes. Plays only from a button press (never on load, also when it is
+ * The celebration inside a box, in the theme of the nearest ThemeProvider (Admin → Themes preview, S14g), with the
+ * rules, sounds and length of the full-screen layer. Plays only from a button press (never on load, also when it is
  * mounted anew for another theme while the button's count is above 0).
  */
 export function CelebrationPreview({ play }: { play: number }) {
-  const { t } = useI18n();
-  const display = useDisplay();
   const theme = useTheme();
-  const [active, setActive] = useState(0);
-  const mode = motionMode(display);
+  const mode = motionMode(useDisplay());
   const themeRef = useRef(theme);
   useLayoutEffect(() => {
     themeRef.current = theme;
   }, [theme]);
   const queue = useQueue(() => themeRef.current);
   const played = useRef(play);
+  const chime = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     if (play === played.current) return;
     played.current = play;
-    const m = motionMode(display);
-    // A picture theme's celebration has the line's rules, sounds included, and ends itself.
-    if (theme.pictures && m !== 'none') return queue.add({ id: play, message: null, causes: [] });
-    const timers = celebrationCues(m).map((cue) => setTimeout(() => playThemeSound(display, theme, cue.event), cue.at));
-    setActive(play);
-    const h = setTimeout(() => setActive(0), CELEBRATION_MS);
-    return () => {
-      timers.forEach(clearTimeout);
-      clearTimeout(h);
-    };
+    // With animations off nothing is drawn and the still picture stays, but the soft chime plays.
+    if (mode === 'none') startCues(chime.current, () => themeRef.current);
+    else queue.add({ id: play, message: null, causes: [] });
     // Only a new press starts it; display or theme changes do not replay it.
   }, [play]);
-  if (theme.pictures) return <PictureShow preview queue={queue} mode={mode} />;
-  return (
-    <div className={['cc-celebration-preview', mode === 'reduced' ? 'cc-motion-reduced' : ''].join(' ')} data-testid="celebration-preview" data-mode={mode}>
-      {active && mode === 'full' ? <Fireworks key={active} colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
-      <div className="cc-celebration__mascot">
-        <Mascot key={active} pose="celebrate" size={140} motion={active && mode === 'full' ? 'celebrate' : undefined} />
-        <p className="cc-celebration-preview__message">{t('celebration.wellDone')}</p>
-      </div>
-    </div>
-  );
+  useEffect(() => () => chime.current.forEach(clearTimeout), []);
+  return <PictureShow preview queue={queue} mode={mode} />;
 }
 
 /** `warm`: which mascot pictures to fetch when idle (the staff app all five, the student page and board only `celebrate`). */
 export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celebrate' }) {
-  const { t } = useI18n();
   useWarmMascot(warm);
-  const display = useDisplay();
-  const theme = useTheme();
-  /** A v1 theme's: it shows the newest at once. */
-  const [active, setActive] = useState<Turn | null>(null);
-  const mode = motionMode(display);
+  const mode = motionMode(useDisplay());
   // The listener stays registered for the layer's whole life: re-adding it whenever the theme or display
   // changed left a gap in which a celebrate() from a component's effect in the same commit (the student
   // page's new achievements, once its language and theme arrive) was lost. It reads the display store
@@ -442,10 +329,8 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
     const pending = new Set<ReturnType<typeof setTimeout>>();
     const l: Listener = ({ place, ...turn }) => {
       if (place !== null && place !== audienceNow()) return;
-      const m = motionMode(getDisplay());
-      if (m !== 'none' && themeNow().pictures) return queue.add(turn);
+      if (motionMode(getDisplay()) !== 'none') return queue.add(turn);
       startCues(pending, themeNow);
-      if (m !== 'none') setActive(turn);
     };
     listeners.add(l);
     return () => {
@@ -453,31 +338,11 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
       pending.forEach(clearTimeout);
     };
   }, []);
-  const pictures = Boolean(theme.pictures);
-  useEffect(() => {
-    if (!active) return;
-    if (pictures) return setActive(null);
-    const h = setTimeout(() => setActive(null), CELEBRATION_MS);
-    return () => clearTimeout(h);
-  }, [active, pictures]);
-  // The one place where a picture theme's celebrations are cleared (D-326): the screen belongs to somebody or
-  // something else now, its theme has no pictures any more, or its animations were switched off.
+  // The one place where celebrations are cleared (D-326): the screen belongs to somebody or something else now, or
+  // its animations were switched off.
   useEffect(() => onAudienceChange(() => queue.leave()), [queue]);
   useLayoutEffect(() => {
-    if (!pictures || mode === 'none') queue.leave();
-  }, [mode, pictures, queue]);
-  return (
-    <>
-      <PictureShow queue={queue} mode={mode} />
-      {active && !pictures ? (
-        <div key={active.id} className={['cc-celebration', mode === 'reduced' ? 'cc-motion-reduced' : ''].join(' ')} data-mode={mode} data-testid="celebration" role="status">
-          {mode === 'full' ? <Fireworks colors={theme.celebration.colors} /> : <Stars colors={theme.celebration.colors} />}
-          <div className="cc-celebration__mascot">
-            <Mascot pose="celebrate" size={260} motion={mode === 'full' ? 'celebrate' : undefined} />
-            <p className="cc-celebration__message">{active.message ?? t('celebration.wellDone')}</p>
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
+    if (mode === 'none') queue.leave();
+  }, [mode, queue]);
+  return <PictureShow queue={queue} mode={mode} />;
 }

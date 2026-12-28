@@ -5,8 +5,7 @@
  * bar and the dock get no frame.
  *
  * Types and limits only: nothing here draws. A theme names presets and numbers within the limits, never
- * CSS. The v1 frame names (`FRAME_EDGES`, `FRAME_TRIMS`, … in `engine.ts`) keep their meaning for the v1
- * themes until S58a deletes them; the v2 field on a theme is `outline`, never `frame`.
+ * CSS. The field on a theme and in a package is `outline`.
  */
 import { z } from 'zod';
 import { BOX_KEYS, type BoxKey } from '../classroomLayout.ts';

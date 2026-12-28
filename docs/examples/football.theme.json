@@ -10,10 +10,6 @@
     "en": "A daisy-dotted pitch with Bramble the hedgehog in goal.",
     "tr": "Papatyalı bir saha ve kalede kirpi Bramble."
   },
-  "mascotName": {
-    "en": "Bramble the hedgehog",
-    "tr": "Kirpi Bramble"
-  },
   "base": "football",
   "colors": {
     "bg": "#eff7e8",
@@ -153,7 +149,6 @@
     "linecap": "round",
     "linejoin": "round"
   },
-  "decoOpacity": 0,
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {

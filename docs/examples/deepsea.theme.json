@@ -10,10 +10,6 @@
     "en": "A sunny reef with bubbles, shells and Deniz the turtle.",
     "tr": "Kabarcıklar, deniz kabukları ve kaplumbağa Deniz ile güneşli bir resif."
   },
-  "mascotName": {
-    "en": "Deniz the turtle",
-    "tr": "Kaplumbağa Deniz"
-  },
   "base": "deepsea",
   "colors": {
     "bg": "#eaf6f8",
@@ -153,7 +149,6 @@
     "linecap": "round",
     "linejoin": "round"
   },
-  "decoOpacity": 0,
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {

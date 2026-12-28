@@ -17,14 +17,13 @@
  * the board link are put back at the end.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 import { BAND_CLEAR, BAND_MIN_GAP, findFreeSpot, fitPlace, fontSteps, MOMENT_EDGE } from '../src/domain/themePlacement.ts';
 import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
-import { SELECTABLE_THEME_KEYS } from '../src/shared/themes.ts';
+import { THEME_KEYS } from '../src/shared/themes.ts';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
 import { QUOTES_EN, QUOTES_TR } from '../src/shared/quotes.ts';
 import { api, celebrateOn, ensurePin, login, putClassTheme, reviewThemeOn, setTextScale, splitWords, studentLinkUrl } from './helpers.ts';
@@ -452,7 +451,7 @@ test.beforeAll(async ({ browser }) => {
 async function classTheme(browser: Browser, theme: string) {
   const admin = await (await browser.newContext()).newPage();
   await login(admin, 'admin');
-  expect(await putClassTheme(admin, classId, theme), theme).toBe(true);
+  await putClassTheme(admin, classId, theme);
   await admin.context().close();
 }
 test.afterAll(async ({ browser }) => {
@@ -477,7 +476,7 @@ test('the top band stands only in a free zone wide enough for it (THM-8)', async
         const band = bar.querySelector<HTMLElement>('.cc-top-band')!;
         const b = bar.getBoundingClientRect();
         const boxes = [...bar.querySelectorAll('*')]
-          .filter((el) => !el.closest('.cc-top-band, .cc-frame') && (el.matches('button, a, svg, img') || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '')))
+          .filter((el) => !el.closest('.cc-top-band') && (el.matches('button, a, svg, img') || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '')))
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.width > 0)
           .sort((x, y) => x.left - y.left);
@@ -1128,8 +1127,8 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
   }
 });
 
-/** The finished picture themes (their folder has `pictures.ts`) and the slots each fills, from its acceptance data. */
-const FINISHED = SELECTABLE_THEME_KEYS.filter((k) => existsSync(join(THEME_DIR, k, 'pictures.ts')));
+/** The built-in themes; the slots each fills come from its acceptance data. */
+const FINISHED = THEME_KEYS;
 const SPRITES = new Set(['ambient.sprites', 'celebration.sprites']);
 /** The theme as it is committed against itself with transparent pictures. The surface texture stays: it is the one picture meant to lie under text (its contrast is tested on its pixels). */
 async function ownPatches(p: Page, key: string): Promise<{ on: Record<string, unknown>; off: Record<string, unknown> }> {
@@ -1151,7 +1150,7 @@ test(`composite check${own ? `, ${own} as committed` : ''}: pictures change no p
 
   /**
    * With and without pictures. On the student page some headings stand on the page itself, whose faint pattern
-   * tile is its ground at every level (S56a, as in the v1 themes; its contrast is checked with the tokens).
+   * tile is its ground at every level (S56a; its contrast is checked with the tokens).
    */
   const compare = async (p: Page, screen: string, ground: 'scene' | 'pattern') => {
     const patches = own ? await ownPatches(p, own) : { on: { [THEME]: FULL }, off: { [THEME]: CLEAR } };
@@ -1262,7 +1261,7 @@ test('a focus ring on the scene stands on the surface colour, whole on every sid
   await startLesson(page);
   const ctx = await browser.newContext({ ...BOARD, reducedMotion: 'reduce' });
   try {
-    for (const key of SELECTABLE_THEME_KEYS) {
+    for (const key of THEME_KEYS) {
       await classTheme(browser, key);
       const d = await openBoard(ctx);
       await expect(d.locator('html')).toHaveAttribute('data-theme', key);

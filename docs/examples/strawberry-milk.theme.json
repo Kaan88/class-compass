@@ -10,10 +10,6 @@
     "en": "Strawberry-milk pinks, mint hills and Pamuk the bow-wearing bunny.",
     "tr": "Çilekli süt pembeleri, nane yeşili tepeler ve fiyonklu tavşan Pamuk."
   },
-  "mascotName": {
-    "en": "Pamuk the bunny",
-    "tr": "Tavşan Pamuk"
-  },
   "base": "strawberry-milk",
   "colors": {
     "bg": "#fff0f6",
@@ -153,7 +149,6 @@
     "linecap": "round",
     "linejoin": "round"
   },
-  "decoOpacity": 0,
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {

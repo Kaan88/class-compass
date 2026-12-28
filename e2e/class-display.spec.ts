@@ -28,12 +28,12 @@ test('teacher class display: theme, quote of the day, weather hidden offline', a
     await teacher.goto('/teacher/classes');
     await teacher.getByLabel('Class', { exact: true }).selectOption({ label: '3-A · English' });
     const section = teacher.getByTestId('class-display');
-    await section.getByTestId('theme-option-animals').click();
-    await expect(section.getByTestId('theme-option-animals')).toHaveAttribute('aria-checked', 'true');
+    await section.getByTestId('theme-option-football').click();
+    await expect(section.getByTestId('theme-option-football')).toHaveAttribute('aria-checked', 'true');
 
     await teacher.goto('/classroom');
     await teacher.getByRole('button', { name: /3-A · English/ }).click();
-    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'animals');
+    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'football');
     const quote = teacher.getByTestId('quote-of-the-day').locator('blockquote');
     await expect(quote).toBeVisible();
     const text = await quote.innerText();
@@ -45,7 +45,7 @@ test('teacher class display: theme, quote of the day, weather hidden offline', a
     // Switch the quote off for the class.
     expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { quoteEnabled: false })).status).toBe(200);
     await teacher.reload();
-    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'animals');
+    await expect(teacher.locator('html')).toHaveAttribute('data-theme', 'football');
     await expect(teacher.getByTestId('quote-of-the-day')).toHaveCount(0);
   } finally {
     if (classId && before) await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, before);
@@ -57,11 +57,11 @@ test('teacher class display: theme, quote of the day, weather hidden offline', a
 /**
  * Simple look (S56f, D-330, THM-7): the class switch reaches the classroom board and the class's
  * student pages as `data-deco="simple"` on <html> (the value of S56a's D-323), and leaving the classroom
- * puts the teacher area back to `theme`. Until S58a it changes only picture themes: Class settings offers its
- * switch for 3-A's own theme (Explorer, a picture theme since S57a) and hides it while the class has an old
- * one. Both settings are put back in `finally` (shared server).
+ * puts the teacher area back to `theme`. Class settings offers its switch for every theme (S58a: all of them are
+ * picture themes) and it stays on when the class changes its theme. Both settings are put back in `finally`
+ * (shared server).
  */
-test('Simple look: the classroom and the student page draw at Calm, the teacher area does not; the switch hides for an old theme', async ({ browser }) => {
+test('Simple look: the classroom and the student page draw at Calm, the teacher area does not; the switch stays when the theme changes', async ({ browser }) => {
   const ctx = await browser.newContext();
   const teacher = await ctx.newPage();
   const officeCtx = await browser.newContext();
@@ -103,8 +103,7 @@ test('Simple look: the classroom and the student page draw at Calm, the teacher 
     await phone.goto(link);
     await expect(phone.locator('html')).toHaveAttribute('data-deco', 'simple');
 
-    // Class settings: the switch is there, and on, for a picture theme; it is not offered while 3-A has an old
-    // theme (D-330, until S58a).
+    // Class settings: the switch is there and on, also after 3-A changes to another theme (D-330, S58a).
     const section = office.getByTestId('class-display');
     const openSettings = async () => {
       await office.goto('/teacher/classes');
@@ -113,9 +112,10 @@ test('Simple look: the classroom and the student page draw at Calm, the teacher 
     };
     await openSettings();
     await expect(section.getByRole('switch', { name: 'Simple look' })).toBeChecked();
-    expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { theme: 'animals' })).status).toBe(200);
+    expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { theme: 'football' })).status).toBe(200);
     await openSettings();
-    await expect(section.getByRole('switch', { name: 'Simple look' })).toHaveCount(0);
+    await expect(section.getByTestId('theme-option-football')).toHaveAttribute('aria-checked', 'true');
+    await expect(section.getByRole('switch', { name: 'Simple look' })).toBeChecked();
 
     expect((await api(office, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook: false })).status).toBe(200);
     await phone.reload();

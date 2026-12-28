@@ -3,7 +3,6 @@ import type { ThemeAcceptance } from '../acceptance.ts';
 
 export const acceptance: ThemeAcceptance = {
   key: 'explorer',
-  skeleton: false,
   level: 'full',
   accent: '#305f4d',
   slots: [

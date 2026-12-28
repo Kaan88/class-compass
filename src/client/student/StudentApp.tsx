@@ -45,7 +45,7 @@ import { ThemeBackdrop } from '../ui/Mascot.tsx';
 import { STUDENT_PAGE_KEY } from './keys.ts';
 import { useAudience } from '../lib/audience.ts';
 import { CelebrationLayer } from '../themes/Celebration.tsx';
-import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
+import { slotPicture, useDecoLevel, useTheme, useThemeWaiting } from '../themes/index.tsx';
 import { AvatarPanel } from './AvatarPanel.tsx';
 import { useCelebrateNew } from './PointsCelebration.ts';
 import { useStudentNav, type NavApi, type Screen } from './nav.ts';
@@ -353,13 +353,16 @@ function SavedLine({ text }: { text: string | null }) {
 
 /**
  * The place of the theme's strip and idle mascot (S56d, D-328): the strip from Balanced, the mascot at Full. The
- * box is there before its chunk has loaded, so the greeting under it never moves.
+ * box is there before its chunk has loaded, and while an imported theme is on its way, so the greeting under it
+ * does not move.
  */
 export function ThemeStrip() {
   const theme = useTheme();
   const level = useDecoLevel();
+  const waiting = useThemeWaiting();
   const scene = slotPicture(theme, 'scene.strip', level);
   const mascot = level === 'full' && slotPicture(theme, 'mascot.idle', level) !== null;
+  if (waiting && level !== 'calm') return <div className="cc-student-strip" aria-hidden="true" />;
   if (!scene && !mascot) return null;
   return (
     <Suspense fallback={<div className="cc-student-strip" aria-hidden="true" />}>
@@ -488,7 +491,7 @@ function ScreenFrame({ title, subjectName, saved, children }: { title: string; s
   );
 }
 
-function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boolean; onLanguage: (l: ClassLanguage) => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
+function Page({ onLanguage, onThemeKnown, nav, lang, onLeft, firstVisit }: { firstVisit: boolean; onLanguage: (l: ClassLanguage) => void; onThemeKnown: () => void; nav: NavApi; lang: ReactNode; onLeft: () => void }) {
   const { t, locale } = useI18n();
   const online = useOnline();
   const q = useQuery({ queryKey: STUDENT_PAGE_KEY, queryFn: () => call(studentPage, {}) });
@@ -497,7 +500,9 @@ function Page({ onLanguage, nav, lang, onLeft, firstVisit }: { firstVisit: boole
     // The class switches are applied before anything is celebrated (the celebration effect below runs after this one).
     if (q.data) setDisplay({ theme: q.data.theme, classAnimations: q.data.display.animations, classSounds: q.data.display.sounds, soundVolume: q.data.display.soundVolume, simpleLook: q.data.display.simpleLook === true });
     if (q.data) onLanguage(q.data.language);
-  }, [q.data, onLanguage]);
+    // Also when the page cannot be read: its message then stands on the default theme.
+    if (q.data || q.isError) onThemeKnown();
+  }, [q.data, q.isError, onLanguage, onThemeKnown]);
   // S26c (D-191): once the page has rendered, fetch the lazy writing screens; one opened after that renders at once.
   const loaded = Boolean(q.data);
   // S47c: the Simple screens only when a subject of this page is Simple.
@@ -809,11 +814,16 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
   }, [qc]);
   const twoLanguages = !classLang || classLang.secondLanguageEnabled;
   const onLanguage = useCallback((l: ClassLanguage) => setClassLang((old) => (old && old.mainLanguage === l.mainLanguage && old.secondLanguageEnabled === l.secondLanguageEnabled ? old : l)), []);
+  // Until the child's page says which theme it has, no pattern: it would be the default theme's picture, loaded for
+  // nothing by every child whose class has another one (D-328). An imported theme has none either until it is here (`themeOf`).
+  const [themeKnown, setThemeKnown] = useState(false);
+  const onThemeKnown = useCallback(() => setThemeKnown(true), []);
+  const message = state === 'left' || state === 'invalid' || state === 'retry';
   const lang = twoLanguages ? <LanguageSwitch locale={locale} onChange={change} /> : null;
   const plainBar = <TopBar place="none" onBack={nav.back} onHelp={() => undefined} lang={lang} />;
   return (
     <I18nProvider locale={locale}>
-      <ThemeBackdrop />
+      {themeKnown || message ? <ThemeBackdrop /> : null}
       {state === 'opening' ? (
         <>
           {plainBar}
@@ -835,7 +845,7 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
           <TryAgain onRetry={retry} />
         </>
       ) : (
-        <Page onLanguage={onLanguage} nav={nav} lang={lang} onLeft={onLeft} firstVisit={state === 'first'} />
+        <Page onLanguage={onLanguage} onThemeKnown={onThemeKnown} nav={nav} lang={lang} onLeft={onLeft} firstVisit={state === 'first'} />
       )}
       <Toaster />
       {/* The student's own new achievements are celebrated on their page (S13c, D-122). */}

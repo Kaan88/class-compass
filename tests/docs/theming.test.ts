@@ -43,7 +43,7 @@ describe('AI guidelines (D-159)', () => {
     const md = readFileSync(THEMING_MD, 'utf8');
     for (const tool of ['theme_schema', 'validate_theme', 'import_theme_draft', 'export_theme']) expect(md).toContain(`\`${tool}\``);
     expect(md).toContain('classcompass://docs/theming');
-    expect(md).toContain('examples/ocean.theme.json');
-    expect(existsSync(join(ROOT, 'docs', 'examples', 'ocean.theme.json'))).toBe(true);
+    expect(md).toContain('examples/harbour.theme.json');
+    expect(existsSync(join(ROOT, 'docs', 'examples', 'harbour.theme.json'))).toBe(true);
   });
 });

@@ -6,9 +6,8 @@ import { errorText } from '../lib/errors.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Button } from './Button.tsx';
 import { TextField } from './Fields.tsx';
-import { FrameOverlay } from './Frame.tsx';
 import { IconAlert, IconCheck, IconCopy, IconX } from './icons.tsx';
-import { DialogScroll, useOutline } from './OutlineFrame.tsx';
+import { DialogScroll, OutlineFrame, useOutline } from './OutlineFrame.tsx';
 
 /**
  * Escape while nothing has the focus. A dialog hears Escape only from inside it, and when a dialog above it closes,
@@ -87,14 +86,14 @@ export function Modal({
       {children}
     </Dialog>
   );
-  // Theme frame (S17a, D-166; picture themes S56b, D-325); not on full-screen views and the drawer.
+  // Theme frame (S56b, D-325); not on full-screen views and the drawer.
   const framable = size === 'normal' || size === 'wide';
   return (
     <ModalOverlay ref={overlay} isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={dismissable && outsideCloses} isKeyboardDismissDisabled={!dismissable} className={`cc-modal-overlay cc-modal-overlay--${size}`}>
       <RACModal className={`cc-modal cc-modal--${size}`} data-testid={testId} data-cc-framed={framable && framed ? '' : undefined}>
         {framable ? (
           <>
-            <FrameOverlay surface="dialogs" dialogSize={size} />
+            <OutlineFrame dialogSize={size} />
             <DialogScroll>{dialog}</DialogScroll>
           </>
         ) : (

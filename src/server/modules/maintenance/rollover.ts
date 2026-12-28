@@ -86,17 +86,22 @@ export function rolloverApply(ctx: RequestContext, input: Input & { confirm: str
     if (input.copyClasses) {
       for (const c of p.classes.filter((x) => x.included)) {
         const old = ctx.db.select().from(classes).where(eq(classes.id, c.id)).get()!;
-        const created = createClass(ctx, {
-          schoolYearId: year.id,
-          name: c.newName,
-          grade: c.newGrade ?? undefined,
-          theme: old.theme,
-          timezone: old.timezone ?? undefined,
-          soundsEnabled: old.soundsEnabled,
-          animationsEnabled: old.animationsEnabled,
-          // Simple look goes with the class into the new year like its sounds and motion (S56f, D-330).
-          simpleLook: old.simpleLook,
-        });
+        const created = createClass(
+          ctx,
+          {
+            schoolYearId: year.id,
+            name: c.newName,
+            grade: c.newGrade ?? undefined,
+            theme: old.theme,
+            timezone: old.timezone ?? undefined,
+            soundsEnabled: old.soundsEnabled,
+            animationsEnabled: old.animationsEnabled,
+            // Simple look goes with the class into the new year like its sounds and motion (S56f, D-330).
+            simpleLook: old.simpleLook,
+          },
+          // One class on an imported theme that is switched off must not stop the whole rollover.
+          { keepTheme: true },
+        );
         classesCreated += 1;
         if (input.copyAssignments) {
           const active = ctx.db

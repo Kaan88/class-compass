@@ -1603,12 +1603,7 @@ html:has(.cc-classroom) .cc-toaster[data-above-dock] .cc-toast {
 }
 
 /* ------------------------------------------------------------------ decorations & mascot (THM-1/2) */
-.cc-deco {
-  position: absolute;
-  pointer-events: none;
-  opacity: var(--cc-deco-opacity);
-}
-/* Sign-in pages: English | Türkçe at the top of the card, above the theme decoration. */
+/* Sign-in pages: English | Türkçe at the top of the card. */
 .cc-auth__lang {
   justify-content: flex-end;
   position: relative;
@@ -1727,7 +1722,7 @@ img.cc-mascot {
   position: absolute;
 }
 
-/* ------------------------------------------------------------------ S17a: theme scene, ambient, frames (D-166) */
+/* ------------------------------------------------------------------ S17a: theme scene and ambient (D-166) */
 /* Back to front: scene (-3), tile pattern (-2), ambient (-1), then the page. All decorative. */
 .cc-scene {
   position: fixed;
@@ -1735,11 +1730,6 @@ img.cc-mascot {
   z-index: -3;
   overflow: hidden;
   pointer-events: none;
-}
-.cc-scene__layer {
-  position: absolute;
-  display: block;
-  max-width: none;
 }
 .cc-ambient {
   position: fixed;
@@ -1775,278 +1765,23 @@ html[data-scene] .cc-page > :is(h1, h2, h3, p, .cc-h1, .cc-h2, .cc-h3),
 html[data-scene] .cc-lesson-row[data-dock-row] {
   background: transparent;
 }
-/* The quiet "Choose a topic" action is not a card: no frame around it, a scrim under it on a scene. */
-.cc-lesson-box:has(> .cc-lesson-box__body > .cc-focus-empty) > .cc-frame {
-  display: none;
-}
+/* The quiet "Choose a topic" action is not a card: a scrim under it on a scene. */
 html[data-scene] .cc-focus-empty > .cc-btn {
   background: var(--cc-scene-scrim);
 }
 /* The student grid's heading line sits on a scrim panel (it is text on the page). The grid itself gets
    no extra card: the student cards have their own surfaces, and the scene shows between and below
    them (S17a review: a full-height card hid the village). Nothing here adds height. */
-html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head,
-.cc-lesson-box[data-box='core.students']:has(> .cc-frame) .cc-students-box__head {
+html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head {
   padding-inline: 0.5rem;
   border-radius: var(--cc-radius);
   background: var(--cc-scene-scrim);
   box-shadow: 0 0 0 var(--cc-border-width) var(--cc-border);
 }
-/* Under a frame the heading line takes 0.35rem at its top for the snow, from its bottom padding and
-   the gap under it (same total). */
-.cc-lesson-box[data-box='core.students']:has(> .cc-frame) .cc-students-box {
-  gap: 0.25rem;
-}
-.cc-lesson-box[data-box='core.students']:has(> .cc-frame) .cc-students-box__head {
-  padding-block: 0.35rem 0;
-}
-.cc-lesson-box[data-box='core.students'] > .cc-frame__edge--drift {
-  top: -9px;
-  height: 16px;
-}
-/* The students box has no card under its heading line: no drips down its sides. */
-.cc-lesson-box[data-box='core.students'] > .cc-frame__drip {
-  display: none;
-}
-
-/* Frames: overlays placed around a card (FrameOverlay). Over the card they fade away while keyboard
-   focus is inside it, so a focus ring is never covered; rings and glows are drawn behind it. */
-.cc-frame {
-  --cc-frame-c0: var(--cc-accent);
-  --cc-frame-c1: var(--cc-surface);
-  position: absolute;
-  display: block;
-  overflow: visible;
-  pointer-events: none;
-}
-/* No frame in forced colours, as in the picture themes: drawn in the theme's own colours, it covered the top border. */
-@media (forced-colors: active) {
-  .cc-frame {
-    display: none;
-  }
-}
-.cc-frame--over {
-  z-index: 1;
-  transition: opacity 120ms ease-out;
-}
-.cc-frame--under {
-  z-index: -1;
-}
-.cc-frame[data-flip='y'] {
-  transform: scaleY(-1);
-}
-.cc-frame[data-flip='x'] {
-  transform: scaleX(-1);
-}
-.cc-lesson-box:has(> .cc-frame) {
-  isolation: isolate;
-}
-.cc-student-card:has(> .cc-frame),
-.cc-classroom-bar:has(> .cc-frame),
-.cc-modal:has(> .cc-frame) {
-  position: relative;
-  isolation: isolate;
-}
-:is(.cc-lesson-box, .cc-student-card, .cc-classroom-bar, .cc-modal):has(:focus-visible) > .cc-frame--over {
-  opacity: 0;
-}
 /* The box under or beside it draws its frame over the gap too, where the ring is: what holds the focus lies above it (S57). */
 :is(.cc-class-switcher, .cc-lesson-box):has(:focus-visible) {
   position: relative;
   z-index: 1;
-}
-/* Room for the overlays: the board's rows scroll, so they would clip what sticks out of the first row
-   and the side boxes. The room is taken from the page's own padding and gap (negative margins), and
-   the overlays fit into the existing gaps between rows and cards: the board, the rows and the student
-   grid keep exactly their sizes (S17a review: the visible class must not shrink). */
-.cc-lesson-board__rows:has(> .cc-lesson-row > .cc-lesson-box > .cc-frame) {
-  margin: -0.75rem -0.9rem 0;
-  padding: 0.75rem 0.9rem 0;
-}
-/* A snow drift (and a garland or a pencil, S17b) sits over the top of its box: the box's card moves a
-   little of its bottom padding to the top (the same total), so the overlay covers padding, never
-   content. */
-.cc-lesson-box:has(> :is(.cc-frame__edge--drift, .cc-frame__swag, .cc-frame__pencil)) > .cc-lesson-box__body > :is(.cc-card, .cc-counter-panel > .cc-card) {
-  padding-top: 1rem;
-  padding-bottom: 0.2rem;
-}
-/* Edges (silhouettes), drawn in CSS pixels (S17b: measured and tiled, never stretched). A box's drift
-   is a 30px puffy cap (mockup ThemedBoard): its bumps rise up to 8px above the box (the 0.5rem row
-   gap), the rest lies over the box's top padding; drips run down both sides. */
-.cc-frame__edge--drift {
-  left: -6px;
-  top: -9px;
-  width: calc(100% + 12px);
-  height: 30px;
-}
-.cc-frame__drip {
-  top: 12px;
-  width: 10px;
-  height: 30px;
-}
-.cc-frame__drip--left {
-  left: -6px;
-}
-.cc-frame__drip--right {
-  right: -6px;
-}
-.cc-frame__edge--scallop,
-.cc-frame__edge--torn {
-  left: 14px;
-  width: calc(100% - 28px);
-  height: 12px;
-}
-.cc-frame__edge--scallop.cc-frame__edge--top {
-  top: -9px;
-}
-.cc-frame__edge--scallop.cc-frame__edge--bottom {
-  bottom: -9px;
-}
-.cc-frame__edge--torn.cc-frame__edge--top {
-  top: -8px;
-}
-.cc-frame__edge--torn.cc-frame__edge--bottom {
-  bottom: -8px;
-}
-/* A card's drift: a 20px cap, 10px above the card (the grid's 0.75rem row gap) and 10px over its top
-   padding; exactly as wide as the card, so it never widens the scrolling student grid. */
-.cc-student-card > .cc-frame__edge--drift {
-  left: 0;
-  top: -10px;
-  width: 100%;
-  height: 20px;
-}
-.cc-student-card > :is(.cc-frame__edge--scallop, .cc-frame__edge--torn) {
-  left: 10px;
-  top: -6px;
-  width: calc(100% - 20px);
-  height: 9px;
-}
-/* The top bar spans the page from its top: its edge hangs from the bottom border. */
-.cc-classroom-bar > .cc-frame__edge--drift {
-  top: auto;
-  bottom: -13px;
-  left: 0;
-  width: 100%;
-  height: 20px;
-}
-/* Dialogs scroll: their edge and corners are drawn just inside the top. */
-.cc-modal > .cc-frame__edge--top {
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 16px;
-}
-.cc-modal > .cc-frame__edge--bottom {
-  display: none;
-}
-/* Trims (only on the board boxes the theme lists). */
-.cc-frame__ring {
-  inset: -6px;
-  border-radius: calc(var(--cc-radius) + 6px);
-}
-.cc-frame__ring--candy {
-  background: repeating-linear-gradient(135deg, var(--cc-frame-c0) 0 11px, var(--cc-frame-c1) 11px 22px);
-}
-.cc-frame__ring--frost {
-  inset: -4px;
-  border-radius: calc(var(--cc-radius) + 4px);
-  background: var(--cc-frame-c0);
-  box-shadow: 0 0 12px 4px var(--cc-frame-c1);
-}
-.cc-frame__stitch {
-  inset: 5px;
-  border: 2.5px dashed var(--cc-frame-c0);
-  border-radius: max(0px, calc(var(--cc-radius) - 5px));
-}
-.cc-frame__swag {
-  left: -6px;
-  top: -14px;
-  width: calc(100% + 12px);
-  height: 28px;
-}
-.cc-frame__swag--lights {
-  left: 0;
-  top: -12px;
-  width: 100%;
-  height: 22px;
-}
-.cc-frame__pencil {
-  left: 18px;
-  top: -12px;
-  width: calc(100% - 36px);
-  height: 18px;
-}
-/* Corners: a small ornament on the box's corner, at most 7px out into the row and column gaps (about
-   8px) and 14px in, so it stays clear of the box's own controls (they sit at least 15px in from its
-   sides: Next stage, Reset, + Class) and of the neighbours' (a whole-box "Choose a topic" button
-   reaches the gap). S17b review; e2e checks that no corner covers a control at every display size. */
-.cc-frame__corner {
-  width: 21px;
-  height: 21px;
-}
-.cc-frame__corner--wide {
-  width: 25px;
-  height: 21px;
-}
-.cc-frame__corner--top-left {
-  left: -7px;
-  top: -7px;
-}
-.cc-frame__corner--top-right {
-  right: -7px;
-  top: -7px;
-}
-.cc-frame__corner--bottom-left {
-  left: -7px;
-  bottom: -7px;
-}
-.cc-frame__corner--bottom-right {
-  right: -7px;
-  bottom: -7px;
-}
-/* Dialogs scroll: their corners sit just inside the top (the top bar has no corners, S17b review). */
-.cc-modal > :is(.cc-frame__corner--top-left, .cc-frame__corner--top-right) {
-  top: 2px;
-}
-.cc-modal > .cc-frame__corner--top-left {
-  left: 2px;
-}
-.cc-modal > .cc-frame__corner--top-right {
-  right: 2px;
-}
-/* Phones: the edge only (trims and corners are detail). The classroom screen's Compact density did
-   the same until S27c removed it (D-195). */
-@media (max-width: 40rem) {
-  .cc-frame--detail {
-    display: none;
-  }
-}
-/* Ordinary cards on other pages: the edge only, drawn here from <html data-frame-cards>. */
-html[data-frame-cards] .cc-card:not(.cc-lesson-box .cc-card) {
-  position: relative;
-}
-html[data-frame-cards] .cc-card:not(.cc-lesson-box .cc-card)::before {
-  content: '';
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  top: -8px;
-  height: 10px;
-  pointer-events: none;
-}
-html[data-frame-cards='snowDrift'] .cc-card:not(.cc-lesson-box .cc-card)::before {
-  background: radial-gradient(circle at 50% 100%, var(--cc-frame-edge, var(--cc-surface)) 7px, transparent 7.5px) 0 0 / 18px 10px repeat-x;
-}
-html[data-frame-cards='scallop'] .cc-card:not(.cc-lesson-box .cc-card)::before {
-  background: radial-gradient(circle at 50% 100%, var(--cc-frame-edge, var(--cc-surface)) 7px, var(--cc-border) 7.5px 9px, transparent 9.5px) 0 0 / 20px 10px repeat-x;
-}
-html[data-frame-cards='torn'] .cc-card:not(.cc-lesson-box .cc-card)::before {
-  top: -6px;
-  height: 7px;
-  background:
-    linear-gradient(135deg, transparent 50%, var(--cc-frame-edge, var(--cc-surface)) 50%) 0 0 / 10px 7px repeat-x,
-    linear-gradient(225deg, transparent 50%, var(--cc-frame-edge, var(--cc-surface)) 50%) 0 0 / 10px 7px repeat-x;
 }
 .cc-flow-head {
   display: flex;
@@ -2238,10 +1973,6 @@ html[data-frame-cards='torn'] .cc-card:not(.cc-lesson-box .cc-card)::before {
     gap: 0.1rem;
   }
 }
-.cc-theme-engine__layers {
-  margin: 0;
-  padding-left: 1.2rem;
-}
 .cc-theme-sample__title {
   font-family: var(--cc-font-display);
   font-weight: var(--cc-weight-display);
@@ -2322,26 +2053,13 @@ html[data-frame-cards='torn'] .cc-card:not(.cc-lesson-box .cc-card)::before {
 .cc-theme-contrast__fail {
   color: var(--cc-danger);
 }
-/* The celebration in a box (preview): the same mascot, stars and fireworks as the full screen. */
+/* The celebration in a box (preview); what is in it: themes/placement.css. */
 .cc-celebration-preview {
   position: relative;
   overflow: clip;
-  min-height: 12rem;
-  display: grid;
-  place-items: end start;
-  padding: 0.75rem;
   border: var(--cc-border-width) solid var(--cc-border);
   border-radius: var(--cc-radius);
   background: var(--cc-surface);
-}
-.cc-celebration-preview .cc-celebration__mascot > :first-child {
-  max-width: 140px;
-}
-.cc-celebration-preview__message {
-  margin: 0;
-  font-family: var(--cc-font-display);
-  font-weight: var(--cc-weight-display);
-  font-size: 1.25rem;
 }
 .cc-catalog-panel {
   position: relative;
@@ -3447,9 +3165,9 @@ html:has(.cc-classroom) {
    size step's --cc-card-* variables and `data-fit` on the grid. The + button is a touch target at
    every step. The readable minimum (`tight`) puts the name on its own line across the whole card, so
    it breaks only between words, and the avatar, the count and the marks beside the + button under it. */
-/* While the fit measures (synchronously, never painted) the SVG inside the avatars and the frames is
-   left out of the layout: the avatar boxes keep their size, frames take no room anyway. */
-.cc-lesson-board .cc-student-grid[data-fit-measuring] :is(.cc-avatar > *, .cc-student-card > .cc-frame) {
+/* While the fit measures (synchronously, never painted) the SVG inside the avatars is left
+   out of the layout: the avatar boxes keep their size. */
+.cc-lesson-board .cc-student-grid[data-fit-measuring] .cc-avatar > * {
   display: none;
 }
 /* Measured sizes are the sizes themselves, never a step of a transition (the reduced-motion rule gives
@@ -3544,12 +3262,6 @@ html:has(.cc-classroom) {
   float: right;
   width: calc(var(--cc-card-tag-w) - var(--cc-card-pad-x, 0.5rem) + 0.2rem);
   height: 1lh;
-}
-/* The lowest steps leave no room above a card for a theme's top trim (a drift's cap reached 10px over
-   the name, a scallop or torn edge over the + button of the card above): the cards keep their frame,
-   without the edge, like compact cards did before S27c. */
-.cc-lesson-board .cc-student-grid:is([data-fit='tight'], [data-fit='snug']) .cc-student-card > :is(.cc-frame__edge--drift, .cc-frame__edge--scallop, .cc-frame__edge--torn) {
-  display: none;
 }
 .cc-lesson-board .cc-student-grid[data-fit='snug'] .cc-student-card__meta {
   line-height: 1.1;
@@ -7155,45 +6867,6 @@ li > .cc-admin-list {
   inset: 0;
   z-index: 55;
   pointer-events: none;
-  display: grid;
-  /* The mascot and the message sit in the bottom-left corner, so they never hide what is being
-     celebrated in the middle of the screen (the badge, the avatars and the names). */
-  place-items: end start;
-  padding: 1.5rem;
-  background: color-mix(in srgb, var(--cc-bg) 35%, transparent);
-  animation: cc-celebration-fade 2500ms ease-in-out 1 both;
-}
-@keyframes cc-celebration-fade {
-  0% {
-    opacity: 0;
-  }
-  12%,
-  85% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-.cc-celebration__fireworks,
-.cc-celebration__stars {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.cc-celebration__mascot {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.5rem 1rem;
-  max-width: min(60rem, 100%);
-}
-.cc-celebration__mascot > :first-child {
-  flex: none;
-  max-width: min(260px, 30vw);
-  height: auto;
 }
 .cc-celebration__message {
   margin: 0;

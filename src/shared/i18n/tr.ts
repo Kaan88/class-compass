@@ -29,15 +29,8 @@ export const tr = {
   'module.media.evidenceDocuments': 'Belge kanıtı',
   'module.media.evidenceVideo': 'Video kanıtı',
   'theme.explorer': 'Kâşif',
-  'theme.animals': 'Hayvan dostlar',
-  'theme.classroom': 'Renkli sınıf',
   'theme.explorer.description': 'Küçük kâşifler için harita, pusula ve sıcak kâğıt.',
   'theme.explorer.mascot': 'Pusula kâşifi Compy',
-  'theme.animals.description': 'Yapraklar, pati izleri ve sevimli bir tilki yavrusu.',
-  'theme.animals.mascot': 'Tilki yavrusu Fındık',
-  'theme.classroom.description': 'Kitaplar, kalemler ve gülen bir yıldızla parlak, sade renkler.',
-  'theme.classroom.mascot': 'Yıldız',
-  // S56g (D-321): hazırlanan resimli temalar; S57 aşamalarına kadar hiçbir seçicide görünmez.
   'theme.deepsea': 'Derin Deniz',
   'theme.deepsea.description': 'Kabarcıklar, deniz kabukları ve kaplumbağa Deniz ile güneşli bir resif.',
   'theme.deepsea.mascot': 'Kaplumbağa Deniz',
@@ -56,7 +49,6 @@ export const tr = {
   // S14g tema paketleri (D-158)
   'themes.imported.name': 'İçe aktarılan tema',
   'themes.imported.description': 'Okulun içe aktardığı bir tema.',
-  'themes.imported.mascot': 'Maskot',
   'error.YEAR_ARCHIVED': 'Bu eğitim yılı arşivlendi; yalnızca görüntülenebilir.',
   'error.CLASS_ARCHIVED': 'Bu sınıf arşivlendi; yalnızca görüntülenebilir.',
   'error.POSSIBLE_DUPLICATE': 'Aynı adda bir öğrenci zaten var. Eklemeden önce farklı bir öğrenci olduğunu kontrol edin.',

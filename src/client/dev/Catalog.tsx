@@ -20,7 +20,7 @@ import { OffHint } from '../ui/OffHint.tsx';
 import { Select, TextArea, TextField, Toggle } from '../ui/Fields.tsx';
 import { IconBook, IconLock, IconPlus, IconSettings, IconUndo } from '../ui/icons.tsx';
 import { ClassBanner, ClassSwitcher, DataTable, DisplayBanner, PanelHead } from '../ui/Layout.tsx';
-import { Mascot, ThemeBackdrop, ThemeDecoration, ThemeIllustration } from '../ui/Mascot.tsx';
+import { Mascot, ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
 import { PinPad } from '../ui/PinPad.tsx';
 import { AttendanceChip, Avatar, CounterBar, MetricCell, StudentCard, StudentGrid } from '../ui/Students.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
@@ -32,12 +32,6 @@ import { READY_MADE } from '../../shared/avatars.ts';
 import { BadgeArt } from '../achievements/icons.tsx';
 import { AvatarArt } from '../avatars/AvatarArt.tsx';
 import { levelFor, sampleStudents } from './fixtures.ts';
-import { DEFAULT_THEME, drawnKey } from '../../shared/themes.ts';
-import { FRAME_CORNERS, FRAME_EDGES, FRAME_SURFACES, FRAME_TRIMS, type FrameCorners, type FrameEdge, type FrameTrim } from '../../shared/themePackage/engine.ts';
-import { packageFromDefinition, previewKey, registerThemePackage } from '../themes/custom.tsx';
-import { removeCustomTheme, THEMES } from '../themes/registry.ts';
-import { ThemeProvider } from '../themes/index.tsx';
-import { FrameOverlay } from '../ui/Frame.tsx';
 import { OutlineLayers } from '../ui/OutlineFrame.tsx';
 import '../../shared/i18n/areas/theming.ts';
 import type { MessageKey } from '../../shared/i18n/index.ts';
@@ -275,12 +269,10 @@ export function CatalogPage() {
       {shown.map((th) =>
         (['en', 'tr'] as const).map((loc) => (
           <I18nProvider key={`${th}-${loc}`} locale={loc}>
-            {/* A hidden skeleton is drawn under its own key (S56g, D-321); the test id keeps the plain one. */}
-            <ThemeScope.Provider value={drawnKey(th)}>
-              <PanelTitle theme={drawnKey(th)} />
-              <div className="cc-catalog-panel" data-theme={drawnKey(th)} data-testid={`catalog-${th}-${loc}`} lang={loc}>
+            <ThemeScope.Provider value={th}>
+              <PanelTitle theme={th} />
+              <div className="cc-catalog-panel" data-theme={th} data-testid={`catalog-${th}-${loc}`} lang={loc}>
                 <ThemeBackdrop />
-                <ThemeDecoration size={200} />
                 <Everything />
               </div>
             </ThemeScope.Provider>
@@ -288,7 +280,7 @@ export function CatalogPage() {
         )),
       )}
       <h2 className="cc-h2">{t('catalog.grid', { count: 20 })}</h2>
-      <div className="cc-catalog-panel" data-theme={drawnKey(shown[0]!)} data-testid="catalog-grid-20">
+      <div className="cc-catalog-panel" data-theme={shown[0]!} data-testid="catalog-grid-20">
         <StudentGrid count={20} label={t('catalog.grid', { count: 20 })}>
           {grid20.map((s) => (
             <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} absent={s.absent} onAdd={() => undefined} />
@@ -296,64 +288,15 @@ export function CatalogPage() {
         </StudentGrid>
       </div>
       <h2 className="cc-h2">{t('catalog.grid', { count: 34 })}</h2>
-      <div className="cc-catalog-panel" data-theme={drawnKey(shown[0]!)} data-testid="catalog-grid-34">
+      <div className="cc-catalog-panel" data-theme={shown[0]!} data-testid="catalog-grid-34">
         <StudentGrid count={34} label={t('catalog.grid', { count: 34 })}>
           {grid34.map((s) => (
             <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} absent={s.absent} onAdd={() => undefined} />
           ))}
         </StudentGrid>
       </div>
-      <FramesDemo />
       <OutlinesDemo />
     </main>
-  );
-}
-
-const FRAMES_KEY = previewKey('catalog-frames');
-
-/**
- * Theme frames (S17a, D-166): every edge, trim and corner preset on a board box and student cards, on
- * a preview copy of the default theme (built-in themes have no frame yet). Fictional data only.
- */
-function FramesDemo() {
-  const { t } = useI18n();
-  const [edge, setEdge] = useState<FrameEdge>('snowDrift');
-  const [trim, setTrim] = useState<FrameTrim>('candyStripe');
-  const [corners, setCorners] = useState<FrameCorners>('frost');
-  const def = useTheme(FRAMES_KEY);
-  useEffect(() => {
-    const base = packageFromDefinition(THEMES[DEFAULT_THEME], { key: 'catalog-frames', copyOf: (_l, name) => name });
-    registerThemePackage({ ...base, frame: { edge, trim, corners, apply: [...FRAME_SURFACES] } }, 'preview', FRAMES_KEY);
-  }, [edge, trim, corners]);
-  useEffect(() => () => removeCustomTheme(FRAMES_KEY), []);
-  const sample = sampleStudents(3);
-  return (
-    <section className="cc-stack" aria-labelledby="cc-catalog-frames">
-      <h2 className="cc-h2" id="cc-catalog-frames">
-        {t('catalog.frames')}
-      </h2>
-      <div className="cc-row">
-        <Select label={t('themes.engine.frame.edge')} value={edge} onChange={(v) => setEdge(v as FrameEdge)} items={FRAME_EDGES.map((e) => ({ id: e, label: t(`themes.engine.edge.${e}`) }))} />
-        <Select label={t('themes.engine.frame.trim')} value={trim} onChange={(v) => setTrim(v as FrameTrim)} items={FRAME_TRIMS.map((e) => ({ id: e, label: t(`themes.engine.trim.${e}`) }))} />
-        <Select label={t('themes.engine.frame.corners')} value={corners} onChange={(v) => setCorners(v as FrameCorners)} items={FRAME_CORNERS.map((e) => ({ id: e, label: t(`themes.engine.corners.${e}`) }))} />
-      </div>
-      {def.key === FRAMES_KEY ? (
-        <ThemeProvider theme={FRAMES_KEY} className="cc-catalog-panel cc-stack" testId="catalog-frames">
-          <div className="cc-lesson-box cc-theme-sample__box" data-box="routine">
-            <FrameOverlay surface="boardBoxes" boxKey="routine" />
-            <div className="cc-card cc-stack cc-theme-sample__card">
-              <strong>{t('themes.preview.sampleRoutine')}</strong>
-              <CounterBar value={3} max={10} label={t('catalog.sampleCounter')} />
-            </div>
-          </div>
-          <StudentGrid count={sample.length} label={t('catalog.frames')}>
-            {sample.map((s) => (
-              <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelFor(s.weeklyCount)} onAdd={() => undefined} />
-            ))}
-          </StudentGrid>
-        </ThemeProvider>
-      ) : null}
-    </section>
   );
 }
 
@@ -372,7 +315,7 @@ const SAMPLE_OUTLINE: ThemeOutline = {
 const sampleTrim = (preset: OutlineTrim): ThemeOutline['trim'] => ({ preset, token: 'accent', token2: 'surface', weight: preset === 'candyStripe' ? 2.5 : 1.5, opacity: 0.55, offset: 6 });
 
 /**
- * The engine-drawn frames of the picture themes (S56b, D-324): every edge with a plain trim, every trim on
+ * The engine-drawn frames (S56b, D-324): every edge with a plain trim, every trim on
  * the straight edge, and a dialog's border, in the colours of the active theme.
  */
 function OutlinesDemo() {

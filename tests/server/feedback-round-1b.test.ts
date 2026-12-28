@@ -433,12 +433,12 @@ describe('teacher class themes and display settings (S13b item 8, D-105)', () =>
   it('a teacher of the class changes theme, sounds, volume, quote and time-up; others cannot; audited', async () => {
     env = await makeEnv();
     const s = await buildSchool(env);
-    const r = await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme: 'animals', soundVolume: 40, quoteEnabled: false, timeUpSound: 'chime' }));
-    expect(r).toMatchObject({ classId: s.c3a.id, theme: 'animals', soundVolume: 40, quoteEnabled: false, timeUpSound: 'chime', soundsEnabled: true });
+    const r = await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme: 'deepsea', soundVolume: 40, quoteEnabled: false, timeUpSound: 'chime' }));
+    expect(r).toMatchObject({ classId: s.c3a.id, theme: 'deepsea', soundVolume: 40, quoteEnabled: false, timeUpSound: 'chime', soundsEnabled: true });
     const mine = await ok(s.teacherA.get('/api/teacher/contexts'));
-    expect(mine.contexts[0]).toMatchObject({ theme: 'animals', soundVolume: 40, quoteEnabled: false, timeUpSound: 'chime' });
+    expect(mine.contexts[0]).toMatchObject({ theme: 'deepsea', soundVolume: 40, quoteEnabled: false, timeUpSound: 'chime' });
     expect(mine.timeUpClip).toBe(false);
-    expect((await s.teacherB.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme: 'classroom' })).status).toBe(403);
+    expect((await s.teacherB.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme: 'explorer' })).status).toBe(403);
     expect((await s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { theme: 'space-pirates' })).status).toBe(400);
     expect((await s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/display`, { soundVolume: 101 })).status).toBe(400);
     expect(audits('class.display')).toBe(1);

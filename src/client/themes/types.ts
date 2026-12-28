@@ -6,17 +6,15 @@
  * Meanings (icons, labels, positions, controls) are identical in every theme (THM-3): a theme only
  * changes how things look and sound, never what they mean.
  */
-import type { ComponentType } from 'react';
 import type { MessageKey } from '../../shared/i18n/index.ts';
-import type { ThemeKey } from '../../shared/themes.ts';
-import type { AmbientSpec, ResolvedFrame, SceneAnchor, SceneFit, SceneSmallScreens, ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
+import type { BuiltinThemeKey, ThemeKey } from '../../shared/themes.ts';
+import type { ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
 import type { Animation } from '../../shared/themePackage/motion.ts';
 import type { ThemePackageSounds } from '../../shared/themePackage/schema.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 import type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
 import type { DerivedOnlyColors } from '../../shared/themePackage/tokens.ts';
-import type { MascotPictures } from './mascots/index.tsx';
-import { SOUND_EVENTS, type ColorToken, type IllustrationName, type MascotPose, type MotionName, type SoundEvent, type ThemeColors, type ThemeSoundPack } from '../../shared/themePackage/tokens.ts';
+import { SOUND_EVENTS, type ColorToken, type MotionName, type SoundEvent, type ThemeColors, type ThemeSoundPack } from '../../shared/themePackage/tokens.ts';
 
 /*
  * The theme vocabulary (colour tokens, poses, illustrations, motions, sound events and notes) lives in
@@ -73,7 +71,7 @@ export interface ThemeShape {
   /**
    * S56a (D-322): radius of buttons (`999px` is a pill) and of the plain student cards, emitted as
    * `--cc-radius-button` and `--cc-radius-student`. Left out: the button radius is `radiusSm` and the
-   * student card radius `radius` (what every v1 theme draws).
+   * student card radius `radius` (what an imported theme draws).
    */
   radiusButton?: string;
   radiusStudent?: string;
@@ -99,30 +97,15 @@ export interface MotionSpec {
   reduced: Animation;
 }
 
-/** Full-screen celebration (S13b): firework colours are theme colour tokens, never raw colours in components. */
+/** Celebration colours as theme colour tokens (S13b): kept in the package format, nothing draws them since S58a (D-338). */
 export interface ThemeCelebration {
   colors: readonly ColorToken[];
 }
 
-export interface MascotProps {
-  pose: MascotPose;
-}
-
-/** Names of an imported theme (S14g, D-158): its own text in both languages instead of i18n keys. */
+/** Names of an imported theme (S14g, D-158): its own text in both languages instead of i18n keys. Its mascot keeps the base theme's name. */
 export interface ThemeLabels {
   name: { en: string; tr: string };
   description: { en: string; tr: string };
-  mascot: { en: string; tr: string };
-}
-
-/** One layer of a theme scene (S17a): art in its own coordinate box, placed by fit and anchor. */
-export interface ThemeSceneLayer {
-  /** SVG content (no <svg> wrapper) in the `viewBox`, coloured only with var(--cc-*) tokens. */
-  Art: ComponentType;
-  viewBox: string;
-  fit: SceneFit;
-  anchor: SceneAnchor;
-  maxHeightVh?: number;
 }
 
 /**
@@ -141,13 +124,6 @@ export interface SceneEdges {
   right: readonly SceneEdgePoint[];
 }
 
-export interface ThemeScene {
-  /** Back to front. */
-  layers: readonly ThemeSceneLayer[];
-  opacity: number;
-  smallScreens: SceneSmallScreens;
-}
-
 export interface ThemeDefinition {
   /** A built-in key (`THEME_KEYS`) or the slug of an imported theme package. */
   key: ThemeKey;
@@ -162,52 +138,25 @@ export interface ThemeDefinition {
   shape: ThemeShape;
   avatar: ThemeAvatar;
   icons: ThemeIcons;
-  /** Opacity of the corner decoration and of the background pattern. */
-  decoOpacity: number;
+  /** How strongly the background pattern (the `pattern` slot) is drawn. */
   patternOpacity: number;
   /**
-   * The mascot as content for a 100×100 SVG box (no <svg> wrapper): the theme's pictures (an SVG
-   * `<image>`) or, for a package with its own mascot art, SVG coloured only with var(--cc-*) tokens.
+   * The pictures (Theming 2, S56a, D-320) by slot; an empty slot is plain, never another theme's art. The engine
+   * draws them at the decoration `level`, lowered by the class's Simple look (D-323). An imported theme has those
+   * of its base (S58a, D-338).
    */
-  Mascot: ComponentType<MascotProps>;
-  /**
-   * Set when `Mascot` is a picture (S52, D-305): `<Mascot>` then draws a plain `<img>` of the pose in
-   * HTML contexts. Unset for SVG mascot art, which `<Mascot>` draws inside an <svg>.
-   */
-  mascotPictures?: MascotPictures;
-  /** Corner decoration, 100×100 box. */
-  Decoration: ComponentType;
-  /** Repeating background tile (`<pattern>` content) and its size in px. */
-  Pattern: ComponentType;
-  patternSize: number;
-  /** Illustrations, each in a 200×140 box. */
-  illustrations: Record<IllustrationName, ComponentType>;
+  pictures: ThemePictures;
+  level: DecoLevel;
+  /** The engine-drawn frame of the big boxes and dialogs (S56b, D-324). Left out: no frame. */
+  outline?: ThemeOutline;
   motion: Record<MotionName, MotionSpec>;
   /** The sound pack; null keeps the theme silent (the visual signal is always there). */
   sounds: ThemeSoundPack | null;
   /** The `makeSoundPack` parameters the pack was made from (S14g: exported into theme packages). */
   soundParams?: ThemePackageSounds | null;
   celebration: ThemeCelebration;
-  /**
-   * S17a (D-166), all optional: a viewport-scale scene behind the app, app-drawn frames around cards,
-   * a silent ambient animation and the built-in sets the theme picks. Rendered by `ThemeScene`,
-   * `ThemeAmbient` (`themes/Scene.tsx`, `themes/Ambient.tsx`) and `FrameOverlay` (`ui/Frame.tsx`);
-   * components never read them to branch on a theme.
-   */
-  scene?: ThemeScene;
-  frame?: ResolvedFrame;
-  ambient?: AmbientSpec;
+  /** The built-in sets the theme picks (S17a, D-166); components never read them to branch on a theme. */
   sets?: ThemeSetsSpec;
-  /**
-   * Theming 2 (S56a, D-320). A definition WITH `pictures` is a picture theme: the v2 engine draws its
-   * slots at its decoration `level` (lowered by the class's Simple look, D-323) and frames its big boxes
-   * with `outline` (S56b). A definition WITHOUT `pictures` (every v1 theme and every package until S58a)
-   * draws exactly as before: `useDecoLevel()` reports `calm` for it, so no new slot draws, and the v1
-   * `frame` keeps its meaning until S58a deletes it. An empty slot is plain, never another theme's art.
-   */
-  level?: DecoLevel;
-  pictures?: ThemePictures;
-  outline?: ThemeOutline;
   /**
    * S56d (D-328): how strongly the student page draws the theme's scene strip (its opacity, 0 to 1; a pale
    * scene needs more) and which part of the strip its low box shows (0 the top, 100 the bottom). Left out:
@@ -228,5 +177,5 @@ export interface ThemeDefinition {
    * Set for an imported theme package (S14g): where it came from and its own names. Built-in themes
    * leave it out. Components never branch on it (use `useThemeLabels`).
    */
-  custom?: { base: ThemeKey; labels: ThemeLabels; status: 'draft' | 'enabled' | 'disabled' | 'preview' };
+  custom?: { base: BuiltinThemeKey; labels: ThemeLabels; status: 'draft' | 'enabled' | 'disabled' | 'preview' };
 }

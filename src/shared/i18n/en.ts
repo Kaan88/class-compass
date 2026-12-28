@@ -36,15 +36,8 @@ export const en = {
   'module.media.evidenceDocuments': 'Document evidence',
   'module.media.evidenceVideo': 'Video evidence',
   'theme.explorer': 'Explorer',
-  'theme.animals': 'Animal friends',
-  'theme.classroom': 'Colourful classroom',
   'theme.explorer.description': 'Maps, a compass and warm paper for little explorers.',
   'theme.explorer.mascot': 'Compy the compass explorer',
-  'theme.animals.description': 'Leaves, paw prints and a friendly fox cub.',
-  'theme.animals.mascot': 'Fındık the fox cub',
-  'theme.classroom.description': 'Bright, clean colours with books, pencils and a smiling star.',
-  'theme.classroom.mascot': 'Yıldız the star',
-  // S56g (D-321): the coming picture themes; hidden from every picker until their S57 stage.
   'theme.deepsea': 'Deep Sea',
   'theme.deepsea.description': 'A sunny reef with bubbles, shells and Deniz the turtle.',
   'theme.deepsea.mascot': 'Deniz the turtle',
@@ -63,7 +56,6 @@ export const en = {
   // S14g theme packages (D-158)
   'themes.imported.name': 'Imported theme',
   'themes.imported.description': 'A theme imported by the school.',
-  'themes.imported.mascot': 'Mascot',
   'error.YEAR_ARCHIVED': 'This school year is archived and can only be viewed.',
   'error.CLASS_ARCHIVED': 'This class is archived and can only be viewed.',
   'error.POSSIBLE_DUPLICATE': 'A student with the same name already exists. Check it is a different child before adding.',

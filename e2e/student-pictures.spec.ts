@@ -3,15 +3,17 @@
  * - the picture budget, measured from what the page asks for: at Balanced the strip and the pattern, at Full the
  *   idle mascot too, together at most 200 KB; nothing else, so never the classroom's scene and no
  *   celebration picture (that none can hold back the first render is the build's check, `scripts/student-budget.ts`). The review fixtures are measured with every slot at its byte limit (`pictureFixture.ts`),
- *   every finished picture theme (from S57) with its own files;
+ *   every finished picture theme (from S57) with its own files, and an imported theme with its base's only, also
+ *   when its package arrives late (S58a);
  * - the strip and the mascot stand in the flow above the greeting and under no text; axe clean; with 200 % text in
  *   English and Turkish nothing runs off the side; hidden in print and in forced colours.
  * Fictional demo data only; the class's language and theme are put back.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { PICTURE_BUDGETS } from '../src/shared/themePackage/slots.ts';
-import { isSelectableTheme } from '../src/shared/themes.ts';
 import { THEMES } from '../src/client/themes/registry.ts';
 import { api, ensurePin, login, setTextScale, studentLinkUrl } from './helpers.ts';
 import { drawPictureTheme, homeSlots, slotOfBuiltFile, slotOfUrl } from './pictureFixture.ts';
@@ -41,8 +43,13 @@ test.afterAll(async () => {
 });
 
 /** Opens the student's home and returns it with the pictures it asked for: address and bytes. */
-async function openHome(browser: Browser, draw?: { fixture: string; level: Level }) {
+async function openHome(browser: Browser, draw?: { fixture: string; level: Level }, packageDelayMs = 0) {
   const ctx = await browser.newContext(PHONE);
+  if (packageDelayMs)
+    await ctx.route('**/api/themes/custom/**', async (route) => {
+      await new Promise((r) => setTimeout(r, packageDelayMs));
+      await route.continue();
+    });
   if (draw) await drawPictureTheme(ctx, draw);
   const page = await ctx.newPage();
   const loads: Array<Promise<{ url: string; bytes: number }>> = [];
@@ -75,7 +82,7 @@ for (const fixture of Object.keys(FIXTURES))
     });
   }
 
-for (const def of Object.values(THEMES).filter((d) => d.pictures && isSelectableTheme(d.key))) {
+for (const def of Object.values(THEMES)) {
   test(`${def.key} (finished picture theme): its home pictures stay within 200 KB (D-328)`, async ({ browser }) => {
     const admin = await (await browser.newContext()).newPage();
     await login(admin, 'admin');
@@ -98,6 +105,39 @@ for (const def of Object.values(THEMES).filter((d) => d.pictures && isSelectable
     }
   });
 }
+
+test('an imported theme whose package comes late: only its base’s pictures are loaded, never the default theme’s (D-328, S58a)', async ({ browser }) => {
+  const source = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
+  const { key, base } = JSON.parse(source) as { key: string; base: keyof typeof THEMES };
+  const admin = await (await browser.newContext()).newPage();
+  await login(admin, 'admin');
+  const before = ((await api(admin, 'GET', '/api/admin/classes')).body.classes as Array<{ id: string; theme: string }>).find((c) => c.id === c3A.classId)!.theme;
+  const remove = async () => {
+    if ((await api(admin, 'GET', `/api/admin/themes/${key}`)).status === 200) await api(admin, 'DELETE', `/api/admin/themes/${key}`, { confirm: key });
+  };
+  try {
+    await remove();
+    expect((await api(admin, 'POST', '/api/admin/themes', { source })).status).toBe(200);
+    expect((await api(admin, 'POST', `/api/admin/themes/${key}/enable`)).status).toBe(200);
+    expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: key })).status).toBe(200);
+    const { ctx, page, pictures } = await openHome(browser, undefined, 1500);
+    try {
+      await expect(page.locator('html')).toHaveAttribute('data-theme', key);
+      await expect(page.getByTestId('student-strip').locator('img').first()).toBeVisible();
+      await expect(page.getByTestId('theme-pattern')).toHaveCount(1);
+      await page.waitForLoadState('networkidle');
+      // One file for each slot: the default theme's would be a second one.
+      const slots = (await pictures()).flatMap((p) => slotOfBuiltFile(p.url) ?? []);
+      expect(slots.sort()).toEqual(homeSlots(THEMES[base].level, (slot) => Boolean(THEMES[base].pictures[slot])));
+    } finally {
+      await ctx.close();
+    }
+  } finally {
+    await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: before });
+    await remove();
+    await admin.context().close();
+  }
+});
 
 /** Text and controls that share a pixel with the strip's box. */
 const onStrip = (page: Page) =>

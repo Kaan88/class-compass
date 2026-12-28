@@ -14,7 +14,7 @@ export type ReviewKind = 'board' | 'closeup' | 'celebration' | 'freeRect' | 'pho
 export interface ReviewScreen {
   /** Unique id: the sheet's file name and the test title. */
   id: string;
-  /** The theme key the screen shows (a built-in key, hidden skeletons included, S56g). */
+  /** The theme key the screen shows (a built-in key). */
   theme: string;
   kind: ReviewKind;
   level: ReviewLevel;

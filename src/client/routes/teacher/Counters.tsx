@@ -45,7 +45,7 @@ function useContexts() {
 
 /**
  * The line under Colour (S56d, D-328): only when the class's theme draws its own counter pieces, which the chosen
- * colour does not change. A v1 theme, a theme below Full and a class with Simple look show the colour, so no line.
+ * colour does not change. A theme below Full and a class with Simple look show the colour, so no line.
  * Nor for an "Each student" counter: it has no bar on the classroom screen.
  */
 function useColourHint(contextId: string, scope: CounterScope): string | undefined {

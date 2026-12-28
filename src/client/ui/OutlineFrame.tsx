@@ -1,6 +1,5 @@
 /**
- * Engine-drawn frames of the picture themes (S56b, D-324, D-325). `FrameOverlay` (`ui/Frame.tsx`) places
- * them; the geometry is `domain/themeOutline.ts`, the CSS `styles/themes/frame.css`.
+ * Engine-drawn frames of the big boxes and dialogs (S56b, D-324, D-325); the geometry is `domain/themeOutline.ts`, the CSS `styles/themes/frame.css`.
  *
  * The layers sit BEHIND the content of a big box or dialog, as its siblings, all from one outline:
  * the corner accent (the only frame picture, half tucked behind the corner), the surface (clipped to the
@@ -22,11 +21,11 @@ import type { ColorToken } from '../../shared/themePackage/tokens.ts';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { slotPicture, useDecoLevel, useTheme } from '../themes/index.tsx';
 
-/** The outline the big boxes and dialogs are framed with here, or null: a v1 theme, Calm, Simple look. */
+/** The outline the big boxes and dialogs are framed with here, or null: a theme without one, Calm, Simple look. */
 export function useOutline(theme?: ThemeKey): ThemeOutline | null {
   const def = useTheme(theme);
   const level = useDecoLevel(theme);
-  return def.pictures && def.outline && drawsAt('balanced', level) ? def.outline : null;
+  return def.outline && drawsAt('balanced', level) ? def.outline : null;
 }
 
 /** The student cards and the dock stay plain (D-324): their boxes get no frame. */

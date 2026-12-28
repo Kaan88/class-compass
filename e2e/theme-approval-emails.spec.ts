@@ -18,8 +18,8 @@ import { mailsTo, waitForMail } from './mail.ts';
 const KEY = 'e2e-harvest-draft';
 const ADMIN_MAIL = 'admin@demo.example';
 const TEACHER_MAIL = 'english@demo.example';
-const ocean = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
-const pkg = { ...ocean, key: KEY, name: { en: 'E2E Harvest', tr: 'E2E Hasat' } };
+const harbour = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
+const pkg = { ...harbour, key: KEY, name: { en: 'E2E Harvest', tr: 'E2E Hasat' } };
 
 test('a proposed theme reaches the administrator by email and notice; the teacher hears the approval', async ({ browser }) => {
   const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

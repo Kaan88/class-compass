@@ -56,7 +56,6 @@ export function themeTokens(def: ThemeDefinition): Array<[string, string]> {
     ['--cc-icon-stroke', String(def.icons.strokeWidth)],
     ['--cc-icon-linecap', def.icons.linecap],
     ['--cc-icon-linejoin', def.icons.linejoin],
-    ['--cc-deco-opacity', String(def.decoOpacity)],
     ['--cc-pattern-opacity', String(def.patternOpacity)],
     // S56a (D-322): the derived-only colours and the button and student card radii.
     ...Object.entries(derivedOnlyColors(def.colors, def.derivedTokens)).map(([k, v]): [string, string] => [`--cc-${k}`, v]),
@@ -95,7 +94,7 @@ export const pictureVar = (slot: SinglePictureSlot): string => `--cc-pic-${slot.
  */
 export function pictureVars(def: Pick<ThemeDefinition, 'pictures'>): Array<[string, string]> {
   return SINGLE_PICTURE_SLOTS.map((slot): [string, string] => {
-    const url = def.pictures?.[slot];
+    const url = def.pictures[slot];
     return [pictureVar(slot), url && isTrustedPictureUrl(url) ? `url("${url}")` : 'none'];
   });
 }

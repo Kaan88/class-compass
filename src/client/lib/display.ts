@@ -32,8 +32,7 @@ export interface DisplayState {
   classScreen: boolean;
   /**
    * The class's Simple look (S56a model, D-323; the switch and its value come with S56f, D-330): tones
-   * any picture theme down to Calm (`useDecoLevel`). Mirrored as `<html data-deco="simple">`; v1 themes
-   * draw the same either way.
+   * any theme down to Calm (`useDecoLevel`). Mirrored as `<html data-deco="simple">`.
    */
   simpleLook: boolean;
 }

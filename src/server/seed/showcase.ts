@@ -52,9 +52,9 @@ export const SHOWCASE_ACCOUNTS = [
 
 /** The classes the showcase adds: name, grade, theme, size and the subjects the ODTÜ teacher teaches there. */
 export const SHOWCASE_CLASSES = [
-  { name: 'ODTÜ 2-A', grade: 2, theme: 'animals', size: 16, subjects: ['English'] },
+  { name: 'ODTÜ 2-A', grade: 2, theme: 'arena', size: 16, subjects: ['English'] },
   { name: 'ODTÜ 3-A', grade: 3, theme: 'explorer', size: 20, subjects: ['English', 'Mathematics'] },
-  { name: 'ODTÜ 4-A', grade: 4, theme: 'classroom', size: 22, subjects: ['English'] },
+  { name: 'ODTÜ 4-A', grade: 4, theme: 'popstage', size: 22, subjects: ['English'] },
 ] as const;
 
 export const PASSWORDS_OFF_REFUSAL =

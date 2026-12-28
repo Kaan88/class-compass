@@ -675,7 +675,7 @@ for (const lang of ['en', 'tr'] as const) {
       // S14g (D-158): the worked example theme checked and previewed (not saved).
       await ap.goto('/admin/themes');
       await expect(ap.getByRole('heading', { name: T('themes.title'), level: 1 })).toBeVisible();
-      await ap.getByTestId('theme-file').setInputFiles({ name: 'ocean.theme.json', mimeType: 'application/json', buffer: fs.readFileSync(path.resolve(import.meta.dirname, '../docs/examples/ocean.theme.json')) });
+      await ap.getByTestId('theme-file').setInputFiles({ name: 'harbour.theme.json', mimeType: 'application/json', buffer: fs.readFileSync(path.resolve(import.meta.dirname, '../docs/examples/harbour.theme.json')) });
       await ap.getByRole('button', { name: T('themes.import.check'), exact: true }).click();
       await expect(ap.getByTestId('theme-package-preview')).toBeVisible();
       await ap.waitForTimeout(600);
@@ -683,9 +683,9 @@ for (const lang of ['en', 'tr'] as const) {
       // S27d (D-196): a teacher's theme draft ("Proposed by"), proposed through the teacher's normal
       // endpoint with a fictional package made from the worked example; deleted in `finally`.
       {
-        const ocean = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../docs/examples/ocean.theme.json'), 'utf8')) as Record<string, unknown>;
+        const harbour = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../docs/examples/harbour.theme.json'), 'utf8')) as Record<string, unknown>;
         const key = 'autumn-leaves-draft';
-        const proposed = await api(tp, 'POST', '/api/teacher/themes/drafts', { source: JSON.stringify({ ...ocean, key, name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' } }) });
+        const proposed = await api(tp, 'POST', '/api/teacher/themes/drafts', { source: JSON.stringify({ ...harbour, key, name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' } }) });
         expect(proposed.status).toBe(200);
         draftKey = key;
         await ap.goto('/admin/themes');

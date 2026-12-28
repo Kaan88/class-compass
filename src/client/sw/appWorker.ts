@@ -13,7 +13,7 @@
  *   fetches them as if there were no worker;
  * - built files under `/assets/` (content-hashed, so a name never changes its content): cache first.
  *   The worker installs with CC_PRECACHE: every script and style of the main app of its build, every
- *   avatar layer (D-309), the v1 mascots (D-305) and each picture theme's critical set (scene, pattern,
+ *   avatar layer (D-309) and each theme's critical set (scene, pattern,
  *   corner accent, idle mascot; D-329). Any other picture is added when it is first asked for; the page
  *   asks for the rest of the theme in use each time a worker takes control (`themes/keepPictures.ts`).
  *   An HTML answer (the server's page for a file it does not have) is passed on but never stored.

@@ -4,7 +4,6 @@
  * serves them; a file is fetched only when its slot is drawn. Origin: docs/ASSETS.md.
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import type { MascotPictures } from '../mascots/index.tsx';
 import ambientBubbles from './pictures/ambient.sprites.0.webp';
 import ambientFish from './pictures/ambient.sprites.1.webp';
 import ambientJellyfish from './pictures/ambient.sprites.2.webp';
@@ -29,10 +28,8 @@ import sceneStrip from './pictures/scene.strip.webp';
 import texture from './pictures/texture.webp';
 import topBand from './pictures/topBand.webp';
 
-/** Deniz the turtle, by pose. */
-export const DENIZ_PICTURES: MascotPictures = { idle: denizIdle, cheer: denizCheer, thinking: denizThinking, celebrate: denizCelebrate, sleepy: denizSleepy };
-
 export const pictures = {
+  // Deniz the turtle, by pose.
   'mascot.idle': denizIdle,
   'mascot.cheer': denizCheer,
   'mascot.thinking': denizThinking,

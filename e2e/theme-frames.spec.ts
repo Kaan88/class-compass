@@ -9,7 +9,7 @@
  *    a framed box stays fixed to the screen.
  * 3. A dialog is clipped to the outline and stays so while it scrolls; it opens centred on the screen.
  * 4. Forced colours and print: no frame, no accent, the plain card with its border.
- * 5. axe on the board and a dialog. A v1 theme has none of it.
+ * 5. axe on the board and a dialog. At Calm (Simple look) a theme has none of it.
  * 6. The review's faults (2026-12-25): a dialog's border is never covered by what scrolls; an accent never
  *    makes a scroll bar (with classic scroll bars) and never lies on a control of a narrow window; the avatar
  *    editor keeps the focused choice clear in a framed dialog; a finished timer's fill and border; a panel
@@ -384,7 +384,7 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
     }
   });
 
-  test('axe on the framed board; a v1 theme has no frame, no mark and no floating dock of this engine', async ({ browser }) => {
+  test('axe on the framed board; at Calm there is no frame, no mark and no floating dock', async ({ browser }) => {
     test.setTimeout(120_000);
     const framed = await openBoard(browser, { patch: PLAIN, level: 'full', layout: boardWith(true), viewport: { width: 1536, height: 1080 } });
     try {
@@ -392,18 +392,18 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
     } finally {
       await framed.ctx.close();
     }
-    // An old theme until S58a (Explorer is a picture theme since S57a).
-    expect((await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: 'animals' })).status).toBe(200);
+    // The class's own theme as it is committed, with the class switch Simple look on (S56f, D-330).
+    expect((await api(teacher, 'PUT', `/api/teacher/classes/${c3A.classId}/display`, { simpleLook: true })).status).toBe(200);
     const plain = await openBoard(browser, { patch: null });
     try {
-      await expect(plain.p.locator('html')).toHaveAttribute('data-theme', 'animals');
+      await expect(plain.p.locator('html')).toHaveAttribute('data-deco', 'simple');
       await expect(plain.p.locator('.cc-outline, [data-cc-framed], [data-dock-float]')).toHaveCount(0);
       await plain.p.getByTestId('timer').getByRole('button', { name: 'Set time' }).click();
       await expect(plain.p.getByTestId('timer-keypad')).toBeVisible();
       await expect(plain.p.locator('.cc-outline, [data-cc-framed]')).toHaveCount(0);
       expect(await plain.p.locator('.cc-modal__scroll').evaluate((el) => getComputedStyle(el).display)).toBe('contents');
     } finally {
-      await api(admin, 'PATCH', `/api/admin/classes/${c3A.classId}`, { theme: 'explorer' });
+      await api(teacher, 'PUT', `/api/teacher/classes/${c3A.classId}/display`, { simpleLook: false });
       await plain.ctx.close();
     }
   });
@@ -536,12 +536,12 @@ test.describe('engine-drawn frames (S56b, D-324, D-325)', () => {
     for (const [framed, width, height] of [[true, 1536, 864], [false, 1536, 864], [true, 1536, 600], [false, 1536, 600], [false, 768, 1024], [true, 390, 844], [false, 390, 844], [false, 320, 700]] as const) {
       const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' });
       try {
-        // The teacher area shows the default theme.
-        if (framed)
-          await ctx.route('**/api/auth/me', async (route) => {
-            const res = await route.fetch();
-            return route.fulfill({ response: res, json: { ...((await res.json()) as object), review: { level: 'balanced', patches: { [DEFAULT_THEME]: PLAIN } } } });
-          });
+        // The teacher area shows the default theme, which has a frame of its own (Explorer); at Calm no dialog has one.
+        await ctx.route('**/api/auth/me', async (route) => {
+          const res = await route.fetch();
+          const review = framed ? { level: 'balanced', patches: { [DEFAULT_THEME]: PLAIN } } : { level: 'calm', patches: {} };
+          return route.fulfill({ response: res, json: { ...((await res.json()) as object), review } });
+        });
         await ctx.route('**/__review-art/**', (route) => route.fulfill({ status: 404, body: '' }));
         const p = await ctx.newPage();
         await login(p, 'english');

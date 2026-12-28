@@ -14,15 +14,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomThemeSummary } from '../../src/shared/contracts/themes.ts';
 import type { Locale } from '../../src/shared/i18n/index.ts';
-import { SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS } from '../../src/shared/themes.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { en, tr } from '../messages.ts';
 
-// One key is always a hidden skeleton here, also once S57 has finished them all (tests/theme-state.ts).
-vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'popstage', 'skeleton'));
-
-const OCEAN = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
+const HARBOUR = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
 const KEY = 'teacher-autumn';
-const PACKAGE = { ...OCEAN, key: KEY, name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' } };
+const PACKAGE = { ...HARBOUR, key: KEY, name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' } };
 
 const calls: Array<{ path: string; method: string; input: Record<string, unknown> }> = [];
 const navigations: unknown[] = [];
@@ -33,7 +30,7 @@ const summary = (extra: Partial<CustomThemeSummary> = {}): CustomThemeSummary =>
   key: KEY,
   status: 'draft',
   name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' },
-  base: 'ocean' as CustomThemeSummary['base'],
+  base: 'deepsea',
   classCount: 0,
   board: false,
   warnings: 0,
@@ -264,7 +261,7 @@ describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {
 });
 
 describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
-  it.each([['en', en], ['tr', tr]] as const)('lists only finished built-in themes, and a package whose key a finished built-in has can only be previewed, exported or deleted (%s)', async (locale, messages) => {
+  it.each([['en', en], ['tr', tr]] as const)('lists every built-in theme, and a package whose key a built-in has can only be previewed, exported or deleted (%s)', async (locale, messages) => {
     themes = [summary({ key: 'explorer', status: 'enabled' }), summary({ status: 'enabled' })];
     render(wrap(locale));
     expect((await screen.findByTestId('theme-builtin-key-explorer')).textContent).toBe(messages['themes.builtinKey']);
@@ -272,8 +269,7 @@ describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
     expect(screen.getAllByRole('button', { name: messages['themes.action.disable'] })).toHaveLength(1);
     expect(screen.queryByTestId('theme-enable-explorer')).toBeNull();
     expect(screen.getAllByRole('button', { name: new RegExp(messages['themes.action.delete'], 'u') })).toHaveLength(2);
-    for (const key of SELECTABLE_THEME_KEYS) expect(screen.getByTestId(`theme-preview-${key}`)).toBeTruthy();
-    for (const key of SKELETON_KEYS) expect(screen.queryByTestId(`theme-preview-${key}`)).toBeNull();
+    for (const key of THEME_KEYS) expect(screen.getByTestId(`theme-preview-${key}`)).toBeTruthy();
   });
 
   it('a link to a waiting draft of such a key says why it cannot be enabled and still offers Delete', async () => {
@@ -286,8 +282,7 @@ describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
     expect(within(decide).getByTestId('theme-preview-delete')).toBeTruthy();
   });
 
-  it.each([['en', en], ['tr', tr]] as const)('deleting a package under any built-in’s key, finished or a hidden skeleton, warns that it cannot be imported again; another package’s dialog does not (%s)', async (locale, messages) => {
-    expect(SKELETON_KEYS).toContain('popstage');
+  it.each([['en', en], ['tr', tr]] as const)('deleting a package under any built-in’s key warns that it cannot be imported again; another package’s dialog does not (%s)', async (locale, messages) => {
     for (const key of [KEY, ...THEME_KEYS]) {
       themes = [summary({ key, status: 'enabled' })];
       render(wrap(locale));
@@ -296,15 +291,5 @@ describe('Admin → Themes and built-in keys (S56g, D-321)', () => {
       expect(text.includes(messages['themes.delete.reservedKey'].replace('{key}', key))).toBe(key !== KEY);
       cleanup();
     }
-  });
-
-  it.each(['enabled', 'disabled'] as const)('a package stored under a hidden skeleton’s key is an ordinary imported theme (%s): no note, Disable or Enable as usual', async (status) => {
-    expect(SKELETON_KEYS).toContain('popstage');
-    themes = SKELETON_KEYS.map((key) => summary({ key, status }));
-    render(wrap('en'));
-    await waitFor(() => expect(screen.queryAllByRole('button', { name: new RegExp(en['themes.action.delete'], 'u') })).toHaveLength(SKELETON_KEYS.length));
-    for (const key of SKELETON_KEYS) expect(screen.queryByTestId(`theme-builtin-key-${key}`), key).toBeNull();
-    expect(screen.queryAllByRole('button', { name: en['themes.action.disable'] })).toHaveLength(themes.filter((x) => x.status === 'enabled').length);
-    expect(screen.queryAllByRole('button', { name: en['themes.action.enable'] })).toHaveLength(themes.filter((x) => x.status === 'disabled').length);
   });
 });

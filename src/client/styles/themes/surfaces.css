@@ -1,7 +1,7 @@
 /*
  * Theming 2 engine: picture surfaces (S56d, D-328). Counter pieces and the surface texture at Full, the
  * student page's strip and idle mascot, illustration slot sizes, text over the scene of the hall board and
- * the scorer. A v1 theme matches none of these rules. Levels are gated in the components (D-323); print and
+ * the scorer. Levels are gated in the components (D-323); print and
  * forced colours are decided here: no texture, no strip, and the counter's plain squares.
  * Owned by S56d (brief 5.3).
  */

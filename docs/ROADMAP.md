@@ -264,7 +264,7 @@ Brief: `docs/design/2026-11-09-feedback-round-2.md`. Decisions D-143 to D-161, m
 - [x] S14g Theme packages: shared validators, safe SVG tree, admin Themes page with import, preview, export, enable (D-158)
   - Open theme keys checked by `assertThemeUsable` (classes, class display, Super Speakers board), reads fall back to the default theme, delete moves classes and the board to the default; worked example `docs/examples/ocean.theme.json`; tests: sanitiser fuzz and injection list, validators, CSS injection, server lifecycle and permission matrix (every endpoint × anonymous, student link, teacher, admin), `e2e/theme-packages.spec.ts` (bad contrast and transparent text → fix → enable → class uses it → axe → disable keeps the choice through a class save → delete falls back)
   - Review fixes: editors keep a switched-off theme choice (stored key + `themeAvailable` / `chosenTheme`, forms send only a changed theme), opaque colours except the three translucent layers, replaced packages reach open screens (ETag re-check, board change signal), delete confirmation names the board only when it uses the theme
-  - [ ] The worked example theme imported and previewed on the classroom display
+  - ~~The worked example theme imported and previewed on the classroom display~~ **Closed as superseded, not done (S58a, 2026-12-28):** the Ocean example was deleted with the drawn themes (D-337). Its successor is `harbour`; trying the example theme on the classroom display stays in the open box "Real-device and people checks".
 - [x] S14g AI guidelines: `AGENTS.md`, `CLAUDE.md`, generated token table and the full theming guide (D-159)
   - The MCP theme tools came with S14h1 (`theme_schema`, `validate_theme`, `import_theme_draft`, `export_theme`; THEMING.md updated)
 - [x] S14c Groups drag-and-drop in the teacher editor and the classroom group screen, with tap and keyboard fallbacks (D-150): shared `ui/StudentDnd.tsx` (react-aria GridList + useDragAndDrop in the class or teacher language), "Not in a group" as a drop target, `grouping.move` to `UNPLACED`, `groupMove` sound, the sticky move bar removed; tests: server unplace, component tap and keyboard paths, e2e mouse drags in both editors, keyboard drag, the tap path on a phone, axe
@@ -354,7 +354,7 @@ Brief: `docs/design/2026-11-11-theme-engine.md`; decision D-166; no migration.
 - [x] Snow Day example package (`docs/examples/peppermint-snow-day.theme.json`), validated; THEMING section and guide note
 - [x] Tests at the real display sizes (1536×703 and 1536×864 at scale 1.25, 1920×1080), axe, focus, tap targets, ambient performance
 - [x] Review fixes: frames take no room on the board (same students box height and whole cards as the plain package at 1536×703 and 1536×864), scene visible below the grid, phone strip above the dock, ambient stops on a live reduced-motion change and caps its pixel ratio, badge frames keep the tier's size, scene sizes in the admin report, dialog frame docs
-- [ ] Seen on the real classroom display (owner)
+- ~~Seen on the real classroom display (owner)~~ **Closed as superseded, not done (S58a, 2026-12-28):** the drawn scenes, v1 frames and the canvas ambient are removed (D-338). The six picture themes have their own boxes for the owner's look (S57a to S57f).
 - [x] Found by the S17a review, not caused by themes: on a phone the classroom dock wraps into many rows and covers more than half of the screen (before S17a too); the scene strip now stands on it, but the dock itself needs a compact phone layout (done in S17b, D-168: one row that scrolls sideways, End lesson in view)
 - [x] Found by S17a's axe run of the whole lesson board, not caused by themes: the routine's stage chips were named "Go to stage N: …" while they show "N … Now" (axe `label-content-name-mismatch`); fixed 2026-11-11: the chips are named by their visible text (number, name, "Now"; a done stage reads "Done"), and the e2e axe checks no longer exempt them
 
@@ -374,7 +374,7 @@ Brief: `docs/design/2026-11-11-theme-engine.md` → S17b; decision D-168; after 
 - [x] Usability screen crawl, classroom area (where scenes, frames and ambient show), before (c3e66f8, the commit before S17b) and after the review fixes: the same 333 screens; spot-checked the dashboards at 1280×720, 1920×1080 and the 768 px tablet and the dock views: same visible class, same cut-off cue, no overlay on a control (the crawl has no phone size; the 375 px phone is covered by `e2e/theme-builtins.spec.ts`)
 - [x] Usability screen crawl of the other areas (teacher, admin, student, Super Speakers) before/after S17b (S22d, D-178): `npm run usability:screens` (teacher area, administration, student page, Super Speakers, AI tools pages, the 200 % text pass) on c3e66f8 (the commit before S17b) and on main at d0a2cce, each in its own checkout; 786 and 785 pictures, 785 compared pixel by pixel: 350 identical, 435 changed (101 of them in height). By area: teacher 250 of 356 changed, admin 95 of 236, student 34 of 111, Super Speakers 53 of 73, sign-in and help 0 of 6 (the 3 classroom pictures of the 200 % pass show the S17b scene). Every changed page reviewed side by side: the differences are run data (each run seeds new student ids, so generated avatars and their ring colours, invite user names, link QR codes, the demo history's notification order and clock times differ) or intended changes (S17b frames and achievement frame shapes, S17c avatar hat colours, S20a stacked Secret Students and assistant tables below 52rem, S20b Add evidence on goal cards, S20c the several-classes switch in the importer, S20d language fields, S21 guide screenshots and theme sample tiles). No scene, frame or ambient layer outside the classroom screen. One minor finding, listed in S22d; one picture of the 200 % pass (classroom positive card, Turkish) was not taken in the after run
 - [x] The review measured plain tones about 7 dB under `outputPeakDb` through Chromium's compressor (before S17b too): check the loudness model against a rendered chain (S21a, D-173: `e2e/sound-loudness.spec.ts` renders every event of the built-ins, Snow Day and every style at volume 80 and 100 in Chromium, with and without the soft ceiling; the 7 dB was a new compressor that had not settled, now the first sound waits 300 ms; oscillators started at 440 Hz for one block, fixed; 1 ms attack and a soft ceiling at −1 dBFS. S21a review: the model now follows the note envelopes and plays the noise samples (`playedPeak`), so it matches every cue, not only taps: measured 1.4 dB under to 0.65 dB over, taps within 0.25 dB, noise within 0.1 dB, both sides checked; nothing at −1 dBFS or above)
-- [ ] Seen on the real classroom display (owner)
+- ~~Seen on the real classroom display (owner)~~ **Closed as superseded, not done (S58a, 2026-12-28):** Animals and Classroom are deleted and Explorer was made again with pictures (D-337, D-331); the picture themes have their own boxes.
 - [ ] Heard on the classroom speakers (owner; also whether the Secret Student drum roll, about 12 dB under a tap, is loud enough under the reveal, D-173)
 
 ## S17c Avatars: frozen defaults, readability, picture picker (owner 2026-11-11)
@@ -727,9 +727,9 @@ The three built-in mascots (Compy, Fındık, Yıldız) become pictures; custom-p
 - [x] The old SVG mascot components and their drawing helpers are removed; `mascot-*` tokens stay and no longer recolour the pictures (D-306)
 - [x] Tests: `tests/client/mascot-pictures.test.tsx`, `tests/client/themes.test.tsx`, `tests/client/theme-engine.test.tsx`
 - [x] Linux visual baseline (`e2e/visual-baselines/linux/`) refreshed by the CI `visual_update` workflow after the push (only the win32 baselines were regenerated locally) (2026-12-25: the Linux set was refreshed on 2026-12-03 and 2026-12-25, and all 48 Linux pictures matched on `605205a4`)
-- [ ] Poses of one mascot share one crop (no jump when the pose changes): looked at in the contact sheet, not asserted by a test; the owner's visual check
-- [ ] Owner confirms the `mascot-*` decision (D-306) and the look of each mascot on his devices
-- [ ] Check on real devices (phone, classroom screen, hall board), light and dark
+- ~~Poses of one mascot share one crop (no jump when the pose changes)~~ **Closed as superseded, not done (S58a, 2026-12-28):** Fındık and Yıldız are deleted (D-337); the five poses of every remaining mascot are picture slots with one crop box (D-320, D-329).
+- ~~Owner confirms the `mascot-*` decision (D-306) and the look of each mascot on his devices~~ **Closed as superseded, not done (S58a, 2026-12-28):** D-306 is moot without SVG mascots (D-338), and two of the three mascots are deleted; the look of each picture theme has its own box.
+- ~~Check on real devices (phone, classroom screen, hall board), light and dark~~ **Closed as superseded, not done (S58a, 2026-12-28):** it was about the three old mascots; the real-device boxes of Theming 2 cover the six themes.
 
 ## S53 Avatar pictures: the elementary set replaces the drawn avatars (owner 2026-12-03)
 The creator stays; every part is now a picture layer from the owner's set. Decisions D-309 to D-314. Brief: [docs/design/2026-12-03-s53-avatar-pictures.md](design/2026-12-03-s53-avatar-pictures.md).
@@ -913,8 +913,11 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] The owner sees all six on the test site, at each level and with Simple look, before S58a starts ("matches or improves")
 
 **S58a Purge and SVG removal** (D-337 to D-339)
-- [ ] Purge migration (classes, hall board, packages, Assistant chat drafts) with one conditional audit row; offline cache dropped
-- [ ] `DEFAULT_THEME = 'explorer'`; recolour package schema; SVG path and v1 frames deleted; seeds; all baselines regenerated after looking at each diff
+- [x] Purge migration (classes, hall board, packages, Assistant chat drafts) with one conditional audit row; offline cache dropped; going back to an older build simulated (`tests/server/theme-purge.test.ts`, `migration-0056.test.ts`, `theme-rollback.test.ts`, `assistant-chat-themes.test.ts`, `tests/client/offline-classroom.test.ts`)
+- [x] `DEFAULT_THEME = 'explorer'`; recolour package schema with its warnings in EN and TR; SVG path and v1 frames deleted; seeds; the `harbour` example; the check for removed names in `npm run build`
+- [ ] All visual baselines regenerated after looking at each diff, Linux and Windows (new: `classroom-harbour-en` and the Simple look board; to delete: `classroom-animals-en`, `classroom-classroom-en`, `classroom-peppermint-snow-day-en`)
+- [ ] The full browser suite on the finished branch in one run, on Linux too (2026-12-28: every spec of it green on Windows, one file at a time)
+- [ ] Reviewed and on main (it goes out together with S58b, never alone)
 
 **S58b Switchover** (D-340, D-341) — Release 1
 - [ ] THEMING.md rewritten with the slice contract; AI theme tools on recolour packages; guides EN/TR
@@ -973,7 +976,7 @@ A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-re
 - [ ] Theme packages can carry pictures (mascot poses, illustrations, scene, decoration, pattern, frames, celebration art) and sound files; sound files and generated audio are tried (see the last box)
 - [ ] The in-app Assistant can call an image tool on the school's AI connection (prompts only, never student data), with its own school switch, off by default because it costs money
 - [ ] Bulletproof prompts and guides for LLMs: a fixed style guide per art slot, a reference picture so a theme's pictures match, hard bans, sound limits, a validator check-and-retry loop, tested on GPT, Claude and Gemini
-- [ ] Art path decided: converts every existing theme's art (the built-in themes and the imported packages and drafts on the servers; only one school uses themes today) to pictures, then removes the SVG-fragment art path completely (schema, validators, MCP and Assistant theme tools, docs, examples)
+- ~~Art path decided: converts every existing theme's art to pictures, then removes the SVG-fragment art path completely~~ **Closed as superseded, not done (S58a, 2026-12-28):** replaced by D-337: the old themes, packages and drafts are deleted, not converted. The SVG path itself is removed (D-338, S58a).
 - [ ] Sounds not decided: test LLM-written synthesised note cues (today's path) against generated audio files, then keep one or both
 
 ## Guided in-app tour (owner 2026-12-03)

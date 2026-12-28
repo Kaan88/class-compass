@@ -3,8 +3,7 @@
  * (section 4.1: level, edge, trim with its token, weight, opacity and offset, border, corner accent boxes,
  * side and size, counter pieces, expected picture slots, and the other definition fields), written once per theme folder as data (`src/client/themes/<key>/acceptance.ts`,
  * `export const acceptance: ThemeAcceptance`) and checked against the definition by
- * `tests/client/theme-builtins.test.tsx` and `e2e/theme-builtins.spec.ts` (data-driven). S56g adds the
- * five skeleton folders (`skeleton: true`); each S57 stage fills its theme's file and drops the flag.
+ * `tests/client/theme-builtins.test.tsx` and `e2e/theme-builtins.spec.ts` (data-driven).
  *
  * The two fields no theme may inherit from another (brief 4.1 and choice 12) are compared across the
  * registered themes when the caller passes `AcceptanceContext`: the description in English and Turkish
@@ -26,12 +25,10 @@ import type { ThemeDefinition } from './types.ts';
 export interface ThemeAcceptance {
   /** The theme key (the folder name). */
   key: string;
-  /** A registered but hidden skeleton (S56g): Calm, no pictures, a full validated palette. */
-  skeleton: boolean;
   level: DecoLevel;
   /** The accent the brief fixed (hex, case-insensitive). */
   accent: string;
-  /** Picture slots the theme must fill (every other slot stays empty: plain). Empty for a skeleton. */
+  /** Picture slots the theme must fill (every other slot stays empty: plain). */
   slots: readonly PictureSlot[];
   outline: {
     edge: OutlineEdge;
@@ -87,15 +84,10 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance, c
   const out: string[] = [];
   const say = (what: string, got: unknown, want: unknown) => out.push(`${acc.key}: ${what} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
   if (def.key !== acc.key) say('key', def.key, acc.key);
-  // Every WCAG pair and the accent hue rule, for skeletons too (S56g: a full, validated palette).
+  // Every WCAG pair and the accent hue rule.
   for (const f of contrastFailures(def.colors, def.avatar)) out.push(`${acc.key}: contrast ${f.pair} ${f.ratio} < ${f.min}`);
   for (const f of hueFailures(def.colors)) out.push(`${acc.key}: hue ${f.a}/${f.b} ${f.degrees}° < ${f.min}°`);
   if (def.colors.accent.toLowerCase() !== acc.accent.toLowerCase()) say('accent', def.colors.accent, acc.accent);
-  if (acc.skeleton) {
-    if (def.pictures) say('pictures of a skeleton', Object.keys(def.pictures), []);
-    if ((def.level ?? 'calm') !== 'calm') say('level of a skeleton', def.level, 'calm');
-    return out;
-  }
   if (def.level !== acc.level) say('level', def.level, acc.level);
   const filled = PICTURE_SLOTS.filter((s) => {
     const v = def.pictures?.[s];

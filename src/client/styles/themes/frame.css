@@ -1,10 +1,9 @@
 /*
- * Theming 2 engine: frames (S56b, D-324, D-325). Engine-drawn outline frames of the picture themes:
+ * Theming 2 engine: frames (S56b, D-324, D-325). Engine-drawn outline frames:
  * one path per big box and per dialog gives the clip of the surface, its shadow, the border and the trim;
- * the corner accent is the only frame picture. The v1 `cc-frame` rules stay in app.css until S58a deletes
- * them. Owned by S56b (brief 5.3).
+ * the corner accent is the only frame picture. Owned by S56b (brief 5.3).
  *
- * `data-cc-framed` (set by Board.tsx and ui/Dialog.tsx from Balanced on, never for a v1 theme) says that
+ * `data-cc-framed` (set by Board.tsx and ui/Dialog.tsx from Balanced on) says that
  * the box owns the surface. The layers (`ui/OutlineFrame.tsx`) are siblings behind the content; nothing
  * here clips, filters or transforms a box or its content.
  *
@@ -208,7 +207,7 @@
       display: none;
     }
   }
-  /* Phones: the edge only, as with the v1 frames (trim and corner are detail). */
+  /* Phones: the edge only (trim and corner are detail). */
   @media (max-width: 40rem) {
     .cc-outline__trim,
     .cc-outline__accent {
@@ -219,7 +218,7 @@
 
 /* The dock of a picture theme from Balanced on: as wide as its buttons and centred, with the scene on both
    sides. By the level, not by the scene: a theme without a scene picture gets it too, and Calm keeps the
-   full width. (The rules of app.css for `html[data-scene]` do the same for the v1 themes with a scene.) */
+   full width. (The rules of app.css for `html[data-scene]` do the same while a scene is drawn.) */
 @media (min-width: 64.01rem) {
   .cc-lesson-row[data-dock-row][data-dock-float] {
     justify-content: center;

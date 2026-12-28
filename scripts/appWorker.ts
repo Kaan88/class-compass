@@ -49,13 +49,7 @@ type BundleLike = Record<string, ChunkLike | AssetLike>;
 export const THEME_PRECACHE_LIMIT = 1.5 * 1024 * 1024;
 
 /**
- * The v1 mascots (S52, D-305): all of them, since Animal friends, Colourful classroom and packages draw them until S58a.
- * Compy's five poses are among them: they are Explorer's own pictures since S57a, and packages still borrow him.
- */
-const isV1Mascot = (source: string) => /(?:^|\/)src\/client\/themes\/(?:mascots\/[^/]+|explorer\/pictures\/mascot\.[a-z]+)\.webp$/u.test(source.replace(/\\/gu, '/'));
-
-/**
- * The theme pictures installed with the worker (S56e, D-329): the v1 mascots, and of every built-in picture
+ * The theme pictures installed with the worker (S56e, D-329): of every built-in
  * theme the critical set (scene, pattern, corner accent, idle mascot), because a class may change theme while
  * offline. The other pictures of the theme in use are fetched by the page whenever a worker takes control
  * (`useKeepPictures`), and the ones already cached live on in the next build's cache (`themePictureList`).
@@ -69,8 +63,9 @@ export function themePrecache(bundle: BundleLike): string[] {
     if (f.type !== 'asset') continue;
     const sources = f.originalFileNames ?? [];
     const critical = sources.some((s) => (PICTURE_BUDGETS.criticalSlots as readonly PictureSlot[]).includes(themePictureOf(s)?.slot as PictureSlot));
-    if (critical) bytes += f.source?.length ?? 0;
-    if (critical || sources.some(isV1Mascot)) files.push(f.fileName);
+    if (!critical) continue;
+    bytes += f.source?.length ?? 0;
+    files.push(f.fileName);
   }
   if (bytes > THEME_PRECACHE_LIMIT) throw new Error(`appWorker: the themes' critical pictures are ${Math.ceil(bytes / 1024)} KB together, over the precache limit of ${THEME_PRECACHE_LIMIT / 1024} KB (D-329)`);
   return files;
@@ -95,7 +90,7 @@ export function inlinedPictures(bundle: BundleLike): string[] {
 
 const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 /**
- * Hashed built avatar layer pictures (S53, D-309): built from `src/client/avatars/layers/`, like the mascots.
+ * Hashed built avatar layer pictures (S53, D-309): built from `src/client/avatars/layers/`.
  * All 253 (including the S55 backpack straps) are precached: the classroom board draws every child's avatar, a part
  * a child picks later may be any of them, and a layer missing offline would leave a hole in an avatar.
  */

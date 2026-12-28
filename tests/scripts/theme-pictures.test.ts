@@ -19,7 +19,6 @@ import {
 import { isThemeWebp, slotFileName, slotOfFile, themePictureOf } from '../../scripts/themePictureFiles.ts';
 import { appWorkerPlugin, THEME_PRECACHE_LIMIT } from '../../scripts/appWorker.ts';
 import { THEMES } from '../../src/client/themes/registry.ts';
-import { isSkeletonTheme } from '../../src/shared/themes.ts';
 import { PICTURE_BUDGETS, PICTURE_SLOTS, SLOTS, type PictureSlot, type SlotSpec } from '../../src/shared/themePackage/slots.ts';
 import { MASCOT_POSES } from '../../src/shared/themePackage/tokens.ts';
 import viteConfig from '../../vite.config.ts';
@@ -114,7 +113,7 @@ describe('committed theme pictures (S56e, D-329, D-320)', () => {
   it('every finished picture theme draws each of its files in the slot the file is named for, and leaves none out (S57f review)', async () => {
     // Swapped counter pieces would show the class a wrong count; a sprite left out of `pictures.ts` would never be seen.
     const committed = await committedPictures();
-    const finished = Object.values(THEMES).filter((d) => d.pictures && !isSkeletonTheme(d.key));
+    const finished = Object.values(THEMES);
     expect(finished.length).toBeGreaterThanOrEqual(5);
     for (const def of finished) {
       for (const [slot, src] of Object.entries(def.pictures!)) {

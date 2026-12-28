@@ -7,7 +7,6 @@ const WITHOUT_ART: readonly PictureSlot[] = ['illustration.lockScreen', 'illustr
 
 export const acceptance: ThemeAcceptance = {
   key: 'deepsea',
-  skeleton: false,
   level: 'full',
   accent: '#14647b',
   slots: (Object.keys(SLOTS) as PictureSlot[]).filter((s) => !WITHOUT_ART.includes(s)),

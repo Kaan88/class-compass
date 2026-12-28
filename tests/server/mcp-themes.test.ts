@@ -2,28 +2,28 @@
  * Theme authoring over MCP (S16b, D-164): the example packages are resources, Markdown resources carry
  * classcompass:// links instead of dead repository links, export_theme returns built-in themes for
  * teachers and administrators (the same package as Admin → Themes → Export), preview_theme gives the
- * contrast table, the resolved colours and the art fallback, and the server instructions point at the
+ * contrast table and the resolved colours, and the server instructions point at the
  * guide. Fictional data only.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { customThemes } from '../../src/server/db/schema.ts';
 import { ASSISTANT_RESULT_MAX, assistantTools, THEMING_PARTS } from '../../src/server/modules/mcp/assistant.ts';
 import { exampleKeys, linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
-import { SELECTABLE_THEME_KEYS, SKELETON_KEYS, THEME_KEYS } from '../../src/shared/themes.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
 import { makeSoundPack } from '../../src/shared/themePackage/sound.ts';
+import { ACHIEVEMENT_FRAMES } from '../../src/shared/themePackage/engine.ts';
+import { OUTLINE_EDGES, OUTLINE_TRIMS } from '../../src/shared/themePackage/frame.ts';
+import { DECO_LEVELS } from '../../src/shared/themePackage/slots.ts';
 import { COLOR_TOKENS, SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 import { CUSTOM_CUES, CUSTOM_SOUNDS, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
-
-// One key is always a hidden skeleton here, also once S57 has finished them all (tests/theme-state.ts).
-vi.mock('../../src/shared/themes.ts', async (load) => (await import('../theme-state.ts')).themeState(await load(), 'popstage', 'skeleton'));
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const example = (key: string) => JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', `${key}.theme.json`), 'utf8')) as Record<string, any>;
@@ -46,7 +46,7 @@ afterAll(async () => env.app.close());
 describe('theme examples as resources (D-164)', () => {
   it('lists and reads every docs/examples package', async () => {
     const list = (await teacher.rpc('resources/list')).result.resources as Array<{ uri: string; mimeType: string }>;
-    for (const key of ['ocean', ...THEME_KEYS]) {
+    for (const key of ['harbour', ...THEME_KEYS]) {
       const uri = `classcompass://themes/examples/${key}`;
       expect(list.find((r) => r.uri === uri)?.mimeType, uri).toBe('application/json');
       const read = (await teacher.rpc('resources/read', { uri })).result.contents[0];
@@ -56,13 +56,13 @@ describe('theme examples as resources (D-164)', () => {
 
   it('serves THEMING.md with links rewritten to resources; the file in git keeps its relative links', async () => {
     const text = (await teacher.rpc('resources/read', { uri: 'classcompass://docs/theming' })).result.contents[0].text as string;
-    expect(text).toContain('](classcompass://themes/examples/ocean)');
+    expect(text).toContain('](classcompass://themes/examples/harbour)');
     expect(text).toContain('](classcompass://themes/package-schema)');
     expect(text).not.toMatch(/\]\((?:examples\/|theme-package\.schema\.json|\.\.\/AGENTS\.md|EXTENDING\.md)/u);
     expect(text).toContain('(repository file AGENTS.md, not available here)');
     expect(text).toContain('(repository file docs/EXTENDING.md, not available here)');
     const file = readFileSync(join(ROOT, 'docs', 'THEMING.md'), 'utf8');
-    expect(file).toContain('](examples/ocean.theme.json)');
+    expect(file).toContain('](examples/harbour.theme.json)');
   });
 
   it('rewrites links between guides and turns pictures into text', async () => {
@@ -76,44 +76,39 @@ describe('theme examples as resources (D-164)', () => {
     expect(linkDocs('[a](https://example.org/x) [b](#top) [c](admin.md#themes) [d](nope.md)', 'guides/en/x.md')).toBe(
       '[a](https://example.org/x) [b](#top) [c](classcompass://guides/en/admin#themes) d (repository file docs/guides/en/nope.md, not available here)',
     );
-    expect(resourceUriOf('examples/ocean.theme.json')).toBe('classcompass://themes/examples/ocean');
+    expect(resourceUriOf('examples/harbour.theme.json')).toBe('classcompass://themes/examples/harbour');
     expect(resourceUriOf('examples/missing.theme.json')).toBeNull();
   });
 });
 
-describe('hidden skeletons and the AI tools (S56g, D-321)', () => {
-  it('there is a hidden skeleton to test', () => {
-    expect(SKELETON_KEYS).toContain('popstage');
-    expect(SELECTABLE_THEME_KEYS).not.toContain('popstage');
-  });
-
-  it('theme_schema, its enums and the tool descriptions never offer a skeleton key', async () => {
+describe('the built-in keys and the AI tools (S58a, D-337)', () => {
+  it('theme_schema and its base enum name the six themes; no tool offers a removed theme or an old field', async () => {
     const r = await teacher.call('theme_schema', {});
-    expect(r.data.builtInThemes).toEqual([...SELECTABLE_THEME_KEYS]);
-    expect(r.data.schema.properties.base.enum).toEqual([...SELECTABLE_THEME_KEYS]);
-    expect(r.data.schema.properties.sets.properties.mascotFrom.enum).toEqual([...SELECTABLE_THEME_KEYS]);
-    const tools = JSON.stringify((await teacher.rpc('tools/list')).result.tools);
-    const chat = JSON.stringify([...assistantTools('teacher'), ...assistantTools('admin')].map((t) => [t.name, t.description, z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' })]));
-    for (const k of SKELETON_KEYS) for (const text of [tools, chat]) expect(new RegExp(`\\b${k}\\b`, 'u').test(text), k).toBe(false);
+    expect(r.data.builtInThemes).toEqual([...THEME_KEYS]);
+    expect(r.data.schema.properties.base.enum).toEqual([...THEME_KEYS]);
+    for (const field of ['art', 'scene', 'frame', 'ambient', 'mascotName', 'decoOpacity']) expect(r.data.schema.properties, field).not.toHaveProperty(field);
+    expect(r.data.schema.properties.sets.properties).not.toHaveProperty('mascotFrom');
+    const chat = [...assistantTools('teacher'), ...assistantTools('admin')].map((t) => [t.name, t.description, z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' })]);
+    const themeTools = (list: Array<{ name: string }>) => JSON.stringify(list.filter((t) => /theme|theming/u.test(t.name)));
+    const tools = themeTools((await teacher.rpc('tools/list')).result.tools);
+    expect(tools).toContain('strawberry-milk');
+    for (const text of [tools, JSON.stringify(chat.filter(([name]) => /theme|theming/u.test(String(name))))]) expect(text).not.toMatch(/'animals'|"animals"|ocean|peppermint|mascotFrom/u);
   });
 
-  it('a skeleton is not exported and is refused as a base; its example resource says it is a skeleton', async () => {
-    const list = (await teacher.rpc('resources/list')).result.resources as Array<{ uri: string; title: string; description: string }>;
-    for (const key of SKELETON_KEYS) {
+  it('a removed theme is not exported and is refused as a base, with the six that are there', async () => {
+    for (const key of ['animals', 'classroom']) {
       for (const c of [teacher, admin]) expect((await c.call('export_theme', { key })).isError, key).toBe(true);
-      const bad = await teacher.call('validate_theme', { package: { ...example('ocean'), base: key } });
-      expect(bad.data.report.errors.map((e: { path: string }) => e.path), key).toContain('base');
-      const res = list.find((x) => x.uri === `classcompass://themes/examples/${key}`)!;
-      expect(`${res.title} ${res.description}`, key).toMatch(/skeleton/iu);
+      const bad = await teacher.call('validate_theme', { package: { ...example('harbour'), base: key } });
+      expect(bad.data.report.errors).toEqual([expect.objectContaining({ code: 'BASE_REMOVED', path: 'base' })]);
+      expect(bad.data.report.errors[0].message).toContain(THEME_KEYS.join(', '));
     }
   });
 
-  it('the Assistant does not hand out a skeleton example', async () => {
+  it('the Assistant hands out the examples that exist: the six themes and harbour', async () => {
     const guide = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
-    // A theme an S57 stage finishes joins the list by itself.
-    const offered = exampleKeys().filter((k) => !(SKELETON_KEYS as readonly string[]).includes(k));
-    expect(offered).toEqual(expect.arrayContaining(['explorer', 'ocean', 'peppermint-snow-day']));
-    for (const key of SKELETON_KEYS) await expect(Promise.resolve().then(() => guide.run({} as never, { part: 'example', exampleKey: key }))).rejects.toThrow(new RegExp(`Examples: ${offered.join(', ')}$`, 'u'));
+    expect([...exampleKeys()].sort()).toEqual([...THEME_KEYS, 'harbour'].sort());
+    expect(await guide.run({} as never, guide.input.parse({ part: 'example' }))).toEqual(example('harbour'));
+    await expect(Promise.resolve().then(() => guide.run({} as never, { part: 'example', exampleKey: 'animals' }))).rejects.toThrow(/Examples: .*harbour/u);
   });
 
   it('the theming guide parts still fit one Assistant result', async () => {
@@ -133,7 +128,7 @@ describe('hidden skeletons and the AI tools (S56g, D-321)', () => {
 describe('export_theme of a built-in theme (D-164)', () => {
   it('teachers and administrators get the same package as Admin → Themes → Export', async () => {
     for (const c of [teacher, admin]) {
-      for (const key of SELECTABLE_THEME_KEYS) {
+      for (const key of THEME_KEYS) {
         const r = await c.call('export_theme', { key });
         expect(r.isError, r.text).toBe(false);
         expect(r.data.package).toEqual(example(key));
@@ -150,8 +145,8 @@ describe('export_theme of a built-in theme (D-164)', () => {
 });
 
 describe('preview_theme (D-164)', () => {
-  it('gives every contrast pair, the resolved colours with their source and the art fallback', async () => {
-    const pkg = example('ocean');
+  it('gives every contrast pair, and the resolved colours with their source', async () => {
+    const pkg = example('harbour');
     delete pkg.colors.accent;
     const r = await teacher.call('preview_theme', { package: pkg });
     expect(r.isError, r.text).toBe(false);
@@ -163,15 +158,13 @@ describe('preview_theme (D-164)', () => {
     expect(r.data.colors.find((c: { token: string }) => c.token === 'print-ink').source).toBe('fixed');
     expect(r.data.contrast).toHaveLength(CONTRAST_PAIRS.length);
     for (const p of r.data.contrast) expect(p.pass).toBe(p.ratio >= p.min);
-    expect(r.data.art.mascot.every((m: { source: string }) => m.source === (pkg.art?.mascot ? 'package' : 'base'))).toBe(true);
-    expect(r.data.art.illustrations).toHaveLength(6);
+    expect(r.data).not.toHaveProperty('art');
   });
 
-  it('a built-in example passes every pair and takes all art from its base', async () => {
+  it('a built-in example passes every pair', async () => {
     const r = await teacher.call('preview_theme', { package: JSON.stringify(example('explorer')) });
     expect(r.data.report.ok).toBe(true);
     expect(r.data.contrast.every((p: { pass: boolean }) => p.pass)).toBe(true);
-    expect(r.data.art.decoration).toBe('base');
     expect(r.data.avatars.big.pass && r.data.avatars.small.pass).toBe(true);
   });
 
@@ -188,53 +181,42 @@ describe('preview_theme (D-164)', () => {
 });
 
 describe('theme engine fields over MCP (S17a, D-166)', () => {
-  it('theme_schema exposes scene, frame, ambient and sets with their presets', async () => {
+  it('theme_schema exposes level, outline and sets with their presets', async () => {
     const r = await teacher.call('theme_schema', {});
     expect(r.isError, r.text).toBe(false);
     const props = r.data.schema.properties as Record<string, any>;
-    for (const k of ['scene', 'frame', 'ambient', 'sets']) expect(props[k], k).toBeDefined();
-    const text = JSON.stringify(props);
-    for (const preset of ['snowDrift', 'scallop', 'torn', 'candyStripe', 'garland', 'lights', 'stitched', 'pencil', 'holly', 'compass', 'leaf', 'snowfall', 'leaves', 'snowflake', 'ornament', 'shield', 'bottomStrip'])
-      expect(text, preset).toContain(`"${preset}"`);
-    expect(r.data.schema.required).not.toContain('scene');
+    const text = JSON.stringify([props.level, props.outline, props.sets]);
+    for (const preset of [...DECO_LEVELS, ...OUTLINE_EDGES, ...OUTLINE_TRIMS, ...ACHIEVEMENT_FRAMES]) expect(text, preset).toContain(`"${preset}"`);
+    for (const k of ['level', 'outline', 'sets']) expect(r.data.schema.required, k).not.toContain(k);
   });
 
-  it('validate_theme accepts the Snow Day example and reports its scene', async () => {
-    const r = await teacher.call('validate_theme', { package: example('peppermint-snow-day') });
-    expect(r.isError, r.text).toBe(false);
-    expect(r.data.report.ok).toBe(true);
-    expect(r.data.report.stats).toMatchObject({ sceneLayers: 3 });
-    expect(r.data.report.stats.sceneNodes).toBeGreaterThan(0);
-  });
-
-  it('validate_theme rejects unknown presets, raw colours and over-limit scenes', async () => {
+  it('validate_theme rejects unknown presets, raw colours and unknown fields; old fields are left out with a warning', async () => {
     const bad = (patch: (p: Record<string, any>) => void) => {
-      const p = example('peppermint-snow-day');
+      const p = example('harbour');
       patch(p);
       return p;
     };
     const cases: Array<[string, Record<string, any>]> = [
-      ['frame.edge', bad((p) => (p.frame.edge = 'icicles'))],
-      ['frame.trimColors', bad((p) => (p.frame.trimColors = ['#ff0000', 'surface']))],
-      ['frame.snowColor', bad((p) => (p.frame.snowColor = 'red;}body{color:red'))],
-      ['ambient.preset', bad((p) => (p.ambient.preset = 'confetti'))],
-      ['ambient.density', bad((p) => (p.ambient.density = 500))],
+      ['outline.edge', bad((p) => (p.outline.edge = 'icicles'))],
+      ['outline.trim.token', bad((p) => (p.outline.trim.token = '#ff0000'))],
+      ['outline.border.token', bad((p) => (p.outline.border.token = 'red;}body{color:red'))],
+      ['level', bad((p) => (p.level = 'loud'))],
       ['sets.avatarFamiliesFirst', bad((p) => (p.sets.avatarFamiliesFirst = ['dragons']))],
-      ['scene.layers', bad((p) => (p.scene.layers = [...p.scene.layers, p.scene.layers[0]]))],
-      ['scene.layers.0.viewBox', bad((p) => (p.scene.layers[0].viewBox = '0 0 -5 10'))],
+      ['', bad((p) => (p.pictures = {}))],
     ];
     for (const [path, pkg] of cases) {
       const r = await teacher.call('validate_theme', { package: pkg });
       expect(r.data.report.ok, path).toBe(false);
-      expect(r.data.report.errors.map((e: { path: string }) => e.path).some((p: string) => p.startsWith(path)), `${path}: ${JSON.stringify(r.data.report.errors)}`).toBe(true);
+      expect(r.data.report.errors.some((e: { path: string }) => e.path.startsWith(path)), `${path}: ${JSON.stringify(r.data.report.errors)}`).toBe(true);
     }
-    const svg = await teacher.call('validate_theme', { package: bad((p) => (p.scene.layers[1].art = "<rect x='0' y='0' width='10' height='10' style='fill:red'/>")) });
-    expect(svg.data.report.errors[0]).toMatchObject({ code: 'SVG', path: 'scene.layers.1.art' });
+    const old = await teacher.call('validate_theme', { package: bad((p) => Object.assign(p, { art: {}, ambient: { preset: 'snowfall' } })) });
+    expect(old.data.report.ok).toBe(true);
+    expect(old.data.report.warnings.map((w: { code: string }) => w.code)).toEqual(['ART_DROPPED', 'AMBIENT_DROPPED']);
   });
 
   // S21a (D-173): avatar eyes and mouths on every avatar colour and skin tone.
   it('validate_theme reports avatar faces lost on a dark body; preview_theme shows the worst body', async () => {
-    const pkg = example('ocean');
+    const pkg = example('harbour');
     pkg.colors['avatar-white'] = '#8a90a0';
     pkg.colors['avatar-navy'] = '#4a5aa0';
     const r = await teacher.call('validate_theme', { package: pkg });
@@ -248,36 +230,24 @@ describe('theme engine fields over MCP (S17a, D-166)', () => {
     expect(p.data.avatars.features.worstBody).toMatchObject({ min: 3, pass: false });
     expect(r.data.report.errors.map((e: { params?: { bg?: string } }) => e.params?.bg)).toContain(p.data.avatars.features.worstBody.body);
     expect(p.data.avatars.features.inkOnRim.pass).toBe(true);
-    const fine = await teacher.call('preview_theme', { package: example('ocean') });
+    const fine = await teacher.call('preview_theme', { package: example('harbour') });
     expect(fine.data.avatars.features.worstBody.pass).toBe(true);
     expect(fine.data.avatars.features.inkOnRim.pass).toBe(true);
   });
 
-  it('preview_theme fills in the engine defaults and the derived scene-scrim', async () => {
-    const pkg = example('peppermint-snow-day');
+  it('preview_theme fills in the level and outline of the base and the derived scene-scrim', async () => {
+    const pkg = example('harbour');
+    for (const k of ['level', 'outline', 'sets']) delete pkg[k];
     delete pkg.colors['scene-scrim'];
-    pkg.frame = { edge: 'scallop' };
     const r = await teacher.call('preview_theme', { package: pkg });
     expect(r.isError, r.text).toBe(false);
     expect(r.data.report.ok).toBe(true);
     expect(r.data.report.warnings.map((w: { code: string }) => w.code)).toContain('SCRIM_DEFAULT');
     expect(r.data.colors.find((c: { token: string }) => c.token === 'scene-scrim')).toEqual({ token: 'scene-scrim', value: pkg.colors.surface, source: 'derived' });
-    expect(r.data.engine.frame).toEqual({
-      edge: 'scallop',
-      trim: 'none',
-      corners: 'none',
-      apply: ['boardBoxes', 'studentCards', 'topBar'],
-      trimOn: ['routine', 'core.timer'],
-      snowColor: 'surface',
-      trimColors: ['accent', 'surface'],
-      cornerColors: ['border'],
-    });
-    expect(r.data.engine.scene.layers).toHaveLength(3);
-    expect(r.data.engine.scene.layers.every((l: { elements: number | null }) => typeof l.elements === 'number')).toBe(true);
-    expect(r.data.engine.ambient).toMatchObject({ preset: 'snowfall', speed: 'slow' });
-    expect(r.data.engine.sets).toMatchObject({ achievementFrame: 'snowflake', mascotFrom: null });
-    const plain = await teacher.call('preview_theme', { package: example('ocean') });
-    expect(plain.data.engine).toEqual({ scene: null, frame: null, ambient: null, sets: null });
+    const base = example('deepsea');
+    expect(r.data.engine).toEqual({ level: { value: base.level, source: 'base' }, outline: { value: base.outline, source: 'base' }, sets: null });
+    const own = example('harbour');
+    expect((await teacher.call('preview_theme', { package: own })).data.engine).toEqual({ level: { value: own.level, source: 'package' }, outline: { value: own.outline, source: 'package' }, sets: own.sets });
   });
 
   // S17b (D-168): sound styles over MCP.
@@ -288,37 +258,38 @@ describe('theme engine fields over MCP (S17a, D-166)', () => {
     expect(style.enum).toEqual(['tones', 'bells', 'marimba', 'chimes', 'musicBox']);
     expect(String(style.description)).toContain('musicBox');
     for (const s of ['tones', 'bells', 'marimba', 'chimes', 'musicBox']) {
-      const pkg = example('ocean');
+      const pkg = example('harbour');
       pkg.sounds.style = s;
       const ok = await teacher.call('validate_theme', { package: pkg });
       expect(ok.data.report.ok, s).toBe(true);
     }
-    const pkg = example('ocean');
+    const pkg = example('harbour');
     pkg.sounds.style = 'kazoo';
     const bad = await teacher.call('validate_theme', { package: pkg });
     expect(bad.data.report.ok).toBe(false);
     expect(bad.data.report.errors.map((e: { path: string }) => e.path)).toContain('sounds.style');
   });
 
-  it('preview_theme names the sound style; the Snow Day example rings bells, the built-ins their own styles', async () => {
-    expect((await teacher.call('preview_theme', { package: example('peppermint-snow-day') })).data.soundStyle).toBe('bells');
-    expect((await teacher.call('preview_theme', { package: example('ocean') })).data.soundStyle).toBe('tones');
-    const expected = { explorer: 'marimba', animals: 'musicBox', classroom: 'chimes' } as const;
-    for (const key of ['explorer', 'animals', 'classroom'] as const) {
+  it('preview_theme names the sound style; the Harbour example rings bells, the built-ins their own styles', async () => {
+    expect((await teacher.call('preview_theme', { package: example('harbour') })).data.soundStyle).toBe('bells');
+    const plain = { ...example('harbour').sounds };
+    delete plain.style;
+    expect((await teacher.call('preview_theme', { package: { ...example('harbour'), sounds: plain } })).data.soundStyle).toBe('tones');
+    for (const key of THEME_KEYS) {
       const back = await teacher.call('export_theme', { key });
-      expect(back.data.package.sounds.style, key).toBe(expected[key]);
+      expect(back.data.package.sounds.style, key).toBe(example(key).sounds.style);
     }
+    expect(example('explorer').sounds.style).toBe('marimba');
   });
 
   it('import_theme_draft keeps the new fields (administrators)', async () => {
-    const pkg = example('peppermint-snow-day');
-    pkg.key = 'mcp-snow-draft';
+    const pkg = example('harbour');
+    pkg.key = 'mcp-harbour-draft';
     const r = await admin.call('import_theme_draft', { package: pkg });
     expect(r.isError, r.text).toBe(false);
     expect(r.data.status).toBe('draft');
-    const back = await admin.call('export_theme', { key: 'mcp-snow-draft' });
-    expect(back.data.package.scene.layers).toHaveLength(3);
-    expect(back.data.package.frame).toEqual(pkg.frame);
+    const back = await admin.call('export_theme', { key: 'mcp-harbour-draft' });
+    expect(back.data.package).toEqual(pkg);
   });
 });
 
@@ -330,7 +301,7 @@ describe('custom sounds over MCP (S58a, THM-7)', () => {
   };
 
   it('a teacher’s draft keeps every sound parameter and cue through validate, preview, storage, approval and export; a copy imports the same', async () => {
-    const pkg = { ...withCustomSounds(example('ocean')), key: 'mcp-own-sounds' };
+    const pkg = { ...withCustomSounds(example('harbour')), key: 'mcp-own-sounds' };
     const author = new Mcp(env, (await makeToken(school.teacherA, { scopes: ['themes:draft'], name: 'Sounds' })).secret);
     await author.init();
     const checked = await author.call('validate_theme', { package: pkg });
@@ -367,7 +338,7 @@ describe('custom sounds over MCP (S58a, THM-7)', () => {
   });
 
   it.each(OVER_LIMIT)('$event: a cue with "$kind" is named by validate_theme and preview_theme and never saved', async ({ event, kind, notes }) => {
-    const pkg = { ...withCustomSounds(example('ocean'), { event, notes }), key: 'mcp-too-much' };
+    const pkg = { ...withCustomSounds(example('harbour'), { event, notes }), key: 'mcp-too-much' };
     const { report } = (await admin.call('validate_theme', { package: pkg })).data;
     expect(report.errors).toEqual([expect.objectContaining({ code: 'SOUND', path: `sounds.overrides.${event}`, params: expect.objectContaining({ event, kind }) })]);
     const cues = (await admin.call('preview_theme', { package: pkg })).data.cues as Array<{ event: string; pass: boolean }>;
@@ -378,7 +349,7 @@ describe('custom sounds over MCP (S58a, THM-7)', () => {
   });
 
   it('a silent package and sounds that do not pass the schema have no cues', async () => {
-    const cuesOf = async (sounds: unknown) => (await teacher.call('preview_theme', { package: { ...example('ocean'), sounds } })).data.cues;
+    const cuesOf = async (sounds: unknown) => (await teacher.call('preview_theme', { package: { ...example('harbour'), sounds } })).data.cues;
     expect(await cuesOf(null)).toEqual([]);
     expect(await cuesOf({ ...CUSTOM_SOUNDS, style: 'kazoo' })).toEqual([]);
   });

@@ -8,7 +8,7 @@ import { customThemesVersion, subscribeCustomThemes } from '../themes/registry.t
 import { Button } from './Button.tsx';
 import { Alert } from './Feedback.tsx';
 import { IconCheck } from './icons.tsx';
-import { Mascot, ThemeDecoration, ThemeIllustration } from './Mascot.tsx';
+import { Mascot, ThemeIllustration } from './Mascot.tsx';
 import { CounterBar, StudentCard } from './Students.tsx';
 
 /** i18n key of a built-in theme's name (every built-in theme has one, test-enforced). Imported themes: `useThemeName`. */
@@ -29,8 +29,8 @@ export function ThemeNameLabel({ theme, switchedOff = false }: { theme: ThemeKey
 const SAMPLE = { id: 'sample-student-1', fullName: 'Ada Yıldız' };
 
 /**
- * One of a picture theme's own pictures in the corner of its picker tile (S57b): the corner accent, or a crop of its
- * scene when it has none. Clear of the name (base.css keeps the room); a drawn (v1) theme has `ThemeDecoration` there.
+ * One of the theme's own pictures in the corner of its picker tile (S57b): the corner accent, or a crop of its
+ * scene when it has none. Clear of the name (base.css keeps the room).
  */
 function CornerPicture({ theme }: { theme: ThemeKey }) {
   const def = themeOf(theme);
@@ -49,7 +49,6 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
   const labels = useThemeLabels(def);
   return (
     <ThemeProvider theme={def.key} className="cc-preview" testId={`theme-preview-${def.key}`}>
-      <ThemeDecoration size={compact ? 90 : 140} />
       {compact ? <CornerPicture theme={def.key} /> : null}
       <div className="cc-row">
         <Mascot size={compact ? 48 : 72} pose={compact ? 'idle' : 'cheer'} />
@@ -76,8 +75,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
 /**
  * Theme choice as a radio group; each option shows a small live preview. Lists every built-in theme
  * and the school's enabled imported themes (S14g, D-158). `switchedOff`: `value` cannot be used now (an
- * imported theme that is not enabled, or a hidden skeleton's key with no imported theme stored under it,
- * S56g); no option is checked and a note says the default is shown (choosing an option replaces it).
+ * imported theme that is not enabled, or a removed theme's key); no option is checked and a note says the default is shown (choosing an option replaces it).
  */
 export function ThemePicker({ value, onChange, label, switchedOff = false }: { value: ThemeKey; onChange: (t: ThemeKey) => void; label: string; switchedOff?: boolean }) {
   const { t } = useI18n();

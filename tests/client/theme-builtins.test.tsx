@@ -1,117 +1,53 @@
 // @vitest-environment jsdom
 /**
- * Built-in themes remade and sound styles (S17b, D-168; THM-2, THM-3, THM-5, UX-6):
- * - Animals and Classroom carry the brief's scene, frame, ambient, sets and sound style; Explorer, a picture
- *   theme since S57a (D-331), keeps its sets and sounds and has no v1 scene, frame or ambient;
- * - their scenes are tokens only and within the package scene limits (same sanitiser);
+ * Built-in themes and sound styles (S17b, D-168; S57, D-320; THM-2, THM-3, THM-5, UX-6):
+ * - each theme has the sets and the sound style its brief chose, and matches its acceptance data;
  * - sound styles: app-defined partials whose gains add up to 1, every built-in and every style passes
  *   the existing sound limits, the SoundManager plays a styled note as sines that end with the note
  *   and, rendered from what it schedules, really peak at the note's gain (so the tap of every built-in
- *   and of Snow Day is within −12..−6 dBFS at volume 80), the schema accepts the five styles only;
- * - frame shapes are drawn in CSS pixels: more motifs on a wider box, never wider ones (no stretching).
+ *   and of the example package is within −12..−6 dBFS at volume 80), the schema accepts the five styles only.
  * Fictional data only.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cleanup, render } from '@testing-library/react';
-import { createElement, type ComponentType } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ThemeProvider } from '../../src/client/themes/index.tsx';
-import { definitionFromPackage, registerThemePackage } from '../../src/client/themes/custom.tsx';
-import { removeCustomTheme, THEMES } from '../../src/client/themes/registry.ts';
+import { THEMES } from '../../src/client/themes/registry.ts';
 import { SoundManager, type AudioContextLike } from '../../src/client/themes/soundManager.ts';
-import { driftPath, FrameOverlay, scallopPath, tornPaths } from '../../src/client/ui/Frame.tsx';
 import { outputPeakDb, SOUND_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { makeSoundPack, notePartials, partialsPeak, soundPackProblems, SOUND_VOICES } from '../../src/shared/themePackage/sound.ts';
-import { COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type ToneNote } from '../../src/shared/themePackage/tokens.ts';
-import { drawnKey, isSkeletonTheme, SKELETON_KEYS } from '../../src/shared/themes.ts';
-import { parseSceneSvg, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
+import { SOUND_EVENTS, SOUND_STYLES, type ToneNote } from '../../src/shared/themePackage/tokens.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const example = (key: string) => JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', `${key}.theme.json`), 'utf8')) as Record<string, any>;
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
-describe('built-in themes remade with the engine (S17b, D-168)', () => {
-  it('each v1 built-in theme has the scene, frame, ambient, sets and sound style the brief chose', () => {
-    const want = {
-      animals: { edge: 'none', trim: 'garland', corners: 'leaf', ambient: 'leaves', frame: 'classic', first: ['animals', 'sea'], style: 'musicBox' },
-      classroom: { edge: 'scallop', trim: 'pencil', corners: 'star', ambient: undefined, frame: 'star', first: ['robots', 'space'], style: 'chimes' },
-    } as const;
-    for (const [key, w] of Object.entries(want)) {
-      const def = THEMES[key as keyof typeof THEMES];
-      expect(def.scene?.layers.length, key).toBeGreaterThanOrEqual(2);
-      expect(def.scene?.smallScreens, key).toBe('bottomStrip');
-      expect(def.frame, key).toMatchObject({ edge: w.edge, trim: w.trim, corners: w.corners, trimOn: ['routine', 'core.timer'] });
-      expect(def.ambient?.preset, key).toBe(w.ambient);
-      expect(def.sets, key).toMatchObject({ achievementFrame: w.frame, avatarFamiliesFirst: w.first });
-      expect(def.soundParams?.style, key).toBe(w.style);
-      for (const e of SOUND_EVENTS) for (const n of def.sounds![e]) expect(n.voice, `${key} ${e}`).toBe(n.type === 'noise' ? undefined : w.style);
-    }
-    expect(THEMES.animals.ambient).toMatchObject({ speed: 'slow' });
-  });
-
-  it('Explorer is a picture theme now: its sets and marimba stay, nothing of the v1 engine is left (S57a, D-331)', () => {
+describe('built-in themes (S17b, S57)', () => {
+  it('Explorer keeps its sets and marimba, with its own scene and frame (S57a, D-331)', () => {
     const def = THEMES.explorer;
-    expect([def.scene, def.frame, def.ambient]).toEqual([undefined, undefined, undefined]);
-    expect(def.pictures?.['scene.back']).toBeTruthy();
+    expect(def.pictures['scene.back']).toBeTruthy();
     expect(def.outline).toMatchObject({ edge: 'deckled', trim: { preset: 'stitched' }, cornerAccent: { boxes: ['routine'], side: 'left' } });
     expect(def.sets).toMatchObject({ achievementFrame: 'shield', avatarFamiliesFirst: ['space', 'animals'] });
     expect(def.soundParams?.style).toBe('marimba');
     for (const e of SOUND_EVENTS) for (const n of def.sounds![e]) expect(n.voice, e).toBe(n.type === 'noise' ? undefined : 'marimba');
   });
 
-  it('a v1 package based on Explorer (it has an ambient layer, so it is no recolour) still gets a mascot, pictures and a pattern from it (until the v1 art path goes)', () => {
-    const def = definitionFromPackage({ ...example('ocean'), base: 'explorer', art: undefined, ambient: example('peppermint-snow-day').ambient }, 'enabled')!;
-    expect(def.ambient).toBeDefined();
-    expect(def.pictures).toBeUndefined();
-    expect(def.mascotPictures).toBe(THEMES.explorer.mascotPictures);
-    const drawn = (C: ComponentType) => renderToStaticMarkup(createElement('svg', null, createElement(C)));
-    for (const C of [def.Decoration, ...Object.values(def.illustrations)]) expect(drawn(C)).toContain('<image');
-    // The pattern is lines in the package's own colour, never Explorer's opaque paper tile over the package's page.
-    const pattern = drawn(def.Pattern);
-    expect(pattern).toContain('var(--cc-pattern)');
-    expect(pattern).not.toMatch(/<image|<rect|#[0-9a-f]{3,8}\b/iu);
-    expect(def.patternSize).toBe(80);
-    const own = example('ocean').colors.pattern as string;
-    expect(own).not.toBe(THEMES.explorer.colors.pattern);
-    expect(def.colors.pattern).toBe(own);
-  });
-
-  it('built-in scenes use colour tokens only and stay within the package scene limits', () => {
-    for (const def of Object.values(THEMES)) {
-      // The two v1 themes have a scene (checked above); picture themes and skeletons have none (S56g).
-      for (const [i, layer] of (def.scene?.layers ?? []).entries()) {
-        const markup = renderToStaticMarkup(createElement(layer.Art));
-        expect(markup, `${def.key} layer ${i}`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsl/iu);
-        for (const m of markup.matchAll(/var\(--cc-([a-z0-9-]+)\)/gu)) expect(COLOR_TOKENS, `${def.key}: ${m[1]}`).toContain(m[1]);
-        // The same sanitiser and limits as a package's scene (60 KB, 1,500 elements per layer).
-        const parsed = parseSceneSvg(markup);
-        expect(parsed.ok, `${def.key} layer ${i}: ${JSON.stringify(parsed)}`).toBe(true);
-        expect(layer.viewBox).toBe('0 0 1920 1080');
-      }
-    }
-  });
-
-  it('the generated example packages carry the frame, ambient, sets and sound style (and stay valid)', () => {
+  it('the generated example packages carry the level, outline, sets and sounds, and stay valid', () => {
     for (const [key, def] of Object.entries(THEMES)) {
       const pkg = example(key);
-      // A theme without a v1 frame (a skeleton, a picture theme) exports none (S56g).
-      expect(pkg.frame !== undefined, key).toBe(def.frame !== undefined);
-      expect(pkg.sets, key).toBeDefined();
-      expect(pkg.scene, key).toBeUndefined(); // a built-in scene is code; export leaves it out
+      expect([pkg.base, pkg.level], key).toEqual([key, def.level]);
+      expect(pkg.outline, key).toEqual(JSON.parse(JSON.stringify(def.outline)));
+      expect(pkg.sets, key).toEqual(JSON.parse(JSON.stringify(def.sets)));
+      expect(pkg.sounds, key).toEqual(JSON.parse(JSON.stringify(def.soundParams)));
       expect(validateThemePackage(pkg).report.errors, key).toEqual([]);
     }
-    expect(example('animals').ambient).toMatchObject({ preset: 'leaves', speed: 'slow' });
-    const snow = example('peppermint-snow-day');
-    expect(snow.sounds.style).toBe('bells');
-    expect(validateThemePackage(snow).report.errors).toEqual([]);
+    expect(validateThemePackage(example('harbour')).report.errors).toEqual([]);
   });
 });
 
@@ -165,7 +101,7 @@ describe('sound styles (S17b, D-168)', () => {
   });
 
   it('the package schema accepts the five styles (optional) and refuses any other', () => {
-    const base = example('ocean');
+    const base = example('harbour');
     expect(ThemePackage.safeParse(base).success).toBe(true);
     for (const style of SOUND_STYLES) expect(ThemePackage.safeParse({ ...base, sounds: { ...base.sounds, style } }).success, style).toBe(true);
     for (const style of ['kazoo', 'Bells', '', 3]) expect(ThemePackage.safeParse({ ...base, sounds: { ...base.sounds, style } }).success, String(style)).toBe(false);
@@ -311,10 +247,10 @@ describe('sound styles (S17b, D-168)', () => {
     }
   });
 
-  it('the tap of every built-in theme and of Snow Day, as played, peaks between −12 and −6 dBFS at volume 80', () => {
-    const snow = example('peppermint-snow-day');
-    const { overrides, ...params } = snow.sounds;
-    const taps: Array<[string, readonly ToneNote[]]> = [...Object.values(THEMES).map((d) => [d.key, d.sounds!.tap] as [string, readonly ToneNote[]]), ['peppermint-snow-day', makeSoundPack(params, overrides ?? {}).tap]];
+  it('the tap of every built-in theme and of the example package, as played, peaks between −12 and −6 dBFS at volume 80', () => {
+    const harbour = example('harbour');
+    const { overrides, ...params } = harbour.sounds;
+    const taps: Array<[string, readonly ToneNote[]]> = [...Object.values(THEMES).map((d) => [d.key, d.sounds!.tap] as [string, readonly ToneNote[]]), ['harbour', makeSoundPack(params, overrides ?? {}).tap]];
     const [lo, hi] = SOUND_LIMITS.tapPeakDbAt80;
     for (const [key, tap] of taps) {
       const out = outputPeakDb(renderPeak(playAndRender(tap)), 80);
@@ -324,65 +260,11 @@ describe('sound styles (S17b, D-168)', () => {
   });
 });
 
-describe('frame shapes in CSS pixels (S17b engine polish)', () => {
-  const bumps = (d: string) => (d.match(/ C/gu) ?? []).length - 2;
-  it('a wider drift gets more bumps of about the same width, not wider ones', () => {
-    for (const w of [160, 400, 900, 1536, 1800]) {
-      const n = bumps(driftPath(w, 30, 46));
-      const end = Math.min(30 * 0.55, w / 5);
-      const width = (w - 2 * end) / n;
-      expect(width, `${w}`).toBeGreaterThan(30);
-      expect(width, `${w}`).toBeLessThan(70);
-    }
-    expect(bumps(driftPath(1800, 30, 46))).toBeGreaterThan(30);
-    // Everything stays inside the box.
-    for (const m of driftPath(1234, 30, 46).matchAll(/(-?[\d.]+) (-?[\d.]+)/gu)) {
-      expect(Number(m[1])).toBeGreaterThanOrEqual(0);
-      expect(Number(m[1])).toBeLessThanOrEqual(1234);
-      expect(Number(m[2])).toBeGreaterThanOrEqual(-12);
-      expect(Number(m[2])).toBeLessThanOrEqual(30);
-    }
-  });
-
-  it('scallops and torn teeth keep their size on any width', () => {
-    for (const w of [120, 700, 1800]) {
-      const arcs = (scallopPath(w, 12).match(/ a/gu) ?? []).length;
-      expect(w / arcs).toBeGreaterThan(13);
-      expect(w / arcs).toBeLessThan(27);
-      const teeth = (tornPaths(w, 12).line.match(/ L/gu) ?? []).length;
-      expect(w / teeth).toBeGreaterThan(9);
-      expect(w / teeth).toBeLessThan(19);
-    }
-  });
-
-  it('an edge measures its box: its viewBox is its size in CSS pixels', () => {
-    // No built-in has the torn edge since S57a; packages still may (until S58a).
-    registerThemePackage({ ...example('ocean'), key: 'torn-paper', frame: { edge: 'torn', trim: 'stitched', corners: 'compass' } }, 'enabled');
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1234, height: 30, top: 0, left: 0, right: 1234, bottom: 30, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
-    for (const [theme, cls] of [
-      ['classroom', '.cc-frame__edge--scallop'],
-      ['torn-paper', '.cc-frame__edge--torn'],
-      ['animals', '.cc-frame__swag'],
-      ['classroom', '.cc-frame__pencil'],
-    ] as const) {
-      const { container, unmount } = render(createElement(ThemeProvider, { theme, children: createElement('div', { className: 'cc-lesson-box' }, createElement(FrameOverlay, { surface: 'boardBoxes', boxKey: 'routine' })) }));
-      const svg = container.querySelector<SVGSVGElement>(`svg${cls}`)!;
-      expect(svg, `${theme} ${cls}`).not.toBeNull();
-      expect(svg.getAttribute('viewBox'), `${theme} ${cls}`).toBe('0 0 1234 30');
-      expect(svg.getAttribute('aria-hidden')).toBe('true');
-      expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/iu);
-      unmount();
-    }
-    removeCustomTheme('torn-paper');
-  });
-});
-
 /**
  * The acceptance model (S56a, D-320): each built-in picture theme's folder holds `acceptance.ts` with
  * what the Theming 2 brief fixed for it (level, edge, trim, corner boxes, counter pieces, expected slots
  * and the other definition fields of brief 4.1). This block reads every such file and checks the
- * registered definition against it; S56g adds the five skeleton folders (`skeleton: true`) and each S57
- * stage fills its theme's file. Until then the checker is tested on a fixture.
+ * registered definition against it; the checker itself is tested on a fixture.
  */
 describe('theme acceptance data (S56a, D-320)', () => {
   const THEMES_DIR = join(ROOT, 'src', 'client', 'themes');
@@ -393,28 +275,22 @@ describe('theme acceptance data (S56a, D-320)', () => {
     const { en, tr } = await import('../messages.ts');
     const ctx = { themes: THEME_LIST, messages: { en, tr } };
     const folders = readdirSync(THEMES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(THEMES_DIR, d.name, 'acceptance.ts')));
-    // Every hidden skeleton has its file, and the flag agrees with SKELETON_KEYS (S56g, D-321).
-    for (const k of SKELETON_KEYS) expect(folders.map((d) => d.name)).toContain(k);
+    expect(folders.map((d) => d.name).toSorted()).toEqual([...THEME_KEYS].toSorted());
     for (const d of folders) {
       const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, d.name, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
       expect(acceptance.key, d.name).toBe(d.name);
-      expect(acceptance.skeleton, d.name).toBe(isSkeletonTheme(d.name));
-      const def = themeOf(drawnKey(acceptance.key));
-      expect(def.key, `${d.name} is registered`).toBe(drawnKey(acceptance.key));
-      expect(acceptanceProblems({ ...def, key: acceptance.key as typeof def.key }, acceptance, ctx), d.name).toEqual([]);
+      const def = themeOf(acceptance.key);
+      expect(def.key, `${d.name} is registered`).toBe(acceptance.key);
+      expect(acceptanceProblems(def, acceptance, ctx), d.name).toEqual([]);
     }
   });
 
-  it('the checker names what differs (fixture: Explorer as a v1 skeleton and as a picture theme)', async () => {
+  it('the checker names what differs (fixture: Explorer with one picture)', async () => {
     const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
-    const skeleton = { key: 'explorer', skeleton: true, level: 'calm', accent: THEMES.explorer.colors.accent, slots: [], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
-    // Explorer without what S57a gave it.
-    const bare = { ...THEMES.explorer, pictures: undefined, level: undefined };
-    expect(acceptanceProblems(bare, skeleton)).toEqual([]);
-    expect(acceptanceProblems(bare, { ...skeleton, accent: '#000000' })).toEqual([`explorer: accent is "${THEMES.explorer.colors.accent}", expected "#000000"`]);
+    const full = { key: 'explorer', level: 'full', accent: THEMES.explorer.colors.accent, slots: ['pattern'], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
     const asPicture = { ...THEMES.explorer, level: 'full' as const, pictures: { pattern: '/assets/p.webp' } };
-    expect(acceptanceProblems(asPicture, skeleton)).toEqual(['explorer: pictures of a skeleton is ["pattern"], expected []', 'explorer: level of a skeleton is "full", expected "calm"']);
-    const full = { ...skeleton, skeleton: false, level: 'full' as const, slots: ['pattern'] as const };
+    expect(acceptanceProblems(asPicture, { ...full, accent: '#000000' })).toContain(`explorer: accent is "${THEMES.explorer.colors.accent}", expected "#000000"`);
+    expect(acceptanceProblems({ ...asPicture, level: 'calm' }, full)).toContain('explorer: level is "calm", expected "full"');
     const problems = acceptanceProblems(asPicture, full);
     expect(problems.some((p) => p.includes('filled slots'))).toBe(false);
     // The other definition fields are compared too (here: no outline asked for, but weights and avatar tones differ).
@@ -453,7 +329,7 @@ describe('theme acceptance data (S56a, D-320)', () => {
       shadow: 'soft',
       shadowDialog: 'floating',
     } as const;
-    const acc = { key: 'explorer', skeleton: false, level: 'full', accent: THEMES.explorer.colors.accent, slots: ['frame.cornerAccent'], outline: want, counterPieces: false } as const;
+    const acc = { key: 'explorer', level: 'full', accent: THEMES.explorer.colors.accent, slots: ['frame.cornerAccent'], outline: want, counterPieces: false } as const;
     const outlineOnly = (p: string[]) => p.filter((x) => /^explorer: (?:outline|edge|amp|ampSmall|radius|trim|trimOn|trim style|border|corner|shadow|dialog shadow) /u.test(x));
     const rest = { shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
     expect(outlineOnly(acceptanceProblems(def, { ...acc, ...rest }))).toEqual([]);
@@ -468,11 +344,9 @@ describe('theme acceptance data (S56a, D-320)', () => {
     expect(off({ cornerAccent: null })).toEqual(expect.arrayContaining([expect.stringContaining('explorer: corner accent is null')]));
   });
 
-  it('every finished picture theme is held to its ambient paths, student strip and corner offset (S57f review)', async () => {
+  it('every theme is held to its ambient paths, student strip and corner offset (S57f review)', async () => {
     const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
-    const finished = Object.values(THEMES).filter((d) => d.pictures && !isSkeletonTheme(d.key));
-    expect(finished.length).toBeGreaterThanOrEqual(5);
-    for (const def of finished) {
+    for (const def of Object.values(THEMES)) {
       const { acceptance } = (await import(pathToFileURL(join(THEMES_DIR, def.key, 'acceptance.ts')).href)) as { acceptance: import('../../src/client/themes/acceptance.ts').ThemeAcceptance };
       const broken = (o: Partial<typeof def>) => acceptanceProblems({ ...def, ...o }, acceptance).map((p) => p.replace(/ is .*$/su, ''));
       const { cornerAccent } = def.outline!;
@@ -492,16 +366,16 @@ describe('theme acceptance data (S56a, D-320)', () => {
   it('description and sounds are the theme’s own, compared across the registered themes (brief 4.1, choice 12)', async () => {
     const { acceptanceProblems } = await import('../../src/client/themes/acceptance.ts');
     const { en, tr } = await import('../messages.ts');
-    const acc = { key: 'explorer', skeleton: false, level: 'full', accent: THEMES.explorer.colors.accent, slots: [], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
+    const acc = { key: 'explorer', level: 'full', accent: THEMES.explorer.colors.accent, slots: [], outline: null, counterPieces: false, shape: { radiusStudent: '', radiusButton: '' }, fonts: { body: 'friendly', display: 'friendly' }, typography: { weightBody: 0, weightStrong: 0, weightHeading: 0, weightDisplay: 0, trackingDisplay: '' }, avatar: { saturation: 0, lightness: 0, lightnessSmall: 0 }, icons: { strokeWidth: 0, linecap: 'round', linejoin: 'round' }, sets: { achievementFrame: 'shield', avatarFamiliesFirst: [] }, celebrationColors: [], motion: { celebrate: { durationMs: 0, easing: '' }, threshold: { durationMs: 0, easing: '' } }, patternOpacity: 0 } as const;
     const own = (p: string[]) => p.filter((x) => x.includes('description') || x.includes('sound'));
     const themes = Object.values(THEMES);
     const def = { ...THEMES.explorer, level: 'full' as const, pictures: {} };
     expect(own(acceptanceProblems(def, acc, { themes, messages: { en, tr } }))).toEqual([]);
     // Without the context the cross-theme checks do not run (the e2e runner has no dictionaries).
     expect(own(acceptanceProblems({ ...def, sounds: null }, acc))).toEqual([]);
-    expect(own(acceptanceProblems({ ...def, descriptionKey: THEMES.animals.descriptionKey }, acc, { themes, messages: { en, tr } }))).toEqual(["explorer: the en description is another theme's", "explorer: the tr description is another theme's"]);
+    expect(own(acceptanceProblems({ ...def, descriptionKey: THEMES.deepsea.descriptionKey }, acc, { themes, messages: { en, tr } }))).toEqual(["explorer: the en description is another theme's", "explorer: the tr description is another theme's"]);
     expect(own(acceptanceProblems({ ...def, sounds: null }, acc, { themes, messages: { en, tr } }))).toEqual(['explorer: no sound pack of its own']);
-    expect(own(acceptanceProblems({ ...def, sounds: THEMES.animals.sounds }, acc, { themes, messages: { en, tr } }))).toEqual(["explorer: the sound pack is another theme's"]);
+    expect(own(acceptanceProblems({ ...def, sounds: THEMES.deepsea.sounds }, acc, { themes, messages: { en, tr } }))).toEqual(["explorer: the sound pack is another theme's"]);
     expect(own(acceptanceProblems(def, acc, { themes, messages: { en: { ...en, [def.descriptionKey]: ' ' }, tr } }))).toEqual([`explorer: no en description (${def.descriptionKey})`]);
   });
 });

@@ -15,9 +15,9 @@ import { validateThemePackage } from '../../src/shared/themePackage/validate.ts'
 
 afterEach(cleanup);
 
-/** The ocean example with a mid-grey rim and a mid navy: the faces get lost on the navy body. */
+/** The harbour example with a mid-grey rim and a mid navy: the faces get lost on the navy body. */
 function lostFace() {
-  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
+  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, any>;
   pkg.colors['avatar-white'] = '#8a90a0';
   pkg.colors['avatar-navy'] = '#4a5aa0';
   const issue = validateThemePackage(pkg).report.errors.find((e) => e.code === 'CONTRAST' && e.params?.bg === 'avatar-navy');
@@ -51,9 +51,9 @@ describe('avatar face contrast in Admin → Themes (D-173)', () => {
   });
 });
 
-/** The ocean example with grey initials: some big and some small avatar circles lose them. */
+/** The harbour example with grey initials: some big and some small avatar circles lose them. */
 function greyInitials() {
-  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, any>;
+  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, any>;
   pkg.colors['avatar-text'] = '#8a8a8a';
   return validateThemePackage(pkg).report.errors.filter((e) => e.code === 'CONTRAST' && e.params?.fg === 'avatar-text');
 }

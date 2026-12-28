@@ -1,7 +1,7 @@
 /**
  * `npm run docs:theme-examples` (S16b, D-164): writes docs/examples/<key>.theme.json for every built-in
  * theme by running tests/docs/theme-examples.test.ts with CC_WRITE_THEME_EXAMPLES=1 (the theme
- * definitions carry TSX art, so the export runs under vitest/jsdom like the admin page's code).
+ * definitions import their pictures, so the export runs under vitest/jsdom like the admin page's code).
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

@@ -36,7 +36,7 @@ function xAt(x: SceneEdgePoint[0], shift: number): number {
   return a + ((b - a) * (shift - s0)) / (s1 - s0);
 }
 
-beforeEach(() => setDisplay({ theme: 'classroom', simpleLook: false }));
+beforeEach(() => setDisplay({ theme: 'explorer', simpleLook: false }));
 afterEach(() => {
   setReviewState({ on: false, level: null, patches: new Map() });
   setDisplay({ simpleLook: false });
@@ -46,10 +46,6 @@ describe('sceneEdges (S57c, D-333)', () => {
   it('a theme without the value keeps exactly its markup', () => {
     for (const key of ['explorer', 'deepsea'] as const)
       expect(html(key), key).toBe(`<div class="cc-scene cc-scene--picture" aria-hidden="true" data-testid="theme-scene" data-layers="1">${picture(sceneOf(key))}</div>`);
-    for (const key of ['animals', 'classroom'] as const) {
-      expect(html(key), key).toContain('cc-scene__layer');
-      expect(html(key), key).not.toMatch(/cc-scene--edges|cc-scene__edge|<img/u);
-    }
   });
 
   it('draws the same picture again at each side, never another file and never mirrored', () => {
@@ -126,13 +122,14 @@ describe('sceneEdges (S57c, D-333)', () => {
     }
   });
 
-  it('is not part of a package, and another theme’s pictures over Football drop it', () => {
-    const ocean = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
-    const def = definitionFromPackage({ ...ocean, base: 'football' }, 'enabled', 'edges-test')!;
-    expect(def.sceneEdges).toBeUndefined();
+  it('comes with the base’s scene into a package (S58a), and another theme’s pictures over Football drop it', () => {
+    const harbour = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
+    const def = definitionFromPackage({ ...harbour, base: 'football' }, 'enabled', 'edges-test')!;
+    expect(def.sceneEdges).toEqual(THEMES.football.sceneEdges);
+    expect(JSON.stringify(harbour)).not.toContain('sceneEdges');
     setCustomTheme(def);
     try {
-      expect(html('edges-test' as ThemeKey)).not.toMatch(/cc-scene--edges|cc-scene__edge/u);
+      expect(html('edges-test' as ThemeKey)).toContain('cc-scene--edges');
     } finally {
       removeCustomTheme('edges-test' as ThemeKey);
     }

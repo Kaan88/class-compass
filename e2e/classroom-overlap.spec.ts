@@ -1,7 +1,7 @@
 /**
  * S21b (D-174): nothing on the classroom screen covers anything else.
  * - Top bar: at 320, 375 and 414 px, at 100 % and 200 % text, in English and Turkish (class 3-A switched
- *   to Turkish only) and in every theme (the built-ins, the hidden skeletons of S56g too, and the Snow Day example package), the
+ *   to Turkish only) and in every theme (the built-ins and the Harbour example package), the
  *   class name, the subject, the date, the time, the quote and weather slots and the tools never
  *   intersect, a class name word never breaks unless it is wider than the bar, nothing is cut off or
  *   leaves the screen (S17b review: at 375 px "3-A" wrapped and "English" ran over the date line). The
@@ -19,11 +19,11 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { QUOTES_EN, QUOTES_TR } from '../src/shared/quotes.ts';
-import { drawnKey, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, drawSkeleton, ensurePin, login, putClassTheme } from './helpers.ts';
+import { THEME_KEYS } from '../src/shared/themes.ts';
+import { api, ensurePin, login, putClassTheme } from './helpers.ts';
 
-const SNOW = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'peppermint-snow-day.theme.json'), 'utf8');
-const SNOW_KEY = 'peppermint-snow-day';
+const HARBOUR = readFileSync(join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
+const HARBOUR_KEY = 'harbour';
 const SHOTS = 'test-results/s21b';
 
 type Ctx = {
@@ -198,12 +198,12 @@ async function topBarMatrix(browser: Browser, long: boolean) {
   let ctx3a: Ctx | null = null;
   try {
     await login(admin, 'admin');
-    if ((await api(admin, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200)
-      await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, {
-        confirm: SNOW_KEY,
+    if ((await api(admin, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200)
+      await api(admin, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, {
+        confirm: HARBOUR_KEY,
       });
-    expect((await api(admin, 'POST', '/api/admin/themes', { source: SNOW })).status).toBe(200);
-    expect((await api(admin, 'POST', `/api/admin/themes/${SNOW_KEY}/enable`)).status).toBe(200);
+    expect((await api(admin, 'POST', '/api/admin/themes', { source: HARBOUR })).status).toBe(200);
+    expect((await api(admin, 'POST', `/api/admin/themes/${HARBOUR_KEY}/enable`)).status).toBe(200);
 
     await login(teacher, 'english');
     await ensurePin(teacher);
@@ -237,12 +237,11 @@ async function topBarMatrix(browser: Browser, long: boolean) {
           })
         ).status,
       ).toBe(200);
-      for (const theme of [...THEME_KEYS, SNOW_KEY]) {
+      for (const theme of [...THEME_KEYS, HARBOUR_KEY]) {
         await putClassTheme(admin, ctx3a.classId, theme);
-        await drawSkeleton(teacher, theme);
         await teacher.setViewportSize({ width: 375, height: 812 });
         await open3A(teacher, className);
-        await expect(teacher.locator('html')).toHaveAttribute('data-theme', drawnKey(theme));
+        await expect(teacher.locator('html')).toHaveAttribute('data-theme', theme);
         await expect(teacher.getByTestId('lesson-dashboard')).toBeVisible();
         await expect(teacher.getByTestId('topbar-date')).toBeVisible();
         for (const width of [320, 375, 414]) {
@@ -280,9 +279,9 @@ async function topBarMatrix(browser: Browser, long: boolean) {
         theme: ctx3a.chosenTheme,
       });
     }
-    if ((await api(admin, 'GET', `/api/admin/themes/${SNOW_KEY}`)).status === 200)
-      await api(admin, 'DELETE', `/api/admin/themes/${SNOW_KEY}`, {
-        confirm: SNOW_KEY,
+    if ((await api(admin, 'GET', `/api/admin/themes/${HARBOUR_KEY}`)).status === 200)
+      await api(admin, 'DELETE', `/api/admin/themes/${HARBOUR_KEY}`, {
+        confirm: HARBOUR_KEY,
       });
     await teacherCtx.close();
     await adminCtx.close();

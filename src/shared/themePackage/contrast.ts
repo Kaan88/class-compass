@@ -194,8 +194,7 @@ export interface HueFailure {
 
 /**
  * Every accent pair whose hues are closer than `ACCENT_HUE_MIN`, or that is as good as grey (empty = all apart). Checked for the
- * picture themes (built-ins, tested) and, in the package validator, for recolour packages (S58a); not for v1
- * packages, because the Snow Day example (accent 20° from danger) would turn invalid (D-322).
+ * built-in themes (tested) and, in the package validator, for imported ones (S58a, D-322).
  */
 export function hueFailures(colors: Pick<ThemeColors, 'accent' | 'accent-strong' | 'danger' | 'danger-strong' | 'warning'>): HueFailure[] {
   const out: HueFailure[] = [];

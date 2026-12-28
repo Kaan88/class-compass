@@ -29,7 +29,9 @@ import { NewGoal } from '../../src/client/student/screens/NewGoal.tsx';
 import { openLink, StudentApp, type OpenResult } from '../../src/client/student/StudentApp.tsx';
 import { queueSeen, resetSeenQueueForTests, SEEN_RETRY_MS } from '../../src/client/student/AchievementsSection.tsx';
 import { CELEBRATION_MS } from '../../src/client/themes/Celebration.tsx';
-import { sounds, themeOf } from '../../src/client/themes/index.tsx';
+import { resetThemeLoader } from '../../src/client/themes/customLoader.ts';
+import { installThemeStyles, sounds, themeOf } from '../../src/client/themes/index.tsx';
+import { removeCustomTheme } from '../../src/client/themes/registry.ts';
 import { getDisplay, setDisplay } from '../../src/client/lib/display.ts';
 import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 import { generatedAvatar } from '../../src/shared/avatarDefaults.ts';
@@ -652,7 +654,8 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
     await vi.waitFor(() => expect(seenCalls(fetch)).toBe(1));
     await vi.waitFor(() => expect(fetch.mock.calls.length).toBe(3)); // page, seen, page again
     await act(() => qc.invalidateQueries());
-    await vi.waitFor(() => expect(screen.getByTestId('celebration').textContent).toContain(newBadge('en', 'Brave reader')));
+    // It waits for its turn while the first is on screen (D-326).
+    await vi.waitFor(() => expect(screen.getByTestId('celebration').textContent).toContain(newBadge('en', 'Brave reader')), { timeout: 5000 });
     await vi.waitFor(() => expect(seenCalls(fetch)).toBe(2));
     // The page after the second report has nothing new: wait for it and a while after it, then no third report.
     await vi.waitFor(() => expect(pageCalls(fetch)).toBe(4));
@@ -727,8 +730,75 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
     expect(seenCalls(refused)).toBe(1);
   });
 
+  it('draws no pattern before the child’s theme is known, so the default theme’s picture is never loaded for nothing; a page that cannot be read has it (D-328, S58a)', async () => {
+    setDisplay({ theme: DEFAULT_THEME });
+    let send!: (r: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).includes('/api/student/page') ? new Promise<Response>((done) => (send = done)) : json({ ok: true }))));
+    try {
+      renderPage();
+      await vi.waitFor(() => expect(send).toBeTypeOf('function'));
+      expect(screen.queryByTestId('theme-pattern')).toBeNull();
+      send(json(page(english, [], 'deepsea')));
+      await screen.findByTestId('student-page');
+      expect(await screen.findByTestId('theme-pattern')).toBeTruthy();
+      expect(getDisplay().theme).toBe('deepsea');
+    } finally {
+      setDisplay({ theme: DEFAULT_THEME });
+    }
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+    renderPage();
+    await screen.findByTestId('student-link-retry');
+    expect(await screen.findByTestId('theme-pattern')).toBeTruthy();
+  });
+
+  it.each([
+    ['arrives', 'deepsea'],
+    ['is not there (404)', DEFAULT_THEME],
+    ['cannot be fetched', DEFAULT_THEME],
+  ] as const)('an imported theme on its way: no picture of the default theme, only the strip’s place; then the package %s (S58a review, D-328)', async (how, drawn) => {
+    const imported = JSON.parse(readFileSync('docs/examples/harbour.theme.json', 'utf8')) as { key: string };
+    let answer!: { send: (r: Response) => void; fail: (e: Error) => void };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/themes/custom/')) return new Promise<Response>((send, fail) => (answer = { send, fail }));
+        return json(String(url).includes('/api/student/page') ? page(english, [], imported.key) : { ok: true });
+      }),
+    );
+    // Every address an <img> of the page ever had.
+    const seen = new Set<string>();
+    const watch = new MutationObserver(() => document.querySelectorAll('img').forEach((i) => seen.add(i.getAttribute('src') ?? '')));
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    const pictures = (key: 'deepsea' | typeof DEFAULT_THEME) => Object.values(themeOf(key).pictures).flat() as string[];
+    try {
+      setDisplay({ theme: DEFAULT_THEME });
+      installThemeStyles();
+      renderPage();
+      await screen.findByTestId('student-page');
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+      expect(getDisplay().theme).toBe(imported.key);
+      expect(screen.queryByTestId('theme-pattern')).toBeNull();
+      expect(document.querySelector('.cc-student-strip')).not.toBeNull();
+      expect([...seen]).toEqual([]);
+      if (how === 'arrives') answer.send(json(imported));
+      else if (how === 'cannot be fetched') answer.fail(new TypeError('Failed to fetch'));
+      else answer.send(json({ error: { code: 'NOT_FOUND', message: 'Theme not found' } }, 404));
+      expect(await screen.findByTestId('theme-pattern')).toBeTruthy();
+      await vi.waitFor(() => expect(document.querySelector('.cc-student-strip__scene')?.getAttribute('src')).toBe(themeOf(drawn).pictures['scene.strip']));
+      expect([...seen].filter((src) => !pictures(drawn).includes(src))).toEqual([]);
+    } finally {
+      watch.disconnect();
+      cleanup();
+      setDisplay({ theme: DEFAULT_THEME });
+      removeCustomTheme(imported.key);
+      resetThemeLoader();
+    }
+  });
+
   it('the sounds use the class theme the overlay shows, also when the page is ready at once', async () => {
-    const fetch = serve([page(english, [badge()], 'animals')]);
+    const fetch = serve([page(english, [badge()], 'deepsea')]);
     vi.stubGlobal('fetch', fetch);
     const play = vi.spyOn(sounds, 'play').mockReturnValue(true);
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -736,14 +806,14 @@ describe('new achievement celebration in the class language (D-099, D-122)', () 
       renderPage();
       await screen.findByTestId('celebration');
       await act(() => vi.advanceTimersByTimeAsync(1000));
-      const animals = themeOf('animals').sounds!;
-      expect(animals.fanfare).not.toEqual(themeOf(DEFAULT_THEME).sounds!.fanfare);
+      const own = themeOf('deepsea').sounds!;
+      expect(own.fanfare).not.toEqual(themeOf(DEFAULT_THEME).sounds!.fanfare);
       expect(play.mock.calls.map(([sound, , event]) => [event, sound])).toEqual([
-        ['fanfare', animals.fanfare],
-        ['clapping', animals.clapping],
-        ['fireworks', animals.fireworks],
+        ['fanfare', own.fanfare],
+        ['clapping', own.clapping],
+        ['fireworks', own.fireworks],
       ]);
-      expect(getDisplay().theme).toBe('animals');
+      expect(getDisplay().theme).toBe('deepsea');
       await vi.waitFor(() => expect(seenCalls(fetch)).toBe(1));
     } finally {
       play.mockRestore();

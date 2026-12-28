@@ -2,10 +2,10 @@
  * Imported themes on the client (S14g, D-158).
  * - `definitionFromPackage` builds a complete `ThemeDefinition` from a stored package: it parses the
  *   package again (`StoredThemePackage`: hex colours, numbers in range, preset names only, so nothing
- *   in it can become arbitrary CSS), maps presets to values, builds the sound pack with
- *   `makeSoundPack`, and draws art only through the SVG sanitiser and `SvgTree`. Anything missing
- *   (art, colour tokens added after the package was made) comes from its base theme. A recolour package
- *   (S58a: a picture theme as base, no v1 art) is drawn as that picture theme in its own colours.
+ *   in it can become arbitrary CSS), maps presets to values and builds the sound pack with `makeSoundPack`.
+ *   A package is its base theme in other colours (S58a, D-338): the pictures, and any colour token added
+ *   after it was made, are the base's. One that does not parse (its base was removed, or it still has the
+ *   drawings of the old format, in a copy cached by an older build) is not registered: the default is drawn.
  * - `loadThemePackage(key)` (in `customLoader.ts` since S26c, D-191, re-exported here) fetches an enabled
  *   package the page needs (`GET /api/themes/custom/:key`, public, also allowed on the Super Speakers
  *   host) and registers it, and later re-checks it (ETag) so a replaced package appears without a
@@ -19,21 +19,19 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { availableThemes } from '../../shared/contracts/themes.ts';
 import { translate, type Locale } from '../../shared/i18n/index.ts';
-import { builtinWins, DEFAULT_THEME, isSkeletonTheme, type BuiltinThemeKey } from '../../shared/themes.ts';
+import { isThemeKey, type BuiltinThemeKey } from '../../shared/themes.ts';
 import { presetMotion, presetOf, EASINGS, motionPresetNames, type Easing } from '../../shared/themePackage/motion.ts';
 import { FONT_PRESETS, presetName, SHADOW_PRESETS, type FontPreset, type ShadowPreset } from '../../shared/themePackage/presets.ts';
 import { StoredThemePackage, THEME_PACKAGE_FORMAT, THEME_PACKAGE_VERSION, type ThemePackage, type ThemePackageSounds } from '../../shared/themePackage/schema.ts';
-import { ART_LIMITS } from '../../shared/themePackage/limits.ts';
+import { PATTERN_LIMITS } from '../../shared/themePackage/limits.ts';
 import { makeSoundPack } from '../../shared/themePackage/sound.ts';
 import { PACKAGE_COLOR_TOKENS, type ThemeColors } from '../../shared/themePackage/tokens.ts';
-import { derivedColors, FIXED_COLORS, packageArt } from '../../shared/themePackage/art.ts';
-import { resolveFrame } from '../../shared/themePackage/engine.ts';
+import { derivedColors, FIXED_COLORS } from '../../shared/themePackage/art.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
-import { barOf, recolourBase, tilesLeftOut } from '../../shared/themePackage/recolour.ts';
+import { barOf, tilesLeftOut } from '../../shared/themePackage/recolour.ts';
 import { call } from '../lib/api.ts';
 import { setCustomTheme, THEMES } from './registry.ts';
-import { SvgTree } from './SvgTree.tsx';
-import { ILLUSTRATIONS, MOTIONS, type IllustrationName, type MascotProps, type ThemeDefinition } from './types.ts';
+import { MOTIONS, type ThemeDefinition } from './types.ts';
 
 export { loadThemePackage, resetThemeLoader, THEME_RECHECK_MS } from './customLoader.ts';
 
@@ -43,7 +41,7 @@ const PREVIEW_PREFIX = 'cc-preview--';
 /**
  * The key a preview of package `key` is drawn under, so it never replaces the live theme on the page.
  * The double hyphen is refused by the key slug (`THEME_SLUG`), so a preview can never share a key with
- * an imported theme (audit: a package keyed `cc-preview-ocean` was replaced by the preview of `ocean`).
+ * an imported theme (audit: a package keyed `cc-preview-harbour` was replaced by the preview of `harbour`).
  */
 export const previewKey = (key: string) => `${PREVIEW_PREFIX}${key}`;
 const SLUG = '[a-z](?:[a-z0-9]|-(?=[a-z0-9])){2,31}';
@@ -56,43 +54,16 @@ const em = (n: number) => (n === 0 ? 'normal' : `${n}em`);
 /** A complete theme definition from a stored package, or null when it does not parse. */
 export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: string): ThemeDefinition | null {
   const parsed = StoredThemePackage.safeParse(raw);
-  // A finished built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
-  if (!parsed.success || (status !== 'preview' && builtinWins(parsed.data.key))) return null;
+  // A built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
+  if (!parsed.success || (status !== 'preview' && isThemeKey(parsed.data.key))) return null;
   const pkg = parsed.data;
   const themeKey = key ?? (status === 'preview' ? previewKey(pkg.key) : pkg.key);
   // A preview is drawn only under a preview key, and anything else never under one.
-  if (!(status === 'preview' ? PREVIEW_KEY : SLUG_KEY).test(themeKey) || builtinWins(themeKey)) return null;
+  if (!(status === 'preview' ? PREVIEW_KEY : SLUG_KEY).test(themeKey) || isThemeKey(themeKey)) return null;
   const base = THEMES[pkg.base];
   const own = Object.fromEntries(PACKAGE_COLOR_TOKENS.flatMap((t) => (pkg.colors[t] ? [[t, pkg.colors[t]]] : [])));
   // Optional tokens the package left out follow its own colours (S17a: scene-scrim = its surface).
   const colors = { ...base.colors, ...derivedColors(pkg.colors), ...own, ...FIXED_COLORS } as ThemeColors;
-  const art = packageArt(pkg);
-  const mascot = art.mascot;
-  // Without mascot art: the mascot of `sets.mascotFrom`, else the base theme's (S17a).
-  // S52 (D-305): the built-in mascots are pictures; a package's own SVG mascot art always wins.
-  const mascotSource = THEMES[pkg.sets?.mascotFrom ?? pkg.base];
-  const Mascot = mascot ? ({ pose }: MascotProps) => <SvgTree nodes={mascot[pose]} /> : mascotSource.Mascot;
-  const sceneTrees = art.scene;
-  const scene: ThemeDefinition['scene'] =
-    pkg.scene && sceneTrees
-      ? {
-          opacity: pkg.scene.opacity,
-          smallScreens: pkg.scene.smallScreens,
-          layers: pkg.scene.layers.map((l, i) => {
-            const nodes = sceneTrees[i]!;
-            return { Art: () => <SvgTree nodes={nodes} />, viewBox: l.viewBox, fit: l.fit, anchor: l.anchor, ...(l.maxHeightVh === undefined ? {} : { maxHeightVh: l.maxHeightVh }) };
-          }),
-        }
-      : undefined;
-  const illustrations = Object.fromEntries(
-    ILLUSTRATIONS.map((name) => {
-      const nodes = art.illustrations[name];
-      return [name, nodes ? () => <SvgTree nodes={nodes} /> : base.illustrations[name]];
-    }),
-  ) as Record<IllustrationName, ThemeDefinition['illustrations'][IllustrationName]>;
-  const deco = art.decoration;
-  const pattern = art.pattern;
-  const drawn = recolourFields(pkg, base, colors);
   const t = pkg.typography;
   const s = pkg.shape;
   const sounds = pkg.sounds;
@@ -100,7 +71,7 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
     key: themeKey,
     labelKey: 'themes.imported.name',
     descriptionKey: 'themes.imported.description',
-    mascotNameKey: 'themes.imported.mascot',
+    mascotNameKey: base.mascotNameKey,
     colors,
     typography: {
       body: FONT_PRESETS[t.body],
@@ -122,47 +93,34 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
     },
     avatar: { ...pkg.avatar },
     icons: { ...pkg.icons },
-    decoOpacity: pkg.decoOpacity,
     patternOpacity: pkg.patternOpacity,
-    Mascot,
-    ...(mascot || !mascotSource.mascotPictures ? {} : { mascotPictures: mascotSource.mascotPictures }),
-    Decoration: deco ? () => <SvgTree nodes={deco} /> : base.Decoration,
-    Pattern: pattern ? () => <SvgTree nodes={pattern} /> : base.Pattern,
-    patternSize: pattern ? (pkg.art?.patternSize ?? base.patternSize) : base.patternSize,
-    illustrations,
     motion: { celebrate: presetMotion('celebrate', pkg.motion.celebrate), threshold: presetMotion('threshold', pkg.motion.threshold) },
     sounds: sounds === null ? null : makeSoundPack(sounds, sounds.overrides ?? {}),
     soundParams: sounds,
     celebration: { colors: [...pkg.celebration.colors] },
-    ...(scene ? { scene } : {}),
-    ...(pkg.frame ? { frame: resolveFrame(pkg.frame) } : {}),
-    ...(pkg.ambient ? { ambient: { ...pkg.ambient } } : {}),
-    ...(pkg.sets ? { sets: { achievementFrame: pkg.sets.achievementFrame, avatarFamiliesFirst: [...pkg.sets.avatarFamiliesFirst], ...(pkg.sets.mascotFrom ? { mascotFrom: pkg.sets.mascotFrom } : {}) } } : {}),
-    ...drawn,
-    custom: { base: pkg.base, status, labels: { name: pkg.name, description: pkg.description, mascot: pkg.mascotName } },
+    ...(pkg.sets ? { sets: { achievementFrame: pkg.sets.achievementFrame, avatarFamiliesFirst: [...pkg.sets.avatarFamiliesFirst] } } : {}),
+    ...picturesOf(pkg, base, colors),
+    custom: { base: pkg.base, status, labels: { name: pkg.name, description: pkg.description } },
   };
 }
 
 /**
- * What makes a recolour package a picture theme (S58a, `recolour.ts`): the base's pictures without the tiles its
- * text would not read on, the top bar's picture only together with the bar colour it is painted on, the base's
- * level and frame unless the package has its own, and how the base places its pictures. Nothing for a package that
- * is still drawn the v1 way.
+ * What a package takes from its base (S58a, `recolour.ts`): the pictures without the tiles its text would not read
+ * on, the top bar's picture only together with the bar colour it is painted on, the level and frame unless the
+ * package has its own, and how the base places its pictures.
  */
-function recolourFields(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors): Partial<ThemeDefinition> {
-  const key = recolourBase(pkg);
-  if (!key || !base.pictures) return {};
+function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors): Pick<ThemeDefinition, 'pictures' | 'level'> & Partial<ThemeDefinition> {
+  const key = pkg.base;
   const pictures = { ...base.pictures };
   for (const tile of tilesLeftOut(key, colors, pkg.patternOpacity)) delete pictures[tile];
   const band = barOf(key, colors);
   if (!band) delete pictures.topBand;
-  const level = pkg.level ?? base.level;
   const outline = pkg.outline ?? base.outline;
   const { stripStrength, stripPosition, sceneEdges, ambientPaths } = base;
   return {
     pictures,
     ...(band ? { derivedTokens: { band } } : {}),
-    ...(level ? { level } : {}),
+    level: pkg.level ?? base.level,
     ...(outline ? { outline: outline as ThemeOutline } : {}),
     ...(stripStrength === undefined ? {} : { stripStrength }),
     ...(stripPosition === undefined ? {} : { stripPosition }),
@@ -198,17 +156,16 @@ const easingOf = (v: string): Easing => ((EASINGS as readonly string[]).includes
 
 /**
  * A package that recreates a theme (Admin → Themes → Export). A built-in theme gets a new key and
- * "(copy)" names, since a package may not reuse a built-in key; its art stays with its base theme.
+ * "(copy)" names, since a package may not reuse a built-in key.
  * An imported theme is exported from its stored package instead (the server's copy).
  *
- * A picture theme exports as a recolour of itself (S58a): its `level` and `outline`, never a v1 `frame`; the
- * pictures stay with the base. The button and student card radii have no package field. A hidden skeleton has
- * no art to lend, so its package takes the default theme as `base`.
+ * A built-in exports as a recolour of itself (S58a) with its `level` and `outline`; the
+ * pictures stay with the base. The button and student card radii have no package field.
  */
 export function packageFromDefinition(def: ThemeDefinition, opts: { key: string; copyOf: (locale: Locale, name: string) => string }): ThemePackage {
   const name = (l: Locale) => opts.copyOf(l, def.custom ? def.custom.labels.name[l] : translate(l, def.labelKey));
   const text = (l: Locale, k: string, own?: { en: string; tr: string }) => (own ? own[l] : translate(l, k));
-  const base = (def.custom?.base ?? (isSkeletonTheme(def.key) ? DEFAULT_THEME : def.key)) as BuiltinThemeKey;
+  const base = def.custom?.base ?? (def.key as BuiltinThemeKey);
   const motion = <M extends (typeof MOTIONS)[number]>(m: M) => {
     const full = def.motion[m].full;
     const preset = presetOf(m, full.keyframes) ?? motionPresetNames(m)[0]!;
@@ -221,7 +178,6 @@ export function packageFromDefinition(def: ThemeDefinition, opts: { key: string;
     key: opts.key,
     name: { en: name('en'), tr: name('tr') },
     description: { en: text('en', def.descriptionKey, def.custom?.labels.description), tr: text('tr', def.descriptionKey, def.custom?.labels.description) },
-    mascotName: { en: text('en', def.mascotNameKey, def.custom?.labels.mascot), tr: text('tr', def.mascotNameKey, def.custom?.labels.mascot) },
     base,
     colors,
     typography: {
@@ -244,31 +200,13 @@ export function packageFromDefinition(def: ThemeDefinition, opts: { key: string;
     },
     avatar: { ...def.avatar },
     icons: { ...def.icons },
-    decoOpacity: def.decoOpacity,
-    // A picture theme's tile may be stronger than a package's (S57b).
-    patternOpacity: Math.min(def.patternOpacity, ART_LIMITS.patternOpacityMax),
+    // A built-in's tile may be stronger than a package's (S57b).
+    patternOpacity: Math.min(def.patternOpacity, PATTERN_LIMITS.opacityMax),
     motion: { celebrate: motion('celebrate'), threshold: motion('threshold') },
     sounds: def.sounds === null ? null : ((def.soundParams ?? null) as ThemePackageSounds | null),
     celebration: { colors: [...def.celebration.colors] },
-    // S17a (D-166): frames, ambient and sets are data and are exported; a built-in scene is drawn by
-    // code (like the rest of its art) and stays with the theme.
-    ...(def.frame
-      ? {
-          frame: {
-            edge: def.frame.edge,
-            trim: def.frame.trim,
-            corners: def.frame.corners,
-            apply: [...def.frame.apply],
-            trimOn: [...def.frame.trimOn],
-            snowColor: def.frame.snowColor,
-            trimColors: [...def.frame.trimColors],
-            cornerColors: [...def.frame.cornerColors],
-          },
-        }
-      : {}),
-    ...(def.ambient ? { ambient: { ...def.ambient } } : {}),
-    ...(def.sets ? { sets: { achievementFrame: def.sets.achievementFrame, avatarFamiliesFirst: [...def.sets.avatarFamiliesFirst], ...(def.sets.mascotFrom ? { mascotFrom: def.sets.mascotFrom } : {}) } } : {}),
-    ...(def.pictures && def.level ? { level: def.level } : {}),
-    ...(def.pictures && def.outline ? { outline: structuredClone(def.outline) as NonNullable<ThemePackage['outline']> } : {}),
+    ...(def.sets ? { sets: { achievementFrame: def.sets.achievementFrame, avatarFamiliesFirst: [...def.sets.avatarFamiliesFirst] } } : {}),
+    level: def.level,
+    ...(def.outline ? { outline: structuredClone(def.outline) as NonNullable<ThemePackage['outline']> } : {}),
   };
 }

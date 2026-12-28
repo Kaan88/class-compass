@@ -423,7 +423,7 @@ describe('footer links and RFC 8058 headers (S56i, D-352)', () => {
 
   it('a real send keeps the headers: the theme approval email through the mailer', async () => {
     mailer.sent.length = 0;
-    const draft = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
+    const draft = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
     expect((await t.post('/api/teacher/themes/drafts', { source: JSON.stringify({ ...draft, key: 's56i-autumn', name: { en: 'Autumn Leaves', tr: 'Sonbahar Yaprakları' } }) })).status).toBe(200);
     await themeEmailsIdle();
     const sent = mailer.sent.find((m) => m.to === 'lale@example.org')!;

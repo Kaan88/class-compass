@@ -4,7 +4,6 @@
  * Lock screen, threshold and start lesson have no art: they draw Compy (brief choice 6).
  */
 import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import type { MascotPictures } from '../mascots/index.tsx';
 import ambientPlane from './pictures/ambient.sprites.0.webp';
 import ambientLeaf from './pictures/ambient.sprites.1.webp';
 import ambientBird from './pictures/ambient.sprites.2.webp';
@@ -29,10 +28,8 @@ import sceneStrip from './pictures/scene.strip.webp';
 import texture from './pictures/texture.webp';
 import topBand from './pictures/topBand.webp';
 
-/** Compy by pose, also for an imported theme that borrows the mascot (until S58a). */
-export const COMPY_PICTURES: MascotPictures = { idle, cheer, thinking, celebrate, sleepy };
-
-export const explorerPictures: ThemePictures = {
+export const pictures = {
+  // Compy the compass, by pose.
   'mascot.idle': idle,
   'mascot.cheer': cheer,
   'mascot.thinking': thinking,
@@ -51,4 +48,4 @@ export const explorerPictures: ThemePictures = {
   'frame.cornerAccent': cornerAccent,
   'ambient.sprites': [ambientPlane, ambientLeaf, ambientBird],
   'celebration.sprites': [celebrationStar, celebrationMapPin, celebrationCompass, celebrationConfetti],
-};
+} as const satisfies ThemePictures;

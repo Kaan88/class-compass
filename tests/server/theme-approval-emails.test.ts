@@ -21,8 +21,8 @@ import { notifyThemeApproval, setThemeEmailReporter, themeEmailsIdle } from '../
 import { Client, makeEnv, seedUser, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 
-const OCEAN = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'examples', 'ocean.theme.json'), 'utf8')) as Record<string, unknown>;
-const themeWith = (key: string, en = 'Autumn Leaves', tr = 'Sonbahar Yaprakları') => JSON.stringify({ ...OCEAN, key, name: { en, tr } });
+const HARBOUR = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
+const themeWith = (key: string, en = 'Autumn Leaves', tr = 'Sonbahar Yaprakları') => JSON.stringify({ ...HARBOUR, key, name: { en, tr } });
 
 interface Mail { to: string; subject: string; html: string; text: string }
 
@@ -93,7 +93,7 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
       expect(hrefs(m.html)).toContain(`${TEST_ORIGIN}/admin/themes?draft=teacher-autumn`);
       for (const h of hrefs(m.html)) expect(new URL(h).origin).toBe(TEST_ORIGIN);
       // Never the package: no colours, sounds or art from it.
-      expect(m.html).not.toMatch(/#[0-9a-f]{6}\b.*ocean|"colors"|"sounds"|<svg/iu);
+      expect(m.html).not.toMatch(/#[0-9a-f]{6}\b.*harbour|"colors"|"sounds"|<svg/iu);
       expect(m.text).not.toContain('"format"');
     }
     // The in-app notice: every active administrator (switch or not, address or not), never the disabled one.
