@@ -4,8 +4,9 @@
  * throw-away server with the fictional demo school and `seed:demo-history` (E2E_DEMO_HISTORY=1).
  *
  * Every screenshot is re-encoded as a palette PNG with sharp to keep the repository small. Fictional
- * data only: no real names, links or tokens appear (link addresses are shown only as QR codes of a
- * throw-away server, which stops existing after the run).
+ * data only: no real names, links or tokens appear. A link address on the screen gets a placeholder
+ * for its token first, and a picture with a QR code (which holds the token too) is refused
+ * (`hideLinkTokens`, golden rule 9), although the throw-away server stops existing after the run.
  *
  * Language: the teacher and administrator accounts are switched to the guide's language, class 3-A
  * is shown in English (en) or Turkish with English as second language (tr), and the scorer, student
@@ -39,6 +40,34 @@ async function save(lang: Locale, name: string, png: Buffer) {
 }
 
 /**
+ * Links carry their token after the `#`: every one on the page, in a field or in the text, becomes
+ * `#EXAMPLE-NOT-A-REAL-LINK` before a picture is taken. A QR code cannot be cleaned, so none may be shown.
+ */
+async function hideLinkTokens(page: Page) {
+  const left = await page.evaluate(() => {
+    const token = /(https?:\/\/[^\s#]+#)(?!EXAMPLE-)[\w-]{16,}/gu;
+    const clean = (s: string) => s.replace(token, '$1EXAMPLE-NOT-A-REAL-LINK');
+    for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) if (clean(el.value) !== el.value) el.value = clean(el.value);
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const text = walk.currentNode.nodeValue ?? '';
+      if (clean(text) !== text) walk.currentNode.nodeValue = clean(text);
+    }
+    const fields = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].map((el) => el.value);
+    return [document.body.innerText, ...fields].join('\n').match(token)?.length ?? 0;
+  });
+  expect(left, 'a link token would be in the picture').toBe(0);
+  await expect(page.locator('.cc-qr').filter({ visible: true }), 'a QR code holds a link token').toHaveCount(0);
+}
+
+/** A school day about a week from today (Istanbul), as YYYY-MM-DD: a due date in a picture is never in the past. */
+function nextWeek(): string {
+  const day = new Date(Date.now() + 7 * 86_400_000);
+  while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() + 1);
+  return day.toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' });
+}
+
+/**
  * `from`: scroll this element to the top first (teacher and admin pages: the page heading, so the
  * menu bar does not fill the picture). `clipTo`: photograph only this element.
  */
@@ -58,6 +87,7 @@ async function shot(page: Page, lang: Locale, name: string, opts: { fullPage?: b
     await page.locator(opts.center).first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(150);
   }
+  await hideLinkTokens(page);
   // `until`: the picture runs from the top of the page to just below that element, so it ends at a
   // natural boundary (a whole card) instead of in the middle of one.
   const until = opts.until ? await page.locator(opts.until).boundingBox() : null;
@@ -74,6 +104,7 @@ async function shot(page: Page, lang: Locale, name: string, opts: { fullPage?: b
 async function shotAround(page: Page, lang: Locale, name: string, selectors: string[], pad = 16) {
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.addStyleTag({ content: '.cc-toast { visibility: hidden !important; }' });
+  await hideLinkTokens(page);
   const boxes = [];
   for (const sel of selectors) {
     const b = await page.locator(sel).first().boundingBox();
@@ -386,7 +417,7 @@ for (const lang of ['en', 'tr'] as const) {
             const last = body.messages.at(-1);
             if (last.role === 'user' && last.content.includes(text.ask)) return { text: text.look, calls: [{ name: 'list_my_classes', args: {} }] };
             if (last.role === 'tool' && Array.isArray(lastToolResult(body)?.contexts)) return { text: text.answer(lastToolResult(body).contexts.length) };
-            return { calls: [{ name: 'create_homework', args: { contextId: ctx3A.id, title: text.hw, dueOn: '2026-11-20' } }] };
+            return { calls: [{ name: 'create_homework', args: { contextId: ctx3A.id, title: text.hw, dueOn: nextWeek() } }] };
           },
         ]);
         await tp.goto('/teacher/ai-assistant');
