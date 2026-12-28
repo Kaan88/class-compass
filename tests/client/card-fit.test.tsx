@@ -461,6 +461,24 @@ describe('"N more students below" (D-148, D-174)', () => {
     expect(result.current).toBe(1);
   });
 
+  it('S58a: at the end of the scroll a last row cut by a part of a pixel is not "below"; before the end it is (1536×864 at 1.25)', () => {
+    const ref = box(0.8, 324);
+    const scroller = ref.current.parentElement!;
+    const { result } = renderHook(() => useCardsBelow(ref, []));
+    expect(result.current).toBe(1);
+    const scrollTo = (top: number) =>
+      act(() => {
+        scroller.scrollTop = top;
+        scroller.dispatchEvent(new Event('scroll'));
+      });
+    scrollTo(12);
+    expect(result.current).toBe(1);
+    scrollTo(20);
+    expect(result.current).toBe(0);
+    scrollTo(0);
+    expect(result.current).toBe(1);
+  });
+
   it('counts nothing when every card is whole', () => {
     const ref = box(0, 303);
     const { result } = renderHook(() => useCardsBelow(ref, []));

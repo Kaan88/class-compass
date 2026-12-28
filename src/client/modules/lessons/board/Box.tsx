@@ -50,6 +50,9 @@ export function useCardsBelow(sectionRef: RefObject<HTMLElement | null>, deps: r
       // S27c review) is a row that is not whole, and the card fit (D-177) did not count it either.
       const scrolls = scroller.scrollHeight > scroller.clientHeight && /auto|scroll/u.test(getComputedStyle(scroller).overflowY);
       if (!scrolls) return setBelow(0);
+      // Scrolled to its end: the browser rounds the last scroll position, so the last row can stay cut by a part of a
+      // pixel. Nothing more can come into view, and the cue would be a button that does nothing.
+      if (scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) return setBelow(0);
       const bottom = scroller.getBoundingClientRect().bottom;
       let n = 0;
       for (const card of section.querySelectorAll('.cc-student-card')) if (card.getBoundingClientRect().bottom > bottom + 0.5) n += 1;
