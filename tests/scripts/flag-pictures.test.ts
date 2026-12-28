@@ -307,10 +307,11 @@ describe('THM-12 stored flag pictures', () => {
 });
 
 describe('THM-12 review sheets stay out of the repository', () => {
-  // Each call without `roots` asks git; a loaded machine needs more than the default 5 s.
+  // The first lookup asks git; a loaded machine needs more than the default 5 s.
   it('refuses a review folder inside the checkout or the main checkout, and accepts one outside', { timeout: 30_000 }, () => {
     const roots = repositoryRoots();
     expect(roots[0]).toBe(path.resolve(FLAG_DIR, '..', '..', '..', '..'));
+    expect(repositoryRoots() === roots).toBe(roots.length > 1); // Only a successful lookup is cached.
     for (const root of roots) {
       expect(() => reviewFolder(path.join(root, 'review'))).toThrow(/outside the repository/u);
       expect(() => reviewFolder(root)).toThrow(/outside the repository/u);

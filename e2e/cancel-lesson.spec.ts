@@ -12,7 +12,7 @@ import path from 'node:path';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (D-182).
 import '../tests/messages.ts';
-import { api, ensurePin, login, PIN, wordBreaks } from './helpers.ts';
+import { api, ensurePin, login, openTeacherPart, PIN, wordBreaks } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const SIZES = [
@@ -190,6 +190,30 @@ for (const lang of ['en', 'tr'] as Locale[]) {
     }
   });
 }
+
+test('a lesson ended on another device keeps the local reflection draft (LES-3, D-360)', async ({ browser }) => {
+  const T = (k: MessageKey) => translate('en', k);
+  const { page, desk, ctx, close } = await devices(browser);
+  try {
+    const lessonId = (await command(page, 'lesson.start', ctx.id)).lessonId as string;
+    await openEnd(page, T);
+    await openTeacherPart(page);
+    const note = page.getByRole('textbox', { name: T('reflection.note') });
+    const draft = 'Try the animal cards again.';
+    await note.fill(draft);
+
+    await command(desk, 'lesson.end', ctx.id, { lessonId, steps: {} });
+    const status = page.getByTestId('end-lesson-ended-underneath');
+    await expect(status).toHaveText(T('lesson.endedUnderneath'), { timeout: 20_000 });
+    await expect(status).toHaveRole('status');
+    await expect(note).toHaveValue(draft);
+    await expect(page.getByRole('heading', { name: T('lesson.cancelledElsewhere.title') })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: T('lesson.saveAndEnd') })).toBeEnabled();
+  } finally {
+    await endActiveLessons(page);
+    await close();
+  }
+});
 
 test('a refusal after switching class is kept in Needs attention (D-360)', async ({ browser }) => {
   const T = (k: MessageKey) => translate('en', k);
