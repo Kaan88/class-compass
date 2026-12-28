@@ -128,7 +128,7 @@ Bütün sınıflarınızda kapalı olan bir modülün sayfaları menüde görün
 1. **Sınıf ekranını aç**'a basın.
 2. Birden fazla sınıfa ya da derse giriyorsanız üstteki sınıfa dokunun, örneğin **3-A · İngilizce**. Etkin sınıf ve ders her zaman üstte yazar; böylece hiçbir şey yanlış sınıfa kaydedilmez.
 3. **Dersi başlat**'a basın. Adımlar açık olan modüllere göre değişir:
-   - **Yoklama**: siz değiştirmedikçe herkes "Var" sayılır. Bir öğrenciye dokunarak Yok, Geç, İzinli ve Var arasında geçiş yapın.
+   - **Yoklama**: yoklama kaydı olmayan öğrenciler varsayılan olarak Var sayılır. Bir öğrenciye dokunarak Yok, Geç, İzinli ve Var arasında geçiş yapın. Başka bir öğretmen ekranınızda hâlâ görünen bir Yok, Geç veya İzinli kaydını silerse ders başlarken o kayıt boş kalır. Pano değişiklikleri gözden geçirmenizi isterse Yoklama'yı kontrol edin.
    - **Bugünün yardımcısı**: bugün kimin yardım edeceği ve görevleri. Yardımcının şimdiden yaptığı görevleri işaretleyin (örneğin "Sınıfın düzenlenmesine yardım et"); işaretler ders başladığında kaydedilir.
    - **Bugünün konusu**: dersin odağı (Dinleme, Okuma, Kelime bilgisi, Dil bilgisi, Yazma, Konuşma, Sesletim ya da kendi konularınız). **Ders konuları**'ndaki haftalık plan bir öneri getirir; değiştirebilirsiniz.
    - **Bugünün hedefi** (yalnızca sınıfta **Ders hedefleri** açıksa, bkz. [Ders hedefleri](#ders-hedefleri)): sınıfın okuyabileceği kısa bir cümle, örneğin "Hava durumunu sorup cevaplayabiliriz." Bugün hedef koymayacaksanız boş bırakın.

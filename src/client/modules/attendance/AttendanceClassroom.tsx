@@ -50,15 +50,19 @@ function AttendanceStartStep({ context, value: choices, onChange }: StartStepPro
 }
 
 /**
- * Only what the teacher actually changed is sent, with the status the screen showed, so a newer
- * record by a colleague is never overwritten; everyone still without a record becomes present on the
- * server when the command runs (ACC-8, D-053).
+ * Send explicit edits and any non-present marks shown, even if untouched. A mark cleared since
+ * the screen loaded must not be filled back in by the present default (ACC-8, D-363).
  */
 function useAttendanceStartContribution(context: ClassroomContext, choices: StartChoices, enabled: boolean) {
   const roster = useLessonRoster(enabled ? context.id : null, null);
   if (!enabled) return { input: {}, ready: true };
   const students = roster.data?.students ?? [];
-  const attendance = students.filter((s) => choices[s.id] !== undefined && choices[s.id] !== s.daily).map((s) => ({ studentId: s.id, status: choices[s.id]!, expected: s.daily }));
+  const attendance = students.flatMap((s) => {
+    const status = choices[s.id] ?? s.daily;
+    return status !== null && (status !== s.daily || status !== 'present')
+      ? [{ studentId: s.id, status, expected: s.daily }]
+      : [];
+  });
   return { input: { ...(attendance.length ? { attendance } : {}), othersPresent: true }, ready: !roster.isLoading };
 }
 

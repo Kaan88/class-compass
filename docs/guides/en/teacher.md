@@ -128,7 +128,7 @@ Pages of a module that is switched off in all your classes are left out of the m
 1. **Open the classroom screen**.
 2. If you teach more than one class or subject, tap the class at the top, for example **3-A · English**. The active class and subject are always shown at the top, so nothing is recorded in the wrong class.
 3. Press **Start lesson**. The steps depend on the modules that are on:
-   - **Attendance**: everyone is present unless you change it. Tap a student to switch between absent, late, excused and present.
+   - **Attendance**: students without a mark are counted as present by default. Tap a student to switch between absent, late, excused and present. If another teacher clears an absence, late arrival or excused mark that your screen still shows, starting the lesson leaves it blank. Check Attendance if the board asks you to review changes.
    - **Today's assistant**: who helps today, with their duties. Tick what the assistant has already done (for example "Help organise the classroom"); the ticks are saved when the lesson begins.
    - **Today's topic**: the focus of the lesson (Listening, Reading, Vocabulary, Grammar, Writing, Speaking, Phonics or your own topics). The weekly plan from **Lesson topics** suggests it; you can change it.
    - **Today's goal** (only when **Lesson goals** is on for the class, see [Lesson goals](#lesson-goals)): one short sentence the class can read, for example "We can ask and answer about the weather." Leave it empty for no goal today.

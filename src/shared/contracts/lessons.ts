@@ -291,12 +291,13 @@ export const LessonCommands = {
     /** A template id, DEFAULT_ROUTINE_ID, or omitted for the context default. */
     routineTemplateId: z.string().max(64).optional(),
     /**
-     * Daily attendance the teacher changed on the start screen (LES-1). `expected` is the daily
-     * status the screen showed; when given, the entry is only written if the record is still the
-     * same, so a colleague's newer record is never overwritten silently (ACC-8, D-053).
+     * Explicit changes and unchanged non-present marks observed on the start screen (D-363).
+     * With an expected status, a colleague's newer record wins; equal status and expected values
+     * carry an observation only. Older queued changes may omit expected. The HTTP body limit bounds
+     * this array, rather than a separate limit that would be smaller than some class rosters.
      */
-    attendance: z.array(z.object({ studentId: Id, status: AttendanceStatus, expected: AttendanceStatus.nullable().optional() })).max(200).optional(),
-    /** Everyone who still has no daily record when the command runs becomes present (like markAllPresent). */
+    attendance: z.array(z.object({ studentId: Id, status: AttendanceStatus, expected: AttendanceStatus.nullable().optional() })).optional(),
+    /** Fill unrecorded daily marks, excluding attendance conflicts. */
     othersPresent: z.boolean().optional(),
     /** Today's topic(s) (S13a): omitted = the weekly plan's topics for today; [] = no topic. */
     topicIds: TopicIds.optional(),

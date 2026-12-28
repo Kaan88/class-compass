@@ -222,7 +222,7 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
 
     const on = renderHook(() => useStartContributions(allOn, values), { wrapper }).result.current;
     expect(on.ready).toBe(true);
-    expect(on.input).toEqual({ attendance: [{ studentId: 'stu-a', status: 'absent', expected: null }], othersPresent: true, routineTemplateId: 'tpl-class' });
+    expect(on.input).toEqual({ attendance: [{ studentId: 'stu-a', status: 'absent', expected: null }, { studentId: 'stu-b', status: 'absent', expected: 'absent' }], othersPresent: true, routineTemplateId: 'tpl-class' });
 
     const picked = renderHook(() => useStartContributions(allOn, { ...values, routine: 'tpl-other' }), { wrapper }).result.current;
     expect(picked.input.routineTemplateId).toBe('tpl-other');
