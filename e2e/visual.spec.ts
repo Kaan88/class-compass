@@ -15,7 +15,7 @@
  * setting a test changes is put back in `finally`; both projects share one server.
  */
 import fs from 'node:fs';
-import os from 'node:os';
+import { setServerClockOffset } from './run-files.ts';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
@@ -23,7 +23,6 @@ import { THEME_KEYS } from '../src/shared/themes.ts';
 import { api, ensurePin, login, PIN, putClassTheme, studentLinkUrl, withVoices } from './helpers.ts';
 
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
-const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
 const HARBOUR = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8');
 const HARBOUR_KEY = 'harbour';
 
@@ -32,7 +31,7 @@ type Locale = 'en' | 'tr';
 
 /** The server's test clock back at the fixed moment (it moves on with real time between screens). */
 function pinServerClock() {
-  fs.writeFileSync(CLOCK_FILE, String(FIXED_NOW - Date.now()));
+  setServerClockOffset(FIXED_NOW - Date.now());
 }
 
 test.beforeAll(() => {

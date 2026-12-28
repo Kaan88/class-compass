@@ -794,7 +794,7 @@ device or the owner's look stays open until a person did it.
 - [ ] The full browser suite on main probably fails three step card tests, because `counters.spec.ts` leaves the reminder boxes off; test-only, fixed on `s57ab-combined`
 - [ ] The weekly CI run has failed since 2026-11-23 (browser suite, and the Windows job ran out of time). Causes found so far are fixed on main; the run of 2026-12-28 has to prove it
 - [ ] Five dependency PRs (#10, #11, #13, #21, #22) and one low hono alert (development only, closed by #22)
-- [ ] Seven open code scanning alerts: three possible file races in `src/server/modules/files/sniff.ts` to assess, four temporary-file warnings in browser test code
+- [x] Addressed the file-race and temporary-file scanning findings in code: one upload byte snapshot and an isolated Playwright run directory (D-363). Automated alert closure awaits the hosted scan.
 - [ ] The Oracle server restarted on 2026-12-08 (twice, about 04:00) and 2026-12-12 (00:28); the cause was not looked into
 
 **S56a Picture theme model (foundation)** (D-320, D-322, D-323; THM-7)

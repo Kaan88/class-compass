@@ -8,14 +8,9 @@
  * tied for first place) and checks that every name is shown and no class row overlaps another at
  * 1920×1080 and 1280×720 (S12 review). Fictional demo data only.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { setServerClockOffset } from './run-files.ts';
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { api, login } from './helpers.ts';
-
-const clockFile = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
-const setServerClockOffset = (ms: number) => fs.writeFileSync(clockFile, String(ms));
 
 /** Milliseconds from now until a minute after the next Monday 00:00 in Istanbul (UTC+3, no DST). */
 function untilNextWeek(): number {

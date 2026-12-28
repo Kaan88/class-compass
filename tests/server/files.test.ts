@@ -91,6 +91,17 @@ describe('uploads (STU-8, D-014)', () => {
     expect(real.body.mime).toBe('image/jpeg');
   });
 
+  it('checks for empty content and examines the entire text upload (STU-8, D-363)', async () => {
+    const url = `/api/files?kind=document&ownerStudentId=${ada.id}&contextId=${s.ctxA.id}`;
+    const empty = await upload(s.teacherA, url, Buffer.alloc(0), 'notes.txt', 'text/plain');
+    expect(empty.body.error.details.reason).toBe('FILE_EMPTY');
+    const notes = 'Reading notes\n'.repeat(6000);
+    const plain = await upload(s.teacherA, url, Buffer.from(notes), 'notes.txt', 'text/plain');
+    expect(plain.body.mime).toBe('text/plain');
+    const markup = await upload(s.teacherA, url, Buffer.from(notes + '<svg></svg>'), 'notes.txt', 'text/plain');
+    expect(markup.body.error.details.reason).toBe('FILE_TYPE_NOT_ALLOWED');
+  });
+
   it('re-encodes a polyglot JPEG with HTML appended: the stored file has no markup and is served sandboxed', async () => {
     const poly = Buffer.concat([await jpeg(), Buffer.from('<html><script>alert(document.cookie)</script></html>')]);
     const r = await upload(s.teacherA, `/api/files?kind=image&ownerStudentId=${ada.id}&contextId=${s.ctxA.id}`, poly, 'x.jpg', 'image/jpeg');

@@ -10,7 +10,7 @@
  * and the file is never served as HTML (attachment, sandbox CSP, nosniff, that internal type).
  */
 import fsp from 'node:fs/promises';
-import { fileTypeFromFile } from 'file-type';
+import { fileTypeFromBuffer } from 'file-type';
 import * as XLSX from 'xlsx';
 
 export const MIME = {
@@ -135,22 +135,23 @@ export function looksLikeHtmlTable(buf: Buffer): boolean {
  * as an extra condition for the HTML-table exception above, never to accept anything by itself.
  */
 export async function sniffFile(file: string, allowed: readonly string[], opts: { name?: string | null } = {}): Promise<SniffResult> {
-  const stat = await fsp.stat(file);
-  if (stat.size === 0) return { ok: false, reason: 'FILE_EMPTY', detected: null };
-  const ft = await fileTypeFromFile(file);
+  // The caller has already streamed this non-video upload under its per-kind size limit.
+  // Use one snapshot for the signature and every fallback, never re-open the path between checks.
+  const bytes = await fsp.readFile(file);
+  if (bytes.length === 0) return { ok: false, reason: 'FILE_EMPTY', detected: null };
+  const ft = await fileTypeFromBuffer(bytes);
   let mime: string | null = null;
   const htmlTableAllowed = allowed.includes(MIME.htmlTable) && /\.xls$/iu.test(opts.name ?? '');
-  if ((!ft || ft.ext === 'xml') && htmlTableAllowed && looksLikeHtmlTable(await fsp.readFile(file))) return { ok: true, mime: MIME.htmlTable };
+  if ((!ft || ft.ext === 'xml') && htmlTableAllowed && looksLikeHtmlTable(bytes)) return { ok: true, mime: MIME.htmlTable };
   if (ft) {
     if (ft.ext === 'cfb') {
-      const buf = await fsp.readFile(file);
-      mime = isLegacyWorkbook(buf) ? MIME.xls : null;
+      mime = isLegacyWorkbook(bytes) ? MIME.xls : null;
     } else mime = BY_EXT[ft.ext] ?? null;
     if (!mime) return { ok: false, reason: 'FILE_TYPE_NOT_ALLOWED', detected: ft.mime };
   } else {
     // No binary signature: accept only plain text (CSV/TXT) without markup anywhere in it (uploads
     // are size-limited, so reading the whole file is bounded).
-    mime = looksLikePlainText(await fsp.readFile(file)) ? MIME.text : null;
+    mime = looksLikePlainText(bytes) ? MIME.text : null;
     if (!mime) return { ok: false, reason: 'FILE_TYPE_NOT_ALLOWED', detected: null };
   }
   if (!allowed.includes(mime)) return { ok: false, reason: 'FILE_TYPE_NOT_ALLOWED', detected: mime };

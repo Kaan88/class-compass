@@ -7,7 +7,7 @@
  * With PHONE_SHOTS_DIR set the main screens are also saved there. Fictional demo accounts only.
  */
 import fs from 'node:fs';
-import os from 'node:os';
+import { setServerClockOffset } from './run-files.ts';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
@@ -19,7 +19,6 @@ type Decode = (data: Uint8ClampedArray, width: number, height: number) => { data
 // jsqr is a CommonJS bundle: its default export is the decoder at runtime, typed as a namespace under NodeNext.
 const jsQR = ((jsQRImport as unknown as { default?: Decode }).default ?? jsQRImport) as unknown as Decode;
 
-const CLOCK = process.env.CC_TEST_CLOCK_FILE ?? path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
 const SHOTS = process.env.PHONE_SHOTS_DIR;
 const PHONE_FIELD = /^(Your PIN|PIN kodunuz)/u;
 
@@ -91,7 +90,7 @@ test.beforeAll(async ({ browser }) => {
   await teacher.context().close();
 });
 test.afterAll(async () => {
-  fs.writeFileSync(CLOCK, '0');
+  setServerClockOffset(0);
   await api(admin, 'PUT', '/api/admin/sign-in-policy/phone', { enabled: false });
   await admin.context().close();
 });
@@ -232,7 +231,7 @@ test('no, a code that ran out, and the code of another screen: nobody is signed 
 
     // Two minutes later the code of this screen is over too, on both sides.
     await expect(screen.getByTestId('phone-code')).toHaveText(mine.code);
-    fs.writeFileSync(CLOCK, String(2 * 60_000 + 1000));
+    setServerClockOffset(2 * 60_000 + 1000);
     await expect(screen.getByText(en['phone.expired'])).toBeVisible();
     await expect(screen.getByTestId('phone-code')).toHaveCount(0);
     await phone.goto(mine.url);
@@ -246,7 +245,7 @@ test('no, a code that ran out, and the code of another screen: nobody is signed 
     await sayYes(phone);
     await expect(screen).toHaveURL(/\/teacher$/u);
   } finally {
-    fs.writeFileSync(CLOCK, '0');
+    setServerClockOffset(0);
     await screen.context().close();
     await other.context().close();
     await phone.context().close();

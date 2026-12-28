@@ -8,6 +8,7 @@
 import net from 'node:net';
 import { defineConfig, devices } from '@playwright/test';
 import './e2e/pictureImports.ts';
+import { ensureRunDirectory } from './e2e/run-files.ts';
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -24,6 +25,7 @@ async function freePort(): Promise<number> {
 // The config is evaluated in the runner and in every worker: keep the port and password stable.
 process.env.E2E_PORT ??= String(await freePort());
 process.env.E2E_PASSWORD ??= 'e2e-only-Passw0rd!';
+ensureRunDirectory();
 const port = Number(process.env.E2E_PORT);
 const baseURL = `http://127.0.0.1:${port}`;
 const launchOptions = { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] };
