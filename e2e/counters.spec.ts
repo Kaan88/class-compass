@@ -9,13 +9,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { api, ensurePin, login, PIN } from './helpers.ts';
 
-/** The per-student reminder boxes on the cards are on by default since S14a (D-143); this test sets them explicitly. Returns what was set before. */
-async function setReminderBoxes(page: Page, contextId: string, on: boolean) {
-  const mods = (await api(page, 'GET', `/api/teacher/contexts/${contextId}/modules`)).body.modules as Array<{ module: string; enabled: boolean; config: Record<string, unknown> | null }>;
-  const m = mods.find((x) => x.module === 'counters')!;
-  const r = await api(page, 'PUT', `/api/teacher/contexts/${contextId}/modules/counters`, { enabled: m.enabled, config: { ...(m.config ?? {}), showReminderBoxes: on } });
-  expect(r.status).toBe(200);
-  return m.config?.showReminderBoxes !== false;
+async function counterModuleSettings(page: Page, contextId: string) {
+  const response = await api(page, 'GET', `/api/teacher/contexts/${contextId}/modules`);
+  expect(response.status).toBe(200);
+  const mods = response.body.modules as Array<{ module: string; enabled: boolean; config: Record<string, unknown> | null }>;
+  const { enabled, config } = mods.find((x) => x.module === 'counters')!;
+  return { enabled, config };
 }
 
 async function endActiveLessons(page: Page) {
@@ -131,16 +130,19 @@ test('tap + on students, bar and weekly counts, undo, double tap guard, offline 
   await endActiveLessons(page);
   const mine = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Array<{ id: string; className: string; subjectName: { en: string } }>;
   const contextId = mine.find((c) => c.className === '3-A' && c.subjectName.en === 'English')!.id;
-  // Put back in `finally`: later specs of the run tap the + of these cards.
-  const boxesBefore = await setReminderBoxes(page, contextId, true);
-  const started = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId } }] });
-  expect(started.body.results[0].ok).toBe(true);
+  // The demo boxes are on by default (D-143). Set them explicitly for this scenario, and put back
+  // the exact config (including null) before leaving the classroom session.
+  const moduleBefore = await counterModuleSettings(page, contextId);
+  const settingsPath = `/api/teacher/contexts/${contextId}/modules/counters`;
   const counter = async (): Promise<CounterState> => {
     const r = await api(page, 'GET', `/api/classroom/contexts/${contextId}/lesson`);
     return (r.body.counters.counters as Array<CounterState & { kind: string }>).find((c) => c.kind === 'english_reminders')!;
   };
 
   try {
+    expect((await api(page, 'PUT', settingsPath, { ...moduleBefore, config: { ...moduleBefore.config, showReminderBoxes: true } })).status).toBe(200);
+    const started = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId } }] });
+    expect(started.body.results[0].ok).toBe(true);
     await page.goto('/classroom');
     await page.getByRole('button', { name: /3-A · English/ }).click();
     await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
@@ -233,11 +235,18 @@ test('tap + on students, bar and weekly counts, undo, double tap guard, offline 
     await expect(page.getByTestId('threshold-banner')).toBeVisible();
     await expect(page.getByTestId('threshold-overlay')).toHaveCount(0);
   } finally {
-    await page.context().setOffline(false);
-    await endActiveLessons(page);
-    expect((await api(page, 'POST', '/api/auth/pin/unlock', { pin: PIN })).status).toBe(200);
-    expect((await api(page, 'POST', '/api/classroom/leave')).status).toBe(200);
-    await setReminderBoxes(page, contextId, boxesBefore);
+    try {
+      await page.context().setOffline(false);
+      await endActiveLessons(page);
+    } finally {
+      expect((await api(page, 'POST', '/api/auth/pin/unlock', { pin: PIN })).status).toBe(200);
+      try {
+        expect((await api(page, 'PUT', settingsPath, moduleBefore)).status).toBe(200);
+        expect(await counterModuleSettings(page, contextId)).toEqual(moduleBefore);
+      } finally {
+        expect((await api(page, 'POST', '/api/classroom/leave')).status).toBe(200);
+      }
+    }
   }
 
   // Teacher area (same sign-in; the login rate limit is shared by the whole suite): settings and
