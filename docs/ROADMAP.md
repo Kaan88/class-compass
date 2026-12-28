@@ -917,13 +917,16 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] `DEFAULT_THEME = 'explorer'`; recolour package schema with its warnings in EN and TR; SVG path and v1 frames deleted; seeds; the `harbour` example; the check for removed names in `npm run build`
 - [x] Windows visual baselines regenerated after looking at each diff (new: `classroom-harbour-en` and `classroom-explorer-simple-en`; the pictures of the deleted themes are gone, on Linux too)
 - [ ] Linux visual baselines regenerated (CI `visual_update`, see S58b)
-- [ ] The full browser suite on the finished branch in one run, on Linux too (2026-12-28: every spec of it green on Windows, one file at a time)
+- [x] The full browser suite on the finished branch in one run, on Windows (`92c5c195`, 2026-12-28: 304 passed, 5 skipped, 0 failed; four of the skipped are phone-only tests that passed in the mobile project)
+- [ ] `lesson-auto-end.spec.ts` on Windows: the fifth skipped one, which skips itself after 20:00 Istanbul time; still to be run earlier in the day
+- [ ] The full browser suite on the finished branch in one run, on Linux
 - [ ] Reviewed and on main (it goes out together with S58b, never alone)
 
 **S58b Switchover** (D-340, D-341) — Release 1
 - [x] THEMING.md rewritten with the slice contract; AI theme tools, the prompt and the Assistant on recolour packages with sounds of their own; guides EN/TR; tests that the guide's examples and safe ranges pass the validator (D-340)
 - [x] The switchover runbook with its rollback note, written (OPERATIONS → "Theming 2 switchover runbook", D-341); its command for the theme file tried on a throw-away database, not on a server
-- [ ] An independent review of the stage
+- [x] An independent review of the stage (`92c5c195..ace70166`: 2 medium, 7 low; all fixed)
+- [ ] The check of those fixes
 - [ ] A theme with sounds of its own made by a real model in the Assistant chat, looked at and listened to by a person (the tests use a scripted model)
 - [ ] The changed Turkish guide pages read by a Turkish-speaking teacher
 - [ ] Switchover on the test site
