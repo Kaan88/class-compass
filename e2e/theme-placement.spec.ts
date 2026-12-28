@@ -852,6 +852,61 @@ test('leaving with celebrations waiting: no name is shown to another class, on a
   }
 });
 
+test('a PIN lock clears the active and waiting celebrations (THM-8, D-326)', async ({ page, browser }) => {
+  await login(page, 'english');
+  await startLesson(page);
+  const ctx = await pictureContext(browser, BOARD);
+  try {
+    const d = await openBoard(ctx);
+    const result = await namesAfter(d, () => d.getByRole('button', { name: 'Teacher area' }).click(), '[data-testid="lock-screen"]');
+    await expect(d.getByTestId('lock-screen')).toBeVisible();
+    expect(result.waited).toBeGreaterThan(0);
+    expect(result.before).toContain('Ada Sönmezoğlu');
+    expect(result.before.length).toBeLessThan(4);
+    expect(result.after).toEqual([]);
+    await expect(d.getByTestId('celebration')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+    await endActiveLessons(page);
+  }
+});
+
+test('the hall board clears active and waiting celebrations when switched off (THM-8, D-326)', async ({ page, browser }) => {
+  await login(page, 'admin');
+  const { enabled } = (await api(page, 'GET', '/api/admin/speakers')).body as { enabled: boolean };
+  const policy = (availability: 'enabled' | 'disabled') => api(page, 'PUT', '/api/admin/module-policies/superSpeakers', { availability });
+  const ctx = await pictureContext(browser, { ...BOARD, serviceWorkers: 'block' });
+  let boardId: string | undefined;
+  try {
+    expect((await policy('enabled')).status).toBe(200);
+    const board = await api(page, 'POST', '/api/admin/speakers/displays', { label: 'Celebration queue test hall' });
+    expect(board.status).toBe(200);
+    boardId = board.body.id;
+    const hall = await ctx.newPage();
+    await hall.goto(board.body.url);
+    await expect(hall.getByTestId('board')).toBeVisible();
+    await expect(hall.getByRole('status').filter({ hasText: /live/iu })).toBeVisible();
+
+    const result = await namesAfter(hall, async () => {
+      expect((await policy('disabled')).status).toBe(200);
+    }, '[data-testid="board-off"]');
+    await expect(hall.getByTestId('board-off')).toBeVisible();
+    expect(result.waited).toBeGreaterThan(0);
+    expect(result.before).toContain('Ada Sönmezoğlu');
+    expect(result.before.length).toBeLessThan(4);
+    expect(result.after).toEqual([]);
+    await expect(hall.getByTestId('celebration')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+    if (boardId) {
+      // The link management API needs the module enabled.
+      expect((await policy('enabled')).status).toBe(200);
+      expect((await api(page, 'POST', `/api/admin/speakers/displays/${boardId}/revoke`)).status).toBe(200);
+    }
+    if (!enabled) expect((await policy('disabled')).status).toBe(200);
+  }
+});
+
 test('a box that comes over a sprite: the sprite goes, in the moment and in a free place (THM-8)', async ({ page, browser }) => {
   test.setTimeout(180_000);
   await login(page, 'english');
