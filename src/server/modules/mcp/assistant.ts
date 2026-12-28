@@ -30,6 +30,7 @@ import { getSchoolSettings } from '../school/policy.ts';
 import { NameScrubber, ownStudentIds, privacyEnv, privateMessage, privateResult, resolveAliases, type PrivacyEnv } from './privacy.ts';
 import { allTools, inputJsonSchema, toolAccess, type McpTool } from './registry.ts';
 import { allResources, exampleKeys, readExample } from './resources.ts';
+import { THEMING_PART_NAMES, themingPart, type ThemingPart } from './themingGuide.ts';
 import type { ToolEnv } from './toolkit.ts';
 
 /** The audit rows of the assistant's changes name the account with `via_token_id` = this prefix + the chat id. */
@@ -70,34 +71,27 @@ function readGuideFor(role: AssistantRole): McpTool {
   };
 }
 
-/** The parts of the theming guide (docs/THEMING.md) the chat can read, each under the result cap: from one heading to the next. */
-export const THEMING_PARTS = {
-  palette: ['## Palette design and contrast', '## Theme packages'],
-  packages: ['## Theme packages', '## Scenes, frames, ambient and sets'],
-  engine: ['## Scenes, frames, ambient and sets', '## Sound'],
-  // S58a: without it the chat had the sound schema but not the events, cue lengths and loudness rules.
-  sound: ['## Sound', '## Celebration'],
-} as const;
+/** Which example package fits which question; the keys are the files in docs/examples (`exampleKeys`). */
+const EXAMPLE_HINT = `a complete valid package to start from: harbour (a recolour with a frame and sounds of its own) or a built-in theme (${THEME_KEYS.join(', ')})`;
 
 /**
  * The theming guide for the chat (S27d, D-196), which has no MCP resources: one part of docs/THEMING.md
- * (palette and contrast with the token table; the package format, checklist and the
- * notes for AI agents; scenes, frames, ambient and sets; sound) or a complete example package.
+ * (the parts and their headings are `THEMING_PARTS`, D-340) or a complete example package.
  */
 const readThemingGuide: McpTool = {
   name: 'read_theming_guide',
   description:
-    'Reads the Class Compass theming guide to design a theme package: part "palette" (palette design, every colour token, the contrast pairs), "packages" (the package format, fields, how a draft is imported and enabled, a checklist, notes for AI agents), "engine" (what the base theme draws: scene, frames, background animation, sets), "sound" (the classroom events, sound parameters, instrument styles, hand-made cues per event and the loudness rules), or "example" with exampleKey (a complete valid package: harbour, or a built-in theme ' +
-    THEME_KEYS.join(', ') +
-    ') to start from. Use theme_schema for the exact JSON Schema and validate_theme before import_theme_draft. No school data.',
+    'Reads the Class Compass theming guide, one part at a time, to design a theme package. A package recolours one of the built-in picture themes: the scene, mascot and pictures stay those of its base. Parts: "packages" (start here: the recipe for a complete package, every field and limit, dark themes, pictures that are left out, how a draft is imported and enabled, a checklist), "palette" (the order to choose colours in, every contrast rule, every colour token), "sound" (every classroom event, the sound parameters and their safe ranges, instrument styles, hand-made cues per event with their note format, loudness, a complete example), "engine" (the frame a package may set, presets, placement), "slots" (decoration levels and the pictures a base brings), or "example" with exampleKey: ' +
+    EXAMPLE_HINT +
+    '. For a complete theme read packages, palette and sound. Use theme_schema for the exact JSON Schema and validate_theme before import_theme_draft. No school data.',
   scope: null,
   role: 'any',
   readOnly: true,
   cost: 1,
-  input: z.object({ part: z.enum(['palette', 'packages', 'engine', 'sound', 'example']), exampleKey: z.string().max(64).optional() }),
+  input: z.object({ part: z.enum([...THEMING_PART_NAMES, 'example']), exampleKey: z.string().max(64).optional() }),
   output: z.union([z.string().meta(pii('none')), z.record(z.string(), z.unknown()).meta(pii('none'))]),
   run: async (env, input) => {
-    const { part, exampleKey } = input as { part: keyof typeof THEMING_PARTS | 'example'; exampleKey?: string };
+    const { part, exampleKey } = input as { part: ThemingPart | 'example'; exampleKey?: string };
     if (part === 'example') {
       const key = exampleKey ?? 'harbour';
       const offered = exampleKeys();
@@ -107,12 +101,9 @@ const readThemingGuide: McpTool = {
     }
     const doc = allResources().find((x) => x.name === 'theming-guide');
     if (!doc) throw new AppError('NOT_FOUND', 'The theming guide is missing from this server');
-    const text = String(await doc.read(env));
-    const [from, to] = THEMING_PARTS[part];
-    const start = text.indexOf(`\n${from}`);
-    if (start < 0) throw new AppError('NOT_FOUND', 'That part of the theming guide is missing');
-    const end = text.indexOf(`\n${to}`, start + 1);
-    return text.slice(start + 1, end < 0 ? undefined : end);
+    const text = themingPart(String(await doc.read(env)), part);
+    if (text === null) throw new AppError('NOT_FOUND', 'That part of the theming guide is missing');
+    return text;
   },
 };
 

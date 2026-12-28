@@ -1,144 +1,227 @@
 # Theming guide (for agents and developers)
 
-How the classroom looks and sounds, and how to change it safely. Written so an AI agent can make a
-new theme, a theme package, a new sound cue or a new celebration in one pass. Decisions: D-070
-(theme registry), D-105 (teachers choose their class display), D-110 (sound packs, SoundManager,
-celebrations), D-145 (unlock, loudness, sound status), D-146 (redrawn creatures), D-158 (theme
-packages: import, preview, enable), D-159 (AI guidelines, this guide).
-For adding a built-in theme step by step (scaffold, checklist) see [EXTENDING.md](EXTENDING.md#add-a-theme).
-Agents: start with [AGENTS.md](../AGENTS.md).
+How the classroom looks and sounds, and how to change it safely. Written so an AI agent can make a complete theme
+package, its sounds included, in one pass. Every number here comes from the code or is tested against it.
+Adding a built-in theme step by step (scaffold, art, checklist): [EXTENDING.md](EXTENDING.md#add-a-theme).
+Agents working in the repository start with [AGENTS.md](../AGENTS.md). Structure of this guide: D-340.
 
-> **Recolour packages (S58a, D-338).** A theme package recolours one of the six built-in themes: it always shows the
-> pictures of its `base`. SVG art, scenes, the v1 frame, `ambient`, `mascotName`, `mascotFrom` and `decoOpacity` are gone; a
-> file that still has them is read without them, with a warning. This guide is rewritten in S58b; where
-> it still describes drawn (SVG) art, this note is right.
+- **Make a theme without code:** "Recolour packages" (format, recipe, dark themes), "Palette and contrast", "Sound".
+- **Understand what is drawn:** "Decoration levels", "Picture slots and limits", "Frames", "Placement".
+- **Change the app:** "Recipes for agents" at the end.
 
-## Two ways to make a theme
+## The model
 
-| | Built-in theme | Theme package (S14g) |
+There are six **built-in themes**, all picture themes (D-337). A school can add **theme packages**, which show a
+built-in theme in other colours, shapes, motions and sounds (D-338).
+
+| | Built-in theme | Theme package |
 |---|---|---|
-| What it is | TypeScript in `src/client/themes/<key>/` | One JSON file ([schema](theme-package.schema.json), [example](examples/harbour.theme.json)) |
+| What it is | TypeScript and pictures in `src/client/themes/<key>/` | One JSON file ([schema](theme-package.schema.json), [example](examples/harbour.theme.json)) |
 | Who adds it | A developer, with a release | An administrator on **Admin → Themes**, no release |
-| Art | Picture files by slot (`pictures/`) | The pictures of its base theme |
-| Motion, fonts, shadows | Keyframes and CSS values from the shared presets | Preset **names** only |
-| Sounds | `themeSounds(params, overrides)` | The same parameters, instrument style and overrides as data |
-| Checked by | `npm run check` (tests) | The shared validator, on import and before it is enabled |
+| Pictures | Its own files, one per slot | Those of its `base`; it cannot bring any |
+| Colours, letters, shapes | Token sheet and presets | Hex colours, numbers in ranges and preset names |
+| Sounds | `themeSounds(params, overrides)` | The same parameters, instrument style and hand-made cues, as data |
+| Checked by | `npm run check` | The shared validator, on import and again when it is enabled |
 
-Both end up as the same `ThemeDefinition` at run time, use the same tokens and pass the same limits.
-Start a package from **Export** of the closest theme on Admin → Themes: every field is filled in.
+| Key | Name | Mascot | Frame of the big boxes | Instrument |
+|---|---|---|---|---|
+| `explorer` (default) | Explorer | Compy, a compass | torn paper edge, stitched line | `marimba` |
+| `deepsea` | Deep Sea | Deniz, a turtle | wavy edge, plain line | `chimes` |
+| `football` | Football Day | Bramble, a hedgehog | slightly wavy edge, stitched line | `marimba` |
+| `arena` | Arena | Tavi, a runner | straight edge, no line | `tones` |
+| `popstage` | Pop Stage | Luma, a rabbit | straight edge, plain line | `bells` |
+| `strawberry-milk` | Strawberry Milk | Pamuk, a bunny | scalloped edge, candy stripe | `musicBox` |
 
-## The model in one paragraph
+Both kinds become the same `ThemeDefinition` (`src/client/themes/types.ts`) at run time: a built-in is listed in
+`src/client/themes/registry.ts` and in `THEME_KEYS` (`src/shared/themes.ts`), a package goes through
+`definitionFromPackage` (`src/client/themes/custom.tsx`). Components never branch on a theme key: they use CSS
+variables (`var(--cc-*)`) and the helpers in `src/client/themes/index.tsx`. A theme changes how things look and
+sound, never what they mean (THM-3).
 
-A theme is **one `ThemeDefinition` object** (`src/client/themes/types.ts`). A built-in theme lives in
-its own folder `src/client/themes/<key>/`, listed in `src/client/themes/registry.ts` and in
-`THEME_KEYS` (`src/shared/themes.ts`); an imported package is turned into the same object by
-`definitionFromPackage` (`src/client/themes/custom.tsx`). It fills every slot: colour tokens,
-typography, shape, avatar, icons, mascot (5 poses), decoration, pattern, 6 illustrations, 2 motions,
-a **sound pack** and **celebration colours**. Components never branch on the theme key: they use CSS
-variables (`var(--cc-*)`) and the helpers in `src/client/themes/index.tsx`. A theme changes how things
-look and sound, never what they mean (THM-3).
-
-## Where the active theme comes from
+### Where the active theme comes from
 
 | Screen | Theme |
 |---|---|
-| Classroom display | the class's `theme` (set by its teachers in Class settings, or by an admin) |
+| Classroom display | the class's `theme`, set by its teachers in Class settings or by an administrator |
 | Student page | the theme of the student's first class |
 | Super Speakers board and scorer app | the board theme in Admin → Super Speakers |
-| Teacher and admin pages, sign-in | `DEFAULT_THEME` |
-| Previews, catalogue, Admin → Themes | the nearest `ThemeProvider` / `ThemeScope` |
+| Teacher and admin pages, sign-in | `DEFAULT_THEME` (`explorer`, D-339): its colours, pattern and dialog frame, no scene |
+| Previews and the catalogue | the nearest `ThemeProvider` / `ThemeScope` |
 
-`setDisplay()` (`src/client/lib/display.ts`) holds the classroom's display state: theme, the class
-switches (animations, sounds), the device sound switch, the class volume and the time's-up choice.
+A stored theme key is an open string: a built-in key or the key of a package. The server checks a changed key with
+`assertThemeUsable` and sends `effectiveTheme` to screens, so a draft, a disabled or deleted package and an unknown
+key all show the default theme, never an error. Disabling a package keeps its classes' choice; deleting it moves
+them, and the board, to the default. A screen loads an enabled package from `GET /api/themes/custom/:key` (public,
+no school data) and checks it again when it becomes visible and every five minutes, so a replaced package arrives
+without a reload. Until a package has loaded, the page has the default theme's colours but none of its pictures.
 
-**Theme keys are open strings (D-158).** A class or the board stores a built-in key or the slug of an
-imported package. Writes go through `assertThemeUsable(db, key)` (built-in, or a package that is
-**enabled**; else 400 `THEME_NOT_AVAILABLE`); reads go through `effectiveTheme(db, key)`, which gives
-`DEFAULT_THEME` for a package that is a draft, disabled or deleted. On the client `themeOf(key)` falls
-back the same way (without the default theme's pictures while a package is on its way for the first time, so a
-page never loads them for nothing), and `installThemeStyles()` loads the package the display needs from
-`GET /api/themes/custom/:key` (public, enabled only, also served on the Super Speakers host). It
-re-checks that package with its ETag (304 when unchanged) when the display changes, when the page
-becomes visible and every five minutes, at most every 30 s, so a **replaced** package reaches open
-screens without a reload; the Super Speakers board also gets a change signal (its version includes the
-package's revision). Deleting a package moves its classes and the board to `DEFAULT_THEME` (audited);
-disabling keeps their choice. Editors therefore receive the **stored** choice: the admin class editor
-and the Super Speakers settings read `theme` as stored plus `themeAvailable`, the teacher's contexts
-carry `chosenTheme` next to the shown `theme`, and the pickers (`ThemePicker switchedOff`) say the
-choice is switched off instead of ticking the default. Forms send `theme` only when it was changed, and
-the server writes it only when it differs from the stored key, so saving other fields never replaces it.
+## Decoration levels
 
-## Slots and limits (test-enforced in `tests/client/themes.test.tsx` and by the package validator)
+A theme has a `level` that says how many of its pictures are drawn (D-323). Every slot has a lowest level.
 
-| Slot | Rules |
+| Level | What is drawn |
 |---|---|
-| `colors` | Every `COLOR_TOKENS` entry, hex `#rrggbb`; only `overlay`, `shadow-color` and `avatar-outline` (`TRANSLUCENT_COLOR_TOKENS`, in no contrast pair) may be `#rrggbbaa`. A translucent colour in a pair counts as 1:1. WCAG pairs from `shared/themePackage/contrast.ts` (AA body, AAA classroom text, 3:1 UI). Literals only in `base.ts` and `<theme>/tokens.ts` (or in a package). |
-| `Mascot` | Five poses `idle`, `cheer`, `thinking`, `celebrate`, `sleepy`, all different. Built-in themes: five transparent WebP pictures (512×512) in `src/client/themes/mascots/` (Explorer's in its own `pictures/` folder, S57a), set as `mascotPictures` plus a `Mascot` body drawing them as an SVG `<image>` (S52, D-305); the pictures keep their own colours and ignore `mascot-*`. A package brings SVG instead: 100×100, coloured with `var(--cc-mascot-*)`. |
-| `illustrations` | 200×140, decorative. The lock screen art must not hint at the page behind it. |
-| `motion` | `celebrate`, `threshold`: a preset from `shared/themePackage/motion.ts`, played once; `reduced` is the shared fade. |
-| `sounds` | A full `ThemeSoundPack` (one cue per event below) or `null` (silent theme), checked by `soundPackProblems`. |
-| `celebration.colors` | 2–8 colour tokens. Kept in the format; nothing draws them since the canvas fireworks went (S58a, D-338). |
-| `colors` → avatars (S13c) | `avatar-<colour>` (12 catalogue colours), `avatar-skin-1`…`avatar-skin-12`, `avatar-hair-<colour>`, `avatar-ink`, `avatar-outline`, `avatar-white`, `avatar-blush`. Every avatar part is drawn with these, so a theme restyles all 120+ ready-made avatars and every creator combination by changing tokens. Keep the 12 skin tones a wide, realistic range. |
-| `colors` → badges (S13c) | `badge-bronze`, `badge-silver`, `badge-gold`, `badge-plain` (frame fills), `badge-ink` (glyph and outline, ≥ 3:1 on every fill, test-enforced) and `badge-shine`. The tier is always also shown by frame shape (circle, hexagon, rosette, rounded square) and written as a word, never colour alone. |
+| `calm` | Colours, letters and the faint background pattern. No scene, frame, mascot or illustration; an empty state stays words |
+| `balanced` | Also the scene (the strip of it on the student page), mascot, illustrations, frames with their corner picture, celebration pictures and the floating dock |
+| `full` | Also the card texture, the top bar's colour and picture, the counter pieces, the drifting pictures and the mascot on the student page |
 
-### Limits
+- All six built-in themes are `full`. A package may set its own `level`; left out, it is the base's.
+- **Simple look** is a switch of the class (Class settings → Classroom display, D-330). It draws any theme, packages
+  too, at `calm`, on the classroom screen and on the pages of the class's students. The hall board has no such switch.
+- The **scene** is drawn on the classroom screen, the hall board and the scorer, never on a phone. The texture and the
+  drifting pictures belong to the classroom screen alone. The student page has the strip instead of the scene.
+- In code: `useDecoLevel()` and `slotPicture(def, slot, level)`. Each slot component gates itself; never hide a slot
+  with CSS.
 
-Quoted from `src/shared/themePackage/limits.ts` (the tests and the package validator use the same
-numbers; loosening one is a decision in DECISIONS.md):
+## Picture slots and limits
 
-<!-- BEGIN GENERATED limits (npm run docs:theming; do not edit by hand) -->
+A built-in theme's art is one WebP file per slot (sprite slots: a few). Packages use the same pictures through their
+base. The table is generated from `src/shared/themePackage/slots.ts` (D-320):
 
-| What | Limit |
+<!-- BEGIN GENERATED slots (npm run docs:theming; do not edit by hand) -->
+
+| Slot | Kind | Stored size (px) | Largest file | Drawn from | Use |
+|---|---|---|---|---|---|
+| `mascot.idle` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.cheer` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.thinking` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.celebrate` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.sleepy` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `illustration.lockScreen` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
+| `illustration.emptyState` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
+| `illustration.threshold` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
+| `illustration.startLesson` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
+| `illustration.endLesson` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
+| `illustration.celebration` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
+| `scene.back` | cover | 1920×879 | 400 KB | `balanced` | The scene behind the board (2.185:1); detail at the left, right and bottom, the middle quiet. |
+| `scene.strip` | cover | 960×440 | 60 KB | `balanced` | The student page strip: a crop of the scene (derived or its own), never the desktop scene on a phone. |
+| `pattern` | tile | 512×512 | 64 KB | `calm` | Full-colour background tile, shown at a 256 px repeat and the theme patternOpacity. |
+| `texture` | tile | 512×512 | 64 KB | `full` | Near-white surface texture under cards and student cards. |
+| `topBand` | cover | 3072×180 | 64 KB | `full` | Top bar band; decoration only in the right quarter, drawn only in the measured free zone. |
+| `counter.empty` | cutout | 128×128 | 12 KB | `full` | An empty counter piece (its shape differs from the filled one: status never by colour alone). |
+| `counter.filled` | cutout | 128×128 | 12 KB | `full` | A filled counter piece. |
+| `frame.cornerAccent` | cutout | 192×192 or 96×96 | 24 KB | `balanced` | The only frame picture: half tucked behind a corner of the boxes the theme names. |
+| `ambient.sprites` | cutout | 96×96 | 8 KB, at most 4 pictures | `full` | Drifting ambient sprites (Full and full motion only). |
+| `celebration.sprites` | cutout | 128×128 | 12 KB, at most 6 pictures | `balanced` | Celebration burst sprites, only on free spots. |
+
+Budgets of one theme: `scene.back`, `pattern`, `frame.cornerAccent`, `mascot.idle` together at most 900 KB; `scene.strip`, `pattern`, `mascot.idle` (the student home) at most 200 KB; all pictures at most 4 MB.
+
+<!-- END GENERATED slots -->
+
+- **An empty slot is plain.** It is never filled with another theme's picture. Only the lock screen, threshold and
+  start lesson illustrations have a stand-in: the theme's own sleepy, cheering and idle mascot.
+- **Pictures are never recoloured.** The scene, the mascot and the illustrations keep their own colours in every
+  package, whatever its tokens say.
+- **Two pictures lie under text:** the pattern (under the page) and the texture (under the cards). The top bar has a
+  third, painted on a ground of its own. A package keeps each of them only while its own text can be read there; see
+  "Pictures that are left out".
+- Pictures are decoration: `aria-hidden` and no pointer events. A mascot that is labelled has a translated `alt`.
+- The files come only from `npm run gen:theme-pictures` (D-329), which checks size and weight. A picture URL reaches
+  CSS only through `pictureVars` (`src/client/themes/css.ts`), never through a token value.
+- What a built-in may also set, and a package takes from its base: `sceneEdges` (keeps the sides of the scene on 16:9
+  and 4:3 screens, D-333), `ambientPaths` (which drifting pictures cross and which rise), `stripStrength` and
+  `stripPosition` (the student strip, D-328).
+
+## Frames
+
+The app draws the frame; a theme only names presets, numbers and colour tokens in `outline` (D-324, D-325). One
+outline around a box gives its surface, border and shadow, and, moved inward, a decorative line (the **trim**). The
+only picture is the **corner accent** (`frame.cornerAccent`), half tucked behind a top corner.
+
+- **What gets a frame:** the big boxes of the classroom board and dialogs, from `balanced`. Student cards, the
+  students box, the top bar and the dock have none. Dialogs have no trim. A phone gets the edge only.
+- **Where:** `trimOn` and `cornerAccent.boxes` name board boxes. A box that is hidden or in the dock gets nothing,
+  and its accent never moves to another box.
+- **A trim is only decoration:** it hides while keyboard focus is inside the box.
+
+```json
+"outline": {
+  "radius": 16, "edge": "scallop", "amp": 4, "ampSmall": 2,
+  "border": { "weight": 1, "token": "border" },
+  "shadow": "cushion", "shadowDialog": "floating",
+  "trim": { "preset": "dashed", "token": "accent", "weight": 1.5, "opacity": 0.5, "offset": 6 },
+  "trimOn": ["routine", "core.timer"],
+  "cornerAccent": { "boxes": ["routine"], "dialogs": [], "side": "left", "size": 44, "dx": 0, "dy": 0 }
+}
+```
+
+| Field | Meaning |
 |---|---|
-| Package file | ≤ 512 KB; names ≤ 40 characters, descriptions ≤ 160; at most 30 imported themes per school |
-| Pattern opacity | ≤ 0.15 (≤ 0.3 for a built-in theme, contrast measured on its tile) |
-| Motion | 150–1500 ms, plays once, opacity turns at most 1×; reduced motion = fade only |
-| Sound cue length | ≤ 1200 ms; secretDrumroll, clapping, fireworks, fanfare, timeUp ≤ 2500 ms; ≤ 64 notes |
-| Sound note | gain ≤ 0.3; tones 150–2500 Hz (a glide may end at ≤ 3000 Hz); noise band ≤ 5000 Hz |
-| Loudness | a tap at class volume 80 peaks between -12 and -6 dBFS; no cue reaches 0 dBFS at volume 100 |
-| Sound parameters | root 150–1000 Hz, gain 0.05–0.2, tempo 0.5–2 |
-| Sound style (S17b) | `tones`, `bells`, `marimba`, `chimes`, `musicBox` (default `tones`); app-defined partials whose gains add up to the note gain, inside the note; partials above 8000 Hz are left out |
-| Typography | weights 400–900; letter-spacing -0.05–0.1 em; system font presets only |
-| Shape | radius 0–2 rem (small 0–1.5 rem); borders 1–4 px (strong 1–6 px); shadow presets only |
-| Icons and avatars | icon stroke 1.5–3; avatar saturation 0–100 %, lightness 10–90 % |
-| Celebration colours | 2–8 colour tokens |
-| Outline (S56b) | radius 0–28 px; amp 3–5 px (0 for a straight edge), ampSmall 0–2 px; border 1–3 px; trim weight 1.5–2.5 px, opacity 0.35–0.6, offset 5–6 px; corner picture 24–56 px, moved -12 to 12 px |
-| Sets (S17a) | avatarFamiliesFirst 0–4 families |
+| `radius` | Corner radius of the big boxes and dialogs, px |
+| `edge`, `amp`, `ampSmall` | Shape of the top edge and how high it is, px; `ampSmall` is for low boxes. With `straight` use 0 for both |
+| `border` | Weight (px) and colour token; `strongWeight` and `strongToken` (optional) are for dialogs |
+| `shadow`, `shadowDialog` | Shadow presets of boxes and dialogs |
+| `trim` | `null`, or the line: preset, colour token, weight, opacity, distance from the edge. `candyStripe` also needs `token2` |
+| `cornerAccent` | `null`, or the base's corner picture: boxes, dialog sizes, side, size and offset (negative = away from the box) |
 
-<!-- END GENERATED limits -->
+The presets a package may name (generated from the code; the numbers are in the limits table under "Recolour
+packages"):
 
-### Badge icons and avatars (S13c, D-124, D-125)
+<!-- BEGIN GENERATED engine (npm run docs:theming; do not edit by hand) -->
 
-- **Add a badge icon:** add the key to `BADGE_ICONS` (`src/shared/achievements.ts`) and its 24×24 single-path glyph to `GLYPHS` (`src/client/achievements/icons.tsx`); the Record type and `tests/client/avatars-badges.test.tsx` make sure every key has a distinct glyph. Draw it yourself in the same line style (round caps, 1.8 stroke); never copy an icon set.
-- **Add an avatar part:** add the option to `PERSON_PARTS` / `CREATURE_PARTS` (and `OPTION_NAMES` in EN and TR for the accessible name) in `src/shared/avatars.ts`, then add its layer pictures to the art set and rebuild `src/client/avatars/layers/` and `layers.json` with `npm run gen:avatar-layers -- <folder>` (S53, D-309: the avatars are composed from pictures; the folder's `manifest.json` says which layers a spec draws and where). Colours stay `--cc-avatar-*` tokens (multiplied onto grey layers). The server validates specs against the same catalogue, so an unknown value is refused until it is added there. An option can unlock with a default badge through `AVATAR_UNLOCKS`.
-- **Creature faces (S14a, D-146; S53, D-309):** the manifest (`layers.json`, `species`) says where each species' eyes, mouth, hat, headphones, scarf, medal and backpack go (anchors, scale, rotation) and which mouth family it has (`person`, `beak`, `jaw`, `muzzle`, `snout-small`, `snout-fangs`); layers that belong in front of a hat (ears, horns, the unicorn mane) are simply later in draw order.
-- **Readable, fair faces and frozen defaults (S17c, D-169; the faces are pictures since S53, D-312):** the art draws its own eyes and mouths with colours per skin tone, so `avatar-ink`, `avatar-outline` and `avatar-blush` no longer draw avatar features (they stay valid tokens; `avatar-white` is the veil over a background that blends with the body). The package validator keeps its rule: When you change avatar colours, keep `avatar-ink` or `avatar-white` at **3:1 or more** against every `avatar-<colour>` and `avatar-skin-*`, and the two against each other (`avatarFeatureFailures` in `src/shared/themePackage/contrast.ts`: the package validator reports every avatar colour or skin tone that breaks it as a `CONTRAST` error on `colors.avatar-ink`, `preview_theme` shows the worst body, and `tests/client/theme-package-avatar-features.test.ts` checks the rule on the built-in themes and the Snow Day example; S21a, D-173). A body on a background of the same or a near colour (`AVATAR_NEAR_COLOURS`) gets a light white veil over the background. Catalogue keys are only ever added (a child's stored avatar must stay valid); `generatedAvatar` and `READY_MADE` come from the frozen v1 lists in `src/shared/avatarDefaults.ts`, so a new family or option never changes anybody's default avatar. `/dev/avatars` and `e2e/avatar-sheets.spec.ts` draw review sheets of every species in every colour.
-- **Themes choose and recolour the built-in art sets; they do not bring their own badge or avatar art** (owner decision in the S17 plan, `docs/design/2026-11-11-theme-engine.md` → "Art sets", 2026-11-09; D-191). A theme draws a frame around the achievement art (`sets.achievementFrame`), puts avatar families first (`sets.avatarFamiliesFirst`), borrows a built-in mascot (`sets.mascotFrom`; S17a, see [Scenes, frames, ambient and sets](#scenes-frames-ambient-and-sets-s17a-d-166)) and changes badges and avatars through the tokens above. Theme-specific badge glyph variants and theme-supplied avatar families or parts (custom SVG) are out of scope: a child's badges and stored avatar look the same in every theme, and new glyphs, families or parts are added to the built-in catalogue for every theme (`GLYPHS` in `client/achievements/icons.tsx`, `AvatarArt.tsx`, the frozen keys above).
+| Field | Presets |
+|---|---|
+| `level` | `calm`, `balanced`, `full` |
+| `outline.edge` | `straight`, `softWave`, `deckled`, `scallop` |
+| `outline.trim.preset` | `none`, `solid`, `dashed`, `stitched`, `dotted`, `candyStripe` |
+| `outline.shadow` / `outline.shadowDialog` | `none`, `soft`, `paper`, `cushion`, `raised`, `floating` |
+| `outline.cornerAccent.dialogs` | `normal`, `wide` |
+| `outline.trimOn` / `outline.cornerAccent.boxes` | `core.timer`, `core.students`, `core.dock`, `routine`, `focus`, `counters`, `attendance`, `assistant`, `secret`, `groups`, `homework`, `achievements`, `lessonGoal`, `classPoints`, `classPointsBoard` |
+| `sets.achievementFrame` | `classic`, `ornament`, `snowflake`, `star`, `shield` |
 
-## Palette design and contrast
+<!-- END GENERATED engine -->
 
-Design the palette in this order; the validator and `tests/client/themes.test.tsx` check every pair.
+**Sets.** `sets.achievementFrame` draws an ornament around every achievement; its tier keeps its shape, colour and
+word. `sets.avatarFamiliesFirst` only changes the order in the avatar picker. Nothing is hidden, and a child's saved
+avatar never changes with the theme.
 
-1. **Page and cards.** `bg`, `surface` and `text` first: classroom text must reach **7:1** on both
-   (it is read from the back of the room). `surface-2` and `accent-soft` carry text at 4.5:1.
-   `text-muted` needs 4.5:1 on `bg`, `surface` and `surface-2`.
-2. **Accent.** `accent` and `accent-strong` carry `accent-text` (button labels) at 4.5:1;
-   `accent-strong` is also link text on `bg`, `surface` and `accent-soft` (4.5:1). Pick the accent
-   from the theme's world (sea blue, map teal), not a new meaning.
-3. **Status.** `success`, `warning`, `danger` keep their meanings in every theme (green, amber, red
-   family) and reach 4.5:1 on `surface` and on their `-soft` backgrounds. Status is never colour
-   alone: icons and words always come with it.
-4. **Counter levels.** `level-0`…`level-3` stay neutral → amber → deeper amber → soft red (CNT-6),
-   each with `text` at 4.5:1; the colour is never alone: on the classroom card the meter fills one of
-   three squares per level (a "!" at level 3) and names the level for screen readers (D-241); the
-   level's word is shown on no screen.
-5. **UI parts at 3:1.** `border-strong`, `focus`, `icon-accent`, `segment-on` and the counter colours
-   on `surface`.
-6. **Art.** `deco-*`, `mascot-*`, `art-*` and `pattern` are decorative (no contrast rule) but stay
-   calm: decoration opacity ≤ 0.6, pattern ≤ 0.15 (≤ 0.3 for the tile of a built-in picture theme).
-7. **Avatars and achievements.** `avatar-text` on every avatar hue (the theme's saturation and
-   lightness), `badge-ink` on every badge fill. Usually copy them from the base theme.
-8. `print-ink` and `print-paper` are fixed black on white (D-120) and are not part of a package.
+## Placement
+
+Nothing decorative covers a text or a control (THM-8, D-326). The engine measures the screen and uses what is free, so
+no theme and no package can set a position.
+
+- **Top bar picture:** only in a gap of at least 340 px between the bar's texts and controls; otherwise the bar is plain.
+- **Drifting pictures:** at `full` with full motion only, and each shows only while all of it is clear of every box.
+  With reduced motion or the class's animations off there are none (D-327).
+- **Celebration:** in the largest free place, or for 1.4 seconds over the darkened screen; see "Celebrations".
+- A component with text or controls on the classroom, student or hall screen carries `data-cc-solid`; that is how the
+  engine finds it. Headings that stand on the page get a panel in `scene-scrim`.
+
+## Palette and contrast
+
+Colours are semantic tokens. A package must list every token of the table below except `print-ink` and `print-paper`
+(always black on white, D-120); only `scene-scrim` may be left out and is then the package's `surface`. Values are
+opaque `#rrggbb`; only `overlay`, `shadow-color` and `avatar-outline` may be `#rrggbbaa`.
+
+Choose the palette in this order. The validator checks every pair (WCAG contrast).
+
+1. **Page and cards.** `bg`, `surface` and `text` first. Classroom text is read from the back of the room, so `text`
+   needs **7:1** on `bg`, `surface` and `scene-scrim`, and 4.5:1 on `surface-2` and `accent-soft`. `text-muted` needs
+   4.5:1 on `bg`, `surface` and `surface-2`.
+2. **Accent.** `accent-text` needs 4.5:1 on `accent` and `accent-strong`. `accent-strong` is also link text: 4.5:1 on
+   `bg`, `surface` and `accent-soft`.
+3. **Accent apart from danger and warning (D-322).** `accent` must be at least **50°** of OKLCH hue away from `danger`
+   and from `warning`, and `accent-strong` from `danger-strong` (error `HUE`). A darker red does not help; another hue
+   does. So a red, orange or yellow accent is refused: put that colour into `bg`, `surface-2`, `accent-soft` or a trim.
+   A grey accent passes beside a clear red and amber; two greys never do.
+4. **Status.** `success`, `warning` and `danger` keep their meaning in every theme (green, amber, red) and need 4.5:1
+   on `surface` and on their own `-soft` colour; `on-strong` needs 4.5:1 on `danger` and `success`.
+5. **Counter levels.** `level-0` to `level-3` stay neutral, amber, deeper amber, soft red, each with `text` at 4.5:1.
+6. **Parts at 3:1 on `surface`:** `border-strong`, `focus` (on `bg` too), `icon-accent`, `segment-on` and the counter
+   colours `counter-teal`, `-plum`, `-rust`, `-leaf`, `-berry`.
+7. **Celebration banner.** During a celebration the screen is dimmed with a dark shade of `bg`. The banner's `surface`,
+   or its `border-strong` border, needs 3:1 on it.
+8. **Avatars and badges.** Copy them from the base. `avatar-text` is checked on every avatar hue with the `avatar`
+   saturation and lightness; `avatar-ink` or `avatar-white` needs 3:1 on every avatar colour and skin tone. Keep the
+   12 skin tones a wide, realistic range. `badge-ink` should stay readable on the four badge colours (tested for the
+   built-ins, not checked in a package).
+9. **Tokens nothing draws.** `pattern`, `mascot-*`, `art-*` and `badge-shine` are kept in the format. Copy them; changing
+   them changes nothing on screen.
+
+Status is never colour alone: icons, shapes and words always come with it.
+
+**Two derived colours** are never listed in a package. `band`, the fill of the top bar at `full`, is the base's own
+while the bar keeps its picture and otherwise the package's `surface`. `celebration-scrim` is the dark shade of `bg`.
 
 ### Token table
 
@@ -224,18 +307,18 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | Token | Used for | Contrast | explorer | deepsea | football | arena | popstage | strawberry-milk |
 |---|---|---|---|---|---|---|---|---|
 | `icon-accent` | Menu tile icons and line work in illustrations (3:1 on surface). | on surface ≥ 3 | `#a8480f` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#8e4a86` |
-| `deco-1` | Decoration and illustration colour 1. | – | `#1f6f5c` | `#7dcbc9` | `#69b66d` | `#7950ce` | `#c1b4d1` | `#ffb3d1` |
-| `deco-2` | Decoration and illustration colour 2. | – | `#c8642c` | `#ffa58a` | `#ffd065` | `#ff842f` | `#73d7c5` | `#ffd166` |
-| `deco-3` | Decoration and illustration colour 3. | – | `#cdbf9f` | `#e9c876` | `#58c4bc` | `#ffce46` | `#ffc46c` | `#b39ddb` |
-| `pattern` | Lines of the faint background pattern (drawn at patternOpacity). | – | `#8a6d3b` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#d6689b` |
-| `mascot-body` | Body of an SVG mascot (package art; the built-in picture mascots ignore it). | – | `#1f6f5c` | `#2f5bd3` | `#2f5bd3` | `#2f5bd3` | `#2f5bd3` | `#f2a7c3` |
-| `mascot-belly` | SVG mascot belly, eye whites and light parts (picture mascots ignore it). | – | `#fffaf0` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#fff0f6` |
-| `mascot-accent` | SVG mascot accents, and the sparkles in built-in illustrations. | – | `#c8642c` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` |
-| `mascot-ink` | SVG mascot eyes, mouth and outlines (picture mascots ignore it). | – | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
-| `mascot-cheek` | SVG mascot cheeks (drawn translucent); also the pencil trim of the classroom frame. | – | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#f0709b` |
-| `art-sky` | Illustration sky. | – | `#e3efe9` | `#d3eef2` | `#d9eef5` | `#dfe7ff` | `#ede8fa` | `#ffe3f0` |
-| `art-ground` | Illustration ground. | – | `#e6d6b0` | `#f0dfb5` | `#bfe0b4` | `#ffe0b8` | `#f6dcc8` | `#c9f0dd` |
-| `art-light` | Illustration sun, lamp and highlights. | – | `#fff3cf` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` |
+| `deco-1` | Decoration colour 1: the frame line of some themes (an outline trim may name it). | – | `#1f6f5c` | `#7dcbc9` | `#69b66d` | `#7950ce` | `#c1b4d1` | `#ffb3d1` |
+| `deco-2` | Decoration colour 2: the moon of the weather picture; an outline trim may name it. | – | `#c8642c` | `#ffa58a` | `#ffd065` | `#ff842f` | `#73d7c5` | `#ffd166` |
+| `deco-3` | Decoration colour 3: an outline trim may name it. | – | `#cdbf9f` | `#e9c876` | `#58c4bc` | `#ffce46` | `#ffc46c` | `#b39ddb` |
+| `pattern` | Kept in the format; nothing draws it (the pattern is a picture of the theme). | – | `#8a6d3b` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#d6689b` |
+| `mascot-body` | Kept in the format; nothing draws it (a mascot is a picture with its own colours). | – | `#1f6f5c` | `#2f5bd3` | `#2f5bd3` | `#2f5bd3` | `#2f5bd3` | `#f2a7c3` |
+| `mascot-belly` | Kept in the format, like mascot-body. | – | `#fffaf0` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#dfe7fb` | `#fff0f6` |
+| `mascot-accent` | Kept in the format, like mascot-body. | – | `#c8642c` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` | `#ffd166` |
+| `mascot-ink` | Kept in the format, like mascot-body. | – | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
+| `mascot-cheek` | Kept in the format, like mascot-body. | – | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#e2557a` | `#f0709b` |
+| `art-sky` | Kept in the format; nothing draws it (illustrations are pictures). | – | `#e3efe9` | `#d3eef2` | `#d9eef5` | `#dfe7ff` | `#ede8fa` | `#ffe3f0` |
+| `art-ground` | Kept in the format, like art-sky. | – | `#e6d6b0` | `#f0dfb5` | `#bfe0b4` | `#ffe0b8` | `#f6dcc8` | `#c9f0dd` |
+| `art-light` | Kept in the format, like art-sky. | – | `#fff3cf` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` | `#fff7d6` |
 
 #### Avatars (S13c)
 
@@ -278,10 +361,10 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `avatar-hair-blue` | Hair colour "blue". | – | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` | `#3b6fd1` |
 | `avatar-hair-pink` | Hair colour "pink". | – | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` | `#e07bb0` |
 | `avatar-hair-purple` | Hair colour "purple". | – | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` | `#7d4fc0` |
-| `avatar-ink` | Avatar eyes, mouths and fine lines. | on avatar-white ≥ 3; it or avatar-white on every avatar colour and skin tone ≥ 3 | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` |
-| `avatar-outline` | Thin avatar outlines (usually translucent ink). | – | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` |
-| `avatar-white` | Eye whites, teeth and highlights in avatars. | under avatar-ink ≥ 3; it or avatar-ink on every avatar colour and skin tone ≥ 3 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
-| `avatar-blush` | Avatar cheeks. | – | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` |
+| `avatar-ink` | Kept in the format with its contrast rule; the avatar pictures bring their own faces. | on avatar-white ≥ 3; it or avatar-white on every avatar colour and skin tone ≥ 3 | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` |
+| `avatar-outline` | Thin outline of the colour choices in the avatar creator (usually translucent). | – | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` | `#1d203340` |
+| `avatar-white` | Light veil behind an avatar whose colour blends with its background. | under avatar-ink ≥ 3; it or avatar-ink on every avatar colour and skin tone ≥ 3 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `avatar-blush` | Cheeks of the drawn check-in faces. | – | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` | `#f0807f` |
 
 #### Achievements (S13c)
 
@@ -292,7 +375,7 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 | `badge-gold` | Gold achievement frame. | – | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` | `#e5b631` |
 | `badge-plain` | Special (untiered) achievement frame. | – | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` | `#6c8cd5` |
 | `badge-ink` | Achievement glyph and outline (3:1 on every frame fill). | – | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` | `#1d2033` |
-| `badge-shine` | Highlight on achievement frames. | – | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `badge-shine` | Kept in the format; nothing draws it. | – | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
 
 #### Printed cards (fixed)
 
@@ -303,105 +386,27 @@ Design the palette in this order; the validator and `tests/client/themes.test.ts
 
 <!-- END GENERATED tokens -->
 
-## Theme packages (S14g, D-158)
+## Recolour packages
 
-A package is a JSON file. Everything in it is data: hex colours, numbers inside fixed ranges, preset
-names. Nothing in it is CSS, script, markup or a picture; the CSP is unchanged. One source of truth for every check: `src/shared/themePackage/` (the server, the admin
-preview, the MCP tools of S14h and the tests use it).
+A package is a JSON file that recolours one built-in theme (D-158, D-338). Everything in it is data: hex colours,
+numbers in fixed ranges and preset names. It holds no CSS, no markup, no picture, no sound file and no address. One
+source checks it everywhere (`src/shared/themePackage/`): the server, the admin page, the AI tools and the tests.
 
-| File | What |
-|---|---|
-| `schema.ts` | The zod schema (strict: an unknown or misspelt field is an error) → [theme-package.schema.json](theme-package.schema.json) |
-| `tokens.ts` | Colour tokens and what each is for, poses, illustrations, motions, sound events |
-| `limits.ts` | The limits above and the loudness model |
-| `contrast.ts` | WCAG maths and the contrast pairs |
-| `presets.ts`, `motion.ts` | Font stacks, shadows and motion keyframes, by name |
-| `sound.ts` | `makeSoundPack` and `soundPackProblems` |
-| `frame.ts`, `slots.ts` | The outline frame and its limits; the picture slots and decoration levels |
-| `recolour.ts` | Which pictures of the base a package keeps: those its own text can be read on |
-| `validate.ts` | `validateThemePackage(text)` → the report (`errors`, `warnings`, `stats`) and the package |
+### Recipe: a complete package
 
-### Fields
-
-| Field | Content |
-|---|---|
-| `format`, `version` | `"class-compass-theme"`, `1` |
-| `key` | The slug classes store: 3–32 lower-case letters, digits and single hyphens, starting with a letter; never a built-in key; unique in the school |
-| `name`, `description` | `{ "en": …, "tr": … }`, plain text (names ≤ 40 characters, description ≤ 160) |
-| `base` | One of the six built-in themes: all pictures come from it, the mascot with its name, and colour tokens added to the app after the package was made. Any other value is the error `BASE_REMOVED` |
-| `colors` | Every token of the table above except `print-ink` / `print-paper`; opaque `#rrggbb`, except `overlay`, `shadow-color` and `avatar-outline`, which may be `#rrggbbaa` |
-| `typography` | `body` and `display` font presets (`system`, `friendly`, `clean`, `playful`, `rounded`, `wide`, `book`), four weights, letter-spacing in em |
-| `shape` | `radiusRem`, `radiusSmRem`, `borderPx`, `borderStrongPx`, `shadow` and `shadowRaised` presets (`none`, `soft`, `paper`, `cushion`, `raised`, `floating`) |
-| `avatar`, `icons` | Avatar saturation and lightness (big and small initials); icon stroke width, linecap, linejoin |
-| `patternOpacity` | ≤ 0.15 |
-| `motion` | `celebrate` (`hop`, `squash`, `pop`, `sway`, `grow`) and `threshold` (`slideIn`, `rise`, `settle`, `grow`, `fade`), each with `durationMs` and `easing` |
-| `sounds` | `null` (silent) or `{ root, wave, style?, scale, gain, tempo, overrides? }` (`style`: the instrument style, S17b, see [Instrument styles](#instrument-styles-s17b-d-168); `overrides`: hand-made cues per event, as `ToneNote` lists) |
-| `celebration.colors` | 2–8 colour tokens (kept in the format; nothing draws them now) |
-| `level` (optional) | `calm`, `balanced` or `full`: how many of the pictures are drawn (default: the level of the base) |
-| `outline` (optional) | The frame of the big boxes and dialogs, from presets, numbers and colour token names (default: the frame of the base; see `harbour`) |
-| `sets` (optional) | `achievementFrame` and `avatarFamiliesFirst` |
-
-### Import, preview, enable
-
-1. **Admin → Themes → Import a theme:** choose the file or paste the JSON (it can be edited there),
-   then **Check package**. The report lists errors (they block saving) and notes (old
-   fields that are left out, a picture of the base that the text could not be read on, a silent theme).
-2. **Preview** appears for a package without errors: the classroom board, the student home, the
-   board podium, every mascot pose and illustration, the celebration (button), every sound and the
-   contrast table. It is drawn under a preview key, so nothing live changes.
-3. **Save as draft.** A draft can be previewed again from the table but cannot be chosen.
-4. **Enable.** The package is checked again (limits may have changed since the import), then
-   teachers see it in Class settings → Display, and admins in the class editor and Super Speakers.
-5. **Disable** keeps the classes' choice; they show the default theme until it is enabled again.
-   **Delete** needs the key typed; classes and the board move to the default theme.
-6. **Export** gives any theme as a package: an imported one exactly as stored, a built-in one with a
-   new key (`<key>-copy`) and "(copy)" names, with its level and frame (the pictures come from `base`).
-
-Checking the same key again offers **Replace the saved theme**, which keeps its status. Open screens
-that show it pick up the new package within a few minutes (an open board usually at once); a reload is not needed.
-
-### Worked example: `harbour`
-
-[docs/examples/harbour.theme.json](examples/harbour.theme.json) is a complete package (fictional): the
-pictures of its base theme, Deep Sea, in harbour blue and warm sand.
-
-Next to it, `docs/examples/<key>.theme.json` holds one package per built-in theme
-([explorer](examples/explorer.theme.json), [deepsea](examples/deepsea.theme.json), [football](examples/football.theme.json),
-[arena](examples/arena.theme.json), [popstage](examples/popstage.theme.json) and
-[strawberry-milk](examples/strawberry-milk.theme.json)): exactly what **Admin → Themes → Export** downloads (key
-`<key>-copy`, "(copy)" names; the pictures are the base theme's). They are generated from the theme
-definitions by `npm run docs:theme-examples`, and `tests/docs/theme-examples.test.ts` fails when a
-built-in theme changes and the files were not regenerated (D-164). Run it after changing a built-in
-theme's colours, typography, shape, frame, motion or sounds.
-
-- **Palette.** `bg` `#f4f0e6` (sand) and `surface` `#fffdf8` with `text` `#1b2a41` (night blue): 7:1+ on
-  both. `accent` `#2c4f8f` (harbour blue) with white labels; `accent-strong` one step darker for links.
-  Status, avatar and achievement colours are copied from the export of the base theme.
-- **Frame and level.** `outline` has `scallop` tops with a `dashed` line inside two boxes and the base's
-  corner picture on the lesson box; `level` is `full`, so all of the base's pictures are drawn.
-- **Motion.** `sway` (a boat at its mooring) for celebrations, `rise` for the full class bar.
-- **Sound.** `bells` on a pentatonic scale from E4 (330 Hz), a little slower (`tempo` 0.9), and three
-  hand-made cues: a ship's bell (`lessonStart`), a foghorn (`timeUp`) and a rope running out (`groupMove`).
-
-To try it: Admin → Themes → choose `docs/examples/harbour.theme.json` → Check package → look at the
-preview → Save as draft → Enable → Class settings → Display → Harbour.
-
-### Checklist for a package
-
-- [ ] Start from **Export** of the closest theme; change `key`, the names (EN and TR), `base`.
-- [ ] Colours: follow "Palette design and contrast"; keep status, level and achievement meanings.
-- [ ] Pictures: choose the `base` whose mascot and scene suit the idea; a package cannot bring its own.
-- [ ] Motion and sound: presets and parameters inside the limits; listen to every cue in the preview.
-- [ ] **Check package** shows no errors; read the notes.
-- [ ] Look at the preview: classroom, student page, board, celebration (with and without reduced
-      motion), sounds, contrast table. Then on the classroom display itself, from the back of the room.
-- [ ] Save as draft, enable, choose it for one class first.
-- [ ] Fictional data only: a package holds no names of real people, schools or places.
-
-### For AI agents: making a package
-
-Read this file and [theme-package.schema.json](theme-package.schema.json), start from an exported
-package (or the `harbour` example), change it, and run the validator before handing it over:
+1. **Choose the base** by its pictures: scene, mascot and pattern stay as they are, so the idea has to suit them
+   (harbour or beach → `deepsea`, space or travel → `explorer`, sport → `football` or `arena`, music → `popstage`,
+   sweets or spring → `strawberry-milk`).
+2. **Start from its package:** `docs/examples/<key>.theme.json`, or **Export** on Admin → Themes. Every field is filled in.
+3. **Change `key`, `name` and `description`** (English and Turkish). Never use the name of a real person or school.
+4. **Colours:** follow the order in "Palette and contrast". Keep the avatar, badge and undrawn tokens of the base.
+5. **Letters and shapes:** font and shadow presets, radii and borders. For a frame of its own set `outline`; without it
+   the boxes get the base's.
+6. **Motion:** one preset for `celebrate`, one for `threshold`.
+7. **Sounds:** choose `root`, `scale`, `style`, `gain` and `tempo`, then write two to five cues of your own in
+   `sounds.overrides`; see "Recipe: sounds of its own" under "Sound".
+8. **Validate,** fix every error, read the notes, and validate again. Then hand it over as a file or save it as a draft.
+   A person looks at the preview, listens to it and enables it.
 
 ```ts
 import { readFileSync } from 'node:fs';
@@ -410,410 +415,336 @@ const { report } = validateThemePackage(readFileSync('my.theme.json', 'utf8'));
 console.log(report.errors, report.warnings);
 ```
 
-Fix every error (the `path` says where; contrast errors give the ratio and the minimum). Never put
-real people or a real school in a package. Enabling a theme stays a human action on Admin → Themes.
+### Fields
 
-A package can also set `level`, `outline` and `sets` (see Fields); it brings no scene and no pictures.
-
-**MCP theme tools (S14h1, D-160; S16b, D-164).** An AI assistant connected to `/mcp` (personal
-token or OAuth, `docs/guides/en/ai-tools.md`) can make a package as well as an agent in the git
-folder. What it gets:
-
-| Here in git | Over MCP |
+| Field | Content |
 |---|---|
-| This guide | Resource `classcompass://docs/theming` (relative links rewritten: documents that are resources become `classcompass://` links, other files are named as repository files) |
-| `docs/theme-package.schema.json` | Resource `classcompass://themes/package-schema`, tool `theme_schema` |
-| `docs/examples/*.theme.json` | Resources `classcompass://themes/examples/<key>` (`harbour` and one per built-in theme) |
-| Export on Admin → Themes | `export_theme`: a built-in key gives the same package as the admin page (`<key>-copy`); an imported theme its stored package (teachers: enabled themes; administrators with `themes:write`: any). Read-only |
-| `validateThemePackage` | `validate_theme` (the same report; nothing is saved) |
-| `/dev/catalog` and the admin preview | `preview_theme`: the report, the base theme, every colour token with its value and source (package, base theme, fixed print colour), every contrast pair with ratio, minimum and pass, the worst avatar hue for big and small initials, the avatar faces (ink on its rim and the worst avatar colour or skin tone, S21a), and which mascot poses, illustrations, decoration and pattern come from the base theme. No images are drawn |
-| Import on Admin → Themes | `import_theme_draft`: saves a **draft** only. Administrators need `themes:write`; teachers need `themes:draft` (S27d, D-196): their draft records them and Admin → Themes shows "Proposed by <teacher>"; at most 5 drafts wait per teacher and 10 from all teachers, which never count against the administrators' limit of imported themes |
+| `format`, `version` | `"class-compass-theme"`, `1` |
+| `key` | What classes store: 3–32 lower-case letters, digits and single hyphens, starting with a letter; not a built-in key; unique in the school |
+| `name`, `description` | `{ "en": …, "tr": … }`, plain text |
+| `base` | `explorer`, `deepsea`, `football`, `arena`, `popstage` or `strawberry-milk`: the theme whose pictures and mascot it shows |
+| `colors` | Every colour token; see "Palette and contrast" |
+| `typography` | `body` and `display`: font presets (`system`, `friendly`, `clean`, `playful`, `rounded`, `wide`, `book`); `weightBody`, `weightStrong`, `weightHeading`, `weightDisplay`; `trackingBody`, `trackingDisplay` in em |
+| `shape` | `radiusRem` (cards), `radiusSmRem` (buttons and fields), `borderPx`, `borderStrongPx`; `shadow` and `shadowRaised`: `none`, `soft`, `paper`, `cushion`, `raised`, `floating` |
+| `avatar` | `saturation`, `lightness` and `lightnessSmall` of the circles with initials |
+| `icons` | `strokeWidth`, `linecap`, `linejoin` |
+| `patternOpacity` | How strongly the base's pattern is drawn; 0 hides it |
+| `motion` | `celebrate` (`hop`, `squash`, `pop`, `sway`, `grow`) and `threshold` (`slideIn`, `rise`, `settle`, `grow`, `fade`), each with `durationMs` and `easing` (`ease`, `ease-in`, `ease-out`, `ease-in-out`, `linear`) |
+| `sounds` | `null` (silent) or `{ root, wave, style?, scale, gain, tempo, overrides? }`; see "Sound" |
+| `celebration.colors` | 2–8 colour tokens. Kept in the format; nothing draws them |
+| `level` (optional) | `calm`, `balanced` or `full`; default: the base's |
+| `outline` (optional) | The frame of the big boxes and dialogs; default: the base's. See "Frames" |
+| `sets` (optional) | `achievementFrame` and `avatarFamiliesFirst` |
 
-The server's instructions (sent on `initialize`) and every theme tool's description point at this
-guide and the examples, so an assistant that does not read resources by itself still finds them; the
-prompt `design_theme` walks through the checklist above. Looking at the real preview and **enabling**
-a theme stay human actions on Admin → Themes.
+An unknown or misspelt field is an error. A package cannot set the button and student card radii of a built-in theme;
+its buttons use `radiusSmRem` and its student cards `radiusRem`.
 
-**Theme drafts in the Assistant chat (S27d, D-196).** The in-app Assistant (teachers on their
-Assistant page, administrators on Admin → Assistant) has no MCP resources, so it reads this guide with
-`read_theming_guide` (part `palette`, `packages` or `engine`, or a complete `example` package) and
-uses `theme_schema`, `validate_theme`, `preview_theme` and `import_theme_draft`. A teacher's chat
-has only these drafting tools (never `list_custom_themes`, `export_theme`, enable, disable or delete);
-`import_theme_draft` is a change, so it waits for the teacher's Yes on a card that shows the key, the
-names, the base theme, the size and what happens next. A package with validation errors gets no card:
-the model is told the errors. A teacher can also attach a `.json` theme file (up to 200 KB) to a
-message: the chat keeps it exactly as attached under a reference (`file-1` …), and `validate_theme`,
-`preview_theme` and `import_theme_draft` take `attachment: "file-1"` instead of `package`, so a
-package is never copied through the model (whose output limit would cut it off) and the name filter
-never changes what is saved (D-196 review). A JSON block in an answer has **Download as file**. The draft is never enabled or assigned
-to a class by any tool; an administrator looks at the preview and enables it on Admin → Themes.
+**Fields of older packages** (`art`, `scene`, `frame`, `ambient`, `mascotName`, `sets.mascotFrom`, `decoOpacity`) are
+left out with a warning and never stored. A base that is not one of the six is the error `BASE_REMOVED`.
 
-## Scenes, frames, ambient and sets (S17a, D-166)
+### Limits
 
-> **Recolour packages (S58a, D-338).** A theme package recolours one of the six built-in themes: it always shows the
-> pictures of its `base`. SVG art, scenes, the v1 frame, `ambient`, `mascotName`, `mascotFrom` and `decoOpacity` are gone; a
-> file that still has them is read without them, with a warning. Of the four fields below
-> only `sets` is left (without `mascotFrom`); the rest of this section is history until S58b rewrites it.
+Quoted from `src/shared/themePackage/limits.ts` and `frame.ts`. Loosening one is a decision (DECISIONS.md).
 
-A theme can do more than recolour the app. Four optional fields (built-in themes set them in their
-`ThemeDefinition`, packages as data; format version stays 1, so older packages load unchanged):
+<!-- BEGIN GENERATED limits (npm run docs:theming; do not edit by hand) -->
 
-| Field | What it does | Drawn by |
-|---|---|---|
-| `scene` | 1–3 SVG layers of viewport-scale art fixed **behind** the app (a village, a meadow, a classroom wall) | `themes/Scene.tsx` (`ThemeScene`, mounted in the root layout) |
-| `frame` | Card silhouettes (`edge`), a band around chosen board boxes (`trim`) and corner accents (`corners`), **app-defined presets only** | `ui/Frame.tsx` (`FrameOverlay`) on board boxes, student cards, the top bar, the dock, dialogs; app.css for other cards |
-| `ambient` | A silent snowfall or falling leaves on one canvas between the scene and the content | `themes/Ambient.tsx` (`ThemeAmbient`) |
-| `sets` | Choose and recolour built-in sets: the achievement frame, the avatar families shown first, whose mascot to borrow (a borrowed picture mascot is not recoloured, D-306) | `achievements/icons.tsx`, the avatar picker, `themes/custom.tsx` |
-
-The presets and their default colour tokens (generated from `src/shared/themePackage/engine.ts`):
-
-<!-- BEGIN GENERATED engine (npm run docs:theming; do not edit by hand) -->
-
-| Field | Presets |
+| What | Limit |
 |---|---|
-| `level` | `calm`, `balanced`, `full` |
-| `outline.edge` | `straight`, `softWave`, `deckled`, `scallop` |
-| `outline.trim.preset` | `none`, `solid`, `dashed`, `stitched`, `dotted`, `candyStripe` |
-| `outline.shadow` / `outline.shadowDialog` | `none`, `soft`, `paper`, `cushion`, `raised`, `floating` |
-| `outline.cornerAccent.dialogs` | `normal`, `wide` |
-| `outline.trimOn` / `outline.cornerAccent.boxes` | `core.timer`, `core.students`, `core.dock`, `routine`, `focus`, `counters`, `attendance`, `assistant`, `secret`, `groups`, `homework`, `achievements`, `lessonGoal`, `classPoints`, `classPointsBoard` |
-| `sets.achievementFrame` | `classic`, `ornament`, `snowflake`, `star`, `shield` |
+| Package file | ≤ 512 KB; names ≤ 40 characters, descriptions ≤ 160; at most 30 imported themes per school |
+| Pattern opacity | ≤ 0.15 (≤ 0.3 for a built-in theme, contrast measured on its tile) |
+| Motion | 150–1500 ms, plays once, opacity turns at most 1×; reduced motion = fade only |
+| Sound cue length | ≤ 1200 ms; secretDrumroll, clapping, fireworks, fanfare, timeUp ≤ 2500 ms; ≤ 64 notes |
+| Sound note | gain ≤ 0.3; tones 150–2500 Hz (a glide may end at ≤ 3000 Hz); noise band ≤ 5000 Hz |
+| Loudness | a tap at class volume 80 peaks between -12 and -6 dBFS; no cue reaches 0 dBFS at volume 100 |
+| Sound parameters | root 150–1000 Hz, gain 0.05–0.2, tempo 0.5–2 |
+| Sound style (S17b) | `tones`, `bells`, `marimba`, `chimes`, `musicBox` (default `tones`); app-defined partials whose gains add up to the note gain, inside the note; partials above 8000 Hz are left out |
+| Typography | weights 400–900; letter-spacing -0.05–0.1 em; system font presets only |
+| Shape | radius 0–2 rem (small 0–1.5 rem); borders 1–4 px (strong 1–6 px); shadow presets only |
+| Icons and avatars | icon stroke 1.5–3; avatar saturation 0–100 %, lightness 10–90 % |
+| Celebration colours | 2–8 colour tokens |
+| Outline (S56b) | radius 0–28 px; amp 3–5 px (0 for a straight edge), ampSmall 0–2 px; border 1–3 px; trim weight 1.5–2.5 px, opacity 0.35–0.6, offset 5–6 px; corner picture 24–56 px, moved -12 to 12 px |
+| Sets (S17a) | avatarFamiliesFirst 0–4 families |
 
-<!-- END GENERATED engine -->
+<!-- END GENERATED limits -->
 
-### Scene
+### Pictures that are left out
+
+The note `TILE_LEFT_OUT` is not an error. It names a picture of the base that this package does not show, because its
+text could not be read on it (`src/shared/themePackage/recolour.ts`):
+
+- **Pattern:** left out when `text`, `text-muted`, `accent-strong` or `focus` fails on it at the package's
+  `patternOpacity`. A lower `patternOpacity` can bring it back.
+- **Texture:** left out when a colour that stands on `surface` fails on it (55 % of `surface` over the tile).
+- **Top bar picture:** shown only while `surface` looks almost like the base's; otherwise the bar is plain.
+
+The place is then plain in the package's own colours. That is a good result, not something to repair. The notes
+`SCRIM_DEFAULT` (no `scene-scrim`: headings get a panel in the `surface` colour) and `SILENT` are not errors either.
+
+### Dark themes
+
+Dark packages are allowed on every base (D-338). Two things stay as they are: **the scene and the mascot keep their
+bright colours**, so dark boxes stand on a light picture, and the texture and the top bar picture are usually left out.
+Say so to the person who asked. With `level: "calm"` no scene is drawn and the page is dark all over.
+
+Change more than the first three colours. Everything that stands on `surface` has to become light, every `-soft` colour
+and `level-*` dark, and the text on `accent`, `danger` and `success` (`accent-text`, `on-strong`) dark. This set passes
+every check on all six bases (tested); lay it over the colours of the base's package:
+
+<!-- dark palette: checked by tests/docs/theming.test.ts -->
 
 ```json
-"scene": {
-  "layers": [
-    { "art": "<path d='M0 700 C…' fill='var(--cc-art-sky)'/>", "viewBox": "0 0 1920 1080", "fit": "cover", "anchor": "bottom" },
-    { "art": "…", "viewBox": "0 0 1920 1080", "fit": "cover", "anchor": "bottom", "maxHeightVh": 60 }
-  ],
-  "opacity": 1,
-  "smallScreens": "bottomStrip"
+{
+  "bg": "#101a2b", "surface": "#18243a", "surface-2": "#22304a", "scene-scrim": "#18243a",
+  "text": "#f3f6fb", "text-muted": "#b9c5d8", "border": "#33435f", "border-strong": "#8fa3c2",
+  "accent": "#7fb2ff", "accent-strong": "#a9ccff", "accent-soft": "#223a5e", "accent-text": "#0d1626", "focus": "#f3f6fb",
+  "success": "#7fd6a4", "success-soft": "#173a2a", "warning": "#f0c26a", "warning-soft": "#40311a",
+  "danger": "#ff9d94", "danger-strong": "#ffb8b1", "danger-soft": "#4a2222", "on-strong": "#0d1626",
+  "display-banner-bg": "#40311a", "display-banner-text": "#f3f6fb", "display-banner-border": "#f0c26a",
+  "level-0": "#22304a", "level-1": "#40311a", "level-2": "#5a4010", "level-3": "#4a2222",
+  "level-edge-0": "#8fa3c2", "level-edge-1": "#f0c26a", "level-edge-2": "#ffd27a", "level-edge-3": "#ff9d94",
+  "counter-accent": "#7fb2ff", "counter-accent-edge": "#a9ccff", "counter-teal": "#4fc0a6", "counter-plum": "#c08be6",
+  "counter-rust": "#ee8a55", "counter-leaf": "#86c46c", "counter-berry": "#f27d9e",
+  "segment-on": "#7fb2ff", "segment-off": "#22304a", "icon-accent": "#7fb2ff"
 }
 ```
 
-- **Art** is the same strict SVG as all package art (allow-list above, colours only as
-  `var(--cc-<token>)`, `none` or `currentColor`), with larger limits per layer (see Limits). It is
-  drawn back to front, `aria-hidden`, without pointer events, below the tile pattern.
-- **Fit and anchor** become the layer's `preserveAspectRatio`: `cover` fills the screen and crops
-  (the anchor stays in view: `bottom` keeps the ground), `contain` shows the whole layer, `width` /
-  `height` fit one side. `maxHeightVh` keeps a layer in the lower (or upper) part of the screen.
-  On the classroom display (1536×703 with the browser bars, 1536×864 in full screen, 1920×1080)
-  a 1920×1080 `cover` + `bottom` scene keeps its whole width at 16:9 and crops the sky when the
-  window is wider than it is tall; draw the important things in the lower half and away from the
-  far left and right edges.
-- **Small screens** (below 40rem): `full` keeps every layer, `bottomStrip` shows only the last layer
-  as a strip along the bottom, `hidden` shows none.
-- **Text never sits on the scene.** Boxes, the top bar and the dock keep their surfaces; headings and
-  lines directly on the page get a panel in `scene-scrim` (`html[data-scene]` in app.css). The
-  validator checks `text` on `scene-scrim` at 7:1. A package may leave `scene-scrim` out: it is then
-  the package's own `surface` (a note in the report).
-- A scene is never inherited from the base theme, and Export of a built-in theme leaves its scene
-  out (it is code, like the rest of its art).
-- **Only on the classroom screen** (S17b, D-168). The scene and the ambient layer are drawn while the
-  classroom screen shows (and inside previews). The teacher area, the admin pages and the sign-in pages
-  use the default theme's colours, mascot and pattern without its scene, so tables and forms stay calm.
+### Import, preview, enable
 
-### Frame
+1. **Admin → Themes → Import a theme:** choose the file or paste the JSON, then **Check package**. The report lists
+   errors, which block saving, and notes. Nothing is saved yet.
+2. **Preview:** classroom, student page, board, mascot and pictures, celebration, every sound, the contrast table.
+3. **Save as draft.** A draft can be previewed but not chosen.
+4. **Enable.** The package is checked again; then teachers and administrators can choose it.
+5. **Disable** keeps the classes' choice and shows them the default theme. **Delete** moves them to it.
+6. **Export** gives an imported theme as stored, and a built-in one under the key `<key>-copy` with "(copy)" names.
 
-```json
-"frame": { "edge": "snowDrift", "trim": "candyStripe", "trimOn": ["routine", "core.timer"], "corners": "frost" }
-```
+Checking a key that exists offers **Replace the saved theme**, which keeps its status.
 
-- Only `edge` is required. `apply` lists the surfaces (default board boxes, student cards and the
-  top bar; also `dock`, `cards` for ordinary cards on other pages and `dialogs`). `trimOn` lists
-  board box keys (`BOX_KEYS` in `src/shared/classroomLayout.ts`; default the routine and the timer).
-- Colours are **token names**: `snowColor` (the edge), `trimColors` (2–3) and `cornerColors` (1–3).
-  Each preset has defaults (the table above). Nothing in a frame is CSS or SVG from the package.
-- **Drawn in CSS pixels** (S17b, D-168): an edge or a long trim measures its own box and repeats its
-  motif (a snow bump, a scallop, a torn tooth, a leaf, a bulb) a whole number of times; ends (a
-  pencil's eraser and tip, the rounded ends of a drift) keep their size. A wide box gets more bumps,
-  never wider ones. A snow drift is a puffy 30 px cap with a soft shadow edge and drips down both
-  sides on board boxes, 20 px on student cards, 20 px under the top bar.
-- With a scene, the classroom dock is content-width and centred on wide screens, so the scene shows
-  on both sides (decided by `html[data-scene]`); on a phone the dock is one line of whole buttons,
-  "More" and End lesson, and "More" opens every button over a few lines (S23b, D-183): no dock button
-  is ever cut off or drawn under another, in any theme.
-- The overlays sit outside the content box: the content's padding, its hit areas and the focus
-  outline are unchanged (overlays over the card fade away while keyboard focus is inside it). Student
-  cards, ordinary cards, the classroom top bar (its class name and buttons reach its corners) and
-  phones get the edge only (the classroom screen's Compact density did too until S27c removed it, D-195); a board box's corner is a 21 px ornament on the box corner, at
-  most 7 px out into the gaps and 14 px in, so it never sits on a control (e2e checks every corner against
-  the board's buttons, links and the class name in every built-in theme and Snow Day); dialogs get the edge and the
-  corners (drawn just inside their top, because dialogs scroll); the trim is only on the board boxes
-  in `trimOn`.
+### Examples
 
-### Ambient
+[harbour](examples/harbour.theme.json) is a complete package written by hand: Deep Sea in sand and harbour blue, with a
+scalloped, dashed frame, the `sway` motion and bells, and three cues of its own (a ship's bell for `lessonStart`, a
+foghorn for `timeUp`, a rope running out for `groupMove`).
 
-```json
-"ambient": { "preset": "snowfall", "density": 60, "speed": "slow", "size": "mixed", "color": "art-ground" }
-```
+One package per built-in theme is what Export gives: [explorer](examples/explorer.theme.json),
+[deepsea](examples/deepsea.theme.json), [football](examples/football.theme.json), [arena](examples/arena.theme.json),
+[popstage](examples/popstage.theme.json) and [strawberry-milk](examples/strawberry-milk.theme.json). They are generated
+(`npm run docs:theme-examples`, drift-tested).
 
-- One canvas, at most 30 frames a second, paused while the page is hidden, sized in device pixels
-  (1.25 on the classroom PC; capped at 2, and at 1.5 on phones). `density` is the number of
-  particles on a 1920×1080 screen.
-- It runs only with full motion: with the class animation switch off or reduced motion it draws
-  **one still frame**, also when reduced motion is switched on while the page is open. It is not part of the celebrations and dims while one is on screen. It is
-  silent.
-- A picture theme has no canvas: its `ambient.sprites` move slowly in the space around the boxes, at Full
-  with full motion only, and are absent otherwise (S56c, D-327). The definition's optional `ambientPaths`
-  says for each sprite whether it crosses sideways (`drift`) or upwards (`rise`).
-- A built-in picture theme with something important at the sides of its `scene.back` may give the optional `sceneEdges`
-  (S57c, D-333; `themes/types.ts`): the picture is drawn again at each side, cut along that outline, so a 16:9 or 4:3 screen
-  does not cut it off. Football cuts along the outlines of its trees (`football/sceneEdges.ts`); Pop Stage, whose backdrop is
-  the same on both sides, lets the two halves meet in the plain middle (`popstage/sceneEdges.ts`, D-335). It is not a field
-  of theme packages.
+### Checklist
 
-### Sets
+- [ ] New `key`; names and descriptions in English and Turkish; nothing that names a real person, school or place.
+- [ ] The base's pictures suit the idea.
+- [ ] Status, counter level and badge colours keep their meaning.
+- [ ] Sounds: parameters in the safe range; every cue of its own is short and calm.
+- [ ] **Check package** (or `validate_theme`) shows no errors, and the notes are understood.
+- [ ] A person looked at the preview with **Motion on** and **Motion off** and played every sound.
+- [ ] Tried on the classroom display from the back of the room, with one class first.
 
-```json
-"sets": { "achievementFrame": "snowflake", "avatarFamiliesFirst": ["animals", "mythical"], "mascotFrom": "animals" }
-```
+### The AI theme tools
 
-- `achievementFrame` draws an ornament **around** the tier shape of every achievement (the tier
-  keeps its shape, its colour token and its word). Students see it on their page too.
-- `avatarFamiliesFirst` only reorders the avatar picker (families and ready-made avatars); nothing is
-  hidden and a child's saved avatar never changes with the theme.
-- `mascotFrom` is the built-in theme whose mascot a package without mascot art uses (default: the
-  base theme's).
-- **One mascot everywhere:** built-in illustrations draw the active theme's mascot (a mascot context
-  in `themes/art.tsx`), so a package that keeps base illustrations shows its own mascot in them.
-- **Picture mascots (S52, D-305).** The built-in mascots (Compy, Fındık, Yıldız) are pictures, not SVG
-  code: `<Mascot>` draws a plain `<img>` (decorative `alt=""`, or the mascot name where it is labelled;
-  explicit width and height; `lazy` for a grid below the fold), and illustrations draw the same file as
-  an SVG `<image>` in the 100×100 box. A package that brings `art.mascot` (SVG, five poses) draws its
-  SVG exactly as before. A package without mascot art gets the **picture** of `sets.mascotFrom`, else of
-  its base theme. **`mascot-*` colour tokens do not recolour a picture**: a package that only changed
-  `mascot-*` tokens to recolour the borrowed built-in mascot now shows the picture in its own colours;
-  to recolour a mascot, bring SVG mascot art (the `ocean` and `peppermint-snow-day` examples have
-  some). The tokens stay valid and still colour package SVG art, the sparkles and confetti of built-in
-  illustrations and the classroom frame's trim. The three built-in example files carry no mascot art
-  (a built-in's art stays with its theme), so AI tools find complete SVG mascot examples in `ocean`
-  and `peppermint-snow-day`. The pictures are original (docs/ASSETS.md); the crop and conversion are
-  `scripts/mascot-pictures.ts`.
+| Here in git | Over MCP (`/mcp`, D-160, D-164) | In the Assistant chat (D-196) |
+|---|---|---|
+| This guide | Resource `classcompass://docs/theming` | `read_theming_guide`: part `slots`, `engine`, `palette`, `packages` or `sound` |
+| `docs/theme-package.schema.json` | Tool `theme_schema`, resource `classcompass://themes/package-schema` | `theme_schema` |
+| `docs/examples/*.theme.json` | Resources `classcompass://themes/examples/<key>` | `read_theming_guide`: part `example` with `exampleKey` |
+| Export on Admin → Themes | `export_theme` | `export_theme` (administrators only) |
+| `validateThemePackage` | `validate_theme` | `validate_theme` |
+| The preview, without pictures or sound | `preview_theme` | `preview_theme` |
+| Import on Admin → Themes | `import_theme_draft` | `import_theme_draft`, after the user's Yes on a card |
 
-### The built-in themes (S17b, D-168)
-
-Animals and Classroom use the v1 engine (mockup `docs/design/mockups/2026-11-11-theme-engine/ThemedBoard.dc.html`); Explorer is a picture theme since S57a (D-331) and has no v1 scene, frame or ambient:
-
-| Theme | Scene | Frame (edge / trim on routine and timer / corners) | Ambient | Sets | Sound style |
-|---|---|---|---|---|---|
-| Explorer (Compy) | pictures: hills, a tent, round trees, a dotted trail; map-line pattern | outline (D-324): `deckled` / `stitched` on the four big boxes / compass on the lesson box | pictures at Full: paper plane, leaf, bird | `shield`; space, animals | `marimba` |
-| Animals (Fındık) | meadow, sun, clouds, round trees, flowers, a burrow | `none` / `garland` (leaf vine with flowers) / `leaf` | `leaves`, slow | `classic`; animals, sea | `musicBox` |
-| Classroom (Yıldız) | sunny classroom wall, windows, bunting, bookshelves, a plant, a star | `scallop` / `pencil` / `star` | none | `star`; robots, space | `chimes` |
-
-The scenes of Animals and Classroom are React SVG in `src/client/themes/<key>/scene.tsx`: tokens only and within the package
-scene limits (`tests/client/theme-builtins.test.tsx` runs them through the same sanitiser); the last
-layer is the phone strip, so it carries the ground and the props. Export (and the generated
-`docs/examples/<key>.theme.json`) includes the frame, ambient, sets and sound style, not the scene.
-
-### Recipe for agents: a scene, frames and snow
-
-1. Start from a valid package (an export or [harbour](examples/harbour.theme.json)).
-2. Draw the scene in a 1920×1080 box, far to near (sky and far hills, trees, houses), only with
-   tokens (`art-sky`, `art-ground`, `deco-*`, `mascot-*`, `surface`); use `opacity` on shapes for
-   lighter tones. Keep every layer under the limits; `fit: cover`, `anchor: bottom`.
-3. Pick a frame from the presets, choose token colours that suit the palette, keep `trimOn` short
-   (one or two boxes).
-4. Add `ambient` only if it suits the world (snow, leaves) and keep `density` modest (40–80).
-5. Run `validateThemePackage` (or `validate_theme` over MCP; `preview_theme` lists the engine fields
-   with every default filled in) and fix every error. Look at the Admin → Themes preview with
-   **Motion on** and **Motion off**; enabling stays an administrator's step.
+- `preview_theme` returns the report, every colour with its source, every contrast pair with its ratio, the frame and
+  level, and **every sound cue** with its source (`package` or `generated`), length, limit and level. It draws and plays nothing.
+- `import_theme_draft` saves a **draft** only. Administrators need `themes:write`; teachers need `themes:draft`, and
+  their draft shows "Proposed by" with their name (at most 5 waiting per teacher, 10 from all teachers).
+- **No tool enables a theme, gives it to a class or deletes it.** An administrator does that on Admin → Themes.
+- In the chat a `.json` file can be attached: the tools then take `attachment: "file-1"` instead of `package`, so the
+  file is saved exactly as attached. The prompt `design_theme` walks an MCP client through the recipe above.
 
 ## Sound
 
+Every sound is made by the app from numbers: tones and filtered noise. There are **no sound files**, and a package can
+bring none. A package can still sound completely its own: `sounds` sets the character of all cues, and
+`sounds.overrides` replaces single cues with hand-made ones.
+
 ### Events
 
-`SOUND_EVENTS` in `types.ts`. Code names the **event**, never a sound:
+A theme has one cue for each event. Without an override it is made from the parameters.
 
-| Event | Played when | Priority |
+| Event | Played when | At most |
 |---|---|---|
-| `tap` | class counter tap, attendance tap | 1 |
-| `pointAwarded` | a counter tap for one student | 1 |
-| `undo` | undo of a tap or a shuffle | 1 |
-| `stageChange` | routine stage changes | 2 |
-| `groupShuffle` | groups shuffled | 2 |
-| `assistantCheck` | an assistant duty ticked | 2 |
-| `thresholdReached` | a tap that fills the class bar | 3 |
-| `secretDrumroll`, `secretReveal` | Secret Student reveal show | 3 |
-| `timeUp` | the timer ends and the class chose "chime" (or as the fallback) | 4 |
-| `softChime` | the end of a celebration or reveal show with reduced motion or animations off | 2 |
-| `fanfare`, `clapping`, `fireworks` | the end of the reveal show, celebrations (full motion only) | 4 |
-| `lessonStart` | Begin lesson pressed (S14a) | 3 |
-| `lessonEnd` | Save and end lesson pressed (S14a) | 3 |
-| `timerStart` | the lesson timer is started (S14a) | 2 |
-| `achievementGiven` | an achievement given in class without the celebration (S14a) | 3 |
-| `soundTest` | **Test sound** in the Display popover, the "Turn sound on" chip (S14a) | 2 |
-| `groupMove` | a student moved to another group (declared in S14a, played from S14c) | 1 |
+| `tap` | a class counter or attendance tap; each number of the reveal countdown | 1200 ms |
+| `pointAwarded` | a counter tap for one student | 1200 ms |
+| `undo` | a tap or a shuffle is undone | 1200 ms |
+| `stageChange` | the routine moves to another stage | 1200 ms |
+| `groupShuffle` | groups are shuffled | 1200 ms |
+| `groupMove` | a student moves to another group | 1200 ms |
+| `assistantCheck` | a class helper's duty is ticked | 1200 ms |
+| `thresholdReached` | a tap fills the class bar | 1200 ms |
+| `timerStart` | the lesson timer starts | 1200 ms |
+| `timeUp` | the timer ends and the class chose the chime, or its voice or recording cannot play | 2500 ms |
+| `lessonStart` | the lesson begins | 1200 ms |
+| `lessonEnd` | the lesson is saved and ended | 1200 ms |
+| `achievementGiven` | an achievement is given without the celebration | 1200 ms |
+| `secretDrumroll` | before the Secret Student cards | 2500 ms |
+| `secretReveal` | each Secret Student card | 1200 ms |
+| `fanfare` | a celebration, and the end of the reveal | 2500 ms |
+| `clapping` | 0.6 s into a celebration | 2500 ms |
+| `fireworks` | 0.9 s into a celebration | 2500 ms |
+| `softChime` | instead of the celebration cues with reduced motion or animations off | 1200 ms |
+| `soundTest` | **Test sound** and **Turn sound on** | 1200 ms |
 
-### Making a pack
+### Parameters
 
-```ts
-import { makeSoundPack } from '../soundPack.ts';
-
-sounds: makeSoundPack(
-  { root: 523, wave: 'triangle', scale: 'major', gain: 0.11, tempo: 1 },
-  { timeUp: [{ freq: 660, at: 0, dur: 900, type: 'sine', gain: 0.15 }] }, // optional overrides
-),
-celebration: { colors: ['accent', 'deco-1', 'deco-2', 'deco-3', 'success'] },
+```json
+"sounds": { "root": 523, "wave": "sine", "style": "marimba", "scale": "pentatonic", "gain": 0.1, "tempo": 1 }
 ```
 
-- `root` (Hz) and `scale` (`major` bright, `pentatonic` playful) set the melody; `wave` the timbre
-  (`sine` soft, `triangle` warm, `square` buzzy — use sparingly); `tempo` > 1 is snappier; `gain` 0.05–0.2.
-- A `ToneNote` is `{ freq, to?, at, dur, type, gain }`: `to` glides the pitch; `type: 'noise'` is
-  band-passed white noise centred on `freq` (claps ~1.4–2.3 kHz, drums ~250–350 Hz, crackle ~3 kHz).
-- `style` (S17b) picks the instrument; see below.
-- Everything is synthesized. **Never add audio files** to a theme; if a recorded sound is ever
-  needed it must be CC0 and listed in [ASSETS.md](ASSETS.md) with its source and licence.
+| Field | Allowed | Safe for a full set | What it does |
+|---|---|---|---|
+| `root` | 150–1000 Hz | 150–660 | The lowest note of the melodies. 262 = C4 (warm), 392 = G4, 523 = C5 (bright). Higher roots push the firework whistles over the frequency limit |
+| `scale` | `major`, `pentatonic` | both | Bright and familiar, or playful without clashing notes |
+| `style` | `tones`, `bells`, `marimba`, `chimes`, `musicBox` | all | The instrument of every tone note; left out: `tones` |
+| `wave` | `sine`, `triangle`, `square` | `sine`, `triangle` | The tone of the style `tones` (soft, warm, buzzy). The other styles bring their own |
+| `gain` | 0.05–0.2 | 0.08–0.14 | How loud the set is. Outside the safe range the tap is too quiet or too loud |
+| `tempo` | 0.5–2 | 0.85–2 | Above 1 is snappier. Below 0.85 some cues become too long and need an override |
 
-### Instrument styles (S17b, D-168)
+Every combination inside the safe ranges passes the validator. Outside them it may still pass with overrides for the
+cues it names.
 
-`sounds.style` (packages) or `style` in `themeSounds` (built-in themes) chooses how every tone note
-of the pack sounds; the melody, timing and gains stay the same:
-
-| Style | Character | Used by |
+| Style | Character | Built-in themes |
 |---|---|---|
-| `tones` | the plain `wave` oscillator of S13b (the default when `style` is absent) | |
-| `bells` | bright, slightly inharmonic overtones that ring out | Snow Day |
-| `marimba` | a warm wooden note with the 4th harmonic, quick to fade | Explorer |
-| `chimes` | airy, a soft attack and a slow shimmer | Classroom |
-| `musicBox` | a plucked comb tine: very fast attack, short bright overtones | Animals |
+| `tones` | the plain `wave` | Arena |
+| `bells` | bright overtones that ring out | Pop Stage |
+| `marimba` | warm wood, quick to fade | Explorer, Football Day |
+| `chimes` | airy, a soft start and a slow shimmer | Deep Sea |
+| `musicBox` | a plucked comb, very quick start | Strawberry Milk |
 
-A style is data (`SOUND_VOICES` in `src/shared/themePackage/sound.ts`): sine partials, each with a
-frequency ratio, a share of the note's gain and how long it lasts inside the note, plus an attack.
-The shares add up to 1 and every partial ends by the note's end. Partials with their own attacks,
-decays and (for bells and chimes) inharmonic ratios never line up, so their sum would peak 1 to 3 dB
-under the note's gain; `notePartials` therefore simulates the note as the SoundManager plays it
-(`partialsPeak`, at 192 kHz so it finds the peak of the continuous wave, wherever the output samples
-fall: S21a) and scales the shares so the sum really peaks at the note's gain. So every
-limit above (note gain, cue length, loudness at volume 80 and 100, the switches, the volume, the
-unlock path) applies unchanged and `soundPackProblems` checks a styled pack exactly like a plain one;
-a test renders what the SoundManager schedules and checks the tap of every built-in theme and Snow
-Day against −12..−6 dBFS, and `e2e/sound-loudness.spec.ts` renders every cue through Chromium's real
-chain (S21a). Partials above
-8,000 Hz are left out. Noise notes (claps, drum rolls, crackle) are not styled. A package never puts
-a style inside a note; its `overrides` play in the theme's style. In Admin → Themes the preview says
-"Instrument: …" and its sound buttons play in that style; over MCP `theme_schema` lists the styles,
-`validate_theme` refuses an unknown one and `preview_theme` reports `soundStyle`.
+### Hand-made cues
 
-### Playing
+`overrides` maps an event to a list of notes. The list **replaces the whole cue** of that event; every other event
+keeps its generated one. `root`, `scale`, `gain` and `tempo` do not touch a hand-made cue: write its real frequencies,
+times and gains. The instrument style does apply to its tone notes.
 
-- In components: `const play = useThemeSound(); play('groupShuffle')`.
-- Outside components (command senders): `playEvent('tap')` from `src/client/themes/index.tsx`.
-- With an explicit display state (previews, "Try" buttons): `playThemeSound(display, theme, name)`.
+A note (`ToneNote`) is `{ freq, to?, at, dur, type, gain }`:
 
-All three go through the **SoundManager** (`src/client/themes/soundManager.ts`): one AudioContext,
-the class volume on a master gain, mute when the class or device switch is off, priorities with
-ducking (a louder cue lowers quieter ones to 30 %, a quiet cue under a loud one starts at 30 %), taps
-closer than 50 ms merged. Never create an `AudioContext` or call `speechSynthesis` from a component.
-
-### Unlock, loudness and status (S14a, D-145)
-
-- **Unlock.** Browsers start WebAudio only from a user gesture. `installSoundUnlock()` (in each
-  `main.tsx`) listens to `pointerdown`, `pointerup`, `touchend`, `click` and `keydown` and keeps
-  listening until the context really runs; it arms again when the browser suspends or interrupts the
-  context or the page is shown again. `sounds.unlocked` is the context state, never a guess. A control
-  that unlocks audio in its own press handler carries `data-unlocks-sound` (`SELF_UNLOCK_ATTR`).
-- **Loudness.** Master (class volume, squared curve) → compressor (−24 dB, ratio 6, hard knee,
-  attack 1 ms; the browser adds about +12 dB makeup) → makeup ×2.2 → soft ceiling → speakers. Notes
-  stay ≤ 0.3 each. A tap at volume 80 must peak between −12 and −6 dBFS and no cue may reach 0 dBFS at
-  volume 100: `outputPeakDb(playedPeak(cue), volume)` models what a cue reaches (`playedPeak` follows
-  the note envelopes and plays the noise samples themselves); the clip check takes the worst case
-  instead, every overlapping note at its full gain (`loudestMoment`), through `compressedPeakDb`, the
-  level before the ceiling. `tests/client/themes.test.tsx` checks every theme's pack. A
-  theme that makes its taps much quieter or its chords much louder fails there; change `gain` in
-  `makeSoundPack`.
-- **What really plays (S21a, D-173).** `e2e/sound-loudness.spec.ts` runs the SoundManager in Chromium
-  on an OfflineAudioContext for every event of every built-in theme, Snow Day and every style at
-  volume 80 and 100, with and without the soft ceiling, and checks both sides of the model: every cue
-  plays between 1.6 dB under (tone cues; cues with noise 0.5 dB) and 0.75 dB over
-  `outputPeakDb(playedPeak(cue), volume)`, and before the ceiling at most 0.75 dB over
-  `compressedPeakDb`. Measured: 1.4 dB under (a 44 ms square tap, whose attack shaves the peak) to
-  0.65 dB over; taps within 0.25 dB; noise cues within 0.1 dB. The model (since the S21a review) adds
-  up what each note really has left at each moment: the SoundManager's envelopes (exponential attack,
-  exponential decay to 0.0001 by the note's end) and, for noise, the same buffer and band-pass at
-  48 kHz. Adding the full gains of every note whose window overlaps (`loudestMoment`) put tonal
-  sequences 3 to 7 dB and the drum roll 12 to 19 dB over what plays. Levels at volume 80 (dBFS):
-
-  | Cue | Explorer | Classroom | Styles at gain 0.1 |
-  |---|---|---|---|
-  | tap | −8.6 | −10.4 | −9.3 to −9.6 |
-  | soft chime | −10.2 | −12.0 | −11.1 |
-  | stage change | −6.1 | −7.9 | −6.8 to −7.0 |
-  | fanfare | −3.6 | −4.6 | −3.8 to −4.3 |
-  | clapping | −10.4 | −10.8 | −11.2 |
-  | Secret Student drum roll | −20.6 | −22.3 | −21.5 |
-
-  The drum roll is low noise (260 to 340 Hz through a narrow band), so it plays about 12 dB under a
-  tap; whether it is loud enough under the reveal on the classroom speakers is the owner's hearing
-  check (S17b), not changed here. Three things in the chain explain the "7 dB under" of the S17b
-  review and are handled:
-  - a **new compressor** reaches its makeup gain only after it has run for a while (its level detector
-    starts at zero), so a cue started at once played up to 12 dB quieter. The SoundManager plays the
-    first sound of a new chain `LOUDNESS.settleMs` (300 ms) after it built the chain; later cues start
-    at once;
-  - Chromium reads an oscillator frequency that is set only by an event at the note's start once per
-    128-sample block: the first block played at the default 440 Hz, every partial of a styled note in
-    phase, up to 2.7 dB over the note's gain. Oscillators now start at their own frequency;
-  - over the threshold the compressor needs its **attack** to pull a sudden start down, so the first
-    milliseconds pass over the settled curve: 1.7 dB with the old 3 ms attack; with 1 ms at most
-    0.65 dB for the class packs and 1 dB for the loudest packs the parameters allow. A **soft ceiling**
-    (a WaveShaper, linear up to −3 dBFS, never reaching −1 dBFS) follows, so no transient, chord of
-    notes at the cap or loud clip can reach 0 dBFS. Taps and every class pack at volume 80 stay under
-    its knee; at volume 100 the loudest cues (fanfare, time's up: about −3 dBFS; gain-0.2 packs up to
-    −1.4 dBFS before the ceiling) sit a little into the knee and come out at most 0.25 dB quieter, and
-    chords of 5 or 10 notes at the gain cap (up to +2.2 dBFS before it) come out under −1 dBFS. The
-    spec checks that the ceiling bends them exactly by `softCeiling` (within 0.1 dB).
-- **Status.** `useSoundStatus()` (from `themes/index.tsx`) returns `running`, `locked`, `unavailable`,
-  `mutedClass`, `mutedDevice` or `volumeZero` plus a snapshot (context state, last cue). The classroom
-  top bar shows "Sound is off · Turn sound on" for `locked` and `mutedDevice`, and the Display popover
-  has the Sound check with **Test sound** and **Copy diagnostics**. Use the hook for any other screen
-  that must say why it is silent; do not read the AudioContext yourself.
-
-### Time's up
-
-`modules/lessons/timeUp.ts`: `planTimeUp(setting, can)` decides voice / clip / chime / none
-(fallbacks: no English voice → chime, no clip → chime, sounds off → none); `announceTimeUp()` plays
-it. The voice list is cached and refreshed on `voiceschanged` (`currentVoices()`), because browsers
-fill it late. The teacher's clip is fetched ahead with `preloadTimeUp()` when the class is opened.
-
-## Celebration
-
-`celebrate(message?)` from `src/client/themes/Celebration.tsx`, mounted once (`<CelebrationLayer/>` in
-the root layout):
-
-| Class animations | OS reduced motion | What shows |
+| Field | Meaning | Limit |
 |---|---|---|
-| on | no | the mascot (`celebrate` pose + `celebrate` motion) and the message, with the theme's `celebration.sprites` around them, ~2.5 s |
-| on | yes | the same as a still picture that comes and goes |
-| off | — | nothing on screen |
+| `freq` | Pitch in Hz; for `noise` the centre of the band | 150–2500 Hz; `noise` up to 5000 Hz |
+| `to` | Optional: the pitch glides here over the note (`noise` does not glide) | 150–3000 Hz |
+| `at` | Start in the cue, whole ms | |
+| `dur` | Length, whole ms. `at + dur` of the last note is the cue's length | see "Events" |
+| `type` | `sine`, `triangle`, `square` or `noise` (under a style other than `tones`, only `noise` or not makes a difference) | |
+| `gain` | Loudness of the note | above 0, up to 0.3 |
 
-Sounds come from `celebrationCues(mode)` in `src/client/themes/sequences.ts`: fanfare, then clapping
-and fireworks with full motion; one `softChime` with reduced motion or animations off. They follow the
-sound switches in every row. The overlay has
-`pointer-events: none` and `role="status"` with the message, so it never blocks the teacher.
+A cue has 1 to 64 notes. Useful pitches: C4 262, D4 294, E4 330, G4 392, A4 440, C5 523, D5 587, E5 659, G5 784,
+A5 880, C6 1047. Useful noise: drum 250–350 Hz, clap 1400–2300 Hz, rustle or crackle about 3000 Hz. A noise note
+sounds for at most half a second.
 
-**Its place** (S56c, D-326): nothing covers a text or a control. The
-mascot and the message stand in the largest free rectangle of the screen for the same ~2.5 s, with
-`celebration.sprites` on free spots. Where no rectangle holds a mascot of 140 px it is a moment of 1.4 s:
-the whole screen under the `celebration-scrim` token, mascot and message in the middle. With reduced motion
-both are still pictures. The classroom, the student page, the hall board and the preview follow the same rule.
-Celebrations that come while one is on screen are shown after it, never as flashes: at most three wait, none
-longer than 10 s, and none once the class, the lesson, the screen or the account has changed. One that waits
-sounds with its picture. The message is always whole, in smaller letters when it is long.
+### Loudness
 
-**The top band** (`topBand`, Full, S56c, D-326) is no part of a celebration but follows the same idea: it is
-drawn only in a gap of at least 340 px between the texts and controls of the classroom's top bar, faded over
-48 px at both ends; otherwise the bar is plain in the `band` colour. The picture keeps its right edge, so its
-right 316 px must look complete alone.
+- **The tap** must peak between −12 and −6 dBFS at class volume 80. In a hand-made `tap` the loudest note therefore has
+  a gain of **0.05 to 0.08**; the generated tap is 0.6 × `gain`.
+- **No cue may distort** at volume 100. The check adds up the gains of all notes that sound at the same moment, each at
+  its full gain; the sum must stay **under 2.2**. Eight notes at gain 0.3 on top of each other are refused.
+- **Aim for calm, not for the limit.** 0.06–0.1 for cues that come often (`tap`, `pointAwarded`, `groupMove`), 0.1–0.16
+  for rare ones (`lessonStart`, `timeUp`, `fanfare`). Children hear these all day.
+- Errors have the code `SOUND` and name the event, the value and the limit.
 
-The Secret Student reveal (`modules/secret/SecretPanel.tsx`) is a sequence built the same way: a
-state machine (countdown 3-2-1 → drum roll → cards one by one → fanfare) driven by timeouts, with a
-"Show at once" button; with animations off it is skipped. Its cues come from `revealCue(mode, step)`:
-the full show with full motion, only a closing `softChime` otherwise. A new sequence should get its
-cues from a function in `sequences.ts` too, so reduced motion is handled in one place.
+What a cue reaches at volume 80 (dBFS, model `outputPeakDb(playedPeak(cue), 80)`; D-173):
+
+| Cue | Explorer | Strawberry Milk | Harbour |
+|---|---|---|---|
+| `tap` | −8.6 | −10.4 | −9.5 |
+| `softChime` | −10.2 | −12.0 | −11.0 |
+| `stageChange` | −6.0 | −7.8 | −6.6 |
+| `clapping` | −10.4 | −12.1 | −11.2 |
+| `timeUp` | −4.9 | −5.9 | −4.5 |
+| `fanfare` | −3.9 | −4.2 | −4.1 |
+
+### What a package cannot change
+
+The class's **Sounds** switch, its volume and the device's own switch always win: when sound is off nothing plays,
+whatever the package says. A package cannot make a sound repeat, choose when it plays, or set how cues mix. Every sound
+has a visual signal beside it, so `"sounds": null` (a silent theme) loses nothing but the sound. For the end of the timer
+the class chooses: a voice, the teacher's recording, the theme's `timeUp` cue or silence.
+
+### Recipe: sounds of its own
+
+1. Name the world in three words (harbour: bell, foghorn, rope) and pick the `style` and `root` that suit it: low and
+   slow is calm, high and quick is lively.
+2. Set `gain` and `tempo` inside the safe range. The set is now complete and valid.
+3. Replace two to five cues that a class hears clearly: `lessonStart`, `lessonEnd`, `timeUp`, `achievementGiven`,
+   `groupMove`. Replace `tap` only with something very short (under 100 ms).
+4. Rising notes welcome, falling notes finish. Leave the last note longer. Two or three notes are enough.
+5. Run `validate_theme`; `preview_theme` then lists every cue with its source, length and level. You cannot hear it, so ask
+   the person to play every sound in the preview, and say which cues are your own.
+
+A complete example, a forest: wooden notes, a woodpecker, an owl and leaves (tested):
+
+<!-- sounds example: checked by tests/docs/theming.test.ts -->
+
+```json
+{
+  "root": 392, "wave": "sine", "style": "marimba", "scale": "pentatonic", "gain": 0.1, "tempo": 0.95,
+  "overrides": {
+    "lessonStart": [
+      { "freq": 392, "at": 0, "dur": 220, "type": "sine", "gain": 0.12 },
+      { "freq": 523, "at": 200, "dur": 220, "type": "sine", "gain": 0.12 },
+      { "freq": 784, "at": 400, "dur": 600, "type": "sine", "gain": 0.12 }
+    ],
+    "assistantCheck": [
+      { "freq": 880, "at": 0, "dur": 60, "type": "sine", "gain": 0.09 },
+      { "freq": 880, "at": 90, "dur": 60, "type": "sine", "gain": 0.09 },
+      { "freq": 880, "at": 180, "dur": 90, "type": "sine", "gain": 0.09 }
+    ],
+    "timeUp": [
+      { "freq": 330, "to": 294, "at": 0, "dur": 600, "type": "sine", "gain": 0.16 },
+      { "freq": 330, "at": 800, "dur": 300, "type": "sine", "gain": 0.14 },
+      { "freq": 330, "to": 262, "at": 1200, "dur": 900, "type": "sine", "gain": 0.16 }
+    ],
+    "groupMove": [
+      { "freq": 3000, "at": 0, "dur": 140, "type": "noise", "gain": 0.08 },
+      { "freq": 523, "at": 120, "dur": 140, "type": "sine", "gain": 0.08 }
+    ]
+  }
+}
+```
+
+### In the code
+
+- A built-in's `sounds: themeSounds(params, overrides)`; the generator is `makeSoundPack`, the check `soundPackProblems`
+  (`src/shared/themePackage/sound.ts`), the limits and the loudness model `limits.ts`.
+- Code names the **event**, never a sound: `useThemeSound()('groupShuffle')` in a component, `playEvent('tap')` in a
+  command sender, `playThemeSound(display, theme, name)` with an explicit display (previews).
+- All go through the **SoundManager** (`src/client/themes/soundManager.ts`): one AudioContext, the class volume, the
+  switches, priorities (`SOUND_PRIORITY`: a louder cue lowers quieter ones to 30 %), taps closer than 50 ms merged, and
+  a compressor with a soft ceiling, so nothing reaches 0 dBFS. Never create an `AudioContext` or call `speechSynthesis`
+  in a component.
+- **Unlock (D-145).** Browsers start sound only after a gesture. `installSoundUnlock()` listens for it; a control that
+  unlocks sound itself carries `data-unlocks-sound`. `useSoundStatus()` says why a screen is silent.
+- A **style** is data (`SOUND_VOICES`): sine partials with a share of the note's gain, scaled so that a styled note peaks
+  exactly at its gain. So every limit holds for every style (D-168, D-173); `e2e/sound-loudness.spec.ts` renders every
+  cue through Chromium's real chain.
+- **Time's up:** `planTimeUp` in `modules/lessons/timeUp.ts` decides voice, recording, chime or nothing.
+
+## Celebrations
+
+`celebrate(message?)` from `src/client/themes/Celebration.tsx`, mounted once in the root layout:
+
+| Class animations | Device asks for less motion | What shows |
+|---|---|---|
+| on | no | mascot (with the `celebrate` motion), message and the theme's `celebration.sprites` |
+| on | yes | the same as a still picture |
+| off | – | nothing on screen |
+
+At `calm` and under Simple look the message stands alone. The mascot and message take the largest free place for about
+2.5 seconds; where a 140 px mascot does not fit, they stand in the middle of the darkened screen for 1.4 seconds (D-326).
+The message is always whole. Celebrations that come together wait for each other, at most three, and never flash.
+
+Sounds come from `celebrationCues(mode)` (`src/client/themes/sequences.ts`): `fanfare`, `clapping` and `fireworks` with
+full motion, one `softChime` otherwise. The Secret Student reveal works the same way with `revealCue`. A package changes a
+celebration through `motion.celebrate`, those cues and its colours; the pictures are the base's.
 
 ## National flags (S63a, D-349)
 
@@ -854,35 +785,34 @@ Today the app has the Turkish flag only; other countries' flags come only if the
 
 ## Recipes for agents
 
-**New theme package** (no code) — see "Checklist for a package" above: export the closest theme,
-change it, run `validateThemePackage`, import it on Admin → Themes.
+**A theme package** (no code): "Recipe: a complete package" under "Recolour packages".
 
-**New built-in theme** — `npm run new:theme -- <key>`, then edit `tokens.ts` (colours: keep contrast),
-`art.tsx` (illustrations; only `tok('…')` colours; the mascot is pictures, D-305), `index.ts` (motion, `makeSoundPack`
-options, celebration colours). Run `npm run check` and `npx playwright test e2e/catalog.spec.ts`.
-Open `/dev/catalog`: every pose, illustration, sound button and "Play the celebration".
+**A built-in theme:** `npm run new:theme -- <key>`, then [EXTENDING.md](EXTENDING.md#add-a-theme): colours in `tokens.ts`,
+pictures with `npm run gen:theme-pictures`, frame, motion and sounds in the definition. Look at it on `/dev/catalog`.
 
-**New sound event** — add the name to `SOUND_EVENTS` (`src/shared/themePackage/tokens.ts`), a
-priority to `SOUND_PRIORITY` (`soundManager.ts`), a cue in `makeSoundPack`
-(`src/shared/themePackage/sound.ts`; every theme and every package then has it), a label
-`sound.<event>` in the staff dictionary `src/shared/i18n/areas/staff/en.ts` and `tr.ts` (D-182; in the
-main dictionary `src/shared/i18n/en.ts` and `tr.ts` only if the student page shows it, which
-`tests/scripts/i18n-split.test.ts` checks), and call `playEvent('<event>')` where it happens. The theme test
-and the package validator check every pack.
+**A new sound event:** add the name to `SOUND_EVENTS` (`src/shared/themePackage/tokens.ts`), a priority to
+`SOUND_PRIORITY` (`soundManager.ts`), a cue in `makeSoundPack` (every theme and package then has it), a row in "Events"
+above, a label `sound.<event>` in the staff dictionary in English and Turkish (D-182), and call `playEvent('<event>')`
+where it happens.
 
-**New colour token** — add it to `COLOR_TOKENS` and `TOKEN_DOCS` (`src/shared/themePackage/tokens.ts`),
-give it a value in `base.ts` (and the theme token sheets where it differs), add its pair to
-`CONTRAST_PAIRS` if it is text or UI on a surface, then `npm run docs:theming`. Packages made before
-it get the value of their base theme; new packages must list it.
+**A new colour token:** add it to `COLOR_TOKENS` and `TOKEN_DOCS` (`tokens.ts`), a value in `base.ts` and in the themes
+where it differs, its pair in `CONTRAST_PAIRS` when it is text or a control, then `npm run docs:theming` and
+`npm run docs:theme-examples`. Stored packages get the value of their base; new ones must list it.
 
-**New preset** (font, shadow, motion) — add it to `presets.ts` / `motion.ts`, run
-`npm run docs:theming` (the schema lists presets) and say in DECISIONS.md why it is needed. A preset
-is never raw CSS from a package.
+**A new preset** (font, shadow, motion, frame edge or trim): add it to its list in `src/shared/themePackage/`, run
+`npm run docs:theming` and record why in DECISIONS.md. A preset never becomes free CSS from a package.
 
-**New celebration trigger** — call `celebrate(t('…'))` after the action succeeded (or optimistically
-with the action). Do not celebrate on page load or on a poll: only on a teacher's action on this screen.
+**A new celebration:** call `celebrate(t('…'))` after a teacher's action on this screen, never on a page load or a poll.
 Pass `{ cause: <award ids> }`, and `{ place }` from `celebrationPlace()` when the call waits for the server (D-326).
 
-**Do not** branch on `theme.key`, put colour literals outside token files, loop or repeat sounds,
-play anything louder than gain 0.3, start audio before the first user gesture, render package art as
-markup, or accept CSS from a package.
+**A badge icon:** a key in `BADGE_ICONS` (`src/shared/achievements.ts`) and its own 24×24 line drawing in `GLYPHS`
+(`src/client/achievements/icons.tsx`); never copy an icon set. Badges and avatars are the same in every theme: a theme
+changes only their colours and the frame around them (D-191).
+
+**An avatar part:** the option in `PERSON_PARTS` or `CREATURE_PARTS` (`src/shared/avatars.ts`) with its name in both
+languages, its layers in the art set, then `npm run gen:avatar-layers -- <folder>` (D-309). Only ever add keys: a child's
+stored avatar must stay valid. Default avatars come from the frozen lists in `src/shared/avatarDefaults.ts`. The faces are
+drawn in the pictures, so `avatar-ink` draws nothing today; its contrast rule stays part of the format (D-312).
+
+**Do not** branch on a theme key, write colours outside token files, fill an empty slot with another theme's picture, put
+text on a scene, loop or repeat a sound, start audio before the first gesture, or accept CSS or markup from a package.

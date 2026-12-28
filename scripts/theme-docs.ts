@@ -3,7 +3,8 @@
  * - `docs/theme-package.schema.json`: the JSON Schema of a theme package (from the shared zod schema);
  * - the token table in docs/THEMING.md (every colour token, what it is for, its contrast rules and the
  *   value in each built-in theme), between the `tokens` markers;
- * - the limits table in docs/THEMING.md (from `shared/themePackage/limits.ts`), between the `limits` markers.
+ * - the limits table in docs/THEMING.md (from `shared/themePackage/limits.ts`), between the `limits` markers;
+ * - the picture slots (from `shared/themePackage/slots.ts`) and the presets, between the `slots` and `engine` markers.
  * `tests/docs/theming.test.ts` fails when the files differ from what this script would write, so the
  * docs cannot drift from the code. `--check` only reports.
  */
@@ -16,7 +17,7 @@ import { ACHIEVEMENT_FRAMES } from '../src/shared/themePackage/engine.ts';
 import { OUTLINE_DIALOG_SIZES, OUTLINE_EDGES, OUTLINE_LIMITS, OUTLINE_TRIMS } from '../src/shared/themePackage/frame.ts';
 import { MOTION_LIMITS, PACKAGE_LIMITS, PATTERN_LIMITS, SETS_LIMITS, SOUND_LIMITS, SOUND_PARAM_LIMITS, STYLE_LIMITS } from '../src/shared/themePackage/limits.ts';
 import { SHADOW_PRESET_NAMES } from '../src/shared/themePackage/presets.ts';
-import { DECO_LEVELS } from '../src/shared/themePackage/slots.ts';
+import { DECO_LEVELS, PICTURE_BUDGETS, PICTURE_SLOTS, SLOTS, type SlotSpec } from '../src/shared/themePackage/slots.ts';
 import { themePackageJsonSchema } from '../src/shared/themePackage/schema.ts';
 import { COLOR_TOKENS, FIXED_COLOR_TOKENS, SOUND_STYLES, TOKEN_DOCS, TOKEN_GROUPS, type ColorToken, type TokenGroup } from '../src/shared/themePackage/tokens.ts';
 
@@ -96,6 +97,29 @@ export function renderLimits(): string {
 
 const names = (list: readonly string[]) => list.map((x) => `\`${x}\``).join(', ');
 
+/** The picture slots of a built-in theme (S56a, D-320; in the guide since S58b). */
+export function renderSlots(): string {
+  const kb = (bytes: number) => `${bytes / 1024} KB`;
+  const size = (s: { w: number; h: number }) => `${s.w}×${s.h}`;
+  const rows = PICTURE_SLOTS.map((slot) => {
+    const s: SlotSpec = SLOTS[slot];
+    const sizes = [s.size, ...(s.accept ?? [])].map(size).join(' or ');
+    return `| \`${slot}\` | ${s.kind} | ${sizes} | ${kb(s.maxBytes)}${s.count ? `, at most ${s.count} pictures` : ''} | \`${s.level}\` | ${s.use} |`;
+  });
+  const B = PICTURE_BUDGETS;
+  return [
+    begin('slots'),
+    '',
+    '| Slot | Kind | Stored size (px) | Largest file | Drawn from | Use |',
+    '|---|---|---|---|---|---|',
+    ...rows,
+    '',
+    `Budgets of one theme: ${names(B.criticalSlots)} together at most ${kb(B.critical)}; ${names(B.studentHomeSlots)} (the student home) at most ${kb(B.studentHome)}; all pictures at most ${B.theme / 1024 / 1024} MB.`,
+    '',
+    end('slots'),
+  ].join('\n');
+}
+
 /** The presets a package may choose from for the theme engine (S17a, S58a). */
 export function renderEngine(): string {
   const rows: Array<[string, string]> = [
@@ -120,7 +144,7 @@ export function renderThemingMd(current: string, colors: Record<string, Record<C
     if (a === -1 || b === -1 || b < a) throw new Error(`docs/THEMING.md has no ${name} markers`);
     return text.slice(0, a) + block + text.slice(b + end(name).length);
   };
-  return swap(swap(swap(current, 'tokens', renderTokenTable(colors)), 'limits', renderLimits()), 'engine', renderEngine());
+  return swap(swap(swap(swap(current, 'tokens', renderTokenTable(colors)), 'limits', renderLimits()), 'engine', renderEngine()), 'slots', renderSlots());
 }
 
 if (import.meta.main) {

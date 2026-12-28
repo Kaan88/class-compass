@@ -134,7 +134,7 @@ export function allResources(): McpResource[] {
       uri: `${RESOURCE_SCHEME}docs/theming`,
       name: 'theming-guide',
       title: 'Theming guide',
-      description: 'docs/THEMING.md: palette design, every colour token, contrast pairs, limits, the theme package format with a worked example and a checklist. Links to other resources are classcompass:// URIs (the schema, the example packages classcompass://themes/examples/<key>). Markdown, no school data.',
+      description: 'docs/THEMING.md: how to make a theme package (a recolour of a built-in picture theme): the recipe, every field and limit, palette and contrast with every colour token, dark themes, frames, sounds of its own with tested examples, and a checklist. Links to other resources are classcompass:// URIs (the schema, the example packages classcompass://themes/examples/<key>). Markdown, no school data.',
       mimeType: 'text/markdown',
       scope: null,
       role: 'any',
@@ -150,7 +150,7 @@ export function allResources(): McpResource[] {
       title: builtin ? `Theme package of the built-in theme "${key}"` : `Example theme package "${key}"`,
       description: builtin
         ? `docs/examples/${key}.theme.json: the package Admin → Themes → Export gives for the built-in theme "${key}" (key "${key}-copy", "(copy)" names; its pictures are the base theme's). A starting point: change the key, names and colours, then validate_theme. No school data.`
-        : `docs/examples/${key}.theme.json: an example of the theming guide, a complete valid package that recolours a built-in theme. A starting point: change the key, names and colours, then validate_theme. No school data.`,
+        : `docs/examples/${key}.theme.json: an example of the theming guide, a complete valid package that recolours a built-in theme, with a frame and sounds of its own. A starting point: change the key, names and colours, then validate_theme. No school data.`,
       mimeType: 'application/json',
       scope: null,
       role: 'any',

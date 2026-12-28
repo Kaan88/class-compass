@@ -190,12 +190,12 @@ const classroomCommand = handTool({
 const ThemeReportOut = T.ThemeReport;
 /** Where an MCP agent learns theme work (D-164): said in every theme tool's description. */
 const THEME_GUIDE =
-  'Guide: the resource classcompass://docs/theming; complete example packages: classcompass://themes/examples/<key> (harbour, a recolour with its own sounds; one per built-in theme), or export_theme.';
+  `Guide: the resource classcompass://docs/theming (or read_theming_guide in the Assistant chat); complete example packages: classcompass://themes/examples/<key> (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}), or export_theme.`;
 
 const themeSchema = handTool({
   name: 'theme_schema',
   description:
-    'The JSON Schema of a Class Compass theme package (format, key slug, names in English and Turkish, base: the built-in theme it recolours and whose pictures it shows, every colour token, typography and shape presets, motion presets, sound parameters with an optional instrument style (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and optional hand-made cues per event (sounds.overrides), and the optional fields level (calm, balanced or full: how much of the pictures is drawn), outline (the frame of the big boxes from presets and colour token names) and sets (achievement frame, avatar families first)). Read the theming guide resource (classcompass://docs/theming) for palette design and contrast rules. Holds no school data. ' + THEME_GUIDE,
+    'The JSON Schema of a Class Compass theme package. A package recolours one of the built-in picture themes (base): scene, mascot and pictures stay those of the base. It sets the key slug, names in English and Turkish, every colour token, typography, shape and motion presets, and a complete set of sounds: parameters (root, scale, gain, tempo), an instrument (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and hand-made cues for single events (sounds.overrides: lists of notes with frequency, start, length, type and gain; made by the app, never sound files). Optional: level (calm, balanced or full: how much of the pictures is drawn), outline (a frame for the big boxes from presets and colour token names) and sets (achievement frame, avatar families first). The schema holds the ranges; contrast, cue length and loudness are checked by validate_theme. Holds no school data. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -207,7 +207,7 @@ const themeSchema = handTool({
 const validateTheme = handTool({
   name: 'validate_theme',
   description:
-    'Checks a theme package (JSON object or text) with the same validator the admin page uses: schema, colour contrast (WCAG pairs), sound limits. Returns the report (errors with a path and message, warnings such as a picture of the base that is left out, and the size); nothing is saved. A package has no pictures of its own: the fields of older packages (art, scene, frame, ambient, mascotName, decoOpacity) are left out with a warning. Fix every error before import_theme_draft; preview_theme shows every contrast ratio. ' + THEME_GUIDE,
+    'Checks a theme package (JSON object or text) with the same validator the admin page uses: the schema, the base, colour contrast (WCAG pairs), an accent clearly apart in hue from danger and warning, and every sound cue (length, note gain, frequency, loudness of the tap, no distortion). Returns the report: errors with a path and message, warnings and the size; nothing is saved. Warnings do not block: TILE_LEFT_OUT names a picture of the base (pattern, texture, topBand) that is not shown because this package’s text could not be read on it; dark packages are allowed and usually get it. The fields of older packages (art, scene, frame, ambient, mascotName, decoOpacity) are left out with a warning: a package has no pictures of its own. Fix every error before import_theme_draft; preview_theme shows every contrast ratio and every sound cue. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -228,7 +228,7 @@ function packageErrors(input: { package: z.infer<typeof PackageInput> }): string
 const importThemeDraft = handTool({
   name: 'import_theme_draft',
   description:
-    'Saves a theme package that has no validation errors as a DRAFT on Admin → Themes (audited). Administrators (themes:write) import it; teachers (themes:draft) propose it: the draft records the teacher, administrators see "proposed by" with it, and a teacher can have at most 5 drafts waiting (THEME_DRAFT_LIMIT) and all teachers together 10 (THEME_DRAFTS_SCHOOL_LIMIT). A draft is never offered to classes: looking at the preview and enabling it stay a human action of an administrator on the admin page; this tool never enables or assigns a theme. Fails with THEME_KEY_TAKEN when the key exists (choose another key). Returns the theme summary.',
+    'Saves a theme package (a recolour of a built-in theme, with its colours, frame and sounds) that has no validation errors as a DRAFT on Admin → Themes (audited). Everything in the package is kept as sent, hand-made sound cues too. Administrators (themes:write) import it; teachers (themes:draft) propose it: the draft records the teacher, administrators see "proposed by" with it, and a teacher can have at most 5 drafts waiting (THEME_DRAFT_LIMIT) and all teachers together 10 (THEME_DRAFTS_SCHOOL_LIMIT). A draft is never offered to classes: looking at the preview and enabling it stay a human action of an administrator on the admin page; this tool never enables or assigns a theme. Fails with THEME_KEY_TAKEN when the key exists (choose another key). Returns the theme summary.',
   scope: 'themes:write',
   teacherScope: 'themes:draft',
   role: 'any',
@@ -250,7 +250,7 @@ const ExportedPackage = T.PackageDto.extend({ name: LocalizedText.optional(), de
 const exportTheme = handTool({
   name: 'export_theme',
   description:
-    `Returns the package JSON of a theme, to start a new theme from it. A built-in key (${THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names, its pictures are the base theme's (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
+    `Returns the package JSON of a theme, to start a recolour from it: colours, letters, shapes, motion, frame and sounds, with every field filled in. A built-in key (${THEME_KEYS.join(', ')}) gives the same package as Export on Admin → Themes: key '<key>-copy' and '(copy)' names; the pictures are not in it, they come from its base (also the resource classcompass://themes/examples/<key>). An imported theme gives its stored package: change the key and names before import_theme_draft. Teachers can export built-in and enabled themes; administrators with themes:write any imported theme. Read-only. ` + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -393,7 +393,7 @@ export function previewPackage(source: string) {
 const previewTheme = handTool({
   name: 'preview_theme',
   description:
-    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields (decoration level and outline frame, from the package or the base theme, and sets). Every picture comes from the base theme; the warnings of the report name the ones left out. No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
+    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields (decoration level and outline frame, from the package or the base theme, and sets). Every picture comes from the base theme in its own colours; the warnings of the report name the ones left out. No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
     THEME_GUIDE,
   scope: null,
   role: 'any',

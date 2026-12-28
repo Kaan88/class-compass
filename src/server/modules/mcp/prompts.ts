@@ -9,6 +9,7 @@
  * prompt that needs school data tells the client which tool to call.
  */
 import type { McpScope } from '../../../shared/mcp.ts';
+import { THEME_KEYS } from '../../../shared/themes.ts';
 import type { ToolRole } from './toolkit.ts';
 
 export interface McpPrompt {
@@ -67,11 +68,11 @@ export const PROMPTS: readonly McpPrompt[] = [
   {
     name: 'design_theme',
     title: 'Design a theme',
-    description: 'Designs a theme package from an idea, validates it and (for administrators) saves it as a draft.',
+    description: 'Designs a theme package (a recolour of a built-in theme with its own sounds) from an idea, validates it and saves it as a draft where the connection may.',
     arguments: [{ name: 'idea', description: 'The look you want (e.g. "calm ocean blues").', required: false }],
     scope: null,
     role: 'any',
     text: (a) =>
-      `Design a Class Compass theme package${a.idea ? ` for: ${a.idea}` : ''}. Read the theming guide resource (classcompass://docs/theming) and theme_schema, and start from a complete example: classcompass://themes/examples/harbour, classcompass://themes/examples/<built-in key> or export_theme. Pick the built-in theme whose pictures it shows (base), a calm palette with every colour token, typography and shape presets, motion presets and gentle sounds within the limits; level, outline and sets are optional, and a package has no pictures of its own. Use a new slug key and names in English and Turkish, never a real person or school. Run validate_theme and fix every error (contrast errors give the ratio and the minimum) until it is clean; preview_theme shows every contrast ratio. Administrators may then call import_theme_draft; enabling the theme stays a human action on Admin → Themes.`,
+      `Design a Class Compass theme package${a.idea ? ` for: ${a.idea}` : ''}. A package recolours one of the built-in themes (${THEME_KEYS.join(', ')}): the scene, mascot and pictures stay those of its base, in their own colours. Read the theming guide resource (classcompass://docs/theming; follow "Recipe: a complete package") and theme_schema, and start from a complete package: classcompass://themes/examples/harbour, classcompass://themes/examples/<built-in key> or export_theme. 1. Choose the base whose pictures suit the idea. 2. Choose a calm palette with every colour token: text first, then an accent whose hue is clearly apart from danger and warning; dark packages are allowed, but the scene and mascot stay bright. 3. Choose typography, shape and motion presets; level, outline (a frame) and sets are optional. 4. Make the sounds its own: root, scale, style, gain and tempo inside the safe ranges of the guide, and two to five short, gentle hand-made cues in sounds.overrides (for example lessonStart, lessonEnd, timeUp). There are no sound files, and the class volume and sound switches always win. 5. Use a new slug key and names in English and Turkish, never a real person or school. Run validate_theme and fix every error (contrast errors give the ratio and the minimum, sound errors the event, value and limit) until it is clean; a TILE_LEFT_OUT warning only means a picture of the base is not shown. preview_theme shows every contrast ratio and every sound cue. You cannot see or hear the result, so say which cues are your own and ask a person to look at the preview and play them. import_theme_draft may then save a draft if this connection offers it; enabling the theme stays a human action on Admin → Themes.`,
   },
 ];

@@ -11,7 +11,10 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { customThemes } from '../../src/server/db/schema.ts';
-import { ASSISTANT_RESULT_MAX, assistantTools, THEMING_PARTS } from '../../src/server/modules/mcp/assistant.ts';
+import { ASSISTANT_RESULT_MAX, assistantTools } from '../../src/server/modules/mcp/assistant.ts';
+import { THEMING_PARTS } from '../../src/server/modules/mcp/themingGuide.ts';
+import { PROMPTS } from '../../src/server/modules/mcp/prompts.ts';
+import { capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { exampleKeys, linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
@@ -121,7 +124,24 @@ describe('the built-in keys and the AI tools (S58a, D-337)', () => {
     const text = String(await guide.run({} as never, guide.input.parse({ part: 'sound' })));
     for (const event of SOUND_EVENTS) expect(text, event).toContain(`\`${event}\``);
     for (const word of ['ToneNote', 'marimba', '−12 and −6 dBFS']) expect(text).toContain(word);
-    expect(text).not.toContain('## Celebration');
+    expect(text).not.toContain('## Celebrations');
+    for (const word of ['sounds.overrides', '**Sounds** switch', '"overrides"', 'no sound files']) expect(text).toContain(word);
+  });
+
+  it('the theme texts of both assistants say recolour, name the six bases and explain sounds of its own (S58b)', async () => {
+    const chat = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
+    const prompt = PROMPTS.find((p) => p.name === 'design_theme')!.text({ idea: 'a calm forest' });
+    const texts = { chat: chat.description, prompt, teacher: capabilityLines('teacher').join(' '), admin: capabilityLines('admin').join(' ') };
+    for (const [name, text] of Object.entries(texts)) {
+      expect(text, name).toContain(THEME_KEYS.join(', '));
+      expect(text, name).toMatch(/recolours one of the built-in/u);
+      expect(text, name).toMatch(/hand-made cues/u);
+    }
+    for (const [name, text] of Object.entries({ prompt, teacher: texts.teacher, admin: texts.admin })) {
+      expect(text, name).toMatch(/no sound files, and the class volume and sound switches always win/u);
+      expect(text, name).toMatch(/[Dd]ark (?:themes|packages) are allowed/u);
+      expect(text, name).toContain('TILE_LEFT_OUT');
+    }
   });
 });
 

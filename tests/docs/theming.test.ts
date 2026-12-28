@@ -7,7 +7,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { builtinColors, renderSchema, renderThemingMd, SCHEMA_JSON, THEMING_MD } from '../../scripts/theme-docs.ts';
-import { COLOR_TOKENS, TOKEN_DOCS } from '../../src/shared/themePackage/tokens.ts';
+import { ASSISTANT_RESULT_MAX } from '../../src/server/modules/mcp/assistant.ts';
+import { THEMING_HEADINGS, THEMING_PART_NAMES, THEMING_PARTS, themingPart } from '../../src/server/modules/mcp/themingGuide.ts';
+import { compressedPeakDb, SOUND_LIMITS, SOUND_PARAM_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import { makeSoundPack, SOUND_SCALES, soundPackProblems } from '../../src/shared/themePackage/sound.ts';
+import { COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, TOKEN_DOCS } from '../../src/shared/themePackage/tokens.ts';
+import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const lf = (s: string) => s.replace(/\r\n/gu, '\n');
@@ -25,6 +31,84 @@ describe('generated theming docs', () => {
 
   it('every colour token says what it is for', () => {
     for (const t of COLOR_TOKENS) expect(TOKEN_DOCS[t].use.length, t).toBeGreaterThan(10);
+  });
+});
+
+describe('the slices of THEMING.md (S58b, D-340)', () => {
+  const md = lf(readFileSync(THEMING_MD, 'utf8'));
+  const h2 = md.split('\n').filter((l) => l.startsWith('## '));
+
+  it('every heading of the contract stands in the guide exactly once, in its order', () => {
+    const wanted = Object.values(THEMING_HEADINGS);
+    expect(h2.filter((l) => (wanted as string[]).includes(l))).toEqual(wanted);
+  });
+
+  it('has the parts palette, packages, engine, slots and sound; each starts at its heading and stays under 48,000 characters', () => {
+    expect([...THEMING_PART_NAMES].toSorted()).toEqual(['engine', 'packages', 'palette', 'slots', 'sound']);
+    expect(ASSISTANT_RESULT_MAX).toBe(48_000);
+    for (const part of THEMING_PART_NAMES) {
+      const text = themingPart(md, part)!;
+      const [from, to] = THEMING_PARTS[part];
+      expect(text.startsWith(`${from}\n`), part).toBe(true);
+      expect(text, part).not.toContain(`\n${to}\n`);
+      // Room for the note in front of every tool result.
+      expect(text.length, part).toBeLessThan(ASSISTANT_RESULT_MAX - 1000);
+    }
+  });
+
+  it('a missing heading gives no part instead of the rest of the guide', () => {
+    expect(themingPart(md.replace(`\n${THEMING_HEADINGS.celebrations}\n`, '\n## Something else\n'), 'sound')).toBeNull();
+    expect(themingPart(md.replaceAll('\n', '\r\n'), 'sound')).toContain('ToneNote');
+  });
+
+  it('each generated table lies in the part that needs it', () => {
+    const at: Record<string, string> = { slots: 'slots', engine: 'engine', tokens: 'palette', limits: 'packages' };
+    for (const [table, part] of Object.entries(at)) expect(themingPart(md, part as never), table).toContain(`<!-- BEGIN GENERATED ${table} `);
+  });
+});
+
+describe('what THEMING.md tells an agent to do passes the validator (S58b)', () => {
+  const md = lf(readFileSync(THEMING_MD, 'utf8'));
+  /** The JSON block after an HTML comment that starts with `name`. */
+  const block = (name: string) => JSON.parse(new RegExp(`<!-- ${name}[^>]*-->\\s*\`\`\`json\\n([\\s\\S]*?)\\n\`\`\``, 'u').exec(md)![1]!) as Record<string, unknown>;
+  const example = (key: string) => JSON.parse(readFileSync(join(ROOT, 'docs', 'examples', `${key}.theme.json`), 'utf8')) as Record<string, unknown> & { colors: object };
+
+  it('the dark palette passes on every base; only pictures under text are left out', () => {
+    for (const key of THEME_KEYS) {
+      const pkg = example(key);
+      const { report } = validateThemePackage({ ...pkg, key: 'night-harbour', colors: { ...pkg.colors, ...block('dark palette') } });
+      expect(report.errors, key).toEqual([]);
+      expect([...new Set(report.warnings.map((w) => w.code))], key).toEqual(['TILE_LEFT_OUT']);
+    }
+  });
+
+  it('the example sounds pass on every base', () => {
+    const sounds = block('sounds example');
+    for (const key of THEME_KEYS) expect(validateThemePackage({ ...example(key), key: 'forest', sounds }).report.errors, key).toEqual([]);
+    for (const event of Object.keys(sounds.overrides as object)) expect(SOUND_EVENTS).toContain(event);
+  });
+
+  it('every corner of the safe sound ranges gives a full valid set', () => {
+    expect(md).toContain('| `root` | 150–1000 Hz | 150–660 |');
+    expect(md).toContain('| `gain` | 0.05–0.2 | 0.08–0.14 |');
+    expect(md).toContain('| `tempo` | 0.5–2 | 0.85–2 |');
+    expect(SOUND_PARAM_LIMITS).toEqual({ rootHz: [150, 1000], gain: [0.05, 0.2], tempo: [0.5, 2] });
+    for (const root of [150, 262, 392, 523, 660])
+      for (const scale of SOUND_SCALES) for (const gain of [0.08, 0.14]) for (const tempo of [0.85, 1, 2]) expect(soundPackProblems(makeSoundPack({ root, scale, gain, tempo, wave: 'sine' })), `${root} ${scale} ${gain} ${tempo}`).toEqual([]);
+    for (const style of SOUND_STYLES) expect(soundPackProblems(makeSoundPack({ root: 440, scale: 'major', gain: 0.1, wave: 'triangle', style })), style).toEqual([]);
+  });
+
+  it('the event table and the loudness advice match the limits', () => {
+    for (const event of SOUND_EVENTS) {
+      const max = SOUND_LIMITS.longEvents.includes(event) ? SOUND_LIMITS.longCueMaxMs : SOUND_LIMITS.shortCueMaxMs;
+      expect(md, event).toMatch(new RegExp(`^\\| \`${event}\` \\| .+ \\| ${max} ms \\|$`, 'mu'));
+    }
+    const tap = (gain: number) => soundPackProblems(makeSoundPack({ root: 440, scale: 'major', wave: 'sine' }, { tap: [{ freq: 440, at: 0, dur: 80, type: 'sine', gain }] }));
+    for (const gain of [0.05, 0.08]) expect(tap(gain), String(gain)).toEqual([]);
+    for (const gain of [0.04, 0.1]) expect(tap(gain), String(gain)).not.toEqual([]);
+    expect(compressedPeakDb(2.19, 100)).toBeLessThan(SOUND_LIMITS.clipDbAt100);
+    expect(compressedPeakDb(8 * SOUND_LIMITS.noteGainCap, 100)).toBeGreaterThanOrEqual(SOUND_LIMITS.clipDbAt100);
+    expect(SOUND_LIMITS).toMatchObject({ toneMinHz: 150, toneMaxHz: 2500, glideMaxHz: 3000, noiseMaxHz: 5000, noteGainCap: 0.3, maxNotesPerCue: 64, tapPeakDbAt80: [-12, -6] });
   });
 });
 
