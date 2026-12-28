@@ -161,7 +161,7 @@ describe('Admin → AI tools → Assistant connections', () => {
   it('Test reports in words what works (a status region, not colour)', async () => {
     answers['POST /api/admin/ai-connections/:connectionId/test'] = { ok: false, text: true, tools: false, failure: null, httpStatus: null, ms: 40 };
     wrap(<AiConnectionsAdminSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test local-large' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Test model: local-large' }));
     const status = screen.getByTestId('ai-conn-test-result');
     await waitFor(() => expect(status.textContent).toContain('did not call the test tool'));
     expect(status.getAttribute('role')).toBe('status');
@@ -227,10 +227,10 @@ describe('My assistant connections on a screen that a yes on a phone signed in (
     answers['POST /api/teacher/ai-connections/:connectionId/test'] = () => replies.shift()!();
     wrap(<OwnAiConnectionsSection />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Test local-small' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Test local-small' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Test model: local-small' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Test model: local-small' });
     expect(dialog.textContent).toContain('This device was signed in with a yes on a phone');
-    const go = within(dialog).getByRole('button', { name: 'Test local-small' });
+    const go = within(dialog).getByRole('button', { name: 'Test model: local-small' });
     fireEvent.click(go);
     expect(within(dialog).getByRole('alert').textContent).toBe('Enter your PIN');
     expect(sent()).toEqual([]);
@@ -363,6 +363,17 @@ describe('words', () => {
 });
 
 describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
+  it.each([
+    ['en', 'Test model: local-small', 'Test picture generation: local-small'],
+    ['tr', 'Modeli dene: local-small', 'Resim üretimini dene: local-small'],
+  ] as const)('gives both actions distinct accessible names in %s', async (locale, model, pictures) => {
+    wrap(<AiConnectionsAdminSection />, locale);
+    const section = within(await screen.findByTestId('ai-connections'));
+    expect(await section.findByRole('button', { name: model, exact: true })).not.toBe(
+      section.getByRole('button', { name: pictures, exact: true }),
+    );
+  });
+
   it('a school connection that makes pictures has Test pictures and its picture mark; usage counts pictures', async () => {
     answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, pictureLimit: null, connectionChanged: false, ms: 5 };
     wrap(<AiConnectionsAdminSection />);
@@ -371,7 +382,7 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     expect(within(section).getAllByText('(pictures not tested)').length).toBe(1);
     expect(within(section).getAllByText('(tested with tools; reads pictures)').length).toBe(1);
     expect(within(section).getByText('12 messages, 1,500 tokens, 3 pictures')).toBeTruthy();
-    fireEvent.click(within(section).getByRole('button', { name: 'Test pictures local-small' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Test picture generation: local-small', exact: true }));
     expect(await within(section).findByText('local-small: makes pictures, also from a reference picture.')).toBeTruthy();
     expect(calls.find((c) => c.path.endsWith('/test-pictures'))!.input).toEqual({ connectionId: 'c1', model: 'local-small' });
   });

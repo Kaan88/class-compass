@@ -46,7 +46,7 @@ test('Admin → AI tools → Assistant connections: add a local OpenAI-compatibl
     await expect(dialog).toBeHidden();
     await expect(section.getByRole('cell', { name: NAME, exact: true })).toBeVisible();
 
-    await section.getByRole('button', { name: 'Test fake-tools-model' }).click();
+    await section.getByRole('button', { name: 'Test model: fake-tools-model', exact: true }).click();
     await expect(section.getByTestId('ai-conn-test-result')).toHaveText('fake-tools-model: text works and tools work.');
     // The fake saw our key in the header; the page and the API never show it. Three requests: text, tools and (S60) the coloured square; one more asks for the highest thinking level (D-358).
     const asked = fake.requests.filter((r) => r.path === '/v1/chat/completions');
@@ -85,7 +85,7 @@ test('Admin → AI tools → Assistant connections: add a local OpenAI-compatibl
     // S60: theme pictures. Nothing chosen yet: a calm note says what is missing.
     const pictures = section.getByTestId('ai-pictures');
     await expect(pictures.getByTestId('ai-pictures-off-hint')).toContainText('choose a picture connection and model below');
-    await section.getByRole('button', { name: 'Test pictures fake-tools-model' }).click();
+    await section.getByRole('button', { name: 'Test picture generation: fake-tools-model', exact: true }).click();
     await expect(section.getByTestId('ai-conn-test-result')).toHaveText('fake-tools-model: makes pictures, also from a reference picture.');
     expect(fake.requests.filter((r) => r.path === '/v1/images/generations')).toHaveLength(1);
     expect(fake.requests.filter((r) => r.path === '/v1/images/edits')).toHaveLength(1);

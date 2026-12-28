@@ -790,7 +790,7 @@ device or the owner's look stays open until a person did it.
 - [ ] Hall board: names are readable from about 5 to 8 m by a reviewer's estimate, too little for a large hall; on a phone or upright screen "puan" is cut off and names get tiny; many children tied for a place are too small to read. A layout of its own, after the six themes
 - [ ] The owner judges by eye: the thin inner lines of Explorer and Deep Sea (paler than the mockups, as the brief's table says) and the smaller avatars on the lowest student cards (18 px, so that they cover no letters)
 - [x] Screen lock and a switched-off hall board clear waiting celebrations (`e2e/theme-placement.spec.ts`, D-326; tests only)
-- [ ] Admin → AI tools has two buttons named after the model ("try the model", "try a picture"), which stops the guide screenshot tool there
+- [x] Admin → AI tools distinguishes model capability tests from picture generation tests in English and Turkish; exact-role selectors exercise both against fakes
 - [ ] The full browser suite on main probably fails three step card tests, because `counters.spec.ts` leaves the reminder boxes off; test-only, fixed on `s57ab-combined`
 - [ ] The weekly CI run has failed since 2026-11-23 (browser suite, and the Windows job ran out of time). Causes found so far are fixed on main; the run of 2026-12-28 has to prove it
 - [ ] Five dependency PRs (#10, #11, #13, #21, #22) and one low hono alert (development only, closed by #22)
