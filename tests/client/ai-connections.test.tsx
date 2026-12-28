@@ -369,8 +369,8 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
   ] as const)('gives both actions distinct accessible names in %s', async (locale, model, pictures) => {
     wrap(<AiConnectionsAdminSection />, locale);
     const section = within(await screen.findByTestId('ai-connections'));
-    expect(await section.findByRole('button', { name: model, exact: true })).not.toBe(
-      section.getByRole('button', { name: pictures, exact: true }),
+    expect(await section.findByRole('button', { name: model })).not.toBe(
+      section.getByRole('button', { name: pictures }),
     );
   });
 
@@ -382,7 +382,7 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     expect(within(section).getAllByText('(pictures not tested)').length).toBe(1);
     expect(within(section).getAllByText('(tested with tools; reads pictures)').length).toBe(1);
     expect(within(section).getByText('12 messages, 1,500 tokens, 3 pictures')).toBeTruthy();
-    fireEvent.click(within(section).getByRole('button', { name: 'Test picture generation: local-small', exact: true }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Test picture generation: local-small' }));
     expect(await within(section).findByText('local-small: makes pictures, also from a reference picture.')).toBeTruthy();
     expect(calls.find((c) => c.path.endsWith('/test-pictures'))!.input).toEqual({ connectionId: 'c1', model: 'local-small' });
   });

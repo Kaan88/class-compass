@@ -7,6 +7,7 @@ These patterns are established in S0/S1 and every stage must follow them. If a p
 ## Runtime & tooling
 - Node 26 runs TypeScript directly (type stripping). **Only erasable TS syntax**: no `enum`, no `namespace`, no constructor parameter properties. Use `as const` objects and union types.
 - Relative imports include the `.ts`/`.tsx` extension. `import type` for type-only imports (`verbatimModuleSyntax`).
+- ESLint enforces React's `rules-of-hooks` for client TypeScript (D-363). Call hooks before conditional returns; put optional UI behind a component boundary or pass an enabled flag instead of calling a hook conditionally.
 - `npm run check` = typecheck + lint + tests. It must be green before every commit. `npm run build` must succeed.
 - Commit messages: `<stage>: <summary>` and end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
