@@ -206,7 +206,7 @@ const themeSchema = handTool({
   readOnly: true,
   input: z.object({}),
   output: z.object({ schema: z.record(z.string(), z.unknown()).meta(pii('none')), builtInThemes: z.array(z.enum(THEME_KEYS)) }),
-  run: () => ({ schema: themePackageJsonSchema(), builtInThemes: [...THEME_KEYS] }),
+  run: () => ({ schema: themePackageJsonSchema(true), builtInThemes: [...THEME_KEYS] }),
 });
 
 const validateTheme = handTool({
@@ -271,8 +271,10 @@ const exportTheme = handTool({
     const note = 'An imported theme: give the copy a new key and names before import_theme_draft.';
     // The assistant chat (ctx.mcp null) offers an administrator every administrator scope (D-196).
     const admin = env.ctx.user?.role === 'admin' && (env.ctx.mcp ? env.ctx.mcp.scopes.includes('themes:write') : true);
-    if (admin) return { package: (await callEndpoint(env, T.getCustomTheme, { key: input.key })).package, note };
-    return { package: publicTheme(env.ctx, { key: input.key }).body, note };
+    const source = admin ? (await callEndpoint(env, T.getCustomTheme, { key: input.key })).package : publicTheme(env.ctx, { key: input.key }).body;
+    // S59 boundaries: the text-only tools export a recolour, not draft or uploaded picture references.
+    const { pictures: _pictures, assetHashes: _hashes, revision: _revision, ambient: _ambient, illustrationMascots: _mascots, artPalette: _palette, stickerRim: _rim, ...pkg } = source as T.PackageDto;
+    return { package: pkg, note };
   },
 });
 

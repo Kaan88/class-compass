@@ -124,7 +124,7 @@ type SnapshotDb = Dexie & { queries: Table<SavedQuery, string>; session: Table<S
 
 export interface OfflineStore {
   saveSession(me: Me): Promise<void>;
-  saveQuery(userId: string, queryKey: QueryKey, data: unknown): Promise<void>;
+  saveQuery(userId: string, queryKey: QueryKey, data: unknown, confirmedAt?: number): Promise<void>;
   /** The snapshot when it is fresh enough, else null (and anything too old is deleted). */
   load(): Promise<OfflineSnapshot | null>;
   clear(): Promise<void>;
@@ -151,11 +151,11 @@ export function createOfflineStore(opts: { dbName?: string; now?: () => number }
         if (prev && prev.userId !== me.id) await db.queries.clear();
         await db.session.put({ id: 'me', userId: me.id, me: lockedMe(me), savedAt: now() });
       }, undefined),
-    saveQuery: (userId, queryKey, data) =>
+    saveQuery: (userId, queryKey, data, confirmedAt) =>
       safe(async () => {
         const session = await db.session.get('me');
         if (!session || session.userId !== userId) return;
-        await db.queries.put({ key: JSON.stringify(queryKey), userId, queryKey, data: storable(queryKey, data), savedAt: now(), ...(isThemesKey(queryKey) ? { themes: THEMES_STAMP } : {}) });
+        await db.queries.put({ key: JSON.stringify(queryKey), userId, queryKey, data: storable(queryKey, data), savedAt: confirmedAt ?? now(), ...(isThemesKey(queryKey) ? { themes: THEMES_STAMP } : {}) });
       }, undefined),
     load: () =>
       safe(async () => {
@@ -207,7 +207,7 @@ function saveAllOpen(qc: QueryClient) {
   if (!me || me.role !== 'teacher' || !me.hasPin) return;
   if (!restored) serial((s) => s.saveSession(me));
   for (const q of qc.getQueryCache().getAll()) {
-    if (q.state.status === 'success' && q.state.data !== undefined && isOfflineKey(q.queryKey)) serial((s) => s.saveQuery(me.id, q.queryKey, q.state.data));
+    if (q.state.status === 'success' && q.state.data !== undefined && isOfflineKey(q.queryKey)) serial((s) => s.saveQuery(me.id, q.queryKey, q.state.data, isThemesKey(q.queryKey) ? q.state.dataUpdatedAt : undefined));
   }
 }
 
@@ -254,7 +254,8 @@ export function installOfflineClassroom(qc: QueryClient) {
     if (!me || me.role !== 'teacher' || data === undefined) return;
     if (saved.get(e.query) === data) return; // an unchanged poll (304) is not written again
     saved.set(e.query, data);
-    serial((s) => s.saveQuery(me.id, key, data));
+    const confirmedAt = isThemesKey(key) ? e.query.state.dataUpdatedAt : undefined;
+    serial((s) => s.saveQuery(me.id, key, data, confirmedAt));
   });
 }
 

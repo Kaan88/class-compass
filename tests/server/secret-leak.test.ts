@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Endpoint } from '../../src/shared/contracts/define.ts';
+import { adminThemePicture } from '../../src/shared/contracts/themes.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import type { Client } from '../helpers.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -70,6 +71,7 @@ function uniqueGets(): Endpoint[] {
 interface Seen {
   actor: string;
   route: string;
+  pathTemplate: string;
   access: string;
   status: number;
   etag: string;
@@ -83,7 +85,7 @@ async function snapshot(clients: Array<[string, Client]>, params: Record<string,
     const url = e.path.replace(/:([A-Za-z0-9_]+)/g, (_m, k: string) => params[k] ?? '0190f0f0-0000-7000-8000-000000000000');
     for (const [who, c] of clients) {
       const r = await c.get(url);
-      out.set(`${who} GET ${url}`, { actor: who, route: url, access: e.access, status: r.status, etag: String(r.headers.etag ?? ''), body: r.body });
+      out.set(`${who} GET ${url}`, { actor: who, route: url, pathTemplate: e.path, access: e.access, status: r.status, etag: String(r.headers.etag ?? ''), body: r.body });
     }
   }
   return out;
@@ -153,7 +155,10 @@ function assertDeclaredStatuses(seen: Map<string, Seen>) {
       bad.push(`${k}: access class "${x.access}" has no declared statuses in this test`);
       continue;
     }
-    const allowed = TEACHERS.includes(x.actor) ? rule.teachers : rule.admin;
+    // This exact admin picture route conceals rejected sessions. Every other admin GET still requires 403 for teachers.
+    const allowed = TEACHERS.includes(x.actor)
+      ? x.pathTemplate === adminThemePicture.path ? [404] : rule.teachers
+      : rule.admin;
     if (!allowed.includes(x.status)) bad.push(`${k}: ${x.status} is not one of [${allowed.join(', ')}] for access "${x.access}" (${rule.why})`);
   }
   expect(bad).toEqual([]);

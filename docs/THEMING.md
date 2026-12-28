@@ -11,14 +11,14 @@ Agents working in the repository start with [AGENTS.md](../AGENTS.md). Structure
 
 ## The model
 
-There are six **built-in themes**, all picture themes (D-337). A school can add **theme packages**, which show a
-built-in theme in other colours, shapes, motions and sounds (D-338).
+There are six **built-in themes**, all picture themes (D-337). A school can add a recolour of a built-in theme or a
+version 2 picture bundle with its own pictures (D-342).
 
 | | Built-in theme | Theme package |
 |---|---|---|
-| What it is | TypeScript and pictures in `src/client/themes/<key>/` | One JSON file ([schema](theme-package.schema.json), [example](examples/harbour.theme.json)) |
+| What it is | A manifest and pictures in `src/client/themes/<key>/`, with app-owned display settings | A JSON recolour ([schema](theme-package.schema.json), [example](examples/harbour.theme.json)) or a `.cctheme` bundle |
 | Who adds it | A developer, with a release | An administrator on **Admin → Themes**, no release |
-| Pictures | Its own files, one per slot | Those of its `base`; it cannot bring any |
+| Pictures | Its own files, named in the manifest | The base's pictures for a recolour; named slots and optional built-in references for a bundle |
 | Colours, letters, shapes | Token sheet and presets | Hex colours, numbers in ranges and preset names |
 | Sounds | `themeSounds(params, overrides)` | The same parameters, instrument style and hand-made cues, as data |
 | Checked by | `npm run check` | The shared validator, on import and again when it is enabled |
@@ -388,9 +388,30 @@ while the bar keeps its picture and otherwise the package's `surface`. `celebrat
 
 ## Recolour packages
 
-A package is a JSON file that recolours one built-in theme (D-158, D-338). Everything in it is data: hex colours,
-numbers in fixed ranges and preset names. It holds no CSS, no markup, no picture, no sound file and no address. One
-source checks it everywhere (`src/shared/themePackage/`): the server, the admin page, the AI tools and the tests.
+A theme may be a standalone recolour JSON file or a version 2 picture bundle (D-342). A recolour keeps its
+base's pictures wherever contrast allows. A picture bundle is a ZIP named `<key>.cctheme` with `theme.json`
+and static WebP files in `assets/`. Optional `provenance.json` may be supplied as an object; it is not stored or
+returned. There is no CSS, markup, font, audio file, arbitrary URL or placement coordinate in a bundle.
+
+### Picture bundles
+
+- Use the slot names and dimensions from “Picture slots and limits”. In `pictures`, e.g.
+  `"scene.strip": { "file": "assets/scene.strip.webp" }`. Sprite slots take arrays, and use the zero-based
+  position in the filename, e.g. `assets/ambient.sprites.0.webp`. A slot can explicitly borrow from a
+  built-in with `{ "from": "explorer" }`. A present picture map leaves unlisted slots plain. Omit the map
+  entirely to make a recolour. Mascot poses are all five or none.
+- At most 8 MiB compressed, 64 entries, 12 MiB inflated and 32 million decoded pixels. Extra files, duplicate
+  names, path traversal, symlinks, nested archives and encryption are refused. Pictures are re-encoded
+  without metadata, checked against slot, critical-set, whole-theme and student-home budgets; text contrast
+  is checked against the actual pattern and texture. The server computes a byte lock; never write it yourself.
+- Use `npm run theme:check -- <folder>` with `theme.json` and `assets/`, or pass an existing `.cctheme`.
+  Built-in examples are `docs/examples/<key>.cctheme`. Their slot maps and original WebP bytes are checked
+  against the six built-ins, alongside the JSON recolour examples for authoring.
+- Under Admin → Themes, import as a draft, review all three levels on the classroom, student and hall-board
+  samples, then attest and publish the exact revision. Saving a replacement does not change the public
+  theme. Public picture URLs use the approved content hash; admin/teacher drafts never use public URLs.
+- Version 1 recolours remain accepted: old SVG-era fields are left out with warnings. Ordinary text-only
+  Assistant tools should continue to make recolours; never send uploaded images to an AI provider.
 
 ### Recipe: a complete package
 
@@ -419,10 +440,15 @@ console.log(report.errors, report.warnings);
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"class-compass-theme"`, `1` |
+| `format`, `version` | `"class-compass-theme"`, `2` (version 1 recolours upgrade on read) |
 | `key` | What classes store: 3–32 lower-case letters, digits and single hyphens, starting with a letter; not a built-in key; unique in the school |
 | `name`, `description` | `{ "en": …, "tr": … }`, plain text |
 | `base` | `explorer`, `deepsea`, `football`, `arena`, `popstage` or `strawberry-milk`: the theme whose pictures and mascot it shows |
+| `pictures` (optional) | Slot map as above; pictures need a `.cctheme` bundle |
+| `scheme`, `stickerRim`, `artPalette` (optional) | `light` / `dark`, `auto` / `none`, and 5–7 opaque hex colours. In dark themes with an automatic rim, the upload encoder outlines cut-outs; borrowed mascots get an app-drawn rim. |
+| `ambient.behaviour` (optional) | `fall`, `rise`, `drift` or `twinkle`; sprites come from the slot map and stay in free space. |
+| `illustrationMascots` (optional) | Illustration names mapped to `{placement, pose}`: `none`, `left`, `right` or `centre`; no coordinates. |
+| `celebration.style` (optional) | `fireworks`, `confetti`, `rise` or `burst`; changes the sprites' movement within their assigned space. |
 | `colors` | Every colour token; see "Palette and contrast" |
 | `typography` | `body` and `display`: font presets (`system`, `friendly`, `clean`, `playful`, `rounded`, `wide`, `book`); `weightBody`, `weightStrong`, `weightHeading`, `weightDisplay`; `trackingBody`, `trackingDisplay` in em |
 | `shape` | `radiusRem` (cards), `radiusSmRem` (buttons and fields), `borderPx`, `borderStrongPx`; `shadow` and `shadowRaised`: `none`, `soft`, `paper`, `cushion`, `raised`, `floating` |

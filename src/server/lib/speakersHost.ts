@@ -21,7 +21,7 @@ const SPEAKERS_EXACT = new Set(['/p', '/p/app', '/board', '/scorer-sw.js', '/hea
  * and enabled imported theme packages, which the board and the scorer app draw with; S14g, D-158:
  * public, read-only, no school data).
  */
-const SPEAKERS_PREFIXES = ['/p/', '/assets/', '/api/scorer/', '/api/board/', '/api/themes/custom/'];
+const SPEAKERS_PREFIXES = ['/p/', '/assets/', '/api/scorer/', '/api/board/', '/api/themes/custom/', '/theme-assets/'];
 /** Pages the main host moves to the speakers host. */
 const MOVED_PAGES = new Set(['/p', '/p/app', '/board']);
 

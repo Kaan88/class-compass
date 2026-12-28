@@ -221,9 +221,19 @@ as well. Turning the upload switch off does not hide pictures already in use.
 
 A theme sets the colours, letters, shapes, mascot, pictures, sounds and celebrations of the classroom screen, the student pages and the Super Speakers board. **Themes** lists the **Built-in themes** (with **Preview**) and the themes your school imported. Teachers choose a theme for their classes in Class settings; you choose one in **Classes** and for the Super Speakers board.
 
-A new theme comes as a **theme package**: one JSON file, for example made with an AI assistant or by a colleague. A package shows one of the built-in themes **in other colours**. It can change the colours, letters, shapes, frames, movements and sounds; the scene, the mascot and all other pictures stay those of the built-in theme it is made from. It holds only values, never pictures, sound files or programs, and Class Compass checks every part of it.
+A theme can come as a **picture bundle (.cctheme)** or a **recolour (.json)**. A picture bundle can bring its own static pictures. A recolour changes colours, letters, shapes, frames, movement and sounds but uses the built-in theme's pictures. Neither format can run a program or fetch a picture from another site.
 
-1. Under **Import a theme**, choose the **Theme file (.json)** or paste its text into **Theme package (JSON)**, and press **Check package**.
+**Import and publish a picture bundle**
+
+1. Choose a `.cctheme` file under **Import a theme**. Choose **A new theme**, or choose the matching key to replace, and press **Import as draft**. A replacement leaves the current published version in place.
+2. In **Preview**, try **Calm**, **Balanced**, and **Full**, and review the classroom, student and Super Speakers samples, the mascot and the celebration. Check that the pictures suit children, have no identifying details and that the school has permission to use them.
+3. Tick the review statement and press **Publish revision …**. Only that revision goes live. **Disable** takes it down, but cannot call back a file someone has already downloaded. **Export** downloads an imported bundle; for a built-in choose **Export bundle**. Pictures use upload storage and are included in full local backups.
+
+![Reviewing and publishing a picture theme revision](../img/en/admin-theme-bundle.png)
+
+**Import a recolour**
+
+1. Under **Import a theme**, choose a **.json** theme file or paste its text into **Theme package (JSON)**, and press **Check package**.
 2. **Check result** lists the errors (for example text that is too pale to read on its background, or a sound that is too long or too loud: fix them in the file, or in the text box, and check again) and **Notes**. A note does not stop you. Nothing is saved yet.
 3. Look at the preview: **Classroom screen**, **Student page**, **Super Speakers board**, **Celebration** (**Play the celebration**), the mascot and pictures, **Sounds** (play every one) and **Contrast** (every colour pair with its ratio).
 4. **Save as draft**. A draft can only be previewed. When you are happy, press **Enable** in the list: teachers can then choose the theme. **Replace the saved theme "…"** updates a theme that already exists with the same key.

@@ -78,7 +78,10 @@ export const isStorableAsset = (res: AnswerLike): boolean => res.ok && res.statu
 /** Is this cached answer a real picture (older workers could store that HTML page under a picture's name)? */
 export const isPictureAnswer = (res: AnswerLike): boolean => res.ok && res.status === 200 && typeOf(res).startsWith('image/');
 
-export type RequestKind = 'page' | 'asset' | 'pass';
+export const THEME_ASSET_CACHE = 'cc-theme-assets-v1';
+const THEME_ASSET_PATH = /^\/theme-assets\/([a-z][a-z0-9-]{2,31})\/([a-f0-9]{64})\.webp$/u;
+const THEME_ASSET_AGE = 7 * 86_400_000;
+export type RequestKind = 'page' | 'asset' | 'themeAsset' | 'pass';
 
 /**
  * What the worker does with a request: `page` (network first, cached shell offline), `asset` (cache
@@ -95,6 +98,7 @@ export function classifyRequest(req: { url: string; method: string; mode: string
   if (url.origin !== origin) return 'pass';
   if (isPassThroughPath(url.pathname)) return 'pass';
   if (req.mode === 'navigate') return isAppPagePath(url.pathname) ? 'page' : 'pass';
+  if (!url.search && THEME_ASSET_PATH.test(url.pathname)) return 'themeAsset';
   if (url.pathname.startsWith('/assets/') && url.pathname.length > '/assets/'.length && !url.pathname.endsWith('.map')) return 'asset';
   return 'pass';
 }
@@ -215,7 +219,16 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
   });
 
   scope.addEventListener('message', (event) => {
-    const data = event.data as { type?: string } | null;
+    const data = event.data as { type?: string; key?: unknown; keep?: unknown } | null;
+    if (data?.type === 'THEME_ASSETS' && typeof data.key === 'string' && /^[a-z][a-z0-9-]{2,31}$/u.test(data.key) && Array.isArray(data.keep) && data.keep.length <= 64) {
+      const { key, keep } = data;
+      event.waitUntil(caches.open(THEME_ASSET_CACHE).then(async (cache) => {
+        for (const req of await cache.keys()) {
+          const match = THEME_ASSET_PATH.exec(new URL(req.url).pathname);
+          if (match?.[1] === key && !keep.includes(match[2])) await cache.delete(req);
+        }
+      }).catch(() => undefined));
+    }
     if (data?.type === 'SKIP_WAITING') event.waitUntil(scope.skipWaiting());
     if (data?.type === 'BUILD') event.ports[0]?.postMessage({ build });
   });
@@ -224,6 +237,24 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
     const req = event.request;
     const kind = classifyRequest(req, scope.location.origin);
     if (kind === 'pass') return;
+    if (kind === 'themeAsset') {
+      event.respondWith((async () => {
+        const source = await clientPath(event.clientId);
+        if (!source || isPassThroughPath(source)) return fetch(req);
+        const cache = await caches.open(THEME_ASSET_CACHE).catch(() => null);
+        const hit = await cache?.match(req).catch(() => undefined);
+        const age = hit ? Date.now() - Date.parse(hit.headers.get('date') ?? '') : Infinity;
+        if (hit && isPictureAnswer(hit) && age >= 0 && age <= THEME_ASSET_AGE) return hit;
+        if (hit) await cache?.delete(req).catch(() => undefined);
+        const res = await fetch(new Request(req.url, { cache: 'reload', credentials: 'same-origin' }));
+        if (cache && res.ok && res.status === 200 && !res.redirected && res.headers.get('content-type') === 'image/webp' && res.headers.get('cache-control')?.includes('immutable')) {
+          const copy = res.clone();
+          await cache.put(req, copy).catch(() => undefined);
+        }
+        return res;
+      })());
+      return;
+    }
     if (kind === 'page') {
       event.respondWith(
         withTimeout(fetch(req), NAV_TIMEOUT_MS)

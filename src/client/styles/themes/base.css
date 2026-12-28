@@ -60,6 +60,23 @@
   pointer-events: none;
 }
 
+/* Borrowed cut-outs have a small light rim. Uploaded cut-outs are outlined when they are encoded. */
+.cc-mascot[data-rim],
+.cc-illustration[data-rim] {
+  filter: drop-shadow(1px 0 var(--cc-print-paper)) drop-shadow(-1px 0 var(--cc-print-paper)) drop-shadow(0 1px var(--cc-print-paper)) drop-shadow(0 -1px var(--cc-print-paper));
+}
+.cc-illustration-pair {
+  position: relative;
+  display: inline-block;
+}
+.cc-illustration-pair > .cc-mascot {
+  position: absolute;
+  inset-block-end: 0;
+}
+.cc-illustration-pair[data-placement='left'] > .cc-mascot { inset-inline-start: 0; }
+.cc-illustration-pair[data-placement='right'] > .cc-mascot { inset-inline-end: 0; }
+.cc-illustration-pair[data-placement='centre'] > .cc-mascot { inset-inline-start: 36%; }
+
 img.cc-mascot {
   pointer-events: none;
 }

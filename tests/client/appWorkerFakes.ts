@@ -12,6 +12,12 @@ export class FakeCache {
   async put(r: Request | string, res: Response) {
     this.store.set(typeof r === 'string' ? new URL(r, ORIGIN).href : r.url, res);
   }
+  async keys() {
+    return [...this.store.keys()].map((url) => ({ url }));
+  }
+  async delete(r: Request | string) {
+    return this.store.delete(typeof r === 'string' ? new URL(r, ORIGIN).href : r.url);
+  }
   async addAll(rs: Request[]) {
     for (const r of rs) await this.put(r, await fetch(r));
   }

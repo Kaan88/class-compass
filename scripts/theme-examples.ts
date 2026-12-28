@@ -7,5 +7,5 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
-const r = spawnSync('npx vitest run tests/docs/theme-examples.test.ts', { cwd: ROOT, stdio: 'inherit', shell: true, env: { ...process.env, CC_WRITE_THEME_EXAMPLES: '1' } });
+const r = spawnSync('npx vitest run --maxWorkers=4 tests/docs/theme-examples.test.ts', { cwd: ROOT, stdio: 'inherit', shell: true, env: { ...process.env, CC_WRITE_THEME_EXAMPLES: '1' } });
 process.exit(r.status ?? 1);

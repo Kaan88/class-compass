@@ -170,7 +170,7 @@ export function allResources(): McpResource[] {
       scope: null,
       role: 'any',
       output: z.record(z.string(), z.unknown()).meta(pii('none')),
-      read: () => themePackageJsonSchema(),
+      read: () => themePackageJsonSchema(true),
     },
     {
       uri: `${RESOURCE_SCHEME}me/classes`,

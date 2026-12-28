@@ -94,12 +94,21 @@ function withoutOldFields(pkg: Record<string, unknown>): { value: Record<string,
   return { value, warnings };
 }
 
+/** Standalone recolour JSON and the pre-bundle AI tools never accept picture references. */
+export function validateThemePackage(input: unknown): { report: ThemeReport; pkg: ThemePackage | null } {
+  const result = validateThemeManifest(input, true);
+  if (!result.pkg?.pictures) return result;
+  return { pkg: null, report: { ...result.report, ok: false, errors: [{
+    code: 'SCHEMA', path: '', message: 'Picture references require a .cctheme bundle.', params: { detail: 'pictures (.cctheme)' },
+  }] } };
+}
+
 /**
  * Validates a package given as the file text (preferred: the size and JSON syntax are checked too)
  * or as an already parsed value. Returns the report and, when there are no errors, the package (without the
  * old fields the warnings name).
  */
-export function validateThemePackage(input: unknown): { report: ThemeReport; pkg: ThemePackage | null } {
+export function validateThemeManifest(input: unknown, legacyRecolour = false): { report: ThemeReport; pkg: ThemePackage | null } {
   const errors: ThemeIssue[] = [];
   const warnings: ThemeIssue[] = [];
   const done = (key: string | null, bytes: number, pkg: ThemePackage | null) => ({
@@ -137,7 +146,8 @@ export function validateThemePackage(input: unknown): { report: ThemeReport; pkg
   }
   let knownBase = true;
   if (isRecord(value)) {
-    const old = withoutOldFields(value);
+    const old = legacyRecolour ? withoutOldFields(value) : { value: { ...value }, warnings: [] };
+    if (legacyRecolour && old.value.version === 1) old.value.version = 2;
     warnings.push(...old.warnings);
     const { base } = old.value;
     knownBase = typeof base !== 'string' || isThemeKey(base);

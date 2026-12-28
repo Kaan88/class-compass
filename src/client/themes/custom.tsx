@@ -23,6 +23,8 @@ import { isThemeKey, type BuiltinThemeKey } from '../../shared/themes.ts';
 import { presetMotion, presetOf, EASINGS, motionPresetNames, type Easing } from '../../shared/themePackage/motion.ts';
 import { FONT_PRESETS, presetName, SHADOW_PRESETS, type FontPreset, type ShadowPreset } from '../../shared/themePackage/presets.ts';
 import { StoredThemePackage, THEME_PACKAGE_FORMAT, THEME_PACKAGE_VERSION, type ThemePackage, type ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import { SHA256, type PictureRef } from '../../shared/themePackage/bundle.ts';
+import { PICTURE_SLOTS, type ThemePictures } from '../../shared/themePackage/slots.ts';
 import { PATTERN_LIMITS } from '../../shared/themePackage/limits.ts';
 import { makeSoundPack } from '../../shared/themePackage/sound.ts';
 import { PACKAGE_COLOR_TOKENS, type ThemeColors } from '../../shared/themePackage/tokens.ts';
@@ -30,6 +32,7 @@ import { derivedColors, FIXED_COLORS } from '../../shared/themePackage/art.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 import { barOf, tilesLeftOut } from '../../shared/themePackage/recolour.ts';
 import { call } from '../lib/api.ts';
+import { noteAvailableTheme } from './customLoader.ts';
 import { setCustomTheme, THEMES } from './registry.ts';
 import { MOTIONS, type ThemeDefinition } from './types.ts';
 
@@ -53,7 +56,8 @@ const em = (n: number) => (n === 0 ? 'normal' : `${n}em`);
 
 /** A complete theme definition from a stored package, or null when it does not parse. */
 export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: string): ThemeDefinition | null {
-  const parsed = StoredThemePackage.safeParse(raw);
+  const { assetHashes, revision, ...manifest } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const parsed = StoredThemePackage.safeParse({ ...manifest, ...(manifest.version === 1 ? { version: 2 } : {}) });
   // A built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
   if (!parsed.success || (status !== 'preview' && isThemeKey(parsed.data.key))) return null;
   const pkg = parsed.data;
@@ -97,9 +101,12 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
     motion: { celebrate: presetMotion('celebrate', pkg.motion.celebrate), threshold: presetMotion('threshold', pkg.motion.threshold) },
     sounds: sounds === null ? null : makeSoundPack(sounds, sounds.overrides ?? {}),
     soundParams: sounds,
-    celebration: { colors: [...pkg.celebration.colors] },
+    celebration: { colors: [...pkg.celebration.colors], ...(pkg.celebration.style ? { style: pkg.celebration.style } : {}) },
+    ...(pkg.scheme ? { scheme: pkg.scheme } : {}),
+    ...(pkg.scheme === 'dark' && pkg.stickerRim === 'auto' ? { borrowedRim: true } : {}),
+    ...(pkg.illustrationMascots ? { illustrationMascots: pkg.illustrationMascots } : {}),
     ...(pkg.sets ? { sets: { achievementFrame: pkg.sets.achievementFrame, avatarFamiliesFirst: [...pkg.sets.avatarFamiliesFirst] } } : {}),
-    ...picturesOf(pkg, base, colors),
+    ...picturesOf(pkg, base, colors, assetHashes, revision, status),
     custom: { base: pkg.base, status, labels: { name: pkg.name, description: pkg.description } },
   };
 }
@@ -109,12 +116,39 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
  * on, the top bar's picture only together with the bar colour it is painted on, the level and frame unless the
  * package has its own, and how the base places its pictures.
  */
-function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors): Pick<ThemeDefinition, 'pictures' | 'level'> & Partial<ThemeDefinition> {
-  const key = pkg.base;
-  const pictures = { ...base.pictures };
-  for (const tile of tilesLeftOut(key, colors, pkg.patternOpacity)) delete pictures[tile];
-  const band = barOf(key, colors);
-  if (!band) delete pictures.topBand;
+function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors, hashes: unknown, revision: unknown, status: CustomStatus): Pick<ThemeDefinition, 'pictures' | 'level'> & Partial<ThemeDefinition> {
+  const pictures: ThemePictures = pkg.pictures ? {} : { ...base.pictures };
+  let band = barOf(pkg.base, colors);
+  if (pkg.pictures) {
+    for (const slot of PICTURE_SLOTS) {
+      const entry = pkg.pictures[slot];
+      if (!entry) continue;
+      const list = Array.isArray(entry);
+      const urls = ((list ? entry : [entry]) as PictureRef[]).flatMap((ref, i) => {
+        if ('from' in ref) {
+          if ((slot === 'pattern' || slot === 'texture') && tilesLeftOut(ref.from, colors, pkg.patternOpacity).includes(slot)) return [];
+          if (slot === 'topBand' && !(band = barOf(ref.from, colors))) return [];
+          const source = THEMES[ref.from].pictures[slot];
+          const url = typeof source === 'string' ? source : source?.[i];
+          return url ? [url] : [];
+        }
+        const id = list ? `${slot}.${i}` : slot;
+        const sha = hashes && typeof hashes === 'object' ? (hashes as Record<string, unknown>)[id] : null;
+        if (typeof sha !== 'string' || !SHA256.test(sha)) return [];
+        if (slot === 'topBand') band = null;
+        if (status === 'preview') {
+          return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0
+            ? [`/api/admin/themes/${pkg.key}/revisions/${revision}/pictures/${sha}.webp`] : [];
+        }
+        return [`/theme-assets/${pkg.key}/${sha}.webp`];
+      });
+      if (slot === 'ambient.sprites' || slot === 'celebration.sprites') pictures[slot] = urls;
+      else if (urls[0]) pictures[slot] = urls[0];
+    }
+  } else {
+    for (const tile of tilesLeftOut(pkg.base, colors, pkg.patternOpacity)) delete pictures[tile];
+    if (!band) delete pictures.topBand;
+  }
   const outline = pkg.outline ?? base.outline;
   const { stripStrength, stripPosition, sceneEdges, ambientPaths } = base;
   return {
@@ -124,8 +158,8 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     ...(outline ? { outline: outline as ThemeOutline } : {}),
     ...(stripStrength === undefined ? {} : { stripStrength }),
     ...(stripPosition === undefined ? {} : { stripPosition }),
-    ...(sceneEdges ? { sceneEdges } : {}),
-    ...(ambientPaths ? { ambientPaths } : {}),
+    ...(sceneEdges && !pkg.pictures ? { sceneEdges } : {}),
+    ...(pkg.ambient ? { ambientPaths: pictures['ambient.sprites']?.map(() => pkg.ambient!.behaviour) ?? [] } : ambientPaths ? { ambientPaths } : {}),
   };
 }
 
@@ -142,8 +176,10 @@ export const AVAILABLE_THEMES_KEY = ['themes', 'available'] as const;
 export function useAvailableThemes(enabled = true): void {
   const q = useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: () => call(availableThemes, {}), enabled, staleTime: 60_000 });
   useEffect(() => {
-    for (const pkg of q.data?.themes ?? []) registerThemePackage(pkg, 'enabled');
-  }, [q.data]);
+    for (const pkg of q.data?.themes ?? []) {
+      if (Date.now() - q.dataUpdatedAt <= 7 * 86_400_000 && registerThemePackage(pkg, 'enabled')) noteAvailableTheme(pkg.key, q.dataUpdatedAt);
+    }
+  }, [q.data, q.dataUpdatedAt]);
 }
 
 // ---------------------------------------------------------------- export (built-in → package)

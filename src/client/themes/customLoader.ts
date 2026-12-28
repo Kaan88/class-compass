@@ -8,18 +8,24 @@
 import { publicCustomTheme } from '../../shared/contracts/themes.ts';
 import { isThemeKey, isThemeSlug } from '../../shared/themes.ts';
 import { ApiError, callConditional } from '../lib/api.ts';
-import { getCustomTheme, setThemeWaiting } from './registry.ts';
+import { getCustomTheme, removeCustomTheme, setCustomTheme, setThemeWaiting } from './registry.ts';
 
 const pending = new Set<string>();
 /** ETag of each package this loader registered, for the conditional re-check. */
-const etags = new Map<string, string>();
+const etags = new Map<string, { etag: string; registered: ReturnType<typeof getCustomTheme> }>();
 /** When each key was last fetched or checked (successfully or not). */
 const checkedAt = new Map<string, number>();
 /** Keys the server answered 404 for (S58a): not asked for again while the display stays on them. */
 const missing = new Set<string>();
+const confirmedAt = new Map<string, number>();
+const EXPIRES = 7 * 86_400_000;
 /** Keys whose last request brought no theme (404, no connection, a package that cannot be drawn): the page stands on the default theme. */
 const without = new Set<string>();
 let lastKey: string | null = null;
+
+export function noteAvailableTheme(key: string, at: number): void {
+  confirmedAt.set(key, Math.max(confirmedAt.get(key) ?? 0, at));
+}
 
 /** A shown package is re-checked at most this often (a replaced package then appears without a reload). */
 export const THEME_RECHECK_MS = 30_000;
@@ -52,21 +58,64 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
   if (last !== undefined && now - last < THEME_RECHECK_MS) return;
   const known = getCustomTheme(key);
   // A package registered by a picker (useAvailableThemes) has no ETag here: the first check fetches it.
-  const etag = known ? (etags.get(key) ?? null) : null;
+  const previous = etags.get(key);
+  const etag = previous && previous.registered === known ? previous.etag : null;
   pending.add(key);
   checkedAt.set(key, now);
   // A later try leaves the page as it is: the default's pictures do not go and come back.
   if (!known && !without.has(key)) setThemeWaiting(key, true);
   try {
     const r = await callConditional(publicCustomTheme, { key }, etag);
-    if (r.notModified) return;
+    confirmedAt.set(key, now);
+    const keep = (pictures: Record<string, string | readonly string[]>) => Object.values(pictures).flatMap((urls) => typeof urls === 'string' ? [urls] : urls)
+      .filter((url) => url.startsWith(`/theme-assets/${key}/`)).map((url) => url.slice(-69, -5));
+    const prune = (hashes: string[]) => globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: 'THEME_ASSETS', key, keep: hashes });
+    if (r.notModified) {
+      if (known) prune(keep(known.pictures));
+      return;
+    }
     // S26c (D-191): the package code is a lazy chunk (the student page budget, D-151).
-    const { registerThemePackage } = await import('./custom.tsx');
-    if (registerThemePackage(r.data, 'enabled') && r.etag) etags.set(key, r.etag);
+    const { definitionFromPackage } = await import('./custom.tsx');
+    const next = definitionFromPackage(r.data, 'enabled');
+    if (!next || next.key !== key) {
+      removeCustomTheme(key);
+      etags.delete(key);
+      prune([]);
+      return;
+    }
+    const path = globalThis.location?.pathname ?? '';
+    const main = !/^\/(?:s|p|board)(?:\/|$)/u.test(path);
+    const slots = main ? ['scene.back', 'frame.cornerAccent', 'pattern', 'mascot.idle'] as const : ['pattern'] as const;
+    const urls = slots.flatMap((slot) => {
+      const url = next.pictures[slot];
+      return url?.startsWith(`/theme-assets/${key}/`) ? [url] : [];
+    });
+    if (main && typeof Image !== 'undefined' && urls.length) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 5000);
+        void Promise.allSettled(urls.map((url) => {
+          const img = new Image();
+          img.src = url;
+          return img.decode?.();
+        })).then(() => { clearTimeout(timer); resolve(); });
+      });
+    }
+    prune(keep(next.pictures));
+    setCustomTheme(next);
+    if (r.etag) etags.set(key, { etag: r.etag, registered: next });
   } catch (e) {
     // Not found or offline: keep what is registered (screens fall back to the default for unknown keys).
     // An answer that arrives after the display moved on says nothing about its next visit.
-    if (e instanceof ApiError && e.status === 404 && key === lastKey) missing.add(key);
+    if (e instanceof ApiError && e.status === 404) {
+      removeCustomTheme(key);
+      etags.delete(key);
+      confirmedAt.delete(key);
+      globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: 'THEME_ASSETS', key, keep: [] });
+      if (key === lastKey) missing.add(key);
+    } else if (confirmedAt.has(key) && now - confirmedAt.get(key)! > EXPIRES) {
+      removeCustomTheme(key);
+      etags.delete(key);
+    }
   } finally {
     pending.delete(key);
     if (!getCustomTheme(key)) without.add(key);
@@ -81,6 +130,7 @@ export function resetThemeLoader(): void {
   without.clear();
   etags.clear();
   checkedAt.clear();
+  confirmedAt.clear();
   missing.clear();
   lastKey = null;
 }

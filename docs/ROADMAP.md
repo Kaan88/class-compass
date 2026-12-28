@@ -934,7 +934,10 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] Linux visual baseline through the CI `visual_update` workflow after the push of the branch (see S58a)
 
 **S59 Format v2 and storage** (D-342, D-343)
-- [ ] Bundles and `.cctheme`, `theme_assets`, revisions and publish, the picture route, worker cache; built-ins re-expressed with no visible change; backup drill
+- [x] Version 2 bundles, validation CLI and drift-checked examples; private drafts and exact-revision publishing, export, quota, and reference-counted storage (migration 0057).
+- [x] Public hash URLs, classroom offline cache, and a local automated backup and empty-folder restore drill.
+- [x] Six built-ins use bundle slot maps with identical pictures; Windows visual baselines unchanged.
+- [ ] Owner review and the school's restore drill on its test installation; no deployment or real-device check in this stage build.
 
 **S60 Picture connection and the admin toggle** (D-344; THM-9; migration `0053_s60_picture_connection`, seven added columns)
 A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`). Ships dark: the toggle is off and no screen makes pictures yet.

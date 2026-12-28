@@ -21,7 +21,7 @@ import type { ThemeDefinition } from './types.ts';
 const onEveryPage = (slot: PictureSlot) => slot.startsWith('mascot.') || slot.startsWith('illustration.');
 
 /**
- * The built files (`/assets/…`, the only ones the worker stores) a theme draws at `level`: all but the
+ * The public files (built-in or published pictures) a theme draws at `level`: all but the
  * student page's strip on the classroom screen, the mascot and illustrations elsewhere.
  */
 export function drawnPictures(def: ThemeDefinition, level: DecoLevel, classScreen: boolean): string[] {
@@ -30,7 +30,7 @@ export function drawnPictures(def: ThemeDefinition, level: DecoLevel, classScree
     ...SINGLE_PICTURE_SLOTS.filter(here).map((slot) => slotPicture(def, slot, level)),
     ...SPRITE_SLOTS.filter((slot) => here(slot) && drawsAt(SLOTS[slot].level, level)).flatMap((slot) => def.pictures[slot] ?? []),
   ];
-  return [...new Set(urls.filter((u): u is string => u !== null && u.startsWith('/assets/') && isTrustedPictureUrl(u)))];
+  return [...new Set(urls.filter((u): u is string => u !== null && (u.startsWith('/assets/') || u.startsWith('/theme-assets/')) && isTrustedPictureUrl(u)))];
 }
 
 export function useKeepPictures(): void {

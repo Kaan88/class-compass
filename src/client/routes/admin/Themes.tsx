@@ -19,16 +19,18 @@ import { OPTION_NAMES } from '../../../shared/avatars.ts';
 import { DEFAULT_THEME, isThemeKey } from '../../../shared/themes.ts';
 import { AA, CONTRAST_PAIRS, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
-import { drawsAt, SLOTS } from '../../../shared/themePackage/slots.ts';
-import { ApiError, call } from '../../lib/api.ts';
+import { BUNDLE_LIMITS } from '../../../shared/themePackage/bundle.ts';
+import { DECO_LEVELS, drawsAt, PICTURE_SLOTS, SLOTS, type DecoLevel } from '../../../shared/themePackage/slots.ts';
+import { ApiError, call, upload, urlFor } from '../../lib/api.ts';
 import { errorText } from '../../lib/errors.ts';
 import { getDisplay } from '../../lib/display.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { showToast } from '../../lib/toast.ts';
+import { isTrustedPictureUrl } from '../../themes/css.ts';
 import { useRun } from '../../lib/useRun.ts';
 import { CelebrationPreview } from '../../themes/Celebration.tsx';
 import { AVAILABLE_THEMES_KEY, packageFromDefinition, previewKey, registerThemePackage } from '../../themes/custom.tsx';
-import { motionMode, playThemeSound, THEME_LIST, ThemeProvider, themeOf, useThemeLabels } from '../../themes/index.tsx';
+import { DecoLevelScope, motionMode, playThemeSound, slotPicture, useDecoLevel, useTheme, THEME_LIST, ThemeProvider, themeOf, useThemeLabels } from '../../themes/index.tsx';
 import { ThemeAmbient, type AmbientMode } from '../../themes/Ambient.tsx';
 import { ThemeScene, useScenePicture } from '../../themes/Scene.tsx';
 import { OutlineFrame, useOutline } from '../../ui/OutlineFrame.tsx';
@@ -38,12 +40,13 @@ import { Button } from '../../ui/Button.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { ConfirmDestructive } from '../../ui/Dialog.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
-import { TextArea } from '../../ui/Fields.tsx';
+import { Select, TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconFile, IconPlay, IconTrash, IconUpload } from '../../ui/icons.tsx';
 import { DataTable } from '../../ui/Layout.tsx';
 import { Mascot, ThemeBackdrop, ThemeIllustration } from '../../ui/Mascot.tsx';
 import { Avatar, CounterBar, StudentCard, StudentGrid } from '../../ui/Students.tsx';
 import { ThemePreview } from '../../ui/ThemePreview.tsx';
+import StudentStrip from '../../student/StudentStrip.tsx';
 import { ADMIN } from './Admin.tsx';
 
 const THEMES_KEY = [...ADMIN, 'themes'];
@@ -221,13 +224,16 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
 /** A student's home page in miniature: greeting, mascot and tiles. */
 function StudentSample() {
   const { t } = useI18n();
+  const theme = useTheme(), level = useDecoLevel();
+  const scene = slotPicture(theme, 'scene.strip', level), mascot = Boolean(slotPicture(theme, 'mascot.idle', level === 'full' ? level : 'calm'));
   const tiles: MessageKey[] = ['themes.preview.tile.goals', 'themes.preview.tile.work', 'themes.preview.tile.achievements', 'themes.preview.tile.avatar'];
   return (
     <div className="cc-theme-sample cc-stack" data-testid="theme-sample-student">
+      {scene || mascot ? <StudentStrip scene={scene} mascot={mascot} /> : null}
       <div className="cc-row">
         <Avatar name={SAMPLE[0].fullName} id={SAMPLE[0].id} size="lg" />
         <strong className="cc-theme-sample__title">{t('themes.preview.hello', { name: 'Ada' })}</strong>
-        <Mascot size={56} pose="cheer" />
+        {level !== 'calm' ? <Mascot size={56} pose="cheer" /> : null}
       </div>
       <div className="cc-theme-sample__tiles">
         {tiles.map((k) => (
@@ -248,9 +254,12 @@ function BoardSample() {
     { place: 1, s: SAMPLE[0], points: 18 },
     { place: 3, s: SAMPLE[2], points: 11 },
   ];
+  const picture = useScenePicture() !== null;
   return (
-    <div className="cc-theme-sample cc-stack" data-testid="theme-sample-board">
-      <strong className="cc-theme-sample__title">{t('module.superSpeakers')}</strong>
+    <div className="cc-theme-sample cc-stack" data-testid="theme-sample-board" data-scene={picture ? '' : undefined}>
+      <ThemeScene contained />
+      <ThemeBackdrop />
+      <strong className="cc-theme-sample__title cc-theme-sample__scrim">{t('module.superSpeakers')}</strong>
       <ol className="cc-theme-podium">
         {places.map(({ place, s, points }) => (
           <li key={place} className="cc-theme-podium__place" data-place={place}>
@@ -414,6 +423,8 @@ export function ThemePackagePreview({
     heading.current?.focus({ preventScroll: true });
   }, [focusRequest]);
   const [celebrate, setCelebrate] = useState(0);
+  const [level, setLevel] = useState<DecoLevel | null>(null);
+  const at = level ?? def.level;
   // The preview's own Motion on/off (S17a): starts like this device (off with reduced motion).
   const [motion, setMotion] = useState<AmbientMode>(() => (motionMode(getDisplay()) === 'full' ? 'full' : 'still'));
   const section = (id: string, title: string, children: ReactNode) => (
@@ -434,6 +445,9 @@ export function ThemePackagePreview({
         {onClose ? <Button onPress={onClose}>{t('themes.preview.close')}</Button> : null}
       </div>
       <p className="cc-muted">{labels.description}</p>
+      <div className="cc-row" role="group" aria-label={t('theming.level')}>
+        {DECO_LEVELS.map((l) => <Button key={l} aria-pressed={l === at} onPress={() => setLevel(l)}>{t(`theming.level.${l}`)}</Button>)}
+      </div>
       <div className="cc-row cc-theme-motion" role="group" aria-label={t('themes.preview.motion')} data-testid="theme-preview-motion">
         <Button variant={motion === 'full' ? 'primary' : 'secondary'} aria-pressed={motion === 'full'} onPress={() => setMotion('full')}>
           {t('themes.preview.motionOn')}
@@ -445,6 +459,7 @@ export function ThemePackagePreview({
       <p className="cc-muted" aria-live="polite">
         {t(motion === 'full' ? 'themes.preview.motionNoteOn' : 'themes.preview.motionNoteOff')}
       </p>
+      <DecoLevelScope.Provider value={{ preview: at }}>
       <ThemeProvider theme={def.key} className="cc-theme-preview-area cc-stack" testId={`theme-preview-area-${def.key}`}>
         <div className="cc-theme-preview-grid">
           {section('class-board', t('themes.preview.classroom'), <ClassroomSample motion={motion} />)}
@@ -460,7 +475,7 @@ export function ThemePackagePreview({
             </>
           ))}
         </div>
-        {section('engine', t('themes.engine.heading'), <EngineBlocks def={def} mascot={labels.mascot} />)}
+        {section('engine', t('themes.engine.heading'), <EngineBlocks def={{ ...def, level: at }} mascot={labels.mascot} />)}
         {section('mascot', t('themes.preview.mascot', { mascot: labels.mascot }), (
           <div className="cc-row">
             {MASCOT_POSES.map((pose) => (
@@ -477,6 +492,23 @@ export function ThemePackagePreview({
             ))}
           </div>
         ))}
+        {def.custom?.status === 'preview' && PICTURE_SLOTS.some((slot) => {
+          const url = def.pictures[slot];
+          return (typeof url === 'string' ? [url] : url ?? []).some((picture) => picture.startsWith('/api/admin/themes/'));
+        }) ? section('uploaded-pictures', t('themes.bundle.pictures'), (
+          <div className="cc-row">
+            {PICTURE_SLOTS.flatMap((slot) => {
+              const value = def.pictures[slot];
+              return (typeof value === 'string' ? [value] : value ?? []).flatMap((url, i) =>
+                url.startsWith('/api/admin/themes/') && isTrustedPictureUrl(url) ? (
+                  <figure key={`${slot}.${i}`} className="cc-catalog-figure">
+                    <img alt="" aria-hidden="true" decoding="async" loading="lazy" width={160} src={url} style={{ pointerEvents: 'none' }} />
+                    <figcaption><code>{slot}</code></figcaption>
+                  </figure>
+                ) : []);
+            })}
+          </div>
+        )) : null}
         {section('sounds', t('themes.preview.sounds'), (
           def.sounds ? (
             <>
@@ -498,6 +530,7 @@ export function ThemePackagePreview({
         ))}
         {section('contrast', t('themes.preview.contrast'), <ContrastTable def={def} />)}
       </ThemeProvider>
+      </DecoLevelScope.Provider>
     </section>
   );
 }
@@ -513,10 +546,29 @@ function StatusWord({ status }: { status: Th.CustomThemeStatus }) {
 }
 
 /** Import: file or text → Check package → report → preview → Save as draft (or replace). */
-function ImportPanel({ onSaved }: { onSaved: (key: string) => void }) {
+function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; themes: Summary[] }) {
   const { t } = useI18n();
   const run = useRun();
   const [source, setSource] = useState('');
+  const [bundle, setBundle] = useState<File | null>(null);
+  const [replaceKey, setReplaceKey] = useState('');
+  const qc = useQueryClient();
+  const importBundle = async () => {
+    if (!bundle) return;
+    const existing = themes.find((theme) => theme.key === replaceKey);
+    setBusy(true);
+    const saved = await run(() => upload(Th.importThemeBundle, {
+      ...(existing?.revision ? { replaceKey: existing.key, replaceRevision: existing.revision } : {}),
+    }, bundle), { success: t('themes.toast.saved'), invalidate: [THEMES_KEY] });
+    setBusy(false);
+    if (saved) {
+      setBundle(null);
+      setFileName(null);
+      setReplaceKey('');
+      void qc.invalidateQueries({ queryKey: THEMES_KEY });
+      onSaved(saved.key);
+    }
+  };
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [checked, setChecked] = useState<{ source: string; report: Report; pkg: Th.PackageDto | null; exists: boolean } | null>(null);
@@ -553,14 +605,25 @@ function ImportPanel({ onSaved }: { onSaved: (key: string) => void }) {
       <p className="cc-muted">{t('themes.import.intro')}</p>
       <FilePick
         id="theme-import-file"
-        label={t('themes.import.file')}
+        label={t('themes.bundle.file')}
         icon={<IconUpload />}
-        accept=".json,application/json"
+        accept=".json,.cctheme,application/json"
         testId="theme-file"
         status={fileName ? t('file.chosen', { name: fileName }) : t('file.none')}
         onFiles={async ([file]) => {
           setFileError(null);
           if (!file) return;
+          setBundle(null);
+          if (file.name.toLowerCase().endsWith('.cctheme')) {
+            setSource('');
+            setChecked(null);
+            if (file.size > BUNDLE_LIMITS.zip) setFileError(t('themes.bundle.size'));
+            else {
+              setBundle(file);
+              setFileName(file.name);
+            }
+            return;
+          }
           if (file.size > PACKAGE_LIMITS.maxBytes) {
             setFileError(t('themes.import.fileTooBig', { limit: Math.round(PACKAGE_LIMITS.maxBytes / 1024) }));
             return;
@@ -571,6 +634,13 @@ function ImportPanel({ onSaved }: { onSaved: (key: string) => void }) {
         }}
       />
       {fileError ? <Alert kind="danger">{fileError}</Alert> : null}
+      {bundle ? (
+        <div className="cc-row">
+          <Select label={t('themes.bundle.replace')} value={replaceKey} onChange={setReplaceKey}
+            items={[{ id: '', label: t('themes.bundle.new') }, ...themes.filter((theme) => !isThemeKey(theme.key)).map((theme) => ({ id: theme.key, label: theme.key }))]} />
+          <Button variant="primary" isDisabled={busy} onPress={() => void importBundle()}>{t('themes.bundle.import')}</Button>
+        </div>
+      ) : null}
       <TextArea label={t('themes.import.paste')} description={t('themes.import.pasteHint')} value={source} onChange={setSource} rows={10} />
       <div className="cc-row">
         <Button variant="primary" isDisabled={busy || source.trim() === ''} onPress={() => void check()}>
@@ -598,6 +668,19 @@ export function ThemesPage() {
   useCustomThemesVersion();
   const q = useQuery({ queryKey: THEMES_KEY, queryFn: () => call(Th.listCustomThemes, {}) });
   const [shown, setShown] = useState<string | null>(null);
+  const [bundleReview, setBundleReview] = useState<Summary | null>(null);
+  const [bundleReport, setBundleReport] = useState<Report | null>(null);
+  const [reviewed, setReviewed] = useState(false);
+  const publish = async (s: Summary) => {
+    if (!reviewed || !s.revision) return;
+    const done = await run(() => call(Th.publishThemeRevision, { key: s.key, revision: s.revision!, reviewed: true }),
+      { success: t('themes.toast.enabled'), invalidate: [THEMES_KEY, AVAILABLE_THEMES_KEY] });
+    if (done) {
+      setBundleReview(done);
+      setReviewed(false);
+      setPreviewFocus((n) => n + 1);
+    }
+  };
   const [deleting, setDeleting] = useState<Summary | null>(null);
   // `?draft=<key>` (S56h, D-351): the theme approval email and notice open that theme's preview, with focus
   // on its heading and the draft's Enable and Delete beside it. The parameter is then taken out of the
@@ -621,6 +704,9 @@ export function ThemesPage() {
     if (r && registerThemePackage(r.package, 'preview', previewKey(key))) {
       setShown(previewKey(key));
       setFromLink(null);
+      setBundleReview(r.summary.bundle ? r.summary : null);
+      setBundleReport(r.summary.bundle ? r.report : null);
+      setReviewed(false);
     }
   };
   useEffect(() => {
@@ -640,6 +726,9 @@ export function ThemesPage() {
         if (registerThemePackage(r.package, 'preview', previewKey(key))) {
           setDraftGone(null);
           setLinkedSummary(r.summary);
+          setBundleReview(r.summary.bundle ? r.summary : null);
+          setBundleReport(r.summary.bundle ? r.report : null);
+          setReviewed(false);
           setShown(previewKey(key));
           setFromLink(key);
         }
@@ -708,6 +797,9 @@ export function ThemesPage() {
                 <Button size="small" onPress={() => setShown(def.key)}>
                   {t('themes.action.preview')}
                 </Button>
+                <Button size="small" onPress={() => window.location.assign(urlFor(Th.exportThemeBundle, { key: def.key }))}>
+                  {t('themes.bundle.download')}
+                </Button>
                 <Button size="small" onPress={() => exportBuiltin(def)}>
                   <IconFile />
                   {t('themes.action.export')}
@@ -723,6 +815,7 @@ export function ThemesPage() {
           {t('themes.imported.heading')}
         </h2>
         <p className="cc-muted">{t('themes.imported.intro', { limit: q.data?.limit ?? PACKAGE_LIMITS.maxCustomThemes })}</p>
+        {q.data?.assetBytes ? <p className="cc-muted">{t('themes.bundle.backup', { size: (q.data.assetBytes / 1048576).toFixed(2), backup: (90 * q.data.assetBytes / 1048576).toFixed(1) })}</p> : null}
         <DataTable
           stack
           caption={t('themes.imported.heading')}
@@ -766,16 +859,17 @@ export function ThemesPage() {
                   <Button size="small" onPress={() => void showPreview(r.key)}>
                     {t('themes.action.preview')}
                   </Button>
+                  {r.bundle && r.revision !== r.publishedRevision ? <Button size="small" onPress={() => void showPreview(r.key)}>{t('themes.bundle.pending')}</Button> : null}
                   {isThemeKey(r.key) ? null : r.status === 'enabled' ? (
                     <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                       {t('themes.action.disable')}
                     </Button>
                   ) : (
-                    <Button size="small" variant="primary" onPress={() => void setStatus(r, true)} data-testid={`theme-enable-${r.key}`}>
+                    <Button size="small" variant="primary" onPress={() => void (r.bundle && r.publishedRevision == null ? showPreview(r.key) : setStatus(r, true))} data-testid={`theme-enable-${r.key}`}>
                       {t('themes.action.enable')}
                     </Button>
                   )}
-                  <Button size="small" onPress={() => void exportCustom(r.key)}>
+                  <Button size="small" onPress={() => r.bundle ? window.location.assign(urlFor(Th.exportThemeBundle, { key: r.key })) : void exportCustom(r.key)}>
                     <IconFile />
                     {t('themes.action.export')}
                   </Button>
@@ -792,11 +886,20 @@ export function ThemesPage() {
 
       {shown ? (
         <ThemePackagePreview
+          key={shown}
           themeKey={shown}
           onClose={() => setShown(null)}
           focusOnOpen={fromLink !== null && shown === previewKey(fromLink)}
           focusRequest={previewFocus}
-          actions={linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
+          actions={bundleReview && shown === previewKey(bundleReview.key) && (!isThemeKey(bundleReview.key) && (bundleReview.status !== 'enabled' || bundleReview.publishedRevision !== bundleReview.revision)) ? (
+            <div className="cc-stack">
+              <label className="cc-row" style={{ minBlockSize: 'var(--cc-touch)' }}>
+                <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.currentTarget.checked)} />
+                {t('themes.bundle.review')}
+              </label>
+              <Button variant="primary" isDisabled={!reviewed} onPress={() => void publish(bundleReview)}>{t('themes.bundle.publish', { revision: bundleReview.revision ?? 1 })}</Button>
+            </div>
+          ) : linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
               {isThemeKey(linked.key) ? (
                 <span className="cc-muted">{t('themes.builtinKey')}</span>
@@ -819,7 +922,9 @@ export function ThemesPage() {
         />
       ) : null}
 
-      <ImportPanel onSaved={(key) => void showPreview(key)} />
+      {bundleReview && shown === previewKey(bundleReview.key) && bundleReport ? <ReportView report={bundleReport} /> : null}
+
+      <ImportPanel themes={themes} onSaved={(key) => void showPreview(key)} />
 
       <ConfirmDestructive
         isOpen={deleting !== null}

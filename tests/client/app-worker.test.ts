@@ -7,7 +7,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CARRY_TIMEOUT_MS, cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
+import { CARRY_TIMEOUT_MS, THEME_ASSET_CACHE, cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
 import { buildIdOf, inlinedPictures, precacheList, THEME_PRECACHE_LIMIT, themePictureList, workerScript } from '../../scripts/appWorker.ts';
 import { isQuietMoment, pageBuild } from '../../src/client/lib/appWorker.ts';
 import { FakeCache, FakeCaches, fakeScope, ORIGIN } from './appWorkerFakes.ts';
@@ -189,6 +189,33 @@ describe('the worker (fake caches, D-190)', () => {
     expect(cache.store.has(`${ORIGIN}/assets/student-7-shared.js`)).toBe(true);
     setOnline(false);
     expect(await (await w.fetchEvent('/assets/student-7-shared.js', 'cors', '/classroom'))!.text()).toContain('student-7-shared');
+  });
+
+  it('S59 THM-7: caches only public content-addressed theme images and prunes obsolete revisions', async () => {
+    const { caches, w } = setup();
+    const first = 'a'.repeat(64), second = 'b'.repeat(64);
+    const url = (sha: string) => `/theme-assets/test-theme/${sha}.webp`;
+    const draft = `/api/admin/themes/test-theme/revisions/1/pictures/${first}.webp`;
+    expect(classifyRequest(req(url(first)), ORIGIN)).toBe('themeAsset');
+    expect(classifyRequest(req(url(first), 'navigate'), ORIGIN)).toBe('pass');
+    expect(classifyRequest(req(draft), ORIGIN)).toBe('pass');
+    const fetchImage = vi.fn(async () => new Response('picture', { headers: {
+      'content-type': 'image/webp', 'cache-control': 'private, max-age=2592000, immutable', date: new Date().toUTCString(),
+    } }));
+    vi.stubGlobal('fetch', fetchImage);
+    await w.fetchEvent(url(first), 'cors', '/classroom');
+    await w.fetchEvent(url(second), 'cors', '/board');
+    const cache = await caches.open(THEME_ASSET_CACHE);
+    expect(cache.store.has(`${ORIGIN}${url(second)}`)).toBe(false);
+    await w.lifecycle('activate');
+    expect((await caches.keys()).includes(THEME_ASSET_CACHE)).toBe(true);
+    expect(await (await w.fetchEvent(url(first), 'cors', '/classroom'))?.text()).toBe('picture');
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    const waits: Promise<unknown>[] = [];
+    w.handlers.get('message')!({ data: { type: 'THEME_ASSETS', key: 'test-theme', keep: [second] }, ports: [], waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+    expect(cache.store.size).toBe(0);
+    expect(await w.fetchEvent(draft, 'cors', '/classroom')).toBeNull();
   });
 
   describe('theme pictures of the older caches (S56e, D-329)', () => {

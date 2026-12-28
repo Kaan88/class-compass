@@ -8,6 +8,21 @@
 import { registerMessages } from '../index.ts';
 
 export const en = {
+  'themes.bundle.pictures': 'Uploaded pictures',
+  'themes.bundle.file': 'Choose a theme file (.cctheme or .json)',
+  'themes.bundle.size': 'A theme bundle can be up to 8 MB.',
+  'themes.bundle.replace': 'Save this bundle as',
+  'themes.bundle.new': 'A new theme',
+  'themes.bundle.import': 'Import as draft',
+  'themes.bundle.pending': 'Review pending revision',
+  'themes.bundle.download': 'Export bundle',
+  'themes.bundle.backup': 'Theme pictures use {size} MB of upload storage and about {backup} MB across daily local backups.',
+  'themes.bundle.review': 'I reviewed every picture at all levels. The school has permission to use them. They are suitable for children and contain no identifying details, photos of people, writing, logos, flags other than app flags, known characters, weapons or frightening content.',
+  'themes.bundle.publish': 'Publish revision {revision}',
+  'error.THEME_BUNDLE_INVALID': 'This theme bundle could not be read. Check the manifest and picture files, then try again.',
+  'error.THEME_BUNDLE_REQUIRED': 'To import pictures, use a .cctheme bundle.',
+  'error.THEME_REVIEW_REQUIRED': 'Preview and approve this revision before publishing it.',
+  'error.THEME_REVISION_CHANGED': 'This theme has changed or already exists. Reload the page and choose the revision to replace.',
   'theming.level': 'Decoration level',
   'theming.level.calm': 'Calm',
   'theming.level.calm.hint': 'Colours and a faint pattern. Plain cards: no scene and no mascot on the board.',
@@ -43,6 +58,21 @@ export const en = {
 };
 
 export const tr: Record<keyof typeof en, string> = {
+  'themes.bundle.pictures': 'Yüklenen resimler',
+  'themes.bundle.file': 'Tema dosyası seçin (.cctheme veya .json)',
+  'themes.bundle.size': 'Tema paketi en fazla 8 MB olabilir.',
+  'themes.bundle.replace': 'Paketi kaydet',
+  'themes.bundle.new': 'Yeni tema olarak',
+  'themes.bundle.import': 'Taslak olarak içe aktar',
+  'themes.bundle.pending': 'Bekleyen sürümü incele',
+  'themes.bundle.download': 'Tema paketini dışa aktar',
+  'themes.bundle.backup': 'Tema resimleri yükleme alanında {size} MB, günlük yerel yedeklerde toplam yaklaşık {backup} MB yer kaplıyor.',
+  'themes.bundle.review': 'Her resmi tüm düzeylerde inceledim. Okulun bu resimleri kullanma izni var. Resimler çocuklara uygun; kimlik belirleyici bilgi, insan fotoğrafı, yazı, logo, uygulamanın kendi bayrakları dışında bayrak, tanınmış karakter, silah veya ürkütücü içerik barındırmıyor.',
+  'themes.bundle.publish': '{revision}. sürümü yayımla',
+  'error.THEME_BUNDLE_INVALID': 'Tema paketi okunamadı. Bildirim dosyasını ve resimleri kontrol edip yeniden deneyin.',
+  'error.THEME_BUNDLE_REQUIRED': 'Resim içe aktarmak için .cctheme paketi kullanın.',
+  'error.THEME_REVIEW_REQUIRED': 'Bu sürümü yayımlamadan önce önizleyip onaylayın.',
+  'error.THEME_REVISION_CHANGED': 'Tema değişti veya zaten var. Sayfayı yenileyip değiştireceğiniz sürümü seçin.',
   'theming.level': 'Süsleme düzeyi',
   'theming.level.calm': 'Sakin',
   'theming.level.calm.hint': 'Renkler ve hafif bir desen. Düz kartlar: panoda sahne ve maskot yok.',

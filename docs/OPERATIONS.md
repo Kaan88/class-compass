@@ -79,7 +79,7 @@ The classroom top bar shows the current weather when Admin → School settings �
 ## Backups (S11, D-089)
 A backup is one file `DATA_DIR/backups/cc-backup-<UTC time>.tar` (folder: `BACKUP_DIR`) holding:
 - `class-compass.db`: an online copy made with SQLite's backup API (safe while the app runs);
-- `uploads/…`: every uploaded file (approved own avatar pictures and teacher Class Points character uploads included);
+- `uploads/…`: every uploaded file (approved own avatar pictures, teacher Class Points character uploads and live theme pictures included);
 - `manifest.json`: format version, app version, migration level, row counts per table and the size + SHA-256 of every entry.
 
 Commands (in the container prefix them with `docker compose exec -T app`; in development use `npm run cli --`):
@@ -106,6 +106,11 @@ Commands (in the container prefix them with `docker compose exec -T app`; in dev
   - `RESTIC_PASSWORD` (or `RESTIC_PASSWORD_FILE`): keep a copy away from the server, or the off-site backups cannot be read.
 - **Schedules** (pick one): the host timers in `deploy/systemd/` (hourly `backup:create`, nightly 01:30 `backup:offsite latest`), or the compose `backup` sidecar (`docker compose --profile backup up -d`, `src/server/backupLoop.ts`: hourly local backup, off-site once a day at `OFFSITE_HOUR_UTC`). Weekly check, e.g. by cron: `15 3 * * 0 cd /opt/class-compass && docker compose --profile backup run --rm --no-deps --entrypoint node backup src/server/cli.ts backup:offsite-check --read-data-subset 5%`.
 
+**Theme pictures (S59).** Every 1 MB of live theme pictures adds about 90 MB across retained local backups
+(all else equal; more if pre-migration or manually retained copies are kept). Admin → Themes shows the
+current estimate. Unpublished imported drafts are also in full backups, unlike student avatar quarantine.
+Use a backup **including uploads** for a full restore; the database-only pre-migration snapshot has no pictures.
+
 ## Restore (S11, D-089)
 `backup:restore` refuses while anything uses the database: it first tries to take SQLite's exclusive lock on the database file (every open connection, also one in another container sharing the data folder, holds a shared lock, so the restore sees a running app or backup sidecar), then asks `/healthz` and reads `DATA_DIR/server.lock` (written by the server at start, removed on a clean stop). A database in use or a live server is refused **even with `--force`**. Only a lock file it cannot check (typically left by a crash) needs `--force`, after you have made sure the service is stopped.
 
@@ -118,6 +123,11 @@ Commands (in the container prefix them with `docker compose exec -T app`; in dev
 4. `docker compose start app` (and `backup`, or start the timers again), then check `/healthz`, sign in and open Admin → Maintenance. When all is well, delete `data/pre-restore-<time>/`.
 
 **Restore drill** (after the first deployment, then every term): restore the latest backup into a scratch data folder on the server. Copy the backup first (`backup:restore` and `backup:verify` unpack it into a temporary folder next to the file, so the folder must be writable; a `:ro` mount fails with `EROFS`): `sudo mkdir -p /tmp/drill/data /tmp/drill/b && sudo cp data/backups/<file> /tmp/drill/b/ && sudo chown -R 10001:10001 /tmp/drill`, then `docker run --rm -v /tmp/drill/b:/b -v /tmp/drill/data:/data -e DATA_DIR=/data --env-file app.env class-compass:<tag> node src/server/cli.ts backup:restore /b/<file>` and the same with `backup:verify /b/<file>`. Compare the restored database's row counts with the live one (or with Admin → Maintenance). Last done on the Oracle server on 2026-11-09 with the test site's backup: 76 tables and 25,566 rows on both sides, integrity ok, checksums match. Write the date into the school's operations log and delete `/tmp/drill`.
+
+**Theme restore drill:** In the isolated restore, open an enabled custom picture theme and confirm its
+published manifest and at least one hash URL load; compare the bytes with the pre-backup result. A draft's
+hash URL must still answer 404. The automated S59 test restores to an empty local folder using fictional
+data and checks these boundaries; it is not a substitute for the school's own restore drill.
 
 ## Email choices and the stop link (S56i, D-352)
 - Every optional email (the teacher's daily email, lesson-end and theme decision emails, the administrators' theme approval and sign-in summary emails) ends with **Stop these emails** and **Choose your emails** and carries the RFC 8058 headers `List-Unsubscribe: <https://<host>/api/email/stop?t=…>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, so Gmail, Outlook and other mail programs show their own unsubscribe button. The footer link opens `/email-stop#t=…` (the token in the fragment, so opening the link keeps it out of server and edge logs); only that page's button, or the provider's one-click POST, switches the email off. Both of those POST to `/api/email/stop?t=…`, so a press does put the token in the request's address, where a proxy or Cloudflare log can record it (a token can only switch one email off for one account). The token is signed with `SECRET_PEPPER` (changing it revokes every stop link, as it ends sessions); the endpoint is rate-limited to 30 requests a minute per address and answers the same for every token.

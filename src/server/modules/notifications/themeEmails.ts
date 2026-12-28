@@ -208,8 +208,8 @@ function mailFor(deps: Deps, job: Job): MailMessage | null {
     const notice = deps.db.select({ id: notifications.id }).from(notifications)
       .where(and(eq(notifications.userId, job.userId), eq(notifications.category, 'themeApproval'), eq(notifications.entityId, job.themeKey), gte(notifications.updatedAt, job.waitingSince))).get();
     const theme = deps.db.select().from(customThemes).where(eq(customThemes.key, job.themeKey)).get();
-    if (!notice || theme?.status !== 'draft') return null;
-    const name = StoredName.safeParse((theme.packageJson as { name?: unknown }).name).data;
+    if (!notice || !theme || (theme.status !== 'draft' && (theme.formatVersion !== 2 || theme.publishedRevision === theme.revision))) return null;
+    const name = StoredName.safeParse((theme.manifestJson ?? theme.packageJson).name).data;
     const proposer = theme.createdBy ? deps.db.select({ name: users.displayName, role: users.role }).from(users).where(eq(users.id, theme.createdBy)).get() : undefined;
     const mail = themeApprovalMail(origin, admin.locale, {
       themeKey: theme.key,

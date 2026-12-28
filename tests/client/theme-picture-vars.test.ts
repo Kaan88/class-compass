@@ -33,7 +33,7 @@ describe('pictureVars (S56a, D-320)', () => {
       pictureVars(
         withPictures({
           'scene.back': '/assets/scene-back-AbC123_x.webp',
-          pattern: '/theme-assets/0193f7c2-pattern.webp',
+          pattern: `/theme-assets/test-theme/${'a'.repeat(64)}.webp`,
           texture: 'https://evil.example.org/x.webp',
           topBand: '/assets/../secret.webp',
           'counter.empty': '/assets/x.png',
@@ -46,7 +46,8 @@ describe('pictureVars (S56a, D-320)', () => {
       ),
     );
     expect(vars.get('--cc-pic-scene-back')).toBe('url("/assets/scene-back-AbC123_x.webp")');
-    expect(vars.get('--cc-pic-pattern')).toBe('url("/theme-assets/0193f7c2-pattern.webp")');
+    expect(vars.get('--cc-pic-pattern')).toBe(`url("/theme-assets/test-theme/${'a'.repeat(64)}.webp")`);
+    expect(isTrustedPictureUrl('/theme-assets/0193f7c2-pattern.webp')).toBe(false);
     for (const k of ['texture', 'topBand', 'counter-empty', 'counter-filled', 'mascot-idle', 'mascot-cheer', 'mascot-sleepy', 'illustration-emptyState']) expect(vars.get(`--cc-pic-${k}`), k).toBe('none');
   });
 

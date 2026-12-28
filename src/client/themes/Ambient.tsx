@@ -90,7 +90,7 @@ function PictureAmbient({ sprites, paths, contained }: { sprites: readonly strin
             decoding="async"
             draggable={false}
             // A negative delay: each one is already on its way, at its own place, when the screen opens.
-            style={{ ...(path === 'drift' ? { top: lane.across } : { left: lane.up }), animationDuration: `${lane.seconds}s`, animationDelay: `${-(12 + i * 23)}s` }}
+            style={{ ...(path === 'drift' ? { top: lane.across } : path === 'twinkle' ? { top: lane.across, left: lane.up } : { left: lane.up }), animationDuration: `${lane.seconds}s`, animationDelay: `${-(12 + i * 23)}s` }}
           />
         );
       })}

@@ -1,6 +1,6 @@
 # Theming 2: stage brief (S56 to S64)
 
-**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S57e, S57f, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
+**Status:** briefed 2026-12-03 and revised the same day after three adversarial reviews (owner and mockups, feasibility, completeness); open questions answered in section 9.1; S56a, S56e, S56f, S56h, S57b, S57c, S57d, S57e, S57f, S59, S60 and S63a built (see their Done notes). Stage ids, decision numbers and requirement ids below are
 reserved for this work.
 
 **Purpose.** This brief turns the Theming 2 designs into stages that a Claude builder agent can take
@@ -1024,6 +1024,11 @@ the SVG-fragment path is gone completely.
 - **D-343** Theme picture serving and offline rule: public once published, `private, immutable`, cached offline (the opposite of the character-picture rule).
 
 **Deploy.** Test site; production on the owner's word with a backup.
+
+**Done (S59 build).** Added the additive storage migration, bounded archive import, isolated previews and
+revision publication, offline hash caching, six built-in bundles, bilingual guides, and a local automated
+empty-volume restore. Windows visual baselines are unchanged. The owner review, test-site run and
+real-device checks remain open.
 
 ---
 

@@ -13,7 +13,7 @@ import { Id, QueryBool } from './school.ts';
  * `teacher_sound` (S13b, D-107): a teacher's own time's-up clip, a teacher asset (not student media).
  * `video` (S27a, D-193): video evidence (MP4, MOV, WebM), behind `media.evidenceVideo`.
  */
-export const FILE_KINDS = ['image', 'document', 'audio', 'import_source', 'teacher_sound', 'video', 'character_picture'] as const;
+export const FILE_KINDS = ['image', 'document', 'audio', 'import_source', 'teacher_sound', 'video', 'character_picture', 'theme_asset'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 export const FileKindSchema = z.enum(FILE_KINDS);
 
@@ -27,6 +27,7 @@ export const UPLOAD_LIMITS: Record<FileKind, number> = {
   teacher_sound: 2 * MB,
   video: 150 * MB,
   character_picture: AVATAR_PICTURE_MAX_BYTES,
+  theme_asset: 400 * 1024,
 };
 
 /** Longest voice recording on the student page and the teacher Goals page (S13b2, D-119). */
@@ -71,6 +72,7 @@ export const ALLOWED_MIME: Record<FileKind, readonly string[]> = {
   /** Decided by the container's own bytes (`files/video.ts`): MP4/MOV `ftyp` with a picture track, WebM EBML. */
   video: ['video/mp4', 'video/quicktime', 'video/webm'],
   character_picture: ['image/jpeg', 'image/png', 'image/webp'],
+  theme_asset: ['image/webp'],
 };
 
 /** `accept` attribute for file inputs (a hint for the picker only; the server sniffs the content). */
@@ -82,6 +84,7 @@ export const ACCEPT_HINT: Record<FileKind, string> = {
   teacher_sound: 'audio/webm,audio/ogg,audio/mp4,audio/mpeg,.m4a,.mp3',
   video: 'video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov',
   character_picture: 'image/jpeg,image/png,image/webp',
+  theme_asset: '.webp,image/webp',
 };
 
 export const FileMeta = z.object({

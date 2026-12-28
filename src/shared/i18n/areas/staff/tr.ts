@@ -3261,6 +3261,8 @@ export const tr = {
   'audit.action.theme.create': 'Tema içe aktarıldı',
   'audit.action.theme.delete': 'Tema silindi',
   'audit.action.theme.disable': 'Tema kapatıldı',
+  'audit.action.theme.bundleDraft': 'Tema paketi taslak olarak kaydedildi',
+  'audit.action.theme.rollback': 'Temanın önceki sürümü geri yüklendi',
   'audit.action.theme.enable': 'Tema açıldı',
   'audit.action.theme.purge': 'Eski temalar tema güncellemesinde kaldırıldı',
   'audit.action.theme.replace': 'Tema değiştirildi',

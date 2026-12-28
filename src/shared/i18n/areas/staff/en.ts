@@ -3264,6 +3264,8 @@ export const en = {
   'audit.action.theme.propose': 'Theme draft proposed by a teacher',
   'audit.action.theme.delete': 'Theme deleted',
   'audit.action.theme.disable': 'Theme disabled',
+  'audit.action.theme.bundleDraft': 'Theme bundle saved as a draft',
+  'audit.action.theme.rollback': 'Earlier theme revision restored',
   'audit.action.theme.enable': 'Theme enabled',
   'audit.action.theme.purge': 'Old themes removed in the theme update',
   'audit.action.theme.replace': 'Theme replaced',
