@@ -65,13 +65,12 @@ export function useScenePicture(theme?: ThemeKey): string | null {
  * The scene of the active theme (or of `theme`). `contained`: inside a positioned preview box instead
  * of fixed to the viewport. `documentFlag`: mark `<html data-scene>` while it is shown, so the page
  * styles give headings a scrim (only the root layout's scene does this, and those of the hall board and
- * the scorer). Those two pages (S56d, D-328) mount it with `theme` once their data is there: a named theme that
- * is not registered yet draws nothing, never the default theme's scene.
+ * the scorer). Those two pages (S56d, D-328) mount it once their data says which theme they have. An imported theme
+ * on its way draws nothing (`themeOf`); one that cannot be had draws the default theme's scene (D-339).
  */
 export function ThemeScene({ theme, contained = false, documentFlag = false }: { theme?: ThemeKey; contained?: boolean; documentFlag?: boolean }) {
   const def = useTheme(theme);
-  const scenePicture = useScenePicture(theme);
-  const picture = !theme || def.key === theme ? scenePicture : null;
+  const picture = useScenePicture(theme);
   const on = picture !== null;
   useEffect(() => {
     if (!documentFlag || typeof document === 'undefined') return;

@@ -376,7 +376,7 @@ export function BoardApp({ token }: { token: string | null }) {
   useIdleCursor();
   return (
     <I18nProvider locale={locale}>
-      {board ? <ThemeScene theme={board.theme} documentFlag /> : null}
+      {themeKnown ? <ThemeScene documentFlag /> : null}
       {themeKnown || phase === 'gone' || phase === 'retry' ? <ThemeBackdrop /> : null}
       <Inner phase={phase} board={themeKnown ? board : null} live={live} />
       <CelebrationLayer />

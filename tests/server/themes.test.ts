@@ -223,6 +223,15 @@ describe('the removed themes', () => {
     }
   });
 
+  it('a package that an older version stored on a removed base does not break the list and can be deleted', async () => {
+    const now = env.clock.now();
+    env.db.insert(customThemes).values({ key: 'old-reef', packageJson: { ...harbour(), key: 'old-reef', base: 'animals' }, reportJson: { ok: true, key: 'old-reef', errors: [], warnings: [], stats: { bytes: 2 } }, status: 'enabled', bytes: 2, createdAt: now, updatedAt: now }).run();
+    expect((await ok(s.admin.get('/api/admin/themes'))).themes).toMatchObject([{ key: 'old-reef', base: DEFAULT_THEME }]);
+    await ok(s.admin.get('/api/admin/themes/old-reef'));
+    await ok(s.admin.req('DELETE', '/api/admin/themes/old-reef', { confirm: 'old-reef' }));
+    expect(env.db.select().from(customThemes).all()).toEqual([]);
+  });
+
   it('a removed theme is refused for a class, the class display and the board', async () => {
     await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'enabled' }));
     const year = (await ok(s.admin.get('/api/admin/classes'))).classes[0].schoolYearId;

@@ -647,7 +647,7 @@ export function ScorerApp({ token, installed, mover = null }: { token: string | 
   const [chosen, setChosen] = useState<Locale | null>(readScorerLocale);
   const locale: Locale = chosen ?? me.data?.locale ?? 'en';
   useEffect(() => setDisplay({ locale }), [locale]);
-  // No pattern before the scorer's data says which theme it has: it would be the default theme's, loaded for nothing
+  // No scene or pattern before the scorer's data says which theme it has: it would be the default theme's, loaded for nothing
   // (S58a). A message without data stands on the default theme.
   const [themeKnown, setThemeKnown] = useState(false);
   useEffect(() => {
@@ -685,7 +685,7 @@ export function ScorerApp({ token, installed, mover = null }: { token: string | 
   else body = <Scorer me={me.data} installed={installed} welcome={state === 'ok'} onLeave={() => void leave()} mover={mover} />;
   return (
     <I18nProvider locale={locale}>
-      {me.data ? <ThemeScene theme={me.data.theme} documentFlag /> : null}
+      {themeKnown ? <ThemeScene documentFlag /> : null}
       {themeKnown || message ? <ThemeBackdrop /> : null}
       <div className="cc-student__bar">
         <LanguageSwitch locale={locale} onChange={change} />

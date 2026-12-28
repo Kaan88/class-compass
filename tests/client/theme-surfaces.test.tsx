@@ -29,6 +29,8 @@ import { ThemeIllustration } from '../../src/client/themes/index.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
 import { forcedDecoLevel, setReviewState, type ReviewPatch } from '../../src/client/themes/reviewState.ts';
 import { ThemeScene } from '../../src/client/themes/Scene.tsx';
+import { installThemeStyles } from '../../src/client/themes/css.ts';
+import { resetThemeLoader } from '../../src/client/themes/customLoader.ts';
 import { SurfaceTexture } from '../../src/client/themes/SurfaceTexture.tsx';
 import { COUNTER_PIECE_MIN_PX, CounterBar, fitCounterPieces } from '../../src/client/ui/Students.tsx';
 import { translate } from '../../src/shared/i18n/index.ts';
@@ -374,12 +376,39 @@ describe('the scene and the pattern of the hall board and the scorer wait for th
       }
   });
 
-  it('a theme that is not registered yet draws nothing, never the default theme’s scene', () => {
-    bothThemes();
-    expect(render(<ThemeScene theme={DEFAULT_THEME} />).container.innerHTML).toContain(DEFAULT);
-    cleanup();
-    expect(render(<ThemeScene theme={'imported-later' as never} documentFlag />).container.innerHTML).toBe('');
-  });
+  for (const [name, { data, page }] of Object.entries(PAGES))
+    it(`${name}: an imported theme on its way draws no scene; when it cannot be had, the default theme's scene and pattern (D-339)`, async () => {
+      let fail: ((r: Response) => void) | undefined;
+      vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (String(url).includes('/api/themes/custom/')) return new Promise<Response>((r) => (fail = r));
+          return /\/(?:board|me)$/u.test(String(url)) ? answer({ ...data, theme: 'harbour' }) : new Promise<Response>(() => undefined);
+        }),
+      );
+      setDisplay({ theme: DEFAULT_THEME });
+      bothThemes();
+      installThemeStyles();
+      const watch = watchPictures();
+      try {
+        const { container } = render(page());
+        await waitFor(() => expect(fail).toBeDefined());
+        await act(async () => new Promise((r) => setTimeout(r, 20)));
+        expect(container.querySelector('.cc-scene')).toBeNull();
+        expect(screen.queryByTestId('theme-pattern')).toBeNull();
+        expect([...watch.seen]).not.toContain(DEFAULT);
+        await act(async () => fail!(new Response(JSON.stringify({ error: { code: 'INTERNAL', message: 'x' } }), { status: 503 })));
+        await waitFor(() => expect(container.querySelector('.cc-scene img')?.getAttribute('src')).toBe(DEFAULT));
+        expect(document.documentElement.hasAttribute('data-scene')).toBe(true);
+        expect(screen.getByTestId('theme-pattern')).toBeTruthy();
+      } finally {
+        watch.stop();
+        cleanup();
+        setDisplay({ theme: DEFAULT_THEME });
+        resetThemeLoader();
+      }
+    });
 });
 
 describe('the line under a counter’s Colour (D-328)', () => {

@@ -1388,6 +1388,8 @@ Format: `D-NNN — date — decision — rationale — status`.
 
   **Pictures under text:** the base's pattern and texture were measured with the base's colours. A package gets each only while its own text passes on the tile's darkest and lightest values, and the top band only while its cards look like the base's; otherwise the place is plain and the report says `TILE_LEFT_OUT` (`shared/themePackage/recolour.ts`).
 
+  **Dark recolours are allowed** on every base (owner, 2026-12-28): light text on dark cards passes the same contrast pairs, and an administrator previews and enables a theme before a class can use it. The base's scene and mascot keep their own colours, so a dark package stands on a bright scene. Looked at with one dark palette on all six bases (classroom board at 1536×703 and student page).
+
   **Reports and names:** a report can quote the file, so its path, message and text values pass the name filter of the AI tools as free text, a quote is cut only between words, and a JSON error does not repeat the file.
 
   **Guard:** `npm run build` ends with `scripts/removed-names.ts`, which fails when a removed name is in `dist/client`; `tests/docs/theme-purge-names.test.ts` checks the sources and the published schema with the same list. `animals` (an avatar family), `classroom` (an access class) and `peppermint` (a spelling word) are looked for only where they can mean a theme. Supersedes D-307 and the SVG parts of D-070, D-158, D-164, D-166 and D-168; D-305's mascots became picture slots; D-306 is moot. — Decided by the owner (decision 1: the SVG art path is cut completely), the brief (its choice 4: recolour packages in between) and the builder (the rule for pictures under text, the build guard).

@@ -104,7 +104,8 @@ function summary(db: Db, r: Row): CustomThemeSummary {
     key: r.key,
     status: r.status,
     name: { en: p.name?.en ?? r.key, tr: p.name?.tr ?? r.key },
-    base: p.base ?? DEFAULT_THEME,
+    // A row imported by an older version may name a theme that is gone: the list must still open, so it can be deleted.
+    base: isThemeKey(p.base) ? p.base : DEFAULT_THEME,
     ...usage(db, r.key),
     warnings: report.warnings?.length ?? 0,
     bytes: r.bytes,

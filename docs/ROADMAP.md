@@ -915,7 +915,8 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 **S58a Purge and SVG removal** (D-337 to D-339)
 - [x] Purge migration (classes, hall board, packages, Assistant chat drafts) with one conditional audit row; offline cache dropped; going back to an older build simulated (`tests/server/theme-purge.test.ts`, `migration-0056.test.ts`, `theme-rollback.test.ts`, `assistant-chat-themes.test.ts`, `tests/client/offline-classroom.test.ts`)
 - [x] `DEFAULT_THEME = 'explorer'`; recolour package schema with its warnings in EN and TR; SVG path and v1 frames deleted; seeds; the `harbour` example; the check for removed names in `npm run build`
-- [ ] All visual baselines regenerated after looking at each diff, Linux and Windows (new: `classroom-harbour-en` and the Simple look board; to delete: `classroom-animals-en`, `classroom-classroom-en`, `classroom-peppermint-snow-day-en`)
+- [x] Windows visual baselines regenerated after looking at each diff (new: `classroom-harbour-en` and `classroom-explorer-simple-en`; the pictures of the deleted themes are gone, on Linux too)
+- [ ] Linux visual baselines regenerated (CI `visual_update`, see S58b)
 - [ ] The full browser suite on the finished branch in one run, on Linux too (2026-12-28: every spec of it green on Windows, one file at a time)
 - [ ] Reviewed and on main (it goes out together with S58b, never alone)
 
