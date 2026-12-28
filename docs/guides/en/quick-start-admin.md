@@ -15,5 +15,5 @@ Then check **Maintenance** regularly: backup status and warnings. Restoring a ba
 Optional:
 
 - **Super Speakers**, the school-wide English points board ([Super Speakers guide](super-speakers.md)).
-- **Themes**: import a theme package, preview it and enable it for teachers ([Themes](admin.md#themes)).
+- **Themes**: look at the six built-in themes; import a theme package (a built-in theme in other colours and with other sounds), preview it and enable it for teachers ([Themes](admin.md#themes)).
 - **AI tools**: let teachers connect an AI assistant; student names stay inside the school by default ([AI tools guide](ai-tools.md)).

@@ -15,5 +15,5 @@ Sonra **Bakım** sayfasını düzenli olarak kontrol edin: yedeklerin durumu ve 
 İsteğe bağlı:
 
 - **Süper Konuşmacılar**, okul geneli İngilizce puan panosu ([Süper Konuşmacılar kılavuzu](super-speakers.md)).
-- **Temalar**: bir tema paketini içe aktarın, önizleyin ve öğretmenler için açın ([Temalar](admin.md#temalar)).
+- **Temalar**: altı hazır temaya bakın; bir tema paketini (bir hazır temanın başka renkler ve seslerle hazırlanmış hâlini) içe aktarın, önizleyin ve öğretmenler için açın ([Temalar](admin.md#temalar)).
 - **Yapay zekâ araçları**: öğretmenlerin bir yapay zekâ asistanı bağlamasına izin verin; öğrenci adları varsayılan olarak okulda kalır ([Yapay zekâ araçları kılavuzu](ai-tools.md)).

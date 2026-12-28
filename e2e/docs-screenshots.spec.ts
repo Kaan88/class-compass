@@ -45,6 +45,8 @@ async function save(lang: Locale, name: string, png: Buffer) {
 async function shot(page: Page, lang: Locale, name: string, opts: { fullPage?: boolean; clipTo?: string; from?: string; until?: string; center?: string } = {}) {
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.evaluate(() => document.fonts?.ready);
+  // A celebration (a new achievement on a student page) dims the whole screen: wait until the last one has gone.
+  await expect(page.locator('.cc-celebration')).toHaveCount(0, { timeout: 15_000 });
   // Short-lived messages (toasts) would cover the screen in a still picture.
   await page.addStyleTag({ content: '.cc-toast { visibility: hidden !important; }' });
   if (opts.from) {
@@ -448,6 +450,13 @@ for (const lang of ['en', 'tr'] as const) {
       // S25d (D-188): Lesson goals is off in every class until the teacher switches it on; on only here.
       expect((await api(tp, 'PUT', `/api/teacher/contexts/${ctx3A.id}/modules/lessonGoals`, { enabled: true })).status).toBe(200);
       lessonGoalsOn = true;
+      // The guide shows Today's focus with a topic: plan one for today when the demo's weekly plan has none for this weekday.
+      const topics = (await api(tp, 'GET', `/api/classroom/contexts/${ctx3A.id}/topics`)).body as { topics: Array<{ id: string; name: { en?: string } }>; plannedToday: string[]; weekday: number };
+      if (!topics.plannedToday.length) {
+        const plan = (await api(tp, 'GET', `/api/teacher/contexts/${ctx3A.id}/topic-plan`)).body.plan as Record<string, string[]>;
+        const topic = topics.topics.find((x) => x.name.en === 'Listening') ?? topics.topics[0]!;
+        expect((await api(tp, 'PUT', `/api/teacher/contexts/${ctx3A.id}/topic-plan`, { plan: { ...plan, [topics.weekday]: [topic.id] } })).status).toBe(200);
+      }
       const goalText = lang === 'tr' ? 'Hava durumu hakkında soru sorup cevap verebiliriz.' : 'We can ask and answer about the weather.';
       await tp.goto('/classroom');
       // The switcher names subjects in the active class's language, which may be either.
@@ -810,11 +819,30 @@ for (const lang of ['en', 'tr'] as const) {
           try {
             await simplePhone.addInitScript((l) => localStorage.setItem('cc.studentLocale', l), lang);
             const sp = await simplePhone.newPage();
-            await sp.goto(await studentLinkUrl(tp, ctx2D.classId, roster2D[2]!.id));
+            // The history follows today's date, so none of the three children may have a goal to work on:
+            // take one who has, or give the third one a goal from the library.
+            let simpleChild: string | null = null;
+            for (const s of roster2D) {
+              const g = await api(tp, 'GET', `/api/teacher/contexts/${ctx2D.id}/students/${s.id}/goals`);
+              if (((g.body?.goals ?? []) as Array<{ status: string }>).some((x) => x.status === 'active')) {
+                simpleChild = s.id;
+                break;
+              }
+            }
+            if (!simpleChild) {
+              simpleChild = roster2D[2]!.id;
+              const presets = (await api(tp, 'GET', `/api/teacher/contexts/${ctx2D.id}/goal-library`)).body.presets as Array<{ id: string; categoryId: string; archived: boolean }>;
+              const preset = presets.find((x) => !x.archived)!;
+              const given = await api(tp, 'POST', `/api/teacher/contexts/${ctx2D.id}/students/${simpleChild}/goals`, { categoryId: preset.categoryId, presetId: preset.id });
+              expect(given.status).toBe(200);
+            }
+            await sp.goto(await studentLinkUrl(tp, ctx2D.classId, simpleChild));
             await expect(sp.getByTestId('student-page')).toHaveAttribute('data-layout', 'simple');
             await sp.waitForTimeout(800);
             await shot(sp, lang, 'student-simple');
             await sp.getByTestId('student-tile-howIsItGoing').click();
+            // "Which goal?" only with two or more goals: wait for whichever screen comes, then ask which it is.
+            await expect(sp.locator('.cc-student-faces, .cc-student-choices--list').first()).toBeVisible();
             if (!(await sp.locator('.cc-student-faces').count())) await sp.locator('.cc-student-choices--list .cc-student-choice').first().click();
             await expect(sp.locator('.cc-student-faces')).toBeVisible();
             await shot(sp, lang, 'student-simple-how', { from: '#student-screen-title' });
