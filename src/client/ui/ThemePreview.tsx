@@ -48,7 +48,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
   const def = themeOf(theme);
   const labels = useThemeLabels(def);
   return (
-    <ThemeProvider theme={def.key} className="cc-preview" testId={`theme-preview-${def.key}`}>
+    <ThemeProvider theme={def.key} className={compact ? 'cc-preview' : 'cc-preview cc-preview--full'} testId={`theme-preview-${def.key}`}>
       {compact ? <CornerPicture theme={def.key} /> : null}
       <div className="cc-row">
         <Mascot size={compact ? 48 : 72} pose={compact ? 'idle' : 'cheer'} />

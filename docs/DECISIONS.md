@@ -1479,4 +1479,6 @@ Format: `D-NNN — date — decision — rationale — status`.
 
   **Imported sounds.** Keep the default colours during an imported theme's first load, but don't borrow its audio or pictures. A celebration starting without a sound pack skips all its cues; loading the pack does not restart the celebration.
 
+  **Narrow previews.** Give contrast values the width below their labels, switch the sample podium to rank-ordered standings on narrow containers, and give the new-class sample student's name a full row rather than shrinking its text. These rules are for previews only, not the hall board layout.
+
   **Hooks.** Require `react-hooks/rules-of-hooks` in client `.ts` and `.tsx` files. An ESLint fixture proves the rule checks both components and custom hooks. This concerns hook discipline, not compiler diagnostics or a blanket dependency-array policy.

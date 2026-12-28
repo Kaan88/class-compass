@@ -89,6 +89,42 @@ test('teacher and administrator pages keep whole words on phones and tablets', a
   }
 });
 
+test('Administration theme previews keep whole words at 320 px (THM-3, D-363)', async ({ browser }) => {
+  const { ctx, page } = await newPhone(browser, 'en');
+  await page.setViewportSize({ width: 320, height: 640 });
+  try {
+    await login(page, 'admin');
+    for (const lang of LANGS) {
+      const en = lang === 'en';
+      expect((await api(page, 'PATCH', '/api/auth/preferences', { locale: lang })).status).toBe(200);
+      await page.goto('/admin/themes');
+      const preview = page.getByTestId(`theme-preview-${DEFAULT_THEME}`);
+      await preview.locator('..').getByRole('button', { name: en ? 'Preview' : 'Önizle', exact: true }).click();
+      const board = page.getByTestId('theme-sample-board');
+      await expect(board).toBeVisible();
+      const results = '.cc-theme-contrast__ok, .cc-theme-contrast__fail';
+      await expect(page.locator(results).first()).toBeVisible();
+      await settle(page);
+      expect(await splitWords(page, `[data-testid="theme-sample-board"], ${results}`), `Themes preview (${lang})`).toEqual([]);
+      expect(await board.locator('[data-place]').count()).toBe(3);
+      expect(await board.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual((await board.boundingBox())!.width);
+
+      await page.goto('/admin/classes');
+      await page.getByRole('button', { name: en ? 'New class' : 'Yeni sınıf', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText(en ? 'Show a larger preview of the theme' : 'Temanın büyük önizlemesini göster', { exact: true }).click();
+      const card = dialog.locator('.cc-theme-details .cc-student-card');
+      await expect(card).toBeVisible();
+      await settle(page);
+      expect(show(await wordBreaks(page, '.cc-theme-details .cc-student-card')), `New-class preview (${lang})`).toEqual([]);
+      expect(await card.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual((await card.boundingBox())!.width);
+    }
+  } finally {
+    await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+    await ctx.close();
+  }
+});
+
 test('the student page keeps whole words: Full and Simple, every theme, both languages, 320 and 375 px', async ({ browser }) => {
   test.setTimeout(THEME_KEYS.length * 100_000);
   const teacher = await browser.newContext();
