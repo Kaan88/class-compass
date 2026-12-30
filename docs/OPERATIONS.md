@@ -10,6 +10,28 @@ Status: development setup, testing, demo seed and account recovery are implement
 5. Either create a real first admin (`npm run cli -- admin:create --login <login> --name "<Name>" --email <address>`, password via stdin; the address is required, D-212; no web registration, no default password — ACC-3) **or** load the demo school (below).
 6. `npm run dev`
 
+## Dependency updates / Bağımlılık güncellemeleri
+
+**English.** Read each Dependabot diff and the log of any failed check before applying the update.
+Keep the existing ignores, overrides and install-script allow-list. Verify the combined lockfile
+with `npm ci`; run `npm audit` and `npm audit --omit=dev` to distinguish the full tree from
+production dependencies. Review findings rather than running a blanket `npm audit fix --force`.
+Run typecheck, lint, Vitest and the affected Playwright specs. If Playwright changed, install its
+matching Chromium with `npx playwright install chromium`. Run `npm run build` and
+`npm run size:student` to check the first-render total and entry separately. Don't raise the limits
+to pass an update. See D-362 for the December update.
+
+**Türkçe.** Güncellemeyi uygulamadan önce Dependabot'un önerdiği değişiklikleri ve başarısız
+kontrollerin günlüklerini okuyun. Mevcut yok sayma kurallarını, sürüm sabitlemelerini ve kurulum
+betiği izin listesini koruyun. Birleştirilmiş kilit dosyasını `npm ci` ile doğrulayın.
+Tüm bağımlılıkları `npm audit` ile, yalnızca üretim bağımlılıklarını ise `npm audit --omit=dev`
+ile denetleyin. Bulguları tek tek inceleyin; topluca `npm audit fix --force` çalıştırmayın.
+Tür denetimini, lint'i, Vitest'i ve etkilenen Playwright testlerini çalıştırın. Playwright sürümü
+değiştiyse uyumlu Chromium'u `npx playwright install chromium` ile kurun. `npm run build` ve
+`npm run size:student` ile öğrenci sayfasının ilk açılışta yüklediği toplam boyutu ve ana betiğin
+boyutunu ayrı ayrı kontrol edin. Güncelleme geçsin diye sınırları yükseltmeyin. Aralık
+güncellemesi için D-362'ye bakın.
+
 ## Demo school (`npm run seed:demo`)
 Creates a **fictional** school for demos and manual testing (OPS-5, ENG-4). All names are invented.
 

@@ -54,11 +54,9 @@ vi.mock('../../src/client/lib/outbox-client.ts', () => ({
 let gone: 'cancelled' | 'ended' = 'ended';
 let resolveSummary: (() => void) | undefined;
 let delaySummary = false;
-const reads: string[] = [];
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: (ep: { path: string }) => {
-    reads.push(ep.path);
     if (ep.path.endsWith('/summary') && delaySummary) {
       return new Promise((resolve) => { resolveSummary = () => resolve({ id: 'lesson-1', status: gone }); });
     }
@@ -88,8 +86,8 @@ const onCancelQueued = vi.fn();
 function ToastProbe() {
   return <output data-testid="toasts">{useToasts().map((x) => x.message).join(' | ')}</output>;
 }
-const flowOf = (lesson: LessonState, over: { live?: boolean; attendanceOn?: boolean } = {}) => (
-  <EndLessonFlow context={context} lesson={lesson} live={over.live ?? true} attendanceOn={over.attendanceOn ?? false} draft={null} onDraft={() => {}} onCancel={() => {}} onEnded={() => {}} onQueued={() => {}} onLessonCancelled={onCancelled} onCancelQueued={onCancelQueued} />
+const flowOf = (lesson: LessonState, over: { live?: boolean; attendanceOn?: boolean; note?: string } = {}) => (
+  <EndLessonFlow context={context} lesson={lesson} live={over.live ?? true} attendanceOn={over.attendanceOn ?? false} draft={over.note === undefined ? null : { reflection: { rating: null, note: over.note } }} onDraft={() => {}} onCancel={() => {}} onEnded={() => {}} onQueued={() => {}} onLessonCancelled={onCancelled} onCancelQueued={onCancelQueued} />
 );
 const wrap = (locale: 'en' | 'tr', node: ReactNode) => {
   const tree = (n: ReactNode) => (
@@ -123,7 +121,7 @@ beforeEach(() => {
   delaySummary = false;
   resolveSummary = undefined;
   ops = [];
-  for (const list of [queued, dismissed, reads]) list.length = 0;
+  for (const list of [queued, dismissed]) list.length = 0;
   onCancelled.mockClear();
   onCancelQueued.mockClear();
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity, refetchInterval: false, refetchOnMount: false } });
@@ -345,14 +343,31 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(onCancelled).toHaveBeenCalledOnce();
     });
 
-    it('ended on another device: the answers stay, as before', async () => {
+    it('ended on another device (LES-3): waits for the summary and keeps the answers', async () => {
+      delaySummary = true;
+      const note = locale === 'en' ? 'Try the animal cards again.' : 'Hayvan kartlarını yeniden kullan.';
       const lesson = lessonWith(open());
       seed(lesson);
-      wrap(locale, flowOf(lesson, { live: false }));
-      await waitFor(() => expect(reads.some((p) => p.endsWith('/summary'))).toBe(true));
-      // The answer is drawn a moment after it was asked for; on a slow machine later than the next tick.
-      expect(await screen.findByTestId('end-lesson-ended-underneath')).toBeTruthy();
+      const view = wrap(locale, flowOf(lesson, { note }));
+      expect(screen.getByTestId('cancel-lesson')).toBeTruthy();
+
+      view.again(flowOf(lesson, { live: false, note }));
+      await waitFor(() => expect(resolveSummary).toBeDefined());
+      expect(screen.queryByTestId('end-lesson-ended-underneath')).toBeNull();
       expect(screen.queryByTestId('cancel-lesson')).toBeNull();
+
+      // The reply and React Query's notification are separate. Await the rendered status, not a tick.
+      await act(async () => resolveSummary?.());
+      const status = await screen.findByTestId('end-lesson-ended-underneath');
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.textContent).toBe(m['lesson.endedUnderneath']);
+      expect(screen.queryByTestId('cancel-lesson')).toBeNull();
+      expect(screen.queryByRole('heading', { name: m['lesson.cancelledElsewhere.title'] })).toBeNull();
+
+      press(m['lesson.toCover']);
+      expect(screen.queryByDisplayValue(note)).toBeNull();
+      press(m['lesson.cover.continue']);
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: m['reflection.note'] }).value).toBe(note);
     });
   });
 }

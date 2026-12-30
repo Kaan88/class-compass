@@ -305,16 +305,20 @@ async function label(text: string, width: number, colour: string): Promise<Buffe
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
+let checkoutRoots: readonly string[] | undefined;
+
 /** Folders a review sheet may never be written into: this checkout and, from a worktree, the main checkout. */
-export function repositoryRoots(): string[] {
-  const roots = [ROOT];
+export function repositoryRoots(): readonly string[] {
+  if (checkoutRoots) return checkoutRoots;
   try {
     const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).trim();
-    roots.push(path.dirname(path.resolve(common)));
+    // ROOT is fixed for this process. Reuse the successful lookup for each review-path check.
+    checkoutRoots = Object.freeze([ROOT, path.dirname(path.resolve(common))]);
+    return checkoutRoots;
   } catch {
-    // No git (an unpacked copy): the checkout itself is the only root.
+    // No git (an unpacked copy): the checkout itself is the only root. Do not cache a failed lookup.
+    return [ROOT];
   }
-  return roots;
 }
 
 /** Resolves the review folder; throws if it lies inside the repository or the main checkout (sheets are never committed). */
