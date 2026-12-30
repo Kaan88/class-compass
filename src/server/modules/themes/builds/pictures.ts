@@ -7,6 +7,7 @@ import type { Sharp } from 'sharp';
 import { BUILD_PICTURES, DERIVED_PICTURES } from '../../../../shared/contracts/themeBuilds.ts';
 import type { BuildTexts } from '../../../../shared/contracts/themeBuilds.ts';
 import type { ThemePackage } from '../../../../shared/themePackage/schema.ts';
+import { parseHex } from '../../../../shared/themePackage/wcag.ts';
 import { buildPictureMinimum, isPictureSlot, SLOTS } from '../../../../shared/themePackage/slots.ts';
 import type { PictureSlot } from '../../../../shared/themePackage/slots.ts';
 import { encodeThemePicture, ThemePictureFault } from '../../files/themePicture.ts';
@@ -25,14 +26,17 @@ export interface BuildPrompt {
 /** The provider's picture cannot become this slot's picture (empty, no cut-out possible, too heavy). */
 export class UnusablePicture extends Error {}
 
-const pose = 'One pose, whole body centred with room on every side. Match the idle mascot’s design, size and view.';
+export class CutOffPicture extends UnusablePicture {}
+
+const pose = 'One pose.';
+const wholeFigure = 'Show the full figure from the top of the head or hat to the soles of the feet. Centre it at about three quarters of the picture’s height, with clear empty space on all four sides.';
 const directions = {
-  'mascot.idle': 'One mascot standing at rest, facing forward. Whole body centred, with room on every side.',
+  'mascot.idle': 'One mascot standing at rest, facing forward.',
   'mascot.cheer': `${pose} Standing and cheering with both arms up.`,
   'mascot.thinking': `${pose} Standing with one hand at the chin, thinking.`,
   'mascot.celebrate': `${pose} Jumping in celebration, feet visible, no confetti.`,
   'mascot.sleepy': `${pose} Drowsy with eyes closed and head tilted, no sleep symbols.`,
-  'illustration.lockScreen': 'A close group of the mascot resting with eyes closed on a small cushion.',
+  'illustration.lockScreen': 'The mascot resting with eyes closed on a small cushion.',
   'illustration.emptyState': 'The curious mascot looking through a little telescope for something not yet there.',
   'illustration.threshold': 'The mascot cheering with a single small star held overhead.',
   'illustration.startLesson': 'The mascot welcoming the class with a wave beside one closed book.',
@@ -40,10 +44,10 @@ const directions = {
   'illustration.celebration': 'The joyful mascot with a few small party streamers close around it.',
   'scene.back': 'Wide landscape backdrop. Only the left, right and bottom edges carry detail. Keep the middle and top calm and open. Keep all key details in the bottom two thirds. No characters.',
   pattern: 'Square seamless repeat. Small, sparse, evenly spaced motifs from the scene on a warm near-white ground. Low contrast; no central focal point.',
-  texture: 'Square seamless repeat of near-white paper or fabric grain. Almost no contrast, no motifs, folds, shadows or vignette.',
+  texture: 'Square seamless repeat of near-white paper or fabric grain. Use visible, soft, low-contrast grain, with no motifs, folds, shadows or vignette.',
   topBand: 'Wide quiet top bar band. Fill the left three quarters with one flat ground colour. Place one small, shallow scene detail in the right quarter, in a thin horizontal strip at mid-height. No decoration elsewhere.',
   'counter.empty': 'One small counter piece drawn as an empty outline with a visible open space. Straight-on, centred and fully in frame.',
-  'counter.filled': 'The same counter object at the same size, angle and place as the empty reference. Fill its centre and add a bold raised shape inside, so it reads as full even in grayscale.',
+  'counter.filled': 'One filled counter piece, straight-on, centred and fully in frame. Add a bold raised shape inside, so it reads as full even in grayscale.',
   'frame.cornerAccent': 'One simple compact scene object suitable for tucking behind a card corner. No frame and no little objects around it.',
 } satisfies Record<Exclude<PictureSlot, 'scene.strip' | 'ambient.sprites' | 'celebration.sprites'>, string>;
 
@@ -66,8 +70,18 @@ function slotOf(picture: string): PictureSlot {
   return slot;
 }
 
+/** Pick the key with the greatest distance to its nearest palette colour. */
+function keyColour(palette: string[]) {
+  const colors = palette.map(parseHex);
+  const separation = (key: string) => {
+    const rgb = parseHex(key);
+    return Math.min(...colors.map((c) => c.reduce((sum, v, i) => sum + (v - rgb[i]!) ** 2, 0)));
+  };
+  return separation('#00ff00') >= separation('#ff00ff') ? 'pure green (#00FF00)' : 'pure magenta (#FF00FF)';
+}
+
 /** The exact request for one picture (an id of `BUILD_PICTURES`, not a derived one). */
-export function buildPrompt(picture: string, pkg: ThemePackage, texts: BuildTexts, note: string): BuildPrompt {
+export function buildPrompt(picture: string, pkg: ThemePackage, texts: BuildTexts, note: string, { reference = true }: { reference?: boolean } = {}): BuildPrompt {
   const slot = slotOf(picture);
   if (DERIVED_PICTURES.includes(picture) || slot === 'scene.strip') throw new UnusablePicture('The scene strip is derived');
   const cutout = SLOTS[slot].kind === 'cutout';
@@ -77,23 +91,27 @@ export function buildPrompt(picture: string, pkg: ThemePackage, texts: BuildText
     ? spriteDirections[slot][Number(picture.at(-1))]!
     : directions[slot];
   const palette = pkg.artPalette ?? [pkg.colors.accent, pkg.colors['deco-1'], pkg.colors['deco-2'], pkg.colors['deco-3'], pkg.colors.surface];
+  const references = !reference ? [] : slot === 'counter.filled' ? ['counter.empty'] : mascot && slot !== 'mascot.idle' ? ['mascot.idle'] : [];
   return {
     prompt: [
       'Friendly art for a primary school classroom.',
       instruction,
+      mascot ? wholeFigure : cutout ? 'Leave clear empty space on every side of the object.' : '',
+      references.includes('counter.empty') ? 'Match the empty counter’s design, drawn size, angle and position.' : '',
+      references.includes('mascot.idle') ? 'Match the idle mascot’s design, drawn size and view.' : '',
       mascot ? `Mascot: ${texts.mascot}.` : '',
       slot.startsWith('mascot.') ? '' : `Setting: ${texts.scene}.`,
       `Style: ${texts.style}.`,
       `Palette: ${palette.join(', ')}.`,
       slot === 'topBand' ? `Use ${pkg.bandColor ?? pkg.colors.surface} as the flat ground colour.` : '',
       note ? `Extra art direction: ${note}.` : '',
-      cutout ? 'Isolate on a transparent background, with no backdrop or cast shadow. If transparency is not possible, use one plain, flat colour far from all subject colours.' : '',
+      cutout ? `Use real transparency for the entire background and every hole. If transparency is not possible, fill the background to every edge and every hole with exactly ${keyColour(palette)}. Keep that colour out of the subject. No gradient, vignette, cast shadow, or background texture.` : '',
       'No text, letters, numbers, logos, flags, or real people.',
     ].filter(Boolean).join(' '),
     shape: slot === 'scene.back' || slot === 'topBand' ? 'landscape' : 'square',
     background: cutout ? 'transparent' : 'opaque',
     quality: slot === 'scene.back' || slot === 'mascot.idle' ? 'high' : small ? 'low' : 'medium',
-    references: slot === 'counter.filled' ? ['counter.empty'] : mascot && slot !== 'mascot.idle' ? ['mascot.idle'] : [],
+    references,
   };
 }
 
@@ -171,6 +189,7 @@ export function finishPicture(picture: string, source: Buffer): Promise<Buffer> 
     if (width < minimum.w || height < minimum.h) throw new UnusablePicture('Source picture is too small');
     if (kind === 'cutout') {
       const cutout = await fitCutout(image, size, slot.startsWith('mascot.'), slot.startsWith('counter.'));
+      if (cutout === 'cutOff') throw new CutOffPicture('Subject is cut off at the source picture edge');
       if (!cutout) throw new UnusablePicture('No usable cut-out found');
       return encode(slot, cutout);
     }

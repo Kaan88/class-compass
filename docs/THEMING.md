@@ -122,8 +122,17 @@ Budgets of one theme: `scene.back`, `pattern`, `frame.cornerAccent`, `mascot.idl
   third, painted on a ground of its own. A package keeps each of them only while its own text can be read there; see
   "Pictures that are left out".
 - Pictures are decoration: `aria-hidden` and no pointer events. A mascot that is labelled has a translated `alt`.
-- The files come only from `npm run gen:theme-pictures` (D-329), which checks size and weight. A picture URL reaches
-  CSS only through `pictureVars` (`src/client/themes/css.ts`), never through a token value.
+- Built-in pictures come from `npm run gen:theme-pictures` (D-329), which checks size and weight. Theme builds
+  (S61) also fit generated and uploaded art to the slot. A picture URL reaches CSS only through `pictureVars`
+  (`src/client/themes/css.ts`), never through a token value.
+- **Art for a theme build:** leave clear space around the full subject of a cut-out. Point contact is fine, but a
+  broad cut against the original edge cannot be repaired. Real transparency is best, including inside holes.
+  The generation prompt names one fallback key colour for the entire ground and holes, with no gradients, texture
+  or shadows. The app removes matching painted ground; a white patch enclosed by ordinary cut-out art (such as a
+  mascot's belly) stays. A painted ground that leaves a broad translucent haze is refused. Matching a reference is
+  requested only when one is sent; a mascot pose is still fitted by its bounds and shares the other poses'
+  baseline. The band fits the whole decoration from the right side into its shallow panel, and card textures use
+  pale but visible grain with repaired seams. The same package text contrast checks still apply.
 - What a built-in may also set, and a package takes from its base: `sceneEdges` (keeps the sides of the scene on 16:9
   and 4:3 screens, D-333), `ambientPaths` (which drifting pictures cross and which rise), `stripStrength` and
   `stripPosition` (the student strip, D-328).
