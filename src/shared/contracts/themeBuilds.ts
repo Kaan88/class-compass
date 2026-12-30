@@ -1,0 +1,142 @@
+/**
+ * Theme builds (S61, D-345, D-346; THM-10): an administrator makes the pictures of a new theme slot by slot on the
+ * school's picture connection, looks at them, and saves the result as a draft on Admin → Themes, where publishing
+ * stays the existing human step (`publishThemeRevision`). First version: administrators only.
+ *
+ * A build holds a recolour package (colours, frame, sounds), texts about its look, and one entry per picture.
+ * Making pictures costs money: jobs are rows written before anything is sent, and a paid call is never sent twice.
+ */
+import { z } from 'zod';
+import { SHA256 } from '../themePackage/bundle.ts';
+import { PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
+import { endpoint, Empty, pii } from './define.ts';
+import { CustomThemeSummary, PackageDto, ThemeReport } from './themes.ts';
+
+/** Sprite slots are made three at a time: `ambient.sprites.0` to `.2`, the ids `bundlePictures` uses. */
+export const BUILD_SPRITES = 3;
+export const BUILD_PICTURES: readonly string[] = PICTURE_SLOTS.flatMap((slot) =>
+  (SPRITE_SLOTS as readonly string[]).includes(slot) ? Array.from({ length: BUILD_SPRITES }, (_, i) => `${slot}.${i}`) : [slot],
+);
+/** Cut from the scene by the app, never asked from the provider. */
+export const DERIVED_PICTURES: readonly string[] = ['scene.strip'];
+export const BuildPictureId = z.string().max(64).refine((id) => BUILD_PICTURES.includes(id), 'Unknown picture');
+
+export const BUILD_TEXT_LIMITS = { mascot: 300, scene: 300, style: 500, note: 300 } as const;
+const BuildTexts = z.object({
+  /** Who the mascot is, e.g. "a small red fox with a blue scarf". The same words go with every pose. */
+  mascot: z.string().trim().min(1).max(BUILD_TEXT_LIMITS.mascot).meta(pii('teacherText')),
+  /** The place the scene shows. */
+  scene: z.string().trim().min(1).max(BUILD_TEXT_LIMITS.scene).meta(pii('teacherText')),
+  /** How everything is drawn (materials, light, colours). */
+  style: z.string().trim().min(1).max(BUILD_TEXT_LIMITS.style).meta(pii('teacherText')),
+});
+export type BuildTexts = z.infer<typeof BuildTexts>;
+
+/**
+ * `empty`: nothing yet. `queued`, `making`: a job is waiting or running. `ready`: a picture to look at.
+ * `failed`: the last job failed (an earlier picture, if any, stays chosen).
+ */
+export const BUILD_PICTURE_STATES = ['empty', 'queued', 'making', 'ready', 'failed'] as const;
+export const BUILD_FAILURES = ['blocked', 'provider', 'budget', 'notReady', 'unusable', 'uncertain', 'cancelled'] as const;
+/** What the theme uses for a picture: its own one, the base theme's, or nothing (plain). */
+export const BUILD_CHOICES = ['own', 'base', 'none'] as const;
+
+export const BuildPicture = z.object({
+  id: z.string().meta(pii('none')),
+  state: z.enum(BUILD_PICTURE_STATES),
+  choice: z.enum(BUILD_CHOICES),
+  /** The current own picture (`themeBuildPicture`), or null. */
+  sha: z.string().nullable().meta(pii('none')),
+  origin: z.enum(['generated', 'uploaded', 'derived']).nullable(),
+  failure: z.enum(BUILD_FAILURES).nullable(),
+  /** Extra words for this one picture. */
+  note: z.string().meta(pii('teacherText')),
+  /** Exactly what is sent when this picture is made now; null for derived pictures. */
+  prompt: z.string().nullable().meta(pii('teacherText')),
+  /** How often it was made. */
+  attempts: z.number().int(),
+});
+export type BuildPicture = z.infer<typeof BuildPicture>;
+
+export const ThemeBuildSummary = z.object({
+  id: z.string().meta(pii('none')),
+  key: z.string().meta(pii('none')),
+  name: z.object({ en: z.string(), tr: z.string() }).meta(pii('label')),
+  /** Grows with every change, also when a job ends. */
+  version: z.number().int(),
+  ready: z.number().int(),
+  working: z.number().int(),
+  total: z.number().int(),
+  /** The draft it was last saved as, or null. */
+  savedRevision: z.number().int().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type ThemeBuildSummary = z.infer<typeof ThemeBuildSummary>;
+export const ThemeBuild = ThemeBuildSummary.extend({
+  package: PackageDto,
+  texts: BuildTexts,
+  pictures: z.array(BuildPicture),
+  /** Paid pictures this build has used, and the most it may use. */
+  used: z.number().int(),
+  limit: z.number().int(),
+});
+export type ThemeBuild = z.infer<typeof ThemeBuild>;
+
+const Id = z.object({ id: z.string().min(1).max(64) });
+const Picture = Id.extend({ picture: BuildPictureId });
+/** A recolour package as JSON text, as `createCustomTheme` takes it (400 `THEME_INVALID` with the errors). */
+const Source = z.string().min(1).max(700_000);
+
+export const listThemeBuilds = endpoint({
+  method: 'GET', path: '/api/admin/theme-builds', access: 'admin', input: Empty,
+  output: z.object({
+    builds: z.array(ThemeBuildSummary),
+    /** Why pictures cannot be made now (the reasons of `pictureReadiness`), or null when they can. */
+    notReady: z.enum(['noConnection', 'notReady', 'notTested']).nullable(),
+  }),
+});
+export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: ThemeBuild });
+/** Starts a build; nothing is sent to a provider. 409 `THEME_KEY_TAKEN`; 400 `NAME_IN_PROMPT`. */
+export const createThemeBuild = endpoint({ method: 'POST', path: '/api/admin/theme-builds', access: 'admin', input: z.object({ source: Source, texts: BuildTexts }), output: ThemeBuild });
+export const updateThemeBuild = endpoint({
+  method: 'PATCH', path: '/api/admin/theme-builds/:id', access: 'admin',
+  input: Id.extend({ source: Source.optional(), texts: BuildTexts.optional() }), output: ThemeBuild,
+});
+/** Extra words for one picture, or what the theme uses for it. */
+export const updateBuildPicture = endpoint({
+  method: 'PATCH', path: '/api/admin/theme-builds/:id/pictures/:picture', access: 'admin',
+  input: Picture.extend({ note: z.string().trim().max(BUILD_TEXT_LIMITS.note).optional(), choice: z.enum(BUILD_CHOICES).optional() }), output: ThemeBuild,
+});
+/**
+ * Queues pictures (each costs money) and answers at once; the page asks `getThemeBuild` again while `working` is over 0.
+ * Derived pictures are refused (`BUILD_PICTURE_DERIVED`), one that is queued or being made is left as it is. `opId`
+ * makes a repeated request harmless.
+ */
+export const makeBuildPictures = endpoint({
+  method: 'POST', path: '/api/admin/theme-builds/:id/make', access: 'admin',
+  input: Id.extend({ pictures: z.array(BuildPictureId).min(1).max(BUILD_PICTURES.length), opId: z.uuid() }), output: ThemeBuild,
+});
+/** Drops the waiting jobs; the one already sent still counts. */
+export const cancelBuildPictures = endpoint({ method: 'POST', path: '/api/admin/theme-builds/:id/cancel', access: 'admin', input: Id, output: ThemeBuild });
+/** Multipart, one part `file` (PNG, JPEG or WebP); `rights` is the administrator's statement about the picture. */
+export const uploadBuildPicture = endpoint({
+  method: 'POST', path: '/api/admin/theme-builds/:id/pictures/:picture/upload', access: 'admin',
+  input: Picture.extend({ rights: z.literal('yes') }), output: ThemeBuild,
+});
+export const themeBuildPicture = endpoint({
+  method: 'GET', path: '/api/admin/theme-builds/:id/pictures/:picture/:sha.webp', access: 'admin', concealImageAccess: true,
+  input: Picture.extend({ sha: z.string().regex(SHA256) }), output: Empty,
+});
+/**
+ * Checks everything like an imported bundle and saves it as a draft on Admin → Themes (never published here).
+ * With problems nothing is saved: `theme` is null and `report` says why.
+ */
+export const saveThemeBuild = endpoint({
+  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id,
+  output: z.object({ theme: CustomThemeSummary.nullable(), report: ThemeReport }),
+});
+export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });
+
+/** The page of one build, also linked from the Assistant. */
+export const themeBuildPath = (id: string) => `/admin/themes?build=${encodeURIComponent(id)}`;
