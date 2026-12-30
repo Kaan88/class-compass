@@ -43,7 +43,7 @@ import { dispatchLessonAutoEndEmail } from '../notifications/lessonEmails.ts';
 import { closedDatesBetween, closureOn } from '../school/closures.ts';
 import { assertModuleEnabled, isModuleEnabled } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, effectiveTimezone, getClass, isClassWritable, todayFor, type ClassRow, type ContextRow } from '../school/policy.ts';
-import { endStepsFor, type EndLessonStep, type LessonRow } from './endSteps.ts';
+import { allEndSteps, endStepsFor, type EndLessonStep, type LessonRow } from './endSteps.ts';
 import { cancelStateOf } from './cancelRules.ts';
 import { defaultTemplateId, resolveRoutine, usableTemplates } from './routines.ts';
 import { runStartSteps } from './startSteps.ts';
@@ -676,6 +676,18 @@ export function stillTeaching(ctx: RequestContext, p: P<'lesson.stillTeaching'>,
 /** Finish later (D-356): a step that is the teacher's alone, sent as null, is not applied now. For any other step null reads as nothing answered, as before (the Secret Student step always reveals). */
 const leftForLater = (step: EndLessonStep, p: P<'lesson.end'>): boolean => step.teacherPart === 'whole' && p.steps[step.key] === null;
 
+/** An answered step switched off while the form was open: don't close the lesson and discard the draft. */
+function assertAnsweredStepsEnabled(ctx: RequestContext, lesson: LessonRow, p: P<'lesson.end'>): void {
+  for (const step of allEndSteps()) {
+    const value = p.steps[step.key];
+    if (!step.module || value == null || isModuleEnabled(ctx.db, lesson.contextId, step.module)) continue;
+    const parsed = step.input.safeParse(value);
+    if (!parsed.success || step.hasAnswer?.(parsed.data)) {
+      throw new AppError('CONFLICT', 'An answered step is turned off', { reason: 'END_STEP_DISABLED' });
+    }
+  }
+}
+
 function fillInLocked(): never {
   throw new AppError('CONFLICT', 'The teacher area is locked: unlock it and save again', { reason: 'LESSON_FILL_IN_LOCKED' });
 }
@@ -708,6 +720,7 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
   if (!canFillIn(ctx.db, l, savedAt)) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
   const unlockHelps = !(ctx.session && isPinUnlocked(ctx.session, ctx.now())) && canFillIn(ctx.db, l, ctx.now());
   if (p.fillIn && unlockHelps) fillInLocked();
+  assertAnsweredStepsEnabled(ctx, l, p);
   const notApplied: string[] = [];
   const teacherPartOnly = teacherPartOpen(l);
   for (const step of endStepsFor(ctx.db, l.contextId, l)) {
@@ -721,7 +734,11 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
     if (teacherPartOnly && !p.fillIn && !step.hasAnswer?.(parsed.data)) continue;
     if (step.canApplyLate && !step.canApplyLate(ctx, l)) {
       const sent = step.hasAnswer ? step.hasAnswer(parsed.data) : p.steps[step.key] !== undefined;
-      if (sent && teacherPartOnly && unlockHelps) fillInLocked();
+      if (sent && (teacherPartOnly || step.requireApplied?.(parsed.data)) && unlockHelps) fillInLocked();
+      if (step.requireApplied?.(parsed.data)) {
+        if (!canFillIn(ctx.db, l, ctx.now())) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
+        throw new AppError('CONFLICT', 'An answered step is no longer available', { reason: 'END_STEP_UNAVAILABLE' });
+      }
       if (sent) notApplied.push(step.key);
     } else step.apply(ctx, l, parsed.data);
   }
@@ -733,9 +750,9 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
 }
 
 /** Does this end carry something for the teacher part? The fill-in page always does (an empty Save too); another device's end only with an answer (D-356). */
-function bringsTeacherPart(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>): boolean {
+function bringsTeacherPart(p: P<'lesson.end'>): boolean {
   if (p.fillIn) return true;
-  return endStepsFor(ctx.db, l.contextId, l).some((step) => {
+  return allEndSteps().some((step) => {
     if (!step.teacherPart || p.steps[step.key] == null) return false;
     const parsed = step.input.safeParse(p.steps[step.key]);
     return parsed.success && Boolean(step.hasAnswer?.(parsed.data));
@@ -746,13 +763,14 @@ export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: Command
   if ((meta.contextId && meta.contextId !== p.contextId) || (meta.lessonId && meta.lessonId !== p.lessonId)) wrongLesson();
   const prior = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
   // A lesson whose teacher part waits (D-356) takes that part only; a second Finish later or an end without an answer to it is refused below (LESSON_ENDED).
-  if (prior && prior.contextId === p.contextId && (prior.autoEndedAt !== null || (teacherPartOpen(prior) && bringsTeacherPart(ctx, prior, p)))) {
+  if (prior && prior.contextId === p.contextId && (prior.autoEndedAt !== null || (teacherPartOpen(prior) && bringsTeacherPart(p)))) {
     assertOwnsContext(ctx, p.contextId);
     return lateEnd(ctx, prior, p, meta);
   }
   const { lesson } = lessonForCommand(ctx, p, meta);
   // A second End Lesson queued offline for a lesson a teacher already ended keeps its old answer.
   if (lesson.status !== 'active') throw new AppError('CONFLICT', 'This lesson has already ended', { reason: 'LESSON_ENDED' });
+  assertAnsweredStepsEnabled(ctx, lesson, p);
   // Module steps first (S7: Secret Student reveal/outcomes, assistant thanks), then the core reflection (LES-3).
   for (const step of endStepsFor(ctx.db, lesson.contextId, lesson)) {
     if (leftForLater(step, p)) continue;

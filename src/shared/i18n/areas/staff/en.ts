@@ -7,6 +7,9 @@
 export const en = {
   'app.name': 'Class Compass',
   'common.save': 'Save',
+  'error.END_STEP_DISABLED': 'Nothing was saved because a step you answered was turned off. Your answers are kept.',
+  'error.END_STEP_UNAVAILABLE': 'Nothing was saved because a step you answered is no longer available. Your answers are kept.',
+  'error.SECRET_ANSWER_CHANGED': 'Nothing was saved because a Secret Student answer changed on another screen. Your answers are kept.',
   'common.back': 'Back',
   'auth.signIn': 'Sign in',
   'auth.signOut': 'Sign out',

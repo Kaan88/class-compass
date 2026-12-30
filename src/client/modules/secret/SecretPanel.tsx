@@ -17,7 +17,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LessonState } from '../../../shared/contracts/lessons.ts';
 import * as S from '../../../shared/contracts/secret.ts';
-import type { RevealedSelection, SecretCommandPayload, SecretCommandType, SecretReveal } from '../../../shared/contracts/secret.ts';
+import type { RevealedSelection, SecretCommandPayload, SecretCommandType, SecretReveal, SecretStepAnswer } from '../../../shared/contracts/secret.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
@@ -160,15 +160,9 @@ export const secretDashboardSlot: DashboardSlot = {
 };
 
 // ---------------------------------------------------------------- End Lesson: reveal + outcomes (SEC-5)
-/**
- * What the step sends with Save. Live, nothing: the outcomes went as commands during the lesson. Filling in late
- * (S42, D-230) the outcomes are kept here and are the ONLY writer: they go with the late End Lesson, once, and the server
- * applies them under its one late rule (a locked screen refuses the whole save) and names what came after the deadline (`notApplied`). No separate command per tap (S42 third
- * pass): two writers meant a second record for the same answer, a stale tab overwriting a newer correction and a Save that
- * said "not saved" after the command had saved it.
- */
+/** The step is the one writer of results and notes, on the display and in late fill-in (D-230, D-356). */
 interface SecretStepValue {
-  outcomes?: Array<{ selectionId: string; outcome: NonNullable<RevealedSelection['outcome']>; note?: string | null; celebration?: boolean }>;
+  outcomes?: SecretStepAnswer[];
 }
 
 /** Records an answer about a revealed student during the lesson: at once, as a command of its own. */
@@ -202,16 +196,9 @@ function CardStudent({ sel }: { sel: RevealedSelection }) {
   );
 }
 
-/**
- * The teacher's half (D-356): the result and the note of one revealed student. Filled in later (`onRecord`), the answer is
- * only kept in the step (shown from there) and sent with Save: the one authoritative write.
- */
-function RecordCard({ lesson, sel, onRecord }: { lesson: LessonState; sel: RevealedSelection; onRecord: ((o: NonNullable<SecretStepValue['outcomes']>[number]) => void) | null }) {
+/** The teacher's half (D-356): the answer goes with End Lesson, never as a separate command. */
+function RecordCard({ sel, onRecord }: { sel: RevealedSelection; onRecord: (patch: Pick<SecretStepAnswer, 'outcome' | 'note'>) => void }) {
   const { t } = useI18n();
-  const [note, setNote] = useState(sel.note ?? '');
-  const record = useRecord(lesson, sel);
-  const send = (patch: { outcome?: S.RevealedSelection['outcome']; note?: string | null }) =>
-    onRecord ? onRecord({ selectionId: sel.selectionId, outcome: patch.outcome ?? sel.outcome ?? 'not_assessed', note: patch.note !== undefined ? patch.note : sel.note }) : record(patch);
   const outcomes = ['goal_met', 'still_practising'] as const;
   return (
     <li className="cc-reveal__card" data-testid="secret-reveal-card">
@@ -220,13 +207,13 @@ function RecordCard({ lesson, sel, onRecord }: { lesson: LessonState; sel: Revea
         <span className="cc-reveal__record-label">{t('secret.yourRecord')}</span>
         <div className="cc-row" role="radiogroup" aria-label={t('secret.outcomeFor', { name: sel.student.fullName })}>
           {outcomes.map((o) => (
-            <button key={o} type="button" role="radio" aria-checked={sel.outcome === o} className="cc-reveal__outcome" onClick={() => send({ outcome: o })}>
+            <button key={o} type="button" role="radio" aria-checked={sel.outcome === o} className="cc-reveal__outcome" onClick={() => onRecord({ outcome: o })}>
               {sel.outcome === o ? <IconCheck /> : null}
               <span>{t(`secret.outcome.${o}`)}</span>
             </button>
           ))}
         </div>
-        <TextField label={t('secret.note')} value={note} onChange={setNote} onBlur={() => note !== (sel.note ?? '') && send({ note: note.trim() ? note.trim() : null })} maxLength={300} />
+        <TextField label={t('secret.note')} value={sel.note ?? ''} onChange={(note) => onRecord({ note: note || null })} maxLength={300} />
       </div>
     </li>
   );
@@ -420,17 +407,21 @@ function SecretRecordStep({ lesson, value, onChange }: { lesson: LessonState; va
     return <p className="cc-muted">{st.revealed ? t('common.loading') : t('secret.notRevealedYet')}</p>;
   }
   if (!reveal.selections.length) return <p className="cc-muted">{t('secret.shortfall.none')}</p>;
-  // Late, what the teacher chose in this screen is shown over the saved answers (nothing is sent before Save).
+  const answerFor = (id: string) => value.outcomes?.find((o) => o.selectionId === id);
   const answered = (x: RevealedSelection) => {
-    const o = late ? value.outcomes?.find((y) => y.selectionId === x.selectionId) : undefined;
-    return o ? { ...x, outcome: o.outcome, note: o.note ?? null } : x;
+    const o = answerFor(x.selectionId);
+    return o ? { ...x, outcome: o.outcome ?? x.outcome, note: o.note === undefined ? x.note : o.note } : x;
   };
-  const keep = (o: NonNullable<SecretStepValue['outcomes']>[number]) => onChange({ ...value, outcomes: [...(value.outcomes ?? []).filter((x) => x.selectionId !== o.selectionId), o] });
+  const keep = (sel: RevealedSelection, patch: Pick<SecretStepAnswer, 'outcome' | 'note'>) => {
+    // Retain the revision we saw at the first edit, even after a query refresh or a second edit.
+    const previous = answerFor(sel.selectionId) ?? { selectionId: sel.selectionId, expectedRevision: sel.answerRevision };
+    onChange({ ...value, outcomes: [...(value.outcomes ?? []).filter((x) => x.selectionId !== sel.selectionId), { ...previous, ...patch }] });
+  };
   return (
     <div className="cc-stack cc-reveal" data-testid="secret-records">
       <ul className="cc-reveal__list">
         {reveal.selections.map((sel) => (
-          <RecordCard key={sel.selectionId} lesson={lesson} sel={answered(sel)} onRecord={late ? keep : null} />
+          <RecordCard key={sel.selectionId} sel={answered(sel)} onRecord={(patch) => keep(sel, patch)} />
         ))}
       </ul>
       {late ? <AbsentList reveal={reveal} /> : null}

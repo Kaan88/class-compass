@@ -11,7 +11,7 @@ import { v7 } from 'uuid';
 import { LESSON_AUTO_END_AFTER_MS } from '../../src/shared/lessonLimits.ts';
 import { sweepForgottenLessons } from '../../src/server/modules/lessons/autoEnd.ts';
 import { earnedSecretTurns } from '../../src/server/modules/secret/service.ts';
-import { makeEnv, type Client, type TestEnv } from '../helpers.ts';
+import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { makeToken, Mcp, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 
@@ -250,6 +250,64 @@ describe('Finish later (D-356, LES-3)', () => {
 });
 
 describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)', () => {
+  it.each(['another display', 'overnight'] as const)('keeps an offline display’s pending answer after %s ends the lesson (BC1)', async (endedBy) => {
+    const lessonId = await start({ draw: true });
+    const chosen = await send(s.teacherA, 'secret.reveal', ref(lessonId));
+    const selectionId = chosen.result.selections[0].selectionId as string;
+    const queuedAt = env.clock.t;
+    const steps = { secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Queued private note' }] }, reflection: { rating: 3 } };
+    await lock();
+    if (endedBy === 'overnight') {
+      env.clock.t = Date.parse('2026-11-10T05:00:00Z');
+      sweepForgottenLessons(env.deps);
+      expect(row(lessonId).auto_ended_at).not.toBeNull();
+    } else {
+      const second = new Client(env);
+      await second.login('ayse.teacher');
+      expect((await send(second, 'lesson.end', { ...ref(lessonId), steps: LATER })).ok).toBe(true);
+    }
+    expect(await end(lessonId, steps, { clientTime: queuedAt })).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } });
+    expect(row(lessonId).reflection_json).toBeNull();
+    expect(selections(lessonId).find((x) => x.id === selectionId)).toMatchObject({ outcome: null, note: null });
+    const board = () => ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/secret`));
+    const before = endedBy === 'another display' ? await board() : null;
+    await unlock();
+    expect(await end(lessonId, steps)).toMatchObject({ ok: true, result: { notApplied: [], teacherPart: 'saved' } });
+    expect(selections(lessonId).find((x) => x.id === selectionId)).toMatchObject({ outcome: 'goal_met', note: 'Queued private note' });
+    // Server clock did not tick between the end and the save; late data is still private.
+    if (before) expect(await board()).toEqual(before);
+  });
+
+  it('refuses a stale offline answer whole even though the teacher part is still waiting (BC1)', async () => {
+    const lessonId = await start({ draw: true });
+    const chosen = await send(s.teacherA, 'secret.reveal', ref(lessonId));
+    const selectionId = chosen.result.selections[0].selectionId as string;
+    await end(lessonId, LATER);
+    const second = new Client(env);
+    await second.login('ayse.teacher');
+    const newer = { selectionId, expectedRevision: null, outcome: 'still_practising', note: 'Newer note' };
+    expect((await send(second, 'lesson.end', { ...ref(lessonId), steps: { secretStudents: { outcomes: [newer] }, ...LATER } })).ok).toBe(true);
+    const older = { ...newer, outcome: 'goal_met', note: 'Older note' };
+    expect(await end(lessonId, { secretStudents: { outcomes: [older] }, reflection: { rating: 4 } })).toMatchObject({ ok: false, error: { reason: 'SECRET_ANSWER_CHANGED' } });
+    expect(row(lessonId).reflection_json).toBeNull();
+    expect(selections(lessonId).find((x) => x.id === selectionId)).toMatchObject({ outcome: 'still_practising', note: 'Newer note' });
+  });
+
+  it('refuses the whole teacher part when Secret Students was switched off while it was open (B2)', async () => {
+    const lessonId = await start({ draw: true });
+    await end(lessonId, LATER);
+    const selectionId = selections(lessonId)[0]!.id;
+    const mod = `/api/teacher/contexts/${s.ctxA.id}/modules/secretStudents`;
+    const steps = { secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Keep this draft' }] }, reflection: { rating: 3 } };
+    await ok(s.teacherA.put(mod, { enabled: false }));
+    expect(await save(lessonId, steps)).toMatchObject({ ok: false, error: { reason: 'END_STEP_DISABLED' } });
+    expect(row(lessonId).reflection_json).toBeNull();
+    expect(selections(lessonId)[0]).toMatchObject({ outcome: null, note: null });
+    await ok(s.teacherA.put(mod, { enabled: true }));
+    expect((await save(lessonId, steps)).ok).toBe(true);
+    expect(selections(lessonId)[0]).toMatchObject({ outcome: 'goal_met', note: 'Keep this draft' });
+  });
+
   it('the end still reveals; null never skips that step', async () => {
     const lessonId = await start({ draw: true });
     expect((await end(lessonId, { secretStudents: null, ...LATER })).ok).toBe(true);

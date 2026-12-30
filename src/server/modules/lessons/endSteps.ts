@@ -49,6 +49,8 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
    * (D-356): an end from a second device closes a waiting teacher part only with an answer.
    */
   hasAnswer?: (data: z.infer<S>) => boolean;
+  /** If this answer cannot be applied, refuse the whole save so the outbox retains the draft. */
+  requireApplied?: (data: z.infer<S>) => boolean;
   /**
    * Optional (D-356): what this step asks the TEACHER (End Lesson's second part) can be filled in after the
    * teacher ended the lesson with Finish later. `whole`: the step is the teacher's alone; its input sent as

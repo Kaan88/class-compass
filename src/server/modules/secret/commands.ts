@@ -30,5 +30,6 @@ export const secretEndStep = endLessonStep({
   teacherPart: 'answers',
   canApplyLate: secretCanApplyLate,
   missingEmailStep: missingSecretEmailStep,
-  hasAnswer: (data) => Boolean((data as { outcomes?: unknown[] }).outcomes?.length),
+  hasAnswer: (data) => Boolean(data.outcomes?.length),
+  requireApplied: (data) => Boolean(data.outcomes?.some((o) => o.expectedRevision !== undefined)),
 });

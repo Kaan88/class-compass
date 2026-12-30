@@ -340,6 +340,32 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(queued).toEqual([{ type: 'lesson.end', payload: { contextId: 'ctx-3a', lessonId: 'lesson-1', steps: { secretStudents: {}, lessonGoal: { outcome: 'partly' }, reflection: null } } }]);
     });
 
+    it('keeps a result and unblurred note with Finish later, not separate commands (BC1)', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      const result = { ...reveal.selections[0]!, answerRevision: 'seen-at-first-edit' };
+      queryClient.setQueryData(secretKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [result] } });
+      wrap(locale, <Host lesson={lesson} />);
+      press(m['lesson.toCover']);
+      press(m['lesson.cover.continue']);
+      skew += PRESS_GUARD_MS;
+      const goalMet = screen.getByRole('radio', { name: m['secret.outcome.goal_met'] });
+      fireEvent.click(goalMet);
+      expect(goalMet.getAttribute('aria-checked')).toBe('true');
+      await act(async () => queryClient.setQueryData(secretKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [{ ...result, answerRevision: 'changed-while-open' }] } }));
+      fireEvent.change(within(flow().querySelector('[data-step="secretStudents"]')!).getByLabelText(m['secret.note']), { target: { value: 'Typed offline' } });
+      expect(queued).toEqual([]);
+      press(m['lesson.toClassPart']);
+      press(m['lesson.toCover']);
+      expect(flow().innerHTML).not.toContain('Typed offline');
+      press(m['lesson.cover.later']);
+      await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
+      expect(queued[0]!.payload.steps).toMatchObject({
+        secretStudents: { outcomes: [{ selectionId: 'sel-1', expectedRevision: 'seen-at-first-edit', outcome: 'goal_met', note: 'Typed offline' }] },
+        reflection: null,
+      });
+    });
+
     it('the teacher area offers the teacher part only, until when, and saves it with the same command', async () => {
       const lesson = lessonWith(ALL, { status: 'ended', endedAt });
       queryClient.setQueryData(lessonFillInKey('lesson-1'), { state: state(lesson), contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, timezone: tz, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), notAvailable: [], teacherPartOnly: true });
@@ -356,7 +382,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
       const steps = queued[0]!.payload.steps;
       expect(steps.reflection).toEqual({ rating: 3, note: null });
-      expect(steps.secretStudents).toEqual({ outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: null }] });
+      expect(steps.secretStudents).toEqual({ outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met' }] });
       expect(queued[0]!.payload.fillIn).toBe(true);
       // Sent at last and refused, because the screen was locked by then: the reason and the answers, not "saved".
       expect(await screen.findByTestId('lesson-fill-in-queued')).toBeTruthy();
@@ -391,7 +417,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         await waitFor(() => expect(queued).toHaveLength(1));
         expect(queued[0]!.payload).toEqual({
           contextId: 'ctx-3a', lessonId: 'lesson-1', fillIn: true,
-          steps: { secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met', note: null }] }, lessonGoal: { outcome: 'partly' }, reflection: { rating: 3, note: null } },
+          steps: { secretStudents: { outcomes: [{ selectionId: 'sel-1', outcome: 'goal_met' }] }, lessonGoal: { outcome: 'partly' }, reflection: { rating: 3, note: null } },
         });
         await act(async () => {
           await Promise.resolve();

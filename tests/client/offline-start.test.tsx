@@ -219,6 +219,22 @@ describe('a lesson end that waits (review of S26b, D-190)', () => {
     });
   }
 
+  it('after a reload, a waiting Finish later keeps its Secret Student answers out of the DOM until sent (BC1)', async () => {
+    const steps = { secretStudents: { outcomes: [{ selectionId: 'pick', expectedRevision: null, outcome: 'goal_met', note: 'Private offline note' }] }, reflection: null };
+    const waiting = { ...endOp(), payload: { contextId: 'ctx1', lessonId: 'l1', steps } };
+    ops = [waiting];
+    resetStatus({ online: false, pending: 1 });
+    const takenBack = vi.fn();
+    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={takenBack} />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
+    expect(screen.getByTestId('inline-confirm').textContent).toContain(en['lesson.queuedEnd.dropQuestion']);
+    expect(document.body.innerHTML).not.toContain('Private offline note');
+    expect(ops).toEqual([waiting]);
+    expect(takenBack).not.toHaveBeenCalled();
+    expect(dismissed).toEqual([]);
+  });
+
   it('after a reload without a reflection there is no question, and the class part comes back', async () => {
     for (const reflection of [null, { rating: null, note: null }]) {
       dismissed.length = 0;

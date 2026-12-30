@@ -17,16 +17,16 @@
  * sealed (live), revealed and unrevealed_abandoned (D-010). Not counted: withdrawn_absent,
  * withdrawn_redraw and legacy withdrawn_cancelled: the student never had the turn (D-360).
  */
-import { and, asc, eq, getTableName, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableName, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isAway } from '../../../domain/attendance.ts';
 import { pickFair, seededRank } from '../../../domain/rotation.ts';
 import type * as C from '../../../shared/contracts/secret.ts';
-import { SECRET_DEFAULT_COUNT, SECRET_MAX_COUNT, type RevealedSelection, type SecretDrawResult, type SecretLessonState, type SecretReveal } from '../../../shared/contracts/secret.ts';
+import { SECRET_DEFAULT_COUNT, SECRET_MAX_COUNT, type RevealedSelection, type SecretDrawResult, type SecretLessonState, type SecretReveal, type SecretStepAnswer } from '../../../shared/contracts/secret.ts';
 import { initials, sortByName } from '../../../shared/text/turkish.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { lessons, secretRounds, secretSelections, students, teachingContexts } from '../../db/schema.ts';
+import { auditEvents, lessons, secretRounds, secretSelections, students, teachingContexts } from '../../db/schema.ts';
 import { emitStudentActivity } from '../../lib/activity.ts';
 import { audit } from '../../lib/audit.ts';
 import type { CommandMeta } from '../../lib/commands.ts';
@@ -308,6 +308,15 @@ const selectionDto = (s: SelectionRow, st: StudentRow): RevealedSelection => ({
   replacedSelectionId: s.replacedSelectionId,
 });
 
+/** The last write in audit order, even when two edits have the same timestamp (D-058). */
+function latestAnswer(db: Db, selectionId: string) {
+  return db.select({ id: auditEvents.id, late: sql<number | null>`json_extract(${auditEvents.afterJson}, '$.late')` })
+    .from(auditEvents)
+    .where(and(eq(auditEvents.entity, 'secret_selection'), eq(auditEvents.entityId, selectionId), eq(auditEvents.action, 'secret.outcome'),
+      sql`json_type(${auditEvents.afterJson}, '$.answerChanged') is not 'false'`))
+    .orderBy(desc(sql`audit_events.rowid`)).get();
+}
+
 /**
  * Names of a REVEALED round. Callers must have checked `revealedAt`. `recordedUntil` (D-356, the classroom read):
  * a result and note recorded after that moment were written in the teacher area and are left out.
@@ -324,7 +333,11 @@ function revealDto(db: Db, round: RoundRow, recordedUntil: number | null = null)
     revealedAt: round.revealedAt ?? 0,
     selections: shown.map((s) => {
       const dto = selectionDto(s, byId.get(s.studentId)!);
-      return recordedUntil !== null && s.updatedAt > recordedUntil ? { ...dto, outcome: null, note: null } : dto;
+      const answer = latestAnswer(db, s.id);
+      if (recordedUntil !== null) {
+        return s.updatedAt > recordedUntil || answer?.late === 1 ? { ...dto, outcome: null, note: null } : dto;
+      }
+      return { ...dto, answerRevision: answer?.id ?? null };
     }),
     absent: sels
       .filter((s) => s.status === 'withdrawn_absent')
@@ -421,20 +434,25 @@ export function mayFillInSecret(ctx: RequestContext, lesson: LessonRow): boolean
   return Boolean(ctx.session) && isPinUnlocked(ctx.session!, ctx.now()) && canFillIn(ctx.db, lesson, ctx.now());
 }
 
-function applyOutcome(ctx: RequestContext, round: RoundRow, o: { selectionId: string; outcome: SelectionRow['outcome'] & string; note?: string | null | undefined; celebration?: boolean | undefined }, opId: string | null, late: boolean) {
+function applyOutcome(ctx: RequestContext, round: RoundRow, o: SecretStepAnswer, opId: string | null, late: boolean, bundled = false) {
   const sel = ctx.db.select().from(secretSelections).where(eq(secretSelections.id, o.selectionId)).get();
   if (!sel || sel.roundId !== round.id || sel.status !== 'revealed') throw new AppError('CONFLICT', 'This secret student is not part of the revealed round', { reason: 'SECRET_SELECTION_UNKNOWN' });
   const note = o.note === undefined ? sel.note : o.note?.trim() ? o.note.trim() : null;
   const celebration = o.celebration ?? sel.celebration;
   // An answer that changes nothing writes nothing (no audit row, no activity, no new `updatedAt`): a late Save that repeats what a
   // command already recorded, or a second device with the same answer, is not a second record (S42 third pass, D-230).
-  if (sel.outcome === o.outcome && sel.note === note && sel.celebration === celebration) return;
+  const outcome = o.outcome ?? sel.outcome;
+  if (sel.outcome === outcome && sel.note === note && sel.celebration === celebration) return;
+  const stale = o.expectedRevision !== undefined
+    ? o.expectedRevision !== (latestAnswer(ctx.db, sel.id)?.id ?? null)
+    : bundled && late && (sel.outcome !== null || sel.note !== null);
+  if (stale) throw new AppError('CONFLICT', 'Another save changed this answer', { reason: 'SECRET_ANSWER_CHANGED' });
   const now = ctx.now();
-  ctx.db.update(secretSelections).set({ outcome: o.outcome, note, celebration, outcomeBy: requireUser(ctx).id, updatedAt: now }).where(eq(secretSelections.id, sel.id)).run();
+  ctx.db.update(secretSelections).set({ outcome, note, celebration, outcomeBy: requireUser(ctx).id, updatedAt: now }).where(eq(secretSelections.id, sel.id)).run();
   audit(
     ctx.db,
     ctx.actor,
-    { action: 'secret.outcome', entity: 'secret_selection', entityId: sel.id, before: { studentId: sel.studentId, outcome: sel.outcome, celebration: sel.celebration }, after: { studentId: sel.studentId, outcome: o.outcome, celebration, noted: note !== null }, opId },
+    { action: 'secret.outcome', entity: 'secret_selection', entityId: sel.id, before: { studentId: sel.studentId, outcome: sel.outcome, celebration: sel.celebration }, after: { studentId: sel.studentId, outcome, celebration, noted: note !== null, ...(outcome === sel.outcome && note === sel.note ? { answerChanged: false } : {}), ...(late ? { late: true } : {}) }, opId },
     now,
   );
   // After the reveal only (the selection is 'revealed'): achievements may count the earned turn (S13c).
@@ -463,7 +481,7 @@ export function isLateSecretRound(lesson: Pick<LessonRow, 'wasAutoEnded' | 'auto
  */
 export function earnedSecretTurns(db: Db, studentId: string, contextId: string): Array<{ at: number; late: boolean }> {
   return db
-    .select({ at: secretSelections.updatedAt, outcome: secretSelections.outcome, lesson: lessons, revealedAt: secretRounds.revealedAt })
+    .select({ id: secretSelections.id, at: secretSelections.updatedAt, outcome: secretSelections.outcome, lesson: lessons, revealedAt: secretRounds.revealedAt })
     .from(secretSelections)
     .innerJoin(secretRounds, eq(secretRounds.id, secretSelections.roundId))
     .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
@@ -471,7 +489,7 @@ export function earnedSecretTurns(db: Db, studentId: string, contextId: string):
     .all()
     .filter((r) => r.outcome === 'goal_met')
     // A result recorded after the lesson ended (the teacher part filled in later, D-356) was never seen by the class either.
-    .map((r) => ({ at: r.at, late: isLateSecretRound(r.lesson, { revealedAt: r.revealedAt }) || (r.lesson.endedAt !== null && r.at > r.lesson.endedAt) }));
+    .map((r) => ({ at: r.at, late: isLateSecretRound(r.lesson, { revealedAt: r.revealedAt }) || (r.lesson.endedAt !== null && (r.at > r.lesson.endedAt || latestAnswer(db, r.id)?.late === 1)) }));
 }
 
 /** 'secret.recordOutcome' (SEC-5): Goal met / Still practising (/ not assessed), optional note and celebration. */
@@ -497,14 +515,16 @@ export function recordOutcome(ctx: RequestContext, p: P<'secret.recordOutcome'>,
  */
 export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<typeof C.SecretEndStepInput>): void {
   const round = liveRound(ctx.db, lesson.id);
-  if (!round) return;
-  if (lesson.status === 'active') {
-    const revealed = revealRound(ctx, round, null, false);
-    for (const o of data.outcomes ?? []) applyOutcome(ctx, revealed, o, null, false);
+  const late = lesson.status !== 'active';
+  if (!round || (late && !round.revealedAt)) {
+    if (data.outcomes?.some((o) => o.expectedRevision !== undefined)) {
+      throw new AppError('CONFLICT', 'The answered round is not available', { reason: 'END_STEP_UNAVAILABLE' });
+    }
     return;
   }
-  if (!mayFillInSecret(ctx, lesson) || !round.revealedAt) return;
-  for (const o of data.outcomes ?? []) applyOutcome(ctx, round, o, null, true);
+  if (late && !mayFillInSecret(ctx, lesson)) return;
+  const revealed = late ? round : revealRound(ctx, round, null, false);
+  for (const o of data.outcomes ?? []) applyOutcome(ctx, revealed, o, null, late, true);
 }
 
 /**

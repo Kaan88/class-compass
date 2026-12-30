@@ -4,6 +4,9 @@ import type { StaffMessages } from './en.ts';
 export const tr = {
   'app.name': 'Sınıf Pusulası',
   'common.save': 'Kaydet',
+  'error.END_STEP_DISABLED': 'Yanıt verdiğiniz bir adım kapatıldığı için hiçbir şey kaydedilmedi. Yanıtlarınız silinmedi.',
+  'error.END_STEP_UNAVAILABLE': 'Yanıt verdiğiniz bir adım artık kullanılamadığı için hiçbir şey kaydedilmedi. Yanıtlarınız silinmedi.',
+  'error.SECRET_ANSWER_CHANGED': 'Bir Gizli Öğrenci yanıtı başka bir ekranda değiştiği için hiçbir şey kaydedilmedi. Yanıtlarınız silinmedi.',
   'common.back': 'Geri',
   'auth.signIn': 'Giriş yap',
   'auth.signOut': 'Çıkış yap',

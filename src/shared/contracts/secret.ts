@@ -44,6 +44,8 @@ export const RevealedSelection = z.object({
   student: RevealStudent,
   outcome: SecretOutcome.nullable(),
   note: z.string().nullable(),
+  /** Last outcome write, null before the first. Never exposed for a classroom-hidden answer. */
+  answerRevision: z.string().nullable().optional(),
   celebration: z.boolean(),
   /** Set when this student replaced a chosen student who was marked absent (D-007). */
   replacedSelectionId: z.string().nullable(),
@@ -85,10 +87,17 @@ export type SecretCommandPayload<T extends SecretCommandType> = z.input<(typeof 
 /** End Lesson step input (key 'secretStudents'): outcomes may also be sent here; the step reveals if needed. */
 export const SecretEndStepInput = z.object({
   outcomes: z
-    .array(z.object({ selectionId: Id, outcome: SecretOutcome, note: z.string().trim().max(300).nullable().optional(), celebration: z.boolean().optional() }))
+    .array(z.object({
+      selectionId: Id,
+      outcome: SecretOutcome.optional(),
+      note: z.string().trim().max(300).nullable().optional(),
+      celebration: z.boolean().optional(),
+      expectedRevision: z.string().nullable().optional(),
+    }))
     .max(50)
     .optional(),
 });
+export type SecretStepAnswer = NonNullable<z.infer<typeof SecretEndStepInput>['outcomes']>[number];
 
 /**
  * Today's reveal of a lesson, for the End Lesson screen after a refresh and the summary (classroom).

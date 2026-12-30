@@ -303,7 +303,8 @@ export function EndLessonFlow({
     }
   };
   // A refusal with a reason of its own (the fill-in window closed, S37; ended on another device) says so; anything else as before.
-  const refusedText = refused === null ? null : (late || !live) && hasMessage(`error.${refused}`) ? t(`error.${refused}` as MessageKey) : t('lesson.endFailed');
+  const draftRefusals = ['END_STEP_DISABLED', 'END_STEP_UNAVAILABLE', 'SECRET_ANSWER_CHANGED'];
+  const refusedText = refused === null ? null : (late || !live || draftRefusals.includes(refused)) && hasMessage(`error.${refused}`) ? t(`error.${refused}` as MessageKey) : t('lesson.endFailed');
   // The reason and its button whole in view, above the pinned buttons.
   const refusedBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
