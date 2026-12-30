@@ -70,7 +70,7 @@ export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(['can', 'will', 'm
  * Turkish case endings written straight after a name without the apostrophe ("Elifin", "Elife",
  * "Elifte"), already folded (ı→i, ü→u): genitive, accusative, dative, locative, ablative, instrumental.
  */
-const SUFFIX = '(?:n?[iu]n|y?[iu]|y?[ea]|[dt][ea]n?|y?l[ea])';
+export const SUFFIX = '(?:n?[iu]n|y?[iu]|y?[ea]|[dt][ea]n?|y?l[ea])';
 /** A student number in text: four or more digits on its own, or any length next to "no", "nr", "#", "numara", "number". */
 const NUMBER_WORD_BEFORE = /(?:(?<![\p{L}\p{N}])(?:no|nr)\.?|(?<![\p{L}\p{N}])numara(?:s[iı])?|(?<![\p{L}\p{N}])number|#)\s*:?\s*$/iu;
 const NUMBER_WORD_AFTER = /^\s*(?:numaral[iı]|numara|nolu|no(?![\p{L}\p{N}]))/iu;

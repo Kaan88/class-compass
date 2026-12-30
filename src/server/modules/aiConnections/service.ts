@@ -638,8 +638,8 @@ export function reservePictures(ctx: RequestContext, opts: { count?: number; bui
 }
 
 /**
- * Gives reserved pictures back (a call that never reached the provider, or one it refused with an HTTP
- * status), on the local `day` they were counted on (`reservePictures` returns it): a call reserved before
+ * Gives back a picture only when it could not have been charged, on the local `day` it was counted on
+ * (`reservePictures` returns it): a call reserved before
  * midnight and refused after it must not lower the next day's count.
  */
 export function refundPictures(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string, day: string, count = 1) {
@@ -647,8 +647,8 @@ export function refundPictures(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: 
 }
 
 /**
- * Whether a failed picture call may have cost money: it reached the provider and was not refused with
- * an HTTP status (a timeout, a cut answer, a filter that stopped the picture after it began). Anything
- * that is not an `AiCallError` counts as charged (the safe side).
+ * A sent call may have been charged even if a timeout, an incomplete answer or a server error
+ * prevented the picture from reaching us. Unknown exceptions cannot establish a refusal either.
  */
-export const mayHaveCharged = (e: unknown) => !(e instanceof AiCallError) || (e.sent && e.httpStatus === null);
+export const mayHaveCharged = (e: unknown) => !(e instanceof AiCallError) ||
+  (e.sent && (e.httpStatus === null || e.httpStatus === 408 || e.httpStatus >= 500));

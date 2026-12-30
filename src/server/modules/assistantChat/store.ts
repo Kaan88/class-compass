@@ -9,7 +9,8 @@ import type { AiEffort } from '../../../shared/aiConnections.ts';
 import { ASSISTANT_CHATS_MAX, ASSISTANT_NOTES, type AssistantNote } from '../../../shared/assistantChat.ts';
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import type { AssistantChangeLine } from '../../../shared/contracts/assistantChat.ts';
-import { pickText } from '../../lib/i18n.ts';
+import { pickText, translate } from '../../lib/i18n.ts';
+import { BUILD_PICTURES } from '../../../shared/contracts/themeBuilds.ts';
 import type { LocalizedTextValue as LocalizedText } from '../../../shared/contracts/define.ts';
 import { DEFAULT_GOAL_OUTCOMES } from '../../../shared/contracts/goals.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -26,6 +27,7 @@ import {
   skillCategories,
   subjects,
   teachingContexts,
+  themeBuilds,
   type AssistantAttachmentJson,
   type AssistantToolCallJson,
   type HomeworkStatusJson,
@@ -397,6 +399,25 @@ export function resolveAttachmentArgs(db: Db, chatId: string, toolName: string, 
   return { ok: true, args: { ...rest, package: file.text } };
 }
 
+/** Use the page’s picture labels; a card is not a display of tool arguments or IDs. */
+function picturePlanLines(look: CardLookup, plan: NonNullable<AssistantToolCallJson['picturePlan']>): AssistantChangeLine[] {
+  const name = plan.name ?? look.database.select({ pkg: themeBuilds.packageJson }).from(themeBuilds).where(eq(themeBuilds.id, plan.id)).get()?.pkg.name;
+  const label = (id: string) => {
+    if (!BUILD_PICTURES.includes(id)) return '—';
+    const sprite = /\.(\d+)$/u.exec(id);
+    return translate(look.locale, `themes.build.picture.${sprite ? id.slice(0, sprite.index) : id}`, { number: Number(sprite?.[1] ?? 0) + 1 });
+  };
+  const out = [
+    name ? line('themeName', 'name', pickText(name, look.locale)) : line('themeName', 'missing'),
+    line('pictures', 'list', '', plan.pictures.map(label)),
+  ];
+  const missing = plan.shown?.filter((p) => p.reference === 'missing').map((p) => label(p.id));
+  if (missing?.length) out.push(line('pictureNoReference', 'list', '', missing));
+  const prompts = plan.shown?.flatMap((p) => p.prompt ? [`${label(p.id)}: ${p.prompt}`] : []);
+  if (prompts?.length) out.push(line('picturePrompts', 'list', '', prompts));
+  return out;
+}
+
 /** A stored call as the browser sees it (`result`: its tool row, when it ran; `writtenAt`: its message's time, for a stored chat). */
 export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantToolCallJson, result: MessageRow | undefined, chatId: string, writtenAt?: number): CallView {
   const tool = assistantToolByName(look.role, call.name);
@@ -407,8 +428,9 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
   const parsed = tool && !readOnly && resolved?.ok ? parseAssistantArgs(tool, resolved.args, p) : null;
   const args = parsed?.ok && isRecord(parsed.data) ? parsed.data : call.arguments;
   const plan = tool?.name === THEME_BUILD_MAKE ? call.picturePlan : undefined;
-  const shownArgs = plan ? { id: plan.id, pictures: plan.pictures } : args;
-  const changes = readOnly || call.state === 'refused' ? [] : changeLines(look, call.name, shownArgs, writtenAt);
+  const changes = readOnly || call.state === 'refused' ? [] : call.name === THEME_BUILD_MAKE
+    ? plan ? picturePlanLines(look, plan) : []
+    : changeLines(look, call.name, args, writtenAt);
   const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments;
   let path: string | undefined;
   if (tool?.name.startsWith('theme_build_') && result && !result.isError && result.content.startsWith(RESULT_PREFIX)) {

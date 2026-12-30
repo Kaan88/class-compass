@@ -45,7 +45,8 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   fake.override = (r) => {
     if (r.path.includes('/images/')) {
       const text = r.raw.toString('latin1');
-      fake.picture = text.includes('Isolate on a transparent background') ? cutout : text.includes('1536x1024') ? wide : tile;
+      const transparent = r.body?.background === 'transparent' || text.includes('name="background"\r\n\r\ntransparent');
+      fake.picture = transparent ? cutout : text.includes('1536x1024') ? wide : tile;
     }
     return false;
   };
@@ -57,7 +58,7 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   let b: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds', { source, texts: { mascot: 'a small red fox', scene: 'a quiet meadow', style: 'soft cut paper' } }));
   const at = `/api/admin/theme-builds/${b.id}`;
   const paid = BUILD_PICTURES.filter((id) => !DERIVED_PICTURES.includes(id));
-  await ok(s.admin.post(`${at}/make`, { pictures: paid, opId: randomUUID() }));
+  await ok(s.admin.post(`${at}/make`, { pictures: paid, opId: randomUUID(), version: b.version, maker: b.maker }));
   b = await vi.waitFor(async () => {
     const now: ThemeBuild = await ok(s.admin.get(at));
     expect(now.working).toBe(0);
@@ -108,26 +109,41 @@ it('leaves out own grounds that fail contrast and saves the dark draft', async (
   const base = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
   const docs = fs.readFileSync(new URL('../../docs/THEMING.md', import.meta.url), 'utf8').replace(/\r\n/gu, '\n');
   const dark = JSON.parse(/<!-- dark palette[^>]*-->\s*```json\n([\s\S]*?)\n```/u.exec(docs)![1]!);
-  const source = JSON.stringify({ ...base, key: 'dark-build', scheme: 'dark', colors: { ...base.colors, ...dark } });
-  const b: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds', { source, texts: { mascot: 'a fox', scene: 'a meadow', style: 'cut paper' } }));
+  const source = JSON.stringify({
+    ...base, key: 'dark-build', scheme: 'dark', patternOpacity: 0.15,
+    colors: { ...base.colors, ...dark, 'text-muted': '#929fae' },
+  });
+  let b: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds', {
+    source: JSON.stringify({ ...base, key: 'dark-build' }), texts: { mascot: 'a fox', scene: 'a meadow', style: 'cut paper' },
+  }));
   const at = `/api/admin/theme-builds/${b.id}`;
   const light = await svg(1536, 1024, '<rect width="1536" height="1024" fill="#ffffff"/>');
   fake.picture = light;
-  await ok(s.admin.post(`${at}/make`, { pictures: ['texture', 'topBand'], opId: randomUUID(), version: b.version }));
+  // A picture already made for the light look must still be validated if the look changes to dark.
+  await ok(s.admin.post(`${at}/make`, { pictures: ['pattern', 'texture', 'topBand'], opId: randomUUID(), version: b.version, maker: b.maker }));
   const ready = await vi.waitFor(async () => {
     const now: ThemeBuild = await ok(s.admin.get(at));
     expect(now.working).toBe(0);
     return now;
   });
-  expect(ready.pictures.filter((p) => p.state === 'ready').map((p) => p.id)).toEqual(['texture', 'topBand']);
+  expect(ready.pictures.filter((p) => p.state === 'ready').map((p) => p.id)).toEqual(['pattern', 'texture', 'topBand']);
+  b = await ok(s.admin.patch(at, { source }));
+  const before = fake.requests.length;
+  const refused = await s.admin.post(`${at}/make`, { pictures: ['texture'], opId: randomUUID(), version: b.version, maker: b.maker });
+  expect(refused.status).toBe(400);
+  expect(refused.body).toMatchObject({ error: { details: { reason: 'BUILD_PICTURE_NOT_OFFERED' } } });
+  expect(fake.requests).toHaveLength(before);
+  expect(b.total).toBe(BUILD_PICTURES.length - 1);
+  expect(b.ready).toBe(2);
   const { theme, report } = await ok(s.admin.post(`${at}/save`));
   expect(report.errors).toEqual([]);
   expect(report.warnings.filter((issue: { code: string }) => issue.code === 'BUILD_GROUND_LEFT_OUT').map((issue: { path: string }) => issue.path))
-    .toEqual(['pictures.topBand', 'pictures.texture']);
+    .toEqual(['pictures.topBand', 'pictures.pattern', 'pictures.texture']);
   expect(theme).toMatchObject({ status: 'draft' });
   const saved = (await ok(s.admin.get('/api/admin/themes/dark-build'))).package;
   expect(saved).not.toHaveProperty('bandColor');
   expect(saved.pictures).not.toHaveProperty('texture');
+  expect(saved.pictures).not.toHaveProperty('pattern');
   expect(saved.pictures.topBand).toEqual({ from: base.base });
   expect(env.db.select().from(themeAssets).all()).toEqual([]);
 });

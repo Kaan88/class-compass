@@ -26,10 +26,11 @@ import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
 import { audit } from '../../src/server/lib/audit.ts';
 import { AppError } from '../../src/server/lib/errors.ts';
-import { changeLines } from '../../src/server/modules/assistantChat/store.ts';
+import { callView, CardLookup, changeLines } from '../../src/server/modules/assistantChat/store.ts';
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
 import * as aiHttp from '../../src/server/modules/aiConnections/http.ts';
+import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
 import { themeBuildPath } from '../../src/shared/contracts/themeBuilds.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
 import '../../src/shared/i18n/areas/assistantChat.ts';
@@ -182,6 +183,25 @@ describe('the scope rule (D-196)', () => {
 });
 
 describe('S62 picture cards (THM-10, THM-11)', () => {
+  it('excludes No picture and dark texture from named and missing groups, but keeps automatic base slots', async () => {
+    const builds = mockThemeBuildEndpoints();
+    try {
+      const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+      const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+      const envOf = { app: env.app, ctx };
+      builds.b.package.scheme = 'dark';
+      builds.b.pictures.find((p) => p.id === 'texture')!.state = 'empty';
+      builds.b.pictures.find((p) => p.id === 'topBand')!.choice = 'none';
+      expect((await prepareThemeBuildMake(envOf, { id: BUILD_ID, group: 'backgrounds' })).pictures).toEqual(['pattern']);
+      expect((await prepareThemeBuildMake(envOf, { id: BUILD_ID, group: 'missing' })).pictures).toEqual(['pattern', 'scene.back']);
+      expect((await prepareThemeBuildMake(envOf, { id: BUILD_ID, pictures: ['topBand'] })).pictures).toEqual(['topBand']);
+      await expect(prepareThemeBuildMake(envOf, { id: BUILD_ID, pictures: ['texture'] })).rejects.toThrow('not offered');
+      expect(builds.make).not.toHaveBeenCalled();
+    } finally {
+      builds.restore();
+    }
+  });
+
   it('freezes the exact count, queues only on Yes and keeps the same operation ID for a replay', async () => {
     const builds = mockThemeBuildEndpoints();
     try {
@@ -199,7 +219,9 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         expect(endOf(evs).end).toBe('awaiting');
         const card = evs.find((e) => e.call?.id === 'make-pics');
         expect(card.call).toMatchObject({ pictureCount: 2, state: 'pending', pictureLeft: builds.b.left });
-        expect(card.call.changes.find((l: { key: string }) => l.key === 'pictures').items).toEqual(['pattern', 'topBand']);
+        expect(card.call.changes).toContainEqual(expect.objectContaining({ key: 'themeName', value: 'Test Fox' }));
+        expect(card.call.changes).toContainEqual(expect.objectContaining({ key: 'pictures', items: ['Background pattern', 'Top bar picture'] }));
+        expect(JSON.stringify(card.call.changes)).not.toContain(BUILD_ID);
         expect(translate('en', 'assistantChat.card.pictureCost', { count: card.call.pictureCount })).toBe('2 pictures will be made. The school pays for each picture.');
         expect(translate('tr', 'assistantChat.card.pictureCost', { count: card.call.pictureCount })).toBe('2 resim oluşturulacak. Okul her resim için ücret öder.');
         const row = env.db.select().from(assistantMessages).where(eq(assistantMessages.id, card.messageId)).get()!;
@@ -210,7 +232,7 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         const url = `${API}/chats/${chat.id}/messages/${card.messageId}/calls/make-pics`;
         expect((await s.teacherA.post(url, { approve: true })).status).toBe(404);
         await events(s.admin, (await ok(s.admin.post(url, { approve: true }))).runId);
-        expect(builds.make).toHaveBeenCalledExactlyOnceWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: plan.version });
+        expect(builds.make).toHaveBeenCalledExactlyOnceWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: plan.version, maker: plan.maker });
         const answer = await ok(s.admin.get(`${API}/chats/${chat.id}`));
         expect(answer.messages.flatMap((m: any) => m.calls).find((c: any) => c.id === 'make-pics')).toMatchObject({ themeBuildPath: themeBuildPath(BUILD_ID) });
         const sent = JSON.stringify(lastToolResult(seen[1]!.body));
@@ -224,12 +246,35 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         const toolEnv = { app: env.app, ctx: { user } as Parameters<typeof runAssistantTool>[0]['ctx'], picturePlan: plan };
         expect((await runAssistantTool(toolEnv, tool, args, p)).isError).toBe(false);
         expect(builds.make.mock.calls.map(([req]) => req.opId)).toEqual([plan.opId, plan.opId]);
-        builds.make.mockImplementationOnce(() => { throw new AppError('CONFLICT', 'Reload', { reason: 'BUILD_CHANGED' }); });
-        const stale = await runAssistantTool(toolEnv, tool, args, p);
-        expect(stale.isError).toBe(true);
-        expect(stale.content).toContain('BUILD_CHANGED');
-        expect(stale.content).toContain('No new pictures were queued.');
-        expect(builds.make).toHaveBeenLastCalledWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: plan.version });
+        const turkish = callView(p, new CardLookup(env.db, { ...user, locale: 'tr' }, p), row.toolCallsJson![0]!, undefined, chat.id);
+        expect(turkish.changes).toContainEqual(expect.objectContaining({ key: 'themeName', value: 'Deneme Tilkisi' }));
+        expect(turkish.changes).toContainEqual(expect.objectContaining({ key: 'pictures', items: ['Arka plan deseni', 'Üst çubuk resmi'] }));
+        const attempt = () => runAssistantTool(toolEnv, tool, args, p);
+        const conflict = () => builds.make.mockImplementationOnce(() => { throw new AppError('CONFLICT', 'Reload', { reason: 'BUILD_CHANGED' }); });
+        builds.b.version++;
+        conflict();
+        expect((await attempt()).isError).toBe(false);
+        expect(builds.make).toHaveBeenLastCalledWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: builds.b.version, maker: plan.maker });
+
+        const changed = builds.b.pictures.find((slot) => slot.id === 'pattern')!;
+        for (const [edit, reason] of [
+          [{ prompt: 'A changed request' }, 'BUILD_CHANGED'],
+          [{ state: 'ready' }, 'BUILD_CHANGED'],
+          [{ id: 'texture' }, 'BUILD_CHANGED'],
+          [{ maker: 'another-maker' }, 'BUILD_MAKER_CHANGED'],
+          [{ left: { ...builds.b.left, today: 1 } }, 'BUILD_LIMIT_CHANGED'],
+        ] as const) {
+          const restore = { ...changed }, restoreBuild = { maker: builds.b.maker, left: builds.b.left };
+          if ('maker' in edit || 'left' in edit) Object.assign(builds.b, edit); else Object.assign(changed, edit);
+          conflict();
+          const calls = builds.make.mock.calls.length;
+          const stale = await attempt();
+          expect(stale.isError).toBe(true);
+          expect(stale.content).toContain(reason);
+          expect(builds.make.mock.calls).toHaveLength(calls + 1);
+          Object.assign(changed, restore);
+          Object.assign(builds.b, restoreBuild);
+        }
         const status = assistantTools('admin').find((t) => t.name === 'theme_build_status')!;
         for (const failure of ['keyRejected', 'rateLimited', 'badModel'] as const) {
           builds.b.pictures.find((p) => p.id === 'topBand')!.failure = failure;

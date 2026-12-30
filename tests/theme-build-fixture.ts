@@ -16,20 +16,20 @@ export function mockThemeBuildEndpoints() {
   const b: B.ThemeBuild = {
     id: BUILD_ID, key: 'test-fox', name: { en: 'Test Fox', tr: 'Deneme Tilkisi' },
     version: 7, ready: 1, working: 1, total: 6, savedRevision: null, createdAt: 0, updatedAt: 0,
-    package: { key: 'test-fox', format: 'fixture', version: 1, bytes: BYTE_MARKER, url: PICTURE_URL_MARKER },
+    package: { key: 'test-fox', scheme: 'light', format: 'fixture', version: 1, bytes: BYTE_MARKER, url: PICTURE_URL_MARKER },
     texts: { ...BUILD_TEXTS },
     pictures: [
-      { id: 'mascot.idle', state: 'ready', choice: 'own', sha: SHA_MARKER, origin: 'uploaded', failure: null, note: '', prompt: PICTURE_URL_MARKER, attempts: 0 },
-      { id: 'pattern', state: 'empty', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, attempts: 0 },
-      { id: 'texture', state: 'making', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, attempts: 1 },
-      { id: 'topBand', state: 'failed', choice: 'base', sha: null, origin: null, failure: 'uncertain', note: BYTE_MARKER, prompt: null, attempts: 1 },
-      { id: 'scene.strip', state: 'empty', choice: 'base', sha: null, origin: 'derived', failure: null, note: '', prompt: null, attempts: 0 },
-      { id: 'scene.back', state: 'empty', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, attempts: 0 },
+      { id: 'mascot.idle', state: 'ready', choice: 'own', sha: SHA_MARKER, origin: 'uploaded', failure: null, note: '', prompt: PICTURE_URL_MARKER, reference: null, attempts: 0 },
+      { id: 'pattern', state: 'empty', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, reference: null, attempts: 0 },
+      { id: 'texture', state: 'making', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, reference: null, attempts: 1 },
+      { id: 'topBand', state: 'failed', choice: 'base', sha: null, origin: null, failure: 'uncertain', note: BYTE_MARKER, prompt: null, reference: null, attempts: 1 },
+      { id: 'scene.strip', state: 'empty', choice: 'base', sha: null, origin: 'derived', failure: null, note: '', prompt: null, reference: null, attempts: 0 },
+      { id: 'scene.back', state: 'empty', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, reference: null, attempts: 0 },
     ],
-    used: 3, limit: 20, left: { today: 17, month: 147, build: 17 }, bandColor: null,
+    used: 3, limit: 20, maker: 'opaque-picture-maker', left: { today: 17, month: 147, build: 17 }, bandColor: null,
   };
   let notReady: 'noConnection' | 'notReady' | 'notTested' | null = null;
-  const make = vi.fn<(input: { id: string; opId: string; pictures: string[]; version?: number }) => B.ThemeBuild>(() => b);
+  const make = vi.fn<(input: { id: string; opId: string; pictures: string[]; version: number; maker: string }) => B.ThemeBuild>(() => b);
   const create = vi.fn((input: { texts: B.BuildTexts }) => {
     if (input.texts.mascot.includes('Fictionalname')) throw new AppError('VALIDATION', `NAME_IN_PROMPT: Fictionalname ${PICTURE_URL_MARKER}`, { reason: 'NAME_IN_PROMPT' });
     return b;

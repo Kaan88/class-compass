@@ -495,6 +495,9 @@ const buildErrors = {
   THEME_INVALID: 'The theme package is invalid. Use validate_theme to find the problems.',
   BUILD_PICTURE_DERIVED: 'This picture is derived from another one and cannot be made on its own.',
   BUILD_CHANGED: 'The build changed after the card was shown. No new pictures were queued. Check the page and propose a new card if requested.',
+  BUILD_MAKER_CHANGED: 'The picture connection or model changed. No pictures were queued. Check the page and show a new card if requested.',
+  BUILD_TEXTS_CHANGED: 'The build texts changed elsewhere. Reload them before making edits.',
+  BUILD_PICTURE_NOT_OFFERED: 'That picture is not offered for this theme.',
   BUILD_LIMIT_CHANGED: 'The picture allowance changed. Check the build status and propose a new card if requested. Limits are in Admin → AI tools.',
   THEME_REVISION_CHANGED: 'The draft changed elsewhere. Nothing was replaced. An administrator can review and confirm replacing the current draft on the build page.',
 } as const;
@@ -571,17 +574,30 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
   const b = await buildEndpoint(env, B.getThemeBuild, { id: input.id });
   if ('pictures' in input && input.pictures.some(derived)) throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_DERIVED);
   const requested = 'pictures' in input ? new Set(input.pictures) : null;
-  const pictures = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
-    ('group' in input ? inGroup(p, input.group) : requested?.has(p.id))).map((p) => p.id);
-  const waiting = !b.pictures.some((p) => p.id === 'mascot.idle' && p.sha) && pictures.some(B.needsIdleMascot);
-  const eligible = [...new Set(waiting ? pictures.filter((p) => !B.needsIdleMascot(p)) : pictures)];
+  if (!b.maker) throw new AppError('CONFLICT', buildErrors.BUILD_MAKER_CHANGED, { reason: 'BUILD_MAKER_CHANGED' });
+  const look = { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' } as const;
+  if (requested && [...requested].some((p) => !B.pictureOffered(p, look))) {
+    throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_NOT_OFFERED);
+  }
+  const offered = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
+    B.pictureOffered(p.id, look) &&
+    ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
+  const idle = b.pictures.find((p) => p.id === 'mascot.idle');
+  const waiting = !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
+  const eligible = offered.filter((p) => {
+    if (waiting && B.needsIdleMascot(p.id)) return false;
+    // Don't quote a prompt without a match instruction if this same request would add a reference.
+    const anchor = B.needsIdleMascot(p.id) ? 'mascot.idle' : p.id === 'counter.filled' ? 'counter.empty' : null;
+    return p.reference !== 'missing' || !offered.some((other) => other.id === anchor);
+  });
   if (!eligible.length) throw new AppError('VALIDATION', waiting
     ? 'Make the resting mascot first. The other poses and illustrations wait until it is ready.'
     : 'There are no pictures to make in this selection. Pictures already queued or being made were left out.');
   const available = B.picturesAvailable(b.left);
   if (!available) throw new AppError('VALIDATION', 'No pictures can be made now. Check the picture limits in Admin → AI tools.');
-  return { id: input.id, pictures: eligible.slice(0, available), version: b.version, opId: newId(),
-    left: b.left, limited: eligible.length > available, waiting };
+  const shown = eligible.slice(0, available).map(({ id, prompt, state, reference, choice, sha }) => ({ id, prompt, state, reference, choice, sha }));
+  return { id: input.id, pictures: shown.map((p) => p.id), shown, name: summarizeBuild(b).name, maker: b.maker,
+    version: b.version, opId: newId(), left: b.left, limited: eligible.length > available, waiting };
 }
 
 const themeBuildMake = handTool({
@@ -597,7 +613,22 @@ const themeBuildMake = handTool({
     if (!plan || id !== plan.id || env.ctx.user?.role !== 'admin') {
       throw new AppError('FORBIDDEN', 'Making pictures requires an administrator’s paid confirmation card in the Class Compass Assistant. Open the build page or use the Assistant to make pictures.', { reason: 'PICTURE_CONFIRMATION_REQUIRED' });
     }
-    return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, { id, pictures: plan.pictures, opId: plan.opId, version: plan.version }));
+    const { maker, shown, left } = plan;
+    if (!maker || !shown || !left) throw new AppError('CONFLICT', buildErrors.BUILD_CHANGED, { reason: 'BUILD_CHANGED' });
+    const input = { id, pictures: plan.pictures, opId: plan.opId, maker, version: plan.version };
+    try {
+      return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, input));
+    } catch (error) {
+      if (!(error instanceof AppError) || (error.details as { reason?: string } | undefined)?.reason !== 'BUILD_CHANGED') throw error;
+      const b = await buildEndpoint(env, B.getThemeBuild, { id });
+      if (b.maker !== maker) throw new AppError('CONFLICT', buildErrors.BUILD_MAKER_CHANGED, { reason: 'BUILD_MAKER_CHANGED' });
+      if (b.left.today !== left.today || b.left.month !== left.month || b.left.build !== left.build || B.picturesAvailable(b.left) < shown.length) {
+        throw new AppError('CONFLICT', buildErrors.BUILD_LIMIT_CHANGED, { reason: 'BUILD_LIMIT_CHANGED' });
+      }
+      if (!shown.every((a) => b.pictures.some((p) => p.id === a.id && p.prompt === a.prompt && p.state === a.state &&
+          p.reference === a.reference && p.choice === a.choice && p.sha === a.sha))) throw error;
+      return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, { ...input, version: b.version }));
+    }
   },
 });
 

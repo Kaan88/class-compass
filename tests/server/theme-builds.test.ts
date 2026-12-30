@@ -2,15 +2,16 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
-import { auditEvents, classes, schoolSettings, themeAssets, themeBuildJobs, themeBuilds, users } from '../../src/server/db/schema.ts';
+import { aiConnections, aiConnectionUsage, auditEvents, classes, schoolSettings, themeAssets, themeBuildJobs, themeBuilds, users } from '../../src/server/db/schema.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
-import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
-import type { ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
+import { PICTURES_AT_ONCE, purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
+import { BUILD_PICTURES, DERIVED_PICTURES, needsIdleMascot, type ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
 import type { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { SLOTS, type PictureSlot } from '../../src/shared/themePackage/slots.ts';
 import { FAKE_BLOCK_WORD, FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
@@ -18,16 +19,26 @@ import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 
-vi.mock('../../src/server/modules/themes/builds/pictures.ts', () => ({
-  UnusablePicture: class extends Error {},
-  buildPrompt: (picture: string, pkg: ThemePackage, texts: ThemeBuild['texts'], note: string) => ({
-    prompt: [picture, pkg.colors.surface, ...Object.values(texts), note].join(' / '),
-    shape: 'square', background: picture.startsWith('mascot.') ? 'transparent' : 'opaque', quality: 'low',
-    references: picture === 'scene.back' ? [] : ['scene.back', 'counter.filled'],
-  }),
-  finishPicture: (id: string, bytes: Buffer) => sizedPicture(id, bytes),
-  deriveStrip: (bytes: Buffer) => sizedPicture('scene.strip', bytes),
-}));
+vi.mock('../../src/server/modules/themes/builds/pictures.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/server/modules/themes/builds/pictures.ts')>();
+  class CutOffPicture extends real.UnusablePicture {}
+  return {
+    ...real,
+    CutOffPicture,
+    finishPicture: async (id: string, bytes: Buffer) => {
+      if (id === cutOffFor) throw new CutOffPicture();
+      pixelActive++;
+      peakPixels = Math.max(peakPixels, pixelActive);
+      try { return await sizedPicture(id, bytes); } finally { pixelActive--; }
+    },
+    deriveStrip: async (bytes: Buffer) => {
+      stripsDerived++;
+      pixelActive++;
+      peakPixels = Math.max(peakPixels, pixelActive);
+      try { return await sizedPicture('scene.strip', bytes); } finally { pixelActive--; }
+    },
+  };
+});
 
 async function sizedPicture(id: string, bytes: Buffer) {
   const slot = id.replace(/\.\d+$/u, '') as PictureSlot;
@@ -50,9 +61,14 @@ const route = (id: string) => `${PREFIX}/${id}`;
 const pic = (id: string, p: string) => `${route(id)}/pictures/${p}`;
 let env: TestEnv, s: School, fake: FakeProvider, dir: string, connectionId: string;
 const logs: string[] = [];
+const independent = BUILD_PICTURES.filter((p) => !needsIdleMascot(p) && !DERIVED_PICTURES.includes(p) && p !== 'counter.filled');
+let cutOffFor: string | undefined;
+let pixelActive = 0, peakPixels = 0, stripsDerived = 0;
 
 beforeEach(async () => {
   logs.length = 0;
+  cutOffFor = undefined;
+  pixelActive = peakPixels = stripsDerived = 0;
   fs.mkdirSync('data-test', { recursive: true });
   dir = fs.mkdtempSync(path.resolve('data-test/s61-'));
   fake = new FakeProvider();
@@ -75,7 +91,8 @@ afterEach(async () => {
 
 const create = async (key?: string): Promise<ThemeBuild> => ok(s.admin.post(PREFIX, { source: source(key), texts: TEXTS }));
 const get = async (id: string): Promise<ThemeBuild> => ok(s.admin.get(route(id)));
-const make = (b: ThemeBuild, pictures: string[], opId = randomUUID()) => s.admin.post(`${route(b.id)}/make`, { pictures, opId });
+const make = (b: ThemeBuild, pictures: string[], opId = randomUUID()) =>
+  s.admin.post(`${route(b.id)}/make`, { pictures, opId, version: b.version, maker: b.maker });
 async function complete(id: string) {
   return vi.waitFor(async () => {
     const b = await get(id);
@@ -89,12 +106,15 @@ const jobs = (id: string) => env.db.select().from(themeBuildJobs).where(eq(theme
 const totalUsage = () => usageOf(env.deps, connectionId, s.adminUser.id).monthImages;
 
 async function upload(b: ThemeBuild, p: string, rights = 'yes'): Promise<ThemeBuild> {
-  const boundary = 'fictional-theme-picture';
   const png = await sharp({ create: { width: 6, height: 8, channels: 3, background: '#f22680' } }).png().toBuffer();
-  return ok(s.admin.req('POST', `${pic(b.id, p)}/upload?rights=${rights}`, Buffer.concat([
+  return ok(uploadRequest(b, p, rights, png));
+}
+function uploadRequest(b: ThemeBuild, p: string, rights: string, png: Buffer) {
+  const boundary = 'fictional-theme-picture';
+  return s.admin.req('POST', `${pic(b.id, p)}/upload?rights=${rights}`, Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="fictional.png"\r\nContent-Type: image/png\r\n\r\n`),
     png, Buffer.from(`\r\n--${boundary}--\r\n`),
-  ]), { 'content-type': `multipart/form-data; boundary=${boundary}` }));
+  ]), { 'content-type': `multipart/form-data; boundary=${boundary}` });
 }
 
 async function read(b: ThemeBuild, p: string) {
@@ -114,6 +134,26 @@ function holdCalls() {
   return releases;
 }
 
+const THROTTLED = 'an invented bronze trim';
+function holdThrottledCalls() {
+  const calls: { tracked: boolean; answered: boolean; send: (refusal?: string) => void }[] = [];
+  fake.override = (req, res) => {
+    if (!req.path.includes('/images/')) return false;
+    const entry = {
+      tracked: !!req.body?.prompt?.includes(THROTTLED), answered: false,
+      send: (refusal?: string) => {
+        if (entry.answered) return;
+        entry.answered = true;
+        if (refusal) res.writeHead(429, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: refusal } }));
+        else fake.answer(req, res);
+      },
+    };
+    calls.push(entry);
+    return true;
+  };
+  return calls;
+}
+
 function assertNameRefusal(result: { status: number; body: unknown }, marker: string) {
   expect(result.status).toBe(400);
   expect(result.body).toMatchObject({ error: { details: { reason: 'NAME_IN_PROMPT' } } });
@@ -129,6 +169,7 @@ describe('S61 theme build server', () => {
     expect(typeof headers.etag).toBe('string');
     expect((await s.admin.req('GET', route(b.id), undefined, { 'if-none-match': headers.etag as string })).status).toBe(304);
     expect((await s.admin.post(PREFIX, { source: source(), texts: TEXTS })).status).toBe(409);
+    b = await ok(s.admin.patch(pic(b.id, 'counter.filled'), { choice: 'none' }));
     b = await upload(b, 'counter.filled');
     expect(picture(b, 'counter.filled')).toMatchObject({ origin: 'uploaded', choice: 'own', state: 'ready' });
     const uploaded = await read(b, 'counter.filled');
@@ -143,13 +184,11 @@ describe('S61 theme build server', () => {
     expect(b.used).toBe(3);
     expect(picture(b, 'scene.back')).toMatchObject({ origin: 'generated', choice: 'own', state: 'ready', attempts: 1 });
     expect(picture(b, 'scene.strip')).toMatchObject({ origin: 'derived', choice: 'own', state: 'ready', prompt: null });
-    expect(posted().map((r) => r.path)).toEqual(['/v1/images/generations', '/v1/images/edits', '/v1/images/edits']);
-    const generated = await read(b, 'scene.back');
+    expect(posted().map((r) => r.path)).toEqual(Array(3).fill('/v1/images/generations'));
     for (const request of posted()) {
       expect(request.raw.includes(uploaded.rawPayload)).toBe(false);
       expect(request.raw.includes(picture(b, 'counter.filled').sha!)).toBe(false);
     }
-    expect(posted()[1]!.raw.includes(generated.rawPayload)).toBe(true);
     expect(jobs(b.id).map((j) => j.picture)).toEqual(slots);
     await ok(s.admin.patch(pic(b.id, 'ambient.sprites.0'), { choice: 'none' }));
     const other = await create('other-paper-bay');
@@ -177,9 +216,9 @@ describe('S61 theme build server', () => {
     await ok(s.admin.del(route(b.id)));
     expect(fs.existsSync(work)).toBe(false);
     expect(jobs(b.id)).toEqual([]);
-    expect(auditOf(b.id).map((a) => a.action)).toEqual(['themeBuild.create', 'themeBuild.upload', 'themeBuild.make', 'themeBuild.save', 'themeBuild.save', 'themeBuild.delete']);
-    expect(JSON.parse(auditOf(b.id)[1]!.afterJson!)).toMatchObject({ rights: 'yes', picture: 'counter.filled' });
-    expect(JSON.parse(auditOf(b.id)[2]!.afterJson!)).toMatchObject({ count: 3, pictures: slots });
+    expect(auditOf(b.id).map((a) => a.action)).toEqual(['themeBuild.create', 'themeBuild.choice', 'themeBuild.upload', 'themeBuild.make', 'themeBuild.choice', 'themeBuild.save', 'themeBuild.save', 'themeBuild.delete']);
+    expect(JSON.parse(auditOf(b.id).find((a) => a.action === 'themeBuild.upload')!.afterJson!)).toMatchObject({ rights: 'yes', picture: 'counter.filled' });
+    expect(JSON.parse(auditOf(b.id).find((a) => a.action === 'themeBuild.make')!.afterJson!)).toMatchObject({ count: 3, pictures: slots });
     expect(logs.join('')).not.toContain(TEXTS.mascot);
   });
 
@@ -204,46 +243,69 @@ describe('S61 theme build server', () => {
     purgeThemeBuilds(env.deps);
     expect(env.db.select().from(themeBuilds).all()).toEqual([]);
     expect(fs.existsSync(orphan)).toBe(false);
+    expect(auditOf(b.id).at(-1)).toMatchObject({ action: 'themeBuild.purge', actorType: 'system', beforeJson: null, afterJson: null });
   });
 
-  it('never re-dispatches a making or queued job after a simulated crash', async () => {
+  it('never re-dispatches any making or queued job after a simulated crash', async () => {
     const b = await create(), opId = randomUUID();
     const release = holdCalls();
-    await ok(make(b, ['scene.back', 'counter.filled'], opId));
-    await vi.waitFor(() => expect(release).toHaveLength(1));
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
+    await ok(make(b, slots, opId));
+    await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
     await env.app.close();
-    // Simulate the persisted rows at the instant the first process stopped, without its close hook.
-    const [first, second] = jobs(b.id);
-    env.db.update(themeBuildJobs).set({ state: 'making', failure: null }).where(eq(themeBuildJobs.seq, first!.seq)).run();
-    env.db.update(themeBuildJobs).set({ state: 'queued', failure: null }).where(eq(themeBuildJobs.seq, second!.seq)).run();
+    // Simulate the persisted rows before graceful shutdown, including rows from before the migration.
+    const rows = jobs(b.id);
+    for (const [i, job] of rows.entries()) {
+      env.db.update(themeBuildJobs).set({
+        state: i < PICTURES_AT_ONCE ? 'making' : 'queued', failure: null, connectionId: null, promptWords: null,
+      }).where(eq(themeBuildJobs.seq, job.seq)).run();
+    }
     env.app = await buildApp(env.deps);
     await env.app.ready();
     const restored = await get(b.id);
-    expect(restored.used).toBe(1);
-    expect(picture(restored, 'scene.back')).toMatchObject({ state: 'failed', failure: 'uncertain' });
-    expect(picture(restored, 'counter.filled')).toMatchObject({ state: 'failed', failure: 'cancelled' });
-    expect((await ok(make(b, ['scene.back', 'counter.filled'], opId))).working).toBe(0);
-    expect(posted()).toHaveLength(1);
+    expect(restored.used).toBe(PICTURES_AT_ONCE);
+    expect(slots.map((id) => picture(restored, id).failure)).toEqual([...Array(PICTURES_AT_ONCE).fill('uncertain'), 'cancelled']);
+    expect((await ok(make(b, slots, opId))).working).toBe(0);
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE);
   });
 
-  it('runs at most two jobs across builds, one per build, and cancel drops only waiting jobs', async () => {
-    const a = await create(), b = await create('other-paper-bay'), c = await create('third-paper-bay');
+  it('fills the shared concurrency limit from one build and Stop drops only waiting jobs', async () => {
+    const a = await create(), b = await create('other-paper-bay');
     const release = holdCalls();
-    await ok(make(a, ['scene.back', 'counter.filled']));
+    const slots = ['scene.back', ...independent.filter((id) => id !== 'scene.back')].slice(0, PICTURES_AT_ONCE + 1);
+    await ok(make(a, slots));
     await ok(make(b, ['scene.back']));
-    await ok(make(c, ['scene.back']));
     try {
-      await vi.waitFor(() => expect(release).toHaveLength(2));
-      expect(picture(await get(c.id), 'scene.back').state).toBe('queued');
+      await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
+      expect(picture(await get(b.id), 'scene.back').state).toBe('queued');
       const cancelled = await ok(s.admin.post(`${route(a.id)}/cancel`));
-      expect(picture(cancelled, 'scene.back').state).toBe('making');
-      expect(picture(cancelled, 'counter.filled')).toMatchObject({ state: 'failed', failure: 'cancelled' });
+      expect(cancelled.used).toBe(PICTURES_AT_ONCE);
+      for (const id of slots.slice(0, -1)) expect(picture(cancelled, id).state).toBe('making');
+      expect(picture(cancelled, slots.at(-1)!).failure).toBe('cancelled');
     } finally {
       fake.override = null;
       release.forEach((send) => send());
     }
-    await Promise.all([complete(a.id), complete(b.id), complete(c.id)]);
-    expect(posted()).toHaveLength(3);
+    await Promise.all([complete(a.id), complete(b.id)]);
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE + 1);
+    expect(peakPixels).toBe(1);
+    expect(stripsDerived).toBe(2); // One strip per scene, no paid strip job.
+  });
+
+  it('also fills the limit with pictures from different builds', async () => {
+    const builds = await Promise.all(Array.from({ length: PICTURES_AT_ONCE + 1 }, (_, i) => create(`parallel-bay-${i}`)));
+    const release = holdCalls();
+    try {
+      for (const b of builds) await ok(make(b, ['counter.empty']));
+      await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
+      const states = builds.map((b) => jobs(b.id)[0]?.state);
+      expect(states).toEqual([...Array(PICTURES_AT_ONCE).fill('making'), 'queued']);
+    } finally {
+      fake.override = null;
+      release.forEach((send) => send());
+    }
+    await Promise.all(builds.map((b) => complete(b.id)));
+    expect(posted()).toHaveLength(builds.length);
   });
 
   it('quotes the remaining allowances and refuses a stale or newly over-budget confirmation without queuing', async () => {
@@ -252,45 +314,72 @@ describe('S61 theme build server', () => {
     expect(b.left).toEqual({ today: 20 - before, month: 150 - before, build: 60 });
     const changed: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a red button' }));
     const opId = randomUUID();
-    const stale = await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, version: b.version });
+    expect((await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, maker: b.maker })).status).toBe(400);
+    const stale = await make(b, ['counter.empty'], opId);
     expect(stale.status).toBe(409);
     expect(stale.body).toMatchObject({ error: { details: { reason: 'BUILD_CHANGED' } } });
     await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: 1 }));
-    const tooMany = await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty', 'counter.filled'], opId, version: changed.version });
+    const tooMany = await make(changed, ['counter.empty', 'counter.filled'], opId);
     expect(tooMany.status).toBe(409);
     expect(tooMany.body).toMatchObject({ error: { details: { reason: 'BUILD_LIMIT_CHANGED', available: 1 } } });
     expect(jobs(b.id)).toEqual([]);
     expect(posted()).toEqual([]);
-    await ok(s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, version: changed.version }));
+    await ok(make(changed, ['counter.empty'], opId));
     const finished = await complete(b.id);
     expect(finished.left).toEqual({ today: 19 - before, month: 149 - before, build: 0 });
-    const replay = await ok(s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, version: changed.version }));
+    const replay = await ok(make(changed, ['counter.empty'], opId));
     expect(replay.version).toBe(finished.version);
     expect(jobs(b.id)).toHaveLength(1);
     expect(posted()).toHaveLength(1);
   });
 
-  it('dispatches exactly the confirmed prompt even when an edit lands while a job is waiting', async () => {
+  it('waits for a generated reference, then sends the exact confirmed prompt despite subsequent edits', async () => {
     const b = await create();
     const release = holdCalls();
+    let confirmed: ThemeBuild['pictures'][number] | undefined;
     try {
-      await ok(s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty', 'counter.filled'], opId: randomUUID(), version: b.version }));
+      await ok(make(b, ['counter.empty']));
       await vi.waitFor(() => expect(release).toHaveLength(1));
-      await ok(s.admin.patch(pic(b.id, 'counter.filled'), { note: 'a newly added copper rim' }));
-      expect(jobs(b.id)[1]?.prompt).toBe(picture(b, 'counter.filled').prompt);
+      const waiting = await get(b.id);
+      confirmed = picture(waiting, 'counter.filled');
+      expect(confirmed.reference).toBe('sent');
+      await ok(make(waiting, ['counter.filled']));
+      await ok(s.admin.patch(pic(b.id, 'counter.filled'), { note: 'a newly added copper rim', choice: 'base' }));
+      expect(jobs(b.id)[1]).toMatchObject({ state: 'queued', prompt: confirmed.prompt, referenceSeq: jobs(b.id)[0]!.seq });
+      expect(picture(await get(b.id), 'counter.filled').prompt).toBe(confirmed.prompt);
+      expect(posted()).toHaveLength(1);
     } finally {
       fake.override = null;
       release.forEach((send) => send());
     }
-    await complete(b.id);
+    const finished = await complete(b.id);
     expect(posted()).toHaveLength(2);
-    expect(posted()[1]?.body.prompt).toBe(picture(b, 'counter.filled').prompt);
-    expect(posted()[1]?.body.prompt).not.toContain('newly added');
+    expect(posted()[1]?.path).toBe('/v1/images/edits');
+    expect(posted()[1]?.raw.includes((await read(finished, 'counter.empty')).rawPayload)).toBe(true);
+    expect(posted()[1]?.raw.toString()).toContain(confirmed!.prompt);
+    expect(posted()[1]?.raw.toString()).not.toContain('newly added');
+    expect(picture(finished, 'counter.filled').choice).toBe('base');
+  });
+
+  it('orders a same-request reference first and never buys a dependent whose reference failed', async () => {
+    const b = await create();
+    fake.override = (req, res) => {
+      if (!req.path.includes('/images/')) return false;
+      res.writeHead(400).end('{}');
+      return true;
+    };
+    const queued: ThemeBuild = await ok(make(b, ['counter.filled', 'counter.empty']));
+    expect(picture(queued, 'counter.filled').reference).toBe('sent');
+    const finished = await complete(b.id);
+    expect(picture(finished, 'counter.empty').failure).toBe('provider');
+    expect(picture(finished, 'counter.filled')).toMatchObject({ failure: 'cancelled', attempts: 0 });
+    expect(posted()).toHaveLength(1);
+    expect(finished.used).toBe(0);
   });
 
   it('saves again after deletion but requires explicit replacement after re-import', async () => {
     const b = await create();
-    const save = (replace?: true) => s.admin.post(`${route(b.id)}/save`, replace ? { replace } : {});
+    const save = (replace?: number) => s.admin.post(`${route(b.id)}/save`, { replace });
     const themePath = `/api/admin/themes/${b.key}`;
     expect((await ok(save())).theme).toMatchObject({ status: 'draft', revision: 1 });
     await ok(s.admin.req('DELETE', themePath, { confirm: b.key }));
@@ -300,14 +389,19 @@ describe('S61 theme build server', () => {
     await ok(s.admin.post('/api/admin/themes', { source: source(b.key, { name }) }));
     const refused = await save();
     expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED' } } });
+    expect(refused.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED', revision: 3 } } });
     expect((await ok(s.admin.get(themePath))).summary).toMatchObject({ revision: 3, name });
-    expect((await ok(save(true))).theme).toMatchObject({ status: 'draft', revision: 4, name: b.name });
+    await ok(s.admin.put(themePath, { source: source(b.key, { name }) }));
+    const stale = await save(3);
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED', revision: 4 } } });
+    expect((await ok(save(4))).theme).toMatchObject({ status: 'draft', revision: 5, name: b.name });
   });
 
   it.each([
     [401, 'invalid_api_key', 'keyRejected'],
-    [429, 'rate_limit_exceeded', 'rateLimited'],
+    [429, 'insufficient_quota', 'rateLimited'],
+    [402, 'payment_required', 'rateLimited'],
     [400, 'billing_hard_limit_reached', 'rateLimited'],
     [404, 'model_not_found', 'badModel'],
   ] as const)('cancels the rest of the batch on HTTP %s (%s)', async (status, code, failure) => {
@@ -319,16 +413,122 @@ describe('S61 theme build server', () => {
       res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code, message: privateReply } }));
       return true;
     };
-    await ok(make(b, ['mascot.idle', 'counter.empty']));
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
+    await ok(make(b, slots));
     const finished = await complete(b.id);
-    expect(picture(finished, 'mascot.idle').failure).toBe(failure);
-    expect(picture(finished, 'counter.empty')).toMatchObject({ failure: 'cancelled', attempts: 0 });
-    expect(posted()).toHaveLength(1);
+    for (const pictureId of slots.slice(0, -1)) expect(picture(finished, pictureId).failure).toBe(failure);
+    expect(picture(finished, slots.at(-1)!)).toMatchObject({ failure: 'cancelled', attempts: 0 });
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE);
     expect(totalUsage()).toBe(before);
     const diagnostic = logs.map((line) => JSON.parse(line)).find((line) => line.code === 'THEME_BUILD_PROVIDER_FAILURE');
     expect(diagnostic).toMatchObject({ httpStatus: status, model: 'gpt-image-1' });
     expect(logs.join('')).not.toContain(privateReply);
     expect(logs.join('')).not.toContain(TEXTS.mascot);
+  });
+
+  it.each(['resume', 'credit refusal', 'stop'] as const)('handles HTTP 429 with other jobs running: %s', async (scenario) => {
+    let b = await create();
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
+    const trackedId = slots[0]!, tail = slots.at(-1)!;
+    b = await ok(s.admin.patch(pic(b.id, trackedId), { note: THROTTLED }));
+    const opId = randomUUID(), before = totalUsage();
+    const calls = holdThrottledCalls();
+    const trackedJob = () => jobs(b.id).find((job) => job.picture === trackedId)!;
+    try {
+      await ok(make(b, slots, opId));
+      await vi.waitFor(() => expect(calls).toHaveLength(PICTURES_AT_ONCE));
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE);
+      const seq = trackedJob().seq;
+      calls.find((c) => c.tracked)!.send(scenario === 'credit refusal' ? 'insufficient_quota' : 'rate_limit_exceeded');
+      await vi.waitFor(() => expect(trackedJob().refunded).toBe(true));
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1);
+      expect(calls).toHaveLength(PICTURES_AT_ONCE);
+      if (PICTURES_AT_ONCE === 1 || scenario === 'credit refusal') {
+        expect(trackedJob()).toMatchObject({ state: 'failed', failure: 'rateLimited', seq, opId });
+        expect(jobs(b.id).find((job) => job.picture === tail)?.failure).toBe('cancelled');
+      } else {
+        expect(trackedJob()).toMatchObject({ state: 'queued', failure: null, seq, opId });
+        expect(jobs(b.id).find((job) => job.picture === tail)?.state).toBe('queued');
+        if (scenario === 'stop') {
+          const stopped: ThemeBuild = await ok(s.admin.post(`${route(b.id)}/cancel`));
+          expect(stopped.used).toBe(PICTURES_AT_ONCE - 1);
+          expect(trackedJob()).toMatchObject({ state: 'failed', failure: 'cancelled', seq });
+          expect(picture(stopped, tail).failure).toBe('cancelled');
+        } else {
+          calls.find((c) => !c.tracked)!.send();
+          await vi.waitFor(() => expect(calls).toHaveLength(PICTURES_AT_ONCE + 2));
+          expect(trackedJob()).toMatchObject({ state: 'making', refunded: false, seq, opId });
+          expect(calls.slice(PICTURES_AT_ONCE).map((c) => c.tracked).sort()).toEqual([false, true]);
+          expect(totalUsage() - before).toBe(PICTURES_AT_ONCE + 1);
+        }
+      }
+    } finally {
+      fake.override = null;
+      calls.forEach((c) => c.send());
+    }
+    const finished = await complete(b.id);
+    const resumed = PICTURES_AT_ONCE > 1 && scenario === 'resume';
+    expect(finished.used).toBe(PICTURES_AT_ONCE - 1 + (resumed ? 2 : 0));
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE + (resumed ? 2 : 0));
+    expect(jobs(b.id)).toHaveLength(slots.length);
+    expect(trackedJob().state).toBe(resumed ? 'ready' : 'failed');
+  });
+
+  it('does not put back a HTTP 429 when no other job is running', async () => {
+    let b = await create();
+    const before = totalUsage();
+    b = await ok(s.admin.patch(pic(b.id, 'mascot.idle'), { note: THROTTLED }));
+    const calls = holdThrottledCalls();
+    try {
+      await ok(make(b, ['mascot.idle', 'mascot.cheer']));
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      expect(totalUsage() - before).toBe(1);
+      calls[0]!.send('rate_limit_exceeded');
+      const finished = await complete(b.id);
+      expect(picture(finished, 'mascot.idle').failure).toBe('rateLimited');
+      expect(picture(finished, 'mascot.cheer').failure).toBe('cancelled');
+      expect(finished.used).toBe(0);
+      expect(totalUsage()).toBe(before);
+      expect(posted()).toHaveLength(1);
+    } finally {
+      fake.override = null;
+      calls.forEach((c) => c.send());
+    }
+  });
+
+  it('puts back a rate refusal at most three times, gated on a different job ending each time', async () => {
+    let b = await create();
+    const before = totalUsage(), slots = independent.slice(0, PICTURES_AT_ONCE + 4);
+    const trackedId = slots[0]!;
+    b = await ok(s.admin.patch(pic(b.id, trackedId), { note: THROTTLED }));
+    const calls = holdThrottledCalls();
+    const trackedJob = () => jobs(b.id).find((job) => job.picture === trackedId)!;
+    try {
+      await ok(make(b, slots));
+      const putBacks = PICTURES_AT_ONCE > 1 ? 3 : 0;
+      for (let i = 0; i <= putBacks; i++) {
+        await vi.waitFor(() => expect(calls.filter((c) => c.tracked)).toHaveLength(i + 1));
+        await vi.waitFor(() => expect(calls.filter((c) => !c.tracked)).toHaveLength(PICTURES_AT_ONCE - 1 + i));
+        expect(totalUsage() - before).toBe(PICTURES_AT_ONCE + i);
+        calls.findLast((c) => c.tracked)!.send('rate_limit_exceeded');
+        await vi.waitFor(() => expect(trackedJob().refunded).toBe(true));
+        expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1 + i);
+        if (i < putBacks) {
+          expect(trackedJob().state).toBe('queued');
+          calls.find((c) => !c.tracked && !c.answered)!.send();
+        } else {
+          expect(trackedJob()).toMatchObject({ state: 'failed', failure: 'rateLimited' });
+        }
+      }
+    } finally {
+      fake.override = null;
+      calls.forEach((c) => c.send());
+    }
+    const finished = await complete(b.id);
+    const putBacks = PICTURES_AT_ONCE > 1 ? 3 : 0;
+    expect(finished.used).toBe(PICTURES_AT_ONCE - 1 + putBacks);
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE + 2 * putBacks);
+    expect(picture(finished, slots.at(-1)!).failure).toBe('cancelled');
   });
 
   it.each(['success', 'second refusal', 'unreadable success'])('retries only a refused transparent option (%s)', async (outcome) => {
@@ -364,42 +564,80 @@ describe('S61 theme build server', () => {
     expect(totalUsage() - before).toBe(charged);
   });
 
-  it('stops the request at the build budget, but a refused call refunds both budgets and does not stop the next job', async () => {
-    let b = await create();
+  it('reserves before sending, rechecks a lowered build limit and refunds only a refused call', async () => {
+    const b = await create();
     const before = totalUsage();
-    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: 1 }));
-    await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: FAKE_BLOCK_WORD }));
-    await ok(make(b, ['counter.empty', 'counter.filled', 'scene.back', 'topBand']));
-    b = await complete(b.id);
-    expect(picture(b, 'counter.empty')).toMatchObject({ state: 'failed', failure: 'blocked', attempts: 1 });
-    expect(picture(b, 'counter.filled')).toMatchObject({ state: 'ready', attempts: 1 });
-    expect(picture(b, 'scene.back')).toMatchObject({ state: 'failed', failure: 'budget', attempts: 0 });
-    expect(picture(b, 'topBand')).toMatchObject({ state: 'failed', failure: 'cancelled', attempts: 0 });
-    expect(posted()).toHaveLength(2);
-    expect(totalUsage() - before).toBe(1);
-    expect(b.used).toBe(1);
-    expect(jobs(b.id)[0]).toMatchObject({ refunded: true, reservedDay: expect.any(String), model: 'gpt-image-1', prompt: expect.stringContaining(FAKE_BLOCK_WORD) });
-  });
-
-  it('rechecks account and picture connection before sending subsequent jobs', async () => {
-    const a = await create(), b = await create('other-paper-bay');
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 2);
     const release = holdCalls();
-    await ok(make(a, ['scene.back', 'counter.filled', 'topBand']));
-    await ok(make(b, ['scene.back', 'counter.filled', 'topBand']));
     try {
-      await vi.waitFor(() => expect(release).toHaveLength(2));
-      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null }));
-      release.shift()!();
-      const finished = await complete(a.id);
-      expect(picture(finished, 'counter.filled').failure).toBe('notReady');
-      expect(picture(finished, 'topBand').failure).toBe('cancelled');
-      env.db.update(users).set({ disabledAt: env.clock.now() }).where(eq(users.id, s.adminUser.id)).run();
-      release.shift()!();
-      await vi.waitFor(() => expect(jobs(b.id).map((j) => j.failure)).toEqual([null, 'notReady', 'cancelled']));
-      expect(posted()).toHaveLength(2);
+      await ok(make(b, slots));
+      await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE);
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: PICTURES_AT_ONCE }));
     } finally {
       fake.override = null;
       release.forEach((send) => send());
+    }
+    let finished = await complete(b.id);
+    expect(picture(finished, slots.at(-2)!).failure).toBe('budget');
+    expect(picture(finished, slots.at(-1)!).failure).toBe('cancelled');
+    expect(totalUsage() - before).toBe(PICTURES_AT_ONCE);
+    const retry = independent.slice(0, PICTURES_AT_ONCE + 1);
+    const first = retry[0]!;
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: PICTURES_AT_ONCE + retry.length }));
+    finished = await ok(s.admin.patch(pic(b.id, first), { note: FAKE_BLOCK_WORD }));
+    await ok(make(finished, retry));
+    finished = await complete(b.id);
+    expect(picture(finished, first)).toMatchObject({ state: 'failed', failure: 'blocked' });
+    for (const id of retry.slice(1)) expect(picture(finished, id).state).toBe('ready');
+    expect(totalUsage() - before).toBe(2 * PICTURES_AT_ONCE);
+    expect(finished.used).toBe(2 * PICTURES_AT_ONCE);
+    expect(jobs(b.id).findLast((j) => j.picture === first)).toMatchObject({ refunded: true, reservedDay: expect.any(String), model: 'gpt-image-1', prompt: expect.stringContaining(FAKE_BLOCK_WORD) });
+  });
+
+  it.each(['connection', 'model', 'account'])('rechecks the confirmed %s before sending a waiting job', async (change) => {
+    const a = await create(), b = await create('other-paper-bay');
+    let anotherConnection = connectionId;
+    const original = env.db.select().from(aiConnections).where(eq(aiConnections.id, connectionId)).get()!;
+    const tested = original.modelsJson[0]!;
+    if (change === 'connection') {
+      anotherConnection = (await ok(s.admin.post('/api/admin/ai-connections', {
+        type: 'openai', name: 'Another fake picture connection', models: [tested.name], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true,
+      }))).id;
+      env.db.update(aiConnections).set({ modelsJson: [tested] }).where(eq(aiConnections.id, anotherConnection)).run();
+    } else if (change === 'model') {
+      env.db.update(aiConnections).set({ modelsJson: [tested, { ...tested, name: 'another-picture-model' }] })
+        .where(eq(aiConnections.id, connectionId)).run();
+    }
+    const release = holdCalls();
+    const slots = independent.slice(0, PICTURES_AT_ONCE);
+    try {
+      await ok(make(a, slots));
+      await ok(make(b, ['counter.empty', 'counter.filled']));
+      await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
+      if (change === 'account') {
+        env.db.update(users).set({ disabledAt: env.clock.now() }).where(eq(users.id, s.adminUser.id)).run();
+      } else {
+        await ok(s.admin.put('/api/admin/ai-connection-settings', {
+          pictureConnectionId: anotherConnection, pictureModel: change === 'model' ? 'another-picture-model' : tested.name,
+        }));
+      }
+      fake.override = null;
+      release.splice(0).forEach((send) => send());
+      await vi.waitFor(() => expect(jobs(b.id).map((j) => j.failure)).toEqual([change === 'account' ? 'notReady' : 'makerChanged', 'cancelled']));
+      expect(posted()).toHaveLength(PICTURES_AT_ONCE);
+      if (change !== 'account') {
+        const fresh = await get(b.id);
+        expect(fresh.maker).toEqual(expect.any(String));
+        expect(fresh.maker).not.toBe(b.maker);
+        expect(jobs(b.id)[0]).toMatchObject({ model: tested.name, connectionId, reservedDay: null });
+        const refused = await make({ ...fresh, maker: b.maker }, ['scene.back']);
+        expect(refused.body).toMatchObject({ error: { details: { reason: 'BUILD_MAKER_CHANGED' } } });
+        expect(jobs(b.id)).toHaveLength(2);
+      }
+    } finally {
+      fake.override = null;
+      for (const send of release) send();
       env.db.update(users).set({ disabledAt: null }).where(eq(users.id, s.adminUser.id)).run();
     }
   });
@@ -425,8 +663,8 @@ describe('S61 theme build server', () => {
           assertNameRefusal(await s.admin.patch(pic(b.id, 'counter.empty'), { note: marker }), marker);
         }
         assertNameRefusal(await s.admin.patch(route(b.id), { texts: { ...TEXTS, mascot: 'Zalvella' } }), 'Zalvella');
-        await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a little fox can dance' }));
-        await ok(make(b, ['counter.empty']));
+        const edited: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a little fox can dance' }));
+        await ok(make(edited, ['counter.empty']));
         expect(picture(await complete(b.id), 'counter.empty').state).toBe('ready');
         expect(posted().at(-1)?.raw.toString()).not.toContain(key);
         expect((await ok(s.admin.post(`${route(b.id)}/save`))).theme).toMatchObject({ key });
@@ -434,12 +672,13 @@ describe('S61 theme build server', () => {
         await setAi(s.admin, { mcpEnabled: false, aiStudentDataAllowed: false });
       }
     }
-    const b = await create('late-name-bay');
-    await ok(s.admin.patch(pic(b.id, 'counter.filled'), { note: 'Rivolla Rivermark' }));
+    let b = await create('late-name-bay');
+    b = await ok(s.admin.patch(pic(b.id, 'counter.filled'), { note: 'Rivolla Rivermark' }));
     const release = holdCalls();
-    await ok(make(b, ['scene.back', 'counter.filled']));
+    await ok(make(b, ['counter.empty', 'counter.filled']));
     try {
       await vi.waitFor(() => expect(release).toHaveLength(1));
+      await ok(s.admin.patch(pic(b.id, 'counter.filled'), { note: '' }));
       await addStudent(s.teacherA, s.c3a.id, { fullName: 'Rivolla Rivermark' });
     } finally {
       fake.override = null;
@@ -449,6 +688,224 @@ describe('S61 theme build server', () => {
     expect(posted()).toHaveLength(3);
     for (const marker of ['Zalvella', 'Moonmark', 'Staffmark', 'Fernmark', 'Classmark', 'Schoolmark', 'Student 42', 'Rivermark']) {
       for (const request of posted()) expect(request.raw.toString().toLowerCase()).not.toContain(marker.toLowerCase());
+    }
+  });
+
+  it.each([408, 500, 504, 524])('keeps a sent HTTP %s picture counted as uncertain', async (status) => {
+    const b = await create(), before = totalUsage();
+    fake.override = (r, res) => {
+      if (!r.path.includes('/images/')) return false;
+      res.writeHead(status).end('{}');
+      return true;
+    };
+    await ok(make(b, ['mascot.idle']));
+    const done = await complete(b.id);
+    expect(picture(done, 'mascot.idle')).toMatchObject({ failure: 'uncertain', attempts: 1 });
+    expect(done.used).toBe(1);
+    expect(totalUsage() - before).toBe(1);
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('keeps paid pictures counted on a write failure and stops buying the queued part of that request', async () => {
+    const b = await create(), before = totalUsage();
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
+    const release = holdCalls();
+    const blockedDir = path.join(dir, 'theme-work', b.id);
+    fs.mkdirSync(path.dirname(blockedDir), { recursive: true });
+    fs.writeFileSync(blockedDir, 'not a directory');
+    try {
+      await ok(make(b, slots));
+      await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
+    } finally {
+      fake.override = null;
+      release.forEach((send) => send());
+    }
+    const done = await complete(b.id);
+    for (const id of slots.slice(0, -1)) expect(picture(done, id).failure).toBe('uncertain');
+    expect(picture(done, slots.at(-1)!)).toMatchObject({ failure: 'cancelled', attempts: 0 });
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE);
+    expect(totalUsage() - before).toBe(PICTURES_AT_ONCE);
+  });
+
+  it('keeps the charge after a delete during a call and never restores the deleted files; purge skips working builds', async () => {
+    const b = await create(), before = totalUsage();
+    const release = holdCalls();
+    await ok(make(b, ['scene.back']));
+    await vi.waitFor(() => expect(release).toHaveLength(1));
+    const day = jobs(b.id)[0]!.reservedDay!;
+    const originalDayUsage = () => env.db.select().from(aiConnectionUsage).where(eq(aiConnectionUsage.localDate, day)).get()?.images;
+    let barrierCalls: Array<() => void> = [];
+    try {
+      env.clock.advance(31 * 86_400_000);
+      purgeThemeBuilds(env.deps);
+      expect(jobs(b.id)[0]?.state).toBe('making');
+      expect(originalDayUsage()).toBe(before + 1);
+      await s.admin.login('root.admin');
+      await ok(s.admin.del(route(b.id)));
+      const barrier = await create('barrier-bay');
+      barrierCalls = holdCalls();
+      await ok(make(barrier, independent.slice(0, PICTURES_AT_ONCE)));
+      await vi.waitFor(() => expect(barrierCalls).toHaveLength(PICTURES_AT_ONCE - 1));
+      release.pop()!(); // Return a successful paid picture, not an aborted request.
+      await vi.waitFor(() => expect(barrierCalls).toHaveLength(PICTURES_AT_ONCE));
+      expect(jobs(b.id)).toEqual([]);
+      expect(fs.existsSync(path.join(dir, 'theme-work', b.id))).toBe(false);
+      expect(originalDayUsage()).toBe(before + 1);
+    } finally {
+      fake.override = null;
+      [...release, ...barrierCalls].forEach((send) => send());
+    }
+  });
+
+  it('refunds a refused pre-midnight build call on its own date, not the next call’s date', async () => {
+    const b = await create();
+    const dayRows = () => env.db.select().from(aiConnectionUsage).where(eq(aiConnectionUsage.connectionId, connectionId)).all();
+    const before = dayRows()[0]!.images;
+    const refuse: Array<() => void> = [];
+    fake.override = (r, res) => {
+      if (!r.path.includes('/images/')) return false;
+      refuse.push(() => res.writeHead(400).end('{}'));
+      return true;
+    };
+    await ok(make(b, ['scene.back']));
+    await vi.waitFor(() => expect(refuse).toHaveLength(1));
+    env.clock.advance(86_400_000);
+    await s.admin.login('root.admin');
+    fake.override = null;
+    refuse[0]!();
+    const finished = await complete(b.id);
+    await ok(make(finished, ['topBand']));
+    await complete(b.id);
+    const rows = jobs(b.id);
+    expect(rows[0]!.reservedDay).not.toBe(rows[1]!.reservedDay);
+    expect(rows[0]!.refunded).toBe(true);
+    expect(dayRows().map((r) => r.images)).toEqual([before, 1]);
+  });
+
+  it('reports cut-off uploads separately and counts a cut-off generation without stopping the rest', async () => {
+    const b = await create();
+    cutOffFor = 'mascot.idle';
+    const png = await sharp({ create: { width: 6, height: 8, channels: 3, background: '#f22680' } }).png().toBuffer();
+    const refused = await uploadRequest(b, 'mascot.idle', 'yes', png);
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ error: { details: { reason: 'BUILD_PICTURE_CUT_OFF' } } });
+    await ok(make(b, ['mascot.idle', 'counter.empty']));
+    const done = await complete(b.id);
+    expect(picture(done, 'mascot.idle')).toMatchObject({ failure: 'cutOff', attempts: 1 });
+    expect(picture(done, 'counter.empty').state).toBe('ready');
+    expect(done.used).toBe(2);
+  });
+
+  it('uses only administrator words for the name guard, including Turkish endings and class-code spellings', async () => {
+    await addStudent(s.teacherA, s.c3a.id, { fullName: 'Elif-Deniz Fablewood' });
+    await addStudent(s.teacherA, s.c3a.id, { fullName: 'Q Thistlewick' });
+    env.db.update(classes).set({ name: '3/A' }).where(eq(classes.id, s.c3a.id)).run();
+    env.db.update(classes).set({ name: 'A' }).where(eq(classes.id, s.c3b.id)).run();
+    env.db.update(schoolSettings).set({ schoolName: 'Art' }).run();
+    const b = await create();
+    for (const marker of ['Elifin kedisi', 'Deniz kıyısı', '3A', '3/A', '3 A', '3–A', '3–a']) {
+      assertNameRefusal(await s.admin.patch(pic(b.id, 'illustration.lockScreen'), { note: marker }), marker);
+    }
+    const edited: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'illustration.lockScreen'), { note: 'mavi deniz ve Q biçimli bir kabuk' }));
+    await ok(make(edited, ['illustration.lockScreen']));
+    expect(picture(await complete(b.id), 'illustration.lockScreen').state).toBe('ready');
+    expect(posted()[0]?.body.prompt).toMatch(/\bart\b/iu);
+  });
+
+  it('separates two administrators’ daily counts and shares the monthly limit', async () => {
+    const a = await create(), b = await create('second-admin-bay');
+    const other = new Client(env);
+    env.db.update(users).set({ role: 'admin' }).where(eq(users.id, s.ayse.id)).run();
+    await other.login('ayse.teacher');
+    const before = totalUsage();
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureDailyLimit: before + 1, pictureMonthlyLimit: before + 2 }));
+    const makeOther = (build: ThemeBuild, id: string) => other.post(`${route(build.id)}/make`, {
+      pictures: [id], opId: randomUUID(), version: build.version, maker: build.maker,
+    });
+    await Promise.all([ok(make(a, ['counter.empty'])), ok(makeOther(b, 'counter.empty'))]);
+    const [finishedA, finishedB] = await Promise.all([complete(a.id), complete(b.id)]);
+    expect(finishedA.used).toBe(1);
+    expect(finishedB.used).toBe(1);
+    expect(usageOf(env.deps, connectionId, s.adminUser.id).todayImages).toBe(before + 1);
+    expect(usageOf(env.deps, connectionId, s.ayse.id).todayImages).toBe(1);
+    expect(usageOf(env.deps, connectionId, null).monthImages).toBe(before + 2);
+    const over = await makeOther(finishedB, 'scene.back');
+    expect(over.body).toMatchObject({ error: { details: { reason: 'BUILD_LIMIT_CHANGED', available: 0 } } });
+    expect(posted()).toHaveLength(2);
+  });
+
+  it('rejects a second administrator’s stale text edit and audits only the changed fields and choices', async () => {
+    const b = await create();
+    const other = new Client(env);
+    env.db.update(users).set({ role: 'admin' }).where(eq(users.id, s.ayse.id)).run();
+    await other.login('ayse.teacher');
+    const edited = { ...b.texts, scene: 'some invented silver hills' };
+    await ok(s.admin.patch(route(b.id), { texts: edited, was: b.texts }));
+    const refused = await other.patch(route(b.id), { texts: { ...b.texts, style: 'a different style' }, was: b.texts });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: { details: { reason: 'BUILD_TEXTS_CHANGED' } } });
+    await ok(other.patch(pic(b.id, 'pattern'), { note: 'a small lupin', choice: 'none' }));
+    expect((await get(b.id)).texts).toEqual(edited);
+    expect(auditOf(b.id).map((a) => a.action)).toEqual(['themeBuild.create', 'themeBuild.texts', 'themeBuild.note', 'themeBuild.choice']);
+    expect(JSON.stringify(auditOf(b.id))).not.toMatch(/invented silver hills|a small lupin/u);
+  });
+
+  it('does not send an uploaded reference, and clears explicit picture choices on queue', async () => {
+    let b = await create();
+    b = await upload(b, 'mascot.idle');
+    b = await ok(s.admin.patch(pic(b.id, 'mascot.cheer'), { choice: 'none' }));
+    const preview = picture(b, 'mascot.cheer');
+    expect(preview.reference).toBe('missing');
+    expect(preview.prompt).not.toMatch(/match the idle mascot/iu);
+    await ok(make(b, ['mascot.cheer']));
+    const final = await complete(b.id);
+    expect(picture(final, 'mascot.cheer')).toMatchObject({ origin: 'generated', choice: 'own' });
+    expect(posted()[0]).toMatchObject({ path: '/v1/images/generations', body: { prompt: preview.prompt } });
+  });
+
+  it('keeps a generated idle mascot private when the selected model cannot take references', async () => {
+    let b = await create();
+    await ok(make(b, ['mascot.idle']));
+    b = await complete(b.id);
+    expect(picture(b, 'mascot.cheer').reference).toBe('sent');
+    const where = eq(aiConnections.id, connectionId);
+    const row = env.db.select().from(aiConnections).where(where).get()!;
+    env.db.update(aiConnections).set({ modelsJson: row.modelsJson.map((m) => ({ ...m, imageReference: false })) }).where(where).run();
+    const stale = await make(b, ['mascot.cheer']);
+    expect(stale.body).toMatchObject({ error: { details: { reason: 'BUILD_MAKER_CHANGED' } } });
+    b = await get(b.id);
+    const preview = picture(b, 'mascot.cheer');
+    expect(preview.reference).toBe('missing');
+    expect(preview.prompt).not.toMatch(/match the idle mascot/iu);
+    await ok(make(b, ['mascot.cheer']));
+    expect(picture(await complete(b.id), 'mascot.cheer').state).toBe('ready');
+    expect(posted()[1]).toMatchObject({ path: '/v1/images/generations', body: { prompt: preview.prompt } });
+  });
+
+  it('0059 preserves existing 0058 rows and changes the unique making index to build and picture', () => {
+    const db = new Database(':memory:');
+    try {
+      db.pragma('foreign_keys = ON');
+      db.exec(`CREATE TABLE users (id text PRIMARY KEY);
+        INSERT INTO users VALUES ('admin');`);
+      const migrate = (file: string) => db.exec(fs.readFileSync(new URL(`../../drizzle/${file}.sql`, import.meta.url), 'utf8'));
+      migrate('0058_s61_theme_builds');
+      db.exec(`INSERT INTO theme_builds (id, key, package_json, texts_json, created_at, updated_at) VALUES ('work', 'bay', '{}', '{}', 0, 0);
+        INSERT INTO theme_build_pictures (build_id, picture, note) VALUES ('work', 'scene.back', 'the bay');
+        INSERT INTO theme_build_jobs (build_id, picture, requested_by, request_id, op_id, state, model, reserved_day)
+          VALUES ('work', 'scene.back', 'admin', 'first', 'first', 'making', 'model', '2026-12-30');`);
+      migrate('0059_s61_build_queue');
+      expect(db.prepare('SELECT * FROM theme_build_jobs').get()).toMatchObject({
+        op_id: 'first', reserved_day: '2026-12-30', model: 'model', requested_by: 'admin', connection_id: null, prompt_words: null,
+      });
+      expect(db.prepare('SELECT note FROM theme_build_pictures').get()).toEqual({ note: 'the bay' });
+      expect(db.prepare('SELECT key FROM theme_builds').get()).toEqual({ key: 'bay' });
+      const insert = db.prepare("INSERT INTO theme_build_jobs (build_id, picture, request_id, state) VALUES ('work', ?, 'second', 'making')");
+      expect(insert.run('counter.empty').changes).toBe(1);
+      expect(() => insert.run('scene.back')).toThrow(/UNIQUE constraint/u);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      db.close();
     }
   });
 

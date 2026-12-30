@@ -1903,14 +1903,18 @@ export const themeBuildJobs = sqliteTable('theme_build_jobs', {
   opId: text('op_id').unique(),
   state: text('state', { enum: ['queued', 'making', 'ready', 'failed', 'skipped'] }).notNull(),
   model: text('model'),
+  connectionId: text('connection_id'),
   prompt: text('prompt'),
+  promptWords: text('prompt_words', { mode: 'json' }).$type<string[]>(),
+  referenceSeq: integer('reference_seq'),
+  referenceSha: text('reference_sha'),
   reservedDay: text('reserved_day'),
   refunded: integer('refunded', { mode: 'boolean' }).notNull().default(false),
   failure: text('failure', { enum: BUILD_FAILURES }),
 }, (t) => [
   index('theme_build_jobs_build_idx').on(t.buildId, t.seq),
   index('theme_build_jobs_queue_idx').on(t.state, t.seq),
-  uniqueIndex('theme_build_jobs_one_making').on(t.buildId).where(sql`${t.state} = 'making'`),
+  uniqueIndex('theme_build_jobs_one_making').on(t.buildId, t.picture).where(sql`${t.state} = 'making'`),
 ]);
 
 // ---------------------------------------------------------------- classroom board layout (S14b)
@@ -2380,7 +2384,13 @@ export type AssistantToolCallJson = {
   /** Exactly what the model sent (pseudonyms and `student-N` aliases while the student-data switch is off). */
   arguments: Record<string, unknown>;
   /** Server-only quote for a paid picture card. Never taken from or sent to the model. */
-  picturePlan?: { id: string; pictures: string[]; version: number; opId: string; left?: { today: number; month: number; build: number }; limited?: boolean; waiting?: boolean };
+  picturePlan?: {
+    id: string; pictures: string[]; version: number; opId: string;
+    left?: { today: number; month: number; build: number }; limited?: boolean; waiting?: boolean;
+    // Optional only for older cards. A card without a maker cannot authorize spending now.
+    maker?: string; name?: { en: string; tr: string };
+    shown?: Pick<import('../../shared/contracts/themeBuilds.ts').BuildPicture, 'id' | 'prompt' | 'state' | 'reference' | 'choice' | 'sha'>[];
+  };
   invalidArguments?: true;
   signature?: string;
   /**

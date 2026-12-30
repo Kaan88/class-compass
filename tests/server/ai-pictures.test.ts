@@ -267,6 +267,21 @@ describe('THM-9: Test picture generation (school connections that make pictures,
     expect(c.usage).toMatchObject({ monthImages: 2, todayImages: 2 });
   });
 
+  it.each([[408, 1], [500, 1], [504, 1], [524, 1], [402, 0]])('Test picture generation accounts for HTTP %s', async (status, charged) => {
+    const id = await school('openai', ['gpt-image-1']);
+    fake.override = (r, res) => {
+      if (!r.path.endsWith('/images/generations')) return false;
+      res.writeHead(status).end('{}');
+      return true;
+    };
+    try {
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, httpStatus: status });
+      expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(charged);
+    } finally {
+      fake.override = null;
+    }
+  });
+
   it('a model that refuses references: pictures yes, references no; the refused request is not counted', async () => {
     const id = await school('openai', ['no-reference-model']);
     const t = await ok(s.admin.post(`/api/admin/ai-connections/${id}/test-pictures`, { model: 'no-reference-model' }));
