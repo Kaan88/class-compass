@@ -1888,6 +1888,8 @@ export const themeBuildPictures = sqliteTable('theme_build_pictures', {
   choice: text('choice', { enum: BUILD_CHOICES }),
   note: text('note').notNull().default(''),
   uploadedAfterSeq: integer('uploaded_after_seq').notNull().default(0),
+  // Separate quarantine thumbnail; never a theme asset or a reference.
+  refusedFile: text('refused_file'),
   sha: text('sha'),
   file: text('file'),
   origin: text('origin', { enum: ['generated', 'uploaded', 'derived'] }),
@@ -1904,10 +1906,12 @@ export const themeBuildJobs = sqliteTable('theme_build_jobs', {
   state: text('state', { enum: ['queued', 'making', 'ready', 'failed', 'skipped'] }).notNull(),
   model: text('model'),
   connectionId: text('connection_id'),
+  makerIdentity: text('maker_identity'),
   prompt: text('prompt'),
   promptWords: text('prompt_words', { mode: 'json' }).$type<string[]>(),
   referenceSeq: integer('reference_seq'),
   referenceSha: text('reference_sha'),
+  afterSeq: integer('after_seq'),
   reservedDay: text('reserved_day'),
   refunded: integer('refunded', { mode: 'boolean' }).notNull().default(false),
   failure: text('failure', { enum: BUILD_FAILURES }),
@@ -2345,7 +2349,7 @@ export const aiConnectionSettings = sqliteTable('ai_connection_settings', {
   pictureModel: text('picture_model'),
   teacherPicturesAllowed: integer('teacher_pictures_allowed', { mode: 'boolean' }).notNull().default(false),
   pictureMonthlyLimit: integer('picture_monthly_limit').notNull().default(150),
-  pictureDailyLimit: integer('picture_daily_limit').notNull().default(20),
+  pictureDailyLimit: integer('picture_daily_limit').notNull().default(60),
   pictureBuildLimit: integer('picture_build_limit').notNull().default(60),
   updatedAt: integer('updated_at').notNull(),
 });
@@ -2389,7 +2393,7 @@ export type AssistantToolCallJson = {
     left?: { today: number; month: number; build: number }; limited?: boolean; waiting?: boolean;
     // Optional only for older cards. A card without a maker cannot authorize spending now.
     maker?: string; name?: { en: string; tr: string };
-    shown?: Pick<import('../../shared/contracts/themeBuilds.ts').BuildPicture, 'id' | 'prompt' | 'state' | 'reference' | 'choice' | 'sha'>[];
+    shown?: Pick<import('../../shared/contracts/themeBuilds.ts').BuildPicture, 'id' | 'prompt' | 'state' | 'reference' | 'referenceKey' | 'choice' | 'sha' | 'attempts'>[];
   };
   invalidArguments?: true;
   signature?: string;

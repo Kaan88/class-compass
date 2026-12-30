@@ -354,7 +354,7 @@ describe('THM-9: Test picture generation (school connections that make pictures,
       expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, failure: null, pictureLimit: 'day' });
       expect(sent()).toBe(before);
     } finally {
-      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 }));
     }
   });
 
@@ -494,9 +494,9 @@ describe('THM-9: Test picture generation (school connections that make pictures,
 });
 
 describe('THM-9: the picture settings', () => {
-  it('defaults: no picture connection, teachers off, budgets 150 / 20 / 60; not ready', async () => {
+  it('defaults: no picture connection, teachers off, budgets 150 / 60 / 60; not ready', async () => {
     const v = await ok(s.admin.get('/api/admin/ai-connections'));
-    expect(v.settings).toMatchObject({ pictureConnectionId: null, pictureModel: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 });
+    expect(v.settings).toMatchObject({ pictureConnectionId: null, pictureModel: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 });
     expect(v.pictures).toEqual({ ready: false, reason: 'noConnection', monthImages: 0 });
     expect((await s.teacherA.put('/api/admin/ai-connection-settings', { teacherPicturesAllowed: true })).status).toBe(403);
   });
@@ -519,7 +519,7 @@ describe('THM-9: the picture settings', () => {
     expect((await ok(s.admin.get('/api/admin/ai-connections'))).pictures.reason).toBe('notTested');
     await ok(s.admin.del(`/api/admin/ai-connections/${id}`));
     expect((await ok(s.admin.get('/api/admin/ai-connections'))).settings).toMatchObject({ pictureConnectionId: null, pictureModel: null, pictureMonthlyLimit: 300, pictureDailyLimit: 25, pictureBuildLimit: 40 });
-    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 }));
   });
 
   it('every change is audited (settings before and after, the clearing on delete)', () => {
@@ -635,7 +635,7 @@ describe('THM-9: picture budgets, counted in the limit transaction', () => {
       expect(usageOf(env.deps, id, s.ayse.id)).toMatchObject({ todayImages: 1, monthImages: 4 });
     } finally {
       await s.admin.login('root.admin');
-      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 }));
     }
   });
 
