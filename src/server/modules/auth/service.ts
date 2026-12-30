@@ -21,7 +21,6 @@ import { passwordBlocked } from './signInPolicy.ts';
 
 export const SESSION_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000;
 const LOGIN_FREE_FAILURES = 5;
-const IP_MAX_FAILURES = 30;
 /**
  * Wrong current passwords at the re-authentication step (S40, D-228), counted per account across every
  * address and session, besides the route limit (per address): free failures, then the same escalating
@@ -31,7 +30,7 @@ const REAUTH_FREE_FAILURES = 5;
 const reauthKey = (userId: string) => `reauth:user:${userId}`;
 /** Ends a lock on re-authentication: the person proved themselves another way (a password reset, a sign-in with the password). */
 export const clearReauthFailures = (db: Db, userId: string) => clearFailures(db, reauthKey(userId));
-/** The account's own sign-in lock (wrong passwords at the sign-in form); the lock of an address is not an account's and is left alone. */
+/** The account's own sign-in lock (wrong passwords at the sign-in form). */
 export const clearLoginFailures = (db: Db, userId: string) => clearFailures(db, `login:user:${userId}`);
 const PIN_FREE_FAILURES = 5;
 const PIN_REVOKE_FAILURES = 10;
@@ -118,10 +117,8 @@ export interface LoginResult {
   token: string;
 }
 
-export async function login(deps: AppDeps, ip: string, loginName: string, password: string): Promise<LoginResult> {
+export async function login(deps: AppDeps, loginName: string, password: string): Promise<LoginResult> {
   const { db } = deps;
-  const ipKey = `login:ip:${ip}`;
-  assertNotLocked(db, ipKey, deps.now());
   const user = db.select().from(users).where(eq(users.login, normaliseLogin(loginName))).get();
   const userKey = user ? `login:user:${user.id}` : null;
   if (userKey) assertNotLocked(db, userKey, deps.now());
@@ -133,7 +130,6 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
   // and timing as a wrong one.
   if (!user || !ok || user.disabledAt || passwordBlocked(db)) {
     // Sign-in locks only (D-231), not the re-authentication reservation before checking a password.
-    if (recordFailure(db, ipKey, now, IP_MAX_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
     if (userKey && recordFailure(db, userKey, now, LOGIN_FREE_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
     throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
   }
@@ -144,7 +140,6 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
   const result = tx(db, () => {
     const fresh = db.select().from(users).where(eq(users.id, user.id)).get();
     if (!fresh || fresh.disabledAt || fresh.passwordHash !== user.passwordHash || passwordBlocked(db)) return null;
-    clearFailures(db, ipKey);
     if (userKey) clearFailures(db, userKey);
     // A password that works at sign-in also ends a lock on re-authentication (the same person, proven).
     clearReauthFailures(db, fresh.id);
@@ -152,11 +147,7 @@ export async function login(deps: AppDeps, ip: string, loginName: string, passwo
     audit(db, { type: 'user', id: fresh.id, role: fresh.role }, { action: 'auth.login', entity: 'user', entityId: fresh.id, after: { method: 'password' } }, now);
     return { user: fresh, session, token };
   });
-  if (!result) {
-    // Outside the transaction, so the count survives the refusal.
-    if (recordFailure(db, ipKey, now, IP_MAX_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
-    throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
-  }
+  if (!result) throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
   return result;
 }
 

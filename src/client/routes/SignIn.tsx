@@ -129,7 +129,7 @@ export function EmailCodeForm({ requestId }: { requestId: string }) {
 }
 
 /** Login page panel: "Email me a sign-in link". The answer is the same whether the address is known or not. */
-export function EmailLinkRequest({ onBack, autofill = null }: { onBack: () => void; autofill?: ReactNode }) {
+export function EmailLinkRequest({ onBack, autofill = null, screenApproval = false }: { onBack: () => void; autofill?: ReactNode; screenApproval?: boolean }) {
   const { t } = useI18n();
   const rememberNext = useRememberSignInNext();
   const [email, setEmail] = useState('');
@@ -142,6 +142,7 @@ export function EmailLinkRequest({ onBack, autofill = null }: { onBack: () => vo
         <>
           {/* The typed address is shown so a typo can be spotted; the answer never says whether it is known. */}
           <Alert kind="success">{t('signin.emailSent', { email: sentTo })}</Alert>
+          {screenApproval ? <p className="cc-muted">{t('phone.emailNewTab')}</p> : null}
           <EmailCodeForm key={requestId} requestId={requestId} />
           <Button
             onPress={() => {

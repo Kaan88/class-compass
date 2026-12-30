@@ -36,14 +36,14 @@ const EnvSchema = z.object({
   /** Classroom weather source (S13b, D-106): Open-Meteo's forecast API; only coordinates are sent. */
   WEATHER_API_URL: z.string().url().default('https://api.open-meteo.com/v1/forecast'),
   /**
-   * Test-only override of the sign-in rate limit (requests per minute per address) for the e2e
+   * Test-only override of the sign-in rate limit (requests per minute per address and normalised login) for the e2e
    * server, which signs in many times. Honoured only when NODE_ENV=test; ignored in development and
    * always ignored in production (see `loginRateLimitMax`).
    */
   CC_TEST_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).optional(),
   /**
-   * Test-only override of the PIN unlock rate limit (requests per minute per address) for the e2e
-   * server, whose suite unlocks the PIN many times from one address. Honoured only when NODE_ENV=test
+   * Test-only override of the PIN unlock rate limit (requests per minute per session and per account) for the e2e
+   * server, whose suite unlocks the PIN many times. Honoured only when NODE_ENV=test
    * (see `pinUnlockRateLimitMax`). Wrong PINs are still counted per session by the auth service.
    */
   CC_TEST_PIN_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).optional(),
@@ -151,7 +151,7 @@ export const testClockFile = (e: { NODE_ENV: string; CC_TEST_CLOCK_FILE?: string
 /** The demo seed's fixed-id seed (S26a, D-189), honoured only under NODE_ENV=test. */
 export const testIdSeed = (e: { NODE_ENV: string; CC_TEST_ID_SEED?: number | undefined }): number | null => (e.NODE_ENV === 'test' && e.CC_TEST_ID_SEED !== undefined ? e.CC_TEST_ID_SEED : null);
 
-/** Sign-in attempts per minute per address (production value). */
+/** Sign-in requests per minute for one address and one normalised login (production value). */
 export const LOGIN_RATE_LIMIT_MAX = 20;
 
 /**
@@ -162,7 +162,7 @@ export function loginRateLimitMax(e: { NODE_ENV: string; CC_TEST_LOGIN_RATE_LIMI
   return e.NODE_ENV === 'test' && e.CC_TEST_LOGIN_RATE_LIMIT !== undefined ? e.CC_TEST_LOGIN_RATE_LIMIT : LOGIN_RATE_LIMIT_MAX;
 }
 
-/** PIN unlock attempts per minute per address. */
+/** PIN unlock requests per minute per session and per account. */
 export const PIN_UNLOCK_RATE_LIMIT_MAX = 15;
 
 /** The PIN unlock rate limit to use; like the sign-in limit, the e2e override applies only under NODE_ENV=test. */
@@ -243,9 +243,9 @@ export type Config = z.infer<typeof EnvSchema> & {
   ocrCacheDir: string;
   isProd: boolean;
   smtpEnabled: boolean;
-  /** Effective sign-in attempts per minute per address (20 except under NODE_ENV=test with the override). */
+  /** Effective sign-in requests per minute per address and normalised login (20 except under NODE_ENV=test with the override). */
   loginRateLimit: number;
-  /** Effective PIN unlock attempts per minute per address (15 except under NODE_ENV=test with the override). */
+  /** Effective PIN unlock requests per minute per session and per account (15 except under NODE_ENV=test with the override). */
   pinUnlockRateLimit: number;
   /** Effective requests per 15 minutes per address to a route that asks for the current password (20 except under NODE_ENV=test with the override). */
   reauthRateLimit: number;

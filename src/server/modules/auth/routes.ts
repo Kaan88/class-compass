@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import * as C from '../../../shared/contracts/auth.ts';
@@ -54,6 +54,20 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
         throw err;
       }
     };
+  // Use validated input or the authenticated session, never a raw cookie or an unparsed body as a key.
+  const limitBy = (max: number, scope: string) => {
+    const keys = new WeakMap<FastifyRequest, string>();
+    const limit = app.createRateLimit({ max, timeWindow: '1 minute', keyGenerator: (req) => keys.get(req)! });
+    return async (req: FastifyRequest, key: string) => {
+      keys.set(req, `${scope}:${key}`);
+      const result = await limit(req);
+      if (!result.isAllowed && result.isExceeded) throw new AppError('RATE_LIMITED', 'Too many attempts. Try again later.');
+    };
+  };
+  const loginByName = limitBy(deps.config.loginRateLimit, 'login');
+  const pinBySession = limitBy(deps.config.pinUnlockRateLimit, 'pin-session');
+  // Many classroom sessions of one account must not multiply its PIN guessing budget.
+  const pinByAccount = limitBy(deps.config.pinUnlockRateLimit, 'pin-account');
   // The cookies of Google (S31, D-208) and of the sign-in server (S34, D-213) that bind a provider's answer to the browser that asked, and the lists to choose from (D-216).
   const googleCookie = { path: google.GOOGLE_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
   const ssoCookie = { path: sso.SSO_COOKIE_PATH, httpOnly: true, secure: deps.config.isProd, sameSite: 'lax' as const };
@@ -64,12 +78,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     app,
     deps,
     C.login,
-    counted('password', async (ctx, input, { reply }) => {
-      const { user, session, token } = await svc.login(ctx, ctx.ip, input.login, input.password);
+    counted('password', async (ctx, input, { req, reply }) => {
+      await loginByName(req, JSON.stringify([ctx.ip, svc.normaliseLogin(input.login)]));
+      const { user, session, token } = await svc.login(ctx, input.login, input.password);
       setSessionCookie(deps, reply, token, svc.SESSION_ABSOLUTE_MS);
       return svc.toMe(ctx.db, user, session, ctx.now());
     }),
-    { rateLimit: { max: deps.config.loginRateLimit, timeWindow: '1 minute' } },
+    { rateLimit: { max: 6 * deps.config.loginRateLimit, timeWindow: '1 minute' } },
   );
 
   route(app, deps, C.logout, (ctx, _i, { reply }) => {
@@ -124,8 +139,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     app,
     deps,
     C.unlockPin,
-    async (ctx, input) => ({ unlockedUntil: await svc.unlockPin(ctx, requireUser(ctx), ctx.session!, input.pin) }),
-    { rateLimit: { max: deps.config.pinUnlockRateLimit, timeWindow: '1 minute' } },
+    async (ctx, input, { req }) => {
+      const user = requireUser(ctx);
+      await pinBySession(req, ctx.session!.id);
+      await pinByAccount(req, user.id);
+      return { unlockedUntil: await svc.unlockPin(ctx, user, ctx.session!, input.pin) };
+    },
   );
 
   route(app, deps, C.lockNow, (ctx) => {
@@ -508,9 +527,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, P.phoneSignInOutcome, (ctx, input) => ({ outcome: phone.phoneSignInOutcome(ctx, requireUser(ctx), ctx.session!, input.token) }), {
     rateLimit: { max: phone.PHONE_OUTCOMES_PER_ADDRESS, timeWindow: '15 minutes' },
   });
-  route(app, deps, P.undoPhoneSignIn, (ctx, input) => ({ outcome: phone.undoPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token) }), phoneAnswerLimit);
+  route(app, deps, P.undoPhoneSignIn, (ctx, input) => ({ outcome: phone.undoPhoneSignIn(ctx, requireUser(ctx), ctx.session!, input.token) }));
   route(app, deps, C.switchToPassword, (ctx, input) =>
-    email.switchToPassword(ctx, requireUser(ctx), ctx.session!, input.newPassword, svc.isFreshEmailSession(ctx.session!, ctx.now())),
+    email.switchToPassword(ctx, requireUser(ctx), ctx.session!, input.newPassword),
   );
 
   route(app, deps, submitCommands, (ctx, input) => {

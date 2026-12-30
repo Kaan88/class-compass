@@ -41,7 +41,7 @@ import { markLockRefusal, recordSignInEvent } from './signInAlerts.ts';
 import { emailLinkRequired, passwordBlocked, passwordlessAllowed } from './signInPolicy.ts';
 import { CHOICE_TTL_MS, MAX_CHOICES, type Choice, type SignedIn } from './providerSignIn.ts';
 import { endPhoneApprovals } from './phoneApprovals.ts';
-import { actorFor, createSession, invalidateResetTokens, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
+import { actorFor, assertAccountStillAsVerified, createSession, invalidateResetTokens, isFreshEmailSession, revokeAllUserMcpTokens, revokeAllUserSessions, SESSION_ABSOLUTE_MS, toMe } from './service.ts';
 
 export const INVITE_MS = 7 * 24 * 60 * 60 * 1000;
 export const EMAIL_LINK_MS = 15 * 60 * 1000;
@@ -571,13 +571,22 @@ export function confirmEmailLinkMethod(deps: AppDeps, user: UserRow, session: Se
   return meOf(deps, user.id, session.id);
 }
 
-export async function switchToPassword(deps: AppDeps, user: UserRow, session: SessionRow, newPassword: string, fresh: boolean) {
+export async function switchToPassword(deps: AppDeps, user: UserRow, session: SessionRow, newPassword: string) {
   if (user.signInMethod !== 'email_link') throw invalid('This account already uses a password', { reason: 'ALREADY_PASSWORD' });
   if (passwordBlocked(deps.db)) throw emailLinkRequired();
-  if (!fresh) throw new AppError('UNAUTHENTICATED', 'Sign in again with a fresh email link first', { reason: 'REAUTH_REQUIRED' });
+  const assertFresh = (current: SessionRow, now: number) => {
+    if (!isFreshEmailSession(current, now)) throw new AppError('UNAUTHENTICATED', 'Sign in again with a fresh email link first', { reason: 'REAUTH_REQUIRED' });
+  };
+  assertFresh(session, deps.now());
   const passwordHash = await hashPassword(newPassword);
   const now = deps.now();
   tx(deps.db, () => {
+    assertAccountStillAsVerified(deps.db, user, session, now);
+    if (passwordBlocked(deps.db)) throw emailLinkRequired();
+    const currentSession = deps.db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+    assertFresh(currentSession, now);
+    const current = deps.db.select().from(users).where(eq(users.id, user.id)).get()!;
+    if (current.signInMethod !== 'email_link' || current.email !== user.email) throw new AppError('CONFLICT', 'Your account changed meanwhile', { reason: 'ACCOUNT_CHANGED' });
     deps.db.update(users).set({ signInMethod: 'password', passwordHash, mustChangePassword: false, updatedAt: now }).where(eq(users.id, user.id)).run();
     revokeAllUserSessions(deps.db, user.id, now, session.id);
     revokeAllUserMcpTokens(deps.db, actorFor(user), user.id, now, 'method_change');

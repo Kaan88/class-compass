@@ -96,7 +96,7 @@ export function LoginPage() {
 
   function signInCard() {
     if (forgot && resetInfo.data?.emailResetEnabled !== false) return <ForgotPassword onBack={back(() => setForgot(false))} />;
-    if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
+    if (byEmail && resetInfo.data?.emailLinkEnabled !== false) return <EmailLinkRequest screenApproval={search.next === PHONE_APPROVE_PATH && Boolean(screenToken())} onBack={back(() => setByEmail(false))} autofill={resetInfo.data?.passkeysEnabled ? <PasskeyAutofill /> : null} />;
     if (byPhone) return <PhoneSignInPanel onBack={() => setByPhone(false)} />;
     // Until the page knows how this school signs in, it draws no form: otherwise the password form shows
     // for a moment and is then taken away where passwords are off. If the answer cannot be had (no
