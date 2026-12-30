@@ -1,0 +1,378 @@
+/** S61, THM-10: make and publish a whole picture theme with the real app and a loopback-only fake. */
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import sharp from 'sharp';
+import type { AiConnectionSettings } from '../src/shared/contracts/aiConnections.ts';
+import { BUILD_PICTURES, DERIVED_PICTURES, type ThemeBuild } from '../src/shared/contracts/themeBuilds.ts';
+import { FAKE_KEYS, FakeProvider, type Recorded } from '../tests/ai-fake.ts';
+import { api, ensurePin, login, openDock } from './helpers.ts';
+
+const MODEL = 'fake-paper-illustrator';
+const KEY = 'paper-kite-garden';
+const NAME = 'Paper Kite Garden';
+const LIMIT = 40;
+const SETTINGS = '/api/admin/ai-connection-settings';
+const CONNECTIONS = '/api/admin/ai-connections';
+const BUILDS = '/api/admin/theme-builds';
+const THEME = `/api/admin/themes/${KEY}`;
+const OMIT = 'illustration.celebration';
+const BULK = BUILD_PICTURES.length - DERIVED_PICTURES.length - 2; // Resting mascot already made, one "No picture".
+
+const svg = (w: number, h: number, art: string) =>
+  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${art}</svg>`)).png().toBuffer();
+const square = (art: string) => svg(600, 600, art);
+const piece = '<circle cx="300" cy="300" r="150" fill="#b95135"/><circle cx="260" cy="248" r="35" fill="#f3bb6d"/>';
+const green = '<rect width="600" height="600" fill="#00ff00"/>';
+const paper = '<rect width="600" height="600" fill="#fbf7ee"/>';
+const circle = (colour: string) => square(`${paper}<circle cx="300" cy="300" r="150" fill="${colour}"/>`);
+
+async function pictures() {
+  const [plain, cutOff, flat, vignette, ring, scene, band, tile, uploaded, probe, reference] = await Promise.all([
+    square(piece),
+    square('<rect x="180" y="-40" width="240" height="680" rx="25" fill="#b95135"/>'),
+    square(green + piece),
+    square('<defs><radialGradient id="key"><stop stop-color="#00ff00"/><stop offset="1" stop-color="#008000"/></radialGradient></defs>'
+      + '<rect width="600" height="600" fill="url(#key)"/>' + piece),
+    square(green + '<circle cx="300" cy="300" r="155" fill="none" stroke="#713655" stroke-width="48"/>'),
+    svg(1200, 600, '<rect width="1200" height="600" fill="#f6e9d1"/><circle cx="1050" cy="450" r="60" fill="#437362"/><rect y="550" width="1200" height="50" fill="#87b38b"/>'),
+    svg(1200, 600, '<rect width="1200" height="600" fill="#f6e9d1"/><ellipse cx="1040" cy="300" rx="90" ry="24" fill="#713655"/>'),
+    square(paper + '<circle cx="175" cy="175" r="18" fill="#ebdfc8"/><circle cx="420" cy="400" r="18" fill="#ebdfc8"/>'),
+    square('<path d="M300 105 492 300 300 495 108 300Z" fill="#713655"/>'),
+    circle('#dd2424'), circle('#2446c9'),
+  ]);
+  return { plain, cutOff, flat, vignette, ring, scene, band, tile, uploaded, probe, reference };
+}
+
+const atRest = 'One mascot standing at rest';
+const omittedPrompt = 'The joyful mascot with a few small party streamers';
+const isImage = (r: Recorded) => /\/images\/(?:generations|edits)$/u.test(r.path);
+const field = (r: Recorded, name: string): string => {
+  if (!r.path.endsWith('/edits')) return String(r.body?.[name] ?? '');
+  const value = new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`, 'u').exec(r.raw.toString('latin1'))?.[1] ?? '';
+  return Buffer.from(value, 'latin1').toString('utf8');
+};
+
+function fakeMaker(art: Awaited<ReturnType<typeof pictures>>) {
+  const fake = new FakeProvider();
+  const bulk = Promise.withResolvers<void>();
+  const bar = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  let inFlight = 0;
+  let peak = 0;
+  let resting = 0;
+  let holdBulk = false;
+
+  fake.override = (r, res) => {
+    if (!isImage(r)) return false;
+    const prompt = field(r, 'prompt');
+    const build = prompt.startsWith('Friendly art for a primary school classroom.');
+    const topBar = prompt.includes('Wide quiet top bar band.');
+    const bytes = !build ? (r.path.endsWith('/edits') ? art.reference : art.probe)
+      : prompt.includes(atRest) && ++resting === 1 ? art.cutOff
+      : prompt.includes('hand at the chin') ? art.vignette
+      : prompt.includes('behind a card corner') ? art.flat
+      : prompt.includes('empty outline') ? art.ring
+      : prompt.includes('Wide landscape backdrop.') ? art.scene
+      : topBar ? art.band
+      : prompt.includes('Square seamless repeat') ? art.tile
+      : art.plain;
+    if (build) calls.push(prompt);
+    peak = Math.max(peak, ++inFlight);
+    res.once('close', () => { inFlight--; });
+    // Hold the first wave until the browser has confirmed its extra retry; hold the band
+    // until after the upload. No test sleeps or assumptions about the machine's speed.
+    const ready = holdBulk && build ? (topBar ? bar.promise : bulk.promise) : Promise.resolve();
+    void ready.then(() => {
+      if (res.destroyed) return;
+      fake.picture = bytes;
+      fake.answer(r, res);
+    });
+    return true;
+  };
+
+  return {
+    fake, calls, inFlight: () => inFlight, peak: () => peak,
+    hold: () => { holdBulk = true; }, releaseBulk: () => bulk.resolve(), releaseBar: () => bar.resolve(),
+  };
+}
+
+async function ok<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
+  const result = await api(page, method, path, body);
+  expect(result.status, `${method} ${path}: ${JSON.stringify(result.body?.error ?? '')}`).toBe(200);
+  return result.body as T;
+}
+
+const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true });
+
+async function expectLoaded(img: Locator, src: string) {
+  await expect(img).toBeVisible();
+  await expect(img).toHaveAttribute('src', src);
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+}
+
+test('S61: an administrator makes, reviews and publishes a picture theme', async ({ page, browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const art = await pictures();
+  const maker = fakeMaker(art);
+  const fakeUrl = await maker.fake.start();
+  const cleanup: (() => Promise<unknown>)[] = [];
+  const errors: string[] = [];
+  const watch = (p: Page) => {
+    p.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`${m.location().url}: ${m.text()}`);
+    });
+    p.on('pageerror', (err) => errors.push(err.message));
+  };
+
+  try {
+    await test.step('Choose and test the fake school picture connection', async () => {
+      await login(page, 'admin');
+      // Anonymous /login deliberately gets a 401 from /api/auth/me. Watch the signed-in flow.
+      watch(page);
+      const { settings } = await ok<{ settings: AiConnectionSettings }>(page, 'GET', CONNECTIONS);
+      const before = {
+        pictureConnectionId: settings.pictureConnectionId, pictureModel: settings.pictureModel,
+        pictureMonthlyLimit: settings.pictureMonthlyLimit, pictureDailyLimit: settings.pictureDailyLimit, pictureBuildLimit: settings.pictureBuildLimit,
+      };
+      const { id } = await ok<{ id: string }>(page, 'POST', CONNECTIONS, {
+        name: 'Fake paper pictures', type: 'openaiCompatible', models: [MODEL],
+        baseUrl: `${fakeUrl}/v1`, apiKey: FAKE_KEYS.compatible, localNetwork: true, kvkkConfirmed: true,
+      });
+      cleanup.push(() => ok(page, 'DELETE', `${CONNECTIONS}/${id}`));
+      cleanup.push(() => ok(page, 'PUT', SETTINGS, before));
+      await ok(page, 'PUT', SETTINGS, {
+        pictureConnectionId: id, pictureModel: MODEL, pictureMonthlyLimit: LIMIT, pictureDailyLimit: LIMIT, pictureBuildLimit: LIMIT,
+      });
+      expect(await ok(page, 'POST', `${CONNECTIONS}/${id}/test-pictures`, { model: MODEL }))
+        .toMatchObject({ ok: true, image: true, imageReference: true });
+    });
+    const setupCalls = maker.fake.requests.filter(isImage).length;
+    expect(setupCalls).toBe(2);
+    const { pictures: { monthImages: initialMonthUsed } } =
+      await ok<{ pictures: { monthImages: number } }>(page, 'GET', CONNECTIONS);
+
+    const build = await test.step('Start the theme in Admin → Themes', async () => {
+      await page.goto('/admin/themes');
+      const start = button(page, 'Start a new theme');
+      await start.click();
+      const fields = {
+        'Theme name in English': NAME,
+        'Theme name in Turkish': 'Kâğıt Uçurtma Bahçesi',
+        'Short theme description in English': 'A quiet garden of paper kites.',
+        'Short theme description in Turkish': 'Kâğıt uçurtmalarla dolu sakin bir bahçe.',
+        Mascot: 'a red fox with a golden scarf',
+        Scene: 'a quiet garden with paper kites',
+        'Drawing style': 'warm cut paper and gentle curves',
+      };
+      for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value);
+      await expect(page.getByLabel('Theme key', { exact: true })).toHaveValue(KEY);
+      const created = page.waitForResponse((r) => r.url().endsWith(BUILDS) && r.request().method() === 'POST');
+      await start.click();
+      const response = await created;
+      expect(response.status()).toBe(200);
+      const result: ThemeBuild = await response.json();
+      cleanup.push(() => ok(page, 'DELETE', `${BUILDS}/${result.id}`));
+      await expect(page.getByRole('heading', { name: NAME, exact: true })).toBeVisible();
+      return result;
+    });
+
+    const path = `${BUILDS}/${build.id}`;
+    const card = (name: string) => page.getByRole('article', { name, exact: true });
+    const idle = card('Resting mascot');
+    const corner = card('Frame corner');
+    const ready = (item: Locator) => item.getByText('Ready to look at', { exact: true });
+    const count = (n: number) => page.getByText(`${n} of ${BUILD_PICTURES.length} pictures ready`, { exact: true });
+    const left = (used: number) => page.getByText(
+      `Pictures left: ${build.left.today - used} today, ${build.left.month - used} this month, ${build.left.build - used} in this build.`, { exact: true });
+    const confirm = page.getByRole('dialog', { name: 'Make these pictures?' });
+    let confirmed = 0;
+    const make = async (trigger: Locator, n: number) => {
+      await trigger.click();
+      await expect(confirm.getByText(new RegExp(`^This makes ${n} pictures?\\.`, 'u'))).toBeVisible();
+      await button(confirm, 'Make').click();
+      confirmed += n;
+      await expect(confirm).toBeHidden();
+    };
+
+    await test.step('Reject a cut-off mascot in words, then make a whole resting mascot', async () => {
+      await make(button(idle, 'Make: Resting mascot'), 1);
+      await expect(idle.getByText(/The figure ran off the edge of the picture\. This try counted\./u)).toBeVisible();
+      await expect(ready(idle)).toHaveCount(0);
+      await expect(count(0)).toBeVisible();
+      await expect(left(1)).toBeVisible();
+      await make(button(idle, 'Try again: Resting mascot'), 1);
+      await expect(ready(idle)).toBeVisible();
+      await expect(count(1)).toBeVisible();
+      await expect(left(2)).toBeVisible();
+    });
+
+    await test.step('Omit one picture, confirm the bulk request and retry while it runs', async () => {
+      const omitted = card('Celebration illustration');
+      const choice = omitted.getByRole('combobox', { name: 'What the theme uses: Celebration illustration' });
+      await choice.selectOption({ label: 'No picture' });
+      await expect(choice).toHaveValue('none');
+
+      maker.hold();
+      await make(button(page, 'Make all missing pictures'), BULK);
+      await expect.poll(maker.inFlight).toBe(3);
+      // Wait until the page has the running version of the build, not just the queued reply.
+      await expect(page.getByRole('article').getByText('Being made', { exact: true })).toHaveCount(3);
+      await expect(ready(idle)).toBeVisible();
+      await make(button(idle, 'Try again: Resting mascot'), 1);
+      await expect(idle.getByText('Waiting', { exact: true })).toBeVisible();
+      expect(maker.inFlight()).toBe(3);
+      maker.releaseBulk();
+    });
+
+    await test.step('Upload a replacement and verify the final counts', async () => {
+      await expect(ready(corner)).toBeVisible({ timeout: 60_000 });
+      await button(corner, 'Upload picture: Frame corner').click();
+      const upload = page.getByRole('dialog', { name: 'Upload picture: Frame corner' });
+      await upload.getByLabel('Choose a PNG, JPEG or WebP picture').setInputFiles({
+        name: 'paper-kite.png', mimeType: 'image/png', buffer: art.uploaded,
+      });
+      await upload.getByRole('checkbox', { name: 'I confirm that the school may use this picture.' }).check();
+      await button(upload, 'Upload picture').click();
+      await expect(upload).toBeHidden();
+      maker.releaseBar();
+
+      await expect(count(BUILD_PICTURES.length - 1)).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
+      await expect(left(confirmed)).toBeVisible();
+      const current = await ok<ThemeBuild>(page, 'GET', path);
+      expect(current).toMatchObject({ working: 0, used: confirmed, ready: BUILD_PICTURES.length - 1 });
+      expect(current.pictures.filter((p) => p.id !== OMIT && p.state !== 'ready')).toEqual([]);
+      expect(current.pictures.find((p) => p.id === OMIT)).toMatchObject({ state: 'empty', choice: 'none', attempts: 0 });
+      expect(current.pictures.find((p) => p.id === 'frame.cornerAccent')).toMatchObject({ origin: 'uploaded', choice: 'own' });
+      expect(current.pictures.find((p) => p.id === 'scene.strip')).toMatchObject({ origin: 'derived' });
+      expect(maker.calls.filter((p) => p.includes(atRest))).toHaveLength(3);
+      expect(maker.calls.some((p) => p.includes(omittedPrompt))).toBe(false);
+      expect(maker.calls).toHaveLength(confirmed);
+      expect(maker.peak()).toBe(3);
+      const paid = maker.fake.requests.filter(isImage);
+      expect(paid).toHaveLength(setupCalls + confirmed);
+      for (const request of paid) {
+        expect(field(request, 'model')).toBe(MODEL);
+        expect(field(request, 'background')).toBe('');
+        expect(field(request, 'quality')).toBe('');
+      }
+      expect(await ok(page, 'GET', CONNECTIONS)).toMatchObject({ pictures: { monthImages: initialMonthUsed + confirmed } });
+    });
+
+    const hashes = await test.step('Save a private draft, preview, attest and publish it in the catalogue', async () => {
+      const saved = page.waitForResponse((r) => r.url().endsWith(`${path}/save`) && r.request().method() === 'POST');
+      await button(page, 'Save as draft').click();
+      const result = await saved;
+      expect(result.status()).toBe(200);
+      const body = await result.json();
+      if (body.theme) cleanup.push(() => ok(page, 'DELETE', THEME, { confirm: KEY }));
+      expect(body.report.errors).toEqual([]);
+      expect(body.theme).toMatchObject({ key: KEY, status: 'draft', revision: 1 });
+      const preview = page.getByTestId('theme-package-preview');
+      await expect(preview.getByText('Unpublished revision 1', { exact: true })).toBeVisible();
+      const publish = button(preview, 'Publish revision 1');
+      await expect(publish).toBeDisabled();
+      const { package: { assetHashes } } =
+        await ok<{ package: { assetHashes: Record<string, string> } }>(page, 'GET', THEME);
+      expect(Object.keys(assetHashes).sort()).toEqual(BUILD_PICTURES.filter((slot) => slot !== OMIT).sort());
+      const sceneSha = assetHashes['scene.back'];
+      const sample = preview.getByTestId('theme-sample-classroom');
+      await button(preview, 'Calm').click();
+      await expect(sample.locator('.cc-scene__picture')).toHaveCount(0);
+      await button(preview, 'Balanced').click();
+      await expectLoaded(sample.locator('.cc-scene__picture'), `${THEME}/revisions/1/pictures/${sceneSha}.webp`);
+      await button(preview, 'Full').click();
+      await expect(button(preview, 'Full')).toHaveAttribute('aria-pressed', 'true');
+      // The miniature board can be too narrow for ten pieces; the review gallery shows the originals.
+      const counter = preview.locator('figure').filter({ has: page.getByText('counter.empty', { exact: true }) }).locator('img');
+      await counter.scrollIntoViewIfNeeded();
+      await expectLoaded(counter, `${THEME}/revisions/1/pictures/${assetHashes['counter.empty']}.webp`);
+      expect((await page.request.get(`/theme-assets/${KEY}/${sceneSha}.webp`)).status()).toBe(404);
+      await preview.getByRole('checkbox', { name: /^I reviewed every picture at all levels\./u }).check();
+      await publish.click();
+      await expect(preview.getByText('Published revision 1', { exact: true })).toBeVisible();
+      return assetHashes;
+    });
+    const asset = (slot: string) => `/theme-assets/${KEY}/${hashes[slot]}.webp`;
+
+    await test.step('Draw the published theme on a classroom display', async () => {
+      const classroom = await browser.newContext({ baseURL, viewport: { width: 1920, height: 1080 }, hasTouch: true, reducedMotion: 'reduce' });
+      cleanup.push(() => classroom.close());
+      const display = await classroom.newPage();
+      await login(display, 'english');
+      watch(display);
+      const { id: teacherId, hasPin } = await ok<{ id: string; hasPin: boolean }>(display, 'GET', '/api/auth/me');
+      if (!hasPin) {
+        cleanup.push(() => ok(page, 'POST', `/api/admin/users/${teacherId}/clear-pin`, {}));
+        await ensurePin(display);
+      }
+      type Context = {
+        id: string; classId: string; className: string; subjectName: { en: string };
+        theme: string; simpleLook: boolean; quoteEnabled: boolean;
+      };
+      const { contexts } = await ok<{ contexts: Context[] }>(display, 'GET', '/api/teacher/contexts');
+      const context = contexts.find((c) => c.className === '3-A' && c.subjectName.en === 'English');
+      expect(context).toBeDefined();
+      const { id: contextId, classId, theme, simpleLook, quoteEnabled } = context!;
+      const classPath = `/api/admin/classes/${classId}`;
+      cleanup.push(() => ok(page, 'PATCH', classPath, { theme, simpleLook, quoteEnabled }));
+      // Full art needs Simple look off. Leave a stable gap for the band, independent of the daily quote.
+      await ok(page, 'PATCH', classPath, { theme: KEY, simpleLook: false, quoteEnabled: false });
+
+      const command = async (type: string, payload: object) => {
+        const { results } = await ok<{ results: { ok: boolean; result: { lessonId: string } }[] }>(display, 'POST', '/api/commands', {
+          commands: [{ opId: randomUUID(), type, contextId, payload }],
+        });
+        expect(results[0]).toMatchObject({ ok: true });
+        return results[0]!.result;
+      };
+      const { lessons } = await ok<{ lessons: { contextId: string }[] }>(display, 'GET', '/api/classroom/lessons/active');
+      if (!lessons.some((l) => l.contextId === contextId)) {
+        const { lessonId } = await command('lesson.start', { contextId, othersPresent: true, attendance: [] });
+        cleanup.push(() => command('lesson.cancel', { contextId, lessonId }));
+      }
+      await display.goto('/classroom');
+      await display.getByRole('button', { name: /^3-A · English/u }).click();
+      await expect(display.getByTestId('lesson-dashboard')).toBeVisible();
+      await expect(display.locator('html')).toHaveAttribute('data-theme', KEY);
+      await expectLoaded(display.getByTestId('theme-scene').locator('.cc-scene__picture'), asset('scene.back'));
+      const band = display.getByTestId('top-band');
+      await expect(band).toBeVisible();
+      const bandSrc = asset('topBand');
+      await expect(band).toHaveCSS('background-image', `url("${new URL(bandSrc, display.url())}")`);
+      await band.evaluate(async (_el, src) => {
+        const picture = new Image();
+        picture.src = src;
+        await picture.decode();
+      }, bandSrc);
+
+      const emptySrc = asset('counter.empty');
+      const empty = display.locator(`img.cc-counterbar__piece[src="${emptySrc}"]`).first();
+      await expectLoaded(empty, emptySrc);
+      const pixels = await empty.evaluate((img: HTMLImageElement) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const x = Math.floor(canvas.width / 2), y = Math.floor(canvas.height / 2);
+        const alpha = (row: number) => ctx.getImageData(x, row, 1, 1).data[3];
+        return { hole: alpha(y), rim: alpha(Math.round(y * 0.28)), outside: alpha(0) };
+      });
+      expect(pixels).toEqual({ hole: 0, rim: 255, outside: 0 });
+
+      const secret = await openDock(display, 'secret');
+      await expectLoaded(secret.locator('img.cc-mascot[data-pose="idle"]'), asset('mascot.idle'));
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    maker.releaseBulk();
+    maker.releaseBar();
+    const failures: unknown[] = [];
+    for (const undo of cleanup.reverse()) {
+      try { await undo(); } catch (error) { failures.push(error); }
+    }
+    await maker.fake.close();
+    expect(failures, 'restore the shared Playwright server').toEqual([]);
+  }
+});

@@ -3411,6 +3411,7 @@ export const en = {
   'audit.action.themeBuild.upload': "Theme picture uploaded",
   'audit.action.themeBuild.save': "Theme build saved as a draft",
   'audit.action.themeBuild.delete': "Theme build deleted",
+  'audit.action.themeBuild.purge': "Expired theme builds removed",
   'audit.action.theme.rollback': 'Earlier theme revision restored',
   'audit.action.theme.enable': 'Theme enabled',
   'audit.action.theme.purge': 'Old themes removed in the theme update',
