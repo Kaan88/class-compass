@@ -37,6 +37,11 @@ function liveFile(db: Db, sha: string) {
   return db.select().from(files).where(and(eq(files.sha256, sha), eq(files.kind, 'theme_asset'), isNull(files.deletedAt))).get();
 }
 
+/** Only the admin bundle importer asks this, using a digest computed from the bytes it received. */
+export function hasStoredThemePicture(db: Db, sha: string): boolean {
+  return liveFile(db, sha) !== undefined;
+}
+
 export function themeStorageBytes(db: Db): number {
   return db.select({ n: sql<number>`coalesce(sum(${files.size}), 0)` }).from(files)
     .where(and(eq(files.kind, 'theme_asset'), isNull(files.deletedAt))).get()?.n ?? 0;

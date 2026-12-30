@@ -39,39 +39,20 @@ export class ThemePictureFault extends Error {
   }
 }
 
-/** Do not retain unknown chunks, trailing bytes, or any EXIF, XMP or colour profile data. */
-function metadataFreeWebp(source: Buffer): boolean {
-  if (source.length < 12 || source.toString('ascii', 0, 4) !== 'RIFF' ||
-      source.toString('ascii', 8, 12) !== 'WEBP' || source.readUInt32LE(4) !== source.length - 8) return false;
-  const seen = new Set<string>();
-  let at = 12;
-  while (at + 8 <= source.length) {
-    const chunk = source.toString('latin1', at, at + 4);
-    if (!['VP8 ', 'VP8L', 'VP8X', 'ALPH'].includes(chunk) || seen.has(chunk)) return false;
-    seen.add(chunk);
-    const size = source.readUInt32LE(at + 4);
-    // In VP8X only the alpha bit is allowed. Non-zero padding is not image data.
-    if (chunk === 'VP8X' && (size !== 10 || (source[at + 8]! & ~0x10) !== 0)) return false;
-    if (size % 2 && source[at + 8 + size] !== 0) return false;
-    at += 8 + size + size % 2;
-  }
-  return at === source.length && seen.has('VP8 ') !== seen.has('VP8L');
-}
-
-/** Decode bounded still WebP. Re-encode only to strip metadata, fit the budget, or add the rim. */
-export async function encodeThemePicture(slot: PictureSlot, source: Buffer, keepBuiltin = false, ground?: { base: string; opacity: number }, rim = false) {
+/** Decode and check bounded still WebP; only bytes already known to the app may skip the encoder. */
+export async function encodeThemePicture(slot: PictureSlot, source: Buffer, knownBytes: boolean, ground?: { base: string; opacity: number }, rim = false) {
   const spec: SlotSpec = SLOTS[slot];
   const input = sharp(source, { limitInputPixels: spec.size.w * spec.size.h + 800 * 560, failOn: 'warning' });
   const { width, height, format, pages } = await input.metadata();
   if (format !== 'webp' || (pages ?? 1) !== 1 || ![spec.size, ...(spec.accept ?? [])].some(({ w, h }) => width === w && height === h)) throw new ThemePictureFault('pictureFormat');
   const quality = slot === 'texture' || slot === 'pattern' ? 95 : 85;
-  const applyRim = rim && !keepBuiltin && spec.kind === 'cutout';
-  const preserve = !applyRim && source.length <= spec.maxBytes && metadataFreeWebp(source);
+  const applyRim = rim && spec.kind === 'cutout';
+  const preserve = knownBytes && !applyRim && source.length <= spec.maxBytes;
   const decode = (image: ReturnType<typeof sharp>) => image.toColourspace('srgb').ensureAlpha().raw().toBuffer();
   const prepared = applyRim
     ? sharp(rimmed(await decode(input.clone()), width, height), { raw: { channels: 4, width, height } })
     : input.clone();
-  const bytes = keepBuiltin || preserve ? source : await prepared.webp({ quality, alphaQuality: 100 }).toBuffer();
+  const bytes = preserve ? source : await prepared.webp({ quality, alphaQuality: 100 }).toBuffer();
   if (bytes.length > spec.maxBytes) throw new ThemePictureFault('pictureBytes');
   const pixels = await decode(bytes === source ? input : sharp(bytes, { failOn: 'warning' }));
   let left = width, right = -1, top = height, bottom = -1;

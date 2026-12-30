@@ -17,7 +17,10 @@ import { sweepDeletedFileBytes } from '../../src/server/modules/files/sweep.ts';
 import { makeSoundPack } from '../../src/shared/themePackage/sound.ts';
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { pruneThemeRevisions } from '../../src/server/modules/themes/assets.ts';
+import { hashThemeAsset } from '../../src/server/modules/files/themePicture.ts';
 import { BUNDLE_LIMITS } from '../../src/shared/themePackage/bundle.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
@@ -41,11 +44,40 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+const reencodeScene = (source: Buffer) => sharp(source).webp({ quality: 85, alphaQuality: 100 }).toBuffer();
+
 async function entries(color = '#a16e73', slug = key) {
   return new Map([
     ['theme.json', Buffer.from(JSON.stringify({ ...base, version: 2, key: slug, pictures: { 'scene.strip': { file: asset } } }))],
     [asset, await sharp({ create: { width: 960, height: 440, channels: 3, background: color } }).webp().toBuffer()],
   ]);
+}
+function cornerPicture() {
+  const rgba = Buffer.alloc(96 * 96 * 4);
+  for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) rgba.set([33, 123, 89, 255], 4 * (y * 96 + x));
+  return sharp(rgba, { raw: { width: 96, height: 96, channels: 4 } });
+}
+
+function addNonImageBytes(source: Buffer, chunk: string, marker: Buffer): Buffer {
+  for (let offset = 12; offset + 8 <= source.length;) {
+    const size = source.readUInt32LE(offset + 4);
+    const end = offset + 8 + size;
+    const next = end + size % 2;
+    if (source.toString('ascii', offset, offset + 4) === chunk) {
+      if (chunk === 'VP8X') {
+        const copy = Buffer.from(source);
+        marker.copy(copy, offset + 9);
+        return copy;
+      }
+      const length = size + marker.length;
+      const copy = Buffer.concat([source.subarray(0, end), marker, Buffer.alloc(length % 2), source.subarray(next)]);
+      copy.writeUInt32LE(copy.length - 8, 4);
+      copy.writeUInt32LE(length, offset + 4);
+      return copy;
+    }
+    offset = next;
+  }
+  throw new Error(`Missing fixture chunk ${chunk}`);
 }
 const importZip = (zip: Buffer, client = school.admin, revision?: number) => {
   const boundary = 'fictional-theme-bundle';
@@ -64,6 +96,45 @@ const hashes = () => env.db.select().from(themeAssets).all();
 const cookie = (client: Client) => [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
 
 describe('S59 theme bundles', () => {
+  it.each(THEME_KEYS)('exports the %s example as a recolour that both AI tools accept (THM-2)', async (builtin) => {
+    const zip = fs.readFileSync(new URL(`../../docs/examples/${builtin}.cctheme`, import.meta.url));
+    const draft = await ok(importZip(zip));
+    await setAi(school.admin, { mcpEnabled: true });
+    try {
+      const admin = new Mcp(env, (await makeToken(school.admin, { scopes: ['themes:write'] })).secret);
+      await admin.init();
+      const exported = await admin.call('export_theme', { key: draft.key });
+      expect(exported.isError, exported.text).toBe(false);
+      const pkg = { ...exported.data.package, key: 'example-recolour' };
+      const validated = await admin.call('validate_theme', { package: pkg });
+      const imported = await admin.call('import_theme_draft', { package: pkg });
+      expect.soft(validated.data.report.errors).toEqual([]);
+      expect.soft(validated.data.report.ok).toBe(true);
+      expect(imported.isError, imported.text).toBe(false);
+      expect(imported.data).toMatchObject({ key: pkg.key, status: 'draft', bundle: false });
+    } finally {
+      await setAi(school.admin, { mcpEnabled: false });
+    }
+  });
+
+  it.each(['VP8 ', 'VP8L', 'ALPH', 'VP8X'])('removes non-image bytes inside %s on import (THM-2)', async (chunk) => {
+    const cutout = chunk === 'ALPH' || chunk === 'VP8X';
+    const slot = cutout ? 'frame.cornerAccent' : 'scene.strip';
+    const file = `assets/${slot}.webp`;
+    const picture = cutout ? cornerPicture() : sharp({ create: { width: 960, height: 440, channels: 3, background: '#a16e73' } });
+    const original = await picture.webp({ lossless: chunk === 'VP8L' }).toBuffer();
+    const marker = Buffer.from(chunk === 'VP8X' ? 'XYZ' : 'Fictional metadata');
+    const upload = addNonImageBytes(original, chunk, marker);
+    expect((await sharp(upload).raw().toBuffer()).equals(await sharp(original).raw().toBuffer())).toBe(true);
+    const zip = writeBundleZip(new Map([
+      ['theme.json', Buffer.from(JSON.stringify({ ...base, key, pictures: { [slot]: { file } } }))],
+      [file, upload],
+    ]));
+    await ok(importZip(zip));
+    const exported = await readBundleZip((await downloadBundle(key)).rawPayload);
+    expect(exported.get(file)!.includes(marker)).toBe(false);
+  });
+
   it('reads post-switchover v1 recolours as v2, dropping retired art with a warning', async () => {
     const source = JSON.stringify({ ...base, key, version: 1, art: { pattern: 'retired drawing' } });
     const draft = await ok(school.admin.post('/api/admin/themes', { source }));
@@ -136,11 +207,17 @@ describe('S59 theme bundles', () => {
   });
 
   it('deduplicates across themes, keeps the old pointer for replacement, and prunes only unreferenced files', async () => {
-    await ok(importZip(writeBundleZip(await entries())));
+    const outside = await entries();
+    await ok(importZip(writeBundleZip(outside)));
     await ok(publish(1));
-    await ok(importZip(writeBundleZip(await entries('#a16e73', 'another-bundle'))));
+    const copy = await entries('#a16e73', 'another-bundle');
+    copy.set(asset, outside.get(asset)!);
+    await ok(importZip(writeBundleZip(copy)));
     expect(env.db.select().from(files).all()).toHaveLength(1);
     const original = hashes().find((a) => a.themeKey === key)!;
+    expect(hashes().find((a) => a.themeKey === 'another-bundle')?.sha256).toBe(original.sha256);
+    expect(original.sha256).toBe(hashThemeAsset(await reencodeScene(outside.get(asset)!)));
+    expect(original.sha256).not.toBe(hashThemeAsset(outside.get(asset)!));
     await ok(importZip(writeBundleZip(await entries('#706ea1')), school.admin, 1));
     const next = hashes().find((a) => a.themeKey === key && a.revision === 2)!;
     expect((await school.admin.get(publicUrl(next.sha256))).status).toBe(404);
@@ -245,14 +322,10 @@ describe('S59 theme bundles', () => {
     expect(cli.stderr).toBe('');
   });
 
-  it('keeps clean WebP bytes and an applied dark rim stable across bundle export and reimport', async () => {
+  it('keeps stored WebP bytes and an applied dark rim stable across bundle export and reimport', async () => {
     const good = await entries();
     const file = 'assets/frame.cornerAccent.webp';
-    const rgba = Buffer.alloc(96 * 96 * 4);
-    for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) {
-      rgba.set([33, 123, 89, 255], 4 * (y * 96 + x));
-    }
-    const picture = () => sharp(rgba, { raw: { width: 96, height: 96, channels: 4 } });
+    const picture = cornerPicture;
     const original = await picture().webp({ lossless: true }).toBuffer();
     const tagged = await picture().withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/">Fictional metadata</x:xmpmeta>').webp().toBuffer();
     const manifest = { ...base, version: 2, key, scheme: 'dark', stickerRim: 'auto', pictures: {
@@ -262,7 +335,7 @@ describe('S59 theme bundles', () => {
     good.set('theme.json', Buffer.from(JSON.stringify(manifest)));
     await ok(importZip(writeBundleZip(good)));
     const first = await readBundleZip((await downloadBundle(key)).rawPayload);
-    expect(first.get(asset)).toEqual(good.get(asset));
+    expect(first.get(asset)).toEqual(await reencodeScene(good.get(asset)!));
     const rim = first.get(file)!;
     expect(rim.equals(original)).toBe(false);
     expect(hashes().find((a) => a.slot === 'frame.cornerAccent')?.lockJson).toMatchObject({ alphaBox: [13, 13, 83, 83] });
@@ -273,7 +346,9 @@ describe('S59 theme bundles', () => {
     await ok(importZip(writeBundleZip(first)));
     const reexported = await readBundleZip((await downloadBundle(copy)).rawPayload);
     expect(reexported.get(file)).toEqual(rim);
-    expect(reexported.get(asset)).toEqual(good.get(asset));
+    expect(reexported.get(asset)).toEqual(first.get(asset));
+    const hashesOf = (slug: string) => hashes().filter((row) => row.themeKey === slug).map((row) => [row.slot, row.sha256]);
+    expect(hashesOf(copy)).toEqual(hashesOf(key));
 
     // An imported mark only bypasses the rim, never inspection or metadata stripping.
     first.set(file, tagged);
@@ -319,9 +394,9 @@ describe('S59 theme bundles', () => {
       expect(got.package.assetHashes).toEqual({ 'scene.strip': sha });
       const zip = await downloadBundle(key, revision);
       expect(zip.headers['content-disposition']).toContain(`${key}-r${revision}.cctheme`);
-      expect((await readBundleZip(zip.rawPayload)).get(asset)).toEqual(contents.get(asset));
+      expect((await readBundleZip(zip.rawPayload)).get(asset)).toEqual(await reencodeScene(contents.get(asset)!));
     }
-    expect((await readBundleZip((await downloadBundle(key)).rawPayload)).get(asset)).toEqual(original.get(asset));
+    expect((await readBundleZip((await downloadBundle(key)).rawPayload)).get(asset)).toEqual(await reencodeScene(original.get(asset)!));
     expect((await downloadBundle(key, 99)).statusCode).toBe(404);
   });
 

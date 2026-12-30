@@ -17,7 +17,7 @@ import * as T from '../../../shared/contracts/themes.ts';
 import { DEFAULT_THEME, isThemeKey, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { compressedPeakDb, SOUND_LIMITS } from '../../../shared/themePackage/limits.ts';
-import { Sets, Sounds, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
+import { BUNDLE_ONLY_FIELDS, Sets, Sounds, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
 import { loudestMoment, makeSoundPack, soundLength, soundPackProblems } from '../../../shared/themePackage/sound.ts';
 import { ACHIEVEMENT_FRAMES } from '../../../shared/themePackage/engine.ts';
 import { ThemeOutlineSchema } from '../../../shared/themePackage/frame.ts';
@@ -273,7 +273,8 @@ const exportTheme = handTool({
     const admin = env.ctx.user?.role === 'admin' && (env.ctx.mcp ? env.ctx.mcp.scopes.includes('themes:write') : true);
     const source = admin ? (await callEndpoint(env, T.getCustomTheme, { key: input.key })).package : publicTheme(env.ctx, { key: input.key }).body;
     // S59 boundaries: the text-only tools export a recolour, not draft or uploaded picture references.
-    const { pictures: _pictures, assetHashes: _hashes, revision: _revision, ambient: _ambient, illustrationMascots: _mascots, artPalette: _palette, stickerRim: _rim, ...pkg } = source as T.PackageDto;
+    const { assetHashes: _hashes, revision: _revision, ambient: _ambient, illustrationMascots: _mascots, artPalette: _palette, stickerRim: _rim, ...pkg } = source as T.PackageDto;
+    for (const field of BUNDLE_ONLY_FIELDS) delete pkg[field];
     return { package: pkg, note };
   },
 });

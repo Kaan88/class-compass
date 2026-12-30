@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { BUNDLE_LIMITS } from '../../../shared/themePackage/bundle.ts';
 import { invalid } from '../../lib/errors.ts';
-import { readThemePicture } from './assets.ts';
+import { hasStoredThemePicture, readThemePicture } from './assets.ts';
 import { inspectBundleZip } from './bundle.ts';
 import { BundleFault, bundleFailure } from './bundleReport.ts';
 import * as C from '../../../shared/contracts/themes.ts';
@@ -36,7 +36,7 @@ export function registerThemeRoutes(app: FastifyInstance, deps: AppDeps) {
       const reason = error && typeof error === 'object' && 'code' in error && error.code === 'FST_REQ_FILE_TOO_LARGE' ? 'compressedSize' : 'upload';
       throw badBundle(bundleFailure(error instanceof BundleFault ? error : new BundleFault(reason)));
     }
-    const checked = await inspectBundleZip(bytes);
+    const checked = await inspectBundleZip(bytes, (sha) => hasStoredThemePicture(ctx.db, sha));
     if (!checked.pkg) throw badBundle(checked.report);
     if (input.replaceRevision !== undefined && input.replaceKey !== checked.pkg.key) throw invalid('The package key does not match this theme', { reason: 'THEME_KEY_MISMATCH' });
     return saveBundleDraft(ctx, checked.pkg, checked.report, checked.assets, input.replaceRevision);

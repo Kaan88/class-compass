@@ -189,8 +189,12 @@ export const ThemePackage = z.strictObject({
 });
 export type ThemePackage = z.infer<typeof ThemePackage>;
 export type ThemePackageSets = z.infer<typeof Sets>;
+/** Keep the standalone validator, AI schema and bundle-to-recolour export in sync. */
+const bundleOnly = { pictures: true, bandColor: true, sceneEdges: true } as const;
+export const BUNDLE_ONLY_FIELDS = keysOf(bundleOnly);
+
 /** Standalone JSON workflows stay picture-free until the tools also support bundles (S62). */
-export const RecolourThemePackage = ThemePackage.omit({ pictures: true, bandColor: true, sceneEdges: true, ambient: true, illustrationMascots: true, artPalette: true, stickerRim: true });
+export const RecolourThemePackage = ThemePackage.omit({ ...bundleOnly, ambient: true, illustrationMascots: true, artPalette: true, stickerRim: true });
 
 /**
  * A package as stored (it passed `ThemePackage` when imported). Read leniently on the client: colour

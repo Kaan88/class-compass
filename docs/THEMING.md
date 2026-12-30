@@ -404,11 +404,12 @@ returned. There is no CSS, markup, font, audio file, arbitrary URL or placement 
   in 1920 × 879 picture pixels when the scene needs to keep artwork at its edges on taller screens.
 - At most 8 MiB compressed, 64 entries, 12 MiB inflated and 32 million decoded pixels. Extra files, duplicate
   names, path traversal, symlinks, nested archives and encryption are refused. Every picture is decoded and
-  checked against slot, critical-set, whole-theme and student-home budgets. Compliant metadata-free WebP
-  keeps its bytes; other pictures are re-encoded without metadata. An exported cutout with an automatic
-  dark-theme rim marks that file reference `rimApplied: true` to avoid adding the rim again; the mark
-  does not skip any checks. Text contrast is checked against the actual pattern and texture. The server
-  computes a byte lock; never write it yourself.
+  checked against slot, critical-set, whole-theme and student-home budgets. Only compliant bytes whose
+  hash matches a live theme picture on this server or artwork shipped with the app can be kept unchanged.
+  All other pictures are re-encoded without metadata, even if the WebP appears clean. An exported cutout
+  with an automatic dark-theme rim marks that file reference `rimApplied: true` to avoid adding the rim
+  again; the mark does not skip any checks. Text contrast is checked against the actual pattern and
+  texture. The server computes a byte lock; never write it yourself.
 - Use `npm run theme:check -- <folder>` with `theme.json` and `assets/`, or pass an existing `.cctheme`.
   Built-in examples are `docs/examples/<key>.cctheme`. Their slot maps and original WebP bytes are checked
   against the six built-ins, alongside the JSON recolour examples for authoring.
@@ -587,6 +588,8 @@ One package per built-in theme is what Export gives: [explorer](examples/explore
 
 - `preview_theme` returns the report, every colour with its source, every contrast pair with its ratio, the frame and
   level, and **every sound cue** with its source (`package` or `generated`), length, limit and level. It draws and plays nothing.
+- `export_theme` returns a standalone recolour, not a bundle: it omits picture references, their hashes and
+  revision, and bundle-only fields such as `bandColor` and `sceneEdges`. The recolour uses its base's pictures.
 - `import_theme_draft` saves a **draft** only. Administrators need `themes:write`; teachers need `themes:draft`, and
   their draft shows "Proposed by" with their name (at most 5 waiting per teacher, 10 from all teachers).
 - **No tool enables a theme, gives it to a class or deletes it.** An administrator does that on Admin → Themes.

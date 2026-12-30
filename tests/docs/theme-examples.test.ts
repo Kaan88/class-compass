@@ -87,10 +87,10 @@ describe('built-in theme examples (D-164)', () => {
       }
       expect(lf(readFileSync(manifestPath, 'utf8')), key).toBe(manifest);
       expect(readFileSync(examplePath).equals(zip), key).toBe(true);
-      const result = await validateThemeBundle(contents, true);
-      expect(result.pkg, JSON.stringify(result.report.errors)).not.toBeNull();
       const uploaded = await validateThemeBundle(contents);
+      expect(uploaded.pkg, JSON.stringify(uploaded.report.errors)).not.toBeNull();
       expect(uploaded.report.errors, key).toEqual([]);
+      for (const picture of uploaded.assets) expect(picture.bytes.equals(contents.get(picture.file)!), picture.file).toBe(true);
       const assetHashes = Object.fromEntries(uploaded.assets.map((a) => [a.id, a.lock.sha256]));
       const copy = definitionFromPackage({ ...uploaded.pkg, assetHashes, revision: 1 }, 'preview');
       expect(copy?.derivedTokens?.band, key).toBe(PICTURE_BASES[key].bar.band);

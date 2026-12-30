@@ -15,7 +15,7 @@
  */
 import { contrastFailures, derivedContrastFailures, hueFailures } from './contrast.ts';
 import { PACKAGE_LIMITS } from './limits.ts';
-import { THEME_PACKAGE_FORMAT, ThemePackage } from './schema.ts';
+import { BUNDLE_ONLY_FIELDS, THEME_PACKAGE_FORMAT, ThemePackage } from './schema.ts';
 import { makeSoundPack, soundPackProblems } from './sound.ts';
 import { derivedOnlyColors, packageColors } from './art.ts';
 import { barOf, ON_BAR, tilesLeftOut } from './recolour.ts';
@@ -98,7 +98,8 @@ function withoutOldFields(pkg: Record<string, unknown>): { value: Record<string,
 /** Standalone recolour JSON and the pre-bundle AI tools never accept picture references. */
 export function validateThemePackage(input: unknown): { report: ThemeReport; pkg: ThemePackage | null } {
   const result = validateThemeManifest(input, true);
-  if (!result.pkg || [result.pkg.pictures, result.pkg.bandColor, result.pkg.sceneEdges].every((field) => field === undefined)) return result;
+  const { pkg } = result;
+  if (!pkg || BUNDLE_ONLY_FIELDS.every((field) => pkg[field] === undefined)) return result;
   return { pkg: null, report: { ...result.report, ok: false, errors: [{
     code: 'SCHEMA', path: '', message: 'Picture references require a .cctheme bundle.', params: { detail: 'pictures (.cctheme)' },
   }] } };
