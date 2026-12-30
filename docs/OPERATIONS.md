@@ -101,7 +101,7 @@ The classroom top bar shows the current weather when Admin → School settings �
 ## Backups (S11, D-089)
 A backup is one file `DATA_DIR/backups/cc-backup-<UTC time>.tar` (folder: `BACKUP_DIR`) holding:
 - `class-compass.db`: an online copy made with SQLite's backup API (safe while the app runs);
-- `uploads/…`: every uploaded file (approved own avatar pictures and teacher Class Points character uploads included);
+- `uploads/…`: every uploaded file (approved own avatar pictures, teacher Class Points character uploads and live theme pictures included);
 - `manifest.json`: format version, app version, migration level, row counts per table and the size + SHA-256 of every entry.
 
 Commands (in the container prefix them with `docker compose exec -T app`; in development use `npm run cli --`):
@@ -128,6 +128,26 @@ Commands (in the container prefix them with `docker compose exec -T app`; in dev
   - `RESTIC_PASSWORD` (or `RESTIC_PASSWORD_FILE`): keep a copy away from the server, or the off-site backups cannot be read.
 - **Schedules** (pick one): the host timers in `deploy/systemd/` (hourly `backup:create`, nightly 01:30 `backup:offsite latest`), or the compose `backup` sidecar (`docker compose --profile backup up -d`, `src/server/backupLoop.ts`: hourly local backup, off-site once a day at `OFFSITE_HOUR_UTC`). Weekly check, e.g. by cron: `15 3 * * 0 cd /opt/class-compass && docker compose --profile backup run --rm --no-deps --entrypoint node backup src/server/cli.ts backup:offsite-check --read-data-subset 5%`.
 
+**Theme pictures (S59).** Every 1 MB of live theme pictures adds about 90 MB across retained local backups
+(all else equal; more if pre-migration or manually retained copies are kept). Admin → Themes shows the
+current estimate. Unpublished imported drafts are also in full backups, unlike student avatar quarantine.
+Use a backup **including uploads** for a full restore; the database-only pre-migration snapshot has no pictures.
+
+### Recover a previous theme release (S59, API only)
+
+Only a signed-in school administrator (PIN unlocked in classroom mode) can do this. Obtain the theme key
+and the previously published revision number from the theme publication audit entries. Use the main app
+origin, the administrator's session cookie and the usual `X-CC-CSRF: 1` header. Check the exact retained
+release before recovery: `GET /api/admin/themes/:key?revision=<number>` returns its manifest and hashes;
+`GET /api/admin/themes/:key/bundle?revision=<number>` downloads the same release for inspection.
+
+Send `POST /api/admin/themes/:key/rollback` with `Content-Type: application/json` and body
+`{"revision":1,"reviewed":true}` (substitute the reviewed revision number). An eligible retired release is
+kept for at least 30 days after retirement; a missing or ineligible revision returns 404. The call makes
+the chosen revision live and enables the theme without changing class or board assignments. The formerly
+published revision becomes retired at the time of this recovery; the latest saved candidate is not
+overwritten. The swap is audited as `theme.rollback`.
+
 ## Restore (S11, D-089)
 `backup:restore` refuses while anything uses the database: it first tries to take SQLite's exclusive lock on the database file (every open connection, also one in another container sharing the data folder, holds a shared lock, so the restore sees a running app or backup sidecar), then asks `/healthz` and reads `DATA_DIR/server.lock` (written by the server at start, removed on a clean stop). A database in use or a live server is refused **even with `--force`**. Only a lock file it cannot check (typically left by a crash) needs `--force`, after you have made sure the service is stopped.
 
@@ -140,6 +160,11 @@ Commands (in the container prefix them with `docker compose exec -T app`; in dev
 4. `docker compose start app` (and `backup`, or start the timers again), then check `/healthz`, sign in and open Admin → Maintenance. When all is well, delete `data/pre-restore-<time>/`.
 
 **Restore drill** (after the first deployment, then every term): restore the latest backup into a scratch data folder on the server. Copy the backup first (`backup:restore` and `backup:verify` unpack it into a temporary folder next to the file, so the folder must be writable; a `:ro` mount fails with `EROFS`): `sudo mkdir -p /tmp/drill/data /tmp/drill/b && sudo cp data/backups/<file> /tmp/drill/b/ && sudo chown -R 10001:10001 /tmp/drill`, then `docker run --rm -v /tmp/drill/b:/b -v /tmp/drill/data:/data -e DATA_DIR=/data --env-file app.env class-compass:<tag> node src/server/cli.ts backup:restore /b/<file>` and the same with `backup:verify /b/<file>`. Compare the restored database's row counts with the live one (or with Admin → Maintenance). Last done on the Oracle server on 2026-11-09 with the test site's backup: 76 tables and 25,566 rows on both sides, integrity ok, checksums match. Write the date into the school's operations log and delete `/tmp/drill`.
+
+**Theme restore drill:** In the isolated restore, open an enabled custom picture theme and confirm its
+published manifest and at least one hash URL load; compare the bytes with the pre-backup result. A draft's
+hash URL must still answer 404. The automated S59 test restores to an empty local folder using fictional
+data and checks these boundaries; it is not a substitute for the school's own restore drill.
 
 ## Email choices and the stop link (S56i, D-352)
 - Every optional email (the teacher's daily email, lesson-end and theme decision emails, the administrators' theme approval and sign-in summary emails) ends with **Stop these emails** and **Choose your emails** and carries the RFC 8058 headers `List-Unsubscribe: <https://<host>/api/email/stop?t=…>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, so Gmail, Outlook and other mail programs show their own unsubscribe button. The footer link opens `/email-stop#t=…` (the token in the fragment, so opening the link keeps it out of server and edge logs); only that page's button, or the provider's one-click POST, switches the email off. Both of those POST to `/api/email/stop?t=…`, so a press does put the token in the request's address, where a proxy or Cloudflare log can record it (a token can only switch one email off for one account). The token is signed with `SECRET_PEPPER` (changing it revokes every stop link, as it ends sessions); the endpoint is rate-limited to 30 requests a minute per address and answers the same for every token.
@@ -330,12 +355,12 @@ Docker is not installed on the development machine. These are the general steps 
 - `TRUST_PROXY=true` is set in the compose file, so rate limits and the audit log use the visitor address from the tunnel.
 - **Super Speakers board (S12, D-134).** The board's live stream `/api/board/events` is Server-Sent Events. The app sends `Content-Type: text/event-stream`, `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no` and a heartbeat comment every `SPEAKERS_HEARTBEAT_MS` (default 25 000 ms; keep it well under Cloudflare's ~100 s idle timeout). Cloudflare passes `text/event-stream` through unbuffered when caching is bypassed for the hostname (above) and nothing transforms the response: keep Rocket Loader and email obfuscation off (above), and do not put a Cloudflare Worker, compression rule or response buffering (an Enterprise setting) in front of `/api/board/events`. If the stream is cut anyway, the board falls back to polling every 10 s and reconnects with backoff; the corner indicator then says "Reconnecting…". Check after deploy: open a board link, give a point from a scorer link, and see the board change within a few seconds.
 - **Scorer app (S12, D-135).** `/p`, `/p/app`, `/board` and `/scorer-sw.js` are served with `no-store`; the service worker caches only the app shell. Scorer and board links live in the fragment, so tunnel logs never see them.
-- **App service worker (S26b, D-190).** `/app-sw.js` (built into `dist/client` by `npm run build`) is served with `no-store`, so browsers find a new deploy on their next load; classroom computers switch to it at a quiet moment (no lesson on screen), never mid-lesson. It caches only the app page and the built files, never API answers. The CSP has `worker-src 'self'`. To take a worker out of service, deploy a build whose worker does what is needed: the old caches are deleted when the new one activates.
+- **App service worker (S26b, D-190).** `/app-sw.js` (built into `dist/client` by `npm run build`) is served with `no-store`, so browsers find a new deploy on their next load; classroom computers switch to it at a quiet moment (no lesson on screen), never mid-lesson. It caches the app page and built files, plus immutable published theme pictures for main-app pages in a separate cache. The picture cache survives builds; an online re-check renews its seven-day window, and activation drops expired entries. It never caches API answers. The CSP has `worker-src 'self'`. To take a worker out of service, deploy a build whose worker does what is needed: the old caches are deleted when the new one activates.
 
 ### 3a. Super Speakers on its own hostname (optional; S14f, D-157)
 Written, not yet performed: no second hostname exists yet. Do this only when the owner has chosen one.
 
-**Why.** A board TV or a teacher's phone cannot get through a Cloudflare Access sign-in. With `SPEAKERS_ORIGIN` set, Super Speakers gets a hostname of its own (for example `speakers.<domain>`) that serves **only** the scorer app (`/p`, `/p/app`, `/p/*`), the board (`/board`), their built files (`/assets/*`), the scorer service worker (`/scorer-sw.js`), their API (`/api/scorer…`, `/api/board…`), the enabled imported theme packages they are drawn in (`/api/themes/custom/…`, public and read-only, no school data; S14g, D-158) and `/healthz`. Everything else answers 404 there (the teacher, admin and student pages and their API, and the main app's page). So that hostname alone can get an Access **Bypass**, while the main hostname stays behind Access. Scorer and board links stay protected by their 256-bit tokens (D-128).
+**Why.** A board TV or a teacher's phone cannot get through a Cloudflare Access sign-in. With `SPEAKERS_ORIGIN` set, Super Speakers gets a hostname of its own (for example `speakers.<domain>`) that serves **only** the scorer app (`/p`, `/p/app`, `/p/*`), the board (`/board`), their built files (`/assets/*`), the scorer service worker (`/scorer-sw.js`), their API (`/api/scorer…`, `/api/board…`), the enabled imported theme packages they are drawn in (`/api/themes/custom/…`, public and read-only, no school data; S14g, D-158), their published pictures (`/theme-assets/:key/:sha.webp`; S59, D-343) and `/healthz`. Everything else answers 404 there, including draft pictures, teacher, admin and student pages and their API, and the main app's page. So that hostname alone can get an Access **Bypass**, while the main hostname stays behind Access. Scorer and board links stay protected by their 256-bit tokens (D-128).
 
 **What changes in the app** (only while `SPEAKERS_ORIGIN` is set):
 - New scorer and board links, the addresses on Admin → Super Speakers → **Links** and their QR codes use the speakers hostname.

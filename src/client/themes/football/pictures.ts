@@ -1,52 +1,52 @@
-/**
- * Football's pictures (S57c, D-333): one WebP per slot, made from the owner's art by
- * `npm run gen:theme-pictures -- --theme football --from <art folder>` (never edited by hand). Vite hashes and
- * serves them; a file is fetched only when its slot is drawn. Origin: docs/ASSETS.md.
- */
-import type { ThemePictures } from '../../../shared/themePackage/slots.ts';
-import ambientButterfly from './pictures/ambient.sprites.0.webp';
-import ambientDaisy from './pictures/ambient.sprites.1.webp';
-import ambientLeaf from './pictures/ambient.sprites.2.webp';
-import celebrationBall from './pictures/celebration.sprites.0.webp';
-import celebrationGlove from './pictures/celebration.sprites.1.webp';
-import celebrationRosette from './pictures/celebration.sprites.2.webp';
-import celebrationStreamer from './pictures/celebration.sprites.3.webp';
-import counterEmpty from './pictures/counter.empty.webp';
-import counterFilled from './pictures/counter.filled.webp';
-import cornerAccent from './pictures/frame.cornerAccent.webp';
-import allDone from './pictures/illustration.celebration.webp';
-import emptyState from './pictures/illustration.emptyState.webp';
-import endLesson from './pictures/illustration.endLesson.webp';
-import brambleCelebrate from './pictures/mascot.celebrate.webp';
-import brambleCheer from './pictures/mascot.cheer.webp';
-import brambleIdle from './pictures/mascot.idle.webp';
-import brambleSleepy from './pictures/mascot.sleepy.webp';
-import brambleThinking from './pictures/mascot.thinking.webp';
-import pattern from './pictures/pattern.webp';
-import sceneBack from './pictures/scene.back.webp';
-import sceneStrip from './pictures/scene.strip.webp';
-import texture from './pictures/texture.webp';
-import topBand from './pictures/topBand.webp';
+/** Built-in bundle: resolve the committed manifest to the original Vite assets. */
+import { builtinPictures } from '../builtinPictures.ts';
+import manifest from './theme.json' with { type: 'json' };
+import picture0 from './pictures/mascot.idle.webp';
+import picture1 from './pictures/mascot.cheer.webp';
+import picture2 from './pictures/mascot.thinking.webp';
+import picture3 from './pictures/mascot.celebrate.webp';
+import picture4 from './pictures/mascot.sleepy.webp';
+import picture5 from './pictures/illustration.emptyState.webp';
+import picture6 from './pictures/illustration.endLesson.webp';
+import picture7 from './pictures/illustration.celebration.webp';
+import picture8 from './pictures/scene.back.webp';
+import picture9 from './pictures/scene.strip.webp';
+import picture10 from './pictures/pattern.webp';
+import picture11 from './pictures/texture.webp';
+import picture12 from './pictures/topBand.webp';
+import picture13 from './pictures/counter.empty.webp';
+import picture14 from './pictures/counter.filled.webp';
+import picture15 from './pictures/frame.cornerAccent.webp';
+import picture16 from './pictures/ambient.sprites.0.webp';
+import picture17 from './pictures/ambient.sprites.1.webp';
+import picture18 from './pictures/ambient.sprites.2.webp';
+import picture19 from './pictures/celebration.sprites.0.webp';
+import picture20 from './pictures/celebration.sprites.1.webp';
+import picture21 from './pictures/celebration.sprites.2.webp';
+import picture22 from './pictures/celebration.sprites.3.webp';
 
-export const pictures = {
-  // Bramble the hedgehog, by pose.
-  'mascot.idle': brambleIdle,
-  'mascot.cheer': brambleCheer,
-  'mascot.thinking': brambleThinking,
-  'mascot.celebrate': brambleCelebrate,
-  'mascot.sleepy': brambleSleepy,
-  // Lock screen, threshold and start lesson have no art: the engine draws Bramble's own pose there (D-320).
-  'illustration.emptyState': emptyState,
-  'illustration.endLesson': endLesson,
-  'illustration.celebration': allDone,
-  'scene.back': sceneBack,
-  'scene.strip': sceneStrip,
-  pattern,
-  texture,
-  topBand,
-  'counter.empty': counterEmpty,
-  'counter.filled': counterFilled,
-  'frame.cornerAccent': cornerAccent,
-  'ambient.sprites': [ambientButterfly, ambientDaisy, ambientLeaf],
-  'celebration.sprites': [celebrationBall, celebrationGlove, celebrationRosette, celebrationStreamer],
-} as const satisfies ThemePictures;
+export const pictures = builtinPictures(manifest, {
+  './pictures/mascot.idle.webp': picture0,
+  './pictures/mascot.cheer.webp': picture1,
+  './pictures/mascot.thinking.webp': picture2,
+  './pictures/mascot.celebrate.webp': picture3,
+  './pictures/mascot.sleepy.webp': picture4,
+  './pictures/illustration.emptyState.webp': picture5,
+  './pictures/illustration.endLesson.webp': picture6,
+  './pictures/illustration.celebration.webp': picture7,
+  './pictures/scene.back.webp': picture8,
+  './pictures/scene.strip.webp': picture9,
+  './pictures/pattern.webp': picture10,
+  './pictures/texture.webp': picture11,
+  './pictures/topBand.webp': picture12,
+  './pictures/counter.empty.webp': picture13,
+  './pictures/counter.filled.webp': picture14,
+  './pictures/frame.cornerAccent.webp': picture15,
+  './pictures/ambient.sprites.0.webp': picture16,
+  './pictures/ambient.sprites.1.webp': picture17,
+  './pictures/ambient.sprites.2.webp': picture18,
+  './pictures/celebration.sprites.0.webp': picture19,
+  './pictures/celebration.sprites.1.webp': picture20,
+  './pictures/celebration.sprites.2.webp': picture21,
+  './pictures/celebration.sprites.3.webp': picture22,
+});

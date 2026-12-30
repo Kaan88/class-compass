@@ -30,7 +30,7 @@ export const ThemeScope = createContext<ThemeKey | null>(null);
  * A decoration level for a subtree (S56a, D-323): previews and the review tool show a theme at a level
  * other than its own. Beside `ThemeScope`, which stays a context of the theme key.
  */
-export const DecoLevelScope = createContext<DecoLevel | null>(null);
+export const DecoLevelScope = createContext<DecoLevel | { preview: DecoLevel } | null>(null);
 
 /** The theme that applies here: explicit > nearest ThemeScope > the document (class) theme. */
 export function useTheme(explicit?: ThemeKey): ThemeDefinition {
@@ -78,7 +78,7 @@ export function useDecoLevel(explicit?: ThemeKey): DecoLevel {
   const def = useTheme(explicit);
   const display = useDisplay();
   const scoped = useContext(DecoLevelScope);
-  return decoLevelOf(def, display.simpleLook, scoped ?? forcedDecoLevel());
+  return scoped && typeof scoped === 'object' ? scoped.preview : decoLevelOf(def, display.simpleLook, scoped ?? forcedDecoLevel());
 }
 
 /**
@@ -187,6 +187,7 @@ export function Mascot({
     <img
       className={['cc-mascot', anim.className].filter(Boolean).join(' ')}
       data-pose={pose}
+      data-rim={def.borrowedRim && !src.startsWith('/theme-assets/') && !src.startsWith('/api/') ? '' : undefined}
       data-animate={anim.style.animation ? 'true' : 'false'}
       style={anim.style}
       src={src}
@@ -235,11 +236,12 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const slot = `illustration.${name}` as const;
   const src = slotPicture(def, slot, level);
-  if (src)
-    return (
+  if (src) {
+    const painted = (
       <img
         className={['cc-illustration', 'cc-illustration--picture', anim.className].filter(Boolean).join(' ')}
         data-illustration={name}
+        data-rim={def.borrowedRim && !src.startsWith('/theme-assets/') && !src.startsWith('/api/') ? '' : undefined}
         data-animate={anim.style.animation ? 'true' : 'false'}
         style={anim.style}
         src={src}
@@ -251,6 +253,14 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
         draggable={false}
       />
     );
+    const mascot = def.illustrationMascots?.[name];
+    return mascot && mascot.placement !== 'none' ? (
+      <span className="cc-illustration-pair" data-placement={mascot.placement}>
+        {painted}
+        <Mascot pose={mascot.pose} theme={theme} size={Math.round(width * 0.28)} />
+      </span>
+    ) : painted;
+  }
   // A pose is square: it is as high as the illustration's 10:7 box (S56d, D-328), so the PIN pad stays in view.
   const pose = ILLUSTRATION_POSE_FALLBACK[slot];
   return pose ? <Mascot theme={theme} pose={pose} size={Math.round((width * 140) / 200)} motion={motion} /> : null;

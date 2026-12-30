@@ -41,6 +41,8 @@ export function planTheme(ws: Workspace, key: string): void {
     ws.create(`${dir}/${f}`, note + renamed);
   }
   ws.copyFolder(`src/client/themes/${def}/pictures`, `${dir}/pictures`);
+  const manifest = JSON.parse(ws.read(`src/client/themes/${def}/theme.json`)) as Record<string, unknown>;
+  ws.create(`${dir}/theme.json`, JSON.stringify({ ...manifest, key: `${key}-copy`, base: key }, null, 2) + '\n');
 
   // 3. Client registry (Record<ThemeKey, ThemeDefinition>: the typechecker insists on this line).
   const registry = 'src/client/themes/registry.ts';

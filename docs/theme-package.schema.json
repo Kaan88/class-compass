@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://class-compass.invalid/theme-package.schema.json",
   "title": "Class Compass theme package",
-  "description": "Version 1. Generated from src/shared/themePackage/schema.ts by scripts/theme-docs.ts; do not edit.",
+  "description": "Version 2. Generated from src/shared/themePackage/schema.ts by scripts/theme-docs.ts; do not edit.",
   "type": "object",
   "properties": {
     "format": {
@@ -11,7 +11,7 @@
     },
     "version": {
       "type": "number",
-      "const": 1
+      "const": 2
     },
     "key": {
       "type": "string",
@@ -73,6 +73,1081 @@
         "strawberry-milk"
       ],
       "description": "The built-in theme this package recolours: its pictures (scene, mascot with its name, illustrations, pattern) and any colour token added after this package was made come from it."
+    },
+    "pictures": {
+      "type": "object",
+      "properties": {
+        "mascot.idle": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "mascot.cheer": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "mascot.thinking": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "mascot.celebrate": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "mascot.sleepy": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "illustration.lockScreen": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "illustration.emptyState": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "illustration.threshold": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "illustration.startLesson": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "illustration.endLesson": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "illustration.celebration": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "scene.back": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "scene.strip": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "pattern": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "texture": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "topBand": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "counter.empty": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "counter.filled": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "frame.cornerAccent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "explorer",
+                    "deepsea",
+                    "football",
+                    "arena",
+                    "popstage",
+                    "strawberry-milk"
+                  ]
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "ambient.sprites": {
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                  },
+                  "rimApplied": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "explorer",
+                      "deepsea",
+                      "football",
+                      "arena",
+                      "popstage",
+                      "strawberry-milk"
+                    ]
+                  }
+                },
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "celebration.sprites": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                  },
+                  "rimApplied": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "explorer",
+                      "deepsea",
+                      "football",
+                      "arena",
+                      "popstage",
+                      "strawberry-milk"
+                    ]
+                  }
+                },
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "bandColor": {
+      "description": "The ground for an uploaded topBand picture (default: surface).",
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "sceneEdges": {
+      "description": "Bounded scene.back clipping points in 1920 × 879 picture pixels.",
+      "type": "object",
+      "properties": {
+        "left": {
+          "minItems": 2,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1920
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 960
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1920
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 879
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "right": {
+          "minItems": 2,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1920
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 960
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1920
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 879
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "required": [
+        "left",
+        "right"
+      ],
+      "additionalProperties": false
+    },
+    "scheme": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark"
+      ]
+    },
+    "stickerRim": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "none"
+      ]
+    },
+    "artPalette": {
+      "minItems": 5,
+      "maxItems": 7,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      }
+    },
+    "ambient": {
+      "type": "object",
+      "properties": {
+        "behaviour": {
+          "type": "string",
+          "enum": [
+            "fall",
+            "rise",
+            "drift",
+            "twinkle"
+          ]
+        }
+      },
+      "required": [
+        "behaviour"
+      ],
+      "additionalProperties": false
+    },
+    "illustrationMascots": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "lockScreen",
+          "emptyState",
+          "threshold",
+          "startLesson",
+          "endLesson",
+          "celebration"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "placement": {
+            "type": "string",
+            "enum": [
+              "none",
+              "left",
+              "right",
+              "centre"
+            ]
+          },
+          "pose": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "cheer",
+              "thinking",
+              "celebrate",
+              "sleepy"
+            ]
+          }
+        },
+        "required": [
+          "placement",
+          "pose"
+        ],
+        "additionalProperties": false
+      }
     },
     "colors": {
       "type": "object",
@@ -1052,6 +2127,15 @@
     "celebration": {
       "type": "object",
       "properties": {
+        "style": {
+          "type": "string",
+          "enum": [
+            "fireworks",
+            "confetti",
+            "rise",
+            "burst"
+          ]
+        },
         "colors": {
           "minItems": 2,
           "maxItems": 8,

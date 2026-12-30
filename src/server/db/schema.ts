@@ -8,7 +8,7 @@
  * Each stage appends its tables to the relevant section; generate migrations with `npm run db:generate`.
  */
 import { sql } from 'drizzle-orm';
-import { check, integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { check, foreignKey, integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 import type { AiEffort } from '../../shared/aiConnections.ts';
 import { DEFAULT_SOUND_VOLUME, DEFAULT_WEATHER, TIME_UP_SOUNDS } from '../../shared/classDisplay.ts';
 import { DEVICE_BROWSERS, DEVICE_SYSTEMS } from '../lib/device.ts';
@@ -1828,6 +1828,10 @@ export const userSettings = sqliteTable(
  */
 export const customThemes = sqliteTable('custom_themes', {
   key: text('key').primaryKey(),
+  formatVersion: integer('format_version').notNull().default(1),
+  manifestJson: text('manifest_json', { mode: 'json' }).$type<Record<string, unknown>>(),
+  revision: integer('revision').notNull().default(1),
+  publishedRevision: integer('published_revision'),
   packageJson: text('package_json', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
   reportJson: text('report_json', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
   status: text('status', { enum: ['draft', 'enabled', 'disabled'] }).notNull().default('draft'),
@@ -1837,6 +1841,31 @@ export const customThemes = sqliteTable('custom_themes', {
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/** Immutable manifests and reference-counted files for pending, published and recently retired revisions. */
+export const themeRevisions = sqliteTable('theme_revisions', {
+  themeKey: text('theme_key').notNull().references(() => customThemes.key, { onDelete: 'cascade' }),
+  revision: integer('revision').notNull(),
+  manifestJson: text('manifest_json', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  retiredAt: integer('retired_at'),
+}, (t) => [primaryKey({ columns: [t.themeKey, t.revision] })]);
+
+export const themeAssets = sqliteTable('theme_assets', {
+  themeKey: text('theme_key').notNull(),
+  revision: integer('revision').notNull(),
+  slot: text('slot').notNull(),
+  fileId: text('file_id').notNull().references(() => files.id),
+  sha256: text('sha256').notNull(),
+  lockJson: text('lock_json', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  origin: text('origin', { enum: ['builtin', 'generated', 'uploaded'] }).notNull(),
+  createdBy: text('created_by').references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.themeKey, t.revision, t.slot] }),
+  foreignKey({ columns: [t.themeKey, t.revision], foreignColumns: [themeRevisions.themeKey, themeRevisions.revision] }).onDelete('cascade'),
+  index('theme_assets_file_idx').on(t.fileId),
+  index('theme_assets_sha_idx').on(t.sha256),
+]);
 
 // ---------------------------------------------------------------- classroom board layout (S14b)
 /**

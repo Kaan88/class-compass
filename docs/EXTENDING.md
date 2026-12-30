@@ -232,9 +232,9 @@ export const pointsGenerator: HistoryGenerator = {
 > sound event, a new token and a new celebration trigger.
 
 **A theme without code (S14g, D-158).** Most new looks do not need a built-in theme: an
-administrator imports a **theme package** (JSON) on Admin → Themes. Start from Export of the closest
-theme and follow THEMING.md → "Recolour packages". A package recolours a built-in theme and keeps its
-pictures (S58a, D-338), so make a built-in theme only when it needs pictures or motions of its own.
+administrator imports a **theme package** on Admin → Themes. Follow THEMING.md → "Recolour packages":
+JSON for a recolour, or a version 2 `.cctheme` bundle for its own scene, mascot and other static WebP
+pictures (S59, D-342). Use `npm run theme:check -- <folder>` before import.
 
 A theme is a folder `src/client/themes/<key>/` that fills **every** slot of `ThemeDefinition`
 (`src/client/themes/types.ts`). Start with the scaffold, which copies the default theme with renamed
@@ -292,7 +292,7 @@ A picture theme (a definition with `pictures`, D-320) ships its art as WebP file
    the scene the student strip keeps when the two have different shapes. If the whole scene is too small to read on a phone,
    give the theme's `THEME_ART` entry a `stripPart` (left, top and width as shares of the scene): the strip shows only that part.
    If a 16:9 screen cuts off something at the sides of the scene, give the theme `sceneEdges` (THEMING, D-333).
-4. Import the files in the theme's `pictures.ts` and add the art's origin to `docs/ASSETS.md`.
+4. Import the files in the theme's `pictures.ts`, name them by slot in `theme.json`, regenerate the example bundles with `npm run docs:theme-examples`, and add their origin to `docs/ASSETS.md`.
 5. Look at the student page on a phone (`npm run theme:review -- -g phone`). If the strip is too pale or shows the wrong part
    of the scene, set `stripStrength` (0 to 1) and `stripPosition` (0 the top, 100 the bottom) in the definition (D-328).
    Pop Stage uses full strength to keep its curtains visible (D-335).

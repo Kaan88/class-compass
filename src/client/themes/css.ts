@@ -71,7 +71,7 @@ export function themeTokens(def: ThemeDefinition): Array<[string, string]> {
 
 // ---------------------------------------------------------------- picture URLs (S56a, D-320)
 /** Built-in pictures (hashed Vite assets) and, from S59, stored theme pictures. Nothing else. */
-const PICTURE_URL = /^\/(?:assets|theme-assets)\/(?!\.)[A-Za-z0-9._-]+\.webp$/u;
+const PICTURE_URL = /^\/assets\/(?!\.)[A-Za-z0-9._-]+\.webp$/u;
 /** The Vite dev server serves a built-in's pictures from their source path (development only). */
 const DEV_PICTURE_URL = /^\/src\/client\/themes\/[a-z][a-z0-9-]*\/pictures\/(?!\.)[A-Za-z0-9._-]+\.webp$/u;
 /** Review fixtures (test hooks only): mockup-folder pictures the review spec serves itself. */
@@ -79,7 +79,8 @@ const REVIEW_PICTURE_URL = /^\/__review-art\/(?!\.)[A-Za-z0-9._-]+(?:\/(?!\.)[A-
 
 /** Whether a picture URL may be used by the theme renderer and the stylesheet. */
 export function isTrustedPictureUrl(url: string): boolean {
-  if (PICTURE_URL.test(url)) return true;
+  if (PICTURE_URL.test(url) || /^\/theme-assets\/[a-z][a-z0-9-]{2,31}\/[a-f0-9]{64}\.webp$/u.test(url) ||
+      /^\/api\/admin\/themes\/[a-z][a-z0-9-]{2,31}\/revisions\/[1-9][0-9]*\/pictures\/[a-f0-9]{64}\.webp$/u.test(url)) return true;
   if (import.meta.env.DEV && DEV_PICTURE_URL.test(url)) return true;
   return testHooksOn() && REVIEW_PICTURE_URL.test(url);
 }
@@ -128,7 +129,8 @@ export function themeCss(def: ThemeDefinition): string {
       return safeKeyframes(m, kf) ? [`@keyframes ${animationName(def.key, m, reduced)} { ${kf} }`] : [];
     }),
   ).join('\n');
-  return `${selector} {\n${vars}\n}\n${frames}\n`;
+  const scheme = def.scheme === 'dark' || def.scheme === 'light' ? `\n  color-scheme: ${def.scheme};` : '';
+  return `${selector} {${scheme}\n${vars}\n}\n${frames}\n`;
 }
 
 /** The stylesheet for every registered theme. The default theme comes first so later themes win on equal specificity. */

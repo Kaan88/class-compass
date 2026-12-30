@@ -30,6 +30,11 @@ No CC0 audio is currently included. If one is ever added, list it here with its 
 | Avatars: 120+ ready-made characters and the layered creator parts (S13c) | Since S53 (D-309) pictures: the owner's "elementary" avatar set, 229 transparent layers made by the owner with an image generator and owned by the owner (no third-party characters or art), bundled as 512 px lossless WebP files (`src/client/avatars/layers/`) and composed on a canvas from a catalogue (`src/shared/avatars.ts`) and the compact manifest `layers.json`, tinted with theme tokens. The 1024 px masters and the reference compositor `compose.py` are kept by the owner outside the repository for now. Before S53 original SVG shapes drawn in code. Not copied from or imitating South Park or any other show or game (D-125) | Part of this code base |
 | Class Points characters (S51, D-302): 24 single characters (the starting set) and 12 characters in three stages | Made by the owner of Class Compass with an image generator (ChatGPT and Codex image generation) and owned by the owner; no third-party characters or art. Bundled as 512 × 512 WebP files (`src/server/modules/classPoints/art/`, names in `builtInArt.ts`), served only through the app's character routes and never published as public assets. They replace the original SVG drawings of S38c (Pebble Bot, Puff Cloud, Fern Snail, Moon Moth), whose names and keys they keep. | Owned by the owner; part of this code base |
 
+**School theme bundles (S59, D-342).** Administrator-uploaded pictures are the school's responsibility.
+Before publication, an administrator attests that the school may use every picture, that it is suitable
+for children and contains no identifying material. A published picture can be downloaded; removing it
+does not recall copies already downloaded or exported. Uploads are never sent to an AI provider.
+
 ### Pictures of the built-in picture themes (S56e, D-329)
 
 `npm run gen:theme-pictures` (`scripts/theme-pictures.ts`) converts the art of a built-in picture theme into the WebP

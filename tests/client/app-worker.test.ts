@@ -7,7 +7,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CARRY_TIMEOUT_MS, cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
+import { CARRY_TIMEOUT_MS, THEME_ASSET_CACHE, cacheNameOf, classifyRequest, installWorker, isAppPagePath, isOldAppCache, isPassThroughPath, isShellOfBuild } from '../../src/client/sw/appWorker.ts';
 import { buildIdOf, inlinedPictures, precacheList, THEME_PRECACHE_LIMIT, themePictureList, workerScript } from '../../scripts/appWorker.ts';
 import { isQuietMoment, pageBuild } from '../../src/client/lib/appWorker.ts';
 import { FakeCache, FakeCaches, fakeScope, ORIGIN } from './appWorkerFakes.ts';
@@ -82,6 +82,7 @@ const page = (build: string) =>
 describe('the worker (fake caches, D-190)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   function setup(build = 'b1', themePictures: readonly string[] = []) {
@@ -189,6 +190,86 @@ describe('the worker (fake caches, D-190)', () => {
     expect(cache.store.has(`${ORIGIN}/assets/student-7-shared.js`)).toBe(true);
     setOnline(false);
     expect(await (await w.fetchEvent('/assets/student-7-shared.js', 'cors', '/classroom'))!.text()).toContain('student-7-shared');
+  });
+
+  it('S59 THM-7: caches only public content-addressed theme images and prunes obsolete revisions', async () => {
+    const { caches, w } = setup();
+    const first = 'a'.repeat(64), second = 'b'.repeat(64);
+    const url = (sha: string) => `/theme-assets/test-theme/${sha}.webp`;
+    const draft = `/api/admin/themes/test-theme/revisions/1/pictures/${first}.webp`;
+    expect(classifyRequest(req(url(first)), ORIGIN)).toBe('themeAsset');
+    expect(classifyRequest(req(url(first), 'navigate'), ORIGIN)).toBe('pass');
+    expect(classifyRequest(req(draft), ORIGIN)).toBe('pass');
+    const fetchImage = vi.fn(async () => new Response('picture', { headers: {
+      'content-type': 'image/webp', 'cache-control': 'private, max-age=2592000, immutable', date: new Date().toUTCString(),
+    } }));
+    vi.stubGlobal('fetch', fetchImage);
+    await w.fetchEvent(url(first), 'cors', '/classroom');
+    await w.fetchEvent(url(second), 'cors', '/board');
+    const cache = await caches.open(THEME_ASSET_CACHE);
+    expect(cache.store.has(`${ORIGIN}${url(second)}`)).toBe(false);
+    await w.lifecycle('activate');
+    expect((await caches.keys()).includes(THEME_ASSET_CACHE)).toBe(true);
+    expect(await (await w.fetchEvent(url(first), 'cors', '/classroom'))?.text()).toBe('picture');
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    await w.message({ type: 'THEME_ASSETS', key: 'test-theme', keep: [second] });
+    expect([...cache.store.keys()]).toEqual([`${ORIGIN}${url(second)}`]);
+    expect(await (await cache.match(url(second)))?.text()).toBe('picture');
+    expect(await w.fetchEvent(draft, 'cors', '/classroom')).toBeNull();
+  });
+
+  const day = 86_400_000;
+  const customUrl = (key: string, letter: string) => `/theme-assets/${key}/${letter.repeat(64)}.webp`;
+  const webp = (text: string, date = Date.now()) => new Response(text, { headers: {
+    'content-type': 'image/webp', 'cache-control': 'private, immutable', date: new Date(date).toUTCString(),
+  } });
+
+  it('D-343: manifest re-checks restart the seven-day offline window without downloading again', async () => {
+    const { caches, w } = setup();
+    const start = Date.parse('2026-12-01T00:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const path = customUrl('renew-theme', 'a');
+    const download = vi.fn().mockResolvedValueOnce(webp('still here')).mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', download);
+    await w.fetchEvent(path, 'cors', '/classroom');
+    clock.mockReturnValue(start + 6 * day);
+    await w.message({ type: 'THEME_ASSETS', key: 'renew-theme', keep: ['a'.repeat(64)] });
+    clock.mockReturnValue(start + 12 * day);
+    expect(await (await w.fetchEvent(path, 'cors', '/classroom'))?.text()).toBe('still here');
+    expect(download).toHaveBeenCalledOnce();
+    clock.mockReturnValue(start + 14 * day);
+    await expect(w.fetchEvent(path, 'cors', '/classroom')).rejects.toThrow('offline');
+    // A failed refresh does not erase the existing bytes.
+    expect(await (await (await caches.open(THEME_ASSET_CACHE)).match(path))?.text()).toBe('still here');
+  });
+
+  it('D-343: retains replaced hashes until the new pictures are cached and only prunes unavailable keys on a list', async () => {
+    const { caches, w } = setup();
+    const old = customUrl('replace-theme', 'a'), next = customUrl('replace-theme', 'b');
+    const stale = customUrl('expired-theme', 'c'), disabled = customUrl('disabled-theme', 'd');
+    const cache = await caches.open(THEME_ASSET_CACHE);
+    await cache.put(old, webp('old'));
+    await cache.put(stale, webp('expired', Date.now() - 8 * day));
+    await cache.put(disabled, webp('disabled'));
+    await w.lifecycle('activate');
+    expect(await cache.match(stale)).toBeUndefined();
+    expect(await cache.match(disabled)).toBeDefined();
+    const message = { type: 'THEME_ASSETS', key: 'replace-theme', keep: ['b'.repeat(64)] };
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation(async () => webp('replacement')));
+    await w.message(message);
+    expect(await cache.match(next)).toBeUndefined();
+    expect(await (await cache.match(old))?.text()).toBe('old');
+    vi.spyOn(cache, 'put').mockRejectedValueOnce(new Error('storage is full'));
+    await w.message(message);
+    expect(await cache.match(next)).toBeUndefined();
+    expect(await (await cache.match(old))?.text()).toBe('old');
+    await w.message(message);
+    expect(await (await cache.match(next))?.text()).toBe('replacement');
+    expect(await cache.match(old)).toBeUndefined();
+    expect(await cache.match(disabled)).toBeDefined();
+    await w.message({ type: 'THEME_ASSET_KEYS', keep: ['replace-theme'] });
+    expect(await cache.match(disabled)).toBeUndefined();
+    expect(await cache.match(next)).toBeDefined();
   });
 
   describe('theme pictures of the older caches (S56e, D-329)', () => {

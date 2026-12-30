@@ -53,9 +53,9 @@ const DeletedName = z.object({ name: z.object({ en: z.string(), tr: z.string() }
  */
 function themesOf(db: Pick<AppDeps, 'db'>['db'], rows: readonly Row[]) {
   const keys = [...new Set(rows.flatMap((r) => (r.category === 'themeApproval' && r.entityId ? [r.entityId] : [])))];
-  const live = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, createdBy: customThemes.createdBy }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
+  const live = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, manifestJson: customThemes.manifestJson, revision: customThemes.revision, published: customThemes.publishedRevision, format: customThemes.formatVersion, createdBy: customThemes.createdBy }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
   const themes: Array<{ key: string; status: (typeof live)[number]['status'] | null; name: { en?: string; tr?: string } | null; createdBy: string | null }> = live.map((t) => ({
-    key: t.key, status: t.status, createdBy: t.createdBy, name: ThemeName.safeParse((t.packageJson as { name?: unknown }).name).data ?? null,
+    key: t.key, status: t.format === 2 && t.revision !== t.published ? 'draft' : t.status, createdBy: t.createdBy, name: ThemeName.safeParse((t.manifestJson ?? t.packageJson).name).data ?? null,
   }));
   const goneKeys = keys.filter((k) => !live.some((t) => t.key === k));
   if (goneKeys.length) {

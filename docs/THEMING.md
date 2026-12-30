@@ -11,14 +11,14 @@ Agents working in the repository start with [AGENTS.md](../AGENTS.md). Structure
 
 ## The model
 
-There are six **built-in themes**, all picture themes (D-337). A school can add **theme packages**, which show a
-built-in theme in other colours, shapes, motions and sounds (D-338).
+There are six **built-in themes**, all picture themes (D-337). A school can add a recolour of a built-in theme or a
+version 2 picture bundle with its own pictures (D-342).
 
 | | Built-in theme | Theme package |
 |---|---|---|
-| What it is | TypeScript and pictures in `src/client/themes/<key>/` | One JSON file ([schema](theme-package.schema.json), [example](examples/harbour.theme.json)) |
+| What it is | A manifest and pictures in `src/client/themes/<key>/`, with app-owned display settings | A JSON recolour ([schema](theme-package.schema.json), [example](examples/harbour.theme.json)) or a `.cctheme` bundle |
 | Who adds it | A developer, with a release | An administrator on **Admin → Themes**, no release |
-| Pictures | Its own files, one per slot | Those of its `base`; it cannot bring any |
+| Pictures | Its own files, named in the manifest | The base's pictures for a recolour; named slots and optional built-in references for a bundle |
 | Colours, letters, shapes | Token sheet and presets | Hex colours, numbers in ranges and preset names |
 | Sounds | `themeSounds(params, overrides)` | The same parameters, instrument style and hand-made cues, as data |
 | Checked by | `npm run check` | The shared validator, on import and again when it is enabled |
@@ -222,8 +222,9 @@ Choose the palette in this order. The validator checks every pair (WCAG contrast
 
 Status is never colour alone: icons, shapes and words always come with it.
 
-**Two derived colours** are never listed in a package. `band`, the fill of the top bar at `full`, is the base's own
-while the bar keeps its picture and otherwise the package's `surface`. `celebration-scrim` is the dark shade of `bg`.
+**Two derived colours** are not entries in `colors`. When an imported theme draws a band picture at `full`, its
+`band` is the borrowed picture's ground or the uploaded picture's optional opaque `bandColor`. Otherwise the top bar
+uses `surface`. Both grounds must pass their text contrast checks. `celebration-scrim` is the dark shade of `bg`.
 
 ### Token table
 
@@ -390,9 +391,36 @@ while the bar keeps its picture and otherwise the package's `surface`. `celebrat
 
 ## Recolour packages
 
-A package is a JSON file that recolours one built-in theme (D-158, D-338). Everything in it is data: hex colours,
-numbers in fixed ranges and preset names. It holds no CSS, no markup, no picture, no sound file and no address. One
-source checks it everywhere (`src/shared/themePackage/`): the server, the admin page, the AI tools and the tests.
+A theme may be a standalone recolour JSON file or a version 2 picture bundle (D-342). A recolour keeps its
+base's pictures wherever contrast allows. A picture bundle is a ZIP named `<key>.cctheme` with `theme.json`
+and static WebP files in `assets/`. Optional `provenance.json` may be supplied as an object; it is not stored or
+returned. There is no CSS, markup, font, audio file, arbitrary URL or placement coordinate in a bundle.
+
+### Picture bundles
+
+- Use the slot names and dimensions from “Picture slots and limits”. In `pictures`, e.g.
+  `"scene.strip": { "file": "assets/scene.strip.webp" }`. Sprite slots take arrays, and use the zero-based
+  position in the filename, e.g. `assets/ambient.sprites.0.webp`. A slot can explicitly borrow from a
+  built-in with `{ "from": "explorer" }`. A present picture map leaves unlisted slots plain. Omit the map
+  entirely to make a recolour. Mascot poses are all five or none. A bundle can include bounded `sceneEdges`
+  in 1920 × 879 picture pixels when the scene needs to keep artwork at its edges on taller screens.
+- At most 8 MiB compressed, 64 entries, 12 MiB inflated and 32 million decoded pixels. Extra files, duplicate
+  names, path traversal, symlinks, nested archives and encryption are refused. Every picture is decoded and
+  checked against slot, critical-set, whole-theme and student-home budgets. Only compliant bytes whose
+  hash matches a live theme picture on this server or artwork shipped with the app can be kept unchanged.
+  All other pictures are re-encoded without metadata, even if the WebP appears clean. An exported cutout
+  with an automatic dark-theme rim marks that file reference `rimApplied: true` to avoid adding the rim
+  again; the mark does not skip any checks. Text contrast is checked against the actual pattern and
+  texture. The server computes a byte lock; never write it yourself.
+- Use `npm run theme:check -- <folder>` with `theme.json` and `assets/`, or pass an existing `.cctheme`.
+  Built-in examples are `docs/examples/<key>.cctheme`. Their slot maps and original WebP bytes are checked
+  against the six built-ins, alongside the JSON recolour examples for authoring.
+- Under Admin → Themes, import as a draft, review all three levels on the classroom, student and hall-board
+  samples, then attest and publish the exact revision. Saving a replacement does not change the public
+  theme. While a replacement is pending, the published and pending revisions have separate Preview and
+  Export actions. Public picture URLs use the approved content hash; admin/teacher drafts never use public URLs.
+- Version 1 recolours remain accepted: old SVG-era fields are left out with warnings. Ordinary text-only
+  Assistant tools should continue to make recolours; never send uploaded images to an AI provider.
 
 ### Recipe: a complete package
 
@@ -421,10 +449,15 @@ console.log(report.errors, report.warnings);
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"class-compass-theme"`, `1` |
+| `format`, `version` | `"class-compass-theme"`, `2` (version 1 recolours upgrade on read) |
 | `key` | What classes store: 3–32 lower-case letters, digits and single hyphens, starting with a letter; not a built-in key; unique in the school |
 | `name`, `description` | `{ "en": …, "tr": … }`, plain text |
 | `base` | `explorer`, `deepsea`, `football`, `arena`, `popstage` or `strawberry-milk`: the theme whose pictures and mascot it shows |
+| `pictures` (optional) | Slot map as above; pictures need a `.cctheme` bundle |
+| `scheme`, `stickerRim`, `artPalette` (optional) | `light` / `dark`, `auto` / `none`, and 5–7 opaque hex colours. In dark themes with an automatic rim, the upload encoder outlines cut-outs; borrowed mascots get an app-drawn rim. |
+| `ambient.behaviour` (optional) | `fall`, `rise`, `drift` or `twinkle`; sprites come from the slot map and stay in free space. |
+| `illustrationMascots` (optional) | Illustration names mapped to `{placement, pose}`: `none`, `left`, `right` or `centre`; no coordinates. |
+| `celebration.style` (optional) | `fireworks`, `confetti`, `rise` or `burst`; changes the sprites' movement within their assigned space. |
 | `colors` | Every colour token; see "Palette and contrast" |
 | `typography` | `body` and `display`: font presets (`system`, `friendly`, `clean`, `playful`, `rounded`, `wide`, `book`); `weightBody`, `weightStrong`, `weightHeading`, `weightDisplay`; `trackingBody`, `trackingDisplay` in em |
 | `shape` | `radiusRem` (cards), `radiusSmRem` (buttons and fields), `borderPx`, `borderStrongPx`; `shadow` and `shadowRaised`: `none`, `soft`, `paper`, `cushion`, `raised`, `floating` |
@@ -557,6 +590,8 @@ One package per built-in theme is what Export gives: [explorer](examples/explore
 
 - `preview_theme` returns the report, every colour with its source, every contrast pair with its ratio, the frame and
   level, and **every sound cue** with its source (`package` or `generated`), length, limit and level. It draws and plays nothing.
+- `export_theme` returns a standalone recolour, not a bundle: it omits picture references, their hashes and
+  revision, and bundle-only fields such as `bandColor` and `sceneEdges`. The recolour uses its base's pictures.
 - `import_theme_draft` saves a **draft** only. Administrators need `themes:write`; teachers need `themes:draft`, and
   their draft shows "Proposed by" with their name (at most 5 waiting per teacher, 10 from all teachers).
 - **No tool enables a theme, gives it to a class or deletes it.** An administrator does that on Admin → Themes.

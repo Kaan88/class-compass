@@ -48,6 +48,7 @@ export const tr = {
   'theme.strawberry-milk.mascot': 'Tavşan Pamuk',
   // S14g tema paketleri (D-158)
   'themes.imported.name': 'İçe aktarılan tema',
+  'themes.imported.mascot': 'Temanın maskotu',
   'themes.imported.description': 'Okulun içe aktardığı bir tema.',
   'error.YEAR_ARCHIVED': 'Bu eğitim yılı arşivlendi; yalnızca görüntülenebilir.',
   'error.CLASS_ARCHIVED': 'Bu sınıf arşivlendi; yalnızca görüntülenebilir.',

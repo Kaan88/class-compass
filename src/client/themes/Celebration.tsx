@@ -204,6 +204,7 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
       className={`${base} ${base}--picture`}
       style={{ ['--cc-celebration-ms' as string]: `${ms ?? CELEBRATION_MS}ms`, ['--cc-celebration-out' as string]: `${FADE_OUT_MS}ms` }}
       data-mode={mode}
+      data-sprite-style={def.celebration.style}
       data-layout={layout}
       data-still={moving ? undefined : ''}
       data-rest={rest ? '' : undefined}

@@ -1,0 +1,1360 @@
+{
+  "format": "class-compass-theme",
+  "version": 2,
+  "key": "strawberry-milk-copy",
+  "name": {
+    "en": "Strawberry Milk (copy)",
+    "tr": "Çilekli Süt (kopya)"
+  },
+  "description": {
+    "en": "Strawberry-milk pinks, mint hills and Pamuk the bow-wearing bunny.",
+    "tr": "Çilekli süt pembeleri, nane yeşili tepeler ve fiyonklu tavşan Pamuk."
+  },
+  "base": "strawberry-milk",
+  "colors": {
+    "bg": "#fff0f6",
+    "surface": "#ffffff",
+    "surface-2": "#fce4ef",
+    "text": "#3a1f3c",
+    "text-muted": "#6d3b63",
+    "border": "#f3c7dd",
+    "border-strong": "#a35c8d",
+    "accent": "#b52488",
+    "accent-strong": "#911c6d",
+    "accent-soft": "#ffdfef",
+    "accent-text": "#ffffff",
+    "focus": "#3a1f3c",
+    "success": "#17733f",
+    "success-soft": "#dcf3e5",
+    "warning": "#8a5100",
+    "warning-soft": "#fff1d1",
+    "danger": "#ab3516",
+    "danger-strong": "#892407",
+    "danger-soft": "#fde3e1",
+    "on-strong": "#ffffff",
+    "overlay": "#3a1f3c8c",
+    "shadow-color": "#3a1f3c24",
+    "scene-scrim": "#fff7fb",
+    "display-banner-bg": "#fff1d1",
+    "display-banner-text": "#3a1f3c",
+    "display-banner-border": "#8a5100",
+    "level-0": "#f7e6ee",
+    "level-1": "#fff1d1",
+    "level-2": "#ffd27a",
+    "level-3": "#fde3e1",
+    "level-edge-0": "#f3c7dd",
+    "level-edge-1": "#8a5100",
+    "level-edge-2": "#6e3f00",
+    "level-edge-3": "#ab3516",
+    "counter-accent": "#b52488",
+    "counter-accent-edge": "#911c6d",
+    "counter-teal": "#1f6f5c",
+    "counter-teal-edge": "#175646",
+    "counter-plum": "#7a35a6",
+    "counter-plum-edge": "#642b88",
+    "counter-rust": "#c25a22",
+    "counter-rust-edge": "#6e3f00",
+    "counter-leaf": "#4f8a37",
+    "counter-leaf-edge": "#17733f",
+    "counter-berry": "#d6406a",
+    "counter-berry-edge": "#8c1d17",
+    "segment-on": "#b52488",
+    "segment-off": "#f7e6ee",
+    "avatar-text": "#ffffff",
+    "icon-accent": "#8e4a86",
+    "deco-1": "#ffb3d1",
+    "deco-2": "#ffd166",
+    "deco-3": "#b39ddb",
+    "pattern": "#d6689b",
+    "mascot-body": "#f2a7c3",
+    "mascot-belly": "#fff0f6",
+    "mascot-accent": "#ffd166",
+    "mascot-ink": "#3a1f3c",
+    "mascot-cheek": "#f0709b",
+    "art-sky": "#ffe3f0",
+    "art-ground": "#c9f0dd",
+    "art-light": "#fff7d6",
+    "avatar-red": "#d9483b",
+    "avatar-orange": "#e8833a",
+    "avatar-yellow": "#f2c94c",
+    "avatar-green": "#4caf6a",
+    "avatar-teal": "#2a9d8f",
+    "avatar-blue": "#3b7dd8",
+    "avatar-navy": "#2c3e7a",
+    "avatar-purple": "#8a5cc2",
+    "avatar-pink": "#e46aa6",
+    "avatar-brown": "#8d5b3e",
+    "avatar-grey": "#8a93a6",
+    "avatar-mint": "#8fd6c0",
+    "avatar-skin-1": "#fde3cf",
+    "avatar-skin-2": "#f8d5b8",
+    "avatar-skin-3": "#f1c29a",
+    "avatar-skin-4": "#e8b07f",
+    "avatar-skin-5": "#d99a68",
+    "avatar-skin-6": "#c68652",
+    "avatar-skin-7": "#b07142",
+    "avatar-skin-8": "#965c35",
+    "avatar-skin-9": "#7d4a2a",
+    "avatar-skin-10": "#653a22",
+    "avatar-skin-11": "#4f2d1b",
+    "avatar-skin-12": "#3b2115",
+    "avatar-hair-black": "#1f1a17",
+    "avatar-hair-darkBrown": "#3e2a1f",
+    "avatar-hair-brown": "#6b4428",
+    "avatar-hair-auburn": "#8e3b22",
+    "avatar-hair-ginger": "#c4622d",
+    "avatar-hair-blonde": "#d9b45a",
+    "avatar-hair-lightBlonde": "#ecd796",
+    "avatar-hair-grey": "#9a9a9a",
+    "avatar-hair-white": "#ececec",
+    "avatar-hair-blue": "#3b6fd1",
+    "avatar-hair-pink": "#e07bb0",
+    "avatar-hair-purple": "#7d4fc0",
+    "avatar-ink": "#1d2033",
+    "avatar-outline": "#1d203340",
+    "avatar-white": "#ffffff",
+    "avatar-blush": "#f0807f",
+    "badge-bronze": "#c07a3f",
+    "badge-silver": "#a9b2c3",
+    "badge-gold": "#e5b631",
+    "badge-plain": "#6c8cd5",
+    "badge-ink": "#1d2033",
+    "badge-shine": "#ffffff"
+  },
+  "typography": {
+    "body": "friendly",
+    "display": "rounded",
+    "weightBody": 400,
+    "weightStrong": 700,
+    "weightHeading": 750,
+    "weightDisplay": 800,
+    "trackingBody": 0,
+    "trackingDisplay": -0.005
+  },
+  "shape": {
+    "radiusRem": 1.4,
+    "radiusSmRem": 0.9,
+    "borderPx": 2,
+    "borderStrongPx": 3,
+    "shadow": "cushion",
+    "shadowRaised": "floating"
+  },
+  "avatar": {
+    "saturation": 55,
+    "lightness": 38,
+    "lightnessSmall": 28
+  },
+  "icons": {
+    "strokeWidth": 2.2,
+    "linecap": "round",
+    "linejoin": "round"
+  },
+  "patternOpacity": 0.15,
+  "motion": {
+    "celebrate": {
+      "preset": "hop",
+      "durationMs": 900,
+      "easing": "ease-out"
+    },
+    "threshold": {
+      "preset": "rise",
+      "durationMs": 600,
+      "easing": "ease-out"
+    }
+  },
+  "sounds": {
+    "root": 523,
+    "wave": "sine",
+    "style": "musicBox",
+    "scale": "pentatonic",
+    "gain": 0.09,
+    "tempo": 0.9
+  },
+  "celebration": {
+    "colors": [
+      "accent",
+      "deco-1",
+      "deco-2",
+      "deco-3"
+    ]
+  },
+  "sets": {
+    "achievementFrame": "ornament",
+    "avatarFamiliesFirst": [
+      "animals",
+      "mythical"
+    ]
+  },
+  "level": "full",
+  "outline": {
+    "radius": 22,
+    "edge": "scallop",
+    "amp": 3,
+    "ampSmall": 2,
+    "border": {
+      "weight": 2,
+      "token": "border",
+      "strongWeight": 3,
+      "strongToken": "border-strong"
+    },
+    "shadow": "cushion",
+    "shadowDialog": "floating",
+    "trim": {
+      "preset": "candyStripe",
+      "token": "accent",
+      "token2": "surface",
+      "weight": 2.5,
+      "opacity": 0.58,
+      "offset": 6
+    },
+    "trimOn": [
+      "routine",
+      "core.timer"
+    ],
+    "cornerAccent": {
+      "boxes": [
+        "routine",
+        "core.timer",
+        "counters"
+      ],
+      "dialogs": [
+        "normal",
+        "wide"
+      ],
+      "side": "right",
+      "size": 27,
+      "dx": -6,
+      "dy": -6
+    }
+  },
+  "pictures": {
+    "mascot.idle": {
+      "file": "assets/mascot.idle.webp"
+    },
+    "mascot.cheer": {
+      "file": "assets/mascot.cheer.webp"
+    },
+    "mascot.thinking": {
+      "file": "assets/mascot.thinking.webp"
+    },
+    "mascot.celebrate": {
+      "file": "assets/mascot.celebrate.webp"
+    },
+    "mascot.sleepy": {
+      "file": "assets/mascot.sleepy.webp"
+    },
+    "illustration.emptyState": {
+      "file": "assets/illustration.emptyState.webp"
+    },
+    "illustration.endLesson": {
+      "file": "assets/illustration.endLesson.webp"
+    },
+    "illustration.celebration": {
+      "file": "assets/illustration.celebration.webp"
+    },
+    "scene.back": {
+      "file": "assets/scene.back.webp"
+    },
+    "scene.strip": {
+      "file": "assets/scene.strip.webp"
+    },
+    "pattern": {
+      "file": "assets/pattern.webp"
+    },
+    "texture": {
+      "file": "assets/texture.webp"
+    },
+    "topBand": {
+      "file": "assets/topBand.webp"
+    },
+    "counter.empty": {
+      "file": "assets/counter.empty.webp"
+    },
+    "counter.filled": {
+      "file": "assets/counter.filled.webp"
+    },
+    "frame.cornerAccent": {
+      "file": "assets/frame.cornerAccent.webp"
+    },
+    "ambient.sprites": [
+      {
+        "file": "assets/ambient.sprites.0.webp"
+      },
+      {
+        "file": "assets/ambient.sprites.1.webp"
+      },
+      {
+        "file": "assets/ambient.sprites.2.webp"
+      }
+    ],
+    "celebration.sprites": [
+      {
+        "file": "assets/celebration.sprites.0.webp"
+      },
+      {
+        "file": "assets/celebration.sprites.1.webp"
+      },
+      {
+        "file": "assets/celebration.sprites.2.webp"
+      },
+      {
+        "file": "assets/celebration.sprites.3.webp"
+      }
+    ]
+  },
+  "bandColor": "#fff0f6",
+  "sceneEdges": {
+    "left": [
+      [
+        330,
+        0
+      ],
+      [
+        330,
+        636
+      ],
+      [
+        364,
+        640
+      ],
+      [
+        364,
+        676
+      ],
+      [
+        346,
+        692
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            320
+          ]
+        ],
+        706
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            316
+          ]
+        ],
+        709
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            306
+          ]
+        ],
+        712.5
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            298
+          ]
+        ],
+        713.5
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            291
+          ]
+        ],
+        718
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            285
+          ]
+        ],
+        726
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            304
+          ]
+        ],
+        727
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            304
+          ]
+        ],
+        731
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            336
+          ],
+          [
+            205,
+            320
+          ],
+          [
+            230,
+            300
+          ]
+        ],
+        734
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            360
+          ],
+          [
+            230,
+            316
+          ]
+        ],
+        735
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            360
+          ],
+          [
+            230,
+            349
+          ]
+        ],
+        735.5
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            360
+          ],
+          [
+            230,
+            353
+          ]
+        ],
+        742
+      ],
+      [
+        [
+          [
+            0,
+            425
+          ],
+          [
+            179,
+            360
+          ],
+          [
+            230,
+            358
+          ]
+        ],
+        751
+      ],
+      [
+        388,
+        752
+      ],
+      [
+        388,
+        770
+      ],
+      [
+        408,
+        770
+      ],
+      [
+        413,
+        774
+      ],
+      [
+        416,
+        781
+      ],
+      [
+        416,
+        791
+      ],
+      [
+        412,
+        798
+      ],
+      [
+        406,
+        801
+      ],
+      [
+        414,
+        804
+      ],
+      [
+        427,
+        803.5
+      ],
+      [
+        437,
+        808
+      ],
+      [
+        442,
+        806
+      ],
+      [
+        446,
+        801.5
+      ],
+      [
+        458,
+        801.5
+      ],
+      [
+        465,
+        807
+      ],
+      [
+        466,
+        818
+      ],
+      [
+        480,
+        818
+      ],
+      [
+        489,
+        827
+      ],
+      [
+        491,
+        836
+      ],
+      [
+        492,
+        839
+      ],
+      [
+        [
+          [
+            0,
+            498
+          ],
+          [
+            378,
+            498
+          ],
+          [
+            380,
+            489
+          ]
+        ],
+        844
+      ],
+      [
+        [
+          [
+            0,
+            507
+          ],
+          [
+            378,
+            507
+          ],
+          [
+            380,
+            489
+          ]
+        ],
+        839.5
+      ],
+      [
+        [
+          [
+            0,
+            521
+          ],
+          [
+            378,
+            521
+          ],
+          [
+            380,
+            489
+          ]
+        ],
+        838.5
+      ],
+      [
+        [
+          [
+            0,
+            533
+          ],
+          [
+            378,
+            533
+          ],
+          [
+            380,
+            489
+          ]
+        ],
+        843
+      ],
+      [
+        [
+          [
+            0,
+            542
+          ],
+          [
+            378,
+            542
+          ],
+          [
+            380,
+            489
+          ]
+        ],
+        851
+      ],
+      [
+        [
+          [
+            0,
+            548
+          ],
+          [
+            378,
+            548
+          ],
+          [
+            380,
+            484
+          ]
+        ],
+        862
+      ],
+      [
+        [
+          [
+            0,
+            546.5
+          ],
+          [
+            378,
+            546.5
+          ],
+          [
+            380,
+            481
+          ]
+        ],
+        864.5
+      ],
+      [
+        [
+          [
+            0,
+            540
+          ],
+          [
+            378,
+            540
+          ],
+          [
+            380,
+            484
+          ]
+        ],
+        861.5
+      ],
+      [
+        [
+          [
+            0,
+            533
+          ],
+          [
+            378,
+            533
+          ],
+          [
+            380,
+            487
+          ]
+        ],
+        858.5
+      ],
+      [
+        [
+          [
+            0,
+            526
+          ],
+          [
+            378,
+            526
+          ],
+          [
+            380,
+            487
+          ]
+        ],
+        859
+      ],
+      [
+        [
+          [
+            0,
+            520
+          ],
+          [
+            378,
+            520
+          ],
+          [
+            380,
+            484
+          ]
+        ],
+        861.5
+      ],
+      [
+        [
+          [
+            0,
+            513
+          ],
+          [
+            378,
+            513
+          ],
+          [
+            380,
+            482
+          ]
+        ],
+        863.5
+      ],
+      [
+        [
+          [
+            0,
+            506
+          ],
+          [
+            378,
+            506
+          ],
+          [
+            380,
+            482
+          ]
+        ],
+        863
+      ],
+      [
+        [
+          [
+            0,
+            501
+          ],
+          [
+            378,
+            501
+          ],
+          [
+            380,
+            484
+          ]
+        ],
+        861.5
+      ],
+      [
+        [
+          [
+            0,
+            497
+          ],
+          [
+            378,
+            497
+          ],
+          [
+            380,
+            481
+          ]
+        ],
+        864
+      ],
+      [
+        [
+          [
+            0,
+            493
+          ],
+          [
+            378,
+            493
+          ],
+          [
+            380,
+            477.5
+          ]
+        ],
+        870
+      ],
+      [
+        [
+          [
+            0,
+            500
+          ],
+          [
+            378,
+            500
+          ],
+          [
+            380,
+            479
+          ]
+        ],
+        867.5
+      ],
+      [
+        [
+          [
+            0,
+            508
+          ],
+          [
+            378,
+            508
+          ],
+          [
+            380,
+            479
+          ]
+        ],
+        867
+      ],
+      [
+        [
+          [
+            0,
+            515
+          ],
+          [
+            378,
+            515
+          ],
+          [
+            380,
+            478
+          ]
+        ],
+        869
+      ],
+      [
+        [
+          [
+            0,
+            521
+          ],
+          [
+            378,
+            521
+          ],
+          [
+            380,
+            476
+          ]
+        ],
+        874
+      ],
+      [
+        [
+          [
+            0,
+            525
+          ],
+          [
+            378,
+            525
+          ],
+          [
+            380,
+            473
+          ]
+        ],
+        879
+      ]
+    ],
+    "right": [
+      [
+        1588,
+        0
+      ],
+      [
+        1588,
+        640
+      ],
+      [
+        1560,
+        656
+      ],
+      [
+        1526,
+        668
+      ],
+      [
+        1504,
+        688
+      ],
+      [
+        1504,
+        712
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1539
+          ]
+        ],
+        713
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1544
+          ]
+        ],
+        716
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1550
+          ]
+        ],
+        720
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1561
+          ]
+        ],
+        723
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1564
+          ]
+        ],
+        730
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1567
+          ]
+        ],
+        738
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1570
+          ]
+        ],
+        744.5
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1528
+          ]
+        ],
+        745
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1520
+          ]
+        ],
+        749
+      ],
+      [
+        [
+          [
+            0,
+            1405
+          ],
+          [
+            179,
+            1494
+          ],
+          [
+            205,
+            1494
+          ],
+          [
+            212,
+            1519
+          ]
+        ],
+        761
+      ],
+      [
+        1456,
+        762
+      ],
+      [
+        1455,
+        774
+      ],
+      [
+        1446,
+        776
+      ],
+      [
+        1441,
+        781
+      ],
+      [
+        1440,
+        794
+      ],
+      [
+        1432,
+        798
+      ],
+      [
+        1425,
+        803
+      ],
+      [
+        1422,
+        812.5
+      ],
+      [
+        1390,
+        813
+      ],
+      [
+        1383,
+        817
+      ],
+      [
+        1382,
+        829
+      ],
+      [
+        1376,
+        833
+      ],
+      [
+        1368,
+        829
+      ],
+      [
+        1357,
+        826.5
+      ],
+      [
+        1343,
+        827.5
+      ],
+      [
+        1330,
+        833
+      ],
+      [
+        1321,
+        843
+      ],
+      [
+        1314,
+        857
+      ],
+      [
+        1316,
+        860
+      ],
+      [
+        1338,
+        856.5
+      ],
+      [
+        1366,
+        853.5
+      ],
+      [
+        1375,
+        856
+      ],
+      [
+        1367,
+        862
+      ],
+      [
+        1363,
+        870
+      ],
+      [
+        1358,
+        879
+      ]
+    ]
+  }
+}

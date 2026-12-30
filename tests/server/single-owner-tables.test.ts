@@ -27,6 +27,8 @@ const OWNERS: Record<string, string[]> = {
   classPointPictures: ['modules/classPoints/characters.ts'],
   classPointStepPictures: ['modules/classPoints/characters.ts'],
   classPointChoices: ['modules/classPoints/characters.ts'],
+  themeAssets: ['modules/themes/assets.ts'],
+  themeRevisions: ['modules/themes/assets.ts', 'modules/themes/service.ts'],
 };
 
 function serverFiles(dir: string): string[] {

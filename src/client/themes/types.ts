@@ -10,7 +10,7 @@ import type { MessageKey } from '../../shared/i18n/index.ts';
 import type { BuiltinThemeKey, ThemeKey } from '../../shared/themes.ts';
 import type { ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
 import type { Animation } from '../../shared/themePackage/motion.ts';
-import type { ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import type { ThemePackage, ThemePackageSounds } from '../../shared/themePackage/schema.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 import type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
 import type { DerivedOnlyColors } from '../../shared/themePackage/tokens.ts';
@@ -100,6 +100,7 @@ export interface MotionSpec {
 /** Celebration colours as theme colour tokens (S13b): kept in the package format, nothing draws them since S58a (D-338). */
 export interface ThemeCelebration {
   colors: readonly ColorToken[];
+  style?: ThemePackage['celebration']['style'];
 }
 
 /** Names of an imported theme (S14g, D-158): its own text in both languages instead of i18n keys. Its mascot keeps the base theme's name. */
@@ -170,7 +171,10 @@ export interface ThemeDefinition {
    */
   sceneEdges?: SceneEdges;
   /** How each `ambient.sprites` picture moves, by its index (S56c, D-327): across the screen, or slowly up. Left out: across. */
-  ambientPaths?: readonly ('drift' | 'rise')[];
+  ambientPaths?: readonly ('drift' | 'rise' | 'fall' | 'twinkle')[];
+  scheme?: 'light' | 'dark';
+  borrowedRim?: boolean;
+  illustrationMascots?: ThemePackage['illustrationMascots'];
   /** Overrides of the derived-only tokens (`band`, `celebration-scrim`); left out they are computed from `colors`. A recolour package has its base's `band` with the band picture (S58a). */
   derivedTokens?: Partial<DerivedOnlyColors>;
   /**

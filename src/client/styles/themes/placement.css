@@ -9,7 +9,8 @@
 
 /* At Full a theme's top bar has a fill token of its own (the surface colour unless a built-in sets it): the
    ground of the band picture. Calm and Balanced draw no band and keep the surface. */
-.cc-topbar.cc-classroom-bar[data-band-fill] {
+.cc-topbar.cc-classroom-bar[data-band-fill=""],
+.cc-topbar.cc-classroom-bar[data-band-fill="picture"]:has(> .cc-top-band:not([hidden])) {
   background: var(--cc-band);
 }
 .cc-classroom-bar:has(> .cc-top-band) {
@@ -132,6 +133,21 @@
     transform: scale(0.95) rotate(-3deg);
   }
 }
+[data-sprite-style='fireworks']:not([data-still]) > .cc-celebration__sprite {
+  animation-timing-function: cubic-bezier(0, 0.65, 0.2, 1);
+}
+[data-sprite-style='confetti']:not([data-still]) > .cc-celebration__sprite {
+  animation-direction: reverse;
+}
+[data-sprite-style='rise']:not([data-still]) > .cc-celebration__sprite {
+  animation-name: cc-celebration-rise;
+}
+@keyframes cc-celebration-rise {
+  0%, 100% { opacity: 0; }
+  20%, 70% { opacity: 1; }
+  from { transform: translateY(3px); }
+  to { transform: translateY(-4px); }
+}
 /* Reduced motion and a preview at rest: a still picture that is there and then gone. */
 .cc-celebration.cc-celebration--picture[data-still],
 .cc-celebration.cc-celebration--picture[data-still][data-leaving],
@@ -166,9 +182,21 @@
   left: 0;
   animation-name: cc-ambient-drift;
 }
-.cc-ambient__sprite--rise {
+.cc-ambient__sprite--rise,
+.cc-ambient__sprite--fall {
   bottom: 0;
   animation-name: cc-ambient-rise;
+}
+.cc-ambient__sprite--fall {
+  animation-direction: reverse;
+}
+.cc-ambient__sprite--twinkle[data-shown] {
+  animation-name: cc-ambient-twinkle;
+  animation-timing-function: ease-in-out;
+}
+@keyframes cc-ambient-twinkle {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.9; }
 }
 .cc-ambient--pictures[data-running='false'] > .cc-ambient__sprite {
   animation-play-state: paused;

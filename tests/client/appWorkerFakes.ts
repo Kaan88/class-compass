@@ -12,6 +12,12 @@ export class FakeCache {
   async put(r: Request | string, res: Response) {
     this.store.set(typeof r === 'string' ? new URL(r, ORIGIN).href : r.url, res);
   }
+  async keys() {
+    return [...this.store.keys()].map((url) => ({ url }));
+  }
+  async delete(r: Request | string) {
+    return this.store.delete(typeof r === 'string' ? new URL(r, ORIGIN).href : r.url);
+  }
   async addAll(rs: Request[]) {
     for (const r of rs) await this.put(r, await fetch(r));
   }
@@ -58,5 +64,10 @@ export function fakeScope() {
     await Promise.all(waits);
     return res;
   };
-  return { scope, lifecycle, fetchEvent, handlers };
+  const message = async (data: unknown) => {
+    const waits: Promise<unknown>[] = [];
+    handlers.get('message')!({ data, ports: [], waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  return { scope, lifecycle, fetchEvent, handlers, message };
 }

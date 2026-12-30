@@ -3,7 +3,7 @@
  * (`config.origins.split`). Pure helpers; `app.ts` installs them as an `onRequest` hook.
  *
  * - The speakers host serves only the scorer app, the board, their assets and API, the scorer service
- *   worker and `/healthz`. Everything else answers 404, so the teacher, admin and student pages, and
+ *   worker, published theme packages and pictures, and `/healthz`. Everything else answers 404, so the teacher, admin and student pages, and
  *   their API, are never reachable on a hostname that a TV or a phone opens without Cloudflare Access.
  * - Every other host (the main hostname, and also a LAN address or `localhost`, e.g. the container
  *   health check) is the main app: it answers `/p`, `/p/app` and `/board` with a 308 to the speakers
@@ -18,10 +18,10 @@ import type { Origins } from '../config.ts';
 const SPEAKERS_EXACT = new Set(['/p', '/p/app', '/board', '/scorer-sw.js', '/healthz', '/api/scorer', '/api/board']);
 /**
  * Path prefixes the speakers host serves (the scorer manifest and icons, built assets, the two APIs,
- * and enabled imported theme packages, which the board and the scorer app draw with; S14g, D-158:
- * public, read-only, no school data).
+ * and enabled imported theme packages and published pictures, which the board and the scorer app draw
+ * with; S14g/S59, D-158/D-343: public, read-only, no school data).
  */
-const SPEAKERS_PREFIXES = ['/p/', '/assets/', '/api/scorer/', '/api/board/', '/api/themes/custom/'];
+const SPEAKERS_PREFIXES = ['/p/', '/assets/', '/api/scorer/', '/api/board/', '/api/themes/custom/', '/theme-assets/'];
 /** Pages the main host moves to the speakers host. */
 const MOVED_PAGES = new Set(['/p', '/p/app', '/board']);
 

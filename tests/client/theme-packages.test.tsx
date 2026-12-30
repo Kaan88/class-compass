@@ -10,8 +10,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { allThemesCss, safeValue, themeCss, themeTokens } from '../../src/client/themes/css.ts';
-import { definitionFromPackage, loadThemePackage, packageFromDefinition, previewKey, registerThemePackage, resetThemeLoader, THEME_RECHECK_MS } from '../../src/client/themes/custom.tsx';
+import { definitionFromPackage, loadThemePackage, packageFromDefinition, previewKey, registerThemePackage, resetThemeLoader, THEME_RECHECK_MS, useAvailableThemes, AVAILABLE_THEMES_KEY } from '../../src/client/themes/custom.tsx';
 import { getCustomTheme, pickerThemes, removeCustomTheme, THEME_LIST, THEMES, themeOf } from '../../src/client/themes/registry.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
 import { DEFAULT_THEME } from '../../src/shared/themes.ts';
@@ -19,7 +22,7 @@ import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { contrastFailures, CONTRAST_PAIRS, pairContrast } from '../../src/shared/themePackage/contrast.ts';
 import { isDerivedPackageToken, PACKAGE_COLOR_TOKENS, TRANSLUCENT_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
 import { PATTERN_LIMITS } from '../../src/shared/themePackage/limits.ts';
-import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
+import { validateThemeManifest, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { SOUND_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { soundPackProblems } from '../../src/shared/themePackage/sound.ts';
 import { isThemeSlug } from '../../src/shared/themes.ts';
@@ -29,6 +32,30 @@ const harbour = () => JSON.parse(HARBOUR) as Record<string, any>;
 
 afterEach(() => {
   for (const k of ['harbour', previewKey('harbour'), 'evil', 'cc-preview-harbour']) removeCustomTheme(k);
+});
+
+describe('picture bundle definitions (THM-7)', () => {
+  it('keeps the bar on the surface without topBand and validates the custom ground when supplied', () => {
+    const theme = packageFromDefinition(THEMES.explorer, { key: 'harbour', copyOf: (_locale, label) => label });
+    const plain = definitionFromPackage({ ...theme, bandColor: '#000000', pictures: {} }, 'preview');
+    expect(plain?.pictures.topBand).toBeUndefined();
+    expect(plain?.derivedTokens?.band).toBeUndefined();
+    const withBand = { ...theme, bandColor: theme.colors.text, pictures: { topBand: { file: 'assets/topBand.webp' } } };
+    expect(validateThemeManifest(withBand).report.errors).toContainEqual(expect.objectContaining({ code: 'CONTRAST', path: 'bandColor' }));
+    expect(definitionFromPackage({ ...withBand, bandColor: '#ffffff00' }, 'preview')).toBeNull();
+  });
+
+  it('accepts only bounded scene edge geometry and labels an uploaded mascot in both languages', () => {
+    const invalidEdges = { left: [[-1, 0], [40, 879]], right: [[1200, 0], [1200, 879]] };
+    expect(validateThemeManifest({ ...harbour(), version: 2, sceneEdges: invalidEdges }).report.errors).toContainEqual(
+      expect.objectContaining({ code: 'SCHEMA', path: 'sceneEdges.left.0.0' }),
+    );
+    const slots = Object.fromEntries(['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'].map((pose) => [`mascot.${pose}`, { file: `assets/mascot.${pose}.webp` }]));
+    const mascot = definitionFromPackage({ ...harbour(), version: 2, pictures: slots }, 'preview')!.mascotNameKey;
+    expect(translate('en', mascot)).toBe('Theme mascot');
+    expect(translate('tr', mascot)).toBe('Temanın maskotu');
+    expect(definitionFromPackage(harbour(), 'preview')?.mascotNameKey).toBe(THEMES.deepsea.mascotNameKey);
+  });
 });
 
 describe('package validator', () => {
@@ -272,6 +299,47 @@ describe('loading the imported theme a screen shows (review fix)', () => {
     await loadThemePackage('harbour', t1 + 40);
     expect(calls.length).toBe(before + 1);
     expect(getCustomTheme('harbour')?.custom?.labels.name.en).toBe('Deep harbour');
+  });
+
+  it('keeps the current theme if replacement pictures fail and retries on the next check (D-343)', async () => {
+    const known = registerThemePackage(harbour(), 'enabled');
+    let fail = true;
+    vi.stubGlobal('Image', class {
+      async decode() { if (fail) throw new Error('picture unavailable'); }
+    });
+    const sha = 'a'.repeat(64);
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      ...harbour(), version: 2, revision: 2,
+      pictures: { 'scene.back': { file: 'assets/scene.back.webp' } }, assetHashes: { 'scene.back': sha },
+    }), { headers: { etag: '"harbour-2"', 'content-type': 'application/json' } }));
+    await loadThemePackage('harbour', 1_000_000);
+    expect(getCustomTheme('harbour')).toBe(known);
+    fail = false;
+    await loadThemePackage('harbour', 1_000_001 + THEME_RECHECK_MS);
+    expect(getCustomTheme('harbour')?.pictures['scene.back']).toBe(`/theme-assets/harbour/${sha}.webp`);
+  });
+
+  it('asks the worker to prune only after a successful available-themes response (D-343)', async () => {
+    const postMessage = vi.fn();
+    const controller = vi.spyOn(globalThis, 'navigator', 'get')
+      .mockReturnValue({ serviceWorker: { controller: { postMessage } } } as unknown as Navigator);
+    const fetchList = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(
+      new Response(JSON.stringify({ themes: [harbour()] }), { headers: { 'content-type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchList);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const hook = renderHook(() => useAvailableThemes(), { wrapper });
+    try {
+      await waitFor(() => expect(qc.getQueryState(AVAILABLE_THEMES_KEY)?.status).toBe('error'));
+      expect(postMessage).not.toHaveBeenCalled();
+      await qc.invalidateQueries({ queryKey: AVAILABLE_THEMES_KEY });
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'THEME_ASSET_KEYS', keep: ['harbour'] });
+    } finally {
+      hook.unmount();
+      controller.mockRestore();
+      qc.clear();
+    }
   });
 
   it('the default theme has no pictures while a package is on its way for the first time, and keeps them through later tries (S58a review)', async () => {

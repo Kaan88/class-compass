@@ -34,6 +34,7 @@ Nothing here may be dropped silently — de-scoping requires an entry in `DECISI
 ## 3. Visual design & themes (THM)
 - THM-1 Attractive to children, not cluttered or distracting.
 - THM-2 Theme system with at least six picture themes: Explorer, Deep Sea, Football, Arena, Pop stage, Strawberry Milk (reworded in S58a, D-337; before: Explorer/adventure, friendly animal mascots, clean colourful classroom).
+- THM-2 (S59 extension, D-342/D-343) Administrators can import, preview and export picture bundles. Only an expressly approved revision is public; unpublished picture bytes never reach student screens, generic file endpoints or AI. Published classroom themes work offline within the existing seven-day limit.
 - THM-3 Theme chosen per class. Essential controls and meanings identical across themes.
 - THM-4 Implemented via shared design tokens and components — no per-theme copies.
 - THM-5 Sounds and animations can be disabled; respect reduced motion; no repeated flashing.

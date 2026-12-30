@@ -263,6 +263,7 @@ describe('Docker build context and image layout (S14i)', () => {
       'docs/theme-package.schema.json',
       // The theme example packages (S16b, D-164): MCP resources and export_theme of a built-in theme.
       ...filesIn('docs/examples', '.json'),
+      ...filesIn('docs/examples', '.cctheme'),
       ...filesIn('src/server', '.ts'),
       ...characterArt,
       ...filesIn('src/shared', '.ts'),

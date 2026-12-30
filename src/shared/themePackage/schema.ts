@@ -5,7 +5,8 @@
  *
  * A package recolours one of the built-in themes (S58a, D-338): it brings colours as hex, typography, shadows
  * and motions as named presets, numbers inside fixed ranges, sound as `makeSoundPack` parameters and an outline
- * frame from presets; the pictures are the base theme's. No CSS, no markup, no pictures, no URLs. Objects are
+ * frame from presets; without a picture map, the pictures are the base theme's. Bundles may use slot-named
+ * files or built-in references. No CSS, markup or remote URLs. Objects are
  * strict: an unknown or misspelt field is an error rather than silently ignored. The fields older packages had
  * (`art`, `scene`, `frame` …) are not part of the schema: the validator drops them with a warning first.
  */
@@ -19,11 +20,12 @@ import { MOTION_LIMITS, PACKAGE_LIMITS, PATTERN_LIMITS, SETS_LIMITS, SOUND_LIMIT
 import { EASINGS, MOTION_PRESETS } from './motion.ts';
 import { FONT_PRESETS, SHADOW_PRESETS } from './presets.ts';
 import { DECO_LEVELS } from './slots.ts';
+import { PictureManifest } from './bundle.ts';
 import { SOUND_SCALES, SOUND_WAVES } from './sound.ts';
-import { COLOR_TOKENS, isDerivedPackageToken, isTranslucentToken, PACKAGE_COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type PackageColorToken } from './tokens.ts';
+import { COLOR_TOKENS, ILLUSTRATIONS, MASCOT_POSES, isDerivedPackageToken, isTranslucentToken, PACKAGE_COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type PackageColorToken } from './tokens.ts';
 
 export const THEME_PACKAGE_FORMAT = 'class-compass-theme';
-export const THEME_PACKAGE_VERSION = 1;
+export const THEME_PACKAGE_VERSION = 2;
 
 const range = (lo: number, hi: number) => z.number().min(lo).max(hi);
 const intRange = (lo: number, hi: number) => z.number().int().min(lo).max(hi);
@@ -138,6 +140,12 @@ export const Sets = z
   })
   .describe('Choose and recolour built-in sets (no custom avatar or badge art).');
 
+const sceneX = range(0, 1920);
+const sceneStops = z.array(z.tuple([range(0, 960), sceneX])).min(2).max(32)
+  .refine((stops) => stops.every(([shift], i) => i === 0 || shift > stops[i - 1]![0]), 'Scene shifts must increase');
+const sceneEdge = z.array(z.tuple([z.union([sceneX, sceneStops]), range(0, 879)])).min(2).max(128)
+  .refine((edge) => edge[0]?.[1] === 0 && edge.at(-1)?.[1] === 879, 'Scene edges run from top to bottom');
+
 export const ThemePackage = z.strictObject({
   format: z.literal(THEME_PACKAGE_FORMAT),
   version: z.literal(THEME_PACKAGE_VERSION),
@@ -145,6 +153,17 @@ export const ThemePackage = z.strictObject({
   name: Labels(PACKAGE_LIMITS.nameMax),
   description: Labels(PACKAGE_LIMITS.descriptionMax),
   base: z.enum(THEME_KEYS).describe('The built-in theme this package recolours: its pictures (scene, mascot with its name, illustrations, pattern) and any colour token added after this package was made come from it.'),
+  pictures: PictureManifest.optional(),
+  bandColor: OpaqueHexColor.optional().describe('The ground for an uploaded topBand picture (default: surface).'),
+  sceneEdges: z.strictObject({ left: sceneEdge, right: sceneEdge }).optional().describe('Bounded scene.back clipping points in 1920 × 879 picture pixels.'),
+  scheme: z.enum(['light', 'dark']).optional(),
+  stickerRim: z.enum(['auto', 'none']).optional(),
+  artPalette: z.array(OpaqueHexColor).min(5).max(7).optional(),
+  ambient: z.strictObject({ behaviour: z.enum(['fall', 'rise', 'drift', 'twinkle']) }).optional(),
+  illustrationMascots: z.partialRecord(z.enum(ILLUSTRATIONS), z.strictObject({
+    placement: z.enum(['none', 'left', 'right', 'centre']),
+    pose: z.enum(MASCOT_POSES),
+  })).optional(),
   colors: PackageColors,
   typography: Typography,
   shape: Shape,
@@ -154,6 +173,7 @@ export const ThemePackage = z.strictObject({
   motion: Motion,
   sounds: Sounds,
   celebration: z.strictObject({
+    style: z.enum(['fireworks', 'confetti', 'rise', 'burst']).optional(),
     colors: z
       .array(z.enum(COLOR_TOKENS))
       .min(PACKAGE_LIMITS.celebrationColors[0])
@@ -169,6 +189,12 @@ export const ThemePackage = z.strictObject({
 });
 export type ThemePackage = z.infer<typeof ThemePackage>;
 export type ThemePackageSets = z.infer<typeof Sets>;
+/** Keep the standalone validator, AI schema and bundle-to-recolour export in sync. */
+const bundleOnly = { pictures: true, bandColor: true, sceneEdges: true } as const;
+export const BUNDLE_ONLY_FIELDS = keysOf(bundleOnly);
+
+/** Standalone JSON workflows stay picture-free until the tools also support bundles (S62). */
+export const RecolourThemePackage = ThemePackage.omit({ ...bundleOnly, ambient: true, illustrationMascots: true, artPalette: true, stickerRim: true });
 
 /**
  * A package as stored (it passed `ThemePackage` when imported). Read leniently on the client: colour
@@ -182,13 +208,13 @@ export type StoredThemePackage = z.infer<typeof StoredThemePackage>;
 export type ThemePackageSounds = NonNullable<ThemePackage['sounds']>;
 
 /** The JSON Schema of a package (docs/theme-package.schema.json and the MCP `theme_schema` tool). */
-export function themePackageJsonSchema(): Record<string, unknown> {
-  const schema = z.toJSONSchema(ThemePackage, { target: 'draft-2020-12', unrepresentable: 'any' }) as Record<string, unknown>;
+export function themePackageJsonSchema(recolour = false): Record<string, unknown> {
+  const schema = z.toJSONSchema(recolour ? RecolourThemePackage : ThemePackage, { target: 'draft-2020-12', unrepresentable: 'any' }) as Record<string, unknown>;
   return {
     $schema: schema.$schema,
     $id: 'https://class-compass.invalid/theme-package.schema.json',
     title: 'Class Compass theme package',
-    description: 'Version 1. Generated from src/shared/themePackage/schema.ts by scripts/theme-docs.ts; do not edit.',
+    description: 'Version 2. Generated from src/shared/themePackage/schema.ts by scripts/theme-docs.ts; do not edit.',
     ...Object.fromEntries(Object.entries(schema).filter(([k]) => k !== '$schema')),
   };
 }

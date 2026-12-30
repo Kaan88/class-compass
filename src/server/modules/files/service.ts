@@ -123,7 +123,7 @@ export function videoMaxBytesFor(ctx: RequestContext, studentId: string): number
 }
 
 /** Quotas (STU-8). Must run inside the transaction that inserts the files row. */
-function assertQuota(ctx: RequestContext, ownerStudentId: string | null, bytes: number): void {
+export function assertQuota(ctx: RequestContext, ownerStudentId: string | null, bytes: number): void {
   if (ownerStudentId) {
     const perStudent = ctx.config.UPLOAD_STUDENT_QUOTA_MB * MB;
     if (usedBytes(ctx.db, ownerStudentId) + bytes > perStudent) throw new AppError('CONFLICT', "This student's upload space is full", { reason: 'QUOTA_STUDENT' });
@@ -299,7 +299,7 @@ export function getFileRow(db: Db, fileId: string): FileRow | null {
 export function assertCanReadFile(ctx: RequestContext, fileId: string): FileRow {
   const f = getFileRow(ctx.db, fileId);
   // D-223: even the uploader and an admin must use the owning module; never attach as evidence.
-  if (!f || f.deletedAt !== null || f.kind === 'character_picture') throw notFound('File');
+  if (!f || f.deletedAt !== null || (f.kind === 'character_picture' || f.kind === 'theme_asset')) throw notFound('File');
   if (ctx.user?.role === 'admin') return f;
   if (ctx.user?.role === 'teacher') {
     if (f.uploadedByType === 'user' && f.uploadedById === ctx.user.id) return f;

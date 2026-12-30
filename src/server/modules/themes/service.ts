@@ -21,6 +21,7 @@
  * replacing it are refused (`THEME_KEY_BUILTIN`), and deleting it leaves every class and the board alone,
  * because the key they store is the built-in's.
  */
+import { readFileSync } from 'node:fs';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/themes.ts';
@@ -28,14 +29,18 @@ import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER, type CustomThemeStat
 import { DEFAULT_THEME, isThemeKey, type ThemeKey } from '../../../shared/themes.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import type { ThemePackage } from '../../../shared/themePackage/schema.ts';
-import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
+import { validateThemeManifest, validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { auditEvents, classes, customThemes, superSpeakersSettings, users } from '../../db/schema.ts';
+import { auditEvents, classes, customThemes, superSpeakersSettings, themeRevisions, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
 import { notifyThemeApproval, notifyThemeDecision, resolveThemeApproval } from '../notifications/themeEmails.ts';
 import { notifyBoardChange } from '../superSpeakers/events.ts';
+import { bundlePictures } from '../../../shared/themePackage/bundle.ts';
+import { assetBytes, assetHashes, discardThemeRevision, dropThemeFiles, saveAssetRefs, themeStorageBytes, withThemeFiles } from './assets.ts';
+import type { InspectedAsset } from './bundle.ts';
+import { writeBundleZip } from './bundleZip.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type Row = typeof customThemes.$inferSelect;
@@ -75,7 +80,13 @@ function rowOf(db: Db, key: string): Row {
   return row;
 }
 
-const pkgOf = (r: Row) => r.packageJson as unknown as ThemePackage;
+const asJson = (p: ThemePackage) => p as unknown as Record<string, unknown>;
+const pkgOf = (r: Row) => ({ ...(r.manifestJson ?? r.packageJson), version: 2 }) as unknown as ThemePackage;
+const activePackage = (r: Row) => ({ ...r.packageJson, version: 2, key: r.key, format: 'class-compass-theme' });
+const withAssets = (p: ThemePackage | ReturnType<typeof activePackage>, db: Db, key: string, rev: number) => ({
+  ...p,
+  ...('pictures' in p && p.pictures ? { assetHashes: assetHashes(db, key, rev), revision: rev } : {}),
+});
 
 /** Refuses a change to a stored package whose key is now a built-in theme's (S56g, D-321). */
 function assertPackageKey(key: string): void {
@@ -109,23 +120,41 @@ function summary(db: Db, r: Row): CustomThemeSummary {
     ...usage(db, r.key),
     warnings: report.warnings?.length ?? 0,
     bytes: r.bytes,
+    revision: r.revision,
+    publishedRevision: r.publishedRevision,
+    bundle: r.formatVersion === 2,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     proposedBy: proposerOf(db, r),
   };
 }
 
-const auditOf = (r: Pick<Row, 'key' | 'status' | 'bytes'>, p: ThemePackage) => ({ key: r.key, status: r.status, base: p.base, name: p.name, bytes: r.bytes });
+const auditOf = (r: Pick<Row, 'key' | 'status' | 'bytes' | 'revision'>, p: ThemePackage) => ({ key: r.key, status: r.status, base: p.base, name: p.name, bytes: r.bytes, revision: r.revision });
+
+function firstRevision(db: Db, key: string): number {
+  return 1 + (db.select({ n: sql<number>`max(json_extract(${auditEvents.beforeJson}, '$.revision'))` })
+    .from(auditEvents).where(and(eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.action, 'theme.delete'), eq(auditEvents.entityId, key))).get()?.n ?? 0);
+}
 
 export function listThemes(ctx: RequestContext) {
   const rows = ctx.db.select().from(customThemes).all();
   rows.sort((a, b) => a.key.localeCompare(b.key));
-  return { themes: rows.map((r) => summary(ctx.db, r)), limit: PACKAGE_LIMITS.maxCustomThemes };
+  return { themes: rows.map((r) => summary(ctx.db, r)), limit: PACKAGE_LIMITS.maxCustomThemes, assetBytes: themeStorageBytes(ctx.db) };
+}
+
+function packageAt(db: Db, row: Row, revision: number): ThemePackage {
+  if (revision === row.revision) return pkgOf(row);
+  const saved = db.select().from(themeRevisions).where(and(eq(themeRevisions.themeKey, row.key), eq(themeRevisions.revision, revision))).get();
+  if (!saved) throw notFound('Theme revision');
+  return saved.manifestJson as ThemePackage;
 }
 
 export function getTheme(ctx: RequestContext, input: In<typeof C.getCustomTheme>) {
   const r = rowOf(ctx.db, input.key);
-  return { summary: summary(ctx.db, r), package: r.packageJson as z.infer<typeof C.getCustomTheme.output>['package'], report: r.reportJson as unknown as ThemeReportDto };
+  const selectedRevision = input.revision ?? r.revision;
+  const pkg = packageAt(ctx.db, r, selectedRevision);
+  const report = selectedRevision === r.revision ? r.reportJson as unknown as ThemeReportDto : validateThemeManifest(pkg).report;
+  return { summary: summary(ctx.db, r), package: withAssets(pkg, ctx.db, r.key, selectedRevision), report, selectedRevision };
 }
 
 const isStored = (db: Db, key: string) => db.select({ key: customThemes.key }).from(customThemes).where(eq(customThemes.key, key)).get() !== undefined;
@@ -183,6 +212,7 @@ function saveDraft(ctx: RequestContext, source: string, action: 'theme.create' |
     const now = ctx.now();
     const row: Row = {
       key: pkg.key,
+      formatVersion: 1, manifestJson: null, revision: firstRevision(ctx.db, pkg.key), publishedRevision: null,
       packageJson: pkg as unknown as Record<string, unknown>,
       reportJson: report as unknown as Record<string, unknown>,
       status: 'draft',
@@ -205,12 +235,14 @@ export function replaceTheme(ctx: RequestContext, input: In<typeof C.replaceCust
   assertPackageKey(input.key);
   const { pkg, report, bytes } = validOrThrow(input.source);
   if (pkg.key !== input.key) throw invalid('The package key does not match this theme', { reason: 'THEME_KEY_MISMATCH' });
+  const current = rowOf(ctx.db, input.key);
+  if (current.formatVersion === 2) return saveBundleDraft(ctx, pkg, report, [], current.revision);
   return tx(ctx.db, () => {
     const before = rowOf(ctx.db, input.key);
     const now = ctx.now();
     ctx.db
       .update(customThemes)
-      .set({ packageJson: pkg as unknown as Record<string, unknown>, reportJson: report as unknown as Record<string, unknown>, bytes, updatedBy: user.id, updatedAt: now })
+      .set({ packageJson: pkg as unknown as Record<string, unknown>, reportJson: report as unknown as Record<string, unknown>, bytes, revision: before.revision + 1, publishedRevision: null, updatedBy: user.id, updatedAt: now })
       .where(eq(customThemes.key, input.key))
       .run();
     const after = rowOf(ctx.db, input.key);
@@ -225,10 +257,11 @@ export function setThemeStatus(ctx: RequestContext, key: string, status: Exclude
   return tx(ctx.db, () => {
     const before = rowOf(ctx.db, key);
     assertPackageKey(key);
+    if (status === 'enabled' && before.formatVersion === 2 && before.publishedRevision === null) throw conflict('Review and publish the exact revision', { reason: 'THEME_REVIEW_REQUIRED' });
     if (before.status === status) return summary(ctx.db, before);
     // A package is re-checked before it goes live: the limits may have changed since it was imported.
     if (status === 'enabled') {
-      const { report } = validateThemePackage(before.packageJson);
+      const { report } = before.formatVersion === 2 ? validateThemeManifest(before.packageJson) : validateThemePackage(before.packageJson);
       if (!report.ok) throw invalid('The theme package has errors', { reason: 'THEME_INVALID', errors: report.errors.slice(0, 20) });
     }
     const now = ctx.now();
@@ -261,6 +294,7 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
       ctx.db.update(superSpeakersSettings).set({ theme: DEFAULT_THEME, updatedAt: now }).where(eq(superSpeakersSettings.id, 1)).run();
       notifyBoardChange();
     }
+    dropThemeFiles(ctx.db, input.key, now);
     ctx.db.delete(customThemes).where(eq(customThemes.key, input.key)).run();
     const decisionId = audit(
       ctx.db,
@@ -279,7 +313,7 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
 export function availableThemes(ctx: RequestContext) {
   const rows = ctx.db.select().from(customThemes).where(eq(customThemes.status, 'enabled')).all().filter((r) => !isThemeKey(r.key));
   rows.sort((a, b) => a.key.localeCompare(b.key));
-  return { themes: rows.map((r) => r.packageJson as z.infer<typeof C.availableThemes.output>['themes'][number]) };
+  return { themes: rows.map((r) => withAssets(activePackage(r), ctx.db, r.key, r.publishedRevision ?? r.revision)) };
 }
 
 /**
@@ -290,7 +324,8 @@ export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustom
   // A key a built-in wins is 404 like an unknown one (S56g, D-321).
   const r = isThemeKey(input.key) ? undefined : ctx.db.select().from(customThemes).where(and(eq(customThemes.key, input.key), eq(customThemes.status, 'enabled'))).get();
   if (!r) throw new AppError('NOT_FOUND', 'Theme not found');
-  return { etag: `"${r.key}-${r.updatedAt}"`, body: r.packageJson as z.infer<typeof C.publicCustomTheme.output> };
+  const rev = r.publishedRevision ?? r.revision;
+  return { etag: `"${r.key}-${rev}"`, body: withAssets(activePackage(r), ctx.db, r.key, rev) };
 }
 
 /**
@@ -299,7 +334,89 @@ export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustom
  */
 export function themeRevision(db: Db, key: string): number | null {
   if (isThemeKey(key)) return null;
-  return db.select({ at: customThemes.updatedAt }).from(customThemes).where(and(eq(customThemes.key, key), eq(customThemes.status, 'enabled'))).get()?.at ?? null;
+  const row = db.select().from(customThemes).where(and(eq(customThemes.key, key), eq(customThemes.status, 'enabled'))).get();
+  return row ? row.publishedRevision ?? row.revision : null;
+}
+
+/** Store a candidate without moving the public pointer. A concurrent replacement cannot overwrite a draft. */
+export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number): CustomThemeSummary {
+  const db = ctx.db;
+  const user = requireUser(ctx);
+  assertPackageKey(pkg.key);
+  const before = db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).get();
+  if (before ? before.revision !== expected : expected !== undefined) throw conflict('Reload the theme before replacing it', { reason: 'THEME_REVISION_CHANGED' });
+  if (!before && listThemes(ctx).themes.filter((r) => !(r.status === 'draft' && r.proposedBy)).length >= PACKAGE_LIMITS.maxCustomThemes) {
+    throw conflict('Too many imported themes', { reason: 'THEME_LIMIT' });
+  }
+  const now = ctx.now(), revision = before ? before.revision + 1 : firstRevision(db, pkg.key);
+  const publishedRevision = before?.publishedRevision ?? (before?.status === 'enabled' ? before.revision : null);
+  const bytes = report.stats.bytes + assets.reduce((n, a) => n + a.bytes.length, 0);
+  return withThemeFiles(ctx, assets, (ids) => {
+    const row = {
+      key: pkg.key, manifestJson: asJson(pkg), formatVersion: 2, revision, publishedRevision,
+      reportJson: report as unknown as Record<string, unknown>, bytes, updatedBy: user.id, updatedAt: now,
+    };
+    if (before) {
+      db.update(customThemes).set(row).where(eq(customThemes.key, pkg.key)).run();
+      if (before.formatVersion === 1 && publishedRevision !== null) db.insert(themeRevisions).values({ themeKey: pkg.key, revision: publishedRevision, manifestJson: asJson(pkgOf(before)) }).onConflictDoNothing().run();
+
+    } else {
+      db.insert(customThemes).values({ ...row, packageJson: asJson(pkg), createdBy: user.id, createdAt: now }).run();
+    }
+    db.insert(themeRevisions).values({ themeKey: pkg.key, revision, manifestJson: asJson(pkg) }).run();
+    saveAssetRefs(ctx, pkg.key, revision, assets, ids);
+    if (before && before.revision !== publishedRevision) {
+      const prior = db.select().from(themeRevisions).where(and(eq(themeRevisions.themeKey, pkg.key), eq(themeRevisions.revision, before.revision))).get();
+      if (prior && prior.retiredAt === null) discardThemeRevision(db, pkg.key, before.revision, now);
+    }
+    audit(db, ctx.actor, { action: 'theme.bundleDraft', entity: 'custom_theme', entityId: pkg.key, after: { revision, bytes, publishedRevision } }, now);
+    notifyThemeApproval(ctx, { themeKey: pkg.key, waitingSince: before && (before.status === 'draft' || before.revision !== before.publishedRevision && before.formatVersion === 2) ? before.createdAt : now, actorUserId: user.id });
+    return summary(db, rowOf(db, pkg.key));
+  });
+}
+
+export function publishRevision(ctx: RequestContext, key: string, revision: number, rollback = false) {
+  const db = ctx.db, user = requireUser(ctx);
+  assertPackageKey(key);
+  const result = tx(db, () => {
+    const before = rowOf(db, key), now = ctx.now();
+    if (!rollback && revision !== before.revision) throw conflict('This revision has changed', { reason: 'THEME_REVISION_CHANGED' });
+    const stored = db.select().from(themeRevisions).where(and(eq(themeRevisions.themeKey, key), eq(themeRevisions.revision, revision))).get();
+    if (rollback && (!stored || stored.retiredAt === null || before.publishedRevision === null)) throw notFound('Theme revision');
+    const { pkg, report } = validateThemeManifest(stored?.manifestJson ?? pkgOf(before));
+    if (!pkg) throw invalid('The theme package has errors', { reason: 'THEME_INVALID', errors: report.errors.slice(0, 20) });
+    const contents = assetBytes(ctx, key, revision);
+    if (bundlePictures(pkg.pictures).some(({ file }) => !contents.has(file))) throw notFound('Theme picture');
+    if (before.status === 'enabled' && before.publishedRevision === revision) return summary(db, before);
+    if (before.publishedRevision !== null && before.publishedRevision !== revision) db.update(themeRevisions).set({ retiredAt: now }).where(and(eq(themeRevisions.themeKey, key), eq(themeRevisions.revision, before.publishedRevision))).run();
+    db.update(themeRevisions).set({ retiredAt: null }).where(and(eq(themeRevisions.themeKey, key), eq(themeRevisions.revision, revision))).run();
+    db.update(customThemes).set({ packageJson: asJson(pkg), publishedRevision: revision, status: 'enabled', updatedBy: user.id, updatedAt: now }).where(eq(customThemes.key, key)).run();
+    const decisionId = audit(db, ctx.actor, {
+      action: rollback ? 'theme.rollback' : 'theme.enable', entity: 'custom_theme', entityId: key,
+      before: { status: before.status, revision: before.publishedRevision },
+      after: { status: 'enabled', name: pkg.name, revision, reviewed: true, hashes: assetHashes(db, key, revision) },
+    }, now);
+    if (before.status === 'draft') notifyThemeDecision(ctx, { themeKey: key, proposerId: before.createdBy, actorUserId: user.id, decisionId });
+    else resolveThemeApproval(ctx, key);
+    return summary(db, rowOf(db, key));
+  });
+  notifyBoardIfUsing(db, key);
+  return result;
+}
+
+export function exportBundle(ctx: RequestContext, key: string, requested?: number): Buffer {
+  if (isThemeKey(key)) {
+    if (requested !== undefined) throw notFound('Theme revision');
+    return readFileSync(new URL(`../../../../docs/examples/${key}.cctheme`, import.meta.url));
+  }
+  const row = rowOf(ctx.db, key);
+  // An unlabeled download must not hand out a pending replacement for a published theme.
+  const revision = requested ?? row.publishedRevision ?? row.revision;
+  const pkg = packageAt(ctx.db, row, revision);
+  const contents = assetBytes(ctx, key, revision);
+  if (bundlePictures(pkg.pictures).some(({ file }) => !contents.has(file))) throw notFound('Theme picture');
+  contents.set('theme.json', Buffer.from(JSON.stringify(pkg, null, 2) + '\n'));
+  return writeBundleZip(contents);
 }
 
 /** The audit action the S58a purge migration writes (one row, only when it removed something). */

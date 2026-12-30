@@ -23,11 +23,18 @@ describe('what the theme purge removed', () => {
     expect(files.filter((f) => REMOVED.test(readFileSync(f, 'utf8'))).map((f) => relative(ROOT, f))).toEqual([]);
   });
 
-  it('the package schema has no drawing in it, and its bases are the six themes', () => {
+  it('the v2 package schema has no legacy drawing fields, and its bases are the six themes', () => {
     expect(SCHEMA).not.toMatch(REMOVED);
     const { properties } = JSON.parse(SCHEMA) as { properties: Record<string, { enum?: string[] }> };
     expect(properties.base!.enum).toEqual([...THEME_KEYS]);
-    for (const field of ['art', 'scene', 'frame', 'ambient', 'mascotName', 'decoOpacity']) expect(properties, field).not.toHaveProperty(field);
+    for (const field of ['art', 'scene', 'frame', 'mascotName', 'decoOpacity']) expect(properties, field).not.toHaveProperty(field);
+    // V2 reuses the ambient key for a behaviour preset only, not a path or inline drawing.
+    expect(properties.ambient).toEqual({
+      type: 'object',
+      properties: { behaviour: { type: 'string', enum: ['fall', 'rise', 'drift', 'twinkle'] } },
+      required: ['behaviour'],
+      additionalProperties: false,
+    });
   });
 
   it('animals and classroom are no theme keys, and only the six themes have a folder', () => {

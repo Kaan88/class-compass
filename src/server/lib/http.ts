@@ -374,7 +374,7 @@ export function rawRoute<I extends z.ZodType, O extends z.ZodType>(
 ) {
   if (!ep.access) throw new Error(`Endpoint ${ep.method} ${ep.path} has no access class`);
   if (ep.mcp) throw new Error(`Endpoint ${ep.method} ${ep.path}: raw routes (files, CSV, streams) are never MCP tools`);
-  if (ep.concealImageAccess && (ep.method !== 'GET' || !['teacher', 'classroom', 'student'].includes(ep.access))) throw new Error(`Cannot conceal access for ${ep.path}`);
+  if (ep.concealImageAccess && (ep.method !== 'GET' || !['admin', 'teacher', 'classroom', 'student'].includes(ep.access))) throw new Error(`Cannot conceal access for ${ep.path}`);
   registeredEndpoints.push(ep as unknown as Endpoint);
   const originClass = originClassOf(ep.path);
   app.route({

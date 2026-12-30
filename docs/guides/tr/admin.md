@@ -222,9 +222,19 @@ göster** anahtarını açın. Yüklemeyi kapatmak kullanılan resimleri gizleme
 
 Tema; sınıf ekranının, öğrenci sayfalarının ve Süper Konuşmacılar panosunun renklerini, yazılarını, biçimlerini, maskotunu, resimlerini, seslerini ve kutlamalarını belirler. **Temalar** sayfası **Hazır temalar**'ı (**Önizle** ile) ve okulunuzun içe aktardığı temaları listeler. Öğretmenler sınıfları için temayı Sınıf ayarları'ndan seçer; siz de **Sınıflar** sayfasından ve Süper Konuşmacılar panosu için seçebilirsiniz.
 
-Yeni bir tema bir **tema paketi** olarak gelir: tek bir JSON dosyası; örneğin bir yapay zekâ asistanıyla ya da bir meslektaşınızın hazırladığı. Paket, hazır temalardan birini **başka renklerle** gösterir. Renkleri, yazıları, biçimleri, çerçeveleri, hareketleri ve sesleri değiştirebilir; sahne, maskot ve diğer bütün resimler temel aldığı hazır temanınkiler olarak kalır. İçinde yalnızca değerler vardır; resim, ses dosyası ya da program bulunmaz ve Sınıf Pusulası her parçasını denetler.
+Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak gelebilir. Resimli paket kendi sabit resimlerini içerebilir. Renk paketi renkleri, yazıları, biçimleri, çerçeveleri, hareketleri ve sesleri değiştirir ama hazır temanın resimlerini kullanır. Her iki biçim de program çalıştıramaz veya başka bir siteden resim alamaz.
 
-1. **Tema içe aktar** altında **Tema dosyası (.json)**'nı seçin ya da metnini **Tema paketi (JSON)** kutusuna yapıştırın ve **Paketi denetle**'ye basın.
+**Resimli paketi içe aktarın ve yayımlayın**
+
+1. **Tema içe aktar** bölümünden bir `.cctheme` dosyası seçin. **Yeni tema olarak** seçeneğini ya da değiştireceğiniz temanın anahtarını seçip **Taslak olarak içe aktar**'a basın. Yeni sürüm yayımlanana kadar kullandığınız sürüm değişmez. Paket kabul edilmezse denetim sonucu sorunu ve varsa ilgili resim alanını gösterir.
+2. **Önizle**'de **Sakin**, **Dengeli** ve **Tam** düzeylerini deneyin. Sınıf ekranını, öğrenci sayfasını, Süper Konuşmacılar panosunu, maskotu ve kutlamayı inceleyin. Resimlerin çocuklara uygun olduğunu, kimlik belirleyici bilgi içermediğini ve okulun bu resimleri kullanma izni olduğunu doğrulayın.
+3. İnceleme kutusunu işaretleyip **… sürümü yayımla**'ya basın. Yalnızca onayladığınız sürüm kullanıma açılır. **Kapat**, temayı yayından kaldırır ancak daha önce indirilen dosyaları geri alamaz. İçe aktarılmış paketi **Dışa aktar** ile, hazır temayı **Tema paketini dışa aktar** ile indirin. Yeni bir sürüm inceleme beklerken önizleme ve dışa aktarma düğmelerinde hem yayımlanan hem de bekleyen sürümün numarası gösterilir. Resimler yükleme alanından yer kullanır ve tam yerel yedeklere alınır.
+
+![Resimli tema sürümünü inceleme ve yayımlama](../img/tr/admin-theme-bundle.png)
+
+**Renk paketini içe aktarın**
+
+1. **Tema içe aktar** altında bir **.json** tema dosyası seçin ya da metnini **Tema paketi (JSON)** kutusuna yapıştırın ve **Paketi denetle**'ye basın.
 2. **Denetim sonucu** hataları (örneğin arka planı üzerinde okunamayacak kadar soluk bir yazı rengi ya da fazla uzun veya fazla yüksek bir ses: dosyada ya da metin kutusunda düzeltip yeniden denetleyin) ve **Notlar**'ı listeler. Notlar kaydetmenize engel değildir. Henüz hiçbir şey kaydedilmemiştir.
 3. Önizlemeye bakın: **Sınıf ekranı**, **Öğrenci sayfası**, **Süper Konuşmacılar panosu**, **Kutlama** (**Kutlamayı oynat**), maskot ve resimler, **Sesler** (hepsini dinleyin) ve **Karşıtlık** (her renk çifti oranıyla).
 4. **Taslak olarak kaydet**. Taslak yalnızca önizlenebilir. Beğendiğinizde listede **Aç**'a basın: öğretmenler temayı artık seçebilir. **Kayıtlı "…" temasının yerine koy** aynı anahtarla zaten kayıtlı bir temayı günceller.
