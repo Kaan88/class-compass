@@ -54,7 +54,7 @@
     "@node-rs/argon2": "2.2.2",
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.1",
-    "@tanstack/react-query": "5.108.9",
+    "@tanstack/react-query": "5.108.11",
     "@tanstack/react-router": "1.172.1",
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/tur": "1.0.0",
