@@ -5,7 +5,7 @@
  * - CSRF by endpoint path: every mutating endpoint under /api/scorer… and /api/board… accepts the main
  *   and the speakers origin, every other endpoint only the main origin (matrix over every endpoint);
  * - host routing while split: the speakers host serves only the scorer app, the board, their assets
- *   and API and /healthz (404 for everything else, never the main app's page); the main host answers
+ *   and API, enabled theme packages and published pictures, and /healthz (404 for everything else, never the main app's page); the main host answers
  *   /p, /p/app and /board with a 308 (path and query kept, not cached) and serves the kill-switch
  *   scorer service worker; the raw Host header decides, so no X-Forwarded-Host value (trusted proxy
  *   or not) opens the main app on the speakers host; a device with queued scorer awards (queue cookie)
@@ -341,8 +341,8 @@ describe('host routing while split (D-157)', () => {
   });
 
   it('speakersHostAllows is an allow-list', () => {
-    for (const p of ['/p', '/p/app', '/p/icon-192.png', '/board', '/assets/index-abc.js', '/scorer-sw.js', '/healthz', '/api/scorer/me', '/api/board', '/api/board/events', '/api/themes/custom/harbour']) expect(speakersHostAllows(p), p).toBe(true);
-    for (const p of ['/', '/p/', '/assets/', '/boards', '/api/scorers', '/api/boardx', '/api/admin', '/api/themes/custom/', '/api/themes/available', '/p/%2e%2e/x', '/p/../x', '/p//x', '/p\\x', 'p']) expect(speakersHostAllows(p), p).toBe(false);
+    for (const p of ['/p', '/p/app', '/p/icon-192.png', '/board', '/assets/index-abc.js', '/scorer-sw.js', '/healthz', '/api/scorer/me', '/api/board', '/api/board/events', '/api/themes/custom/harbour', `/theme-assets/harbour/${'a'.repeat(64)}.webp`]) expect(speakersHostAllows(p), p).toBe(true);
+    for (const p of ['/', '/p/', '/assets/', '/boards', '/api/scorers', '/api/boardx', '/api/admin', '/api/themes/custom/', '/api/themes/available', '/theme-assets/', '/theme-assets//harbour', '/theme-assets/%2e%2e/login', '/theme-assets/../login', '/api/admin/themes/harbour/revisions/1/pictures/abc.webp', '/p/%2e%2e/x', '/p/../x', '/p//x', '/p\\x', 'p']) expect(speakersHostAllows(p), p).toBe(false);
   });
 });
 

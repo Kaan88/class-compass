@@ -142,9 +142,19 @@ export function listThemes(ctx: RequestContext) {
   return { themes: rows.map((r) => summary(ctx.db, r)), limit: PACKAGE_LIMITS.maxCustomThemes, assetBytes: themeStorageBytes(ctx.db) };
 }
 
+function packageAt(db: Db, row: Row, revision: number): ThemePackage {
+  if (revision === row.revision) return pkgOf(row);
+  const saved = db.select().from(themeRevisions).where(and(eq(themeRevisions.themeKey, row.key), eq(themeRevisions.revision, revision))).get();
+  if (!saved) throw notFound('Theme revision');
+  return saved.manifestJson as ThemePackage;
+}
+
 export function getTheme(ctx: RequestContext, input: In<typeof C.getCustomTheme>) {
   const r = rowOf(ctx.db, input.key);
-  return { summary: summary(ctx.db, r), package: withAssets(pkgOf(r), ctx.db, r.key, r.revision), report: r.reportJson as unknown as ThemeReportDto };
+  const selectedRevision = input.revision ?? r.revision;
+  const pkg = packageAt(ctx.db, r, selectedRevision);
+  const report = selectedRevision === r.revision ? r.reportJson as unknown as ThemeReportDto : validateThemeManifest(pkg).report;
+  return { summary: summary(ctx.db, r), package: withAssets(pkg, ctx.db, r.key, selectedRevision), report, selectedRevision };
 }
 
 const isStored = (db: Db, key: string) => db.select({ key: customThemes.key }).from(customThemes).where(eq(customThemes.key, key)).get() !== undefined;
@@ -394,11 +404,18 @@ export function publishRevision(ctx: RequestContext, key: string, revision: numb
   return result;
 }
 
-export function exportBundle(ctx: RequestContext, key: string): Buffer {
-  if (isThemeKey(key)) return readFileSync(new URL(`../../../../docs/examples/${key}.cctheme`, import.meta.url));
+export function exportBundle(ctx: RequestContext, key: string, requested?: number): Buffer {
+  if (isThemeKey(key)) {
+    if (requested !== undefined) throw notFound('Theme revision');
+    return readFileSync(new URL(`../../../../docs/examples/${key}.cctheme`, import.meta.url));
+  }
   const row = rowOf(ctx.db, key);
-  const contents = assetBytes(ctx, key, row.revision);
-  contents.set('theme.json', Buffer.from(JSON.stringify(pkgOf(row), null, 2) + '\n'));
+  // An unlabeled download must not hand out a pending replacement for a published theme.
+  const revision = requested ?? row.publishedRevision ?? row.revision;
+  const pkg = packageAt(ctx.db, row, revision);
+  const contents = assetBytes(ctx, key, revision);
+  if (bundlePictures(pkg.pictures).some(({ file }) => !contents.has(file))) throw notFound('Theme picture');
+  contents.set('theme.json', Buffer.from(JSON.stringify(pkg, null, 2) + '\n'));
   return writeBundleZip(contents);
 }
 

@@ -54,8 +54,49 @@ test('S59: import, preview levels, publish with attestation and export', async (
     const download = page.waitForEvent('download');
     await page.getByRole('row', { name: new RegExp(key, 'u') }).getByRole('button', { name: /^(Export|Dışa aktar)$/u }).click();
     expect((await download).suggestedFilename()).toBe(`${key}.cctheme`);
+
+    await page.getByTestId('theme-file').setInputFiles({ name: `${key}.cctheme`, mimeType: 'application/zip', buffer: zip });
+    await page.getByLabel(/Save this bundle as|Paket nereye kaydedilsin/u).selectOption(key);
+    await page.getByRole('button', { name: /^(Import as draft|Taslak olarak içe aktar)$/u }).click();
+    const row = page.getByRole('row', { name: new RegExp(key, 'u') });
+    await expect(preview.getByText(/Unpublished revision 2|Henüz yayımlanmamış 2\. sürüm/u)).toBeVisible();
+    await row.getByRole('button', { name: /Preview published revision 1|Yayımlanan 1\. sürümü önizle/u }).click();
+    await expect(preview.getByText(/Published revision 1|Yayımlanan 1\. sürüm/u)).toBeVisible();
+    await expect(pictureLocator).toHaveAttribute('src', src);
+    await expect(preview.getByRole('checkbox')).toHaveCount(0);
+    const liveDownload = page.waitForEvent('download');
+    await row.getByRole('button', { name: /Export published revision 1|Yayımlanan 1\. sürümü dışa aktar/u }).click();
+    expect((await liveDownload).suggestedFilename()).toBe(`${key}-r1.cctheme`);
+    await row.getByRole('button', { name: /Preview pending revision 2|Yayımlanmayı bekleyen 2\. sürümü önizle/u }).click();
+    await expect(pictureLocator).toHaveAttribute('src', /\/revisions\/2\/pictures\//u);
+    await expect(preview.getByRole('button', { name: /Publish revision 2|2\. sürümü yayımla/u })).toBeDisabled();
+    const draftDownload = page.waitForEvent('download');
+    await row.getByRole('button', { name: /Export pending revision 2|Yayımlanmayı bekleyen 2\. sürümü dışa aktar/u }).click();
+    expect((await draftDownload).suggestedFilename()).toBe(`${key}-r2.cctheme`);
   } finally {
     await api(page, 'DELETE', `/api/admin/themes/${key}`, { confirm: key });
     if (locale === 'tr') await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+  }
+});
+
+test('S59: the import panel names a refused picture and its slot in Turkish', async ({ page }) => {
+  await login(page, 'admin');
+  await api(page, 'PATCH', '/api/auth/preferences', { locale: 'tr' });
+  try {
+    await page.goto('/admin/themes');
+    const file = 'assets/scene.strip.webp';
+    const zip = writeBundleZip(new Map([
+      ['theme.json', Buffer.from(JSON.stringify({ ...example, version: 2, key: 'invalid-test-theme', pictures: { 'scene.strip': { file } } }))],
+      [file, Buffer.from('fictional invalid bytes')],
+    ]));
+    await page.getByTestId('theme-file').setInputFiles({ name: 'invalid.cctheme', mimeType: 'application/zip', buffer: zip });
+    await page.getByRole('button', { name: 'Taslak olarak içe aktar' }).click();
+    const issues = page.getByTestId('theme-report-errors');
+    await expect(issues).toContainText('Bu resim hareketsiz bir WebP olarak açılamadı.');
+    await expect(issues).toContainText('pictures.scene.strip');
+    await expect(issues).not.toContainText('fictional invalid bytes');
+    await expect(page.getByTestId('theme-package-preview')).toHaveCount(0);
+  } finally {
+    await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
   }
 });

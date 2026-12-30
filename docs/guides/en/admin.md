@@ -225,9 +225,9 @@ A theme can come as a **picture bundle (.cctheme)** or a **recolour (.json)**. A
 
 **Import and publish a picture bundle**
 
-1. Choose a `.cctheme` file under **Import a theme**. Choose **A new theme**, or choose the matching key to replace, and press **Import as draft**. A replacement leaves the current published version in place.
+1. Choose a `.cctheme` file under **Import a theme**. Choose **A new theme**, or choose the matching key to replace, and press **Import as draft**. A replacement leaves the published revision in place. If the bundle is refused, the check result names the problem and the picture slot when applicable.
 2. In **Preview**, try **Calm**, **Balanced**, and **Full**, and review the classroom, student and Super Speakers samples, the mascot and the celebration. Check that the pictures suit children, have no identifying details and that the school has permission to use them.
-3. Tick the review statement and press **Publish revision …**. Only that revision goes live. **Disable** takes it down, but cannot call back a file someone has already downloaded. **Export** downloads an imported bundle; for a built-in choose **Export bundle**. Pictures use upload storage and are included in full local backups.
+3. Tick the review statement and press **Publish revision …**. Only that revision goes live. **Disable** takes it down, but cannot call back a file someone has already downloaded. **Export** downloads an imported bundle; for a built-in choose **Export bundle**. While a replacement waits for review, Preview and Export show the revision number and offer both the published and pending revisions. Pictures use upload storage and are included in full local backups.
 
 ![Reviewing and publishing a picture theme revision](../img/en/admin-theme-bundle.png)
 

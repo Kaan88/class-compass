@@ -19,6 +19,10 @@
  *   An HTML answer (the server's page for a file it does not have) is passed on but never stored.
  *   The files of a page left alone (the student page, the hall board: the scope `/` still covers them)
  *   are fetched from the network and never stored;
+ * - public, immutable WebP under `/theme-assets/<key>/<hash>.webp`, only for main-app pages:
+ *   cache first for seven days after download or online manifest confirmation, in `cc-theme-assets-v1`.
+ *   Re-checks retire replaced pictures once their successors are cached; the available-themes list
+ *   removes unavailable keys, and activation removes expired entries. Draft pictures are never cached;
  * - nothing under `/api/` is ever cached or answered: lesson state, rosters and avatars that the board
  *   needs offline are kept by the page itself (`lib/offlineClassroom.ts`), cleared on sign-out.
  *
@@ -81,6 +85,30 @@ export const isPictureAnswer = (res: AnswerLike): boolean => res.ok && res.statu
 export const THEME_ASSET_CACHE = 'cc-theme-assets-v1';
 const THEME_ASSET_PATH = /^\/theme-assets\/([a-z][a-z0-9-]{2,31})\/([a-f0-9]{64})\.webp$/u;
 const THEME_ASSET_AGE = 7 * 86_400_000;
+const THEME_CONFIRMED = 'x-cc-theme-confirmed';
+const THEME_KEY = /^[a-z][a-z0-9-]{2,31}$/u;
+const THEME_HASH = /^[a-f0-9]{64}$/u;
+
+function freshThemePicture(hit: Response | undefined): hit is Response {
+  if (!hit || !isPictureAnswer(hit)) return false;
+  const stamp = hit.headers.get(THEME_CONFIRMED);
+  const age = Date.now() - (stamp === null ? Date.parse(hit.headers.get('date') ?? '') : Number(stamp));
+  return age >= 0 && age <= THEME_ASSET_AGE;
+}
+
+function confirmedPicture(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.set(THEME_CONFIRMED, String(Date.now()));
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+function publishedPicture(res: Response): boolean {
+  return res.ok && res.status === 200 && !res.redirected &&
+    res.headers.get('content-type') === 'image/webp' &&
+    res.headers.get('cache-control')?.split(',').some((part) => part.trim() === 'immutable') === true;
+}
+
+const fetchThemePicture = (url: string) => fetch(new Request(url, { cache: 'reload', credentials: 'same-origin' }));
 export type RequestKind = 'page' | 'asset' | 'themeAsset' | 'pass';
 
 /**
@@ -97,8 +125,10 @@ export function classifyRequest(req: { url: string; method: string; mode: string
   }
   if (url.origin !== origin) return 'pass';
   if (isPassThroughPath(url.pathname)) return 'pass';
+  if (url.pathname.startsWith('/theme-assets/')) {
+    return req.mode !== 'navigate' && !url.search && THEME_ASSET_PATH.test(url.pathname) ? 'themeAsset' : 'pass';
+  }
   if (req.mode === 'navigate') return isAppPagePath(url.pathname) ? 'page' : 'pass';
-  if (!url.search && THEME_ASSET_PATH.test(url.pathname)) return 'themeAsset';
   if (url.pathname.startsWith('/assets/') && url.pathname.length > '/assets/'.length && !url.pathname.endsWith('.map')) return 'asset';
   return 'pass';
 }
@@ -196,6 +226,24 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
     await Promise.allSettled(themePictures.map(carry));
   };
 
+  // Serialize manifest re-checks and pruning; normal image downloads still run in parallel.
+  let themeWork: Promise<unknown> = Promise.resolve();
+  let availabilityEpoch = 0;
+  function themeCacheWork<T>(work: () => Promise<T>): Promise<T> {
+    const next = themeWork.then(work);
+    themeWork = next.catch(() => undefined);
+    return next;
+  }
+
+  const pruneThemeCache = async (remove: (key: string, hit: Response | undefined) => boolean) => {
+    if (!(await caches.keys()).includes(THEME_ASSET_CACHE)) return;
+    const cache = await caches.open(THEME_ASSET_CACHE);
+    for (const req of await cache.keys()) {
+      const key = THEME_ASSET_PATH.exec(new URL(req.url).pathname)?.[1];
+      if (!key || remove(key, await cache.match(req))) await cache.delete(req);
+    }
+  };
+
   scope.addEventListener('activate', (event) => {
     // Copy, delete, claim. The copy must come before the delete (its source), and both inside `waitUntil`, or
     // the browser may stop the worker halfway. Every request of a page this worker controls waits until that
@@ -213,6 +261,7 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
           stopped = true;
         }
         await Promise.allSettled(older.map((k) => caches.delete(k)));
+        await pruneThemeCache((_key, hit) => !freshThemePicture(hit)).catch(() => undefined);
         await scope.clients.claim();
       })(),
     );
@@ -220,14 +269,43 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
 
   scope.addEventListener('message', (event) => {
     const data = event.data as { type?: string; key?: unknown; keep?: unknown } | null;
-    if (data?.type === 'THEME_ASSETS' && typeof data.key === 'string' && /^[a-z][a-z0-9-]{2,31}$/u.test(data.key) && Array.isArray(data.keep) && data.keep.length <= 64) {
+    if (data?.type === 'THEME_ASSETS' && typeof data.key === 'string' && THEME_KEY.test(data.key) &&
+        Array.isArray(data.keep) && data.keep.length <= 64 && data.keep.every((h) => typeof h === 'string' && THEME_HASH.test(h))) {
       const { key, keep } = data;
-      event.waitUntil(caches.open(THEME_ASSET_CACHE).then(async (cache) => {
+      if (!keep.length) availabilityEpoch++;
+      event.waitUntil(themeCacheWork(async () => {
+        if (!(await caches.keys()).includes(THEME_ASSET_CACHE)) return;
+        const cache = await caches.open(THEME_ASSET_CACHE);
+        const obsolete: Request[] = [];
         for (const req of await cache.keys()) {
           const match = THEME_ASSET_PATH.exec(new URL(req.url).pathname);
-          if (match?.[1] === key && !keep.includes(match[2])) await cache.delete(req);
+          if (match?.[1] !== key) continue;
+          if (!keep.includes(match[2])) obsolete.push(req);
+          else {
+            const hit = await cache.match(req);
+            // The successful manifest check confirms this exact content hash again, even if expired.
+            if (hit && publishedPicture(hit)) await cache.put(req, confirmedPicture(hit));
+          }
+        }
+        if (!obsolete.length) return;
+        const ready = await Promise.allSettled([...new Set<string>(keep)].map(async (sha) => {
+          const url = `${scope.location.origin}/theme-assets/${key}/${sha}.webp`;
+          if (freshThemePicture(await cache.match(url))) return true;
+          const res = await withTimeout(fetchThemePicture(url), NAV_TIMEOUT_MS);
+          if (!publishedPicture(res)) return false;
+          await cache.put(url, confirmedPicture(res));
+          return true;
+        }));
+        if (ready.every((result) => result.status === 'fulfilled' && result.value)) {
+          for (const req of obsolete) await cache.delete(req);
         }
       }).catch(() => undefined));
+    }
+    if (data?.type === 'THEME_ASSET_KEYS' && Array.isArray(data.keep) &&
+        data.keep.every((key) => typeof key === 'string' && THEME_KEY.test(key))) {
+      const keys = new Set(data.keep);
+      availabilityEpoch++;
+      event.waitUntil(themeCacheWork(() => pruneThemeCache((key) => !keys.has(key))).catch(() => undefined));
     }
     if (data?.type === 'SKIP_WAITING') event.waitUntil(scope.skipWaiting());
     if (data?.type === 'BUILD') event.ports[0]?.postMessage({ build });
@@ -243,13 +321,14 @@ export function installWorker(scope: WorkerScope, build: string, precache: reado
         if (!source || isPassThroughPath(source)) return fetch(req);
         const cache = await caches.open(THEME_ASSET_CACHE).catch(() => null);
         const hit = await cache?.match(req).catch(() => undefined);
-        const age = hit ? Date.now() - Date.parse(hit.headers.get('date') ?? '') : Infinity;
-        if (hit && isPictureAnswer(hit) && age >= 0 && age <= THEME_ASSET_AGE) return hit;
-        if (hit) await cache?.delete(req).catch(() => undefined);
-        const res = await fetch(new Request(req.url, { cache: 'reload', credentials: 'same-origin' }));
-        if (cache && res.ok && res.status === 200 && !res.redirected && res.headers.get('content-type') === 'image/webp' && res.headers.get('cache-control')?.includes('immutable')) {
-          const copy = res.clone();
-          await cache.put(req, copy).catch(() => undefined);
+        if (freshThemePicture(hit)) return hit;
+        const epoch = availabilityEpoch;
+        const res = await fetchThemePicture(req.url);
+        if (cache && publishedPicture(res)) {
+          // A request sent before a removal notice cannot put the removed picture back after it.
+          await themeCacheWork(async () => {
+            if (epoch === availabilityEpoch) await cache.put(req, confirmedPicture(res.clone()));
+          }).catch(() => undefined);
         }
         return res;
       })());

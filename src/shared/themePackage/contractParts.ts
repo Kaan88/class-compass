@@ -18,6 +18,7 @@ export const THEME_ISSUE_CODES = [
   'HUE',
   'SOUND',
   'SILENT',
+  'BUNDLE',
   'SCRIM_DEFAULT',
   'TILE_LEFT_OUT',
   // S58a (D-338): fields of packages from before the theme update that are read and left out.

@@ -283,5 +283,6 @@
         "file": "assets/celebration.sprites.3.webp"
       }
     ]
-  }
+  },
+  "bandColor": "#fff3db"
 }

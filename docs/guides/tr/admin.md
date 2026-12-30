@@ -226,9 +226,9 @@ Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak geleb
 
 **Resimli paketi içe aktarın ve yayımlayın**
 
-1. **Tema içe aktar** bölümünden bir `.cctheme` dosyası seçin. **Yeni tema olarak** seçeneğini ya da değiştireceğiniz temanın anahtarını seçip **Taslak olarak içe aktar**'a basın. Yeni sürüm yayımlanana kadar kullandığınız sürüm değişmez.
+1. **Tema içe aktar** bölümünden bir `.cctheme` dosyası seçin. **Yeni tema olarak** seçeneğini ya da değiştireceğiniz temanın anahtarını seçip **Taslak olarak içe aktar**'a basın. Yeni sürüm yayımlanana kadar kullandığınız sürüm değişmez. Paket kabul edilmezse denetim sonucu sorunu ve varsa ilgili resim alanını gösterir.
 2. **Önizle**'de **Sakin**, **Dengeli** ve **Tam** düzeylerini deneyin. Sınıf ekranını, öğrenci sayfasını, Süper Konuşmacılar panosunu, maskotu ve kutlamayı inceleyin. Resimlerin çocuklara uygun olduğunu, kimlik belirleyici bilgi içermediğini ve okulun bu resimleri kullanma izni olduğunu doğrulayın.
-3. İnceleme kutusunu işaretleyip **… sürümü yayımla**'ya basın. Yalnızca onayladığınız sürüm kullanıma açılır. **Kapat**, temayı yayından kaldırır ancak daha önce indirilen dosyaları geri alamaz. İçe aktarılmış paketi **Dışa aktar** ile, hazır temayı **Tema paketini dışa aktar** ile indirin. Resimler yükleme alanından yer kullanır ve tam yerel yedeklere alınır.
+3. İnceleme kutusunu işaretleyip **… sürümü yayımla**'ya basın. Yalnızca onayladığınız sürüm kullanıma açılır. **Kapat**, temayı yayından kaldırır ancak daha önce indirilen dosyaları geri alamaz. İçe aktarılmış paketi **Dışa aktar** ile, hazır temayı **Tema paketini dışa aktar** ile indirin. Yeni bir sürüm inceleme beklerken önizleme ve dışa aktarma düğmelerinde hem yayımlanan hem de bekleyen sürümün numarası gösterilir. Resimler yükleme alanından yer kullanır ve tam yerel yedeklere alınır.
 
 ![Resimli tema sürümünü inceleme ve yayımlama](../img/tr/admin-theme-bundle.png)
 

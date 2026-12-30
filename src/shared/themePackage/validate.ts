@@ -18,7 +18,8 @@ import { PACKAGE_LIMITS } from './limits.ts';
 import { THEME_PACKAGE_FORMAT, ThemePackage } from './schema.ts';
 import { makeSoundPack, soundPackProblems } from './sound.ts';
 import { derivedOnlyColors, packageColors } from './art.ts';
-import { barOf, tilesLeftOut } from './recolour.ts';
+import { barOf, ON_BAR, tilesLeftOut } from './recolour.ts';
+import { pairContrast } from './wcag.ts';
 import { DEFAULT_THEME, isThemeKey, isThemeSlug, THEME_KEYS } from '../themes.ts';
 
 import type { ThemeIssueCode } from './contractParts.ts';
@@ -97,7 +98,7 @@ function withoutOldFields(pkg: Record<string, unknown>): { value: Record<string,
 /** Standalone recolour JSON and the pre-bundle AI tools never accept picture references. */
 export function validateThemePackage(input: unknown): { report: ThemeReport; pkg: ThemePackage | null } {
   const result = validateThemeManifest(input, true);
-  if (!result.pkg?.pictures) return result;
+  if (!result.pkg || [result.pkg.pictures, result.pkg.bandColor, result.pkg.sceneEdges].every((field) => field === undefined)) return result;
   return { pkg: null, report: { ...result.report, ok: false, errors: [{
     code: 'SCHEMA', path: '', message: 'Picture references require a .cctheme bundle.', params: { detail: 'pictures (.cctheme)' },
   }] } };
@@ -178,8 +179,18 @@ export function validateThemeManifest(input: unknown, legacyRecolour = false): {
         ? { code: 'HUE', path: `colors.${f.a}`, message: `${f.a} and ${f.b} are both grey or nearly grey; give at least one of them a clear colour (${f.why}).`, params: { a: f.a, b: f.b, grey: 1 } }
         : { code: 'HUE', path: `colors.${f.a}`, message: `${f.a} and ${f.b} are ${f.degrees}° apart in hue, need ${f.min}° (${f.why}).`, params: { a: f.a, b: f.b, degrees: f.degrees, min: f.min } },
     );
-  // The bar is the package's own surface, or the base's colour when the text passes on it (`barOf`), so only the
-  // celebration scrim can add a failure to the pairs below.
+  // A borrowed band already passes when barOf returns it; a custom band must pass on its own ground.
+  if (pkg.bandColor && pkg.pictures?.topBand && !Array.isArray(pkg.pictures.topBand) && 'file' in pkg.pictures.topBand) {
+    for (const [fg, min] of ON_BAR) {
+      const ratio = pairContrast(colors[fg], pkg.bandColor);
+      if (ratio < min) errors.push({
+        code: 'CONTRAST', path: 'bandColor',
+        message: `${fg} on bandColor: contrast ${ratio.toFixed(2)}:1, needs ${min}:1.`,
+        params: { fg, bg: 'bandColor', ratio: ratio.toFixed(2), min },
+      });
+    }
+  }
+  // Only the celebration scrim can add a failure to the derived pairs below.
   for (const f of derivedContrastFailures(colors, derivedOnlyColors(colors), true).filter((x) => x.bg === 'celebration-scrim'))
     errors.push({
       code: 'CONTRAST',
@@ -188,10 +199,19 @@ export function validateThemeManifest(input: unknown, legacyRecolour = false): {
       params: { fg: f.fg, ...(f.or ? { or: f.or } : {}), bg: f.bg, ratio: f.ratio, min: f.min },
     });
   if (knownBase) {
-    for (const tile of tilesLeftOut(pkg.base, colors, pkg.patternOpacity))
-      warnings.push({ code: 'TILE_LEFT_OUT', path: 'colors', message: `The ${tile} picture of "${pkg.base}" is left out: text in this package's colours would not be readable on it.`, params: { tile, base: pkg.base } });
-    if (barOf(pkg.base, colors) === null)
-      warnings.push({ code: 'TILE_LEFT_OUT', path: 'colors.surface', message: `The topBand picture of "${pkg.base}" is left out: its background does not go with this package's surface and text colours. The top bar is plain.`, params: { tile: 'topBand', base: pkg.base } });
+    const borrowed = (slot: 'pattern' | 'texture' | 'topBand') => {
+      if (!pkg.pictures) return pkg.base;
+      const ref = pkg.pictures[slot];
+      return ref && !Array.isArray(ref) && 'from' in ref ? ref.from : null;
+    };
+    for (const tile of ['pattern', 'texture'] as const) {
+      const base = borrowed(tile);
+      if (base && tilesLeftOut(base, colors, pkg.patternOpacity).includes(tile))
+        warnings.push({ code: 'TILE_LEFT_OUT', path: 'colors', message: `The ${tile} picture of "${base}" is left out: text in this package's colours would not be readable on it.`, params: { tile, base } });
+    }
+    const base = borrowed('topBand');
+    if (base && barOf(base, colors) === null)
+      warnings.push({ code: 'TILE_LEFT_OUT', path: 'colors.surface', message: `The topBand picture of "${base}" is left out: its background does not go with this package's surface and text colours. The top bar is plain.`, params: { tile: 'topBand', base } });
   }
   // At Calm there is no scene, so no heading stands on one.
   if (pkg.colors['scene-scrim'] === undefined && pkg.level !== 'calm')

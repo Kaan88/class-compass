@@ -10,7 +10,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import '../../../shared/i18n/areas/theming.ts';
@@ -117,14 +117,17 @@ export function IssueText({ issue }: { issue: Issue }) {
     case 'TOO_LARGE':
       text = t('themes.issue.TOO_LARGE', { bytes: str('bytes'), limit: str('limit') });
       break;
+    case 'BUNDLE':
+      text = t(`themes.bundle.reason.${str('reason')}` as MessageKey);
+      break;
     case 'SCHEMA':
-      text = t('themes.issue.SCHEMA', { detail: str('detail') });
+      text = p.detail ? t('themes.issue.SCHEMA', { detail: str('detail') }) : t('themes.bundle.manifestField');
       break;
     case 'KEY_BUILTIN':
       text = t('themes.issue.KEY_BUILTIN', { key: str('key') });
       break;
     case 'BASE_REMOVED':
-      text = t('themes.issue.BASE_REMOVED', { base: str('base'), keys: str('keys') });
+      text = p.base ? t('themes.issue.BASE_REMOVED', { base: str('base'), keys: str('keys') }) : t('themes.bundle.manifestBase');
       break;
     case 'HUE':
       text = p.grey ? t('themes.issue.HUE_GREY', { a: str('a'), b: str('b') }) : t('themes.issue.HUE', { a: str('a'), b: str('b'), degrees: str('degrees'), min: str('min') });
@@ -152,9 +155,10 @@ export function IssueText({ issue }: { issue: Issue }) {
 
 function ReportView({ report }: { report: Report }) {
   const { t } = useI18n();
+  const titleId = useId();
   return (
-    <section className="cc-card cc-stack" aria-labelledby="theme-report-title" data-testid="theme-report">
-      <h3 className="cc-h3" id="theme-report-title">
+    <section className="cc-card cc-stack" aria-labelledby={titleId} data-testid="theme-report">
+      <h3 className="cc-h3" id={titleId}>
         {t('themes.report.heading')}
       </h3>
       {report.ok ? <Alert kind="success">{t('themes.report.ok')}</Alert> : <Alert kind="danger">{t('themes.report.errors', { count: report.errors.length })}</Alert>}
@@ -395,6 +399,7 @@ export function ThemePackagePreview({
   onClose,
   focusOnOpen = false,
   focusRequest = 0,
+  revisionLabel,
   actions,
 }: {
   themeKey: string;
@@ -402,6 +407,7 @@ export function ThemePackagePreview({
   focusOnOpen?: boolean;
   /** A new number puts the focus back on the heading (after a decision button the preview showed has gone). */
   focusRequest?: number;
+  revisionLabel?: string | undefined;
   actions?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -444,6 +450,7 @@ export function ThemePackagePreview({
         {actions}
         {onClose ? <Button onPress={onClose}>{t('themes.preview.close')}</Button> : null}
       </div>
+      {revisionLabel ? <p className="cc-muted">{revisionLabel}</p> : null}
       <p className="cc-muted">{labels.description}</p>
       <div className="cc-row" role="group" aria-label={t('theming.level')}>
         {DECO_LEVELS.map((l) => <Button key={l} aria-pressed={l === at} onPress={() => setLevel(l)}>{t(`theming.level.${l}`)}</Button>)}
@@ -551,17 +558,33 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
   const run = useRun();
   const [source, setSource] = useState('');
   const [bundle, setBundle] = useState<File | null>(null);
+  const [bundleFailure, setBundleFailure] = useState<Report | null>(null);
   const [replaceKey, setReplaceKey] = useState('');
   const qc = useQueryClient();
   const importBundle = async () => {
     if (!bundle) return;
     const existing = themes.find((theme) => theme.key === replaceKey);
     setBusy(true);
-    const saved = await run(() => upload(Th.importThemeBundle, {
-      ...(existing?.revision ? { replaceKey: existing.key, replaceRevision: existing.revision } : {}),
-    }, bundle), { success: t('themes.toast.saved'), invalidate: [THEMES_KEY] });
+    setBundleFailure(null);
+    const saved = await run(async () => {
+      try {
+        return await upload(Th.importThemeBundle, {
+          ...(existing?.revision ? { replaceKey: existing.key, replaceRevision: existing.revision } : {}),
+        }, bundle);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          const result = Th.ThemeReport.safeParse((error.details as { report?: unknown } | undefined)?.report);
+          if (result.success) {
+            setBundleFailure(result.data);
+            return null;
+          }
+        }
+        throw error;
+      }
+    });
     setBusy(false);
     if (saved) {
+      showToast({ message: t('themes.toast.saved'), kind: 'success' });
       setBundle(null);
       setFileName(null);
       setReplaceKey('');
@@ -614,6 +637,7 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
           setFileError(null);
           if (!file) return;
           setBundle(null);
+          setBundleFailure(null);
           if (file.name.toLowerCase().endsWith('.cctheme')) {
             setSource('');
             setChecked(null);
@@ -641,6 +665,7 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
           <Button variant="primary" isDisabled={busy} onPress={() => void importBundle()}>{t('themes.bundle.import')}</Button>
         </div>
       ) : null}
+      {bundleFailure ? <ReportView report={bundleFailure} /> : null}
       <TextArea label={t('themes.import.paste')} description={t('themes.import.pasteHint')} value={source} onChange={setSource} rows={10} />
       <div className="cc-row">
         <Button variant="primary" isDisabled={busy || source.trim() === ''} onPress={() => void check()}>
@@ -670,6 +695,7 @@ export function ThemesPage() {
   const [shown, setShown] = useState<string | null>(null);
   const [bundleReview, setBundleReview] = useState<Summary | null>(null);
   const [bundleReport, setBundleReport] = useState<Report | null>(null);
+  const [shownRevision, setShownRevision] = useState<number | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const publish = async (s: Summary) => {
     if (!reviewed || !s.revision) return;
@@ -699,13 +725,14 @@ export function ThemesPage() {
   const customHeading = useRef<HTMLHeadingElement>(null);
   const focusAfterDelete = useRef(false);
 
-  const showPreview = async (key: string) => {
-    const r = await run(() => call(Th.getCustomTheme, { key }));
+  const showPreview = async (key: string, revision?: number) => {
+    const r = await run(() => call(Th.getCustomTheme, { key, ...(revision === undefined ? {} : { revision }) }));
     if (r && registerThemePackage(r.package, 'preview', previewKey(key))) {
       setShown(previewKey(key));
       setFromLink(null);
       setBundleReview(r.summary.bundle ? r.summary : null);
       setBundleReport(r.summary.bundle ? r.report : null);
+      setShownRevision(r.summary.bundle ? r.selectedRevision : null);
       setReviewed(false);
     }
   };
@@ -728,6 +755,7 @@ export function ThemesPage() {
           setLinkedSummary(r.summary);
           setBundleReview(r.summary.bundle ? r.summary : null);
           setBundleReport(r.summary.bundle ? r.report : null);
+          setShownRevision(r.summary.bundle ? r.selectedRevision : null);
           setReviewed(false);
           setShown(previewKey(key));
           setFromLink(key);
@@ -854,31 +882,37 @@ export function ThemesPage() {
             {
               key: 'actions',
               header: t('themes.col.actions'),
-              render: (r) => (
-                <div className="cc-row">
-                  <Button size="small" onPress={() => void showPreview(r.key)}>
-                    {t('themes.action.preview')}
-                  </Button>
-                  {r.bundle && r.revision !== r.publishedRevision ? <Button size="small" onPress={() => void showPreview(r.key)}>{t('themes.bundle.pending')}</Button> : null}
-                  {isThemeKey(r.key) ? null : r.status === 'enabled' ? (
-                    <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
-                      {t('themes.action.disable')}
+              render: (r) => {
+                const pending = r.bundle && r.revision !== undefined && r.revision !== r.publishedRevision;
+                const published = pending ? r.publishedRevision : null;
+                const exportBundle = (revision?: number) => window.location.assign(urlFor(Th.exportThemeBundle, { key: r.key, ...(revision === undefined ? {} : { revision }) }));
+                return (
+                  <div className="cc-row">
+                    <Button size="small" onPress={() => void showPreview(r.key, r.bundle ? r.revision : undefined)}>
+                      {pending ? t('themes.bundle.previewPending', { revision: r.revision! }) : t('themes.action.preview')}
                     </Button>
-                  ) : (
-                    <Button size="small" variant="primary" onPress={() => void (r.bundle && r.publishedRevision == null ? showPreview(r.key) : setStatus(r, true))} data-testid={`theme-enable-${r.key}`}>
-                      {t('themes.action.enable')}
+                    {published != null ? <Button size="small" onPress={() => void showPreview(r.key, published)}>{t('themes.bundle.previewPublished', { revision: published })}</Button> : null}
+                    {isThemeKey(r.key) ? null : r.status === 'enabled' ? (
+                      <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
+                        {t('themes.action.disable')}
+                      </Button>
+                    ) : (
+                      <Button size="small" variant="primary" onPress={() => void (r.bundle && r.publishedRevision == null ? showPreview(r.key) : setStatus(r, true))} data-testid={`theme-enable-${r.key}`}>
+                        {t('themes.action.enable')}
+                      </Button>
+                    )}
+                    <Button size="small" onPress={() => r.bundle ? exportBundle(pending ? r.revision : undefined) : void exportCustom(r.key)}>
+                      <IconFile />
+                      {pending ? t('themes.bundle.exportPending', { revision: r.revision! }) : t('themes.action.export')}
                     </Button>
-                  )}
-                  <Button size="small" onPress={() => r.bundle ? window.location.assign(urlFor(Th.exportThemeBundle, { key: r.key })) : void exportCustom(r.key)}>
-                    <IconFile />
-                    {t('themes.action.export')}
-                  </Button>
-                  <Button size="small" variant="danger" onPress={() => setDeleting(r)}>
-                    <IconTrash />
-                    {t('themes.action.delete')}
-                  </Button>
-                </div>
-              ),
+                    {published != null ? <Button size="small" onPress={() => exportBundle(published)}><IconFile />{t('themes.bundle.exportPublished', { revision: published })}</Button> : null}
+                    <Button size="small" variant="danger" onPress={() => setDeleting(r)}>
+                      <IconTrash />
+                      {t('themes.action.delete')}
+                    </Button>
+                  </div>
+                );
+              },
             },
           ]}
         />
@@ -891,7 +925,10 @@ export function ThemesPage() {
           onClose={() => setShown(null)}
           focusOnOpen={fromLink !== null && shown === previewKey(fromLink)}
           focusRequest={previewFocus}
-          actions={bundleReview && shown === previewKey(bundleReview.key) && (!isThemeKey(bundleReview.key) && (bundleReview.status !== 'enabled' || bundleReview.publishedRevision !== bundleReview.revision)) ? (
+          revisionLabel={bundleReview && shown === previewKey(bundleReview.key) && shownRevision !== null
+            ? t(shownRevision === bundleReview.publishedRevision ? 'themes.bundle.labelPublished' : 'themes.bundle.labelPending', { revision: shownRevision })
+            : undefined}
+          actions={bundleReview && shown === previewKey(bundleReview.key) && shownRevision === bundleReview.revision && (!isThemeKey(bundleReview.key) && (bundleReview.status !== 'enabled' || bundleReview.publishedRevision !== bundleReview.revision)) ? (
             <div className="cc-stack">
               <label className="cc-row" style={{ minBlockSize: 'var(--cc-touch)' }}>
                 <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.currentTarget.checked)} />

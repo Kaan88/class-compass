@@ -2,30 +2,36 @@ import { crc32 } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import yauzl from 'yauzl';
 import { BUNDLE_LIMITS } from '../../../shared/themePackage/bundle.ts';
+import { BundleFault } from './bundleReport.ts';
 
 const allowedName = /^(?:theme\.json|provenance\.json|assets\/[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*\.webp)$/u;
 
 export async function readBundleZip(bytes: Buffer): Promise<Map<string, Buffer>> {
-  if (bytes.length > BUNDLE_LIMITS.zip) throw new Error('Archive size');
+  if (bytes.length > BUNDLE_LIMITS.zip) throw new BundleFault('compressedSize');
   const zip = await new Promise<yauzl.ZipFile>((resolve, reject) => {
-    yauzl.fromBuffer(bytes, { lazyEntries: true, autoClose: false, strictFileNames: true, validateEntrySizes: true }, (e, z) => e ? reject(e) : resolve(z));
+    yauzl.fromBuffer(bytes, { lazyEntries: true, autoClose: false, decodeStrings: false, validateEntrySizes: false }, (e, z) => e ? reject(e) : resolve(z));
   });
   const files = new Map<string, Buffer>();
   const names = new Set<string>();
   let inflated = 0;
   try {
-    if (zip.entryCount > BUNDLE_LIMITS.entries) throw new Error('Archive entry count');
+    if (zip.entryCount > BUNDLE_LIMITS.entries) throw new BundleFault('entryCount');
     await new Promise<void>((resolve, reject) => {
       zip.on('error', reject);
       zip.on('end', resolve);
       zip.on('entry', (entry: yauzl.Entry) => {
         void (async () => {
-          const { fileName, externalFileAttributes, uncompressedSize } = entry;
+          const { externalFileAttributes, uncompressedSize } = entry;
+          // The format only has fixed ASCII names. Check the original bytes, without ZIP name aliases.
+          const fileName = Buffer.isBuffer(entry.fileName) ? entry.fileName.toString('latin1') : entry.fileName;
           const mode = (externalFileAttributes >>> 16) & 0xf000;
           const directory = fileName === 'assets/' && uncompressedSize === 0 && (mode === 0 || mode === 0x4000);
-          const regular = allowedName.test(fileName) && (mode === 0 || mode === 0x8000) && (externalFileAttributes & 0x10) === 0;
-          if ((!regular && !directory) || names.has(fileName) || entry.isEncrypted() ||
-              names.size >= BUNDLE_LIMITS.entries || uncompressedSize > BUNDLE_LIMITS.inflated - inflated) throw new Error('Archive entry');
+          if (!directory && !allowedName.test(fileName)) throw new BundleFault('entryPath');
+          if (!directory && ((mode !== 0 && mode !== 0x8000) || (externalFileAttributes & 0x10) !== 0)) throw new BundleFault('entryType');
+          if (names.has(fileName)) throw new BundleFault('duplicate');
+          if (entry.isEncrypted()) throw new BundleFault('encrypted');
+          if (names.size >= BUNDLE_LIMITS.entries) throw new BundleFault('entryCount');
+          if (uncompressedSize > BUNDLE_LIMITS.inflated - inflated) throw new BundleFault('inflatedSize');
           names.add(fileName);
           const stream = await new Promise<Readable>((ok, fail) => {
             zip.openReadStream(entry, (error, data) => {
@@ -35,14 +41,17 @@ export async function readBundleZip(bytes: Buffer): Promise<Map<string, Buffer>>
             });
           });
           const chunks: Buffer[] = [];
+          let size = 0;
           for await (const chunk of stream as AsyncIterable<Buffer>) {
             inflated += chunk.length;
-            if (inflated > BUNDLE_LIMITS.inflated) throw new Error('Inflated size');
+            size += chunk.length;
+            if (inflated > BUNDLE_LIMITS.inflated) throw new BundleFault('inflatedSize');
+            if (size > uncompressedSize) throw new BundleFault('entrySize');
             chunks.push(chunk);
           }
-          const data = Buffer.concat(chunks);
-          if (crc32(data) !== entry.crc32) throw new Error('Archive checksum');
-          if (directory && data.length) throw new Error('Archive directory payload');
+          if (size !== uncompressedSize) throw new BundleFault('entrySize');
+          const data = Buffer.concat(chunks, size);
+          if (crc32(data) !== entry.crc32) throw new BundleFault('checksum');
           if (!directory) files.set(fileName, data);
           zip.readEntry();
         })().catch(reject);

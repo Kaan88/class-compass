@@ -111,6 +111,21 @@ Commands (in the container prefix them with `docker compose exec -T app`; in dev
 current estimate. Unpublished imported drafts are also in full backups, unlike student avatar quarantine.
 Use a backup **including uploads** for a full restore; the database-only pre-migration snapshot has no pictures.
 
+### Recover a previous theme release (S59, API only)
+
+Only a signed-in school administrator (PIN unlocked in classroom mode) can do this. Obtain the theme key
+and the previously published revision number from the theme publication audit entries. Use the main app
+origin, the administrator's session cookie and the usual `X-CC-CSRF: 1` header. Check the exact retained
+release before recovery: `GET /api/admin/themes/:key?revision=<number>` returns its manifest and hashes;
+`GET /api/admin/themes/:key/bundle?revision=<number>` downloads the same release for inspection.
+
+Send `POST /api/admin/themes/:key/rollback` with `Content-Type: application/json` and body
+`{"revision":1,"reviewed":true}` (substitute the reviewed revision number). An eligible retired release is
+kept for at least 30 days after retirement; a missing or ineligible revision returns 404. The call makes
+the chosen revision live and enables the theme without changing class or board assignments. The formerly
+published revision becomes retired at the time of this recovery; the latest saved candidate is not
+overwritten. The swap is audited as `theme.rollback`.
+
 ## Restore (S11, D-089)
 `backup:restore` refuses while anything uses the database: it first tries to take SQLite's exclusive lock on the database file (every open connection, also one in another container sharing the data folder, holds a shared lock, so the restore sees a running app or backup sidecar), then asks `/healthz` and reads `DATA_DIR/server.lock` (written by the server at start, removed on a clean stop). A database in use or a live server is refused **even with `--force`**. Only a lock file it cannot check (typically left by a crash) needs `--force`, after you have made sure the service is stopped.
 
@@ -318,12 +333,12 @@ Docker is not installed on the development machine. These are the general steps 
 - `TRUST_PROXY=true` is set in the compose file, so rate limits and the audit log use the visitor address from the tunnel.
 - **Super Speakers board (S12, D-134).** The board's live stream `/api/board/events` is Server-Sent Events. The app sends `Content-Type: text/event-stream`, `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no` and a heartbeat comment every `SPEAKERS_HEARTBEAT_MS` (default 25 000 ms; keep it well under Cloudflare's ~100 s idle timeout). Cloudflare passes `text/event-stream` through unbuffered when caching is bypassed for the hostname (above) and nothing transforms the response: keep Rocket Loader and email obfuscation off (above), and do not put a Cloudflare Worker, compression rule or response buffering (an Enterprise setting) in front of `/api/board/events`. If the stream is cut anyway, the board falls back to polling every 10 s and reconnects with backoff; the corner indicator then says "Reconnecting…". Check after deploy: open a board link, give a point from a scorer link, and see the board change within a few seconds.
 - **Scorer app (S12, D-135).** `/p`, `/p/app`, `/board` and `/scorer-sw.js` are served with `no-store`; the service worker caches only the app shell. Scorer and board links live in the fragment, so tunnel logs never see them.
-- **App service worker (S26b, D-190).** `/app-sw.js` (built into `dist/client` by `npm run build`) is served with `no-store`, so browsers find a new deploy on their next load; classroom computers switch to it at a quiet moment (no lesson on screen), never mid-lesson. It caches only the app page and the built files, never API answers. The CSP has `worker-src 'self'`. To take a worker out of service, deploy a build whose worker does what is needed: the old caches are deleted when the new one activates.
+- **App service worker (S26b, D-190).** `/app-sw.js` (built into `dist/client` by `npm run build`) is served with `no-store`, so browsers find a new deploy on their next load; classroom computers switch to it at a quiet moment (no lesson on screen), never mid-lesson. It caches the app page and built files, plus immutable published theme pictures for main-app pages in a separate cache. The picture cache survives builds; an online re-check renews its seven-day window, and activation drops expired entries. It never caches API answers. The CSP has `worker-src 'self'`. To take a worker out of service, deploy a build whose worker does what is needed: the old caches are deleted when the new one activates.
 
 ### 3a. Super Speakers on its own hostname (optional; S14f, D-157)
 Written, not yet performed: no second hostname exists yet. Do this only when the owner has chosen one.
 
-**Why.** A board TV or a teacher's phone cannot get through a Cloudflare Access sign-in. With `SPEAKERS_ORIGIN` set, Super Speakers gets a hostname of its own (for example `speakers.<domain>`) that serves **only** the scorer app (`/p`, `/p/app`, `/p/*`), the board (`/board`), their built files (`/assets/*`), the scorer service worker (`/scorer-sw.js`), their API (`/api/scorer…`, `/api/board…`), the enabled imported theme packages they are drawn in (`/api/themes/custom/…`, public and read-only, no school data; S14g, D-158) and `/healthz`. Everything else answers 404 there (the teacher, admin and student pages and their API, and the main app's page). So that hostname alone can get an Access **Bypass**, while the main hostname stays behind Access. Scorer and board links stay protected by their 256-bit tokens (D-128).
+**Why.** A board TV or a teacher's phone cannot get through a Cloudflare Access sign-in. With `SPEAKERS_ORIGIN` set, Super Speakers gets a hostname of its own (for example `speakers.<domain>`) that serves **only** the scorer app (`/p`, `/p/app`, `/p/*`), the board (`/board`), their built files (`/assets/*`), the scorer service worker (`/scorer-sw.js`), their API (`/api/scorer…`, `/api/board…`), the enabled imported theme packages they are drawn in (`/api/themes/custom/…`, public and read-only, no school data; S14g, D-158), their published pictures (`/theme-assets/:key/:sha.webp`; S59, D-343) and `/healthz`. Everything else answers 404 there, including draft pictures, teacher, admin and student pages and their API, and the main app's page. So that hostname alone can get an Access **Bypass**, while the main hostname stays behind Access. Scorer and board links stay protected by their 256-bit tokens (D-128).
 
 **What changes in the app** (only while `SPEAKERS_ORIGIN` is set):
 - New scorer and board links, the addresses on Admin → Super Speakers → **Links** and their QR codes use the speakers hostname.

@@ -9,7 +9,8 @@
 
 /* At Full a theme's top bar has a fill token of its own (the surface colour unless a built-in sets it): the
    ground of the band picture. Calm and Balanced draw no band and keep the surface. */
-.cc-topbar.cc-classroom-bar[data-band-fill] {
+.cc-topbar.cc-classroom-bar[data-band-fill=""],
+.cc-topbar.cc-classroom-bar[data-band-fill="picture"]:has(> .cc-top-band:not([hidden])) {
   background: var(--cc-band);
 }
 .cc-classroom-bar:has(> .cc-top-band) {

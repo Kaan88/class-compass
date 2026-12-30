@@ -27,6 +27,11 @@ export function noteAvailableTheme(key: string, at: number): void {
   confirmedAt.set(key, Math.max(confirmedAt.get(key) ?? 0, at));
 }
 
+/** Only call after a successful, authoritative list response (never with cached or failed query data). */
+export function pruneUnavailableThemePictures(keep: string[]): void {
+  globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: 'THEME_ASSET_KEYS', keep });
+}
+
 /** A shown package is re-checked at most this often (a replaced package then appears without a reload). */
 export const THEME_RECHECK_MS = 30_000;
 
@@ -66,11 +71,11 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
   if (!known && !without.has(key)) setThemeWaiting(key, true);
   try {
     const r = await callConditional(publicCustomTheme, { key }, etag);
-    confirmedAt.set(key, now);
     const keep = (pictures: Record<string, string | readonly string[]>) => Object.values(pictures).flatMap((urls) => typeof urls === 'string' ? [urls] : urls)
       .filter((url) => url.startsWith(`/theme-assets/${key}/`)).map((url) => url.slice(-69, -5));
     const prune = (hashes: string[]) => globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: 'THEME_ASSETS', key, keep: hashes });
     if (r.notModified) {
+      confirmedAt.set(key, now);
       if (known) prune(keep(known.pictures));
       return;
     }
@@ -91,15 +96,21 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
       return url?.startsWith(`/theme-assets/${key}/`) ? [url] : [];
     });
     if (main && typeof Image !== 'undefined' && urls.length) {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 5000);
-        void Promise.allSettled(urls.map((url) => {
+      const ready = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 5000);
+        void Promise.allSettled(urls.map(async (url) => {
           const img = new Image();
           img.src = url;
-          return img.decode?.();
-        })).then(() => { clearTimeout(timer); resolve(); });
+          await img.decode();
+        })).then((results) => {
+          clearTimeout(timer);
+          resolve(results.every((result) => result.status === 'fulfilled'));
+        });
       });
+      // A changed manifest is not enough to replace a working scene during a connection failure.
+      if (!ready && known) throw new Error('Theme pictures not ready');
     }
+    confirmedAt.set(key, now);
     prune(keep(next.pictures));
     setCustomTheme(next);
     if (r.etag) etags.set(key, { etag: r.etag, registered: next });

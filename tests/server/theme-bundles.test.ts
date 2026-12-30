@@ -1,5 +1,6 @@
 /** S59 (THM-2, THM-7; D-342/D-343): approval belongs to the exact served bytes. */
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -8,10 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
 import { loadConfig } from '../../src/server/config.ts';
 import { openDatabase } from '../../src/server/db/client.ts';
-import { customThemes, files, pendingFileRemovals, themeAssets, themeRevisions } from '../../src/server/db/schema.ts';
+import { auditEvents, customThemes, files, pendingFileRemovals, themeAssets, themeRevisions } from '../../src/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { createBackup, restoreBackup, uploadKeys } from '../../src/server/ops/backup.ts';
 import { readBundleZip, writeBundleZip } from '../../src/server/modules/themes/bundleZip.ts';
+import { sweepDeletedFileBytes } from '../../src/server/modules/files/sweep.ts';
+import { makeSoundPack } from '../../src/shared/themePackage/sound.ts';
+import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { pruneThemeRevisions } from '../../src/server/modules/themes/assets.ts';
 import { BUNDLE_LIMITS } from '../../src/shared/themePackage/bundle.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
@@ -53,6 +57,9 @@ const importZip = (zip: Buffer, client = school.admin, revision?: number) => {
 const publish = (revision: number) => school.admin.post(`/api/admin/themes/${key}/publish`, { revision, reviewed: true });
 const publicUrl = (sha: string) => `/theme-assets/${key}/${sha}.webp`;
 const draftUrl = (role: string, sha: string, revision = 1) => `/api/${role}/themes/${key}/revisions/${revision}/pictures/${sha}.webp`;
+const downloadBundle = (slug: string, revision?: number) => env.app.inject({
+  url: `/api/admin/themes/${slug}/bundle${revision ? `?revision=${revision}` : ''}`, headers: { cookie: cookie(school.admin) },
+});
 const hashes = () => env.db.select().from(themeAssets).all();
 const cookie = (client: Client) => [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
 
@@ -141,8 +148,14 @@ describe('S59 theme bundles', () => {
     expect((await publish(1)).status).toBe(409);
     await ok(publish(2));
     expect((await school.admin.get(publicUrl(original.sha256))).status).toBe(404);
-    await ok(school.admin.post(`/api/admin/themes/${key}/rollback`, { revision: 1, reviewed: true }));
+    const rollbackUrl = `/api/admin/themes/${key}/rollback`;
+    expect((await school.teacherA.post(rollbackUrl, { revision: 1, reviewed: true })).status).toBe(403);
+    expect((await school.admin.post(rollbackUrl, { revision: 1, reviewed: false })).status).toBe(400);
+    expect(await ok(school.admin.post(rollbackUrl, { revision: 1, reviewed: true }))).toMatchObject({ revision: 2, publishedRevision: 1, status: 'enabled' });
     expect((await school.admin.get(publicUrl(original.sha256))).status).toBe(200);
+    expect((await school.admin.get(publicUrl(next.sha256))).status).toBe(404);
+    expect(env.db.select().from(themeRevisions).all().find((row) => row.themeKey === key && row.revision === 2)?.retiredAt).toBe(env.clock.now());
+    expect(env.db.select().from(auditEvents).where(eq(auditEvents.action, 'theme.rollback')).get()?.entityId).toBe(key);
     await ok(publish(2));
     pruneThemeRevisions(env.db, env.clock.now() + BUNDLE_LIMITS.retention + 1);
     expect(hashes().some((a) => a.themeKey === key && a.revision === 1)).toBe(false);
@@ -151,31 +164,201 @@ describe('S59 theme bundles', () => {
     expect(env.db.select().from(files).where(eq(files.id, original.fileId)).get()?.deletedAt).not.toBeNull();
   });
 
-  it('rejects unlisted, nested, path, encrypted, duplicate and over-budget archives before storage', async () => {
+  it('rejects each archive fault for its own reason, with a valid import as control', async () => {
     const good = await entries();
     const archive = writeBundleZip(good);
-    const invalidArchive: Buffer[] = [
-      writeBundleZip(new Map([...good, ['assets/pattern.webp', Buffer.from('unexpected')]])),
-      writeBundleZip(new Map([...good, [asset, archive]])),
-      await new JSZip().file('../theme.json', '{}', { createFolders: false }).generateAsync({ type: 'nodebuffer' }),
-      Buffer.alloc(BUNDLE_LIMITS.zip + 1),
-      await new JSZip().file('theme.json', ' '.repeat(BUNDLE_LIMITS.inflated + 1)).generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }),
-    ];
-    const central = archive.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
-    const encrypted = Buffer.from(archive);
-    encrypted.writeUInt16LE(1, central + 8);
-    invalidArchive.push(encrypted);
-    const duplicates = writeBundleZip(new Map([['theme.json', Buffer.from('{}')]]));
-    // Append a second central-directory record pointing at the same entry.
-    const end = duplicates.subarray(-22);
-    const start = end.readUInt32LE(16);
-    const record = duplicates.subarray(start, -22);
-    const newEnd = Buffer.from(end);
-    newEnd.writeUInt16LE(2, 8); newEnd.writeUInt16LE(2, 10); newEnd.writeUInt32LE(record.length * 2, 12);
-    invalidArchive.push(Buffer.concat([duplicates.subarray(0, -22), record, newEnd]));
-    for (const bytes of invalidArchive) expect((await importZip(bytes)).status).toBe(400);
+    const end = archive.subarray(-22);
+    const central = end.readUInt32LE(16);
+    const changeCentral = (change: (zip: Buffer, at: number) => void, source = archive) => {
+      const zip = Buffer.from(source);
+      change(zip, zip.subarray(-22).readUInt32LE(16));
+      return zip;
+    };
+    const jszip = () => {
+      const zip = new JSZip();
+      for (const [name, data] of good) zip.file(name, data, { createFolders: false });
+      return zip;
+    };
+    const zipped = (zip: JSZip) => zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+
+    // Same local entries and names, with one duplicate directory record.
+    const record = archive.subarray(central, central + 46 + archive.readUInt16LE(central + 28));
+    const duplicateEnd = Buffer.from(end);
+    duplicateEnd.writeUInt16LE(3, 8); duplicateEnd.writeUInt16LE(3, 10);
+    duplicateEnd.writeUInt32LE(end.readUInt32LE(12) + record.length, 12);
+    const duplicate = Buffer.concat([archive.subarray(0, -22), record, duplicateEnd]);
+
+    // An inert gap before the central directory changes only the upload size.
+    const padding = Buffer.alloc(BUNDLE_LIMITS.zip + 1 - archive.length);
+    const paddedEnd = Buffer.from(end);
+    paddedEnd.writeUInt32LE(central + padding.length, 16);
+    const oversized = Buffer.concat([archive.subarray(0, central), padding, archive.subarray(central, -22), paddedEnd]);
+    // A valid provenance object whose insignificant whitespace exceeds the inflated budget.
+    const inflated = await zipped(jszip().file('provenance.json', '{}' + ' '.repeat(BUNDLE_LIMITS.inflated)));
+    const deflated = await zipped(jszip());
+    const crowded = new Map(good);
+    for (let i = crowded.size; i < 65; i++) crowded.set(`assets/extra.${i}.webp`, Buffer.alloc(0));
+
+    const cases = {
+      unlisted: writeBundleZip(new Map([...good, ['assets/pattern.webp', Buffer.from('unexpected')]])),
+      entryPath: await zipped(jszip().file('../unlisted.txt', '', { createFolders: false })),
+      compressedSize: oversized,
+      inflatedSize: inflated,
+      encrypted: changeCentral((zip, at) => zip.writeUInt16LE(1, at + 8)),
+      duplicate,
+      entryType: changeCentral((zip, at) => zip.writeUInt32LE(0xa0000000, at + 38)),
+      entrySize: changeCentral((zip, at) => zip.writeUInt32LE(zip.readUInt32LE(at + 24) - 1, at + 24), deflated),
+      entryCount: writeBundleZip(crowded),
+    };
+    for (const [reason, bytes] of Object.entries(cases)) {
+      const refusal = await importZip(bytes);
+      expect(refusal.status, reason).toBe(400);
+      expect(refusal.body.error.details.report.errors[0], reason).toMatchObject({ code: 'BUNDLE', params: { reason } });
+    }
     expect(env.db.select().from(customThemes).all()).toHaveLength(0);
     expect(await uploadKeys(env.config.uploadsDir)).toEqual([]);
+    await ok(importZip(archive));
+  });
+
+  it('reports a specific picture slot and reason in the API and bundle checker without logging the input', async () => {
+    const good = await entries();
+    const wrong = writeBundleZip(new Map([...good, [asset, Buffer.from('private source text')]]));
+    const response = await importZip(wrong);
+    expect(response.status).toBe(400);
+    const report = response.body.error.details.report;
+    expect(report.errors[0]).toMatchObject({ code: 'BUNDLE', path: 'pictures.scene.strip', params: { reason: 'pictureDecode' } });
+    expect(JSON.stringify(response.body)).not.toContain('private source text');
+    const nested = await importZip(writeBundleZip(new Map([...good, [asset, writeBundleZip(good)]])));
+    expect(nested.status).toBe(400);
+    expect(nested.body.error.details.report.errors[0]).toMatchObject({ path: 'pictures.scene.strip', params: { reason: 'pictureDecode' } });
+    const invalidManifest = writeBundleZip(new Map([...good, ['theme.json', Buffer.from(JSON.stringify({ ...base, version: 2, base: 'private source text' }))]]));
+    const refused = await importZip(invalidManifest);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details.report.errors[0]).toMatchObject({ code: 'BASE_REMOVED', path: 'base' });
+    expect(JSON.stringify(refused.body)).not.toContain('private source text');
+
+    const file = path.join(dir, 'wrong.cctheme');
+    fs.writeFileSync(file, wrong);
+    const cli = spawnSync(process.execPath, ['scripts/theme-check.ts', file], { encoding: 'utf8' });
+    expect(cli.status).toBe(1);
+    expect(JSON.parse(cli.stdout)).toEqual(report);
+    expect(cli.stderr).toBe('');
+  });
+
+  it('keeps clean WebP bytes and an applied dark rim stable across bundle export and reimport', async () => {
+    const good = await entries();
+    const file = 'assets/frame.cornerAccent.webp';
+    const rgba = Buffer.alloc(96 * 96 * 4);
+    for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) {
+      rgba.set([33, 123, 89, 255], 4 * (y * 96 + x));
+    }
+    const picture = () => sharp(rgba, { raw: { width: 96, height: 96, channels: 4 } });
+    const original = await picture().webp({ lossless: true }).toBuffer();
+    const tagged = await picture().withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/">Fictional metadata</x:xmpmeta>').webp().toBuffer();
+    const manifest = { ...base, version: 2, key, scheme: 'dark', stickerRim: 'auto', pictures: {
+      'scene.strip': { file: asset }, 'frame.cornerAccent': { file },
+    } };
+    good.set(file, original);
+    good.set('theme.json', Buffer.from(JSON.stringify(manifest)));
+    await ok(importZip(writeBundleZip(good)));
+    const first = await readBundleZip((await downloadBundle(key)).rawPayload);
+    expect(first.get(asset)).toEqual(good.get(asset));
+    const rim = first.get(file)!;
+    expect(rim.equals(original)).toBe(false);
+    expect(hashes().find((a) => a.slot === 'frame.cornerAccent')?.lockJson).toMatchObject({ alphaBox: [13, 13, 83, 83] });
+    const exported = ThemePackage.parse(JSON.parse(first.get('theme.json')!.toString()));
+    expect(exported.pictures?.['frame.cornerAccent']).toEqual({ file, rimApplied: true });
+    const copy = 'round-trip-copy';
+    first.set('theme.json', Buffer.from(JSON.stringify({ ...exported, key: copy })));
+    await ok(importZip(writeBundleZip(first)));
+    const reexported = await readBundleZip((await downloadBundle(copy)).rawPayload);
+    expect(reexported.get(file)).toEqual(rim);
+    expect(reexported.get(asset)).toEqual(good.get(asset));
+
+    // An imported mark only bypasses the rim, never inspection or metadata stripping.
+    first.set(file, tagged);
+    first.set('theme.json', Buffer.from(JSON.stringify({ ...exported, key: 'metadata-copy' })));
+    await ok(importZip(writeBundleZip(first)));
+    const clean = await readBundleZip((await downloadBundle('metadata-copy')).rawPayload);
+    expect(await sharp(tagged).metadata()).toHaveProperty('xmp');
+    expect((await sharp(clean.get(file)!).metadata()).xmp).toBeUndefined();
+    first.set(file, good.get(asset)!);
+    first.set('theme.json', Buffer.from(JSON.stringify({ ...exported, key: 'invalid-marked-copy' })));
+    const wrong = await importZip(writeBundleZip(first));
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.error.details.report.errors[0]).toMatchObject({ path: 'pictures.frame.cornerAccent', params: { reason: 'pictureFormat' } });
+  });
+
+  it('keeps custom sound parameters, overrides and resolved cues identical through a .cctheme round trip', async () => {
+    await ok(importZip(writeBundleZip(await entries())));
+    const first = await readBundleZip((await downloadBundle(key)).rawPayload);
+    const snd = (bytes: Buffer) => ThemePackage.parse(JSON.parse(bytes.toString())).sounds!;
+    const original = snd(first.get('theme.json')!);
+    expect(original.overrides).toBeDefined();
+    expect(original).toEqual(base.sounds);
+    const copy = 'sound-test-copy';
+    first.set('theme.json', Buffer.from(JSON.stringify({ ...JSON.parse(first.get('theme.json')!.toString()), key: copy })));
+    await ok(importZip(writeBundleZip(first)));
+    const next = await readBundleZip((await downloadBundle(copy)).rawPayload);
+    const repeated = snd(next.get('theme.json')!);
+    expect(repeated).toEqual(original);
+    expect(makeSoundPack(repeated, repeated.overrides)).toEqual(makeSoundPack(original, original.overrides));
+  });
+
+  it('exports and previews the exact published or pending revision', async () => {
+    const original = await entries();
+    const replacement = await entries('#706ea1');
+    await ok(importZip(writeBundleZip(original)));
+    await ok(publish(1));
+    await ok(importZip(writeBundleZip(replacement), school.admin, 1));
+    for (const [revision, contents] of [[1, original], [2, replacement]] as const) {
+      const got = await ok(school.admin.get(`/api/admin/themes/${key}?revision=${revision}`));
+      expect(got.selectedRevision).toBe(revision);
+      expect(got.summary.publishedRevision).toBe(1);
+      const sha = hashes().find((a) => a.revision === revision)!.sha256;
+      expect(got.package.assetHashes).toEqual({ 'scene.strip': sha });
+      const zip = await downloadBundle(key, revision);
+      expect(zip.headers['content-disposition']).toContain(`${key}-r${revision}.cctheme`);
+      expect((await readBundleZip(zip.rawPayload)).get(asset)).toEqual(contents.get(asset));
+    }
+    expect((await readBundleZip((await downloadBundle(key)).rawPayload)).get(asset)).toEqual(original.get(asset));
+    expect((await downloadBundle(key, 99)).statusCode).toBe(404);
+  });
+
+  it('cleans partial writes and recovers a crash snapshot through the durable removal journal', async () => {
+    const zip = writeBundleZip(await entries());
+    const write = fs.writeFileSync.bind(fs);
+    vi.spyOn(fs, 'writeFileSync').mockImplementationOnce((file, data, options) => {
+      write(file, Buffer.from(data as Uint8Array).subarray(0, 20), options);
+      throw new Error('Test partial picture write');
+    });
+    expect((await importZip(zip)).status).toBe(500);
+    expect(await uploadKeys(env.config.uploadsDir)).toEqual([]);
+    expect(env.db.select().from(files).all()).toEqual([]);
+    expect(env.db.select().from(pendingFileRemovals).all()).toEqual([]);
+
+    const crashConfig = loadConfig({ NODE_ENV: 'test', DATA_DIR: path.join(dir, 'crash'), SECRET_PEPPER: 'example-test-pepper-0123456789' });
+    fs.mkdirSync(crashConfig.DATA_DIR, { recursive: true });
+    const rename = fs.renameSync.bind(fs);
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      rename(from, to);
+      // Snapshot just after the rename, before SQLite commits the file/revision or clears the journal.
+      write(crashConfig.dbPath, env.db.$client.serialize());
+      fs.cpSync(env.config.uploadsDir, crashConfig.uploadsDir, { recursive: true });
+      throw new Error('Test interrupted process');
+    });
+    expect((await importZip(zip)).status).toBe(500);
+    const reopened = openDatabase(crashConfig.dbPath);
+    try {
+      expect(await uploadKeys(crashConfig.uploadsDir)).toHaveLength(1);
+      expect(reopened.select().from(files).all()).toEqual([]);
+      expect(reopened.select().from(pendingFileRemovals).all()).toHaveLength(2);
+      await sweepDeletedFileBytes({ db: reopened, config: crashConfig });
+      expect(await uploadKeys(crashConfig.uploadsDir)).toEqual([]);
+      expect(reopened.select().from(pendingFileRemovals).all()).toEqual([]);
+    } finally {
+      reopened.$client.close();
+    }
   });
 
   it('rolls back the filesystem journal, candidate and publish pointer at persistence boundaries', async () => {

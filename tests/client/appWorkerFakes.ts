@@ -64,5 +64,10 @@ export function fakeScope() {
     await Promise.all(waits);
     return res;
   };
-  return { scope, lifecycle, fetchEvent, handlers };
+  const message = async (data: unknown) => {
+    const waits: Promise<unknown>[] = [];
+    handlers.get('message')!({ data, ports: [], waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  return { scope, lifecycle, fetchEvent, handlers, message };
 }

@@ -312,7 +312,7 @@ describe('the validator', () => {
   it('the fields that stay: a package keeps every one exactly as written; only sets, level and outline may be left out (S58a, D-338)', () => {
     const FIELDS = ['format', 'version', 'key', 'name', 'description', 'base', 'colors', 'typography', 'shape', 'avatar', 'icons', 'patternOpacity', 'motion', 'sounds', 'celebration', 'sets', 'level', 'outline'];
     expect(Object.keys(RecolourThemePackage.shape).toSorted()).toEqual([...FIELDS, 'scheme'].toSorted());
-    expect(Object.keys(ThemePackage.shape).toSorted()).toEqual([...FIELDS, 'scheme', 'pictures', 'stickerRim', 'artPalette', 'ambient', 'illustrationMascots'].toSorted());
+    expect(Object.keys(ThemePackage.shape).toSorted()).toEqual([...FIELDS, 'scheme', 'pictures', 'bandColor', 'sceneEdges', 'stickerRim', 'artPalette', 'ambient', 'illustrationMascots'].toSorted());
     const full = example('harbour') as Record<string, unknown>;
     expect(Object.keys(full).toSorted()).toEqual(FIELDS.toSorted());
     const { report: r, pkg } = validateThemePackage(JSON.stringify(full));
@@ -322,6 +322,8 @@ describe('the validator', () => {
       const rest = Object.fromEntries(Object.entries(full).filter(([k]) => k !== field));
       expect(validateThemePackage(rest).report.ok, field).toBe(['sets', 'level', 'outline'].includes(field));
     }
+    expect(validateThemePackage({ ...full, bandColor: '#f9f1e1' }).report.ok).toBe(false);
+    expect(validateThemePackage({ ...full, sceneEdges: { left: [[50, 0], [50, 879]], right: [[1800, 0], [1800, 879]] } }).report.ok).toBe(false);
   });
 
   /** What a package from before the theme update still has. */

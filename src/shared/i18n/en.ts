@@ -55,6 +55,7 @@ export const en = {
   'theme.strawberry-milk.mascot': 'Pamuk the bunny',
   // S14g theme packages (D-158)
   'themes.imported.name': 'Imported theme',
+  'themes.imported.mascot': 'Theme mascot',
   'themes.imported.description': 'A theme imported by the school.',
   'error.YEAR_ARCHIVED': 'This school year is archived and can only be viewed.',
   'error.CLASS_ARCHIVED': 'This class is archived and can only be viewed.',

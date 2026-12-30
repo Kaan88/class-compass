@@ -78,6 +78,8 @@ export type CustomThemeSummary = z.infer<typeof CustomThemeSummary>;
 /** The package file text (JSON). Kept as text so the size and JSON syntax are checked like a file. */
 const Source = z.object({ source: z.string().min(1).max(700_000) });
 const KeyParam = z.object({ key: ThemeSlug });
+const Revision = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const SelectRevision = KeyParam.extend({ revision: Revision.optional() });
 
 export const listCustomThemes = endpoint({
   method: 'GET',
@@ -91,8 +93,8 @@ export const getCustomTheme = endpoint({
   method: 'GET',
   path: '/api/admin/themes/:key',
   access: 'admin',
-  input: KeyParam,
-  output: z.object({ summary: CustomThemeSummary, package: PackageDto, report: ThemeReport }),
+  input: SelectRevision,
+  output: z.object({ summary: CustomThemeSummary, package: PackageDto, report: ThemeReport, selectedRevision: z.number().int() }),
 });
 /** Checks a package without saving anything: the report, and the package when it has no errors. */
 export const validateCustomTheme = endpoint({
@@ -133,7 +135,6 @@ export const availableThemes = endpoint({ method: 'GET', path: '/api/themes/avai
  */
 export const publicCustomTheme = endpoint({ method: 'GET', path: '/api/themes/custom/:key', access: 'public', input: KeyParam, output: PackageDto });
 
-const Revision = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const ExactRevision = KeyParam.extend({ revision: Revision });
 const Asset = KeyParam.extend({ sha: z.string().regex(SHA256) });
 export const themePicture = endpoint({ method: 'GET', path: '/theme-assets/:key/:sha.webp', access: 'public', input: z.object({ key: z.string(), sha: z.string() }), output: Empty });
@@ -143,7 +144,7 @@ export const importThemeBundle = endpoint({
   method: 'POST', path: '/api/admin/themes/bundle', access: 'admin',
   input: z.object({ replaceRevision: Revision.optional(), replaceKey: ThemeSlug.optional() }), output: CustomThemeSummary,
 });
-export const exportThemeBundle = endpoint({ method: 'GET', path: '/api/admin/themes/:key/bundle', access: 'admin', input: KeyParam, output: Empty });
+export const exportThemeBundle = endpoint({ method: 'GET', path: '/api/admin/themes/:key/bundle', access: 'admin', input: SelectRevision, output: Empty });
 export const publishThemeRevision = endpoint({
   method: 'POST', path: '/api/admin/themes/:key/publish', access: 'admin',
   input: ExactRevision.extend({ reviewed: z.literal(true) }), output: CustomThemeSummary,

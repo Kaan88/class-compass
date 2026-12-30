@@ -26,7 +26,7 @@ import { getDisplay, setDisplay } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { topBarSlots, type TopBarSlotKey } from '../modules/classroomHooks.ts';
 import type { ClassroomContext } from '../modules/types.ts';
-import { playEvent, SELF_UNLOCK_ATTR, sounds, useDecoLevel, useSoundStatus, type SoundSnapshot, type SoundStatus } from '../themes/index.tsx';
+import { playEvent, SELF_UNLOCK_ATTR, sounds, useDecoLevel, useSoundStatus, useTheme, type SoundSnapshot, type SoundStatus } from '../themes/index.tsx';
 import { TopBand } from '../themes/TopBand.tsx';
 import { Button } from './Button.tsx';
 import { lockNow } from '../lib/session.ts';
@@ -179,7 +179,8 @@ export function ClassroomTopBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const wide = useWideEnough();
-  const bandFill = useDecoLevel() === 'full';
+  const theme = useTheme();
+  const bandFill = useDecoLevel() === 'full' ? (theme.custom ? 'picture' : '') : undefined;
   /**
    * The PIN was accepted: open the editor only where it can show (a lesson board of this class, a wide
    * enough window); otherwise lock again at once, so the unlock never outlives the editor (PIN-1). If the
@@ -190,7 +191,7 @@ export function ClassroomTopBar({
     else void lockNow().catch(() => undefined);
   };
   return (
-    <header className="cc-topbar cc-classroom-bar" data-band-fill={bandFill ? '' : undefined} aria-label={t('classroom.activeClass')}>
+    <header className="cc-topbar cc-classroom-bar" data-band-fill={bandFill} aria-label={t('classroom.activeClass')}>
       {/* The theme's band picture, only in the measured free zone (S56c, D-326). */}
       <TopBand />
       <div className="cc-classroom-bar__class" data-cc-solid="">

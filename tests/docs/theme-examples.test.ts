@@ -12,13 +12,14 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { packageFromDefinition } from '../../src/client/themes/custom.tsx';
+import { definitionFromPackage, packageFromDefinition } from '../../src/client/themes/custom.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { type PictureManifest, pictureFile } from '../../src/shared/themePackage/bundle.ts';
-import { PICTURE_SLOTS } from '../../src/shared/themePackage/slots.ts';
+import { PICTURE_SLOTS, SLOTS, type SlotSpec } from '../../src/shared/themePackage/slots.ts';
+import { PICTURE_BASES } from '../../src/shared/themePackage/recolour.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
 import { writeBundleZip } from '../../src/server/modules/themes/bundleZip.ts';
 
@@ -42,22 +43,39 @@ describe('built-in theme examples (D-164)', () => {
   });
 
   it('S59: built-in bundle manifests and examples drift with each slot', async () => {
-    // Built-in art ships byte-for-byte. A separately imported copy takes the upload encoder.
+    // Derive the manifest from the files, not THEMES[key].pictures (which already reads theme.json).
     for (const key of THEME_KEYS) {
       const folder = join(import.meta.dirname, '../../src/client/themes', key);
       const pictures: PictureManifest = {};
       const contents = new Map<string, Buffer>();
+      const files = new Set(readdirSync(join(folder, 'pictures')).filter((name) => name.endsWith('.webp')));
+      const ref = (id: string) => {
+        const name = `${id}.webp`;
+        if (!files.delete(name)) return null;
+        const file = pictureFile(id);
+        contents.set(file, readFileSync(join(folder, 'pictures', name)));
+        return { file };
+      };
       for (const slot of PICTURE_SLOTS) {
-        const url = THEMES[key].pictures[slot];
-        if (!url) continue;
-        const ref = (src: string, id: string) => {
-          const file = pictureFile(id);
-          contents.set(file, readFileSync(join(folder, 'pictures', src.split('/').at(-1)!)));
-          return { file };
-        };
-        pictures[slot] = typeof url === 'string' ? ref(url, slot) : url.map((src, i) => ref(src, `${slot}.${i}`));
+        const { count } = SLOTS[slot] as SlotSpec;
+        if (count) {
+          const refs = Array.from({ length: count }, (_, index) => ref(`${slot}.${index}`));
+          const present = refs.filter((r) => r !== null);
+          expect(refs.slice(0, present.length), `${key}: ${slot} has a gap`).toEqual(present);
+          if (present.length) pictures[slot] = present;
+        } else {
+          const single = ref(slot);
+          if (single) pictures[slot] = single;
+        }
       }
-      const pkg = { ...JSON.parse(render(key)) as Record<string, unknown>, pictures };
+      expect([...files], `${key}: unrecognised artwork`).toEqual([]);
+      const { sceneEdges } = THEMES[key];
+      const pkg = {
+        ...JSON.parse(render(key)) as Record<string, unknown>,
+        pictures,
+        ...(pictures.topBand ? { bandColor: PICTURE_BASES[key].bar.band } : {}),
+        ...(sceneEdges ? { sceneEdges } : {}),
+      };
       const manifest = JSON.stringify(pkg, null, 2) + '\n';
       const manifestPath = join(folder, 'theme.json');
       const examplePath = join(EXAMPLES, `${key}.cctheme`);
@@ -71,6 +89,12 @@ describe('built-in theme examples (D-164)', () => {
       expect(readFileSync(examplePath).equals(zip), key).toBe(true);
       const result = await validateThemeBundle(contents, true);
       expect(result.pkg, JSON.stringify(result.report.errors)).not.toBeNull();
+      const uploaded = await validateThemeBundle(contents);
+      expect(uploaded.report.errors, key).toEqual([]);
+      const assetHashes = Object.fromEntries(uploaded.assets.map((a) => [a.id, a.lock.sha256]));
+      const copy = definitionFromPackage({ ...uploaded.pkg, assetHashes, revision: 1 }, 'preview');
+      expect(copy?.derivedTokens?.band, key).toBe(PICTURE_BASES[key].bar.band);
+      expect(copy?.sceneEdges, key).toEqual(THEMES[key].sceneEdges);
     }
   }, 30_000);
 

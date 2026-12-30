@@ -85,6 +85,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -122,6 +126,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -159,6 +167,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -196,6 +208,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -233,6 +249,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -270,6 +290,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -307,6 +331,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -344,6 +372,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -381,6 +413,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -418,6 +454,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -455,6 +495,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -492,6 +536,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -529,6 +577,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -566,6 +618,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -603,6 +659,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -640,6 +700,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -677,6 +741,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -714,6 +782,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -751,6 +823,10 @@
                 "file": {
                   "type": "string",
                   "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                },
+                "rimApplied": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -791,6 +867,10 @@
                   "file": {
                     "type": "string",
                     "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                  },
+                  "rimApplied": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -832,6 +912,10 @@
                   "file": {
                     "type": "string",
                     "pattern": "^assets\\/[A-Za-z0-9.]+\\.webp$"
+                  },
+                  "rimApplied": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -863,6 +947,122 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "bandColor": {
+      "description": "The ground for an uploaded topBand picture (default: surface).",
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "sceneEdges": {
+      "description": "Bounded scene.back clipping points in 1920 × 879 picture pixels.",
+      "type": "object",
+      "properties": {
+        "left": {
+          "minItems": 2,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1920
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 960
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1920
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 879
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "right": {
+          "minItems": 2,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1920
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 960
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1920
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 879
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "required": [
+        "left",
+        "right"
+      ],
       "additionalProperties": false
     },
     "scheme": {

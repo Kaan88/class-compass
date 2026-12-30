@@ -14,7 +14,7 @@ export const BUNDLE_LIMITS = {
 export const SHA256 = /^[a-f0-9]{64}$/u;
 export const pictureFile = (slot: string) => `assets/${slot}.webp`;
 const Reference = z.union([
-  z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u) }),
+  z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional() }),
   z.strictObject({ from: z.enum(THEME_KEYS) }),
 ]);
 export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.map((slot) => {
@@ -42,6 +42,7 @@ export function bundlePictures(pictures: PictureManifest | undefined) {
       slot,
       id: Array.isArray(entry) ? `${slot}.${index}` : slot,
       file: ref.file,
+      ref,
     }] : []);
   });
 }

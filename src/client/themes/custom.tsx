@@ -3,8 +3,8 @@
  * - `definitionFromPackage` builds a complete `ThemeDefinition` from a stored package: it parses the
  *   package again (`StoredThemePackage`: hex colours, numbers in range, preset names only, so nothing
  *   in it can become arbitrary CSS), maps presets to values and builds the sound pack with `makeSoundPack`.
- *   A package is its base theme in other colours (S58a, D-338): the pictures, and any colour token added
- *   after it was made, are the base's. One that does not parse (its base was removed, or it still has the
+ *   A recolour keeps its base pictures (S58a, D-338); a picture bundle names its own slots (S59).
+ *   Any colour token added after it was made comes from the base. One that does not parse (its base was removed, or it still has the
  *   drawings of the old format, in a copy cached by an older build) is not registered: the default is drawn.
  * - `loadThemePackage(key)` (in `customLoader.ts` since S26c, D-191, re-exported here) fetches an enabled
  *   package the page needs (`GET /api/themes/custom/:key`, public, also allowed on the Super Speakers
@@ -32,7 +32,7 @@ import { derivedColors, FIXED_COLORS } from '../../shared/themePackage/art.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 import { barOf, tilesLeftOut } from '../../shared/themePackage/recolour.ts';
 import { call } from '../lib/api.ts';
-import { noteAvailableTheme } from './customLoader.ts';
+import { noteAvailableTheme, pruneUnavailableThemePictures } from './customLoader.ts';
 import { setCustomTheme, THEMES } from './registry.ts';
 import { MOTIONS, type ThemeDefinition } from './types.ts';
 
@@ -71,11 +71,14 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
   const t = pkg.typography;
   const s = pkg.shape;
   const sounds = pkg.sounds;
+  const ownMascot = Object.entries(pkg.pictures ?? {}).some(([slot, ref]) =>
+    slot.startsWith('mascot.') && ref && !Array.isArray(ref) && 'file' in ref,
+  );
   return {
     key: themeKey,
     labelKey: 'themes.imported.name',
     descriptionKey: 'themes.imported.description',
-    mascotNameKey: base.mascotNameKey,
+    mascotNameKey: ownMascot ? 'themes.imported.mascot' : base.mascotNameKey,
     colors,
     typography: {
       body: FONT_PRESETS[t.body],
@@ -118,7 +121,7 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
  */
 function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors, hashes: unknown, revision: unknown, status: CustomStatus): Pick<ThemeDefinition, 'pictures' | 'level'> & Partial<ThemeDefinition> {
   const pictures: ThemePictures = pkg.pictures ? {} : { ...base.pictures };
-  let band = barOf(pkg.base, colors);
+  let band = pkg.pictures ? null : barOf(pkg.base, colors);
   if (pkg.pictures) {
     for (const slot of PICTURE_SLOTS) {
       const entry = pkg.pictures[slot];
@@ -135,7 +138,7 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
         const id = list ? `${slot}.${i}` : slot;
         const sha = hashes && typeof hashes === 'object' ? (hashes as Record<string, unknown>)[id] : null;
         if (typeof sha !== 'string' || !SHA256.test(sha)) return [];
-        if (slot === 'topBand') band = null;
+        if (slot === 'topBand') band = pkg.bandColor ?? colors.surface;
         if (status === 'preview') {
           return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0
             ? [`/api/admin/themes/${pkg.key}/revisions/${revision}/pictures/${sha}.webp`] : [];
@@ -150,15 +153,16 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     if (!band) delete pictures.topBand;
   }
   const outline = pkg.outline ?? base.outline;
-  const { stripStrength, stripPosition, sceneEdges, ambientPaths } = base;
+  const { stripStrength, stripPosition, ambientPaths } = base;
+  const sceneEdges = pkg.pictures ? pkg.sceneEdges : base.sceneEdges;
   return {
     pictures,
-    ...(band ? { derivedTokens: { band } } : {}),
+    ...(band && pictures.topBand ? { derivedTokens: { band } } : {}),
     level: pkg.level ?? base.level,
     ...(outline ? { outline: outline as ThemeOutline } : {}),
     ...(stripStrength === undefined ? {} : { stripStrength }),
     ...(stripPosition === undefined ? {} : { stripPosition }),
-    ...(sceneEdges && !pkg.pictures ? { sceneEdges } : {}),
+    ...(sceneEdges && pictures['scene.back'] ? { sceneEdges } : {}),
     ...(pkg.ambient ? { ambientPaths: pictures['ambient.sprites']?.map(() => pkg.ambient!.behaviour) ?? [] } : ambientPaths ? { ambientPaths } : {}),
   };
 }
@@ -174,7 +178,11 @@ export const AVAILABLE_THEMES_KEY = ['themes', 'available'] as const;
 
 /** Registers the enabled imported themes (signed-in pages: the theme pickers). */
 export function useAvailableThemes(enabled = true): void {
-  const q = useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: () => call(availableThemes, {}), enabled, staleTime: 60_000 });
+  const q = useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: async () => {
+    const data = await call(availableThemes, {});
+    pruneUnavailableThemePictures(data.themes.map(({ key }) => key));
+    return data;
+  }, enabled, staleTime: 60_000 });
   useEffect(() => {
     for (const pkg of q.data?.themes ?? []) {
       if (Date.now() - q.dataUpdatedAt <= 7 * 86_400_000 && registerThemePackage(pkg, 'enabled')) noteAvailableTheme(pkg.key, q.dataUpdatedAt);

@@ -5,7 +5,8 @@
  *
  * A package recolours one of the built-in themes (S58a, D-338): it brings colours as hex, typography, shadows
  * and motions as named presets, numbers inside fixed ranges, sound as `makeSoundPack` parameters and an outline
- * frame from presets; the pictures are the base theme's. No CSS, no markup, no pictures, no URLs. Objects are
+ * frame from presets; without a picture map, the pictures are the base theme's. Bundles may use slot-named
+ * files or built-in references. No CSS, markup or remote URLs. Objects are
  * strict: an unknown or misspelt field is an error rather than silently ignored. The fields older packages had
  * (`art`, `scene`, `frame` …) are not part of the schema: the validator drops them with a warning first.
  */
@@ -139,6 +140,12 @@ export const Sets = z
   })
   .describe('Choose and recolour built-in sets (no custom avatar or badge art).');
 
+const sceneX = range(0, 1920);
+const sceneStops = z.array(z.tuple([range(0, 960), sceneX])).min(2).max(32)
+  .refine((stops) => stops.every(([shift], i) => i === 0 || shift > stops[i - 1]![0]), 'Scene shifts must increase');
+const sceneEdge = z.array(z.tuple([z.union([sceneX, sceneStops]), range(0, 879)])).min(2).max(128)
+  .refine((edge) => edge[0]?.[1] === 0 && edge.at(-1)?.[1] === 879, 'Scene edges run from top to bottom');
+
 export const ThemePackage = z.strictObject({
   format: z.literal(THEME_PACKAGE_FORMAT),
   version: z.literal(THEME_PACKAGE_VERSION),
@@ -147,6 +154,8 @@ export const ThemePackage = z.strictObject({
   description: Labels(PACKAGE_LIMITS.descriptionMax),
   base: z.enum(THEME_KEYS).describe('The built-in theme this package recolours: its pictures (scene, mascot with its name, illustrations, pattern) and any colour token added after this package was made come from it.'),
   pictures: PictureManifest.optional(),
+  bandColor: OpaqueHexColor.optional().describe('The ground for an uploaded topBand picture (default: surface).'),
+  sceneEdges: z.strictObject({ left: sceneEdge, right: sceneEdge }).optional().describe('Bounded scene.back clipping points in 1920 × 879 picture pixels.'),
   scheme: z.enum(['light', 'dark']).optional(),
   stickerRim: z.enum(['auto', 'none']).optional(),
   artPalette: z.array(OpaqueHexColor).min(5).max(7).optional(),
@@ -181,7 +190,7 @@ export const ThemePackage = z.strictObject({
 export type ThemePackage = z.infer<typeof ThemePackage>;
 export type ThemePackageSets = z.infer<typeof Sets>;
 /** Standalone JSON workflows stay picture-free until the tools also support bundles (S62). */
-export const RecolourThemePackage = ThemePackage.omit({ pictures: true, ambient: true, illustrationMascots: true, artPalette: true, stickerRim: true });
+export const RecolourThemePackage = ThemePackage.omit({ pictures: true, bandColor: true, sceneEdges: true, ambient: true, illustrationMascots: true, artPalette: true, stickerRim: true });
 
 /**
  * A package as stored (it passed `ThemePackage` when imported). Read leniently on the client: colour
