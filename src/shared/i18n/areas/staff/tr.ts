@@ -3408,6 +3408,7 @@ export const tr = {
   'audit.action.themeBuild.upload': "Tema resmi yüklendi",
   'audit.action.themeBuild.save': "Tema çalışması taslak olarak kaydedildi",
   'audit.action.themeBuild.delete': "Tema çalışması silindi",
+  'audit.action.themeBuild.purge': "Süresi dolan tema çalışmaları silindi",
   'audit.action.theme.rollback': 'Temanın önceki sürümü geri yüklendi',
   'audit.action.theme.enable': 'Tema açıldı',
   'audit.action.theme.purge': 'Eski temalar tema güncellemesinde kaldırıldı',
