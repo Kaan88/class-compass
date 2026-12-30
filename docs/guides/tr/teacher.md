@@ -316,7 +316,7 @@ Seviyeler, eşleşme kuralları ("birlikte çalışmalı / çalışmamalı") ve 
 1. Ders sırasında **Gizli Öğrenciler**'i açıp **Gizli öğrencileri seç**'e basın. Sınıf Pusulası derste olan öğrencilerden seçer (varsayılan 2; **Gizli Öğrenciler** sayfasında 1 ile 10 arası). Dersin sonuna kadar kimse, siz bile, kimin seçildiğini göremez. **Yeniden seç** onları geri koyar ve yenilerini seçer.
 2. **Dersi bitir** sırasında **Gizli öğrencileri açıkla**'ya basın. Davul sesli kısa bir geri sayım çalar (**Hemen göster** bunu atlar).
 3. **{name} için kutlama** o öğrenci için kutlamayı oynatır.
-4. Öğretmen bölümünde **Sizin kaydınız** altında her biri için bir sonuç kaydedin: **Hedefe ulaştı** ya da **Çalışmaya devam**; isterseniz bir not ekleyin. Sınıf bölümü bunları hiçbir zaman göstermez. Bir öğrencinin bu yolla kazandığı rozet de ("Gizli yıldız" gibi) sınıfa duyurulmaz.
+4. Öğretmen bölümünde **Sizin kaydınız** altında her biri için bir sonuç kaydedin: **Hedefe ulaştı** ya da **Çalışmaya devam**; isterseniz bir not ekleyin. Sınıf bölümü bunları hiçbir zaman göstermez. Öğrencinin bu yolla kazandığı başarı da ("Gizli yıldız" gibi) sınıfa duyurulmaz.
 
 Seçilen öğrenci derste yoksa yerine başkası seçilir; gelmeyen öğrencinin sırası daha sonraki bir tura kalır.
 
