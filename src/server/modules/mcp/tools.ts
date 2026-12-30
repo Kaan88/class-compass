@@ -658,7 +658,7 @@ export const BUILD_APPEARANCE = ['colors', 'typography', 'shape', 'outline', 'so
 const ChangeRequest = z.union([
   z.strictObject({ id: buildId, texts: buildTexts.optional(), package: PackageInput.optional() })
     .refine((x) => x.texts !== undefined || x.package !== undefined, 'Supply picture descriptions or a new appearance'),
-  B.updateBuildPicture.input.strict().refine((x) => x.note !== undefined || x.choice !== undefined, 'Supply the extra words or a choice'),
+  B.updateBuildPicture.input.omit({ was: true }).strict().refine((x) => x.note !== undefined || x.choice !== undefined, 'Supply the extra words or a choice'),
 ]);
 const themeBuildChange = handTool({
   ...buildAccess,

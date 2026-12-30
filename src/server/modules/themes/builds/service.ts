@@ -194,6 +194,20 @@ export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.get
   return { ...build, bandColor: band ? await bandGround(band) : null };
 }
 
+/** What the Assistant's guided flow needs to know about a build's rows (these tables have one owner). */
+export const buildIdOfKey = (db: Db, key: string) => db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, key)).get()?.id;
+export const buildIdOfOperation = (db: Db, opId: string) =>
+  db.select({ id: themeBuildJobs.buildId }).from(themeBuildJobs).where(eq(themeBuildJobs.opId, opId)).get()?.id;
+export const buildSaveState = (db: Db, id: string) =>
+  db.select({ key: themeBuilds.key, version: themeBuilds.version, savedRevision: themeBuilds.savedRevision }).from(themeBuilds).where(eq(themeBuilds.id, id)).get();
+/** Pictures a person set to "No picture" or to the base's. The view's 'base' also means "no own file yet". */
+export const decidedPictures = (db: Db, id: string) => new Set(
+  [...picturesOf(db, id).values()].filter((p) => p.choice === 'none' || p.choice === 'base').map((p) => p.picture));
+/** Failed jobs, newest first. */
+export const failedBuildJobs = (db: Db, id: string) => db.select({
+  picture: themeBuildJobs.picture, failure: themeBuildJobs.failure, reservedDay: themeBuildJobs.reservedDay, refunded: themeBuildJobs.refunded,
+}).from(themeBuildJobs).where(and(eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.state, 'failed'))).orderBy(desc(themeBuildJobs.seq)).all();
+
 export function assertFreeKey(db: Db, key: string) {
   if (isStored(db, key) || db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, key)).get()) {
     throw conflict('A theme or build with this key exists', { reason: 'THEME_KEY_TAKEN' });

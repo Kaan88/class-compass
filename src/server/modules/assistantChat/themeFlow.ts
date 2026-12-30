@@ -1,11 +1,11 @@
 /** THM-10: the Assistant's two human decisions. No model or model-supplied arguments on the picture buttons. */
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx } from '../../db/client.ts';
-import { assistantMessages, customThemes, themeBuildJobs, themeBuildPictures, themeBuilds, type AssistantToolCallJson } from '../../db/schema.ts';
+import { assistantMessages, customThemes, type AssistantToolCallJson } from '../../db/schema.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../../lib/errors.ts';
@@ -14,7 +14,10 @@ import { pictureAllowance, pictureReadiness } from '../aiConnections/service.ts'
 import { buildFailureWords, outstandingBuildPictures } from '../mcp/tools.ts';
 import { buildPrompt } from '../themes/builds/pictures.ts';
 import { promptGuard } from '../themes/builds/privacy.ts';
-import { assertFreeKey, createThemeBuild, getThemeBuild, makeBuildPictures, makerTag, saveThemeBuild } from '../themes/builds/service.ts';
+import {
+  assertFreeKey, buildIdOfKey, buildIdOfOperation, buildSaveState, createThemeBuild, decidedPictures, failedBuildJobs, getThemeBuild,
+  makeBuildPictures, makerTag, saveThemeBuild,
+} from '../themes/builds/service.ts';
 import { assertAvailable } from './settings.ts';
 import { buildPictureLabel, loadChat } from './store.ts';
 
@@ -72,9 +75,9 @@ export async function startThemeFlow(ctx: RequestContext, ref: CallRef, quote: Q
     // createThemeBuild writes synchronously; only the view it returns (picture processing) is async.
     // It refuses an existing key, so this row can only be the row created by this call.
     const view = createThemeBuild(ctx, prepared);
-    const row = ctx.db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, quote.key)).get();
-    if (!row) throw notFound('New theme build');
-    patch(ctx, ref.messageId, ref.callId, { ...quote, buildId: row.id });
+    const buildId = buildIdOfKey(ctx.db, quote.key);
+    if (!buildId) throw notFound('New theme build');
+    patch(ctx, ref.messageId, ref.callId, { ...quote, buildId });
     return { view };
   }).view;
   if (!unlocked()) return { id: build.id, queued: false };
@@ -122,10 +125,7 @@ function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
 function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const { locale } = requireUser(ctx);
   const offered = b.pictures.filter((p) => B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }));
-  // The projected choice 'base' also means "no own file yet"; only a stored choice is a decision.
-  const decisions = new Set(ctx.db.select({ id: themeBuildPictures.picture, choice: themeBuildPictures.choice })
-    .from(themeBuildPictures).where(eq(themeBuildPictures.buildId, b.id)).all()
-    .filter((p) => p.choice === 'none' || p.choice === 'base').map((p) => p.id));
+  const decisions = decidedPictures(ctx.db, b.id);
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);
   const mascot = !idle ? 'empty' : idle.state === 'queued' || idle.state === 'making' ? 'working'
@@ -162,10 +162,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   }
   // Like the build page: a picture the person stopped is missing, not refused.
   const failed = offered.filter((p) => p.state === 'failed' && p.failure !== 'cancelled' && !decisions.has(p.id));
-  const jobs = failed.length ? ctx.db.select({
-    picture: themeBuildJobs.picture, failure: themeBuildJobs.failure, reservedDay: themeBuildJobs.reservedDay, refunded: themeBuildJobs.refunded,
-  }).from(themeBuildJobs).where(and(eq(themeBuildJobs.buildId, b.id), eq(themeBuildJobs.state, 'failed')))
-    .orderBy(desc(themeBuildJobs.seq)).all() : [];
+  const jobs = failed.length ? failedBuildJobs(ctx.db, b.id) : [];
   const failures = failed.map((p) => {
     const latest = jobs.find((job) => job.picture === p.id && job.failure === p.failure);
     return { name: label(p.id), reason: buildFailureWords(p, locale),
@@ -186,7 +183,7 @@ export async function makeThemeFlowPictures(ctx: RequestContext, input: z.infer<
   const { quote, id, user } = loadFlow(ctx, input);
   assertAvailable(ctx, user);
   // Do not attempt to replay with a changed selection. The same operation, already stored, is a no-op.
-  const replay = () => ctx.db.select({ id: themeBuildJobs.buildId }).from(themeBuildJobs).where(eq(themeBuildJobs.opId, input.opId)).get()?.id === id;
+  const replay = () => buildIdOfOperation(ctx.db, input.opId) === id;
   if (replay()) return { ok: true as const };
   const view = viewOf(ctx, await getThemeBuild(ctx, { id }), quote);
   if (replay()) return { ok: true as const };
@@ -212,7 +209,7 @@ export async function saveThemeFlow(ctx: RequestContext, input: z.infer<typeof C
   const view = viewOf(ctx, await getThemeBuild(ctx, { id }), quote);
   if (!unlocked()) throw new AppError('PIN_REQUIRED', 'Unlock to save the draft');
   if (view.save === 'saved') return { saved: true };
-  const row = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.id, id)).get();
+  const row = buildSaveState(ctx.db, id);
   if (row?.savedRevision != null && row.key === quote.key) return { saved: true };
   const allowed = input.acceptFallback ? view.saveWithFallback !== null : view.save === 'ready';
   if (!allowed || view.version !== input.version || row?.version !== view.version) return { saved: false };
@@ -223,7 +220,7 @@ export async function saveThemeFlow(ctx: RequestContext, input: z.infer<typeof C
     return { saved: !!result.theme };
   } catch (error) {
     if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
-    const fresh = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.id, id)).get();
+    const fresh = buildSaveState(ctx.db, id);
     return { saved: fresh?.key === quote.key && fresh.savedRevision !== null };
   }
 }

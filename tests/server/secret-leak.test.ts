@@ -25,7 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Endpoint } from '../../src/shared/contracts/define.ts';
-import { themeBuildPicture } from '../../src/shared/contracts/themeBuilds.ts';
+import { refusedBuildPicture, themeBuildPicture } from '../../src/shared/contracts/themeBuilds.ts';
 import { adminThemePicture } from '../../src/shared/contracts/themes.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import type { Client } from '../helpers.ts';
@@ -158,7 +158,7 @@ function assertDeclaredStatuses(seen: Map<string, Seen>) {
     }
     // These exact admin picture routes conceal rejected sessions. Other admin GETs still require 403 for teachers.
     const allowed = TEACHERS.includes(x.actor)
-      ? [adminThemePicture.path, themeBuildPicture.path].includes(x.pathTemplate) ? [404] : rule.teachers
+      ? [adminThemePicture.path, themeBuildPicture.path, refusedBuildPicture.path].includes(x.pathTemplate) ? [404] : rule.teachers
       : rule.admin;
     if (!allowed.includes(x.status)) bad.push(`${k}: ${x.status} is not one of [${allowed.join(', ')}] for access "${x.access}" (${rule.why})`);
   }

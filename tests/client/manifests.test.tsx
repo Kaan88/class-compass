@@ -10,6 +10,7 @@ import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
+import { startChoice } from '../../src/client/modules/attendance/startAttendance.ts';
 import { rosterKey, routinesKey } from '../../src/client/modules/lessons/lessonClient.ts';
 import { SETUP_TABS, type ClassroomContext } from '../../src/client/modules/types.ts';
 import { CLIENT_MODULES } from '../../src/client/modules/index.ts';
@@ -220,7 +221,7 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
     });
     qc.setQueryData(routinesKey('ctx-1'), { enabled: true, defaultTemplateId: 'tpl-class', templates: [] });
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-    const values = { ...initialStartValues(), attendance: { 'stu-a': 'absent' } };
+    const values = { ...initialStartValues(), attendance: { 'stu-a': startChoice(undefined, 'absent', null, '2026-11-09') } };
 
     const on = renderHook(() => useStartContributions(allOn, values, '2026-11-09'), { wrapper }).result.current;
     expect(on.ready).toBe(true);

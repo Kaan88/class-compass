@@ -11,7 +11,8 @@ import { api, ensurePin, login, openDock } from './helpers.ts';
 const MODEL = 'fake-paper-illustrator';
 const KEY = 'paper-kite-garden';
 const NAME = 'Paper Kite Garden';
-const LIMIT = 40;
+// The specs share one server: leave room for the pictures other specs made today.
+const LIMIT = 200;
 const SETTINGS = '/api/admin/ai-connection-settings';
 const CONNECTIONS = '/api/admin/ai-connections';
 const BUILDS = '/api/admin/theme-builds';

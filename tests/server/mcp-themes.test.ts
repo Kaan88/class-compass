@@ -178,7 +178,7 @@ describe('the built-in keys and the AI tools (S58a, D-337)', () => {
     const admin = capabilityLines('admin').join(' ');
     // The choice comes before anything about recolours, which once won over the build tools.
     expect(admin.indexOf('A NEW THEME')).toBeGreaterThan(-1);
-    expect(admin.indexOf('A NEW THEME')).toBeLessThan(admin.indexOf('A theme package recolours'));
+    expect(admin.indexOf('A NEW THEME')).toBeLessThan(admin.indexOf('A theme package defines'));
     expect(admin).toContain('never deliver a recolour as a new theme');
     expect(admin).toMatch(/new theme[^.]*theme_build_start[^.]*not import_theme_draft/u);
     expect(admin).not.toContain('an example to start from');
@@ -193,7 +193,7 @@ describe('the built-in keys and the AI tools (S58a, D-337)', () => {
     const texts = { chat: chat.description, prompt, teacher: capabilityLines('teacher').join(' '), admin: capabilityLines('admin').join(' ') };
     for (const [name, text] of Object.entries(texts)) {
       expect(text, name).toContain(THEME_KEYS.join(', '));
-      expect(text, name).toMatch(/recolours one of the built-in/u);
+      expect(text, name).toMatch(/recolours one of the built-in|makes a recolour: the scene, mascot and pictures stay those of its built-in base|keeps the pictures of a built-in base/u);
       expect(text, name).toMatch(/hand-made cues/u);
     }
     for (const [name, text] of Object.entries({ prompt, teacher: texts.teacher, admin: texts.admin })) {
