@@ -98,6 +98,10 @@ export const AssistantCallView = z.object({
   failed: z.boolean().nullable(),
   /** The call carries a theme package the page can preview (`assistantCallTheme`, owner 2026-11-12). */
   theme: z.boolean(),
+  /** Server-counted paid pictures on an Assistant confirmation card, never supplied by the model. */
+  pictureCount: z.number().int().positive().optional(),
+  /** Same-site Admin → Themes build page, from a successful tool result. */
+  themeBuildPath: z.string().optional(),
 });
 export type AssistantCallView = z.infer<typeof AssistantCallView>;
 

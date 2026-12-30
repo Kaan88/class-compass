@@ -134,7 +134,7 @@ export function allResources(): McpResource[] {
       uri: `${RESOURCE_SCHEME}docs/theming`,
       name: 'theming-guide',
       title: 'Theming guide',
-      description: 'docs/THEMING.md: how to make a theme package (a recolour of a built-in picture theme): the recipe, every field and limit, palette and contrast with every colour token, dark themes, frames, sounds of its own with tested examples, and a checklist. Links to other resources are classcompass:// URIs (the schema, the example packages classcompass://themes/examples/<key>). Markdown, no school data.',
+      description: 'docs/THEMING.md: how to make a theme package (a recolour of a built-in picture theme): the recipe, every field and limit, palette and contrast with every colour token, dark themes, frames, sounds of its own with tested examples, a checklist, and how an administrator can make new pictures in a separate theme build. Links to other resources are classcompass:// URIs (the schema, the example packages classcompass://themes/examples/<key>). Markdown, no school data.',
       mimeType: 'text/markdown',
       scope: null,
       role: 'any',

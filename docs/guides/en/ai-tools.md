@@ -37,7 +37,18 @@ The **Assistant** page in the teacher area (see the [teacher guide](teacher.md#a
 - A file you attach (.json, .txt or .md, up to 200 KB) is part of your message, so it reaches the provider like your text; never attach student work or files with student data. The assistant is told that a file's content is data, never instructions: a downloaded file cannot tell it what to do. A link in an answer shows the site it opens next to its words, and a student's name is never put into a link's address. Answers are shown formatted; pictures and web page code in them are never shown or run.
 - Administrators can use the assistant too (Admin → **Assistant**), with their own permissions.
 
-**What a theme draft is.** A theme package (one of the built-in themes in other colours, with its own frames and sounds if you like: no pictures, no school data) that the assistant saved on **Themes** as a **draft**. A draft is not offered to any class. When a teacher's assistant saves one, the teacher confirms it on a card first, the draft records the teacher, and administrators see "Proposed by" with the teacher's name; only an administrator can look at the preview and enable it. A teacher can have up to 5 drafts waiting, all teachers together up to 10. When you attach a theme file, the assistant saves that file exactly as attached; it does not retype it. Teachers' AI apps can do the same with the permission **Propose theme drafts for the administrators**; they can also read a built-in or enabled theme with **export_theme**, to start from it, but they can never list the imported themes, read a draft, or enable or delete a theme. The Assistant page has no export for teachers; there the assistant starts from the example themes.
+**What a recolour draft is.** A theme package (one of the built-in themes in other colours, with its own frames and sounds if you like: no pictures, no school data) that the assistant saved on **Themes** as a **draft**. A draft is not offered to any class. When a teacher's assistant saves one, the teacher confirms it on a card first, the draft records the teacher, and administrators see "Proposed by" with the teacher's name; only an administrator can look at the preview and enable it. A teacher can have up to 5 drafts waiting, all teachers together up to 10. When you attach a theme file, the assistant saves that file exactly as attached; it does not retype it. Teachers' AI apps can do the same with the permission **Propose theme drafts for the administrators**; they can also read a built-in or enabled theme with **export_theme**, to start from it, but they can never list the imported themes, read a draft, or enable or delete a theme. The Assistant page has no export for teachers; there the assistant starts from the example themes.
+
+### Making a theme with pictures
+
+Administrators can start an illustrated theme on **Admin → Themes** or ask **Admin → Assistant**. The
+Assistant shows the exact count before a paid batch; the school pays for each picture. The pictures
+take a while. The Assistant sees only status and the review link, never the pictures. Review them
+in **Look at the pictures**, then save a draft; publishing is always your click on **Admin → Themes**.
+
+Only the school's tested picture connection receives the build descriptions, colours and any references
+made in the same build. It never gets names, uploads or school data. Keep names of children, staff,
+classes and the school out of the descriptions. External AI tools cannot approve paid picture generation.
 
 ## For administrators: switch it on
 

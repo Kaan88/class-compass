@@ -14,6 +14,7 @@ import { TimelineEvent } from '../../../shared/contracts/reports.ts';
 import * as R from '../../../shared/contracts/reports.ts';
 import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
+import * as B from '../../../shared/contracts/themeBuilds.ts';
 import { DEFAULT_THEME, isThemeKey, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { compressedPeakDb, SOUND_LIMITS } from '../../../shared/themePackage/limits.ts';
@@ -200,7 +201,7 @@ export const THEME_GUIDE_CHAT =
 const themeSchema = handTool({
   name: 'theme_schema',
   description:
-    'The JSON Schema of a Class Compass theme package. A package recolours one of the built-in picture themes (base): scene, mascot and pictures stay those of the base. It sets the key slug, names in English and Turkish, every colour token, typography, shape and motion presets, and a complete set of sounds: parameters (root, scale, gain, tempo), an instrument (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and hand-made cues for single events (sounds.overrides: lists of notes with frequency, start, length, type and gain; made by the app, never sound files). Optional: level (calm, balanced or full: how much of the pictures is drawn), outline (a frame for the big boxes from presets and colour token names) and sets (achievement frame, avatar families first). The schema holds the ranges; contrast, cue length and loudness are checked by validate_theme. Holds no school data. ' + THEME_GUIDE,
+    'The JSON Schema of a Class Compass theme package. A package recolours one of the built-in picture themes (base). Recolour drafts keep the base pictures; administrators use the theme build tools to make their own pictures separately. The package sets the key slug, names in English and Turkish, every colour token, typography, shape and motion presets, and a complete set of sounds: parameters (root, scale, gain, tempo), an instrument (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and hand-made cues for single events (sounds.overrides: lists of notes with frequency, start, length, type and gain; made by the app, never sound files). Optional: level (calm, balanced or full: how much of the pictures is drawn), outline (a frame for the big boxes from presets and colour token names) and sets (achievement frame, avatar families first). The schema holds the ranges; contrast, cue length and loudness are checked by validate_theme. Holds no school data. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -212,7 +213,7 @@ const themeSchema = handTool({
 const validateTheme = handTool({
   name: 'validate_theme',
   description:
-    'Checks a theme package (JSON object or text) with the same validator the admin page uses: the schema, the base, colour contrast (WCAG pairs), an accent clearly apart in hue from danger and warning, and every sound cue (length, note gain, frequency, loudness of the tap, no distortion). Returns the report: errors with a path and message, warnings and the size; nothing is saved. Warnings do not block: TILE_LEFT_OUT names a picture of the base (pattern, texture, topBand) that is not shown because this package’s text could not be read on it; dark packages are allowed and usually get it. The fields of older packages (art, scene, frame, ambient, mascotName, decoOpacity) are left out with a warning: a package has no pictures of its own. Fix every error before import_theme_draft; preview_theme shows every contrast ratio and every sound cue. ' + THEME_GUIDE,
+    'Checks a theme package (JSON object or text) with the same validator the admin page uses: the schema, the base, colour contrast (WCAG pairs), an accent clearly apart in hue from danger and warning, and every sound cue (length, note gain, frequency, loudness of the tap, no distortion). Returns the report: errors with a path and message, warnings and the size; nothing is saved. Warnings do not block: TILE_LEFT_OUT names a picture of the base (pattern, texture, topBand) that is not shown because this package’s text could not be read on it; dark packages are allowed and usually get it. The fields of older packages (art, scene, frame, ambient, mascotName, decoOpacity) are left out with a warning: picture data is not part of a recolour package. Administrators can pair a validated package with newly made pictures using the theme build tools. Fix every error before starting a build or using import_theme_draft; preview_theme shows every contrast ratio and every sound cue. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -223,11 +224,11 @@ const validateTheme = handTool({
 });
 
 /** The validator's first errors in a line the model can act on, or null when the package can be saved (S27d). */
-function packageErrors(input: { package: z.infer<typeof PackageInput> }): string | null {
+function packageErrors(input: { package: z.infer<typeof PackageInput> }, tool = 'import_theme_draft'): string | null {
   const { report } = validateThemePackage(packageText(input.package));
   if (report.ok) return null;
   const list = report.errors.slice(0, 10).map((e) => `${e.path || '(package)'}: ${e.message}`).join('; ');
-  return `Not done: the theme package has ${report.errors.length} validation error(s). Fix them (validate_theme shows the full report) and call import_theme_draft again: ${list}`;
+  return `Not done: the theme package has ${report.errors.length} validation error(s). Fix them (validate_theme shows the full report) and call ${tool} again: ${list}`;
 }
 
 const importThemeDraft = handTool({
@@ -401,7 +402,7 @@ export function previewPackage(source: string) {
 const previewTheme = handTool({
   name: 'preview_theme',
   description:
-    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields (decoration level and outline frame, from the package or the base theme, and sets). Every picture comes from the base theme in its own colours; the warnings of the report name the ones left out. No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
+    'A text preview of a theme package (JSON object or text) without a browser, like the catalogue a developer looks at: the validation report, the base theme, every colour token with its value and where it comes from (package, derived from another package colour such as scene-scrim from surface, base theme or fixed print colour), every contrast pair with its ratio, the minimum and pass/fail, the worst avatar hue for big and small avatar initials (the validator checks every hue), the avatar eyes and mouths (avatar-ink, or its avatar-white rim, at 3:1 on the worst avatar colour or skin tone, and ink on rim), the instrument style of the sounds, every sound cue (hand-made in sounds.overrides or generated from the sound parameters, with its length, its level at volume 100 and pass/fail against the sound limits; nothing is played), and the theme engine fields (decoration level and outline frame, from the package or the base theme, and sets). This previews the recolour only: it describes the base pictures, not a build’s new pictures. The warnings name the base pictures left out. No images are drawn and nothing is saved; looking at the real preview and enabling the theme stay human actions on Admin → Themes. ' +
     THEME_GUIDE,
   scope: null,
   role: 'any',
@@ -430,4 +431,211 @@ const previewTheme = handTool({
   run: (_env, input) => previewPackage(packageText(input.package)),
 });
 
-export const HAND_WRITTEN_TOOLS: readonly HandTool[] = [classOverview, studentSummary, createGoalPreset, createSentenceStarter, classroomCommand, themeSchema, validateTheme, previewTheme, importThemeDraft, exportTheme];
+// S62, D-345 to D-347: the admin endpoints return considerably more than a model needs.
+const buildAccess = { role: 'admin', scope: 'themes:write' } as const;
+const buildId = B.getThemeBuild.input.shape.id;
+const buildTexts = B.createThemeBuild.input.shape.texts;
+const opaque = z.string().meta(pii('none'));
+const explanation = z.string().meta(pii('none'));
+const buildLink = z.object({ id: opaque, path: opaque });
+const buildSummary = buildLink.extend({
+  key: z.string().meta(pii('label')),
+  name: LocalizedText,
+  ready: z.number().int(),
+  working: z.number().int(),
+  total: z.number().int(),
+  savedRevision: z.number().int().nullable(),
+});
+const buildState = buildSummary.extend({
+  texts: buildTexts,
+  pictures: z.array(z.object({
+    id: opaque,
+    state: z.enum(B.BUILD_PICTURE_STATES).meta(pii('none')),
+    choice: z.enum(B.BUILD_CHOICES).meta(pii('none')),
+    failure: explanation.nullable(),
+  })),
+  used: z.number().int(),
+  limit: z.number().int(),
+});
+const failureWords = {
+  blocked: 'The picture provider blocked this request.',
+  provider: 'The picture provider could not make it.',
+  budget: 'A picture limit was reached.',
+  notReady: 'The school picture connection was not ready.',
+  unusable: 'The result could not be used as a theme picture.',
+  uncertain: 'It is not known whether the provider charged. The app will not retry automatically.',
+  cancelled: 'The job was cancelled.',
+} satisfies Record<(typeof B.BUILD_FAILURES)[number], string>;
+const readinessWords = {
+  noConnection: 'No school picture connection is selected.',
+  notReady: 'The school picture connection is not ready.',
+  notTested: 'The selected picture model has not passed Test pictures.',
+} as const;
+// The API may quote asset references in bundle report messages. Keep the diagnostics, not the references.
+// Build prose is also user input, not a place for image URLs or inline image data.
+const withoutAssetRefs = (s: string) =>
+  s.replace(/(?:https?:\/\/|data:image\/|\/api\/admin\/theme-builds\/[^\s]+\/pictures\/|\/theme-assets\/)[^\s"'<>]+|\b[\da-f]{64}\b|[^\s"'<>]+\.(?:webp|png|jpe?g)(?:\?[^\s"'<>]*)?/giu, '[asset withheld]');
+const buildIdentity = (id: string) => ({ id, path: B.themeBuildPath(id) });
+const summarizeBuild = (b: B.ThemeBuildSummary) => ({
+  ...buildIdentity(b.id), key: b.key, name: { en: withoutAssetRefs(b.name.en), tr: withoutAssetRefs(b.name.tr) },
+  ready: b.ready, working: b.working, total: b.total, savedRevision: b.savedRevision,
+});
+const describeBuild = (b: B.ThemeBuild) => ({
+  ...summarizeBuild(b),
+  texts: { mascot: withoutAssetRefs(b.texts.mascot), scene: withoutAssetRefs(b.texts.scene), style: withoutAssetRefs(b.texts.style) },
+  pictures: b.pictures.map(({ id, state, choice, failure }) => ({ id, state, choice, failure: failure ? failureWords[failure] : null })),
+  used: b.used,
+  limit: b.limit,
+});
+
+/** The only build path that may appear on a card is a successful endpoint result, not model text. */
+export function themeBuildCardPath(result: unknown): string | undefined {
+  const parsed = buildLink.safeParse(result);
+  if (parsed.success && parsed.data.path === B.themeBuildPath(parsed.data.id)) return parsed.data.path;
+}
+const noNames = 'Never put names of children, staff, classes or the school (or student pseudonyms) in build texts. NAME_IN_PROMPT means a name or stand-in was found: remove it and use a fictional, generic description.';
+const buildWorkflow = 'After starting, make only mascot-first. Tell the administrator you cannot see the pictures; ask them to check the mascot on the build page and wait for their feedback. Then make the other mascot poses, the scene, and the remaining groups in separate steps, checking with the administrator. Save a draft only after their review. Publishing is always a person’s click.';
+const buildErrors = {
+  NAME_IN_PROMPT: noNames,
+  THEME_KEY_TAKEN: 'That theme key is already used. Choose another.',
+  THEME_INVALID: 'The theme package is invalid. Use validate_theme to find the problems.',
+  BUILD_PICTURE_DERIVED: 'This picture is derived from another one and cannot be made on its own.',
+} as const;
+
+/** Never forward provider diagnostics or endpoint error text that might quote a picture or a name. */
+async function buildEndpoint<I extends z.ZodType, O extends z.ZodType>(env: ToolEnv, ep: import('../../../shared/contracts/define.ts').Endpoint<I, O>, input: z.input<I>) {
+  try {
+    return await callEndpoint(env, ep, input);
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    const reason = (err.details as { reason?: unknown } | undefined)?.reason ?? err.message;
+    if (typeof reason === 'string' && Object.hasOwn(buildErrors, reason)) {
+      throw new AppError(err.code, buildErrors[reason as keyof typeof buildErrors], { reason });
+    }
+    throw new AppError(err.code, err.code === 'NOT_FOUND' ? 'Theme build not found.' : 'The build operation did not complete. Check the build page for details.');
+  }
+}
+
+const themeBuildStart = handTool({
+  ...buildAccess,
+  name: 'theme_build_start',
+  description: `Starts a theme build with its own pictures, without sending anything or paying for pictures. Read the theming guide parts on packages, palette and sound. Design a complete, validated recolour package for its colours, frame and sounds; pass it along with mascot, scene and style descriptions. ${noNames} ${buildWorkflow} ${THEME_GUIDE}`,
+  readOnly: false,
+  input: z.object({ package: PackageInput, texts: buildTexts }),
+  output: buildSummary,
+  precheck: (input) => packageErrors(input, 'theme_build_start'),
+  run: async (env, input) => {
+    const errors = packageErrors(input, 'theme_build_start');
+    if (errors) throw new AppError('VALIDATION', errors);
+    return summarizeBuild(await buildEndpoint(env, B.createThemeBuild, { source: packageText(input.package), texts: input.texts }));
+  },
+});
+
+const themeBuildStatus = handTool({
+  ...buildAccess,
+  name: 'theme_build_status',
+  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and limit, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. You cannot see the pictures. Do not repeatedly ask for status after queuing; tell the person it takes a while and have them open the page.',
+  readOnly: true,
+  input: z.object({ id: buildId.optional() }),
+  output: z.union([buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
+  run: async (env, { id }) => {
+    if (id) return describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }));
+    const { builds, notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
+    return { builds: builds.map(summarizeBuild), notReady: notReady ? readinessWords[notReady] : null };
+  },
+});
+
+export const THEME_BUILD_MAKE = 'theme_build_make';
+const MakeRequest = z.union([
+  z.strictObject({ id: buildId, pictures: B.makeBuildPictures.input.shape.pictures }),
+  z.strictObject({ id: buildId, group: z.enum(['mascot-first', 'mascot-poses', 'scene', 'backgrounds', 'counters', 'small', 'illustrations', 'missing']) }),
+]);
+type MakeRequest = z.infer<typeof MakeRequest>;
+const derived = (id: string) => B.DERIVED_PICTURES.includes(id);
+const busyPicture = (p: B.BuildPicture) => p.state === 'queued' || p.state === 'making';
+function inGroup(p: B.BuildPicture, group: Extract<MakeRequest, { group: string }>['group']): boolean {
+  switch (group) {
+    case 'mascot-first': return p.id === 'mascot.idle';
+    case 'mascot-poses': return p.id.startsWith('mascot.') && p.id !== 'mascot.idle';
+    case 'scene': return p.id === 'scene.back';
+    case 'backgrounds': return ['pattern', 'texture', 'topBand'].includes(p.id);
+    case 'counters': return p.id.startsWith('counter.');
+    case 'small': return p.id === 'frame.cornerAccent' || p.id.includes('.sprites.');
+    case 'illustrations': return p.id.startsWith('illustration.');
+    case 'missing': return !p.sha && (p.state === 'empty' || p.state === 'failed');
+  }
+}
+
+/** The server freezes one exact, deduplicated set of non-working picture IDs per card. No write here. */
+export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promise<NonNullable<ToolEnv['picturePlan']>> {
+  const input = MakeRequest.parse(args);
+  const { notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
+  if (notReady) throw new AppError('VALIDATION', readinessWords[notReady]);
+  const b = await buildEndpoint(env, B.getThemeBuild, { id: input.id });
+  if ('pictures' in input && input.pictures.some(derived)) throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_DERIVED);
+  const requested = 'pictures' in input ? new Set(input.pictures) : null;
+  const pictures = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
+    ('group' in input ? inGroup(p, input.group) : requested?.has(p.id))).map((p) => p.id);
+  const unique = [...new Set(pictures)];
+  if (!unique.length) throw new AppError('VALIDATION', 'There are no pictures to make in this selection. Pictures already queued or being made were left out.');
+  if (b.used + unique.length > b.limit) throw new AppError('VALIDATION', 'This selection exceeds the remaining build picture limit. Choose fewer pictures.');
+  return { id: input.id, pictures: unique, version: b.version, opId: newId() };
+}
+
+const themeBuildMake = handTool({
+  ...buildAccess,
+  name: THEME_BUILD_MAKE,
+  description: `Queues a paid batch after an administrator confirms the exact count on a card in the Class Compass Assistant. Outside the Assistant, direct the person to the build page or the Assistant to make pictures; a token alone cannot approve the charge. Pass id and either picture ids or one group (mascot-first, mascot-poses, scene, backgrounds, counters, small, illustrations, missing). ${buildWorkflow} The queue returns at once. Tell the person the pictures take a while, give them the build page, and do not poll.`,
+  readOnly: false,
+  cost: 3,
+  input: MakeRequest,
+  output: buildSummary,
+  run: async (env, { id }) => {
+    const plan = env.picturePlan;
+    if (!plan || id !== plan.id || env.ctx.user?.role !== 'admin') {
+      throw new AppError('FORBIDDEN', 'Making pictures requires an administrator’s paid confirmation card in the Class Compass Assistant. Open the build page or use the Assistant to make pictures.', { reason: 'PICTURE_CONFIRMATION_REQUIRED' });
+    }
+    const current = await buildEndpoint(env, B.getThemeBuild, { id });
+    // Fail closed if the snapshot changed while the card was waiting. Send only the IDs on the card,
+    // with the same opId on every run. Atomic version checking at enqueue would require a contract change.
+    if (current.version !== plan.version) throw new AppError('CONFLICT', 'The build changed after the card was shown. No new pictures were queued. Check the page and propose a new card if requested.', { reason: 'PICTURE_PLAN_CHANGED' });
+    return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, { id, pictures: plan.pictures, opId: plan.opId }));
+  },
+});
+
+const ChangeRequest = z.union([
+  z.strictObject({ id: buildId, texts: buildTexts }),
+  B.updateBuildPicture.input.strict().refine((x) => x.note !== undefined || x.choice !== undefined, 'Supply the extra words or a choice'),
+]);
+const themeBuildChange = handTool({
+  ...buildAccess,
+  name: 'theme_build_change',
+  description: `Changes the mascot, scene and style texts together, or changes one picture’s extra words (note) or choice (own, base, none). It does not make pictures or cost money. ${noNames}`,
+  readOnly: false,
+  input: ChangeRequest,
+  output: buildSummary,
+  run: async (env, input) => summarizeBuild(await ('texts' in input
+    ? buildEndpoint(env, B.updateThemeBuild, input)
+    : buildEndpoint(env, B.updateBuildPicture, input))),
+});
+
+const saveIssue = T.ThemeReport.shape.errors.element.pick({ code: true, path: true, message: true });
+const safeIssue = ({ code, path, message }: z.infer<typeof saveIssue>) => ({ code, path: withoutAssetRefs(path), message: withoutAssetRefs(message) });
+const themeBuildSave = handTool({
+  ...buildAccess,
+  name: 'theme_build_save',
+  description: 'After an administrator has reviewed the pictures, saves the build as a draft on Admin → Themes and returns its validation report. If there are problems, nothing is saved. You cannot see the pictures. Never publishes or assigns a theme; an administrator publishes on the page.',
+  readOnly: false,
+  input: B.saveThemeBuild.input,
+  output: buildLink.extend({ saved: z.boolean(), report: z.object({ ok: z.boolean(), errors: z.array(saveIssue), warnings: z.array(saveIssue) }) }),
+  run: async (env, { id }) => {
+    const { theme, report } = await buildEndpoint(env, B.saveThemeBuild, { id });
+    return { ...buildIdentity(id), saved: theme !== null, report: { ok: report.ok, errors: report.errors.map(safeIssue), warnings: report.warnings.map(safeIssue) } };
+  },
+});
+
+export const HAND_WRITTEN_TOOLS: readonly HandTool[] = [
+  classOverview, studentSummary, createGoalPreset, createSentenceStarter, classroomCommand,
+  themeSchema, validateTheme, previewTheme, importThemeDraft, exportTheme,
+  themeBuildStart, themeBuildStatus, themeBuildMake, themeBuildChange, themeBuildSave,
+];

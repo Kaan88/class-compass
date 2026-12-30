@@ -175,7 +175,7 @@ export async function answerCall(a: AgentEnv, ctx: RequestContext, input: z.infe
       const tool = call.tool;
       const toolCtx: RequestContext = { ...ctx, actor: { type: 'mcp', id: user.id, role: user.role, tokenId: `${ASSISTANT_VIA}${chat.id}` }, mcp: null };
       const resolved = resolveAttachmentArgs(ctx.db, chat.id, tool.name, call.call.arguments);
-      const r = resolved.ok ? await runAssistantTool({ app: a.app, ctx: toolCtx }, tool, resolved.args, p) : { content: resolved.content, isError: true, untrusted: false };
+      const r = resolved.ok ? await runAssistantTool({ app: a.app, ctx: toolCtx, picturePlan: call.call.picturePlan }, tool, resolved.args, p) : { content: resolved.content, isError: true, untrusted: false };
       tx(ctx.db, () => appendMessage(ctx.db, chat.id, ctx.now(), { role: 'tool', toolCallId: call.call.id, toolName: tool.name, content: r.content, isError: r.isError, untrusted: r.untrusted, privacy: p.mode }));
     } else if (input.approve) {
       tx(ctx.db, () =>

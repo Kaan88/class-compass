@@ -25,6 +25,7 @@ import { DECO_LEVELS } from '../../src/shared/themePackage/slots.ts';
 import { COLOR_TOKENS, SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
+import { BUILD_ID, BUILD_TEXTS, BUILD_TOOLS, mockThemeBuildEndpoints } from '../theme-build-fixture.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 import { CUSTOM_CUES, CUSTOM_SOUNDS, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
 
@@ -44,7 +45,52 @@ beforeAll(async () => {
   await teacher.init();
   await admin.init();
 });
-afterAll(async () => env.app.close());
+afterAll(async () => {
+  try {
+    await setAi(school.admin, { mcpEnabled: false });
+  } finally {
+    await env.app.close();
+  }
+});
+
+describe('S62 theme-build tools (THM-10, THM-11)', () => {
+  it('lists and allows only administrators with themes:write; a token cannot approve a paid card', async () => {
+    const without = new Mcp(env, (await makeToken(school.admin, { scopes: ['school:read'], name: 'No theme writes' })).secret);
+    const draftingTeacher = new Mcp(env, (await makeToken(school.teacherA, { scopes: ['themes:draft'], name: 'Drafts only' })).secret);
+    await without.init();
+    await draftingTeacher.init();
+    const names = async (c: Mcp) => ((await c.rpc('tools/list')).result.tools as Array<{ name: string }>).map((t) => t.name).filter((n) => n.startsWith('theme_build_'));
+    expect(await names(admin)).toEqual(BUILD_TOOLS);
+    expect(await names(without)).toEqual([]);
+    expect(await names(draftingTeacher)).toEqual([]);
+    for (const name of BUILD_TOOLS) {
+      expect((await without.call(name)).text).toContain('SCOPE_NOT_GRANTED');
+      expect((await draftingTeacher.call(name)).text).toContain('ROLE_MISMATCH');
+    }
+    expect((await admin.call('theme_build_make', { id: BUILD_ID, group: 'mascot-first' })).text).toContain('PICTURE_CONFIRMATION_REQUIRED');
+  });
+
+  it('checks the package before starting and explains a blocked name without repeating it', async () => {
+    const fakeBuild = mockThemeBuildEndpoints();
+    try {
+      const badPackage = await admin.call('theme_build_start', { package: '{}', texts: BUILD_TEXTS });
+      expect(badPackage.text).toContain('validation error');
+      expect(fakeBuild.create).not.toHaveBeenCalled();
+      const r = await admin.call('theme_build_start', { package: example('harbour'), texts: { ...BUILD_TEXTS, mascot: 'Fictionalname the fox' } });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain('NAME_IN_PROMPT');
+      expect(r.text).toContain('children, staff, classes or the school');
+      expect(r.text).not.toContain('Fictionalname');
+      expect(fakeBuild.create).toHaveBeenCalledTimes(1);
+      fakeBuild.setNotReady('notTested');
+      const list = await admin.call('theme_build_status');
+      expect(list.isError, list.text).toBe(false);
+      expect(list.data.notReady).toContain('has not passed Test pictures');
+    } finally {
+      fakeBuild.restore();
+    }
+  });
+});
 
 describe('theme examples as resources (D-164)', () => {
   it('lists and reads every docs/examples package', async () => {

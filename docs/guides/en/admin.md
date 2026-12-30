@@ -223,6 +223,19 @@ A theme sets the colours, letters, shapes, mascot, pictures, sounds and celebrat
 
 A theme can come as a **picture bundle (.cctheme)** or a **recolour (.json)**. A picture bundle can bring its own static pictures. A recolour changes colours, letters, shapes, frames, movement and sounds but uses the built-in theme's pictures. Neither format can run a program or fetch a picture from another site.
 
+### Making a theme with pictures
+
+On **Admin → Themes**, start a build with a checked recolour package and describe the mascot, scene and style.
+Or ask **Admin → Assistant**, for example, “Make a theme about a fox in an autumn forest.” The Assistant
+designs the colours, frame and sounds and asks before making a batch. The school pays for each picture.
+Start with the idle mascot. Use **Look at the pictures** to review it before asking for the other poses,
+the scene and the rest; the Assistant cannot see the pictures. Save as a draft on the build page.
+Preview and publish it yourself on **Admin → Themes**.
+
+The school's tested picture provider receives the descriptions, the colours and, when needed, pictures
+made in the same build. It never receives names, uploads or school data. Do not put names of children,
+staff, classes or the school in the descriptions.
+
 **Import and publish a picture bundle**
 
 1. Choose a `.cctheme` file under **Import a theme**. Choose **A new theme**, or choose the matching key to replace, and press **Import as draft**. A replacement leaves the published revision in place. If the bundle is refused, the check result names the problem and the picture slot when applicable.

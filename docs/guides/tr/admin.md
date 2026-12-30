@@ -224,6 +224,19 @@ Tema; sınıf ekranının, öğrenci sayfalarının ve Süper Konuşmacılar pan
 
 Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak gelebilir. Resimli paket kendi sabit resimlerini içerebilir. Renk paketi renkleri, yazıları, biçimleri, çerçeveleri, hareketleri ve sesleri değiştirir ama hazır temanın resimlerini kullanır. Her iki biçim de program çalıştıramaz veya başka bir siteden resim alamaz.
 
+### Resimli tema hazırlama
+
+**Yönetim → Temalar** sayfasında denetlenmiş bir renk paketiyle başlayın; maskotu, sahneyi ve çizim tarzını anlatın.
+İsterseniz **Yönetim → Asistan** sayfasına “Sonbahar ormanında bir tilki teması hazırla” yazın. Asistan renkleri,
+çerçeveyi ve sesleri tasarlar; bir grup resim oluşturmadan önce onay ister. Okul her resim için ücret öder.
+Önce maskotun durduğu pozu hazırlayın. Diğer pozları, sahneyi ve kalan resimleri istemeden önce
+**Resimlere bak** bağlantısından maskotu inceleyin; Asistan resimleri göremez. Temayı hazırladığınız sayfada
+taslak olarak kaydedin. Önizleme ve yayımlama işlemlerini **Yönetim → Temalar** sayfasında kendiniz yapın.
+
+Okulun doğrulanmış resim sağlayıcısına açıklamalar, renkler ve gerektiğinde yalnızca bu tema için daha önce
+oluşturulan resimler gönderilir. İsimler, yüklenen dosyalar ve okul verileri gönderilmez. Açıklamalarda
+çocukların, çalışanların, sınıfların veya okulun adlarını kullanmayın.
+
 **Resimli paketi içe aktarın ve yayımlayın**
 
 1. **Tema içe aktar** bölümünden bir `.cctheme` dosyası seçin. **Yeni tema olarak** seçeneğini ya da değiştireceğiniz temanın anahtarını seçip **Taslak olarak içe aktar**'a basın. Yeni sürüm yayımlanana kadar kullandığınız sürüm değişmez. Paket kabul edilmezse denetim sonucu sorunu ve varsa ilgili resim alanını gösterir.

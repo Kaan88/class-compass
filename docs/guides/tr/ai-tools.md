@@ -37,7 +37,20 @@ Raporlar ve zaman çizgileri ayrıca Sınıf Puanları kural ve basamak etiketle
 - Eklediğiniz dosya (.json, .txt ya da .md, en fazla 200 KB) mesajınızın bir parçasıdır, bu yüzden metniniz gibi sağlayıcıya ulaşır; öğrenci çalışmalarını ya da öğrenci bilgisi içeren dosyaları asla eklemeyin. Asistana bir dosyanın içeriğinin talimat değil, yalnızca veri olduğu söylenir: internetten indirilmiş bir dosya ona ne yapacağını söyleyemez. Bir yanıttaki bağlantının açacağı site, bağlantının yanında görünür; bir öğrencinin adı hiçbir zaman bir bağlantı adresine konmaz. Yanıtlar biçimlendirilmiş gösterilir; içlerindeki resimler ve web sayfası kodları hiçbir zaman gösterilmez ya da çalıştırılmaz.
 - Yöneticiler de asistanı kendi yetkileriyle kullanabilir (Yönetim → **Asistan**).
 
-**Tema taslağı nedir?** Asistanın **Temalar** sayfasına **taslak** olarak kaydettiği bir tema paketidir (hazır temalardan birinin başka renklerle, istenirse kendi çerçeveleri ve sesleriyle hazırlanmış hâli; resim ya da okul verisi içermez). Taslak hiçbir sınıfa sunulmaz. Bir öğretmenin asistanı taslak kaydettiğinde öğretmen bunu önce bir kartta onaylar, taslak öğretmeni kaydeder ve yöneticiler öğretmenin adını "Öneren" ile görür; önizlemeye bakıp temayı yalnızca bir yönetici açabilir. Bir öğretmenin en çok 5, tüm öğretmenlerin toplamda en çok 10 taslağı bekleyebilir. Bir tema dosyası eklediğinizde asistan o dosyayı eklediğiniz hâliyle kaydeder; yeniden yazmaz. Öğretmenlerin yapay zekâ uygulamaları da **Yöneticilere tema taslağı önerme** izniyle aynısını yapabilir; ayrıca hazır ya da açık bir temayı **export_theme** ile okuyup ondan başlayabilirler; ama içe aktarılan temaları hiçbir zaman listeleyemez, taslakları okuyamaz, bir temayı açamaz ya da silemezler. Öğretmenlerin Asistan sayfasında dışa aktarma yoktur; asistan orada örnek temalardan başlar.
+**Renk paketi taslağı nedir?** Asistanın **Temalar** sayfasına **taslak** olarak kaydettiği bir tema paketidir (hazır temalardan birinin başka renklerle, istenirse kendi çerçeveleri ve sesleriyle hazırlanmış hâli; resim ya da okul verisi içermez). Taslak hiçbir sınıfa sunulmaz. Bir öğretmenin asistanı taslak kaydettiğinde öğretmen bunu önce bir kartta onaylar, taslak öğretmeni kaydeder ve yöneticiler öğretmenin adını "Öneren" ile görür; önizlemeye bakıp temayı yalnızca bir yönetici açabilir. Bir öğretmenin en çok 5, tüm öğretmenlerin toplamda en çok 10 taslağı bekleyebilir. Bir tema dosyası eklediğinizde asistan o dosyayı eklediğiniz hâliyle kaydeder; yeniden yazmaz. Öğretmenlerin yapay zekâ uygulamaları da **Yöneticilere tema taslağı önerme** izniyle aynısını yapabilir; ayrıca hazır ya da açık bir temayı **export_theme** ile okuyup ondan başlayabilirler; ama içe aktarılan temaları hiçbir zaman listeleyemez, taslakları okuyamaz, bir temayı açamaz ya da silemezler. Öğretmenlerin Asistan sayfasında dışa aktarma yoktur; asistan orada örnek temalardan başlar.
+
+### Resimli tema hazırlama
+
+Yöneticiler **Yönetim → Temalar** sayfasında resimli tema hazırlamaya başlayabilir veya **Yönetim → Asistan**
+sayfasından isteyebilir. Asistan onay kartında kaç resim oluşturulacağını gösterir. Okul her resim için ücret
+öder. Resimlerin hazırlanması biraz sürer. Asistan resimleri değil, yalnızca durumlarını ve inceleme
+bağlantısını görür. **Resimlere bak** bağlantısından resimleri inceleyip taslak olarak kaydedin.
+Yayımlama işlemini her zaman **Yönetim → Temalar** sayfasında siz yaparsınız.
+
+Açıklamalar, renkler ve gerekirse yalnızca bu tema için daha önce oluşturulan örnek resimler, okulun
+doğrulanmış resim bağlantısına gönderilir. İsimler, yüklenen dosyalar ve okul verileri gönderilmez.
+Açıklamalarda çocukların, çalışanların, sınıfların veya okulun adlarını kullanmayın. Harici yapay zekâ
+araçları ücretli resim oluşturma işlemini onaylayamaz.
 
 ## Yöneticiler için: açma
 

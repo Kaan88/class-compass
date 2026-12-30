@@ -1016,6 +1016,13 @@ function MessageItem({
               onAnswer={(yes) => onAnswer(message.id, c.id, yes)}
             />
           )}
+          {c.themeBuildPath ? (
+            <div className="cc-assistant__card">
+              <a className={buttonClass("secondary", "small")} href={c.themeBuildPath} data-testid="assistant-theme-build-link">
+                {t("assistantChat.card.lookAtPictures")}
+              </a>
+            </div>
+          ) : null}
           {/* A theme the model shows or offers to save: the same preview as Admin → Themes (owner 2026-11-12). */}
           {c.theme ? (
             <ChatThemePreview chatId={chatId} messageId={message.id} callId={c.id} />
@@ -1164,6 +1171,11 @@ function ChangeCard({
       ) : null}
       {c.state === "pending" ? (
         <>
+          {c.pictureCount !== undefined ? (
+            <p style={{ margin: 0 }} data-testid="assistant-picture-cost">
+              {t(c.pictureCount === 1 ? "assistantChat.card.pictureCostOne" : "assistantChat.card.pictureCost", { count: c.pictureCount })}
+            </p>
+          ) : null}
           <p style={{ margin: 0 }}>{t("assistantChat.card.question")}</p>
           <div className="cc-row">
             <Button

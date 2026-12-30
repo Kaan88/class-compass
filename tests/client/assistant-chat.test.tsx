@@ -111,6 +111,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('S62 theme-build cards (THM-10)', () => {
+  it.each([
+    ['en', '3 pictures will be made. The school pays for each picture.', 'Look at the pictures'],
+    ['tr', '3 resim oluşturulacak. Okul her resim için ücret öder.', 'Resimlere bak'],
+  ] as const)('shows the server count and review link in %s', async (locale, cost, link) => {
+    const path = '/admin/themes?build=test-fox';
+    const current = detail();
+    const msg = current.messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [
+        { ...pendingCall, id: 'build-start', tool: 'theme_build_start', state: 'approved', failed: false, themeBuildPath: path },
+        { ...pendingCall, id: 'build-make', tool: 'theme_build_make', pictureCount: 3 },
+      ],
+    }] });
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />, locale);
+    expect((await screen.findByTestId('assistant-picture-cost')).textContent).toBe(cost);
+    expect(screen.getByRole('link', { name: link }).getAttribute('href')).toBe(path);
+  });
+});
+
 describe('assistant page (S19b, D-180)', () => {
   it('is a lazy "Today" page of the teacher menu with its own label in both languages', () => {
     const page = assistantChatClientManifest.teacherPages![0]!;

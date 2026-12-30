@@ -10,6 +10,7 @@ export const THEMING_HEADINGS = {
   palette: '## Palette and contrast',
   packages: '## Recolour packages',
   sound: '## Sound',
+  pictures: '## Making a theme with pictures',
   celebrations: '## Celebrations',
 } as const;
 
@@ -19,7 +20,8 @@ export const THEMING_PARTS = {
   engine: [H.frames, H.palette],
   palette: [H.palette, H.packages],
   packages: [H.packages, H.sound],
-  sound: [H.sound, H.celebrations],
+  sound: [H.sound, H.pictures],
+  pictures: [H.pictures, H.celebrations],
 } as const;
 export type ThemingPart = keyof typeof THEMING_PARTS;
 export const THEMING_PART_NAMES = Object.keys(THEMING_PARTS) as [ThemingPart, ...ThemingPart[]];
