@@ -597,7 +597,7 @@ export function startLesson(ctx: RequestContext, p: P<'lesson.start'>, meta: Com
   const attendanceKept = applyStartAttendance(ctx, context.id, cls, today, p, meta.opId, false);
   // Module start steps after attendance, so they see who is in the room (S14b, D-149).
   const notes = runStartSteps(ctx, row, p.steps, { resumed: false, opId: meta.opId });
-  audit(ctx.db, ctx.actor, { action: 'lesson.start', entity: 'lesson', entityId: row.id, after: { contextId: context.id, localDate: today, routine: routine.templateId, stages: routine.stages.length, ...(startTopics.dropped.length ? { droppedTopics: startTopics.dropped } : {}) }, opId: meta.opId }, now);
+  audit(ctx.db, ctx.actor, { action: 'lesson.start', entity: 'lesson', entityId: row.id, after: { contextId: context.id, localDate: today, routine: routine.templateId, stages: routine.stages.length, attendanceOn: isModuleEnabled(ctx.db, context.id, 'attendance'), ...(startTopics.dropped.length ? { droppedTopics: startTopics.dropped } : {}) }, opId: meta.opId }, now);
   return { started: true, lessonId: row.id, attendanceKept, ...notes };
 }
 

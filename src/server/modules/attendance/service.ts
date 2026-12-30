@@ -64,6 +64,8 @@ export interface AttendanceChange {
   /** Set for a lesson-only exception, null for daily attendance. */
   lessonId: string | null;
   status: AttendanceStatus | null;
+  /** Set only when a lesson cancellation restores a previous daily mark. */
+  cancelledStartStatus?: AttendanceStatus;
 }
 export type AttendanceListener = (ctx: RequestContext, change: AttendanceChange) => void;
 const attendanceListeners: AttendanceListener[] = [];
@@ -150,7 +152,7 @@ export function restoreDailyCore(ctx: RequestContext, current: DailyRowDb, befor
     ctx.db.update(attendanceDaily).set({ classId: before.classId, status: before.status, note: before.note, recordedBy: before.recordedBy, updatedAt: before.updatedAt }).where(eq(attendanceDaily.id, current.id)).run();
     audit(ctx.db, ctx.actor, { action: 'attendance.set_daily', entity: 'attendance_daily', entityId: current.id, before: was, after: { ...base, classId: before.classId, status: before.status, note: before.note, recordedBy: before.recordedBy, recordedAt: before.updatedAt }, opId }, now);
   }
-  notifyAttendance(ctx, { classId: before?.classId ?? current.classId, date: current.localDate, studentId: current.studentId, lessonId: null, status: before?.status ?? null });
+  notifyAttendance(ctx, { classId: before?.classId ?? current.classId, date: current.localDate, studentId: current.studentId, lessonId: null, status: before?.status ?? null, cancelledStartStatus: current.status });
 }
 
 /** Set (or clear) a lesson-only exception (ATT-2). Audited. Must run inside a transaction. */

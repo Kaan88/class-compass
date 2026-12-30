@@ -6,8 +6,7 @@ import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { AttendanceStatus } from '../../../domain/attendance.ts';
 import { attendanceDaily, attendanceLessonExceptions, auditEvents, lessons, users } from '../../db/schema.ts';
 import { requireUser } from '../../lib/context.ts';
-import { attendanceKept, auditColumns, auditSeq, startSeq, type LessonCancelRule } from '../lessons/cancelRules.ts';
-import { isModuleEnabled } from '../school/modules.ts';
+import { attendanceKept, auditColumns, auditSeq, startAttendanceUse, type LessonCancelRule } from '../lessons/cancelRules.ts';
 import { rosterRowsOn } from '../students/service.ts';
 import { restoreDailyCore } from './service.ts';
 
@@ -21,12 +20,15 @@ export const attendanceCancel: LessonCancelRule = {
   undo: (ctx, lesson, opId) => {
     const db = ctx.db;
     const day = db.select().from(lessons).where(and(eq(lessons.classId, lesson.classId), eq(lessons.localDate, lesson.localDate))).all()
-      .map((l) => ({ ...l, seq: startSeq(db, l.id) }));
+      .map((l) => {
+        const start = startAttendanceUse(db, l.id);
+        return { ...l, seq: start?.seq, attendanceOn: start?.attendanceOff !== 1 };
+      });
     const here = day.find((l) => l.id === lesson.id)!;
     const later = (a: typeof here, b: typeof here) => a.seq !== undefined && b.seq !== undefined ? a.seq > b.seq : a.startedAt > b.startedAt;
     const cancelled = new Map(day.filter((l) => l.status === 'cancelled').map((l) => [l.id, l]));
     // A real later lesson is a fence even if it didn't write a mark. A cancelled one is not a fence.
-    const used = day.filter((l) => l.status !== 'cancelled' && isModuleEnabled(db, l.contextId, 'attendance'));
+    const used = day.filter((l) => l.status !== 'cancelled' && l.attendanceOn);
     const candidates = [...cancelled.values()].filter((l) => !later(l, here));
     const candidateIds = new Set(candidates.map((l) => l.id));
     const starts = db.select({ id: auditEvents.entityId, opId: auditEvents.opId }).from(auditEvents)

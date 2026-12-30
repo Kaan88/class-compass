@@ -16,6 +16,7 @@ export const secretLessonState: LessonStateContributor = {
 };
 
 export function registerSecretRoutes(app: FastifyInstance, deps: AppDeps) {
+  svc.purgeCancelledSelections(deps.db);
   route(app, deps, C.lessonSecret, (ctx, input) => svc.lessonSecret(ctx, input.lessonId));
   route(app, deps, C.lessonFillInSecret, (ctx, input) => svc.fillInSecret(ctx, input.lessonId));
   route(app, deps, C.getSecretSettings, (ctx, input) => svc.getSettings(ctx, input.contextId));

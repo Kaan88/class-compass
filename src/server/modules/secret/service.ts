@@ -15,7 +15,7 @@
  * Replays stay stable without it: a replayed command returns its stored result and a lesson has
  * one live round. Counted:
  * sealed (live), revealed and unrevealed_abandoned (D-010). Not counted: withdrawn_absent,
- * withdrawn_redraw and withdrawn_cancelled (the lesson was cancelled, D-360): the student never had the turn.
+ * withdrawn_redraw and legacy withdrawn_cancelled: the student never had the turn (D-360).
  */
 import { and, asc, eq, getTableName, inArray, isNull, ne } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -251,12 +251,18 @@ export function onAttendanceChange(ctx: RequestContext, ch: AttendanceChange): v
     const sel = ctx.db
       .select()
       .from(secretSelections)
-      .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.studentId, ch.studentId), eq(secretSelections.status, 'sealed')))
+      .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.studentId, ch.studentId)))
       .get();
     if (!sel) continue;
     const attendanceOn = isModuleEnabled(ctx.db, lesson.contextId, 'attendance');
     const me = rosterWithAttendance(ctx.db, lesson.classId, lesson.localDate, lesson.id, attendanceOn).find((s) => s.id === ch.studentId);
-    if (me && !isAway(me.effective)) continue;
+    if (me && !isAway(me.effective)) {
+      if (attendanceOn && me.exception === null && ch.cancelledStartStatus && isAway(ch.cancelledStartStatus) && sel.status === 'withdrawn_absent') {
+        restoreWithdrawnSelection(ctx, sel);
+      }
+      continue;
+    }
+    if (sel.status !== 'sealed') continue;
     const now = ctx.now();
     ctx.db.update(secretSelections).set({ status: 'withdrawn_absent', updatedAt: now }).where(eq(secretSelections.id, sel.id)).run();
     // Never the same student twice in one round: anyone already in it (in any status) is excluded.
@@ -267,6 +273,22 @@ export function onAttendanceChange(ctx: RequestContext, ch: AttendanceChange): v
       ctx.db.insert(secretSelections).values({ id: newId(), roundId: round.id, contextId: round.contextId, studentId: next, status: 'sealed', replacedSelectionId: sel.id, outcome: null, note: null, celebration: false, selectedAt: now, updatedAt: now, outcomeBy: null }).run();
     }
   }
+}
+
+/** Restore the slot, not a new draw. Later replacements in this slot existed only because of the withdrawal. */
+function restoreWithdrawnSelection(ctx: RequestContext, original: SelectionRow): void {
+  const replacements = ctx.db.select({ id: secretSelections.id, parent: secretSelections.replacedSelectionId })
+    .from(secretSelections).where(eq(secretSelections.roundId, original.roundId)).all();
+  const descendants = new Set<string>([original.id]);
+  let pending = [original.id];
+  while (pending.length) {
+    const next = replacements.filter((s) => s.parent && pending.includes(s.parent) && !descendants.has(s.id)).map((s) => s.id);
+    next.forEach((id) => descendants.add(id));
+    pending = next;
+  }
+  descendants.delete(original.id);
+  if (descendants.size) ctx.db.delete(secretSelections).where(inArray(secretSelections.id, [...descendants])).run();
+  ctx.db.update(secretSelections).set({ status: 'sealed', updatedAt: ctx.now() }).where(eq(secretSelections.id, original.id)).run();
 }
 
 // ---------------------------------------------------------------- reveal and outcomes
@@ -525,22 +547,25 @@ export function onLessonClose(ctx: RequestContext, lesson: LessonRow, outcome: '
 }
 
 /**
- * Cancelling a lesson (D-360). A round that was revealed rules it out: the class saw the names. A sealed round does not and
- * says nothing: it is withdrawn, so it is no turn in the rotation and no round in the history. The audit row holds counts
- * only (SEC-3).
+ * Remove the identities of all never-revealed draws of cancelled lessons, including earlier redraws
+ * and replacements. With no lesson id, repair cancellations stored before this rule (D-360).
  */
+export function purgeCancelledSelections(db: Db, lessonId?: string): void {
+  const cancelledRounds = db.select({ id: secretRounds.id }).from(secretRounds)
+    .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
+    .where(and(eq(lessons.status, 'cancelled'), isNull(secretRounds.revealedAt), lessonId ? eq(lessons.id, lessonId) : undefined));
+  db.delete(secretSelections).where(inArray(secretSelections.roundId, cancelledRounds)).run();
+}
+
+/** A reveal blocks cancellation. Unrevealed draws leave counts only in the audit (D-360, SEC-3). */
 export const secretCancel: LessonCancelRule = {
   blockedBy: (db, lesson) => (liveRound(db, lesson.id)?.revealedAt ? ['secretStudents'] : []),
   undo: (ctx, lesson, opId) => {
+    purgeCancelledSelections(ctx.db, lesson.id);
     const round = liveRound(ctx.db, lesson.id);
     if (!round) return { rounds: 0 };
     const now = ctx.now();
     ctx.db.update(secretRounds).set({ status: 'withdrawn', withdrawnAt: now }).where(eq(secretRounds.id, round.id)).run();
-    ctx.db
-      .update(secretSelections)
-      .set({ status: 'withdrawn_cancelled', updatedAt: now })
-      .where(and(eq(secretSelections.roundId, round.id), eq(secretSelections.status, 'sealed')))
-      .run();
     audit(ctx.db, ctx.actor, { action: 'secret.withdraw_cancelled', entity: 'secret_round', entityId: round.id, after: roundAudit(round), opId }, now);
     return { rounds: 1 };
   },
@@ -650,7 +675,8 @@ export function exportableSelections(db: Db, studentId?: string): { rows: Array<
     .select({ s: secretSelections, revealedAt: secretRounds.revealedAt })
     .from(secretSelections)
     .innerJoin(secretRounds, eq(secretRounds.id, secretSelections.roundId))
-    .where(studentId ? eq(secretSelections.studentId, studentId) : undefined)
+    .innerJoin(lessons, eq(lessons.id, secretRounds.lessonId))
+    .where(and(ne(lessons.status, 'cancelled'), studentId ? eq(secretSelections.studentId, studentId) : undefined))
     .orderBy(asc(secretSelections.selectedAt))
     .all();
   const shown = all.filter((r) => r.revealedAt !== null);

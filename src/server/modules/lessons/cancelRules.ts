@@ -72,9 +72,17 @@ export const auditSeq = sql<number>`audit_events.rowid`;
 export const auditColumns = { ...getTableColumns(auditEvents), seq: auditSeq };
 export type OrderedAudit = typeof auditEvents.$inferSelect & { seq: number };
 
+const isStartAudit = (lessonId: string) =>
+  and(eq(auditEvents.entity, 'lesson'), eq(auditEvents.entityId, lessonId), eq(auditEvents.action, 'lesson.start'));
+
 /** Where a lesson's start stands in the audit log: its own row, the last one its command wrote. */
 export const startSeq = (db: Db, lessonId: string): number | undefined =>
-  db.select({ seq: auditSeq }).from(auditEvents).where(and(eq(auditEvents.entity, 'lesson'), eq(auditEvents.entityId, lessonId), eq(auditEvents.action, 'lesson.start'))).get()?.seq;
+  db.select({ seq: auditSeq }).from(auditEvents).where(isStartAudit(lessonId)).get()?.seq;
+
+/** If a legacy start has no attendance flag, keep the mark rather than guess that nobody saw it. */
+export const startAttendanceUse = (db: Db, lessonId: string) =>
+  db.select({ seq: auditSeq, attendanceOff: sql<number | null>`json_type(${auditEvents.afterJson}, '$.attendanceOn') = 'false'` })
+    .from(auditEvents).where(isStartAudit(lessonId)).get();
 
 /**
  * "Written after this lesson started", by the order of the rows, never by their time: a server clock that was set back

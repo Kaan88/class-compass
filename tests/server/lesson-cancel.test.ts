@@ -6,8 +6,10 @@
  * Test clock: Monday 2026-11-09 10:00 Europe/Istanbul. Fictional names only.
  */
 import { getTableColumns, getTableName, is, Table } from 'drizzle-orm';
+import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { v7 } from 'uuid';
+import { buildApp } from '../../src/server/app.ts';
 import * as schema from '../../src/server/db/schema.ts';
 import { notify } from '../../src/server/lib/notify.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
@@ -271,6 +273,15 @@ describe('attendance goes back to what it was (ATT-2, ACC-9)', () => {
     expect((await cancel(mine)).result.attendanceKept).toBe(4);
     expect(Object.keys(daily())).toHaveLength(4);
     expect(row(again).status).toBe('active');
+  });
+
+  it.each([true, false])('uses attendance at the later start, not the current switch (B5, started on: %s)', async (enabled) => {
+    await ok(s.teacherB.put(`/api/teacher/contexts/${mathsA}/modules/attendance`, { enabled }));
+    const mine = await start({ othersPresent: true });
+    await start({}, s.teacherB, mathsA);
+    await ok(s.teacherB.put(`/api/teacher/contexts/${mathsA}/modules/attendance`, { enabled: !enabled }));
+    expect((await cancel(mine)).result.attendanceKept).toBe(enabled ? 4 : 0);
+    expect(Object.keys(daily())).toHaveLength(enabled ? 4 : 0);
   });
 
   it('goes back when the only later lesson of the class was cancelled too', async () => {
@@ -647,7 +658,7 @@ describe('a Secret Student draw is no turn, and nobody learns of it (SEC-2, SEC-
       await done(s.teacherA, 'secret.draw', { contextId: A(), lessonId });
       await cancel(lessonId);
     }
-    expect(q('select distinct status from secret_selections')).toEqual([{ status: 'withdrawn_cancelled' }]);
+    expect(q('select * from secret_selections')).toEqual([]);
     expect(q('select distinct status, revealed_at from secret_rounds')).toEqual([{ status: 'withdrawn', revealed_at: null }]);
     // Two real draws of two now reach all four children once: no cancelled turn was counted.
     for (let i = 0; i < 2; i++) {
@@ -657,6 +668,70 @@ describe('a Secret Student draw is no turn, and nobody learns of it (SEC-2, SEC-
       env.clock.advance(MIN);
     }
     expect(q("select student_id, count(*) n from secret_selections where status = 'revealed' group by student_id").map((r) => r.n)).toEqual([1, 1, 1, 1]);
+  });
+
+  it('silently restores the original slot in a colleague’s running round when the mistaken absence is undone (B4)', async () => {
+    await ok(s.teacherB.put(`/api/teacher/contexts/${mathsA}/secret/settings`, { count: 1 }));
+    const theirs = await start({ othersPresent: true }, s.teacherB, mathsA);
+    const ref = { contextId: mathsA, lessonId: theirs };
+    const { roundId } = await done(s.teacherB, 'secret.draw', ref);
+    const slots = () => q('select id, student_id, status, replaced_selection_id from secret_selections where round_id = ?', roundId);
+    const before = slots();
+    const original = before[0]!.student_id;
+    const url = `/api/classroom/lessons/${theirs}/secret`;
+    const publicBefore = await ok(s.teacherB.get(url));
+    const mine = await start({ attendance: [{ studentId: original, status: 'absent' }] });
+    expect(slots()).toContainEqual(expect.objectContaining({ student_id: original, status: 'withdrawn_absent' }));
+    expect(slots()).toContainEqual(expect.objectContaining({ status: 'sealed', replaced_selection_id: before[0]!.id }));
+    expect((await cancel(mine)).result.attendanceKept).toBe(0);
+    expect(slots()).toEqual(before);
+    expect(await ok(s.teacherB.get(url))).toEqual(publicBefore);
+    await done(s.teacherB, 'secret.reveal', ref);
+    expect((await ok(s.teacherB.get(url))).reveal).toMatchObject({ selections: [{ student: { id: original } }], absent: [] });
+  });
+
+  it.each([false, true])('takes back imported students after absent replacement and redraw (BC2, legacy: %s)', async (legacy) => {
+    const list = '8410 Leyla Duru\n8420 Kerem Demir\n8430 Elif Güner';
+    const batch = await ok(s.teacherA.post('/api/import/batches', { classId: s.c3a.id, text: list }));
+    const imported = await ok(s.teacherA.post(`/api/import/batches/${batch.id}/commit`, {}));
+    expect(imported.counts.added).toBe(3);
+    const importedIds = q('select id from students where student_number in (?, ?, ?)', '8410', '8420', '8430').map((r) => r.id);
+    await ok(s.teacherA.put(`/api/teacher/contexts/${A()}/secret/settings`, { count: 1 }));
+    // Only imported children can be picked.
+    const lessonId = await start({ othersPresent: true, attendance: kids.map((studentId) => ({ studentId, status: 'absent' })) });
+    const ref = { contextId: A(), lessonId };
+    const { roundId } = await done(s.teacherA, 'secret.draw', ref);
+    const picked = q('select student_id from secret_selections where round_id = ?', roundId)[0]!.student_id;
+    expect(importedIds).toContain(picked);
+    await done(s.teacherA, 'attendance.setLessonException', { ...ref, studentId: picked, status: 'absent' });
+    await done(s.teacherA, 'attendance.setLessonException', { ...ref, studentId: picked, status: null });
+    await done(s.teacherA, 'secret.redraw', { ...ref, confirm: true });
+    const selections = env.db.select().from(schema.secretSelections).all();
+    expect(selections.map((r) => r.status).sort()).toEqual(['sealed', 'withdrawn_absent', 'withdrawn_redraw']);
+    expect((await cancel(lessonId)).ok).toBe(true);
+    if (legacy) {
+      env.db.insert(schema.secretSelections).values(selections.map((r) => ({ ...r, status: r.status === 'sealed' ? 'withdrawn_cancelled' as const : r.status }))).onConflictDoNothing().run();
+    } else {
+      expect(q('select * from secret_selections')).toEqual([]);
+    }
+    // Even before legacy cleanup, the personal export count must not identify who was drawn.
+    const { token } = await ok(s.admin.post(`/api/admin/students/${picked}/export`, {}));
+    const download = await env.app.inject({ url: `/api/admin/exports/${token}`, headers: { cookie: [...s.admin.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    const zip = await JSZip.loadAsync(download.rawPayload);
+    expect(zip.file('tables/secret_selections.csv')).toBeNull();
+    expect(JSON.parse((await zip.file('manifest.json')!.async('string'))).secretStudentChoicesNotRevealed).toBe(0);
+    if (legacy) {
+      const restart = await buildApp(env.deps);
+      await restart.close();
+    }
+    expect(q('select * from secret_selections')).toEqual([]);
+    expect((await ok(s.teacherA.get(`/api/teacher/contexts/${A()}/secret/history`))).rounds).toEqual([]);
+    expect(JSON.stringify(q("select after_json, before_json from audit_events where entity = 'secret_round'"))).not.toContain(picked);
+    const undone = await ok(s.teacherA.post(`/api/import/batches/${batch.id}/revert`, { confirm: true }));
+    expect(undone.rows.map((r: { revertOutcome: string }) => r.revertOutcome)).toEqual(['removed', 'removed', 'removed']);
+    expect(q('select id from students where student_number in (?, ?, ?)', '8410', '8420', '8430')).toEqual([]);
+    const again = await ok(s.teacherB.post('/api/import/batches', { classId: s.c3b.id, text: list }));
+    expect((await ok(s.teacherB.post(`/api/import/batches/${again.id}/commit`, {}))).counts.added).toBe(3);
   });
 
   it('the screen and the ETag offer the cancel the same with and without a draw, and the audit rows name nobody', async () => {
@@ -672,10 +747,10 @@ describe('a Secret Student draw is no turn, and nobody learns of it (SEC-2, SEC-
     await done(s.teacherA, 'attendance.setLessonException', { contextId: A(), lessonId, studentId: kids[0], status: 'late' });
     expect(await part()).toBe(LESSON_CANCEL_BLOCKS.map((b) => (b === 'attendance' ? '1' : '0')).join(''));
     await done(s.teacherA, 'attendance.setLessonException', { contextId: A(), lessonId, studentId: kids[0], status: null });
-    const r = await cancel(lessonId);
-    expect(Object.keys(r.result).sort()).toEqual(['attendanceKept', 'cancelled', 'lessonId']);
     const chosen = q('select student_id from secret_selections').map((x) => x.student_id as string);
     expect(chosen.length).toBeGreaterThan(0);
+    const r = await cancel(lessonId);
+    expect(Object.keys(r.result).sort()).toEqual(['attendanceKept', 'cancelled', 'lessonId']);
     const audits = q("select after_json, before_json from audit_events where action in ('lesson.cancel', 'secret.withdraw_cancelled')");
     expect(audits).toHaveLength(2);
     for (const id of chosen) expect(JSON.stringify(audits)).not.toContain(id);
