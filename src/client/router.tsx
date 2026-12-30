@@ -188,7 +188,10 @@ const adminThemes = createRoute({
   getParentRoute: () => adminRoute,
   path: 'themes',
   // `?draft=<key>` opens that theme's preview (S56h, D-351: the theme approval email and notice link here).
-  validateSearch: (s: Record<string, unknown>): { draft?: string | undefined } => ({ draft: typeof s.draft === 'string' ? s.draft : undefined }),
+  validateSearch: (s: Record<string, unknown>): { draft?: string | undefined; build?: string | undefined } => ({
+    draft: typeof s.draft === 'string' ? s.draft : undefined,
+    build: typeof s.build === 'string' && s.build.length <= 64 ? s.build : undefined,
+  }),
   component: ThemesPage,
 });
 const adminAiTools = createRoute({ getParentRoute: () => adminRoute, path: 'ai-tools', component: AiToolsAdminPage });

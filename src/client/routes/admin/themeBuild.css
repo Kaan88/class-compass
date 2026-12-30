@@ -1,0 +1,58 @@
+.cc-theme-build {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cc-theme-build .cc-btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cc-theme-build-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--cc-area-gap);
+  align-items: start;
+}
+
+.cc-theme-build .cc-field,
+.cc-theme-build .cc-input,
+.cc-theme-build .cc-select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.cc-theme-build-image {
+  display: grid;
+  place-items: center;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-sm);
+}
+
+.cc-theme-build-image img {
+  display: block;
+  inline-size: 100%;
+  block-size: 8rem;
+  object-fit: contain;
+}
+
+.cc-theme-build-prompt > summary {
+  align-content: center;
+  min-block-size: var(--cc-touch);
+  cursor: pointer;
+}
+
+.cc-theme-build-prompt pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 0;
+}
+
+.cc-theme-build-rights {
+  min-block-size: var(--cc-touch);
+  display: flex;
+  align-items: center;
+  gap: var(--cc-area-row-gap);
+}
