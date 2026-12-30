@@ -246,14 +246,15 @@ describe('long theme work in one answer (S62, D-347)', () => {
         expect(r.body.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual([request]);
         expect(r.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(i * count);
       }
-      // Try a new message with an empty summary so we can inspect the entire history after the limit.
+      // A new message can compact that finished turn, even if the summary is empty.
       const next = script(fake, [(body) => body.tools ? { text: 'We can continue.' } : {}]);
       expect(endOf(await ask('Continue.', chat.id))).toMatchObject({ end: 'complete', reason: null });
       const history = next.at(-1)!.body.messages;
-      const calls = history.flatMap((m: any) => (m.tool_calls ?? []).map((c: any) => c.id));
-      const results = history.filter((m: any) => m.role === 'tool').map((m: any) => m.tool_call_id);
+      expect(history.filter((m: any) => m.role !== 'system').map((m: any) => m.content)).toEqual(['Continue.']);
+      const stored = env.db.select().from(assistantMessages).where(eq(assistantMessages.chatId, chat.id)).all();
+      const calls = stored.flatMap((m) => (m.toolCallsJson ?? []).map((c) => c.id));
       expect(calls).toHaveLength(seen.length * count);
-      expect(results).toEqual(calls);
+      expect(stored.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual(calls);
     });
   });
 
@@ -328,6 +329,26 @@ describe('long theme work in one answer (S62, D-347)', () => {
     });
   });
 
+  it('keeps the exact unfinished package with an empty summary but does not resend the old turn', async () => {
+    const old = { ...ASSISTANT_TUNING };
+    Object.assign(ASSISTANT_TUNING, { compactAtTokens: 100, keepRecentTokens: 20 });
+    try {
+      await withAssistant(async () => {
+        const chat = await newChat();
+        const design = themeWith('draft-exact-owl', 'Exact Owl');
+        script(fake, [() => ({ calls: [{ name: 'validate_theme', args: { package: design } }] }), () => ({ text: 'The design is ready to revise.' })]);
+        await ask('Work on a theme design.', chat.id);
+        const seen = script(fake, [(body) => body.tools ? { text: 'I can revise it.' } : {}]);
+        await ask('Revise the design.', chat.id);
+        const final = seen.at(-1)!.body.messages;
+        expect(final[0].content).toContain(JSON.stringify({ package: design }));
+        expect(final.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual(['Revise the design.']);
+      });
+    } finally {
+      Object.assign(ASSISTANT_TUNING, old);
+    }
+  });
+
   it('tries an empty summary only once per answer even when the model calls several tools', async () => {
     const old = { ...ASSISTANT_TUNING };
     Object.assign(ASSISTANT_TUNING, { compactAtTokens: 100, keepRecentTokens: 20 });
@@ -342,7 +363,9 @@ describe('long theme work in one answer (S62, D-347)', () => {
         expect(seen.filter((r) => !r.body.tools)).toHaveLength(1);
         const replies = seen.filter((r) => r.body.tools);
         expect(replies).toHaveLength(3);
-        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'user')).toHaveLength(2);
+        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'user')).toHaveLength(1);
+        expect(replies.at(-1)!.body.messages.some((m: any) => m.content?.includes('An earlier message.'))).toBe(false);
+        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(2);
       });
     } finally {
       Object.assign(ASSISTANT_TUNING, old);

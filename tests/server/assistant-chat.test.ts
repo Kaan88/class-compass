@@ -478,7 +478,7 @@ describe('long chats, retention, export, erasure and the list', () => {
     }
   });
 
-  it('audit review 6 (blocked replies): a summary the provider blocks leaves the chat uncompacted, the messages are answered and the summary tokens count', async () => {
+  it('audit review 6 (blocked replies): a blocked summary drops the oversized prefix, the messages remain visible and the summary tokens count', async () => {
     const old = { ...ASSISTANT_TUNING };
     ASSISTANT_TUNING.compactAtTokens = 100;
     ASSISTANT_TUNING.keepRecentTokens = 120;
@@ -501,7 +501,7 @@ describe('long chats, retention, export, erasure and the list', () => {
         const summaries = seen.filter((r) => !r.body.tools);
         expect(summaries.length).toBeGreaterThan(0);
         const d = await detail(t, chat.id);
-        expect(d.compacted).toBe(false);
+        expect(d.compacted).toBe(true);
         expect(d.messages).toHaveLength(4);
         // Every request reported 100 input tokens; the blocked summaries count too.
         expect(tokens() - before).toBe(100 * seen.length);
