@@ -2,35 +2,45 @@
  * The Super Speakers board (S12, SSP-2/3/8): a full-screen 16:9 page for a classroom or hall screen,
  * readable from the back of the room, with no scrolling at 1920×1080 or 1280×720.
  *
- * - Top 3 places of the current week (dense ranks, full name + class, avatar, points); the first place
- *   is the largest, in the centre. Ties share a place and EVERY tied student is shown: a crowded place
- *   switches to a compact list and its text shrinks until it fits (D-133). Empty places keep the
- *   placeholder style; with no points at all the friendly placeholder message is shown (both messages
- *   can be changed by the administrator). Students with 0 points never appear.
- * - Class totals: every participating class, including 0, as bars with the number (never colour only);
- *   many classes are spread over up to four columns with a smaller font, so rows never overlap.
+ * - Layout D, the festival podium (D-365): three plinths with a name plate each, drawn on a fixed canvas (1920×1080, or
+ *   an upright one) that `board.css` scales to the screen. Top 3 places of the week: dense ranks, full name, class,
+ *   avatar, points. Ties share a place and EVERY tied student is shown: a few large names at a time, in pages that
+ *   change every 12 s without animation. A shared first place gets a large panel, with places 2 and 3 beside it.
+ *   Empty places keep the placeholder style; with no points at all the friendly placeholder message is shown (both
+ *   messages can be changed by the administrator). Students with 0 points never appear.
+ * - Class totals: every participating class, including 0, as tiles with the number and a bar (never colour only),
+ *   in pages when there are many.
  * - Live: Server-Sent Events signal a new board version; the board refetches (conditional GET). When
  *   the stream is down it reconnects with backoff and polls every 10 s meanwhile (D-134).
  * - A gentle single-play theme motion on a podium change (reduced motion respected); the theme's
  *   celebration and sounds only when the administrator turned board sound on (default off).
  * - The mouse pointer hides after a few seconds without movement.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
+import { boardShape, classPages, namesPerPage, pageAt, spreadPages, type BoardShape } from '../../domain/boardPages.ts';
 import { board as boardEndpoint, exchangeBoardLink, type Board, type BoardPlace } from '../../shared/contracts/superSpeakers.ts';
 import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
+import { AA, blendHex, pairContrast } from '../../shared/themePackage/contrast.ts';
+import { drawsAt, SLOTS } from '../../shared/themePackage/slots.ts';
+import type { ThemeColors } from '../../shared/themePackage/tokens.ts';
 import { ApiError, call, callConditional } from '../lib/api.ts';
 import { useAudience } from '../lib/audience.ts';
 import { setDisplay } from '../lib/display.ts';
 import { I18nProvider, useI18n } from '../lib/i18n.tsx';
 import { readTestSignal } from '../lib/testSignal.ts';
 import { celebrate, CelebrationLayer } from '../themes/Celebration.tsx';
-import { useThemeMotion } from '../themes/index.tsx';
+import { isTrustedPictureUrl } from '../themes/css.ts';
+import { slotPicture, useDecoLevel, useTheme, useThemeMotion } from '../themes/index.tsx';
 import { ThemeScene } from '../themes/Scene.tsx';
-import { ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
+import { Mascot, ThemeBackdrop, ThemeIllustration } from '../ui/Mascot.tsx';
+import { OutlineLayers, useOutline } from '../ui/OutlineFrame.tsx';
 import { Avatar } from '../ui/Students.tsx';
+import './board.css';
 
 /** Fallback polling while the event stream is down (D-134). */
 export const BOARD_POLL_MS = 10_000;
+/** How long one page of tied names or class totals stays (D-365). */
+export const BOARD_PAGE_MS = 12_000;
 const CURSOR_IDLE_MS = 3_000;
 const BOARD_EVENTS_URL = '/api/board/events';
 
@@ -122,31 +132,23 @@ function useBoardMessage(text: Board['messages']['placeholder'], fallback: 'spea
 const MIN_FIT = 0.2;
 
 /**
- * Shrinks the text of `ref` (through `--cc-fit`) until its content fits its box without scrolling,
- * and again when the window size changes. Every tied name stays on the board (D-133). `fine` then looks for the
- * largest size between the last two steps (a crowded place, where a whole step is worth a pixel or two).
+ * Shrinks the text of `ref` (through `--cc-fit`) until its content fits its box and every `data-fit` line fits its
+ * own width, and again when the window changes. The pages of a shared place lie on top of each other in one box, so
+ * they are fitted together: a name keeps its size from page to page.
  */
-export function useFitText(ref: RefObject<HTMLElement | null>, key: string, fine = false) {
+export function useFitText(ref: RefObject<HTMLElement | null>, key: string) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fits = (scale: number) => {
       el.style.setProperty('--cc-fit', scale.toFixed(3));
-      return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+      if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) return false;
+      return [...el.querySelectorAll<HTMLElement>('[data-fit]')].every((line) => line.scrollWidth <= line.clientWidth + 1);
     };
+    // From the largest down in small steps, never by halving: names wrap, so a size can fit where a smaller one does not.
     const fit = () => {
       let scale = 1;
-      let tooBig = 1;
-      let ok = fits(scale);
-      while (!ok && scale > MIN_FIT) {
-        tooBig = scale;
-        scale = Math.max(MIN_FIT, scale * 0.88);
-        ok = fits(scale);
-      }
-      if (!fine || !ok || scale === 1) return;
-      // From the largest down, never by halving: the names wrap, so a size can fit where a smaller one does not.
-      for (let size = tooBig * 0.99; size > scale; size *= 0.99) if (fits(size)) return;
-      fits(scale);
+      while (!fits(scale) && scale > MIN_FIT) scale = Math.max(MIN_FIT, scale * 0.97);
     };
     fit();
     let live = true;
@@ -159,89 +161,189 @@ export function useFitText(ref: RefObject<HTMLElement | null>, key: string, fine
       live = false;
       window.removeEventListener('resize', fit);
     };
-  }, [ref, key, fine]);
+  }, [ref, key]);
 }
 
-/**
- * How a place lays out its names: one big card; two or three names still big, one under the other
- * ('few'); four to six in a list with small avatars ('many'); more in a compact flowing list ('crowd').
- */
-export const placeDensity = (count: number) => (count <= 1 ? undefined : count <= 3 ? 'few' : count <= 6 ? 'many' : 'crowd');
+const subscribeResize = (fn: () => void) => {
+  window.addEventListener('resize', fn);
+  return () => window.removeEventListener('resize', fn);
+};
+const shapeNow = () => boardShape(window.innerWidth, window.innerHeight);
+const useBoardShape = (): BoardShape => useSyncExternalStore(subscribeResize, shapeNow, () => 'wide');
 
-function PlaceCard({ place, slot, changed, waiting }: { place: BoardPlace | undefined; slot: 1 | 2 | 3; changed: boolean; waiting: string }) {
+/**
+ * Counts the pages on, one step every `BOARD_PAGE_MS`. It is never set back when the board changes: in a busy break
+ * points arrive all the time, and the later pages would never be seen.
+ */
+function usePageTick(): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), BOARD_PAGE_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return tick;
+}
+
+/** "1 / 7" under pages of names or classes; nothing for a single page. */
+function PageMark({ page, pages }: { page: number; pages: number }) {
   const { t } = useI18n();
-  const motion = useThemeMotion('threshold', changed);
-  const names = useRef<HTMLUListElement>(null);
-  useFitText(names, place ? place.students.map((s) => s.id).join(',') : '', placeDensity(place?.students.length ?? 0) === 'crowd');
-  if (!place) {
-    return (
-      <li className={`cc-board__place cc-board__place--${slot} cc-board__place--empty`} data-testid={`board-place-${slot}`} data-empty="yes" data-cc-solid="">
-        <span className="cc-board__rank" aria-label={t('speakers.board.placeLabel', { rank: slot })}>
-          {slot}
-        </span>
-        <p className="cc-board__waiting">{waiting}</p>
-      </li>
-    );
-  }
-  const density = placeDensity(place.students.length);
+  if (pages <= 1) return null;
   return (
-    <li className={`cc-board__place cc-board__place--${slot} ${motion.className ?? ''}`} style={motion.style} data-testid={`board-place-${slot}`} data-many={density ? 'yes' : undefined} data-density={density} data-cc-solid="">
-      <span className="cc-board__rank" aria-label={t('speakers.board.placeLabel', { rank: place.rank })}>
-        {place.rank}
+    <p className="cc-board__page" role="img" aria-label={t('speakers.board.page', { page: page + 1, pages })} data-testid="board-page">
+      {page + 1} / {pages}
+    </p>
+  );
+}
+
+/** "128 points" with the number large: the words around it stay as each language orders them. */
+function Points({ count }: { count: number }) {
+  const { t } = useI18n();
+  const text = t('speakers.board.points', { count });
+  const [, before = '', number = '', after = ''] = /^(\D*)(\d[\d.,]*)(.*)$/su.exec(text) ?? [text, text];
+  return (
+    <p className="cc-board__points">
+      {before}
+      <b>{number}</b>
+      {after}
+    </p>
+  );
+}
+
+/** How much of a decoration colour the plinths of places 2 and 3 carry. */
+const PLINTH_TINT = { 2: { token: 'deco-2', share: 0.28 }, 3: { token: 'deco-1', share: 0.18 } } as const;
+/**
+ * The tint of a plinth, or 0 where the points on it would lose their contrast: `accent-text` is checked against
+ * `accent-strong` in every theme, but not against a mix with a decoration colour (a recolour may have any).
+ */
+export function plinthTint(colors: ThemeColors, slot: 2 | 3): number {
+  const { token, share } = PLINTH_TINT[slot];
+  return pairContrast(colors['accent-text'], blendHex(colors[token], share, colors['accent-strong'])) >= AA ? share : 0;
+}
+
+function PlaceCard({ place, slot, tick, shape, changed, waiting }: { place: BoardPlace | undefined; slot: 1 | 2 | 3; tick: number; shape: BoardShape; changed: boolean; waiting: string }) {
+  const { t } = useI18n();
+  const theme = useTheme();
+  const level = useDecoLevel();
+  const outline = useOutline();
+  const motion = useThemeMotion('threshold', changed);
+  const names = useRef<HTMLDivElement>(null);
+  const students = place?.students ?? [];
+  const tied = students.length > 1;
+  const panel = tied && slot === 1;
+  const pages = spreadPages(students, namesPerPage(shape, panel));
+  const shown = pageAt(tick, pages.length);
+  useFitText(names, `${shape}|${theme.key}|${students.map((s) => s.id).join(',')}`);
+  const rank = place?.rank ?? slot;
+  const tint = slot === 1 ? undefined : ({ '--cc-plinth-tint': `${plinthTint(theme.colors, slot) * 100}%` } as CSSProperties);
+  return (
+    <li
+      className={['cc-board__place', `cc-board__place--${slot}`, motion.className].filter(Boolean).join(' ')}
+      style={{ ...tint, ...motion.style }}
+      data-testid={`board-place-${slot}`}
+      data-empty={place ? undefined : 'yes'}
+      data-tied={tied ? 'yes' : undefined}
+      data-panel={panel ? 'yes' : undefined}
+      data-cc-solid=""
+    >
+      <span className="cc-board__plinth" aria-hidden="true" />
+      <span className="cc-board__rank" role="img" aria-label={t('speakers.board.placeLabel', { rank })}>
+        {rank}
       </span>
-      <ul className="cc-board__names" ref={names} data-count={place.students.length}>
-        {place.students.map((s) => (
-          <li key={s.id} className="cc-board__student">
-            <Avatar name={s.fullName} hue={s.avatarHue} initials={s.initials} spec={s.avatar} pictureUrl={s.pictureUrl} size="lg" />
-            <span className="cc-board__who">
-              <span className="cc-board__name">{s.fullName}</span>
-              <span className="cc-board__class">{s.className}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="cc-board__points">{t('speakers.board.points', { count: place.points })}</p>
+      <div className="cc-board__plate" data-cc-framed={outline && place && !panel ? '' : undefined}>
+        {outline && place && !panel ? <OutlineLayers outline={outline} trim accent={outline.cornerAccent ? slotPicture(theme, 'frame.cornerAccent', level) : null} /> : null}
+        <div className="cc-board__names" ref={names} data-count={students.length}>
+          {place ? (
+            pages.map((page, i) => (
+              <ul key={page[0]!.id} className="cc-board__names-page" data-shown={i === shown ? 'yes' : 'no'} data-size={page.length}>
+                {page.map((s) => (
+                  <li key={s.id} className="cc-board__student">
+                    <Avatar name={s.fullName} hue={s.avatarHue} initials={s.initials} spec={s.avatar} pictureUrl={s.pictureUrl} size="lg" />
+                    <span className="cc-board__who">
+                      <span className="cc-board__name" data-fit="">
+                        {s.fullName}
+                      </span>
+                      <span className="cc-board__class">{s.className}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ))
+          ) : (
+            <p className="cc-board__waiting" data-fit="">
+              {waiting}
+            </p>
+          )}
+        </div>
+      </div>
+      {place ? <Points count={place.points} /> : null}
+      <PageMark page={shown} pages={pages.length} />
     </li>
   );
 }
 
-/**
- * Columns and rows of the class totals panel: one column up to 12 classes, then up to 18 rows per
- * column (at most four columns; a school with more classes gets smaller rows, never overlapping ones).
- */
-export function classGrid(count: number): { columns: number; rows: number } {
-  const columns = count <= 12 ? 1 : Math.min(4, Math.ceil(count / 18));
-  return { columns, rows: Math.max(6, Math.ceil(count / columns)) };
-}
-
-function ClassTotals({ classes }: { classes: Board['classes'] }) {
+function ClassTotals({ classes, tick, shape }: { classes: Board['classes']; tick: number; shape: BoardShape }) {
   const { t } = useI18n();
   const max = Math.max(1, ...classes.map((c) => c.points));
-  const grid = classGrid(classes.length);
+  const { pages, columns, rows, long } = classPages(classes, shape);
+  const shown = pageAt(tick, pages.length);
   return (
-    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-cc-solid="">
-      <h2 id="board-classes-title" className="cc-board__subtitle">
-        {t('speakers.board.classTotals')}
-      </h2>
-      <ol className="cc-board__bars" data-columns={String(grid.columns)} style={{ '--cc-board-rows': String(grid.rows), '--cc-board-columns': String(grid.columns) } as CSSProperties}>
-        {classes.map((c) => (
-          <li key={c.classId} className="cc-board__bar-row">
-            <span className="cc-board__bar-name">{c.name}</span>
-            <span className="cc-board__bar-track" aria-hidden="true">
-              <span className="cc-board__bar" style={{ width: `${(c.points / max) * 100}%` }} />
-            </span>
-            <span className="cc-board__bar-value">{c.points}</span>
-          </li>
+    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-rows={rows} data-long={long ? 'yes' : undefined} data-cc-solid="" style={{ '--cc-board-columns': String(columns) } as CSSProperties}>
+      <div className="cc-board__classes-head">
+        <h2 id="board-classes-title" className="cc-board__subtitle">
+          {t('speakers.board.classTotals')}
+        </h2>
+        <PageMark page={shown} pages={pages.length} />
+      </div>
+      <div className="cc-board__tiles">
+        {pages.map((page, i) => (
+          <ol key={page[0]!.classId} className="cc-board__tiles-page" data-shown={i === shown ? 'yes' : 'no'}>
+            {page.map((c) => (
+              <li key={c.classId} className="cc-board__tile">
+                <span className="cc-board__tile-name">{c.name}</span>
+                <span className="cc-board__tile-value">{c.points}</span>
+                <span className="cc-board__bar-track" aria-hidden="true">
+                  <span className="cc-board__bar" style={{ width: `${(c.points / max) * 100}%` }} />
+                </span>
+              </li>
+            ))}
+          </ol>
         ))}
-      </ol>
+      </div>
     </section>
   );
 }
 
-/** Column widths of the podium (2nd, 1st, 3rd): a crowded place gets more room. */
-export function podiumColumns(places: readonly Pick<BoardPlace, 'students'>[]): string {
-  const weight = (i: number, base: number) => base * (placeDensity(places[i]?.students.length ?? 0) === 'crowd' ? 1.7 : 1);
-  return `${weight(1, 1)}fr ${weight(0, 1.25)}fr ${weight(2, 1)}fr`;
+const FLAGS = [
+  [74, 72, 24],
+  [167, 104, 15],
+  [264, 125, 7],
+  [365, 126, -8],
+  [467, 98, -19],
+  [558, 58, -26],
+] as const;
+
+/** Bunting, the cheering mascot and three small pictures of the theme, from Balanced on. Decoration only: no words, nothing moves. */
+function Festival() {
+  const theme = useTheme();
+  const level = useDecoLevel();
+  if (!drawsAt('balanced', level)) return null;
+  const sprites = drawsAt(SLOTS['ambient.sprites'].level, level) ? (theme.pictures['ambient.sprites'] ?? []).filter(isTrustedPictureUrl).slice(0, 3) : [];
+  return (
+    <div className="cc-board__festival" aria-hidden="true">
+      <svg className="cc-board__bunting" viewBox="0 0 1920 240" preserveAspectRatio="none" focusable="false">
+        <path className="cc-board__cord" d="M-30 18Q315 239 668 -15M1252 -15Q1603 239 1950 18" />
+        {([1, -1] as const).flatMap((side) =>
+          FLAGS.map(([x, y, turn], i) => <path key={`${side}${x}`} className="cc-board__flag" data-colour={i % 3} transform={`translate(${side === 1 ? x : 1920 - x} ${y}) rotate(${side * turn})`} d="M-23 -5H23L19 44 0 33 -19 44Z" />),
+        )}
+      </svg>
+      <div className="cc-board__mascot">
+        <Mascot pose="cheer" size={180} />
+      </div>
+      {sprites.map((src, i) => (
+        <img key={src} className="cc-board__sprite" data-at={i} src={src} alt="" decoding="async" draggable={false} />
+      ))}
+    </div>
+  );
 }
 
 const podiumKey = (b: Board) => b.places.map((p) => `${p.rank}:${p.points}:${p.students.map((s) => s.id).join(',')}`).join('|');
@@ -266,32 +368,44 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const placeholder = useBoardMessage(board.messages.placeholder, 'speakers.board.placeholder');
   const waiting = useBoardMessage(board.messages.waiting, 'speakers.board.waitingShort');
   const title = pickText(board.title, locale) || t('module.superSpeakers');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shape = useBoardShape();
+  const tick = usePageTick();
+  useFitText(heading, `${shape}|${title}`);
+  const at = { tick, shape, changed: changed > 0, waiting };
   return (
-    <main className="cc-board" data-testid="board" data-version={board.version}>
-      <header className="cc-board__head" data-cc-solid="">
-        <h1 className="cc-board__title">{title}</h1>
-        <WeekRange start={board.week.start} end={board.week.end} />
-        <p className="cc-board__live" data-live={live ? 'yes' : 'no'} role="status">
-          <span className="cc-board__live-dot" aria-hidden="true" />
-          {live ? t('speakers.board.live') : t('speakers.board.reconnecting')}
-          {board.updatedAt ? <span> · {t('speakers.board.updated', { time: formatDate(board.updatedAt, locale, board.timezone, { hour: '2-digit', minute: '2-digit' }) })}</span> : null}
-        </p>
-      </header>
-      <section className="cc-board__podium-wrap" aria-label={t('speakers.board.podium')}>
-        {empty ? (
-          <div className="cc-board__placeholder" data-testid="board-placeholder">
-            <ThemeIllustration name="emptyState" width={260} />
-            <p data-cc-solid="">{placeholder}</p>
+    <main className="cc-board" data-testid="board" data-version={board.version} data-shape={shape} data-layout={(first?.students.length ?? 0) > 1 ? 'tie' : 'podium'}>
+      <div className="cc-board__canvas">
+        <Festival />
+        <header className="cc-board__head">
+          <h1 className="cc-board__title" ref={heading} data-cc-solid="">
+            {title}
+          </h1>
+          <div className="cc-board__stamp" data-cc-solid="">
+            <WeekRange start={board.week.start} end={board.week.end} />
+            <p className="cc-board__live" data-live={live ? 'yes' : 'no'} role="status">
+              <span className="cc-board__live-dot" aria-hidden="true" />
+              {live ? t('speakers.board.live') : t('speakers.board.reconnecting')}
+              {board.updatedAt ? <span> · {t('speakers.board.updated', { time: formatDate(board.updatedAt, locale, board.timezone, { hour: '2-digit', minute: '2-digit' }) })}</span> : null}
+            </p>
           </div>
-        ) : (
-          <ol className="cc-board__podium" key={changed} style={{ '--cc-podium-columns': podiumColumns(board.places) } as CSSProperties}>
-            <PlaceCard place={second} slot={2} changed={changed > 0} waiting={waiting} />
-            <PlaceCard place={first} slot={1} changed={changed > 0} waiting={waiting} />
-            <PlaceCard place={third} slot={3} changed={changed > 0} waiting={waiting} />
-          </ol>
-        )}
-      </section>
-      <ClassTotals classes={board.classes} />
+        </header>
+        <section className="cc-board__podium-wrap" aria-label={t('speakers.board.podium')}>
+          {empty ? (
+            <div className="cc-board__placeholder" data-testid="board-placeholder" data-cc-solid="">
+              <ThemeIllustration name="emptyState" width={260} />
+              <p>{placeholder}</p>
+            </div>
+          ) : (
+            <ol className="cc-board__podium" key={changed}>
+              <PlaceCard place={second} slot={2} {...at} />
+              <PlaceCard place={first} slot={1} {...at} />
+              <PlaceCard place={third} slot={3} {...at} />
+            </ol>
+          )}
+        </section>
+        <ClassTotals classes={board.classes} tick={tick} shape={shape} />
+      </div>
     </main>
   );
 }

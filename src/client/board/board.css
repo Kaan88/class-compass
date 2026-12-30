@@ -1,0 +1,1046 @@
+/*
+ * The Super Speakers hall board, layout D "festival podium" (D-365). Only the board page loads this file.
+ *
+ * Everything stands on a canvas of fixed size (1920×1080; upright 1080×1920; a phone 390×844) whose unit `--u` is one
+ * canvas pixel on this screen: the board looks the same at every size and never scrolls. `data-shape` and
+ * `data-layout` (podium, or tie when several share the first place) choose the places.
+ */
+html[data-cursor='off'],
+html[data-cursor='off'] * {
+  cursor: none;
+}
+.cc-board {
+  --u: min(calc(100vw / 1920), calc(100vh / 1080));
+  --paper: color-mix(in srgb, var(--cc-surface) 76%, var(--cc-accent-soft));
+  position: relative;
+  box-sizing: border-box;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  color: var(--cc-text);
+  font-family: var(--cc-font);
+  line-height: 1.18;
+}
+.cc-board[data-shape='portrait'] {
+  --u: min(calc(100vw / 1080), calc(100vh / 1920));
+}
+.cc-board[data-shape='phone'] {
+  --u: min(calc(100vw / 390), calc(100vh / 844));
+}
+/* The names are fitted by measuring them (useFitText): a measured size is the size itself, never a step of the
+   tiny transition the reduced-motion rule gives every property (read inside it, the old size never shrinks). */
+@media (prefers-reduced-motion: reduce) {
+  .cc-board,
+  .cc-board * {
+    transition: none !important;
+  }
+}
+.cc-board__canvas {
+  position: absolute;
+  left: calc(50% - 960 * var(--u));
+  top: calc(50% - 540 * var(--u));
+  width: calc(1920 * var(--u));
+  height: calc(1080 * var(--u));
+}
+[data-shape='portrait'] > .cc-board__canvas {
+  left: calc(50% - 540 * var(--u));
+  top: calc(50% - 960 * var(--u));
+  width: calc(1080 * var(--u));
+  height: calc(1920 * var(--u));
+}
+[data-shape='phone'] > .cc-board__canvas {
+  left: calc(50% - 195 * var(--u));
+  top: calc(50% - 422 * var(--u));
+  width: calc(390 * var(--u));
+  height: calc(844 * var(--u));
+}
+
+/* ------------------------------------------------------------------ messages without a board */
+.cc-board--message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1vh;
+  padding: 3vh 2.5vw;
+  text-align: center;
+}
+.cc-board--message > .cc-board__title {
+  font-size: clamp(1.75rem, 6vh, 6vw);
+  text-wrap: balance;
+}
+.cc-board--message > .cc-board__week {
+  font-size: clamp(1rem, 3vh, 4vw);
+}
+html[data-scene] .cc-board--message > :is(h1, p) {
+  padding: 0.8vh 1.2vw;
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface);
+}
+
+/* ------------------------------------------------------------------ heading */
+.cc-board__title {
+  margin: 0;
+  font-family: var(--cc-font-display);
+  font-weight: var(--cc-weight-display);
+  line-height: 1.1;
+}
+.cc-board__week,
+.cc-board__live {
+  margin: 0;
+}
+.cc-board__head > .cc-board__title {
+  --cc-fit: 1;
+  position: absolute;
+  top: calc(34 * var(--u));
+  left: calc(62 * var(--u));
+  box-sizing: border-box;
+  max-width: calc(1320 * var(--u));
+  overflow: hidden;
+  white-space: nowrap;
+  padding: calc(15 * var(--u)) calc(29 * var(--u)) calc(17 * var(--u));
+  font-size: calc(58 * var(--u) * var(--cc-fit));
+  color: var(--cc-accent-text);
+  background: var(--cc-accent-strong);
+  border: calc(2 * var(--u)) solid var(--cc-accent);
+  border-radius: calc(8 * var(--u));
+  box-shadow: 0 calc(5 * var(--u)) 0 var(--cc-shadow-color);
+}
+.cc-board__stamp {
+  position: absolute;
+  top: calc(34 * var(--u));
+  right: calc(62 * var(--u));
+  display: grid;
+  gap: calc(3 * var(--u));
+  padding: calc(11 * var(--u)) calc(19 * var(--u)) calc(12 * var(--u));
+  text-align: end;
+  font-size: calc(24 * var(--u));
+  font-weight: 700;
+  background: var(--cc-surface);
+  border: max(1px, calc(1 * var(--u))) solid var(--cc-border);
+  border-radius: calc(7 * var(--u));
+  box-shadow: var(--cc-shadow);
+}
+.cc-board__live {
+  font-size: calc(20 * var(--u));
+  color: var(--cc-text-muted);
+}
+.cc-board__live-dot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.62em;
+  height: 0.62em;
+  margin-inline-end: 0.4em;
+  border-radius: 50%;
+  background: var(--cc-success);
+}
+.cc-board__live[data-live='no'] .cc-board__live-dot {
+  background: transparent;
+  border: 0.16em solid var(--cc-warning);
+}
+
+/* ------------------------------------------------------------------ festival: bunting, mascot, small pictures */
+.cc-board__festival {
+  pointer-events: none;
+}
+/* As wide as the screen, also where the canvas is narrower. */
+.cc-board__bunting {
+  position: absolute;
+  top: calc(67 * var(--u));
+  left: 50%;
+  width: 100vw;
+  height: calc(235 * var(--u));
+  max-width: none;
+  transform: translateX(-50%);
+  opacity: 0.85;
+}
+.cc-board__cord {
+  fill: none;
+  stroke: var(--cc-border-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.cc-board__flag {
+  fill: var(--cc-accent);
+  stroke: var(--cc-border-strong);
+  stroke-width: 1.5;
+}
+.cc-board__flag[data-colour='1'] {
+  fill: var(--cc-deco-2);
+}
+.cc-board__flag[data-colour='2'] {
+  fill: var(--cc-deco-3);
+}
+.cc-board__mascot {
+  position: absolute;
+  left: calc(139 * var(--u));
+  top: calc(174 * var(--u));
+  width: calc(180 * var(--u));
+  height: calc(180 * var(--u));
+}
+.cc-board__mascot > .cc-mascot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.cc-board__sprite {
+  position: absolute;
+  width: calc(62 * var(--u));
+  height: calc(62 * var(--u));
+  object-fit: contain;
+}
+.cc-board__sprite[data-at='0'] {
+  left: calc(422 * var(--u));
+  top: calc(236 * var(--u));
+  transform: rotate(-12deg);
+}
+.cc-board__sprite[data-at='1'] {
+  left: calc(1460 * var(--u));
+  top: calc(267 * var(--u));
+  transform: rotate(13deg);
+}
+.cc-board__sprite[data-at='2'] {
+  left: calc(1190 * var(--u));
+  top: calc(137 * var(--u));
+  width: calc(44 * var(--u));
+  height: calc(44 * var(--u));
+}
+
+/* ------------------------------------------------------------------ podium */
+.cc-board__podium,
+.cc-board__names-page,
+.cc-board__tiles-page {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* A place: `--x`, `--y`, `--w`, `--h` are its name plate, `--rise` the plinth under it and `--lift` the room above
+   the plate for the rank and the avatar, so the marked box (`data-cc-solid`) holds everything of the place. */
+.cc-board__place {
+  --name: 86;
+  --class: 46;
+  --score: 88;
+  --unit: 34;
+  --avatar: 96;
+  --lift: 72;
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc((var(--y) - var(--lift)) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc((var(--lift) + var(--h) + var(--rise)) * var(--u));
+}
+.cc-board__place--1 {
+  --x: 668;
+  --y: 241;
+  --w: 584;
+  --h: 302;
+  --rise: 294;
+  --name: 92;
+  --score: 112;
+  --plinth: var(--cc-accent);
+}
+.cc-board__place--2 {
+  --x: 80;
+  --y: 350;
+  --w: 573;
+  --h: 288;
+  --rise: 199;
+  --plinth: color-mix(in srgb, var(--cc-deco-2) var(--cc-plinth-tint, 0%), var(--cc-accent-strong));
+}
+.cc-board__place--3 {
+  --x: 1267;
+  --y: 403;
+  --w: 573;
+  --h: 288;
+  --rise: 146;
+  --plinth: color-mix(in srgb, var(--cc-deco-1) var(--cc-plinth-tint, 0%), var(--cc-accent-strong));
+}
+.cc-board__plinth {
+  position: absolute;
+  inset: calc((var(--lift) + var(--h) * 0.86) * var(--u)) 0 0;
+  border-radius: 0 0 calc(16 * var(--u)) calc(16 * var(--u));
+  background:
+    linear-gradient(105deg, transparent 81%, var(--cc-shadow-color) 81%),
+    linear-gradient(180deg, transparent, var(--cc-shadow-color)),
+    var(--plinth);
+  box-shadow: 0 calc(12 * var(--u)) calc(15 * var(--u)) var(--cc-shadow-color);
+}
+.cc-board__plate {
+  position: absolute;
+  inset: calc(var(--lift) * var(--u)) 0 auto;
+  height: calc(var(--h) * var(--u));
+  box-sizing: border-box;
+}
+.cc-board__plate:not([data-cc-framed]) {
+  background: var(--paper);
+  border: calc(3 * var(--u)) solid var(--cc-border-strong);
+  border-radius: calc(16 * var(--u));
+}
+.cc-board__plate[data-cc-framed] > .cc-outline .cc-outline__surface {
+  background: var(--paper);
+}
+.cc-board__rank {
+  position: absolute;
+  z-index: 2;
+  top: calc((var(--lift) - 52) * var(--u));
+  left: calc(50% - 41 * var(--u));
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: calc(82 * var(--u));
+  height: calc(82 * var(--u));
+  border: calc(3 * var(--u)) solid var(--cc-surface);
+  border-radius: 50%;
+  outline: calc(2 * var(--u)) solid var(--plinth);
+  background: var(--plinth);
+  color: var(--cc-accent-text);
+  font-size: calc(52 * var(--u));
+  font-weight: 850;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The names. The pages of a shared place lie on top of each other, so they share one size (`--cc-fit`). */
+.cc-board__names {
+  --cc-fit: 1;
+  position: absolute;
+  inset: calc(38 * var(--u)) calc(16 * var(--u)) calc(18 * var(--u));
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.cc-board__names-page {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(10 * var(--u));
+}
+.cc-board__names-page[data-shown='no'],
+.cc-board__tiles-page[data-shown='no'] {
+  visibility: hidden;
+}
+.cc-board__student {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.cc-board__student .cc-avatar {
+  --cc-avatar-size: calc(var(--avatar) * var(--u));
+  flex: none;
+}
+.cc-board__who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.cc-board__name {
+  width: 100%;
+  font-size: calc(var(--name) * var(--u) * var(--cc-fit));
+  font-weight: 800;
+  line-height: 1.065;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  /* Names never break inside a word: the fitting loop shrinks the text instead. */
+  overflow-wrap: normal;
+  hyphens: none;
+}
+.cc-board__class {
+  margin-top: calc(4 * var(--u));
+  /* A long name makes the class smaller too, but less. */
+  font-size: calc(var(--class) * var(--u) * (0.4 + 0.6 * var(--cc-fit)));
+  font-weight: 740;
+  line-height: 1.06;
+  color: var(--cc-text-muted);
+  white-space: nowrap;
+}
+/* One student: the avatar stands on the plate's top edge and leaves the whole plate to the name. */
+.cc-board__place:not([data-tied]) .cc-board__student .cc-avatar {
+  position: absolute;
+  right: calc(26 * var(--u));
+  top: calc((-38 - 0.72 * var(--avatar)) * var(--u));
+}
+.cc-board__waiting {
+  align-self: center;
+  margin: 0;
+  font-size: calc(50 * var(--u) * var(--cc-fit));
+  font-weight: 700;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--cc-text-muted);
+}
+.cc-board__points {
+  position: absolute;
+  inset: calc((var(--lift) + var(--h)) * var(--u)) calc(16 * var(--u)) 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  justify-content: center;
+  margin: 0;
+  white-space: pre;
+  font-size: calc(var(--unit) * var(--u));
+  font-weight: 800;
+  line-height: 1;
+  color: var(--cc-accent-text);
+}
+.cc-board__points > b {
+  font-size: calc(var(--score) * var(--u));
+  font-weight: 850;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.cc-board__page {
+  position: absolute;
+  right: calc(18 * var(--u));
+  bottom: calc(14 * var(--u));
+  margin: 0;
+  padding: calc(5 * var(--u)) calc(12 * var(--u));
+  border-radius: 999px;
+  font-size: calc(26 * var(--u));
+  font-weight: 780;
+  line-height: 1.1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--cc-text);
+  background: var(--cc-surface);
+}
+/* A place nobody has yet. */
+.cc-board__place[data-empty] > .cc-board__plinth {
+  background: var(--cc-surface-2);
+  border: calc(3 * var(--u)) dashed var(--cc-border-strong);
+  border-top: 0;
+  box-shadow: none;
+}
+.cc-board__place[data-empty] > .cc-board__plate {
+  background: var(--cc-surface);
+  border-style: dashed;
+}
+.cc-board__place[data-empty] > .cc-board__rank {
+  background: var(--cc-surface);
+  color: var(--cc-text-muted);
+  border: calc(3 * var(--u)) dashed var(--cc-border-strong);
+  outline: 0;
+}
+
+/* Places 2 and 3 shared: two rows on the plate, each with its avatar. */
+.cc-board__place[data-tied]:not([data-panel]) {
+  --name: 50;
+  --class: 36;
+  --avatar: 70;
+}
+.cc-board__place[data-tied]:not([data-panel]) .cc-board__names-page {
+  gap: calc(14 * var(--u));
+}
+.cc-board__place[data-tied]:not([data-panel]) .cc-board__student {
+  gap: calc(14 * var(--u));
+}
+.cc-board__place[data-tied]:not([data-panel]) .cc-board__who {
+  flex-direction: row;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  text-align: start;
+}
+.cc-board__place[data-tied]:not([data-panel]) .cc-board__name {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.cc-board__place[data-tied]:not([data-panel]) .cc-board__class {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ a shared first place: the panel, and 2 and 3 beside it */
+.cc-board[data-layout='tie'] .cc-board__place:not([data-panel]) {
+  --x: 90;
+  --w: 505;
+  --h: 225;
+  --rise: 76;
+  --name: 73;
+  --class: 42;
+  --score: 54;
+  --unit: 29;
+  --avatar: 64;
+  --lift: 44;
+}
+.cc-board[data-layout='tie'] .cc-board__place--2 {
+  --y: 202;
+}
+.cc-board[data-layout='tie'] .cc-board__place--3 {
+  --y: 553;
+}
+.cc-board[data-layout='tie'] .cc-board__place[data-tied]:not([data-panel]) {
+  --name: 42;
+  --class: 32;
+  --avatar: 58;
+}
+.cc-board[data-layout='tie'] .cc-board__place:not([data-panel]) .cc-board__names {
+  inset: calc(24 * var(--u)) calc(14 * var(--u)) calc(16 * var(--u));
+}
+.cc-board[data-layout='tie'] .cc-board__place:not([data-panel], [data-tied]) .cc-board__student .cc-avatar {
+  top: calc((-24 - 0.66 * var(--avatar)) * var(--u));
+}
+.cc-board[data-layout='tie'] .cc-board__place:not([data-panel]) > .cc-board__rank {
+  top: calc((var(--lift) - 28) * var(--u));
+  left: calc(-1 * 20 * var(--u));
+  width: calc(60 * var(--u));
+  height: calc(60 * var(--u));
+  font-size: calc(38 * var(--u));
+}
+.cc-board[data-layout='tie'] .cc-board__place:not([data-panel]) > .cc-board__page {
+  right: calc(14 * var(--u));
+  bottom: calc(18 * var(--u));
+  font-size: calc(24 * var(--u));
+}
+/* The panel: `--top` is the height of the line with the rank and the points above the frame. */
+.cc-board__place[data-panel] {
+  --x: 646;
+  --y: 183;
+  --w: 1076;
+  --h: 669;
+  --rise: 0;
+  --lift: 0;
+  --top: 90;
+  --foot: 62;
+  --name: 56;
+  --class: 42;
+  --score: 78;
+  --unit: 35;
+  --avatar: 56;
+}
+.cc-board__place[data-panel] > .cc-board__plinth {
+  inset: calc(var(--top) * var(--u)) 0 0;
+  border-radius: calc(23 * var(--u));
+}
+.cc-board__place[data-panel] > .cc-board__plate {
+  inset: calc((var(--top) + 23) * var(--u)) calc(18 * var(--u)) calc(var(--foot) * var(--u));
+  height: auto;
+  background: none;
+  border: 0;
+}
+.cc-board__place[data-panel] > .cc-board__rank {
+  top: calc((var(--top) - 80) * var(--u));
+  left: calc(18 * var(--u));
+}
+.cc-board__place[data-panel] > .cc-board__points {
+  inset: 0 calc(18 * var(--u)) auto auto;
+  height: calc((var(--top) + 8) * var(--u));
+  padding: 0 calc(24 * var(--u));
+  border-radius: calc(16 * var(--u)) calc(16 * var(--u)) 0 0;
+  background: var(--plinth);
+}
+.cc-board__place[data-panel] .cc-board__names {
+  inset: 0;
+}
+.cc-board__place[data-panel] .cc-board__names-page {
+  flex-flow: row wrap;
+  align-content: center;
+  gap: calc(14 * var(--u));
+}
+/* A least height, not a fixed one: a name that needs more makes the page higher, and the fitting loop sees it. */
+.cc-board__place[data-panel] .cc-board__student {
+  box-sizing: border-box;
+  flex: 0 0 calc(50% - 7 * var(--u));
+  min-height: calc(240 * var(--u));
+  flex-direction: column;
+  gap: calc(5 * var(--u));
+  padding: calc(8 * var(--u)) calc(14 * var(--u));
+  background: var(--paper);
+  border: calc(2 * var(--u)) solid var(--cc-border-strong);
+  border-radius: calc(14 * var(--u));
+}
+.cc-board__place[data-panel] .cc-board__who {
+  flex: none;
+  width: 100%;
+}
+/* Exactly two winners: two tall cards. */
+.cc-board__place[data-panel]:has(.cc-board__names[data-count='2']) {
+  --name: 80;
+  --class: 52;
+  --avatar: 130;
+}
+.cc-board__place[data-panel] .cc-board__names[data-count='2'] .cc-board__student {
+  min-height: 100%;
+}
+.cc-board[data-layout='tie'] .cc-board__mascot {
+  left: calc(1745 * var(--u));
+  top: calc(708 * var(--u));
+  width: calc(145 * var(--u));
+  height: calc(145 * var(--u));
+}
+.cc-board[data-layout='tie'] .cc-board__sprite[data-at='0'] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ nobody has points yet */
+.cc-board__placeholder {
+  position: absolute;
+  inset: calc(240 * var(--u)) calc(360 * var(--u)) calc(260 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(26 * var(--u));
+  padding: calc(24 * var(--u)) calc(60 * var(--u));
+  background: var(--cc-surface);
+  border: calc(4 * var(--u)) dashed var(--cc-border-strong);
+  border-radius: calc(24 * var(--u));
+  text-align: center;
+}
+.cc-board__placeholder > .cc-illustration {
+  width: calc(340 * var(--u));
+  height: auto;
+}
+.cc-board__placeholder > p {
+  margin: 0;
+  font-family: var(--cc-font-display);
+  font-weight: var(--cc-weight-display);
+  font-size: calc(64 * var(--u));
+  text-wrap: balance;
+}
+
+/* ------------------------------------------------------------------ class totals */
+.cc-board__classes {
+  --tile: 45;
+  position: absolute;
+  bottom: calc(27 * var(--u));
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(var(--cc-board-columns) * 221 * var(--u));
+  max-width: calc(1760 * var(--u));
+  display: grid;
+  justify-items: center;
+  gap: calc(8 * var(--u));
+}
+.cc-board__classes[data-long] {
+  width: calc(var(--cc-board-columns) * 440 * var(--u));
+}
+.cc-board__classes[data-rows='2'] {
+  --tile: 34;
+}
+.cc-board__classes-head {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  white-space: nowrap;
+}
+.cc-board__subtitle {
+  margin: 0;
+  padding: calc(6 * var(--u)) calc(20 * var(--u)) calc(7 * var(--u));
+  border-radius: 999px;
+  font-size: calc(24 * var(--u));
+  font-weight: 700;
+  color: var(--cc-accent-text);
+  background: var(--cc-accent-strong);
+}
+.cc-board__classes-head > .cc-board__page {
+  position: static;
+  font-size: calc(24 * var(--u));
+}
+.cc-board__tiles {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cc-board__tiles-page {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(var(--cc-board-columns), minmax(0, 1fr));
+  align-content: start;
+  gap: calc(8 * var(--u)) calc(11 * var(--u));
+}
+.cc-board__tile {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(4 * var(--u)) calc(6 * var(--u));
+  padding: calc(5 * var(--u)) calc(12 * var(--u)) calc(8 * var(--u));
+  font-size: calc(var(--tile) * var(--u));
+  font-weight: 820;
+  line-height: 1.04;
+  font-variant-numeric: tabular-nums;
+  background: var(--paper);
+  border: calc(2 * var(--u)) solid var(--cc-border-strong);
+  border-radius: calc(15 * var(--u));
+  box-shadow: 0 calc(4 * var(--u)) 0 var(--cc-shadow-color);
+}
+.cc-board__tile-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* An empty track is an outline, never a filled bar: with a warm accent-soft it read as a full score (S57). The line
+   and the bar are 3:1 on the surface in every theme (border-strong and accent, checked with the tokens). */
+.cc-board__bar-track {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  height: calc(8 * var(--u));
+  min-height: 4px;
+  overflow: hidden;
+  background: var(--cc-surface);
+  border: max(1px, calc(1 * var(--u))) solid var(--cc-border-strong);
+  border-radius: 999px;
+}
+.cc-board__bar {
+  display: block;
+  height: 100%;
+  background: var(--cc-accent);
+}
+
+/* ------------------------------------------------------------------ an upright screen */
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__head {
+  position: absolute;
+  inset: calc(48 * var(--u)) calc(48 * var(--u)) auto;
+  display: grid;
+  justify-items: center;
+  gap: calc(16 * var(--u));
+}
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__head > * {
+  position: static;
+  max-width: 100%;
+}
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__stamp {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: calc(20 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__bunting {
+  top: calc(186 * var(--u));
+  height: calc(200 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__place--1 {
+  --x: 221;
+  --y: 405;
+  --w: 638;
+  --h: 326;
+  --rise: 230;
+  --name: 98;
+}
+.cc-board[data-shape='portrait'] .cc-board__place--2 {
+  --x: 46;
+  --y: 1027;
+  --w: 486;
+  --h: 306;
+  --rise: 220;
+  --name: 72;
+}
+.cc-board[data-shape='portrait'] .cc-board__place--3 {
+  --x: 551;
+  --y: 1084;
+  --w: 486;
+  --h: 306;
+  --rise: 163;
+  --name: 72;
+}
+.cc-board[data-shape='portrait'] .cc-board__place[data-tied]:not([data-panel]) {
+  --name: 46;
+  --class: 34;
+}
+.cc-board[data-shape='portrait'] .cc-board__mascot {
+  left: calc(38 * var(--u));
+  top: calc(690 * var(--u));
+  width: calc(169 * var(--u));
+  height: calc(169 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__sprite[data-at='0'] {
+  left: calc(112 * var(--u));
+  top: calc(537 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__sprite[data-at='1'] {
+  left: calc(930 * var(--u));
+  top: calc(768 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__sprite[data-at='2'] {
+  left: calc(930 * var(--u));
+  top: calc(500 * var(--u));
+}
+.cc-board[data-shape='portrait'][data-layout='tie'] .cc-board__place:not([data-panel]) {
+  --w: 472;
+  --h: 290;
+  --rise: 120;
+  --name: 70;
+  --score: 72;
+}
+.cc-board[data-shape='portrait'][data-layout='tie'] .cc-board__place--2 {
+  --x: 51;
+  --y: 1140;
+}
+.cc-board[data-shape='portrait'][data-layout='tie'] .cc-board__place--3 {
+  --x: 558;
+  --y: 1140;
+}
+.cc-board[data-shape='portrait'][data-layout='tie'] .cc-board__place[data-tied]:not([data-panel]) {
+  --name: 44;
+}
+.cc-board[data-shape='portrait'] .cc-board__place[data-panel] {
+  --x: 87;
+  --y: 330;
+  --w: 906;
+  --h: 713;
+  --rise: 0;
+  --lift: 0;
+  --name: 58;
+}
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__place[data-panel] .cc-board__student {
+  flex: 0 0 100%;
+  flex-direction: row;
+  gap: calc(20 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__place[data-panel] .cc-board__student {
+  min-height: calc(166 * var(--u));
+}
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__place[data-panel] .cc-board__who {
+  flex: 1;
+  width: auto;
+}
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__place[data-panel] .cc-board__names[data-count='2'] .cc-board__student {
+  min-height: calc(50% - 7 * var(--u));
+}
+.cc-board[data-shape='portrait'][data-layout='tie'] .cc-board__mascot {
+  display: none;
+}
+.cc-board[data-shape='portrait'] .cc-board__placeholder {
+  inset: calc(460 * var(--u)) calc(80 * var(--u)) calc(560 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__classes {
+  --tile: 45;
+  bottom: calc(44 * var(--u));
+  width: calc(960 * var(--u));
+}
+
+/* ------------------------------------------------------------------ a phone: the same board, not a miniature */
+.cc-board[data-shape='phone'] .cc-board__head {
+  inset: calc(16 * var(--u)) calc(12 * var(--u)) auto;
+  gap: calc(7 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__head > .cc-board__title {
+  padding: calc(5 * var(--u)) calc(12 * var(--u)) calc(7 * var(--u));
+  font-size: calc(30 * var(--u) * var(--cc-fit));
+  border-radius: calc(6 * var(--u));
+  box-shadow: 0 calc(3 * var(--u)) 0 var(--cc-shadow-color);
+}
+.cc-board[data-shape='phone'] .cc-board__stamp {
+  gap: calc(8 * var(--u));
+  padding: calc(4 * var(--u)) calc(8 * var(--u));
+  border-radius: calc(5 * var(--u));
+  font-size: calc(12 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__live {
+  font-size: calc(12 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__bunting {
+  top: calc(84 * var(--u));
+  height: calc(62 * var(--u));
+}
+.cc-board[data-shape='phone'] :is(.cc-board__sprite, .cc-board__mascot) {
+  display: none;
+}
+.cc-board[data-shape='phone'] .cc-board__place:not([data-panel]) {
+  --w: 302;
+  --h: 124;
+  --rise: 42;
+  --name: 32;
+  --class: 21;
+  --score: 30;
+  --unit: 16;
+  --avatar: 44;
+  --lift: 26;
+}
+.cc-board[data-shape='phone'] .cc-board__place--1 {
+  --x: 44;
+  --y: 160;
+}
+.cc-board[data-shape='phone'] .cc-board__place--2 {
+  --x: 58;
+  --y: 352;
+}
+.cc-board[data-shape='phone'] .cc-board__place--3 {
+  --x: 30;
+  --y: 544;
+}
+.cc-board[data-shape='phone'] .cc-board__plate:not([data-cc-framed]) {
+  border-width: max(1px, calc(1.5 * var(--u)));
+  border-radius: calc(10 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__plinth {
+  border-radius: 0 0 calc(9 * var(--u)) calc(9 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place > .cc-board__rank {
+  top: calc((var(--lift) - 20) * var(--u));
+  left: calc(50% - 18 * var(--u));
+  width: calc(36 * var(--u));
+  height: calc(36 * var(--u));
+  border-width: calc(2 * var(--u));
+  outline-width: calc(1 * var(--u));
+  font-size: calc(23 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place:not([data-panel]) .cc-board__names {
+  inset: calc(18 * var(--u)) calc(8 * var(--u)) calc(9 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place:not([data-panel], [data-tied]) .cc-board__student .cc-avatar {
+  right: calc(8 * var(--u));
+  top: calc(-42 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__class {
+  margin-top: calc(2 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__waiting {
+  font-size: calc(22 * var(--u) * var(--cc-fit));
+}
+.cc-board[data-shape='phone'] .cc-board__place .cc-board__page {
+  right: calc(8 * var(--u));
+  bottom: calc(8 * var(--u));
+  padding: calc(2 * var(--u)) calc(7 * var(--u));
+  font-size: calc(13 * var(--u));
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place:not([data-panel]) {
+  --x: 39;
+  --w: 312;
+  --h: 86;
+  --rise: 32;
+  --name: 26;
+  --class: 18;
+  --score: 23;
+  --unit: 14;
+  --avatar: 34;
+  --lift: 18;
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place--2 {
+  --y: 470;
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place--3 {
+  --y: 606;
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place:not([data-panel]) > .cc-board__rank {
+  top: calc((var(--lift) - 14) * var(--u));
+  left: calc(-8 * var(--u));
+  width: calc(32 * var(--u));
+  height: calc(32 * var(--u));
+  font-size: calc(20 * var(--u));
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place:not([data-panel]) > .cc-board__page {
+  right: calc(8 * var(--u));
+  bottom: calc(7 * var(--u));
+  font-size: calc(13 * var(--u));
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place:not([data-panel]) .cc-board__names {
+  inset: calc(8 * var(--u)) calc(8 * var(--u)) calc(6 * var(--u));
+}
+.cc-board[data-shape='phone'][data-layout='tie'] .cc-board__place:not([data-panel], [data-tied]) .cc-board__student .cc-avatar {
+  right: calc(8 * var(--u));
+  top: calc(-24 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] {
+  --x: 22;
+  --y: 112;
+  --w: 346;
+  --h: 332;
+  --rise: 0;
+  --lift: 0;
+  --top: 42;
+  --foot: 28;
+  --name: 26;
+  --class: 18;
+  --score: 28;
+  --unit: 15;
+  --avatar: 36;
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] > .cc-board__plinth {
+  border-radius: calc(12 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] > .cc-board__plate {
+  inset: calc((var(--top) + 9) * var(--u)) calc(9 * var(--u)) calc(var(--foot) * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] > .cc-board__rank {
+  top: calc(1 * var(--u));
+  left: calc(9 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] > .cc-board__points {
+  inset: 0 calc(9 * var(--u)) auto auto;
+  height: calc((var(--top) + 4) * var(--u));
+  padding: 0 calc(12 * var(--u));
+  border-radius: calc(9 * var(--u)) calc(9 * var(--u)) 0 0;
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] > .cc-board__page {
+  bottom: calc(5 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] .cc-board__names-page {
+  gap: calc(6 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__place[data-panel] .cc-board__student {
+  min-height: calc(80 * var(--u));
+  gap: calc(8 * var(--u));
+  padding: calc(3 * var(--u)) calc(9 * var(--u));
+  border-width: max(1px, calc(1 * var(--u)));
+  border-radius: calc(10 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__placeholder {
+  inset: calc(190 * var(--u)) calc(24 * var(--u)) calc(210 * var(--u));
+  gap: calc(16 * var(--u));
+  padding: calc(16 * var(--u));
+  border-width: calc(2 * var(--u));
+  border-radius: calc(14 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__placeholder > .cc-illustration {
+  width: calc(180 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__placeholder > p {
+  font-size: calc(30 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__classes {
+  --tile: 19;
+  bottom: calc(9 * var(--u));
+  width: calc(362 * var(--u));
+  gap: calc(4 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__subtitle {
+  padding: calc(3 * var(--u)) calc(12 * var(--u));
+  font-size: calc(13 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__classes-head {
+  gap: calc(6 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__classes-head > .cc-board__page {
+  padding: calc(2 * var(--u)) calc(7 * var(--u));
+  font-size: calc(13 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__tiles-page {
+  gap: calc(5 * var(--u));
+}
+.cc-board[data-shape='phone'] .cc-board__tile {
+  gap: calc(2 * var(--u)) calc(4 * var(--u));
+  padding: calc(3 * var(--u)) calc(7 * var(--u)) calc(4 * var(--u));
+  border-width: max(1px, calc(1 * var(--u)));
+  border-radius: calc(8 * var(--u));
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ forced colours: lines instead of fills */
+@media (forced-colors: active) {
+  .cc-board__plinth,
+  .cc-board__plate,
+  .cc-board__rank,
+  .cc-board__page,
+  .cc-board__subtitle,
+  .cc-board__place[data-panel] > .cc-board__points {
+    border: 1px solid CanvasText;
+  }
+  .cc-board__plate,
+  .cc-board__rank,
+  .cc-board__page {
+    background: Canvas;
+  }
+  /* The browser paints a plate behind each line of text here: lines need their full height. */
+  .cc-board__name {
+    line-height: 1.35;
+  }
+  .cc-board__bar {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

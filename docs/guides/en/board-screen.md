@@ -16,15 +16,15 @@ The **board** shows this week's Super Speakers on a big screen, for example in t
 3. Turn off the computer's screen saver and sleep, so the board stays on all day.
 4. If the administrator switched on **Board sound and celebration**, click once on the board: browsers play sound only after a click.
 
-The board fits 1920×1080 and 1280×720 screens without scrolling. The mouse pointer hides by itself.
+The board fits every screen without scrolling, also one that stands upright. The mouse pointer hides by itself.
 
 If your school gave Super Speakers a web address of its own (for example one that starts with `speakers.`), the board link starts with that address. When the administrator switches such an address on, open the new board link on the screen once; the old link may stop at a sign-in page ([Super Speakers guide](super-speakers.md#its-own-web-address-optional)).
 
 ## What the board shows
 
 - The title and **Week of …**. Every week starts fresh at the time the administrator set (normally Monday 00:00); earlier weeks are kept in the history.
-- **Top three of the week**: places 1 to 3, with points. Students with the same points share a place: two or three are shown almost as big as a single student, more in a list with smaller names. While nobody has points, the board says **We are waiting for our super speakers**.
-- **Class points this week**: every class taking part, including classes with 0 points.
+- **Top three of the week**: places 1 to 3, with points. Students with the same points share a place. When many share one, the board shows a few names at a time in large letters and changes them every 12 seconds; **1 / 7** says which page you see. Every student gets a turn. While nobody has points, the board says **We are waiting for our super speakers**.
+- **Class points this week**: every class taking part, including classes with 0 points. More than 16 classes take turns as well.
 - A connection sign: **Live**, or **Reconnecting…** when the network drops. The board keeps trying by itself and catches up when the connection is back; you do not need to reload it.
 
 ## If something is wrong

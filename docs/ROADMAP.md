@@ -787,7 +787,8 @@ device or the owner's look stays open until a person did it.
 **Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production is on `74067ee`; the version prepared for it is `7a5a2a02`, the last one without the S57 themes, because the production freeze has started (OPERATIONS, hotfix procedure). The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a and S58b are built on branches of their own, not on main yet.
 
 **Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
-- [ ] Hall board: names are readable from about 5 to 8 m by a reviewer's estimate, too little for a large hall; on a phone or upright screen "puan" is cut off and names get tiny; many children tied for a place are too small to read. A layout of its own, after the six themes
+- [x] Hall board: a layout of its own, the festival podium (D-365): larger names, tied names in pages instead of tiny ones, upright screens and phones (e2e: up to 40 students on a place and 50 classes on six screen sizes)
+- [ ] Hall board (D-365): seen on a real hall screen from the back of the hall; is 12 seconds a page right? (owner)
 - [ ] The owner judges by eye: the thin inner lines of Explorer and Deep Sea (paler than the mockups, as the brief's table says) and the smaller avatars on the lowest student cards (18 px, so that they cover no letters)
 - [ ] Tests for clearing waiting celebrations on a screen lock and on the hall board
 - [ ] Admin → AI tools has two buttons named after the model ("try the model", "try a picture"), which stops the guide screenshot tool there
@@ -885,7 +886,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] S57c: the Linux baselines of `classroom-football-en` (display and phone)
 - [x] S57c: the owner chose the lesson card's edge: 3 px softWave stays (2026-12-25)
 - [x] S57c: both goals stay whole in the scene on 16:9 and 4:3 screens (`sceneEdges`, D-333)
-- [ ] Hall board: with reduced motion the names of a place shared by many shrink to about 4 px, in every theme (found in S57c, see its Done note)
+- [x] Hall board: with reduced motion the names of a place shared by many shrink to about 4 px, in every theme (found in S57c, see its Done note; tested with the layout of D-365)
 - [ ] S57c: the owner signs off Football's first hall board render
 - [ ] S57c: the owner looks at Football on the classroom PC and projector ("matches or improves")
 - [x] S57d Arena (D-334; built, tested and compared with the mockups by the builder agent)
