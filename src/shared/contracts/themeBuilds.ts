@@ -35,9 +35,11 @@ export type BuildTexts = z.infer<typeof BuildTexts>;
 /**
  * `empty`: nothing yet. `queued`, `making`: a job is waiting or running. `ready`: a picture to look at.
  * `failed`: the last job failed (an earlier picture, if any, stays chosen).
+ * Failures: `cutOff`: the subject runs off the edge of the source picture. `makerChanged`: the picture connection or
+ * its model is not the confirmed one any more; nothing was sent.
  */
 export const BUILD_PICTURE_STATES = ['empty', 'queued', 'making', 'ready', 'failed'] as const;
-export const BUILD_FAILURES = ['blocked', 'provider', 'budget', 'notReady', 'unusable', 'uncertain', 'cancelled', 'keyRejected', 'rateLimited', 'badModel'] as const;
+export const BUILD_FAILURES = ['blocked', 'provider', 'budget', 'notReady', 'unusable', 'uncertain', 'cancelled', 'keyRejected', 'rateLimited', 'badModel', 'cutOff', 'makerChanged'] as const;
 /** What the theme uses for a picture: its own one, the base theme's, or nothing (plain). */
 export const BUILD_CHOICES = ['own', 'base', 'none'] as const;
 
@@ -53,6 +55,8 @@ export const BuildPicture = z.object({
   note: z.string().meta(pii('teacherText')),
   /** Exactly what is sent when this picture is made now; null for derived pictures. */
   prompt: z.string().nullable().meta(pii('teacherText')),
+  /** Whether the picture it should match (resting mascot, empty counter) goes along now; null when it needs none. */
+  reference: z.enum(['sent', 'missing']).nullable(),
   /** How often it was made. */
   attempts: z.number().int(),
 });
@@ -78,6 +82,9 @@ export type BuildPicturesLeft = z.infer<typeof BuildPicturesLeft>;
 export const picturesAvailable = ({ today, month, build }: BuildPicturesLeft) => Math.min(today, month, build);
 export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));
 
+/** Pictures that are worth making for this look: a card texture is never readable on a dark theme. */
+export const pictureOffered = (picture: string, look: { scheme: 'light' | 'dark' }) => !(picture === 'texture' && look.scheme === 'dark');
+
 export const ThemeBuild = ThemeBuildSummary.extend({
   package: PackageDto,
   texts: BuildTexts,
@@ -86,6 +93,8 @@ export const ThemeBuild = ThemeBuildSummary.extend({
   used: z.number().int(),
   limit: z.number().int(),
   left: BuildPicturesLeft,
+  /** Stands for the picture connection and model used now (opaque, not their names); null when none is ready. */
+  maker: z.string().max(64).nullable().meta(pii('none')),
   bandColor: z.string().regex(/^#[0-9a-f]{6}$/u).nullable().meta(pii('none')),
 });
 export type ThemeBuild = z.infer<typeof ThemeBuild>;
@@ -108,7 +117,8 @@ export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-b
 export const createThemeBuild = endpoint({ method: 'POST', path: '/api/admin/theme-builds', access: 'admin', input: z.object({ source: Source, texts: BuildTexts }), output: ThemeBuild });
 export const updateThemeBuild = endpoint({
   method: 'PATCH', path: '/api/admin/theme-builds/:id', access: 'admin',
-  input: Id.extend({ source: Source.optional(), texts: BuildTexts.optional() }), output: ThemeBuild,
+  // `was`: the texts the person started from; 409 `BUILD_TEXTS_CHANGED` when the stored ones differ.
+  input: Id.extend({ source: Source.optional(), texts: BuildTexts.optional(), was: BuildTexts.optional() }), output: ThemeBuild,
 });
 /** Extra words for one picture, or what the theme uses for it. */
 export const updateBuildPicture = endpoint({
@@ -118,13 +128,14 @@ export const updateBuildPicture = endpoint({
 /**
  * Queues pictures (each costs money) and answers at once; the page asks `getThemeBuild` again while `working` is over 0.
  * Derived pictures are refused (`BUILD_PICTURE_DERIVED`), one that is queued or being made is left as it is. `opId`
- * makes a repeated request harmless.
+ * makes a repeated request harmless. `version` and `maker` are those of the build the person confirmed: 409
+ * `BUILD_CHANGED`, `BUILD_MAKER_CHANGED` or `BUILD_LIMIT_CHANGED` queues nothing.
  */
 export const makeBuildPictures = endpoint({
   method: 'POST', path: '/api/admin/theme-builds/:id/make', access: 'admin',
-  input: Id.extend({ pictures: z.array(BuildPictureId).min(1).max(BUILD_PICTURES.length), opId: z.uuid(), version: z.number().int().optional() }), output: ThemeBuild,
+  input: Id.extend({ pictures: z.array(BuildPictureId).min(1).max(BUILD_PICTURES.length), opId: z.uuid(), version: z.number().int(), maker: z.string().max(64) }), output: ThemeBuild,
 });
-/** Drops the waiting jobs; the one already sent still counts. */
+/** Drops the waiting jobs; those already sent still count. */
 export const cancelBuildPictures = endpoint({ method: 'POST', path: '/api/admin/theme-builds/:id/cancel', access: 'admin', input: Id, output: ThemeBuild });
 /** Multipart, one part `file` (PNG, JPEG or WebP); `rights` is the administrator's statement about the picture. */
 export const uploadBuildPicture = endpoint({
@@ -137,10 +148,11 @@ export const themeBuildPicture = endpoint({
 });
 /**
  * Checks everything like an imported bundle and saves it as a draft on Admin → Themes (never published here).
- * With problems nothing is saved: `theme` is null and `report` says why.
+ * With problems nothing is saved: `theme` is null and `report` says why. 409 `THEME_REVISION_CHANGED` carries the
+ * stored draft's `revision`; `replace` is that number, so only the draft the person was asked about is replaced.
  */
 export const saveThemeBuild = endpoint({
-  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id.extend({ replace: z.literal(true).optional() }),
+  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id.extend({ replace: z.number().int().optional() }),
   output: z.object({ theme: CustomThemeSummary.nullable(), report: ThemeReport }),
 });
 export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });
