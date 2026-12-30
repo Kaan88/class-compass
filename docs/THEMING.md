@@ -436,8 +436,22 @@ returned. There is no CSS, markup, font, audio file, arbitrary URL or placement 
   theme's colours and pictures, not the layout of the real board (D-365). Saving a replacement does not change the public
   theme. While a replacement is pending, the published and pending revisions have separate Preview and
   Export actions. Public picture URLs use the approved content hash; admin/teacher drafts never use public URLs.
-- Version 1 recolours remain accepted: old SVG-era fields are left out with warnings. Ordinary text-only
-  Assistant tools should continue to make recolours; never send uploaded images to an AI provider.
+- Version 1 recolours remain accepted: old SVG-era fields are left out with warnings. Never send uploaded images
+  to an AI provider.
+
+### Recipe: a new theme with pictures of its own
+
+For administrators (S61, S62). When somebody asks for a **new** theme, this is meant, not a recolour.
+
+1. **Write down the idea:** who the mascot is, which place the scene shows, how it is drawn. No names of real people,
+   classes or the school.
+2. **Design the package for that idea:** every colour, letters, shapes, frame, sounds, names and descriptions. Read an
+   example for the format only; do not adjust its values.
+3. **Set `base`** to the built-in theme whose pictures disturb least: it only lends pictures until the build has its own.
+4. **Validate** the package, then start the build (`theme_build_start`, or **Start a new theme** on Admin → Themes).
+5. **Make the resting mascot first** and have a person look at it: the other poses and the illustrations copy it. Then
+   the scene, then the rest. Each picture is paid.
+6. **Save as a draft** after a person has looked at all pictures. A person publishes it.
 
 ### Recipe: a complete package
 

@@ -174,6 +174,19 @@ describe('the built-in keys and the AI tools (S58a, D-337)', () => {
     for (const word of ['sounds.overrides', '**Sounds** switch', '"overrides"', 'no sound files']) expect(text).toContain(word);
   });
 
+  it('an administrator who asks for a new theme gets a build with its own pictures, not a recolour (S62, D-347)', () => {
+    const admin = capabilityLines('admin').join(' ');
+    // The choice comes before anything about recolours, which once won over the build tools.
+    expect(admin.indexOf('A NEW THEME')).toBeGreaterThan(-1);
+    expect(admin.indexOf('A NEW THEME')).toBeLessThan(admin.indexOf('A theme package recolours'));
+    expect(admin).toContain('never deliver a recolour as a new theme');
+    expect(admin).toMatch(/new theme[^.]*theme_build_start[^.]*not import_theme_draft/u);
+    expect(admin).not.toContain('an example to start from');
+    // Teachers have no build tools: nothing may promise them pictures of their own.
+    expect(capabilityLines('teacher').join(' ')).not.toMatch(/NEW THEME|theme_build_/u);
+    const prompt = PROMPTS.find((p) => p.name === 'design_theme')!.text({ idea: 'a calm forest' });
+    expect(prompt).toMatch(/new theme with pictures of its own: design every colour/u);
+  });
   it('the theme texts of both assistants say recolour, name the six bases and explain sounds of its own (S58b)', async () => {
     const chat = assistantTools('teacher').find((t) => t.name === 'read_theming_guide')!;
     const prompt = PROMPTS.find((p) => p.name === 'design_theme')!.text({ idea: 'a calm forest' });

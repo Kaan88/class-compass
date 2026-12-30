@@ -519,7 +519,7 @@ async function buildEndpoint<I extends z.ZodType, O extends z.ZodType>(env: Tool
 const themeBuildStart = handTool({
   ...buildAccess,
   name: 'theme_build_start',
-  description: `Starts a theme build with its own pictures, without sending anything or paying for pictures. Read the theming guide parts on packages, palette and sound. Design a complete, validated recolour package for its colours, frame and sounds; pass it along with mascot, scene and style descriptions. ${noNames} ${buildWorkflow} ${THEME_GUIDE}`,
+  description: `The way to make a NEW theme: starts a theme build with its own mascot, scene and other pictures, without sending anything or paying for pictures. Use it whenever an administrator asks for a new theme; import_theme_draft only saves a recolour of an existing one. Read the theming guide parts on packages, palette and sound. Design the colours, letters, frame and sounds for the new idea and validate them as a package; do not adjust the values of an example. Its base only lends pictures until the build has its own. Pass the package along with mascot, scene and style descriptions. ${noNames} ${buildWorkflow} ${THEME_GUIDE}`,
   readOnly: false,
   input: z.object({ package: PackageInput, texts: buildTexts }),
   output: buildSummary,
