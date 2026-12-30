@@ -318,6 +318,21 @@ describe('reveal and outcomes at End Lesson (SEC-5, SEC-6, LES-3)', () => {
     expect(late.error?.reason).toBe('LESSON_ENDED');
   });
 
+  it('Celebrate alone does not overwrite a result or note recorded on another screen (B3)', async () => {
+    const lessonId = await startLesson(s.teacherA, ctxId(), { othersPresent: true });
+    await draw(lessonId);
+    const ref = { contextId: ctxId(), lessonId };
+    const revealed = await cmd(s.teacherA, 'secret.reveal', ref);
+    const { selectionId } = revealed.result.selections[0];
+    const result = { outcome: 'goal_met', note: 'Asked a question' };
+    expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref, selectionId, ...result })).ok).toBe(true);
+    const board = async () => (await ok(s.teacherA.get(`/api/classroom/lessons/${lessonId}/secret`))).reveal.selections.find((z: { selectionId: string }) => z.selectionId === selectionId);
+    const { answerRevision } = await board();
+    expect(answerRevision).toBeTruthy();
+    expect((await cmd(s.teacherA, 'secret.recordOutcome', { ...ref, selectionId, celebration: true })).ok).toBe(true);
+    expect(await board()).toMatchObject({ ...result, celebration: true, answerRevision });
+  });
+
   it('outcomes are refused before the reveal; End Lesson reveals a round that was not revealed yet', async () => {
     const lessonId = await startLesson(s.teacherA, ctxId(), { othersPresent: true });
     await draw(lessonId);

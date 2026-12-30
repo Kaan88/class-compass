@@ -17,7 +17,7 @@ import { classLabel } from '../lessons/labels.ts';
 import { patchRoster, sendLessonCommand, useLessonRoster, type RosterStudent } from '../lessons/lessonClient.ts';
 import { startStep, type ClassroomContext, type DashboardSlot, type StartStepProps, type StudentCardAddon, type StudentCardExtras } from '../types.ts';
 import { AttendanceCountsLine, AttendanceList } from './AttendanceList.tsx';
-import { startAttendanceInput, startDailyMark, type StartChoices } from './startAttendance.ts';
+import { startAttendanceInput, startChoice, startDailyMark, type StartChoices } from './startAttendance.ts';
 import { playEvent } from '../../themes/index.tsx';
 
 // ---------------------------------------------------------------- Start Lesson step
@@ -26,13 +26,13 @@ function AttendanceStartStep({ context, startDate, value: choices, onChange }: S
   const roster = useLessonRoster(context.id, null);
   const students = roster.data?.students ?? [];
   // Everyone is present by default; a status another teacher recorded today is kept (ACC-8).
-  const statusOf = (id: string): AttendanceStatus =>
-    choices[id] ?? startDailyMark(roster.data?.localDate, startDate, students.find((s) => s.id === id)?.daily ?? null) ?? 'present';
+  const dailyOf = (id: string) => startDailyMark(roster.data?.localDate, startDate, students.find((s) => s.id === id)?.daily ?? null);
+  const statusOf = (id: string): AttendanceStatus => choices[id]?.status ?? dailyOf(id) ?? 'present';
   return (
     <div className="cc-stack">
       <p className="cc-muted">{t('lesson.attendanceHint')}</p>
       <div className="cc-row">
-        <Button size="big" onPress={() => onChange(() => Object.fromEntries(students.map((s) => [s.id, 'present' as const])))}>
+        <Button size="big" onPress={() => onChange((c) => Object.fromEntries(students.map((s) => [s.id, startChoice(c[s.id], 'present', startDailyMark(roster.data?.localDate, startDate, s.daily), startDate)])))}>
           <IconCheck />
           {t('attendance.allPresent')}
         </Button>
@@ -42,7 +42,7 @@ function AttendanceStartStep({ context, startDate, value: choices, onChange }: S
       <AttendanceList
         label={t('attendance.listLabel', { cls: classLabel(context, locale) })}
         students={students.map((s) => ({ id: s.id, fullName: s.fullName, initials: s.initials, avatarHue: s.avatarHue, status: statusOf(s.id) }))}
-        onTap={(id) => onChange((c) => ({ ...c, [id]: nextStatus(statusOf(id)) }))}
+        onTap={(id) => onChange((c) => ({ ...c, [id]: startChoice(c[id], nextStatus(statusOf(id)), dailyOf(id), startDate) }))}
       />
     </div>
   );

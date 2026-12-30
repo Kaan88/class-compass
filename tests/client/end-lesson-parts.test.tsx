@@ -328,6 +328,17 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       }
     });
 
+    it('Celebrate sends only the celebration patch, even when the display has no result (B3)', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      queryClient.setQueryData(secretKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [{ ...reveal.selections[0]!, outcome: null, note: null }] } });
+      wrap(locale, <Host lesson={lesson} />);
+      fireEvent.click(within(flow()).getByRole('switch'));
+      await waitFor(() => expect(queued).toEqual([{
+        type: 'secret.recordOutcome', payload: { contextId: 'ctx-3a', lessonId: 'lesson-1', selectionId: 'sel-1', celebration: true },
+      }]));
+    });
+
     it('Finish later sends the class part with the teacher step left, also offline', async () => {
       const lesson = lessonWith(ALL);
       seed(lesson);

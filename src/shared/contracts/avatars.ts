@@ -103,8 +103,9 @@ export const PictureState = z.enum(PICTURE_STATES);
 export const StudentPictureInfo = z.object({
   state: PictureState,
   approvedUrl: z.string().nullable(),
-  pending: z.object({ sentAt: z.number(), deleteAt: z.number(), url: z.string() }).nullable(),
-  refused: z.object({ reason: RefusalReason, at: z.number() }).nullable(),
+  approvedId: Id.optional(),
+  pending: z.object({ id: Id, sentAt: z.number(), deleteAt: z.number(), url: z.string() }).nullable(),
+  refused: z.object({ id: Id, reason: RefusalReason, at: z.number() }).nullable(),
 });
 export type StudentPictureInfo = z.infer<typeof StudentPictureInfo>;
 
@@ -205,7 +206,7 @@ export const studentRemovePicture = endpoint({
   method: 'DELETE',
   path: '/api/student/avatar-picture',
   access: 'student',
-  input: z.object({ which: z.enum(['pending', 'refused', 'approved']) }),
+  input: z.object({ pictureId: Id, which: z.enum(['pending', 'refused', 'approved']) }),
   output: StudentPictureInfo,
 });
 /** The student's own waiting or approved picture (raw image; 404 for anything else). */

@@ -26,7 +26,7 @@ function registerAvatarRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.setAvatarSettings, (ctx, input) => svc.setSettings(ctx, input));
   // S24 (D-184): students' own pictures.
   rawRoute(app, deps, C.studentUploadPicture, (ctx, input, { req }) => pic.uploadPicture(ctx, req, input.subjectId), { rateLimit: PICTURE_RATE });
-  route(app, deps, C.studentRemovePicture, (ctx, input) => pic.removeOwnPicture(ctx, input.which));
+  route(app, deps, C.studentRemovePicture, (ctx, input) => pic.removeOwnPicture(ctx, input.which, input.pictureId));
   rawRoute(app, deps, C.studentPictureImage, (ctx, input, { reply }) => pic.serveStudentPicture(ctx, reply, input.pictureId));
   rawRoute(app, deps, C.classroomPictureImage, (ctx, input, { reply }) => pic.serveClassroomPicture(ctx, reply, input.studentId));
   // Teachers decide for students in their classes, administrators for every student (the same service).

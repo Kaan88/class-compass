@@ -84,20 +84,22 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
   const [source, setSource] = useState<PictureSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState<'pending' | 'approved' | null>(null);
+  const [asking, setAsking] = useState<{ which: 'pending' | 'approved'; pictureId: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: STUDENT_PAGE_KEY });
 
   // As every student save (D-275; S49, D-298): no answer offers Try again in place, a refusal says why.
-  const remove = async (which: 'pending' | 'refused' | 'approved', message: string | null) => {
+  const remove = async (which: 'pending' | 'refused' | 'approved', pictureId: string | undefined, message: string | null) => {
+    if (!pictureId) return;
     setAsking(null);
     setSaveFailure(null);
     try {
-      await call(studentRemovePicture, { which });
-      if (message) showToast({ message, kind: 'success' });
+      const next = await call(studentRemovePicture, { which, pictureId });
+      const remaining = which === 'approved' ? next.approvedId : next[which]?.id;
+      if (message && !remaining) showToast({ message, kind: 'success' });
       await refresh();
     } catch (e) {
-      if (couldNotReach(e)) setSaveFailure({ retry: () => void remove(which, message) });
+      if (couldNotReach(e)) setSaveFailure({ retry: () => void remove(which, pictureId, message) });
       else showToast({ message: errorText(t, e), kind: 'error' });
     }
   };
@@ -158,18 +160,18 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
               <IconCheck /> {t('avatar.picture.inUse')}
             </p>
           </div>
-          {asking === 'approved' ? (
+          {asking?.which === 'approved' ? (
             <InlineConfirm
               message={t('avatar.picture.stopUsing')}
               confirmLabel={t('avatar.picture.stopUsing')}
               cancelLabel={t('common.cancel')}
               destructive
-              onConfirm={() => void remove('approved', t('avatar.picture.stopped'))}
+              onConfirm={() => void remove('approved', asking.pictureId, t('avatar.picture.stopped'))}
               onCancel={() => setAsking(null)}
             />
           ) : (
             <div>
-              <Button onPress={() => setAsking('approved')} data-testid="picture-stop-using">
+              <Button onPress={() => { if (info.approvedId) setAsking({ which: 'approved', pictureId: info.approvedId }); }} data-testid="picture-stop-using">
                 {t('avatar.picture.stopUsing')}
               </Button>
             </div>
@@ -187,18 +189,18 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
             </span>
             <p>{t('avatar.picture.waitingBody', { date: formatDate(info.pending.deleteAt, locale, browserZone(), { day: 'numeric', month: 'long' }) })}</p>
           </div>
-          {asking === 'pending' ? (
+          {asking?.which === 'pending' ? (
             <InlineConfirm
               message={t('avatar.picture.takeBack')}
               confirmLabel={t('avatar.picture.takeBack')}
               cancelLabel={t('common.cancel')}
               destructive
-              onConfirm={() => void remove('pending', t('avatar.picture.takenBack'))}
+              onConfirm={() => void remove('pending', asking.pictureId, t('avatar.picture.takenBack'))}
               onCancel={() => setAsking(null)}
             />
           ) : (
             <div className="cc-row">
-              <Button onPress={() => setAsking('pending')} data-testid="picture-take-back">
+              <Button onPress={() => { if (info.pending) setAsking({ which: 'pending', pictureId: info.pending.id }); }} data-testid="picture-take-back">
                 {t('avatar.picture.takeBack')}
               </Button>
               {canSend && !picking ? (
@@ -223,7 +225,7 @@ export default function AvatarPictureScreen({ info, name, subjectId }: { info: S
                 variant="primary"
                 onPress={() => {
                   setPicking(true);
-                  void remove('refused', null);
+                  void remove('refused', info.refused?.id, null);
                 }}
                 data-testid="picture-choose-another-after-refusal"
               >

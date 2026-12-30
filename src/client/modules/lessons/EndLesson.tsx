@@ -622,16 +622,17 @@ export function LessonSummaryView({
 }: {
   lessonId: string;
   timezone: string;
-  initial: LessonSummary | null;
+  initial: LessonSummary | Pick<LessonSummary, 'notApplied'> | null;
   onDone: () => void;
   audience?: 'class' | 'teacher';
 }) {
   const { t, locale } = useI18n();
-  const board = useQuery({ queryKey: ['classroom', 'summary', lessonId], queryFn: () => call(L.lessonSummary, { lessonId }), ...(initial ? { initialData: initial } : {}), enabled: audience === 'class' });
+  // Other tabs send only a receipt. Fetch the summary through its authorised read in this tab.
+  const board = useQuery({ queryKey: ['classroom', 'summary', lessonId], queryFn: () => call(L.lessonSummary, { lessonId }), ...(initial && 'id' in initial ? { initialData: initial } : {}), enabled: audience === 'class' });
   const own = useQuery({ queryKey: teacherSummaryKey(lessonId), queryFn: () => call(L.teacherLessonSummary, { lessonId }), enabled: audience === 'teacher' });
   const q = audience === 'teacher' ? own : board;
   // What a late End Lesson could not save is known from its answer only.
-  const s: LessonSummary | undefined = audience === 'teacher' ? own.data && { ...own.data, ...(initial?.notApplied ? { notApplied: initial.notApplied } : {}) } : board.data;
+  const s: LessonSummary | undefined = q.data && { ...q.data, ...(initial?.notApplied ? { notApplied: initial.notApplied } : {}) };
   const reflection: TeacherLessonSummary['reflection'] = (audience === 'teacher' && own.data?.reflection) || null;
   const partState = audience === 'class' && s && !s.autoEnded && s.teacherPart !== null ? (s.teacherPart ?? 'saved') : null;
   const PartIcon = partState ? TEACHER_PART_ICON[partState] : null;

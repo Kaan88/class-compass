@@ -4,7 +4,7 @@
  * like /api/commands does.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommandEnvelope, CommandResult } from '../../src/shared/contracts/commands.ts';
 import { en as enMain } from '../../src/shared/i18n/en.ts';
 import { tr as trMain } from '../../src/shared/i18n/tr.ts';
@@ -89,6 +89,31 @@ afterEach(() => {
 });
 
 describe('command outbox', () => {
+  it('lets a second tab finish following an accepted End Lesson, with an account-scoped receipt only (B6)', async () => {
+    let online = false;
+    const server = new FakeServer();
+    const dbName = `test-outbox-${++n}`;
+    const tabChannel = (name: string) => new BroadcastChannel(name);
+    const receiving = make(server, { dbName, tabChannel, isOnline: () => false });
+    const otherAccount = make(server, { dbName, tabChannel, owner: 'teacher-b', isOnline: () => false });
+    const sender = make(server, { dbName, tabChannel, isOnline: () => online, send: async (commands, asUser) =>
+      (await server.send(commands, asUser)).map((r) => ({ ...r, result: { notApplied: ['lessonGoal'], reflection: { note: 'Private draft' } } })) });
+    const success = vi.fn();
+    const hidden = vi.fn();
+    receiving.onSuccess(success);
+    otherAccount.onSuccess(hidden);
+    for (const box of [receiving, sender, otherAccount]) await box.start();
+    const opId = await receiving.enqueue('lesson.end', { steps: { reflection: { note: 'Private draft' } } }, { contextId: 'context', lessonId: 'lesson' });
+    online = true;
+    await sender.flush();
+    await vi.waitFor(() => expect(success).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ opId, type: 'lesson.end', lessonId: 'lesson', payload: null }),
+      { opId, ok: true, replayed: false, result: { notApplied: ['lessonGoal'] } },
+    ));
+    expect(hidden).not.toHaveBeenCalled();
+    expect(server.applied).toHaveLength(1);
+    await vi.waitFor(() => expect(receiving.getStatus().pending).toBe(0));
+  });
   it('persists before sending, sends in enqueue order and empties the queue (UX-11)', async () => {
     const server = new FakeServer();
     let persistedBeforeSend = false;

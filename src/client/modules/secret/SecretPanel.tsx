@@ -165,23 +165,14 @@ interface SecretStepValue {
   outcomes?: SecretStepAnswer[];
 }
 
-/** Records an answer about a revealed student during the lesson: at once, as a command of its own. */
-function useRecord(lesson: LessonState, sel: RevealedSelection) {
+/** Celebrate changes only its own flag, never an outcome or note read from another screen. */
+function useRecordCelebration(lesson: LessonState, selectionId: string) {
   const qc = useQueryClient();
-  return (patch: { outcome?: S.RevealedSelection['outcome']; note?: string | null; celebration?: boolean }) => {
-    const outcome = patch.outcome ?? sel.outcome ?? 'not_assessed';
-    // Optimistic: show the choice right away; the outbox sends it once (UX-10/11).
+  return (celebration: boolean) => {
     qc.setQueryData(secretKey(lesson.id), (d: { reveal: SecretReveal | null } | undefined) =>
-      d?.reveal ? { ...d, reveal: { ...d.reveal, selections: d.reveal.selections.map((x) => (x.selectionId === sel.selectionId ? { ...x, outcome, ...(patch.note !== undefined ? { note: patch.note } : {}), ...(patch.celebration !== undefined ? { celebration: patch.celebration } : {}) } : x)) } } : d,
+      d?.reveal ? { ...d, reveal: { ...d.reveal, selections: d.reveal.selections.map((x) => (x.selectionId === selectionId ? { ...x, celebration } : x)) } } : d,
     );
-    void sendSecretCommand('secret.recordOutcome', {
-      contextId: lesson.contextId,
-      lessonId: lesson.id,
-      selectionId: sel.selectionId,
-      outcome,
-      ...(patch.note !== undefined ? { note: patch.note } : {}),
-      ...(patch.celebration !== undefined ? { celebration: patch.celebration } : {}),
-    });
+    void sendSecretCommand('secret.recordOutcome', { contextId: lesson.contextId, lessonId: lesson.id, selectionId, celebration });
   };
 }
 
@@ -223,7 +214,7 @@ function RecordCard({ sel, onRecord }: { sel: RevealedSelection; onRecord: (patc
 function SelectionCard({ lesson, sel, index }: { lesson: LessonState; sel: RevealedSelection; index: number }) {
   const { t } = useI18n();
   const [celebrate, setCelebrate] = useState(0);
-  const record = useRecord(lesson, sel);
+  const recordCelebration = useRecordCelebration(lesson, sel.selectionId);
   return (
     <li className="cc-reveal__card" style={{ animationDelay: `${index * 400}ms` }} data-testid="secret-reveal-card">
       <CardStudent sel={sel} />
@@ -231,7 +222,7 @@ function SelectionCard({ lesson, sel, index }: { lesson: LessonState; sel: Revea
         label={t('secret.celebrate', { name: sel.student.fullName })}
         isSelected={sel.celebration}
         onChange={(v) => {
-          record({ celebration: v });
+          recordCelebration(v);
           if (v) {
             setCelebrate((n) => n + 1);
             // Full-screen celebration; sounds only when the class and this device allow them (THM-5).

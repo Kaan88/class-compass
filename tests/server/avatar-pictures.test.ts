@@ -198,7 +198,7 @@ describe('sending (re-encode, one waiting picture, limits)', () => {
   it('the student takes a waiting picture back (deleted) and stops using an approved one', async () => {
     await openAll();
     const id = await sendOne();
-    const back = await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'pending' }));
+    const back = await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'pending', pictureId: id }));
     expect(back.pending).toBeNull();
     expect(rows()).toEqual([]);
     expect(quarantined()).toEqual([]);
@@ -208,11 +208,31 @@ describe('sending (re-encode, one waiting picture, limits)', () => {
     const id2 = await sendOne();
     await ok(s.teacherA.post(`/api/teacher/avatar-pictures/${id2}/approve`, { confirm: true }));
     const fileId = rows()[0]!.file_id as string;
-    const stop = await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'approved' }));
+    const stop = await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'approved', pictureId: id2 }));
     expect(stop.approvedUrl).toBeNull();
     expect(rows()).toEqual([]);
     expect(env.db.$client.prepare('select count(*) as n from files where id = ?').get(fileId)).toEqual({ n: 0 });
     expect(auditRows('avatar_picture.remove')).toHaveLength(1);
+  });
+
+  it.each(['pending', 'approved', 'refused'] as const)('a stale remove of a %s picture never removes its replacement (B7)', async (which) => {
+    await openAll();
+    const replace = async (colour: string) => {
+      const id = await sendOne(adaPhone, colour);
+      if (which === 'approved') await ok(s.teacherA.post(`/api/teacher/avatar-pictures/${id}/approve`, { confirm: true }));
+      if (which === 'refused') await ok(s.teacherA.post(`/api/teacher/avatar-pictures/${id}/refuse`, { reason: 'knownPerson' }));
+      return id;
+    };
+    const old = await replace('#123456');
+    const fresh = await replace('#654321');
+    expect(fresh).not.toBe(old);
+    const before = await pageOf(adaPhone);
+    const stale = await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which, pictureId: old }));
+    expect(stale).toEqual(before);
+    expect(rows()).toEqual([expect.objectContaining({ id: fresh, status: which })]);
+    const missing = await adaPhone.req('DELETE', '/api/student/avatar-picture', { which });
+    expect(missing.status).toBe(400);
+    expect(rows()).toEqual([expect.objectContaining({ id: fresh, status: which })]);
   });
 
   it('a purge whose unlink is refused is queued and retried by the sweep, for the waiting copy and the approved file (third pass, D-223, DAT-5)', async () => {
@@ -227,8 +247,8 @@ describe('sending (re-encode, one waiting picture, limits)', () => {
     }) as any);
 
     // The student takes a waiting picture back: its quarantine bytes stay, queued.
-    await sendOne();
-    await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'pending' }));
+    const pending = await sendOne();
+    await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'pending', pictureId: pending }));
     expect(rows()).toEqual([]);
     expect(quarantined()).toHaveLength(1);
     expect(queue().map((r) => r.area)).toEqual(['quarantine']);
@@ -237,7 +257,7 @@ describe('sending (re-encode, one waiting picture, limits)', () => {
     const id = await sendOne();
     await ok(s.teacherA.post(`/api/teacher/avatar-pictures/${id}/approve`, { confirm: true }));
     const stored = (env.db.$client.prepare('select storage_key k from files').get() as { k: string }).k;
-    await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'approved' }));
+    await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'approved', pictureId: id }));
     expect(env.db.$client.prepare('select count(*) as n from files').get()).toEqual({ n: 0 });
     expect(fs.existsSync(path.join(env.config.uploadsDir, ...stored.split('/')))).toBe(true);
     expect(queue().map((r) => r.area).sort()).toEqual(['quarantine', 'quarantine', 'uploads']);
@@ -323,7 +343,7 @@ describe('the teacher check (confirmation, reasons)', () => {
     expect((await raw(adaPhone, `/api/student/avatar-picture/${id}`)).statusCode).toBe(404);
     expect(auditRows('avatar_picture.refuse')).toHaveLength(1);
     // The student closes the note.
-    expect((await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'refused' }))).refused).toBeNull();
+    expect((await ok(adaPhone.req('DELETE', '/api/student/avatar-picture', { which: 'refused', pictureId: id }))).refused).toBeNull();
     expect(rows()).toEqual([]);
   });
 

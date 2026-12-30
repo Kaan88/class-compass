@@ -126,8 +126,9 @@ export function studentPictureInfo(db: Db, student: StudentRow, classRows: reado
   return {
     state,
     approvedUrl: approved ? studentPictureUrl(approved) : null,
-    pending: on && pending ? { sentAt: pending.createdAt, deleteAt: pending.expiresAt ?? pending.createdAt + PENDING_MS, url: studentPictureUrl(pending.id) } : null,
-    refused: on && refused && refused.refusalReason ? { reason: refused.refusalReason, at: refused.decidedAt ?? refused.createdAt } : null,
+    ...(approved ? { approvedId: approved } : {}),
+    pending: on && pending ? { id: pending.id, sentAt: pending.createdAt, deleteAt: pending.expiresAt ?? pending.createdAt + PENDING_MS, url: studentPictureUrl(pending.id) } : null,
+    refused: on && refused && refused.refusalReason ? { id: refused.id, reason: refused.refusalReason, at: refused.decidedAt ?? refused.createdAt } : null,
   };
 }
 
@@ -237,24 +238,23 @@ export async function uploadPicture(ctx: RequestContext, req: FastifyRequest, su
 }
 
 /** The student takes their waiting picture back, closes a refusal note or stops using their picture. */
-export async function removeOwnPicture(ctx: RequestContext, which: 'pending' | 'refused' | 'approved'): Promise<StudentPictureInfo> {
+export async function removeOwnPicture(ctx: RequestContext, which: 'pending' | 'refused' | 'approved', pictureId: string): Promise<StudentPictureInfo> {
   const { studentId } = requireStudent(ctx);
   const scope = studentScope(ctx, studentId);
-  const row = rowsOf(ctx.db, studentId).find((r) => r.status === which);
-  if (row) {
-    const purged = tx(ctx.db, () => {
-      const p = purgeRows(ctx.db, [row], ctx.now());
-      if (which !== 'refused')
-        audit(
-          ctx.db,
-          ctx.actor,
-          { action: which === 'pending' ? 'avatar_picture.take_back' : 'avatar_picture.remove', entity: 'student', entityId: studentId, before: { pictureId: row.id, status: row.status } },
-          ctx.now(),
-        );
-      return p;
-    });
-    await removeBytes(ctx, purged);
-  }
+  const purged = tx(ctx.db, () => {
+    const row = rowsOf(ctx.db, studentId).find((r) => r.id === pictureId && r.status === which);
+    if (!row) return null; // The old action is a no-op, not an instruction to delete the replacement.
+    const p = purgeRows(ctx.db, [row], ctx.now());
+    if (which !== 'refused')
+      audit(
+        ctx.db,
+        ctx.actor,
+        { action: which === 'pending' ? 'avatar_picture.take_back' : 'avatar_picture.remove', entity: 'student', entityId: studentId, before: { pictureId: row.id, status: row.status } },
+        ctx.now(),
+      );
+    return p;
+  });
+  if (purged) await removeBytes(ctx, purged);
   return studentPictureInfo(ctx.db, scope.student, scope.classes);
 }
 

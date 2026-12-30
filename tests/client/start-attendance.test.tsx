@@ -80,6 +80,23 @@ it("shows Present for yesterday's marks and sends only edits with a null expecta
   });
 });
 
+it.each(['tap', 'all present'] as const)('uses the mark seen at the first edit after a same-day refresh (B1, %s)', async (editAgain) => {
+  clock.mockReturnValue(midnight - 1);
+  const qc = openStart(previous);
+  fireEvent.click(student('Ada', 'Late'));
+  const refreshed = roster(previous);
+  refreshed.students[0] = { ...refreshed.students[0]!, daily: 'absent', effective: 'absent' };
+  await act(async () => qc.setQueryData(rosterKey(id, null), refreshed));
+  if (editAgain === 'tap') fireEvent.click(student('Ada', 'Excused'));
+  else press('Everyone present');
+  expect(student('Ada', 'Present')).toBeTruthy();
+  press('Next');
+  await begin();
+  expect(send).toHaveBeenCalledExactlyOnceWith('lesson.start', expect.objectContaining({
+    attendance: expect.arrayContaining([{ studentId: 'ada', status: 'present', expected: 'late' }]),
+  }));
+});
+
 it('refreshes visible attendance at midnight offline without losing an explicit edit (LES-1, ACC-8)', () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   clock.mockReturnValue(midnight - 1);

@@ -76,7 +76,7 @@ export const SecretCommands = {
   'secret.recordOutcome': z.object({
     ...LessonRef,
     selectionId: Id,
-    outcome: SecretOutcome,
+    outcome: SecretOutcome.optional(),
     note: z.string().trim().max(300).nullable().optional(),
     celebration: z.boolean().optional(),
   }),

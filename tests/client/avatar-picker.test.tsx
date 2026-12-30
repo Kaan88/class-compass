@@ -137,7 +137,7 @@ describe('the picker screen', () => {
     const classOff = at(withPicture({ state: 'classOff' }));
     expect(classOff.queryByTestId('avatar-picture-open')).toBeNull();
     cleanup();
-    const refusedButOff = at(withPicture({ state: 'classOff', refused: { reason: 'hardToSee', at: 1 } }));
+    const refusedButOff = at(withPicture({ state: 'classOff', refused: { id: 'refused-1', reason: 'hardToSee', at: 1 } }));
     expect(refusedButOff.getByTestId('avatar-picture-open')).toBeTruthy();
     cleanup();
     const open = at(withPicture({ state: 'open' }));

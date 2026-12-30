@@ -175,7 +175,7 @@ describe('the "Use my own picture" screen', () => {
   });
 
   it('waiting, refused with its reason, in use, paused', () => {
-    const waiting = render(wrap(<AvatarPictureScreen info={info({ pending: { sentAt: now, deleteAt: now + PENDING_MS, url: '/api/student/avatar-picture/x' } })} name="Ada Kurgu" />));
+    const waiting = render(wrap(<AvatarPictureScreen info={info({ pending: { id: 'x', sentAt: now, deleteAt: now + PENDING_MS, url: '/api/student/avatar-picture/x' } })} name="Ada Kurgu" />));
     expect(waiting.getByTestId('picture-waiting').textContent).toContain(en['avatar.picture.waiting']);
     expect(waiting.getByTestId('picture-take-back')).toBeTruthy();
     expect(waiting.container.querySelector('input[type="file"]')).toBeNull();
@@ -183,13 +183,13 @@ describe('the "Use my own picture" screen', () => {
     expect(waiting.container.querySelector('input[type="file"]')).not.toBeNull();
     cleanup();
 
-    const refused = render(wrap(<AvatarPictureScreen info={info({ refused: { reason: 'namePlace', at: now } })} name="Ada Kurgu" />, 'tr'));
+    const refused = render(wrap(<AvatarPictureScreen info={info({ refused: { id: 'x', reason: 'namePlace', at: now } })} name="Ada Kurgu" />, 'tr'));
     expect(refused.getByTestId('picture-refused-reason').textContent).toBe(tr['avatar.picture.reason.namePlace']);
     expect(refused.getByText(tr['avatar.picture.deleted'])).toBeTruthy();
     expect(refused.getByTestId('picture-choose-another-after-refusal')).toBeTruthy();
     cleanup();
 
-    const inUse = render(wrap(<AvatarPictureScreen info={info({ approvedUrl: '/api/student/avatar-picture/y' })} name="Ada Kurgu" />));
+    const inUse = render(wrap(<AvatarPictureScreen info={info({ approvedId: 'y', approvedUrl: '/api/student/avatar-picture/y' })} name="Ada Kurgu" />));
     expect(inUse.getByTestId('picture-in-use')).toBeTruthy();
     fireEvent.click(inUse.getByTestId('picture-stop-using'));
     expect(inUse.getAllByText(en['avatar.picture.stopUsing']).length).toBeGreaterThan(0);

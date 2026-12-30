@@ -126,6 +126,8 @@ export interface OutboxOptions {
   settles?: (op: OutboxOp) => boolean;
   /** Serialise sending across browser tabs (Web Locks); optional. */
   lock?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Channel factory for same-origin tab receipts (tests may supply one). */
+  tabChannel?: (name: string) => BroadcastChannel;
 }
 
 function reasonOf(err: unknown): string | undefined {
@@ -198,8 +200,14 @@ const defaultSchedule = (fn: () => void, ms: number): Timer => {
   return { cancel: () => clearTimeout(h) };
 };
 
+/** Only an End Lesson receipt crosses tabs: never the payload or the server's summary. */
+type EndReceipt = Pick<OutboxOp, 'opId' | 'ownerId' | 'contextId' | 'lessonId'> & { notApplied: string[]; replayed: boolean };
+
 export function createOutbox(opts: OutboxOptions): Outbox {
-  const db = openDb(opts.dbName ?? 'cc-outbox');
+  const dbName = opts.dbName ?? 'cc-outbox';
+  const db = openDb(dbName);
+  const tabChannel = opts.tabChannel ?? (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' ? (name: string) => new window.BroadcastChannel(name) : undefined);
+  const tabs = tabChannel?.(`${dbName}:end-receipts`);
   const send = opts.send;
   const isOnline = opts.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
   const now = opts.now ?? Date.now;
@@ -234,6 +242,24 @@ export function createOutbox(opts: OutboxOptions): Outbox {
   };
 
   const mine = (o: OutboxOp) => owner !== null && o.ownerId === owner;
+  const notifySuccess = (op: OutboxOp, result: CommandResult) => {
+    successListeners.forEach((fn) => {
+      try {
+        fn(op, result);
+      } catch {
+        /* a listener must never break the queue */
+      }
+    });
+  };
+
+  tabs?.addEventListener('message', ({ data }: MessageEvent<EndReceipt>) => {
+    if (stopped || owner === null || data?.ownerId !== owner || typeof data.opId !== 'string' || typeof data.lessonId !== 'string') return;
+    const { opId, ownerId, contextId, lessonId, notApplied, replayed } = data;
+    notifySuccess({ opId, ownerId, contextId, lessonId, type: 'lesson.end', payload: null, clientTime: 0, createdAt: 0, state: 'pending', attempts: 0 },
+      { opId, ok: true, replayed, result: { notApplied } });
+    setStatus({ lastSavedAt: now() });
+    inBackground(refresh());
+  });
 
   async function refresh() {
     const all = await db.ops.orderBy('seq').toArray();
@@ -332,16 +358,16 @@ export function createOutbox(opts: OutboxOptions): Outbox {
           continue;
         }
         if (r.ok) {
-          // Before the command itself goes: a screen that follows it must hear of its success at once, not first see it gone.
           if (settles(op)) await dropSeqs(await refusedBefore(op));
           await db.ops.delete(op.seq!);
-          successListeners.forEach((l) => {
-            try {
-              l(op, r);
-            } catch {
-              /* a listener must never break the queue */
-            }
-          });
+          // A screen following this save may be in another tab, before its pending state is refreshed.
+          notifySuccess(op, r);
+          if (tabs && op.type === 'lesson.end') {
+            const { opId, ownerId, contextId, lessonId } = op;
+            const skipped = (r.result as { notApplied?: unknown } | null)?.notApplied;
+            const notApplied = Array.isArray(skipped) ? skipped.filter((k): k is string => typeof k === 'string') : [];
+            tabs.postMessage({ opId, ownerId, contextId, lessonId, notApplied, replayed: r.replayed } satisfies EndReceipt);
+          }
         } else if (DROP_WHEN_REFUSED.has(op.type)) {
           await db.ops.delete(op.seq!);
         } else {
@@ -492,6 +518,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
     all: () => db.ops.orderBy('seq').toArray(),
     close() {
       stop();
+      tabs?.close();
       db.close();
     },
   };
