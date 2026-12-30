@@ -12,7 +12,7 @@
  */
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { aiConnectionUsage, assistantChats, assistantMessages, auditEvents, homeworkAssignments, sessions } from '../../src/server/db/schema.ts';
+import { aiConnectionUsage, assistantChats, assistantMessages, auditEvents, homeworkAssignments, sessions, students } from '../../src/server/db/schema.ts';
 import { ASSISTANT_TUNING } from '../../src/server/modules/assistantChat/agent.ts';
 import { purgeOldChats } from '../../src/server/modules/assistantChat/retention.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
@@ -573,6 +573,34 @@ describe('long chats, retention, export, erasure and the list', () => {
     expect(after.at(-1).text).not.toMatch(/Ilgın/u);
     expect(after.at(-1).text).toContain('[name]');
     expect(after.at(-1).text).toContain(DEFNE);
+  });
+
+  it('erases number-only and separate given-name references in every stored chat surface (CC2, D-109)', async () => {
+    const child = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Ada Özer', studentNumber: '84921' });
+    // Stored given names need not match the display name (e.g. an import's preferred name).
+    env.db.update(students).set({ givenNames: 'Minel Öykü' }).where(eq(students.id, child.id)).run();
+    let chatId = '';
+    await withAssistant(async () => { chatId = (await newChat()).id; });
+    env.db.update(assistantChats).set({ title: '84921', summary: 'Öykü' }).where(eq(assistantChats.id, chatId)).run();
+    env.db.insert(assistantMessages).values([
+      { id: 'cc2-message', chatId, seq: 1, role: 'user', privacy: 'named', content: 'Number 84921', createdAt: 1 },
+      { id: 'cc2-call', chatId, seq: 2, role: 'assistant', privacy: 'named', content: '', createdAt: 2,
+        toolCallsJson: [{ id: 'call', name: 'class_roster', state: 'auto', arguments: { query: 'Minel' } }] },
+      { id: 'cc2-file', chatId, seq: 3, role: 'user', privacy: 'named', content: '', createdAt: 3,
+        attachmentJson: { ref: 'file-1', name: 'sample.json', text: '{"number":"84921"}' } },
+    ]).run();
+
+    await ok(s.admin.post(`/api/admin/students/${child.id}/deactivate`));
+    await ok(s.admin.post(`/api/admin/students/${child.id}/erase`, { confirm: 'Ada Özer' }));
+
+    const chat = env.db.select().from(assistantChats).where(eq(assistantChats.id, chatId)).get()!;
+    expect(chat.title).toBe('[student no.]');
+    expect(chat.summary).toBe('[name]');
+    const rows = env.db.select().from(assistantMessages).where(eq(assistantMessages.chatId, chatId)).all();
+    expect(rows.find((row) => row.seq === 1)?.content).toBe('Number [student no.]');
+    expect(rows.find((row) => row.seq === 2)?.toolCallsJson?.[0]?.arguments.query).toBe('[name]');
+    expect(rows.find((row) => row.seq === 3)?.attachmentJson?.text).toBe('{"number":"[student no.]"}');
+    expect(JSON.stringify((await s.teacherA.get(`${API}/export`)).body)).not.toMatch(/84921|Minel|Öykü/u);
   });
 
   it('search (with names), rename, archive and delete', async () => {

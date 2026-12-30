@@ -39,7 +39,7 @@ import { newId } from '../../lib/crypto.ts';
 import { conflict, notFound } from '../../lib/errors.ts';
 import { categoryName, categoryNamesOf } from '../goals/library.ts';
 import { ATTACHMENT_TOOLS, assistantPseudonymsOf, assistantToolByName, parseAssistantArgs, RESULT_PREFIX, studentNameFor, toBrowser, toBrowserAnswer, type AssistantPrivacy } from '../mcp/assistant.ts';
-import { foldSameLength, NameScrubber } from '../mcp/privacy.ts';
+import { foldSameLength, NameScrubber, studentScrubKeys } from '../mcp/privacy.ts';
 import { THEME_BUILD_MAKE, themeBuildCardPath } from '../mcp/tools.ts';
 import { beforeThemePurge } from '../themes/service.ts';
 
@@ -686,13 +686,21 @@ export function scrubStudentFromChats(db: Db, student: { id: string; fullName: s
     if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(f, x)]));
     return v;
   };
-  // Only chats that could mention the student: their name parts, their id, or one of their pseudonyms.
-  const parts = [student.fullName, ...student.fullName.split(/\s+/u), student.givenNames ?? '', student.familyName ?? '', student.id].filter((x) => x.trim().length >= 2);
+  // Only chats that could mention the student: names, number, id or a pseudonym.
+  const { full, parts, number } = studentScrubKeys(student);
+  const keys = [full, ...parts, number].filter(Boolean);
   let changed = 0;
   for (const chat of db.select().from(assistantChats).all()) {
     const f = scrubFor(chat.ownerUserId);
     const pseudo = byUser.get(chat.ownerUserId);
-    const might = (s: string | null) => !!s && (parts.some((x) => foldSameLength(s).includes(foldSameLength(x))) || (pseudo ? new RegExp(pseudo.source, 'u').test(s) : false));
+    const might = (s: string | null) => {
+      if (!s) return false;
+      const folded = foldSameLength(s.normalize('NFC').replace(/\s+/gu, ' '));
+      return keys.some((x) => folded.includes(x)) || s.includes(student.id) || !!pseudo && s.search(pseudo) >= 0;
+    };
+    const mightDeep = (value: unknown): boolean => typeof value === 'string'
+      ? might(value)
+      : Array.isArray(value) ? value.some(mightDeep) : isRecord(value) && Object.values(value).some(mightDeep);
     if (might(chat.title) || might(chat.summary)) {
       db.update(assistantChats)
         .set({ title: f(chat.title), summary: chat.summary === null ? null : f(chat.summary) })
@@ -701,8 +709,7 @@ export function scrubStudentFromChats(db: Db, student: { id: string; fullName: s
       changed += 1;
     }
     for (const m of messagesOf(db, chat.id)) {
-      const calls = m.toolCallsJson ? JSON.stringify(m.toolCallsJson) : null;
-      if (!might(m.content) && !might(calls) && !might(m.attachmentJson?.text ?? null)) continue;
+      if (!might(m.content) && !mightDeep(m.toolCallsJson) && !might(m.attachmentJson?.text ?? null)) continue;
       db.update(assistantMessages)
         .set({
           content: f(m.content),

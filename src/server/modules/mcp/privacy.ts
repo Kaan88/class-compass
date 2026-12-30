@@ -75,6 +75,19 @@ export const SUFFIX = '(?:n?[iu]n|y?[iu]|y?[ea]|[dt][ea]n?|y?l[ea])';
 const NUMBER_WORD_BEFORE = /(?:(?<![\p{L}\p{N}])(?:no|nr)\.?|(?<![\p{L}\p{N}])numara(?:s[iı])?|(?<![\p{L}\p{N}])number|#)\s*:?\s*$/iu;
 const NUMBER_WORD_AFTER = /^\s*(?:numaral[iı]|numara|nolu|no(?![\p{L}\p{N}]))/iu;
 
+type StudentNameParts = { fullName: string; givenNames: string | null; familyName: string | null; studentNumber?: string | null };
+
+const nameKey = (s: string) => foldSameLength(s.normalize('NFC').trim().replace(/\s+/gu, ' '));
+
+/** The same folded names and number for the matcher and any conservative pre-check. */
+export function studentScrubKeys(row: StudentNameParts) {
+  const words = new Set([row.fullName, row.givenNames ?? '', row.familyName ?? ''].flatMap((s) => s.split(/\s+/u)));
+  const full = nameKey(row.fullName);
+  const parts = [...words].filter((s) => s.trim().length >= 2).map(nameKey).filter((s) => s.length >= 2);
+  const number = foldSameLength(row.studentNumber?.trim() ?? '');
+  return { full: full.length >= 2 ? full : '', parts, number };
+}
+
 /** What a name found in text becomes: the pseudonym (only for a full name the caller may see) or a neutral word. */
 export type LabelFor = (studentId: string) => string | null;
 /** The neutral word for a name that must not be tied to a pseudonym (a name part, someone else's student, text the client sent). */
@@ -98,21 +111,18 @@ export class NameScrubber {
   private re: RegExp | null;
   private entries = new Map<string, NameEntry>();
   private numbers = new Set<string>();
-  constructor(rows: ReadonlyArray<{ id: string; fullName: string; givenNames: string | null; familyName: string | null; studentNumber?: string | null }>) {
-    const add = (text: string, id: string, full: boolean) => {
-      const key = foldSameLength(text.normalize('NFC').trim().replace(/\s+/gu, ' '));
-      if (key.length < 2) return;
+  constructor(rows: ReadonlyArray<StudentNameParts & { id: string }>) {
+    const add = (key: string, id: string, full: boolean) => {
       const e = this.entries.get(key) ?? { ids: new Set<string>(), full };
       e.ids.add(id);
       e.full = e.full || full;
       this.entries.set(key, e);
     };
     for (const r of rows) {
-      add(r.fullName, r.id, true);
-      const parts = new Set([...r.fullName.split(/\s+/u), ...(r.givenNames ?? '').split(/\s+/u), ...(r.familyName ?? '').split(/\s+/u)]);
-      for (const p of parts) if (p.trim().length >= 2) add(p, r.id, false);
-      const n = r.studentNumber?.trim();
-      if (n) this.numbers.add(foldSameLength(n));
+      const { full, parts, number } = studentScrubKeys(r);
+      if (full) add(full, r.id, true);
+      for (const part of parts) add(part, r.id, false);
+      if (number) this.numbers.add(number);
     }
     const keys = [...this.entries.keys()].sort((a, b) => b.length - a.length).map((k) => escapeRe(k).replace(/ /gu, '\\s+'));
     this.re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.join('|')})(${SUFFIX})?(?![\\p{L}\\p{N}])`, 'gu') : null;
