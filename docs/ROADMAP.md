@@ -956,16 +956,18 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
 
 **S61 Generation pipeline** (D-345, D-346; THM-10)
-The Assistant calls the fixed build contract. The server, picture pipeline and admin page are separate work; integration is not verified here.
-- [ ] Jobs and paid-call idempotency, post-processing, "nothing identifying leaves", slot grid with preview, reject and publish
+The administrator page saves a draft; publishing is a separate, human step. The page and Assistant use the same versioned build contract.
+- [ ] Run the joined S61/S62 fake-provider flow through saving and publishing, and check the Turkish build page at 375 px with enlarged text and a keyboard.
+- [ ] Check mascot poses for a consistent drawn scale: the prompt asks to match the resting mascot, but pixel fitting still uses each pose’s own bounds.
+- [ ] Follow-up: consider a capability check under “Test picture generation” for the provider’s background options.
 
 **S62a AI tools on v2 and picture visibility** (D-347; THM-11)
 First version: administrators get build states and page links only. Image access and broader v2 changes remain open.
 - [ ] MCP and Assistant theme tools on v2; built-in and generated pictures visible, uploaded ones never
 
 **S62b Generation tools and the vision reviewer** (D-348)
-Five administrator build tools and the Assistant’s paid confirmation card work against mocked endpoints. Server integration and the vision reviewer remain open.
-- [ ] Build and generation tools, image parts in chat, the enum-only reviewer; prompt templates evaluated on GPT, Claude and Gemini
+The five build tools and the Assistant’s paid confirmation card are administrator-only. The joined flow is tracked under S61.
+- [ ] Add image parts in chat and the enum-only vision reviewer; evaluate prompt templates on GPT, Claude and Gemini.
 
 **S63a Flag pictures** (D-349; THM-12)
 A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`).

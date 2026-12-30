@@ -3,6 +3,20 @@
   overflow-wrap: anywhere;
 }
 
+.cc-theme-build .cc-card,
+.cc-dialog:has(.cc-theme-build-dialog) :is(.cc-field, .cc-stack) {
+  min-inline-size: 0;
+}
+
+.cc-theme-build .cc-btn,
+.cc-dialog:has(.cc-theme-build-dialog) .cc-btn {
+  max-inline-size: 100%;
+}
+
+.cc-dialog:has(.cc-theme-build-dialog) {
+  overflow-wrap: anywhere;
+}
+
 .cc-theme-build .cc-btn[aria-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
