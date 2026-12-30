@@ -333,7 +333,7 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
   const addressChanged = patch.baseUrl !== undefined && (patch.baseUrl !== row.baseUrl || patch.localNetwork !== row.localNetwork);
   if (input.apiKey !== undefined) {
     patch.secretCipher = sealConnectionSecret(ctx, row.id, input.apiKey);
-    patch.secretSetAt = now;
+    patch.secretSetAt = Math.max(now, (row.secretSetAt ?? row.updatedAt) + 1);
     patch.secretSource = 'pasted';
     changed.keyReplaced = true;
   } else if ((input.removeSecret || addressChanged) && row.secretCipher !== null) {

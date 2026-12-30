@@ -21,15 +21,19 @@ export function pictureExists(config: Config, id: string, file: string | null): 
   return !!file && !!fs.statSync(filePath(config, id, file), { throwIfNoEntry: false })?.isFile();
 }
 
-export function storedPicture(config: Config, id: string, row: { file: string | null; sha: string | null }): Buffer | null {
-  if (!row.file || !row.sha || !SHA256.test(row.sha)) return null;
+export function readWorkPicture(config: Config, id: string, file: string): Buffer | null {
   try {
-    const bytes = fs.readFileSync(filePath(config, id, row.file));
-    return hashThemeAsset(bytes) === row.sha ? bytes : null;
+    return fs.readFileSync(filePath(config, id, file));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+export function storedPicture(config: Config, id: string, row: { file: string | null; sha: string | null }): Buffer | null {
+  if (!row.file || !row.sha || !SHA256.test(row.sha)) return null;
+  const bytes = readWorkPicture(config, id, row.file);
+  return bytes && hashThemeAsset(bytes) === row.sha ? bytes : null;
 }
 
 export function writePicture(config: Config, id: string, file: string, bytes: Buffer) {

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
-import { BUILD_PICTURES, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
-import { SHA256 } from '../../../shared/themePackage/bundle.ts';
+import { BUILD_PICTURES, savedPictureChoice, savedPictureRef, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { PictureManifest, SHA256 } from '../../../shared/themePackage/bundle.ts';
 import { isPictureSlot, PICTURE_SLOTS, type PictureSlot, type ThemePictures } from '../../../shared/themePackage/slots.ts';
 import { urlFor } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
@@ -22,27 +22,31 @@ export function pictureSlot(id: string): { slot: PictureSlot; index: number } | 
   return isPictureSlot(slot) ? { slot, index: suffix ? Number(suffix[1]) : 0 } : undefined;
 }
 
-export function borrowedPicture(base: ThemeDefinition | null, id: string): string | undefined {
+export function borrowedPicture(base: ThemeDefinition | null, id: string, fallback?: ThemeDefinition | null): string | undefined {
   const info = pictureSlot(id);
   if (!info) return undefined;
   const source = base?.pictures[info.slot];
-  return typeof source === 'string' ? source : source?.[info.index];
+  const other = fallback?.pictures[info.slot];
+  return (typeof source === 'string' ? source : source?.[info.index]) ?? (typeof other === 'string' ? other : other?.[info.index]);
 }
 
-export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[], bandColor: string | null): ThemeDefinition {
+export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[], bandColor: string | null,
+  saved?: PictureManifest, fallback?: ThemeDefinition | null): ThemeDefinition {
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};
-  const mixedPoses = new Set(PICTURE_SLOTS.filter((slot) => slot.startsWith('mascot.')).map((slot) => chosen.get(slot)?.choice)).size > 1;
+  const poses = PICTURE_SLOTS.filter((slot) => slot.startsWith('mascot.'));
+  const mixedPoses = new Set(poses.map((slot) => chosen.get(slot)?.choice)).size > 1 &&
+    !poses.every((slot) => chosen.get(slot)?.choice === savedPictureChoice(savedPictureRef(saved, slot)));
   const choose = (key: string) => {
-    if (mixedPoses && key.startsWith('mascot.')) return borrowedPicture(base, key);
+    if (mixedPoses && key.startsWith('mascot.')) return borrowedPicture(base, key, fallback);
     const picture = chosen.get(key);
     if (picture?.choice === 'own') {
       const url = ownPicture(id, picture);
       if (url) own.add(url);
       return url;
     }
-    return picture?.choice === 'base' ? borrowedPicture(base, key) : undefined;
+    return picture?.choice === 'base' ? borrowedPicture(base, key, fallback) : undefined;
   };
   for (const slot of PICTURE_SLOTS) {
     if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
@@ -53,10 +57,13 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
     }
   }
   const custom = base.custom!;
-  const { sceneEdges, derivedTokens, ...def } = base;
+  const { sceneEdges, derivedTokens, stripStrength, stripPosition, ...def } = base;
+  const hasOwnScene = own.has(pictures['scene.back'] ?? '') || own.has(pictures['scene.strip'] ?? '');
   const band = chosen.get('topBand')?.choice === 'own' ? bandColor : derivedTokens?.band;
   return {
     ...def, pictures,
+    ...(!hasOwnScene && stripStrength !== undefined ? { stripStrength } : {}),
+    ...(!hasOwnScene && stripPosition !== undefined ? { stripPosition } : {}),
     ...(sceneEdges && pictures['scene.back'] && chosen.get('scene.back')?.choice === 'base' ? { sceneEdges } : {}),
     ...(band && pictures.topBand ? { derivedTokens: { band } } : {}),
     ...(Object.entries(pictures).some(([slot, url]) => slot.startsWith('mascot.') && typeof url === 'string' && own.has(url))

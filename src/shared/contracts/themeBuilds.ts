@@ -7,7 +7,8 @@
  * Making pictures costs money: jobs are rows written before anything is sent, and a paid call is never sent twice.
  */
 import { z } from 'zod';
-import { SHA256 } from '../themePackage/bundle.ts';
+import { SHA256, type PictureManifest, type PictureRef } from '../themePackage/bundle.ts';
+import { ThemeSlug } from '../themePackage/contractParts.ts';
 import { PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
 import { endpoint, Empty, pii } from './define.ts';
 import { CustomThemeSummary, PackageDto, ThemeReport } from './themes.ts';
@@ -21,7 +22,19 @@ export const BUILD_PICTURES: readonly string[] = PICTURE_SLOTS.flatMap((slot) =>
 export const DERIVED_PICTURES: readonly string[] = ['scene.strip'];
 export const BuildPictureId = z.string().max(64).refine((id) => BUILD_PICTURES.includes(id), 'Unknown picture');
 
+/** The saved slot a resumed build started from. */
+export function savedPictureRef(pictures: PictureManifest | undefined, id: string): PictureRef | undefined {
+  const slot = id.replace(/\.\d+$/u, '');
+  const entry = pictures?.[slot];
+  return (Array.isArray(entry) ? entry[Number(id.at(-1))] : entry) as PictureRef | undefined;
+}
+export const savedPictureChoice = (ref: PictureRef | undefined): BuildPicture['choice'] => ref ? 'from' in ref ? 'base' : 'own' : 'none';
+
 export const BUILD_TEXT_LIMITS = { mascot: 300, scene: 300, style: 500, note: 300 } as const;
+export const BUILD_TEXT_FIELDS = ['mascot', 'scene', 'style', 'note'] as const;
+export const BuildTextField = z.enum(BUILD_TEXT_FIELDS);
+export type BuildTextField = z.infer<typeof BuildTextField>;
+
 const BuildTexts = z.object({
   /** Who the mascot is, e.g. "a small red fox with a blue scarf". The same words go with every pose. */
   mascot: z.string().trim().min(1).max(BUILD_TEXT_LIMITS.mascot).meta(pii('teacherText')),
@@ -35,7 +48,7 @@ export type BuildTexts = z.infer<typeof BuildTexts>;
 /**
  * `empty`: nothing yet. `queued`, `making`: a job is waiting or running. `ready`: a picture to look at.
  * `failed`: the last job failed (an earlier picture, if any, stays chosen).
- * Failures: `cutOff`: the subject runs off the edge of the source picture. `makerChanged`: the picture connection or
+ * Failures: `cutOff`: the subject or painted ground reaches the source picture edge. `makerChanged`: the picture connection or
  * its model is not the confirmed one any more; nothing was sent.
  */
 export const BUILD_PICTURE_STATES = ['empty', 'queued', 'making', 'ready', 'failed'] as const;
@@ -51,16 +64,44 @@ export const BuildPicture = z.object({
   sha: z.string().nullable().meta(pii('none')),
   origin: z.enum(['generated', 'uploaded', 'derived']).nullable(),
   failure: z.enum(BUILD_FAILURES).nullable(),
+  /** Build page only: opaque id of the last refused source thumbnail. */
+  refusedFile: z.uuid().optional().meta(pii('none')),
   /** Extra words for this one picture. */
   note: z.string().meta(pii('teacherText')),
   /** Exactly what is sent when this picture is made now; null for derived pictures. */
   prompt: z.string().nullable().meta(pii('teacherText')),
   /** Whether the picture it should match (resting mascot, empty counter) goes along now; null when it needs none. */
   reference: z.enum(['sent', 'missing']).nullable(),
+  /** Opaque identifier of the exact reference or dependency quoted to the administrator. */
+  referenceKey: z.string().optional().meta(pii('none')),
+  /** Server-composed alternative for a confirmation that buys the anchor in the same batch. */
+  withAnchor: z.object({
+    id: z.string().meta(pii('none')),
+    prompt: z.string().meta(pii('teacherText')),
+    reference: z.enum(['sent', 'missing']),
+  }).optional(),
   /** How often it was made. */
   attempts: z.number().int(),
+  /** The last two paid attempts after the last upload had the same picture refusal. */
+  repeatedRefusal: z.boolean().optional(),
 });
 export type BuildPicture = z.infer<typeof BuildPicture>;
+
+/** Use this after limiting the batch: a reference to a future job is only valid if it is also confirmed. */
+export function quoteBuildPictures(pictures: BuildPicture[]) {
+  const included = new Set(pictures.map((p) => p.id));
+  return pictures.map((p) => p.withAnchor && included.has(p.withAnchor.id)
+    ? { ...p, prompt: p.withAnchor.prompt, reference: p.withAnchor.reference, referenceKey: `batch:${p.withAnchor.id}` }
+    : p);
+}
+
+export function samePictureQuote(
+  a: Pick<BuildPicture, 'id' | 'prompt' | 'state' | 'reference' | 'referenceKey' | 'choice' | 'sha' | 'attempts'>,
+  b: BuildPicture,
+): boolean {
+  return a.id === b.id && a.prompt === b.prompt && a.state === b.state && a.reference === b.reference &&
+    a.referenceKey === b.referenceKey && a.choice === b.choice && a.sha === b.sha && a.attempts === b.attempts;
+}
 
 export const ThemeBuildSummary = z.object({
   id: z.string().meta(pii('none')),
@@ -115,6 +156,10 @@ export const listThemeBuilds = endpoint({
 export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-builds/:id', access: 'admin', background: true, input: Id, output: ThemeBuild });
 /** Starts a build; nothing is sent to a provider. 409 `THEME_KEY_TAKEN`; 400 `NAME_IN_PROMPT`. */
 export const createThemeBuild = endpoint({ method: 'POST', path: '/api/admin/theme-builds', access: 'admin', input: z.object({ source: Source, texts: BuildTexts }), output: ThemeBuild });
+export const resumeThemeBuild = endpoint({
+  method: 'POST', path: '/api/admin/theme-builds/resume', access: 'admin',
+  input: z.object({ key: ThemeSlug, revision: z.number().int().positive() }), output: ThemeBuild,
+});
 export const updateThemeBuild = endpoint({
   method: 'PATCH', path: '/api/admin/theme-builds/:id', access: 'admin',
   // `was`: the texts the person started from; 409 `BUILD_TEXTS_CHANGED` when the stored ones differ.
@@ -123,7 +168,7 @@ export const updateThemeBuild = endpoint({
 /** Extra words for one picture, or what the theme uses for it. */
 export const updateBuildPicture = endpoint({
   method: 'PATCH', path: '/api/admin/theme-builds/:id/pictures/:picture', access: 'admin',
-  input: Picture.extend({ note: z.string().trim().max(BUILD_TEXT_LIMITS.note).optional(), choice: z.enum(BUILD_CHOICES).optional() }), output: ThemeBuild,
+  input: Picture.extend({ note: z.string().trim().max(BUILD_TEXT_LIMITS.note).optional(), was: z.string().max(BUILD_TEXT_LIMITS.note).optional(), choice: z.enum(BUILD_CHOICES).optional() }), output: ThemeBuild,
 });
 /**
  * Queues pictures (each costs money) and answers at once; the page asks `getThemeBuild` again while `working` is over 0.
@@ -141,6 +186,10 @@ export const cancelBuildPictures = endpoint({ method: 'POST', path: '/api/admin/
 export const uploadBuildPicture = endpoint({
   method: 'POST', path: '/api/admin/theme-builds/:id/pictures/:picture/upload', access: 'admin',
   input: Picture.extend({ rights: z.literal('yes') }), output: ThemeBuild,
+});
+export const refusedBuildPicture = endpoint({
+  method: 'GET', path: '/api/admin/theme-builds/:id/pictures/:picture/refused/:file.webp', access: 'admin', concealImageAccess: true,
+  input: Picture.extend({ file: z.uuid() }), output: Empty,
 });
 export const themeBuildPicture = endpoint({
   method: 'GET', path: '/api/admin/theme-builds/:id/pictures/:picture/:sha.webp', access: 'admin', concealImageAccess: true,

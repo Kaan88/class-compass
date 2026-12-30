@@ -1,9 +1,10 @@
 /** S61, THM-10: make and publish a whole picture theme with the real app and a loopback-only fake. */
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import type { AiConnectionSettings } from '../src/shared/contracts/aiConnections.ts';
-import { BUILD_PICTURES, DERIVED_PICTURES, type ThemeBuild } from '../src/shared/contracts/themeBuilds.ts';
+import { BUILD_PICTURES, DERIVED_PICTURES, themeBuildPath, type ThemeBuild } from '../src/shared/contracts/themeBuilds.ts';
 import { FAKE_KEYS, FakeProvider, type Recorded } from '../tests/ai-fake.ts';
 import { api, ensurePin, login, openDock } from './helpers.ts';
 
@@ -16,8 +17,8 @@ const CONNECTIONS = '/api/admin/ai-connections';
 const BUILDS = '/api/admin/theme-builds';
 const THEME = `/api/admin/themes/${KEY}`;
 const OMIT = 'illustration.celebration';
-// Resting mascot already made, one "No picture", and the filled counter waits for the empty one.
-const BULK = BUILD_PICTURES.length - DERIVED_PICTURES.length - 3;
+// Resting mascot already made and one "No picture". Both counter pieces are in the bulk confirmation.
+const BULK = BUILD_PICTURES.length - DERIVED_PICTURES.length - 2;
 
 const svg = (w: number, h: number, art: string) =>
   sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${art}</svg>`)).png().toBuffer();
@@ -147,6 +148,8 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       expect(await ok(page, 'POST', `${CONNECTIONS}/${id}/test-pictures`, { model: MODEL }))
         .toMatchObject({ ok: true, image: true, imageReference: true });
     });
+    const shots = process.env.CC_THEME_BUILD_SHOTS;
+    if (shots) await page.setViewportSize({ width: 1366, height: 768 });
     const setupCalls = maker.fake.requests.filter(isImage).length;
     expect(setupCalls).toBe(2);
     const { pictures: { monthImages: initialMonthUsed } } =
@@ -182,7 +185,7 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
     const idle = card('Resting mascot');
     const corner = card('Frame corner');
     const ready = (item: Locator) => item.getByText('Ready to look at', { exact: true });
-    const count = (n: number) => page.getByText(`${n} of ${BUILD_PICTURES.length} pictures ready`, { exact: true });
+    const count = (n: number, total = BUILD_PICTURES.length) => page.getByText(`${n} of ${total} pictures ready`, { exact: true });
     const left = (used: number) => page.getByText(
       `Pictures left: ${build.left.today - used} today, ${build.left.month - used} this month, ${build.left.build - used} in this build.`, { exact: true });
     const confirm = page.getByRole('dialog', { name: 'Make these pictures?' });
@@ -197,8 +200,18 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
 
     await test.step('Reject a cut-off mascot in words, then make a whole resting mascot', async () => {
       await make(button(idle, 'Make: Resting mascot'), 1);
-      await expect(idle.getByText(/The figure ran off the edge of the picture\. This try counted\./u)).toBeVisible();
+      await expect(idle.getByText(/ran off the edge, or the painted background.*This try counted\./u)).toBeVisible();
+      await expect(page.getByText(/^1 picture couldn’t be made or used\./u)).toBeVisible();
+      const review = page.getByRole('link', { name: 'Review: Resting mascot' });
+      if (shots) {
+        await review.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(shots, 'build-1366-en.png') });
+      }
+      await review.focus();
+      await page.keyboard.press('Enter');
+      await expect(idle.getByRole('heading')).toBeFocused();
       await expect(ready(idle)).toHaveCount(0);
+      await expect(idle.getByRole('img', { name: 'Refused picture — not used in the theme' })).toBeVisible();
       await expect(count(0)).toBeVisible();
       await expect(left(1)).toBeVisible();
       await make(button(idle, 'Try again: Resting mascot'), 1);
@@ -238,11 +251,8 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       maker.releaseBar();
 
       await expect(ready(card('Empty counter piece'))).toBeVisible({ timeout: 60_000 });
-      // A picture that finishes between the page's last refresh and the press changes the build: the server then
-      // answers 409 and the page repeats the request (tests/client/admin-theme-builds.test.tsx). Ask on a settled build.
-      await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
-      await make(button(card('Filled counter piece'), 'Make: Filled counter piece'), 1);
-      await expect(count(BUILD_PICTURES.length - 1)).toBeVisible({ timeout: 60_000 });
+      await expect(ready(card('Filled counter piece'))).toBeVisible({ timeout: 60_000 });
+      await expect(count(BUILD_PICTURES.length - 1, BUILD_PICTURES.length - 1)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
       await expect(left(confirmed)).toBeVisible();
       const current = await ok<ThemeBuild>(page, 'GET', path);
@@ -289,6 +299,17 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       await expectLoaded(sample.locator('.cc-scene__picture'), `${THEME}/revisions/1/pictures/${sceneSha}.webp`);
       await button(preview, 'Full').click();
       await expect(button(preview, 'Full')).toHaveAttribute('aria-pressed', 'true');
+      await expect(button(preview, 'Full')).toHaveClass(/cc-btn--primary/u);
+      await expect(sample.locator('.cc-mascot')).toHaveCount(0);
+      if (shots) {
+        await sample.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(shots, 'preview-1366-en.png') });
+        const student = preview.getByTestId('theme-sample-student');
+        await student.scrollIntoViewIfNeeded();
+        const strip = student.getByTestId('student-strip');
+        await expectLoaded(strip.locator('.cc-student-strip__scene'), `${THEME}/revisions/1/pictures/${assetHashes['scene.strip']}.webp`);
+        await strip.screenshot({ path: join(shots, 'student-strip-kites-en.png') });
+      }
       // The miniature board can be too narrow for ten pieces; the review gallery shows the originals.
       const counter = preview.locator('figure').filter({ has: page.getByText('counter.empty', { exact: true }) }).locator('img');
       await counter.scrollIntoViewIfNeeded();
@@ -369,6 +390,36 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
 
       const secret = await openDock(display, 'secret');
       await expectLoaded(secret.locator('img.cc-mascot[data-pose="idle"]'), asset('mascot.idle'));
+    });
+    if (shots) await test.step('Capture the student preview strip with two more scenes', async () => {
+      const samples = [
+        ['dunes', '<rect width="1200" height="600" fill="#ecd4ac"/><path d="M0 490 Q330 285 690 510 Q860 410 1200 470 V600 H0Z" fill="#b57848"/>'],
+        ['lake', '<rect width="1200" height="600" fill="#bedcec"/><path d="M0 540 L300 370 570 520 890 340 1200 515 V600 H0Z" fill="#537e83"/><rect y="535" width="1200" height="65" fill="#79b3bc"/>'],
+      ] as const;
+      await page.goto(themeBuildPath(build.id));
+      for (const [scene, drawing] of samples) {
+        const sceneCard = card('Board scene');
+        await button(sceneCard, 'Upload picture: Board scene').click();
+        const dialog = page.getByRole('dialog', { name: 'Upload picture: Board scene' });
+        await dialog.getByLabel('Choose a PNG, JPEG or WebP picture').setInputFiles({
+          name: `${scene}.png`, mimeType: 'image/png', buffer: await svg(1200, 600, drawing),
+        });
+        await dialog.getByRole('checkbox', { name: 'I confirm that the school may use this picture.' }).check();
+        const uploaded = page.waitForResponse((response) => response.url().includes(`${path}/pictures/scene.back/upload`) &&
+          response.request().method() === 'POST');
+        await button(dialog, 'Upload picture').click();
+        const response = await uploaded;
+        expect(response.status()).toBe(200);
+        await expect(dialog).toBeHidden();
+        const result: ThemeBuild = await response.json();
+        const sha = result.pictures.find((p) => p.id === 'scene.strip')?.sha;
+        expect(sha).toEqual(expect.any(String));
+        const preview = page.locator('#theme-build-preview');
+        await button(preview, 'Full').click();
+        const strip = preview.getByTestId('student-strip');
+        await expectLoaded(strip.locator('.cc-student-strip__scene'), `${path}/pictures/scene.strip/${sha}.webp`);
+        await strip.screenshot({ path: join(shots, `student-strip-${scene}-en.png`) });
+      }
     });
     expect(errors).toEqual([]);
   } finally {

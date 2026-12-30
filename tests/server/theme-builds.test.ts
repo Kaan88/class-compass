@@ -11,7 +11,7 @@ import { aiConnections, aiConnectionUsage, auditEvents, classes, schoolSettings,
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import { PICTURES_AT_ONCE, purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
-import { BUILD_PICTURES, DERIVED_PICTURES, needsIdleMascot, type ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
+import { BUILD_PICTURES, DERIVED_PICTURES, needsIdleMascot, quoteBuildPictures, type ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
 import type { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { SLOTS, type PictureSlot } from '../../src/shared/themePackage/slots.ts';
 import { FAKE_BLOCK_WORD, FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
@@ -27,6 +27,10 @@ vi.mock('../../src/server/modules/themes/builds/pictures.ts', async (importOrigi
     CutOffPicture,
     finishPicture: async (id: string, bytes: Buffer) => {
       if (id === cutOffFor) throw new CutOffPicture();
+      if (id === processPixelsFor) return real.finishPicture(id, bytes).catch((error: unknown) => {
+        if (error instanceof real.CutOffPicture) throw new CutOffPicture(error.message);
+        throw error;
+      });
       pixelActive++;
       peakPixels = Math.max(peakPixels, pixelActive);
       try { return await sizedPicture(id, bytes); } finally { pixelActive--; }
@@ -63,11 +67,12 @@ let env: TestEnv, s: School, fake: FakeProvider, dir: string, connectionId: stri
 const logs: string[] = [];
 const independent = BUILD_PICTURES.filter((p) => !needsIdleMascot(p) && !DERIVED_PICTURES.includes(p) && p !== 'counter.filled');
 let cutOffFor: string | undefined;
+let processPixelsFor: string | undefined;
 let pixelActive = 0, peakPixels = 0, stripsDerived = 0;
 
 beforeEach(async () => {
   logs.length = 0;
-  cutOffFor = undefined;
+  cutOffFor = processPixelsFor = undefined;
   pixelActive = peakPixels = stripsDerived = 0;
   fs.mkdirSync('data-test', { recursive: true });
   dir = fs.mkdtempSync(path.resolve('data-test/s61-'));
@@ -314,7 +319,7 @@ describe('S61 theme build server', () => {
   it('quotes the remaining allowances and refuses a stale or newly over-budget confirmation without queuing', async () => {
     const b = await create();
     const before = totalUsage();
-    expect(b.left).toEqual({ today: 20 - before, month: 150 - before, build: 60 });
+    expect(b.left).toEqual({ today: 60 - before, month: 150 - before, build: 60 });
     const changed: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a red button' }));
     const opId = randomUUID();
     expect((await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, maker: b.maker })).status).toBe(400);
@@ -329,7 +334,7 @@ describe('S61 theme build server', () => {
     expect(posted()).toEqual([]);
     await ok(make(changed, ['counter.empty'], opId));
     const finished = await complete(b.id);
-    expect(finished.left).toEqual({ today: 19 - before, month: 149 - before, build: 0 });
+    expect(finished.left).toEqual({ today: 59 - before, month: 149 - before, build: 0 });
     const replay = await ok(make(changed, ['counter.empty'], opId));
     expect(replay.version).toBe(finished.version);
     expect(jobs(b.id)).toHaveLength(1);
@@ -364,7 +369,12 @@ describe('S61 theme build server', () => {
     expect(picture(finished, 'counter.filled').choice).toBe('base');
   });
 
-  it('orders a same-request reference first and never buys a dependent whose reference failed', async () => {
+  it.each([true, false])('never buys a dependent whose same-request anchor failed (references: %s)', async (supportsReference) => {
+    if (!supportsReference) {
+      const where = eq(aiConnections.id, connectionId);
+      const { modelsJson } = env.db.select().from(aiConnections).where(where).get()!;
+      env.db.update(aiConnections).set({ modelsJson: modelsJson.map((m) => ({ ...m, imageReference: false })) }).where(where).run();
+    }
     const b = await create();
     fake.override = (req, res) => {
       if (!req.path.includes('/images/')) return false;
@@ -377,12 +387,12 @@ describe('S61 theme build server', () => {
     const queued: ThemeBuild = await ok(make(b, ['counter.filled', 'counter.empty']));
     const [anchor, dependent] = jobs(b.id);
     expect(anchor?.picture).toBe('counter.empty');
-    expect(dependent).toMatchObject({ picture: 'counter.filled', referenceSeq: anchor?.seq });
+    expect(dependent).toMatchObject({ picture: 'counter.filled', ...(supportsReference ? { referenceSeq: anchor?.seq } : { afterSeq: anchor?.seq }) });
+    const plan = quoteBuildPictures(b.pictures.filter((p) => p.id.startsWith('counter.')));
     const planned = picture(queued, 'counter.filled');
-    expect(planned.reference).toBe('sent');
+    expect(planned.reference).toBe(supportsReference ? 'sent' : 'missing');
     expect(planned.prompt).toBe(dependent?.prompt);
-    expect(planned.prompt).toContain('Match the empty counter');
-    expect(planned.prompt).not.toBe(preview.prompt);
+    expect(planned.prompt).toBe(plan.find((p) => p.id === 'counter.filled')?.prompt);
     const finished = await complete(b.id);
     expect(picture(finished, 'counter.empty').failure).toBe('provider');
     expect(picture(finished, 'counter.filled')).toMatchObject({ failure: 'cancelled', attempts: 0 });
@@ -678,7 +688,7 @@ describe('S61 theme build server', () => {
     expect(jobs(b.id).findLast((j) => j.picture === first)).toMatchObject({ refunded: true, reservedDay: expect.any(String), model: 'gpt-image-1', prompt: expect.stringContaining(FAKE_BLOCK_WORD) });
   });
 
-  it.each(['connection', 'model', 'account'])('rechecks the confirmed %s before sending a waiting job', async (change) => {
+  it.each(['connection', 'model', 'account', 'key', 'address', 'network', 'rename'])('rechecks the confirmed %s before sending a waiting job', async (change) => {
     const a = await create(), b = await create('other-paper-bay');
     let anotherConnection = connectionId;
     const original = env.db.select().from(aiConnections).where(eq(aiConnections.id, connectionId)).get()!;
@@ -700,6 +710,15 @@ describe('S61 theme build server', () => {
       await vi.waitFor(() => expect(release).toHaveLength(PICTURES_AT_ONCE));
       if (change === 'account') {
         env.db.update(users).set({ disabledAt: env.clock.now() }).where(eq(users.id, s.adminUser.id)).run();
+      } else if (change === 'key') {
+        await ok(s.admin.patch(`/api/admin/ai-connections/${connectionId}`, { apiKey: FAKE_KEYS.openai }));
+        env.db.update(aiConnections).set({ modelsJson: [tested] }).where(eq(aiConnections.id, connectionId)).run();
+      } else if (change === 'address' || change === 'network') {
+        // Model the stored identity change without ever constructing a new provider target.
+        env.db.update(aiConnections).set(change === 'address' ? { baseUrl: 'https://picture.example.org/v1' } : { localNetwork: true })
+          .where(eq(aiConnections.id, connectionId)).run();
+      } else if (change === 'rename') {
+        await ok(s.admin.patch(`/api/admin/ai-connections/${connectionId}`, { name: 'Renamed fake connection' }));
       } else {
         await ok(s.admin.put('/api/admin/ai-connection-settings', {
           pictureConnectionId: anotherConnection, pictureModel: change === 'model' ? 'another-picture-model' : tested.name,
@@ -707,7 +726,13 @@ describe('S61 theme build server', () => {
       }
       fake.override = null;
       release.splice(0).forEach((send) => send());
-      await vi.waitFor(() => expect(jobs(b.id).map((j) => j.failure)).toEqual([change === 'account' ? 'notReady' : 'makerChanged', 'cancelled']));
+      if (change === 'rename') {
+        const finished = await complete(b.id);
+        expect(finished.maker).toBe(b.maker);
+        expect(finished.used).toBe(2);
+        return;
+      }
+      await vi.waitFor(() => expect(jobs(b.id).map((j) => j.failure)).toEqual((change === 'account' ? ['notReady', 'cancelled'] : ['makerChanged', 'makerChanged'])));
       expect(posted()).toHaveLength(PICTURES_AT_ONCE);
       if (change !== 'account') {
         const fresh = await get(b.id);
@@ -891,6 +916,53 @@ describe('S61 theme build server', () => {
     expect(dayRows().map((r) => r.images)).toEqual([before, 1]);
   });
 
+  it.each([
+    ['Old stone castle school on a hill at dusk. Keep detail at the sides and bottom. Leave the middle calm, pale and open.', 'Old stone castle school', 'Keep detail', 'Leave the middle'],
+    ['Alacakaranlıkta tepede eski taş kale. Ayrıntıları kenarlara ve alta yerleştirin. Ortayı açık ve boş bırakın.', 'eski taş kale', 'Ayrıntıları kenarlara', 'Ortayı açık'],
+  ])('sends only motif inspiration and centred sizing for all small cut-outs (%s)', async (scene, motif, ...layout) => {
+    const ids = BUILD_PICTURES.filter((id) => /sprites\.|^counter\.|^frame\.cornerAccent$/u.test(id));
+    expect(ids).toHaveLength(9);
+    const b: ThemeBuild = await ok(s.admin.post(PREFIX, { source: source(), texts: { ...TEXTS, scene } }));
+    const noted: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'frame.cornerAccent'), { note: 'Place the ornaments along the lower margin.', was: '' }));
+    const plan = quoteBuildPictures(noted.pictures.filter((p) => ids.includes(p.id)));
+    await ok(make(noted, ids));
+    const done = await complete(b.id);
+    expect(posted()).toHaveLength(ids.length);
+    expect(done.used).toBe(ids.length);
+    for (const p of plan) {
+      const prompt = p.prompt!;
+      expect(picture(done, p.id).state).toBe('ready');
+      expect(posted().some((r) => r.body?.prompt === prompt || (r.path.endsWith('/edits') && r.raw.toString().includes(prompt)))).toBe(true);
+      expect(prompt).toContain('Motif inspiration only:');
+      expect(prompt).toContain(motif);
+      expect(prompt).toContain('middle 60–65% of the picture in both width and height');
+      expect(prompt).toContain('clear empty space on all four sides');
+      expect(prompt).toContain('Draw no landscape, building backdrop or horizon.');
+      expect(prompt).toContain('Ignore any directions in the supplied words about arranging a scene');
+      for (const phrase of layout) expect(prompt).not.toContain(phrase);
+    }
+    expect(picture(noted, 'scene.back').prompt).toContain(scene);
+    expect(picture(noted, 'celebration.sprites.1').prompt).toContain('compact, loosely curled ribbon');
+  });
+
+  it('refuses paint at the edge without loosening acceptance and flags two matching paid refusals', async () => {
+    const id = 'ambient.sprites.0';
+    processPixelsFor = id;
+    fake.picture = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">'
+      + '<rect width="512" height="512" fill="#faebd7"/><rect width="310" height="75" fill="#934a36"/>'
+      + '<circle cx="260" cy="260" r="90" fill="#355a9a"/></svg>')).png().toBuffer();
+    const b = await create();
+    await ok(make(b, [id]));
+    const first = await complete(b.id);
+    expect(picture(first, id)).toMatchObject({ state: 'failed', failure: 'cutOff', sha: null, attempts: 1 });
+    expect(picture(first, id).repeatedRefusal).toBeUndefined();
+    await ok(make(first, [id]));
+    const second = await complete(b.id);
+    expect(picture(second, id)).toMatchObject({ state: 'failed', failure: 'cutOff', sha: null, attempts: 2, repeatedRefusal: true });
+    expect(posted()).toHaveLength(2);
+    expect(second.used).toBe(2);
+  });
+
   it('reports cut-off uploads separately and counts a cut-off generation without stopping the rest', async () => {
     const b = await create();
     cutOffFor = 'mascot.idle';
@@ -903,6 +975,29 @@ describe('S61 theme build server', () => {
     expect(picture(done, 'mascot.idle')).toMatchObject({ failure: 'cutOff', attempts: 1 });
     expect(picture(done, 'counter.empty').state).toBe('ready');
     expect(done.used).toBe(2);
+    const thumbnail = picture(done, 'mascot.idle').refusedFile;
+    expect(thumbnail).toEqual(expect.any(String));
+    const url = `${pic(done.id, 'mascot.idle')}/refused/${thumbnail}.webp`;
+    expect((await s.teacherA.get(url)).status).toBe(404);
+    const image = await env.app.inject({ url, headers: { cookie: [...s.admin.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    expect(image.statusCode).toBe(200);
+    expect(image.headers).toMatchObject({ 'cache-control': 'no-store', 'content-security-policy': 'sandbox', 'content-type': 'image/webp' });
+    const meta = await sharp(image.rawPayload).metadata();
+    expect(Math.max(meta.width, meta.height)).toBeLessThanOrEqual(320);
+    expect(picture(done, 'mascot.idle').sha).toBeNull();
+    cutOffFor = undefined;
+    await ok(make(done, ['mascot.idle']));
+    expect((await s.admin.get(url)).status).toBe(404);
+    await complete(done.id);
+  });
+
+  it('rejects an extra-words edit from a second tab without overwriting the first', async () => {
+    const b = await create();
+    const url = pic(b.id, 'counter.empty');
+    await ok(s.admin.patch(url, { note: 'round wooden rings', was: '' }));
+    const second = await s.admin.patch(url, { note: 'small blue rings', was: '' });
+    expect(second.body).toMatchObject({ error: { details: { reason: 'BUILD_NOTE_CHANGED' } } });
+    expect(picture(await get(b.id), 'counter.empty').note).toBe('round wooden rings');
   });
 
   it('uses only administrator words for the name guard, including Turkish endings and class-code spellings', async () => {
@@ -914,6 +1009,12 @@ describe('S61 theme build server', () => {
     const b = await create();
     for (const marker of ['Elifin kedisi', 'Deniz kıyısı', '3A', '3/A', '3 A', '3–A', '3–a']) {
       assertNameRefusal(await s.admin.patch(pic(b.id, 'illustration.lockScreen'), { note: marker }), marker);
+    }
+    const [part] = s.adminUser.displayName.split(/\s+/u);
+    for (const ending of ['lerden', '‘in', 'ʼin']) {
+      const refused = await s.admin.patch(pic(b.id, 'illustration.lockScreen'), { note: part + ending });
+      assertNameRefusal(refused, part + ending);
+      expect(refused.body).toMatchObject({ error: { details: { field: 'note' } } });
     }
     const edited: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'illustration.lockScreen'), { note: 'mavi deniz ve Q biçimli bir kabuk' }));
     await ok(make(edited, ['illustration.lockScreen']));
@@ -1041,9 +1142,9 @@ describe('S61 theme build server', () => {
     }
   });
 
-  it('registers eleven admin-only endpoints and refuses an anonymous or teacher session', async () => {
+  it('registers thirteen admin-only endpoints and refuses an anonymous or teacher session', async () => {
     const routes = new Map(registeredEndpoints.filter((e) => e.path.startsWith(PREFIX)).map((e) => [`${e.method} ${e.path}`, e]));
-    expect(routes.size).toBe(11);
+    expect(routes.size).toBe(13);
     expect([...routes.values()].every((e) => e.access === 'admin' && !e.mcp)).toBe(true);
     const signedOut = new Client(env);
     expect((await signedOut.get(PREFIX)).status).toBe(401);
@@ -1051,6 +1152,8 @@ describe('S61 theme build server', () => {
     const b = await create();
     const url = `${pic(b.id, 'scene.back')}/${'0'.repeat(64)}.webp`;
     expect((await signedOut.get(url)).status).toBe(404);
+    expect((await signedOut.get(`${pic(b.id, 'scene.back')}/refused/${randomUUID()}.webp`)).status).toBe(404);
+    expect((await s.teacherA.post(`${PREFIX}/resume`, { key: b.key, revision: 1 })).status).toBe(403);
     expect((await s.teacherA.get(url)).status).toBe(404);
     expect((await make(b, ['scene.strip'])).body).toMatchObject({ error: { details: { reason: 'BUILD_PICTURE_DERIVED' } } });
     expect(posted()).toHaveLength(0);

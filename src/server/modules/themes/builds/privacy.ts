@@ -1,3 +1,4 @@
+import { BUILD_TEXT_FIELDS } from '../../../../shared/contracts/themeBuilds.ts';
 import { PSEUDONYM_TEXT } from '../../../../shared/assistantChat.ts';
 import type { Db } from '../../../db/client.ts';
 import { classes, students, users } from '../../../db/schema.ts';
@@ -7,10 +8,10 @@ import { getSchoolSettings } from '../../school/policy.ts';
 
 const PSEUDONYM = new RegExp(PSEUDONYM_TEXT.source, 'u');
 const CAPITAL_WORD = /(?<![\p{L}\p{M}\p{N}])[\p{Lu}\p{Lt}][\p{L}\p{M}\p{N}]*/gu;
-const CASE_END = new RegExp('^' + SUFFIX + '$', 'u');
+const CASE_END = new RegExp(`^(?:${SUFFIX}|l[ea]r(?:${SUFFIX})?)$`, 'u');
 const CLASS_CODE = /(?<![\p{L}\p{M}\p{N}])(\p{N}+)[\s/\p{Pd}]*(\p{L})(?![\p{L}\p{M}\p{N}])/gu;
 const classCode = (digits: string, letter: string) => digits + foldSameLength(letter);
-const normal = (s: string) => s.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+const normal = (s: string) => s.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[‘’ʼ]/gu, "'");
 const row = (fullName: string, id: string) => ({ id, fullName, givenNames: null, familyName: null });
 
 /** Use the MCP scrubber's Turkish-aware matcher, without its permission or pseudonym modes.
@@ -35,8 +36,8 @@ export function promptGuard(db: Db) {
   // as printed (so a class called "A" does not match the English article "a").
   const shortLabels = new Set(labels.map((label) => normal(label.fullName).trim()).filter((name) => [...name].length === 1));
 
-  return (...texts: string[]) => {
-    for (const raw of texts) {
+  return (texts: readonly string[], noteOnly = false) => {
+    for (const [index, raw] of texts.entries()) {
       const value = normal(raw);
       let fullMatch = false;
       full.scrub(value, () => { fullMatch = true; return null; });
@@ -47,7 +48,7 @@ export function promptGuard(db: Db) {
       });
       const classMatch = [...value.matchAll(CLASS_CODE)].some(([, digits, letter]) => codes.has(classCode(digits!, letter!)));
       if (fullMatch || shortLabel || capitalName || classMatch || PSEUDONYM.test(value)) {
-        throw invalid('Remove school, class and personal names from the picture text', { reason: 'NAME_IN_PROMPT' });
+        throw invalid('Remove school, class and personal names from the picture text', { reason: 'NAME_IN_PROMPT', field: noteOnly ? 'note' : BUILD_TEXT_FIELDS[index] });
       }
     }
   };
