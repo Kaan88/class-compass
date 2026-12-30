@@ -1,5 +1,6 @@
 /** Admin-only theme builds (S61, THM-10). No request or provider error text is written to the audit log. */
 import { and, desc, eq, inArray, lt, ne, notInArray, sql } from 'drizzle-orm';
+import sharp from 'sharp';
 import type { z } from 'zod';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
 import { pictureFile } from '../../../../shared/themePackage/bundle.ts';
@@ -284,7 +285,13 @@ export function readBuildPicture(ctx: RequestContext, input: In<typeof C.themeBu
   return bytes;
 }
 
-function buildBundle(ctx: RequestContext, build: Build) {
+/** The plain ground of a finished top bar picture (its left part): the bar takes this colour, or the picture is a block in it. */
+async function bandGround(band: Buffer): Promise<string> {
+  const [r, g, b] = await sharp(band).removeAlpha().extract({ left: 256, top: 90, width: 1, height: 1 }).raw().toBuffer();
+  return `#${[r!, g!, b!].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+async function buildBundle(ctx: RequestContext, build: Build) {
   const pkg = build.packageJson;
   const rows = picturesOf(ctx.db, build.id);
   const contents = new Map<string, Buffer>();
@@ -319,7 +326,8 @@ function buildBundle(ctx: RequestContext, build: Build) {
       if (r) pictures[slot] = r;
     }
   }
-  const manifest: ThemePackage = { ...pkg, version: 2, pictures };
+  const band = contents.get(pictureFile('topBand'));
+  const manifest: ThemePackage = { ...pkg, version: 2, pictures, ...(band ? { bandColor: await bandGround(band) } : {}) };
   contents.set('theme.json', Buffer.from(JSON.stringify(manifest)));
   return { contents, origins, fallbackMascot };
 }
@@ -328,7 +336,7 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   admin(ctx);
   const build = load(ctx, input.id);
   promptGuard(ctx.db)(...packageTexts(build.packageJson));
-  const { contents, origins, fallbackMascot } = buildBundle(ctx, build);
+  const { contents, origins, fallbackMascot } = await buildBundle(ctx, build);
   const { pkg, report, assets } = await validateThemeBundle(contents, (sha) => hasStoredThemePicture(ctx.db, sha));
   if (fallbackMascot) report.warnings.push({ code: 'MASCOT_FROM_BASE', path: 'pictures', message: 'All five mascot poses come from the base theme unless all five have their own pictures.' });
   if (!pkg || !report.ok) return { theme: null, report };
