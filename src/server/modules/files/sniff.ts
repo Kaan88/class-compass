@@ -139,7 +139,9 @@ export async function sniffFile(file: string, allowed: readonly string[], opts: 
   // Use one snapshot for the signature and every fallback, never re-open the path between checks.
   const bytes = await fsp.readFile(file);
   if (bytes.length === 0) return { ok: false, reason: 'FILE_EMPTY', detected: null };
-  const ft = await fileTypeFromBuffer(bytes);
+  const found = await fileTypeFromBuffer(bytes);
+  // An old cpio archive begins with the digits 07070…, and so can a list without a heading row (a student number).
+  const ft = found?.ext === 'cpio' && looksLikePlainText(bytes) ? undefined : found;
   let mime: string | null = null;
   const htmlTableAllowed = allowed.includes(MIME.htmlTable) && /\.xls$/iu.test(opts.name ?? '');
   if ((!ft || ft.ext === 'xml') && htmlTableAllowed && looksLikeHtmlTable(bytes)) return { ok: true, mime: MIME.htmlTable };

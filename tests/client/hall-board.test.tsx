@@ -3,6 +3,8 @@
  * The hall board drawn with data (D-365): its decorations at each level, and its page of a shared place while the
  * podium changes. Fictional pupils and picture addresses only.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_PAGE_MS, BOARD_POLL_MS, BoardApp } from '../../src/client/board/BoardApp.tsx';
@@ -64,6 +66,30 @@ describe('the hall board (D-365)', () => {
       // Decoration never takes the points away.
       expect(screen.getByTestId('board-place-1').textContent).toContain('Pupil 01');
     });
+
+  it('fits its words again when a theme comes back with other fonts under the same key', async () => {
+    data = boardOf(3);
+    await show('calm');
+    const set = vi.spyOn(CSSStyleDeclaration.prototype, 'setProperty');
+    const fits = () => set.mock.calls.filter(([name]) => name === '--cc-fit').length;
+    const patch = (weightDisplay: number) => act(async () => setReviewState({ on: true, level: 'calm', patches: new Map([[DEFAULT_THEME, { level: 'calm', typography: { weightDisplay } }]]) }));
+    try {
+      await patch(900);
+      const first = fits();
+      expect(first).toBeGreaterThan(0);
+      await patch(900);
+      expect(fits()).toBe(first); // the same fonts: nothing to measure
+    } finally {
+      set.mockRestore();
+    }
+  });
+
+  it('a rule for an illustration also reaches one that stands with its mascot (illustrationMascots)', () => {
+    for (const file of ['src/client/board/board.css', 'src/client/styles/app.css']) {
+      const alone = [...readFileSync(path.resolve(file), 'utf8').matchAll(/(\S+)\s*>\s*\.cc-illustration(?![-\w])/gu)].map((m) => m[1]!);
+      expect(alone.filter((parent) => !parent.endsWith('.cc-illustration-pair')), file).toEqual([]);
+    }
+  });
 
   it('stays with the names it shows when the podium changes and there is one page more', async () => {
     data = boardOf(16);

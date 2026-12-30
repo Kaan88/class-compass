@@ -4371,14 +4371,14 @@ html:has(.cc-classroom) {
   margin-inline-start: 0;
   box-shadow: 0 0 0 0.4rem var(--cc-surface);
 }
-:root[data-text='large'] [data-part] > .cc-flow-head > .cc-illustration,
-:root[data-text='large'] [data-part].cc-end-cover > .cc-illustration {
+:root[data-text='large'] [data-part] > .cc-flow-head > :is(.cc-illustration, .cc-illustration-pair),
+:root[data-text='large'] [data-part].cc-end-cover > :is(.cc-illustration, .cc-illustration-pair) {
   display: none;
 }
 /* On a phone the words matter more than the picture, and the pinned buttons leave room for the steps. */
 @media (max-width: 40rem) {
-  [data-part] > .cc-flow-head > .cc-illustration,
-  [data-part].cc-end-cover > .cc-illustration {
+  [data-part] > .cc-flow-head > :is(.cc-illustration, .cc-illustration-pair),
+  [data-part].cc-end-cover > :is(.cc-illustration, .cc-illustration-pair) {
     display: none;
   }
   .cc-end-actions {

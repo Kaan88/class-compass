@@ -624,9 +624,19 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   border-radius: calc(24 * var(--u));
   text-align: center;
 }
-.cc-board__placeholder > .cc-illustration {
+.cc-board__placeholder > :is(.cc-illustration, .cc-illustration-pair) {
   flex: none;
   width: calc(340 * var(--u));
+  height: auto;
+}
+/* A picture theme can stand its mascot beside the picture: both keep their share of the size above. */
+.cc-board__placeholder > .cc-illustration-pair > .cc-illustration {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cc-board__placeholder > .cc-illustration-pair > .cc-mascot {
+  width: 28%;
   height: auto;
 }
 .cc-board__placeholder > p {
@@ -1036,7 +1046,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   border-width: calc(2 * var(--u));
   border-radius: calc(14 * var(--u));
 }
-.cc-board[data-shape='phone'] .cc-board__placeholder > .cc-illustration {
+.cc-board[data-shape='phone'] .cc-board__placeholder > :is(.cc-illustration, .cc-illustration-pair) {
   width: calc(180 * var(--u));
 }
 .cc-board[data-shape='phone'] .cc-board__placeholder > p {

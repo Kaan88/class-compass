@@ -64,6 +64,21 @@ test('admin creates links; a phone scorer finds "isik", gives +1 and undoes; the
   await board.goto(boardUrl);
   await expect(board).toHaveURL(/\/board$/u);
   await expect(board.getByTestId('board-placeholder')).toHaveText(/We are waiting for our super speakers/u);
+  // A picture theme may stand its mascot beside this picture (illustrationMascots): the size stays the board's.
+  const widths = await board.getByTestId('board-placeholder').evaluate((box) => {
+    const picture = box.querySelector(':scope > .cc-illustration')!;
+    const alone = picture.getBoundingClientRect().width;
+    const pair = Object.assign(document.createElement('span'), { className: 'cc-illustration-pair' });
+    const mascot = Object.assign(new Image(73, 73), { className: 'cc-mascot' });
+    picture.replaceWith(pair);
+    pair.append(picture, mascot);
+    const paired = [picture, mascot].map((el) => el.getBoundingClientRect().width / alone);
+    pair.replaceWith(picture);
+    return { alone, paired };
+  });
+  expect(widths.alone).toBeGreaterThan(300);
+  expect(widths.paired[0]).toBeCloseTo(1, 1);
+  expect(widths.paired[1]).toBeCloseTo(0.28, 1);
   await expect(board.getByTestId('board-classes')).toContainText('3-A');
   expect(await fitsWithoutScrolling(board)).toBe(true);
 

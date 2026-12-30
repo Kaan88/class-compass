@@ -192,6 +192,15 @@ describe('HTML-table .xls: sniffing (D-171, STU-8)', () => {
   });
 });
 
+describe('plain-text student lists: sniffing (IMP-1, STU-8, D-362)', () => {
+  it.each(['070701', '070702', '070707'])('a list whose first student number begins with %s is text, not an archive', async (digits) => {
+    const allowed = ALLOWED_MIME.import_source;
+    await withFile(Buffer.from(`${digits};Ada Example;5A\n${digits}1;Can Example;5A\n`), async (p) => expect(await sniffFile(p, allowed)).toEqual({ ok: true, mime: MIME.text }));
+    // A real archive has NUL bytes after its names.
+    await withFile(Buffer.concat([Buffer.from(digits + '0'.repeat(104) + 'list.csv'), Buffer.alloc(8)]), async (p) => expect(await sniffFile(p, allowed)).toMatchObject({ ok: false, reason: 'FILE_TYPE_NOT_ALLOWED' }));
+  });
+});
+
 describe('HTML-table .xls over HTTP (D-171)', () => {
   let env: TestEnv;
   let s: School;

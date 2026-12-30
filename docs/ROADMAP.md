@@ -788,13 +788,16 @@ device or the owner's look stays open until a person did it.
 
 **Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
 - [x] Hall board: a layout of its own, the festival podium (D-365): larger names, tied names in pages instead of tiny ones, upright screens and phones (e2e: up to 40 students on a place and 50 classes on six screen sizes)
+- [ ] Hall board (D-365): Linux visual baselines (`speakers-board-{en,tr}`, display and phone) refreshed by the CI `visual_update` workflow after the push; until then a full CI run differs on these four pictures
+- [ ] Hall board (D-365): the small sample in Admin → Themes still draws the old three-step podium
 - [ ] Hall board (D-365): seen on a real hall screen from the back of the hall; is 12 seconds a page right? (owner)
 - [ ] The owner judges by eye: the thin inner lines of Explorer and Deep Sea (paler than the mockups, as the brief's table says) and the smaller avatars on the lowest student cards (18 px, so that they cover no letters)
 - [x] Screen lock and a switched-off hall board clear waiting celebrations (`e2e/theme-placement.spec.ts`, D-326; tests only)
 - [x] Admin → AI tools distinguishes model capability tests from picture generation tests in English and Turkish; exact-role selectors exercise both against fakes
 - [x] `counters.spec.ts` already restored the effective reminder switch after a normal run. It now restores and checks the exact original module settings in `finally`, including if lesson setup fails (test-only).
 - [ ] The weekly CI run has failed since 2026-11-23 (browser suite, and the Windows job ran out of time). Causes found so far are fixed on main; the run of 2026-12-28 has to prove it
-- [ ] Five dependency PRs (#10, #11, #13, #21, #22) and one low hono alert (development only, closed by #22)
+- [x] The dependency PRs #10, #11, #22, #24 and #25 are covered by D-362; #21 was replaced by #24, and #13 was already covered (both closed by GitHub)
+- [ ] After the merge: close #10, #11, #22, #24 and #25, and check that the hono and minimatch alerts are closed
 - [x] Addressed the file-race and temporary-file scanning findings in code: one upload byte snapshot and an isolated Playwright run directory (D-363). Automated alert closure awaits the hosted scan.
 - [ ] The Oracle server restarted on 2026-12-08 (twice, about 04:00) and 2026-12-12 (00:28); the cause was not looked into
 

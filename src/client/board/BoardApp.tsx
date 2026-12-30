@@ -265,7 +265,7 @@ function PlaceCard({ place, slot, pages, shown, shape, changed, waiting }: { pla
   const students = place?.students ?? [];
   const tied = students.length > 1;
   const panel = tied && slot === 1;
-  useFitText(names, JSON.stringify([shape, theme.key, waiting, students.map((s) => [s.fullName, s.className])]));
+  useFitText(names, JSON.stringify([shape, theme.key, theme.typography, waiting, students.map((s) => [s.fullName, s.className])]));
   const rank = place?.rank ?? slot;
   const { tint, shade } = plinthLook(theme.colors, slot);
   const plinth = { '--cc-plinth-tint': `${tint * 100}%`, '--cc-plinth-shade': `${shade * 100}%` } as CSSProperties;
@@ -324,7 +324,7 @@ function ClassTotals({ classes, tick, shape }: { classes: Board['classes']; tick
   const shown = usePage(pages.map((p) => p.map((c) => c.classId)), tick);
   const theme = useTheme();
   const tiles = useRef<HTMLDivElement>(null);
-  useFitText(tiles, JSON.stringify([shape, theme.key, classes.map((c) => [c.name, c.points])]));
+  useFitText(tiles, JSON.stringify([shape, theme.key, theme.typography, classes.map((c) => [c.name, c.points])]));
   return (
     <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-rows={rows} data-long={long ? 'yes' : undefined} data-wrap={wrap ? 'yes' : undefined} data-cc-solid="" style={{ '--cc-board-columns': String(columns) } as CSSProperties}>
       <div className="cc-board__classes-head">
@@ -391,7 +391,7 @@ function Festival() {
 function Placeholder({ text, shape }: { text: string; shape: BoardShape }) {
   const theme = useTheme();
   const box = useRef<HTMLDivElement>(null);
-  useFitText(box, JSON.stringify([shape, theme.key, text]));
+  useFitText(box, JSON.stringify([shape, theme.key, theme.typography, text]));
   return (
     <div className="cc-board__placeholder" ref={box} data-testid="board-placeholder" data-cc-solid="">
       <ThemeIllustration name="emptyState" width={260} />
@@ -426,7 +426,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const shape = useBoardShape();
   const tick = usePageTick();
-  useFitText(heading, JSON.stringify([shape, theme.key, title]));
+  useFitText(heading, JSON.stringify([shape, theme.key, theme.typography, title]));
   const at = { shape, changed: changed > 0, waiting };
   const one = studentPages(first, 1, shape);
   const two = studentPages(second, 2, shape);

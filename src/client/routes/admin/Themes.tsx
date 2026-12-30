@@ -268,7 +268,7 @@ function BoardSample() {
         {places.map(({ place, s, points }) => (
           <li key={place} className="cc-theme-podium__place" data-place={place}>
             <Avatar name={s.fullName} id={s.id} size="md" />
-            <span>{s.fullName}</span>
+            <span className="cc-theme-sample__scrim">{s.fullName}</span>
             <span className="cc-theme-podium__step">
               <strong>{t('themes.preview.place', { place })}</strong>
               <span>{t('themes.preview.points', { points })}</span>

@@ -423,7 +423,8 @@ returned. There is no CSS, markup, font, audio file, arbitrary URL or placement 
   Built-in examples are `docs/examples/<key>.cctheme`. Their slot maps and original WebP bytes are checked
   against the six built-ins, alongside the JSON recolour examples for authoring.
 - Under Admin → Themes, import as a draft, review all three levels on the classroom, student and hall-board
-  samples, then attest and publish the exact revision. Saving a replacement does not change the public
+  samples, then attest and publish the exact revision. The hall-board sample is a small podium with the
+  theme's colours and pictures, not the layout of the real board (D-365). Saving a replacement does not change the public
   theme. While a replacement is pending, the published and pending revisions have separate Preview and
   Export actions. Public picture URLs use the approved content hash; admin/teacher drafts never use public URLs.
 - Version 1 recolours remain accepted: old SVG-era fields are left out with warnings. Ordinary text-only
