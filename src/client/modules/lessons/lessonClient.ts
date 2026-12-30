@@ -260,7 +260,7 @@ export function awaitCommand(opId: string): Promise<unknown> {
       const rejected = box.getStatus().rejected.find((o) => o.opId === opId);
       if (rejected) {
         cleanup();
-        reject(new Error(rejected.error?.reason ?? rejected.error?.code ?? 'REJECTED'));
+        reject(Object.assign(new Error(rejected.error?.reason ?? rejected.error?.code ?? 'REJECTED'), { step: rejected.error?.step }));
       }
     });
     const cleanup = () => {

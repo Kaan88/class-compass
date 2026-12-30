@@ -27,8 +27,8 @@ import * as L from '../../../shared/contracts/lessons.ts';
 import { formatDate } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
-import type { OutboxOp } from '../../lib/outbox.ts';
-import { getOutbox } from '../../lib/outbox-client.ts';
+import { needsEndReview, type OutboxOp } from '../../lib/outbox.ts';
+import { getOutbox, useOutboxStatus } from '../../lib/outbox-client.ts';
 import { freshMe } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
 import { useRun } from '../../lib/useRun.ts';
@@ -54,25 +54,33 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
   // A background poll (never keeps an unlock alive): the reminder appears while the page stays open.
   const q = useQuery({ queryKey: LESSON_NOTICES_KEY, queryFn: () => call(L.lessonNotices, {}), refetchInterval: 60_000 });
   const data = q.data;
+  const { rejected } = useOutboxStatus();
+  const [review, setReview] = useState<{ lessonId: string; opId: string } | null>(null);
+  const reopened = fillIn ? null : review;
+  const openLesson = fillIn ?? reopened?.lessonId;
   // A lesson end that Try again sent from here (the fill-in page says so itself).
   useEffect(() => {
-    if (fillIn) return;
+    if (openLesson) return;
     return getOutbox().onSuccess((op) => {
       if (op.type === 'lesson.end') showToast({ message: t('save.saved'), kind: 'success' });
     });
-  }, [fillIn, t]);
+  }, [openLesson, t]);
   /** The entry that waits for the PIN: the screen was locked again when it was sent. */
   const [locked, setLocked] = useState<string | null>(null);
   const sendAgain = async (opId: string) => {
     const sent = await getOutbox().retry(opId);
-    if (sent) awaitCommand(sent).catch((err: unknown) => err instanceof Error && err.message === 'LESSON_FILL_IN_LOCKED' && setLocked(sent));
+    if (sent) awaitCommand(sent).catch((err: unknown) => {
+      if (err instanceof Error && err.message === 'LESSON_FILL_IN_LOCKED') setLocked(sent);
+      else setLocked(null);
+    });
   };
-  if (fillIn) {
+  if (openLesson) {
     return (
       <LateEndLesson
-        key={fillIn}
-        lessonId={fillIn}
-        onClose={onCloseFillIn}
+        key={openLesson}
+        lessonId={openLesson}
+        reopenOpId={reopened?.opId}
+        onClose={reopened ? () => setReview(null) : onCloseFillIn}
         onSaved={() => {
           void qc.invalidateQueries({ queryKey: LESSON_NOTICES_KEY });
           void qc.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
@@ -95,7 +103,15 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
         lockedText={t('lessonFillIn.lockedRetry')}
         explain={t('lessonFillIn.refusedExplain')}
         remove={(op) => endRemoveWords(op, t)}
-        onRetry={(id) => void sendAgain(id)}
+        retryLabel={(op) => needsEndReview(op) ? t('lesson.endReview') : undefined}
+        onRetry={(id) => {
+          const op = rejected.find((r) => r.opId === id);
+          if (op && needsEndReview(op)) {
+            if (op.lessonId) setReview({ lessonId: op.lessonId, opId: op.opId });
+            return;
+          }
+          void sendAgain(id);
+        }}
       />
       {locked ? (
         <PinDialog

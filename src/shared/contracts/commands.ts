@@ -27,7 +27,7 @@ export const CommandResult = z.object({
    * the AppError, or OP_ID_REUSED / UNKNOWN_COMMAND) that the client translates. `message` is English
    * diagnostics only and is never shown to teachers.
    */
-  error: z.object({ code: z.string(), message: z.string(), reason: z.string().optional() }).optional(),
+  error: z.object({ code: z.string(), message: z.string(), reason: z.string().optional(), step: z.string().max(64).optional() }).optional(),
 });
 export type CommandResult = z.infer<typeof CommandResult>;
 

@@ -25,9 +25,10 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 }));
 const queued: Array<{ type: string; payload: any }> = [];
 const calls: string[] = [];
+const replies = new Map<string, unknown>();
 const retried: string[] = [];
 const dismissed: string[] = [];
-const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; type?: string; lessonId?: string; contextId?: string; payload?: unknown; error: { code: string; reason: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
+const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; type?: string; lessonId?: string; contextId?: string; payload?: unknown; error: { code: string; reason: string; step?: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
 const listeners = new Set<() => void>();
 vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/outbox-client.ts')>()),
@@ -57,7 +58,7 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: (ep: { path: string }) => {
     calls.push(ep.path);
-    return Promise.resolve({ ok: true });
+    return Promise.resolve(replies.get(ep.path) ?? { ok: true });
   },
 }));
 
@@ -90,8 +91,8 @@ const ALL = ['secretStudents', 'lessonGoal', 'reflection'];
 const moves: Part[] = [];
 
 /** The classroom page's part: the draft and the part live above the flow (LES-4). */
-function Host({ lesson, live = true, onCancel = () => {}, onQueued = () => {} }: { lesson: LessonState; live?: boolean; onCancel?: () => void; onQueued?: () => void }) {
-  const [draft, setDraft] = useState<Draft | null>(null);
+function Host({ lesson, live = true, onCancel = () => {}, onQueued = () => {}, initialDraft = null }: { lesson: LessonState; live?: boolean; onCancel?: () => void; onQueued?: () => void; initialDraft?: Draft | null }) {
+  const [draft, setDraft] = useState<Draft | null>(initialDraft);
   const [part, setPart] = useState<Part | undefined>();
   const [shown, setShown] = useState(true);
   return (
@@ -132,6 +133,7 @@ beforeEach(() => {
   retried.length = 0;
   dismissed.length = 0;
   calls.length = 0;
+  replies.clear();
   moves.length = 0;
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity, refetchInterval: false, refetchOnMount: false } });
 });
@@ -315,14 +317,156 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         expect(screen.getByTestId('end-lesson-ended-underneath').textContent).toBe(m['lesson.endedUnderneath']);
         press(m['lesson.cover.later']);
         await waitFor(() => expect(queued).toHaveLength(1));
-        // Made on the board: never marked as a fill-in, so a locked screen cannot refuse it (D-230).
+        // Made on the board without versioned answers: it has no fill-in marker (D-230).
         expect(queued[0]!.payload).not.toHaveProperty('fillIn');
         await act(async () => {
           await Promise.resolve();
           status.rejected = [{ opId: 'op-1', error: { code: 'CONFLICT', reason: 'LESSON_ENDED' } }];
           for (const fn of [...listeners]) fn();
         });
-        await waitFor(() => expect(within(flow()).getByRole('alert').textContent).toContain(m['error.LESSON_ENDED']));
+        await waitFor(() => expect(within(flow()).getByRole('alert').textContent).toContain(m['lesson.endReviewTeacherPart']));
+        press(m['lesson.cover.continue']);
+        expect(within(flow()).getByRole('alert').textContent).toContain(m['error.LESSON_ENDED']);
+      } finally {
+        status.online = false;
+      }
+    });
+
+    const draftPick = { selectionId: 'sel-1', expectedRevision: 'old', outcome: 'goal_met', note: 'Draft note' };
+    const draftSteps = { secretStudents: { outcomes: [draftPick] }, reflection: { rating: 4, note: 'Keep my reflection' } };
+    const refuse = (reason: string, opId = 'op-1', step?: string) => act(async () => {
+      status.rejected = [{ opId, type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', payload: { steps: draftSteps }, error: { code: 'CONFLICT', reason, ...(step ? { step } : {}) } }];
+      for (const fn of [...listeners]) fn();
+    });
+    const fillInData = (lesson: LessonState, over: Record<string, unknown> = {}) => ({
+      state: state(lesson), contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, timezone: tz,
+      endedAt: lesson.endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21, 0), notAvailable: [], teacherPartOnly: true, ...over,
+    });
+    const savedReveal = { ...reveal, selections: [{ ...reveal.selections[0]!, answerRevision: 'new', note: 'New saved note' }] };
+
+    it.each(['display', 'ended display', 'fill-in'] as const)('offers both per-student conflict choices from a fresh read (L1, %s)', async (where) => {
+      const lesson = lessonWith(ALL, where === 'fill-in' ? { status: 'ended', endedAt } : {});
+      status.online = true;
+      try {
+        if (where === 'fill-in') {
+          queryClient.setQueryData(lessonFillInKey('lesson-1'), fillInData(lesson));
+          queryClient.setQueryData(secretFillInKey('lesson-1'), { state: secret, reveal });
+          wrap(locale, <LateEndLesson lessonId="lesson-1" onClose={() => {}} onSaved={() => {}} />);
+          // Reopened from this device's stored draft in a separate test below. Type here to exercise immediate refusal.
+          fireEvent.click(screen.getByRole('radio', { name: m['secret.outcome.goal_met'] }));
+        } else {
+          seed(lesson);
+          wrap(locale, <Host lesson={lesson} initialDraft={draftSteps} live={where === 'display'} />);
+          press(m['lesson.toCover']);
+          press(m['lesson.cover.continue']);
+        }
+        const path = where === 'display' ? '/api/classroom/lessons/:lessonId/secret' : '/api/teacher/lessons/:lessonId/fill-in/secret';
+        if (where === 'ended display') replies.set('/api/classroom/lessons/:lessonId/secret', { state: secret, reveal });
+        replies.set(path, { state: secret, reveal: savedReveal });
+        const save = where === 'fill-in' ? m['common.save'] : m['lesson.saveAndEnd'];
+        press(save);
+        await waitFor(() => expect(queued).toHaveLength(1));
+        await refuse('SECRET_ANSWER_CHANGED');
+        let card = await screen.findByTestId('secret-answer-review');
+        expect(card.textContent).toContain('New saved note');
+        expect(within(card).getByRole('button', { name: m['secret.review.useSaved'] })).toBeTruthy();
+        fireEvent.click(within(card).getByRole('button', { name: m['secret.review.keepMine'] }));
+        expect(screen.queryByTestId('secret-answer-review')).toBeNull();
+        press(save);
+        await waitFor(() => expect(queued).toHaveLength(2));
+        expect(queued[1]!.payload.steps.secretStudents.outcomes[0]).toMatchObject({ selectionId: 'sel-1', expectedRevision: 'new', outcome: 'goal_met' });
+
+        // A third write after the explicit choice needs a fresh choice; none was granted for this revision.
+        replies.set(path, { state: secret, reveal: { ...savedReveal, selections: [{ ...savedReveal.selections[0]!, answerRevision: 'newer', note: 'Third note' }] } });
+        await refuse('SECRET_ANSWER_CHANGED', 'op-2');
+        card = await screen.findByTestId('secret-answer-review');
+        expect(card.textContent).toContain('Third note');
+        fireEvent.click(within(card).getByRole('button', { name: m['secret.review.useSaved'] }));
+        expect(screen.getByDisplayValue('Third note')).toBeTruthy();
+        press(save);
+        await waitFor(() => expect(queued).toHaveLength(3));
+        expect(queued[2]!.payload.steps.secretStudents.outcomes).toEqual([]);
+        if (where !== 'fill-in') expect(queued[2]!.payload.steps.reflection).toEqual(draftSteps.reflection);
+      } finally {
+        status.online = false;
+      }
+    });
+
+    it('reopens a refused end from the teacher menu instead of blindly resending it (L1)', async () => {
+      const lesson = lessonWith(ALL, { status: 'ended', endedAt });
+      await refuse('SECRET_ANSWER_CHANGED');
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
+      replies.set('/api/teacher/lessons/:lessonId/fill-in', fillInData(lesson));
+      replies.set('/api/teacher/lessons/:lessonId/fill-in/secret', { state: secret, reveal: savedReveal });
+      wrap(locale, <LessonNotices />);
+      expect(document.body.innerHTML).not.toContain(m['error.SECRET_ANSWER_CHANGED']);
+      fireEvent.click(screen.getByRole('button', { name: m['lesson.endReview'] }));
+      expect(await screen.findByTestId('secret-answer-review')).toBeTruthy();
+      expect(screen.getByDisplayValue('Draft note')).toBeTruthy();
+      expect(screen.getByDisplayValue('Keep my reflection')).toBeTruthy();
+      expect(retried).toEqual([]);
+      expect(queued).toEqual([]);
+    });
+
+    it.each(['running', 'waiting'] as const)('asks before saving without a hidden step (L2, %s)', async (where) => {
+      const lesson = lessonWith(['reflection'], where === 'waiting' ? { status: 'ended', endedAt } : {});
+      const reason = where === 'waiting' ? 'END_STEP_UNAVAILABLE' : 'END_STEP_DISABLED';
+      status.online = true;
+      try {
+        if (where === 'waiting') {
+          await refuse(reason, 'refused-earlier', 'secretStudents');
+          queryClient.setQueryData(lessonFillInKey('lesson-1'), fillInData(lesson));
+          wrap(locale, <LateEndLesson lessonId="lesson-1" onClose={() => {}} onSaved={() => {}} />);
+        } else {
+          seed(lesson);
+          wrap(locale, <Host lesson={lesson} initialDraft={draftSteps} />);
+          press(m['lesson.cover.continue']);
+          press(m['lesson.saveAndEnd']);
+          await waitFor(() => expect(queued).toHaveLength(1));
+          expect(queued[0]!.payload.steps).toHaveProperty('secretStudents');
+          await refuse(reason, 'op-1', 'secretStudents');
+        }
+        expect((await screen.findByRole('alert')).textContent).toContain(m[`error.${reason}`]);
+        const sent = queued.length;
+        press(m['lesson.endOmit']);
+        expect(screen.getByTestId('inline-confirm').textContent).toContain(m['lesson.endOmitConfirm'].replace('{step}', m['secret.endTitle']));
+        press(m['common.cancel']);
+        expect(queued).toHaveLength(sent);
+        press(m['lesson.endOmit']);
+        press(m['lesson.endOmit']);
+        await waitFor(() => expect(queued).toHaveLength(sent + 1));
+        expect(queued.at(-1)!.payload.steps).toEqual({ reflection: draftSteps.reflection });
+      } finally {
+        status.online = false;
+      }
+    });
+
+    it('keeps the reason and review controls out of the cover and class DOM (L4)', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      const secretOnly = { secretStudents: draftSteps.secretStudents };
+      status.online = true;
+      try {
+        wrap(locale, <Host lesson={lesson} initialDraft={secretOnly} />);
+        press(m['lesson.toCover']);
+        press(m['lesson.cover.later']);
+        await waitFor(() => expect(queued).toHaveLength(1));
+        replies.set('/api/classroom/lessons/:lessonId/secret', { state: secret, reveal: savedReveal });
+        await refuse('SECRET_ANSWER_CHANGED');
+        const neutral = async () => {
+          expect((await screen.findByRole('alert')).textContent).toBe(m['lesson.endReviewTeacherPart']);
+          for (const value of [m['error.SECRET_ANSWER_CHANGED'], m['secret.review.keepMine'], m['secret.review.useSaved'], 'Draft note', 'New saved note']) {
+            expect(flow().innerHTML).not.toContain(value);
+            expect(within(flow()).queryByRole('button', { name: value })).toBeNull();
+          }
+          expect(calls).not.toContain('/api/classroom/lessons/:lessonId/secret');
+        };
+        await neutral();
+        press(m['lesson.toClassPart']);
+        await neutral();
+        press(m['lesson.toCover']);
+        press(m['lesson.cover.continue']);
+        expect(await screen.findByTestId('secret-answer-review')).toBeTruthy();
       } finally {
         status.online = false;
       }
@@ -488,9 +632,10 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       }
     });
 
-    it('Try again in the teacher menu while the screen is locked again asks for the PIN there and sends it once more', async () => {
-      status.rejected = [{ opId: 'op-9', type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', payload: { steps: {} }, error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } }];
-      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
+    it.each(['waiting', 'auto-ended'] as const)('Try again in the teacher menu asks for the PIN and resends the display draft (%s)', async (where) => {
+      status.rejected = [{ opId: 'op-9', type: 'lesson.end', lessonId: 'lesson-1', contextId: 'ctx-3a', payload: { steps: draftSteps }, error: { code: 'CONFLICT', reason: 'LESSON_FILL_IN_LOCKED' } }];
+      const notice = { lessonId: 'lesson-1', contextId: 'ctx-3a', className: '3-A', subjectName: context.subjectName, localDate: '2026-11-06', startedAt: endedAt - 3600_000, endedAt, fillInUntil: Date.UTC(2026, 10, 9, 21), timezone: tz };
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: where === 'auto-ended' ? [notice] : [], toFinish: where === 'waiting' ? [notice] : [] });
       wrap(locale, <LessonNotices />);
       fireEvent.click(screen.getByRole('button', { name: m['attention.retry'] }));
       await act(async () => {
@@ -609,6 +754,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         expect(text).not.toContain('A private remark');
         expect(text).not.toContain(m['reflection.rating.1']);
       }
+      expect(view({ ...summary('saved'), notApplied: ['secretStudents'] })).toContain(m['summary.secretNotSaved']);
       expect(view(summary('saved'), 'teacher')).toContain('A private remark');
       expect(screen.getByTestId('lesson-summary').textContent).toContain(m['reflection.rating.1']);
       // A lock clears the teacher area's copy; nothing private is under a classroom key.

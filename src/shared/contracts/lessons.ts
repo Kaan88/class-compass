@@ -235,21 +235,22 @@ export const dismissLessonNotice = endpoint({ method: 'POST', path: '/api/teache
  * read it (that lesson and its own day), the steps that can no longer be applied (`notAvailable`,
  * shown as such) and until when. Only the lesson's current teacher; a lesson that is not hers, did not
  * end by itself or was filled in already is not found; past `fillInUntil` CONFLICT with reason
- * LESSON_FILL_IN_CLOSED. The answers go through the normal 'lesson.end' command (`lateEnd`). `teacher`
+ * LESSON_FILL_IN_CLOSED. The teacher menu can also reopen a refused end of the teacher's own running lesson
+ * (`reopen=true`, with no end time). The answers go through the normal 'lesson.end' command. `teacher`
  * (behind the PIN gate). No `mcp` field.
  */
 export const lessonFillIn = endpoint({
   method: 'GET',
   path: '/api/teacher/lessons/:lessonId/fill-in',
   access: 'teacher',
-  input: z.object({ lessonId: Id }),
+  input: z.object({ lessonId: Id, reopen: z.literal('true').optional() }),
   output: z.object({
     state: getLessonState.output.extend({ lesson: LessonState }),
     contextId: z.string(),
     className: z.string(),
     subjectName: LocalizedText,
     timezone: z.string(),
-    endedAt: z.number(),
+    endedAt: z.number().nullable(),
     fillInUntil: z.number(),
     notAvailable: z.array(z.string().max(64)).max(32),
     /** The teacher ended the lesson with Finish later (D-356): only the teacher part is offered. */

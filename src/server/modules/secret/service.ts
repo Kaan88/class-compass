@@ -427,8 +427,9 @@ export function redactSecretReplay(): unknown {
  * The one rule for a late Secret Student answer, wherever it arrives (S42 second review, D-230): the command of the
  * teacher area (reveal, outcome) and the answers bundled in a late End Lesson. The session's PIN is unlocked
  * (a locked classroom-mode device never writes a name-bearing record) and the fill-in window is open by the ARRIVAL
- * time (never a device's `clientTime`). The other steps of a delayed end of the board keep the offline rule of D-218; a locked
- * save of the fill-in page is refused whole before any step runs (`lateEnd`).
+ * time (never a device's `clientTime`). While the window is open, a locked fill-in or a delayed
+ * display end with versioned answers is refused whole. After the deadline, an end made in time
+ * keeps the applicable steps and names the skipped answers (`lateEnd`, D-218).
  */
 export function mayFillInSecret(ctx: RequestContext, lesson: LessonRow): boolean {
   return Boolean(ctx.session) && isPinUnlocked(ctx.session!, ctx.now()) && canFillIn(ctx.db, lesson, ctx.now());
@@ -436,7 +437,12 @@ export function mayFillInSecret(ctx: RequestContext, lesson: LessonRow): boolean
 
 function applyOutcome(ctx: RequestContext, round: RoundRow, o: SecretStepAnswer, opId: string | null, late: boolean, bundled = false) {
   const sel = ctx.db.select().from(secretSelections).where(eq(secretSelections.id, o.selectionId)).get();
-  if (!sel || sel.roundId !== round.id || sel.status !== 'revealed') throw new AppError('CONFLICT', 'This secret student is not part of the revealed round', { reason: 'SECRET_SELECTION_UNKNOWN' });
+  if (!sel || sel.roundId !== round.id || sel.status !== 'revealed') {
+    if (bundled && o.expectedRevision !== undefined) {
+      throw new AppError('CONFLICT', 'The answered round is not available', { reason: 'END_STEP_UNAVAILABLE', step: 'secretStudents' });
+    }
+    throw new AppError('CONFLICT', 'This secret student is not part of the revealed round', { reason: 'SECRET_SELECTION_UNKNOWN' });
+  }
   const note = o.note === undefined ? sel.note : o.note?.trim() ? o.note.trim() : null;
   const celebration = o.celebration ?? sel.celebration;
   // An answer that changes nothing writes nothing (no audit row, no activity, no new `updatedAt`): a late Save that repeats what a
@@ -518,7 +524,7 @@ export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<ty
   const late = lesson.status !== 'active';
   if (!round || (late && !round.revealedAt)) {
     if (data.outcomes?.some((o) => o.expectedRevision !== undefined)) {
-      throw new AppError('CONFLICT', 'The answered round is not available', { reason: 'END_STEP_UNAVAILABLE' });
+      throw new AppError('CONFLICT', 'The answered round is not available', { reason: 'END_STEP_UNAVAILABLE', step: 'secretStudents' });
     }
     return;
   }

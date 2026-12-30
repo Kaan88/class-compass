@@ -20,6 +20,7 @@ import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../../
 import { formatDate, hasMessage, pickText, type Locale, type MessageKey } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
+import { canOmitEndStep } from '../../lib/outbox.ts';
 import { getOutbox, useOutboxStatus } from '../../lib/outbox-client.ts';
 import { freshMe } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
@@ -142,6 +143,13 @@ export const endsOfThisVisit = new Set<string>();
 /** Where End Lesson is (D-356): the class part, the cover between the parts, the teacher part. */
 export type EndPart = 'class' | 'cover' | 'teacher';
 
+export type EndRefusal = { reason: string; step?: string | undefined };
+export function endRefusal(err: unknown): EndRefusal {
+  return err instanceof Error
+    ? { reason: err.message, step: 'step' in err && typeof err.step === 'string' ? err.step : undefined }
+    : { reason: 'REJECTED' };
+}
+
 export function EndLessonFlow({
   context,
   lesson,
@@ -155,6 +163,8 @@ export function EndLessonFlow({
   live,
   attendanceOn = false,
   late,
+  teacherRecovery = false,
+  initialRefusal,
   part: startPart,
   onPart,
 }: {
@@ -182,10 +192,12 @@ export function EndLessonFlow({
   /**
    * Filling in a lesson that ended by itself, from the teacher area (S37, D-218): an intro with when it
    * ended and until when it can be filled in, and the steps that can no longer be applied
-   * (`canApplyLate` false) shown as not available instead of offered. `refused`: why a save that had waited in
-   * the outbox was refused at last (its reason), shown like a refusal at once.
+   * (`canApplyLate` false) shown as not available instead of offered.
    */
-  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean; refused?: string | null } | undefined;
+  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean } | undefined;
+  /** A refused end reopened in the teacher menu for a lesson that is still running. */
+  teacherRecovery?: boolean;
+  initialRefusal?: EndRefusal | null | undefined;
   /** The part this class was at (kept by the classroom page like the draft, LES-4); absent = the first one. */
   part?: EndPart | undefined;
   onPart?: ((part: EndPart) => void) | undefined;
@@ -206,7 +218,8 @@ export function EndLessonFlow({
   };
   const [busy, setBusy] = useState(false);
   /** Why the last save was refused (the server's reason, or another failure's message). */
-  const [refused, setRefused] = useState<string | null>(late?.refused ?? null);
+  const [refused, setRefused] = useState<EndRefusal | null>(initialRefusal ?? null);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
   const [pinOpen, setPinOpen] = useState(false);
   /** "Cancel this lesson" is on its way (D-360). */
   const [cancelling, setCancelling] = useState(false);
@@ -217,11 +230,11 @@ export function EndLessonFlow({
   const label = classLabel(context, locale);
 
   // Filling in later is the teacher's alone: one page, the whole End Lesson or only its teacher part.
-  const classPieces = late ? [] : endPieces(uis, 'class');
-  const teacherPieces = endPieces(uis, late && !late.teacherPartOnly ? 'all' : 'teacher');
+  const classPieces = late || teacherRecovery ? [] : endPieces(uis, 'class');
+  const teacherPieces = endPieces(uis, teacherRecovery || (late && !late.teacherPartOnly) ? 'all' : 'teacher');
   const hasClassPart = classPieces.length > 0;
   /** On the class display the cover stands before every teacher part, with or without a class part. */
-  const covered = !late && teacherPieces.length > 0;
+  const covered = !late && !teacherRecovery && teacherPieces.length > 0;
   // Reopened on the display (another class was shown meanwhile), a teacher part starts at the cover again.
   const [chosen, setChosen] = useState<EndPart>(startPart === 'teacher' ? 'cover' : (startPart ?? 'class'));
   const part: EndPart = covered ? (chosen === 'class' && !hasClassPart ? 'cover' : chosen) : hasClassPart ? 'class' : 'teacher';
@@ -241,7 +254,6 @@ export function EndLessonFlow({
     heading.current?.scrollIntoView?.({ block: part === 'cover' ? 'nearest' : 'center' });
   }, [part]);
   const go = (next: EndPart) => {
-    setRefused(null);
     setChosen(next);
     onPart?.(next);
   };
@@ -275,18 +287,21 @@ export function EndLessonFlow({
     };
   }, [live, context.id, lesson.id]);
 
-  const finish = async (later = false) => {
+  const finish = async (later = false, omit?: string) => {
     // S18 (D-167): Save and end leaves full screen (Back to lesson keeps it).
     exitLessonFullscreen(prefs);
     setBusy(true);
     setRefused(null);
     playEvent('lessonEnd');
     const steps = { ...values };
+    if (omit) delete steps[omit];
     const r = steps.reflection as ReflectionValue | undefined;
     if (r) steps.reflection = { rating: r.rating, note: r.note.trim() ? r.note.trim() : null };
     if (later) for (const u of teacherOnly) steps[u.key] = null;
     try {
-      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late ? { fillIn: true } : {}) });
+      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late || teacherRecovery ? { fillIn: true } : {}) });
+      // Only remove the confirmed omission from the on-page draft after the replacement is durable.
+      if (omit) setValues((v) => Object.fromEntries(Object.entries(v).filter(([key]) => key !== omit)));
       endsOfThisVisit.add(opId);
       // Offline (D-190): the end waits in the outbox and the classroom shows it as saved.
       const outcome = await awaitOrQueued(opId);
@@ -298,20 +313,32 @@ export function EndLessonFlow({
       showToast({ message: t('lesson.toast.ended', { cls: label }), kind: 'success', scope: late ? 'sensitive' : 'classroom' });
       onEnded(outcome.result as LessonSummary | null);
     } catch (err) {
-      setRefused(err instanceof Error ? err.message : 'REJECTED');
+      const next = endRefusal(err);
+      if (next.reason === 'SECRET_ANSWER_CHANGED') setReviewAttempt((n) => n + 1);
+      setRefused(next);
       setBusy(false);
     }
   };
   // A refusal with a reason of its own (the fill-in window closed, S37; ended on another device) says so; anything else as before.
-  const draftRefusals = ['END_STEP_DISABLED', 'END_STEP_UNAVAILABLE', 'SECRET_ANSWER_CHANGED'];
-  const refusedText = refused === null ? null : (late || !live || draftRefusals.includes(refused)) && hasMessage(`error.${refused}`) ? t(`error.${refused}` as MessageKey) : t('lesson.endFailed');
+  const reason = refused?.reason;
+  const unavailable = canOmitEndStep(reason);
+  const reviewing = reason === 'SECRET_ANSWER_CHANGED';
+  // Older refusals have no step key. Only offer omission if the outdated step can be identified unambiguously.
+  const missing = unavailable && !refused?.step ? endStepUis(Object.keys(values)).filter((u) =>
+    answered(u, values[u.key]) && (!uis.some((shown) => shown.key === u.key) || late?.notAvailable.includes(u.key))) : [];
+  const unavailableKey = refused?.step ?? (missing.length === 1 ? missing[0]?.key : undefined);
+  const omittedStep = unavailable && unavailableKey && Object.hasOwn(values, unavailableKey) && values[unavailableKey] != null
+    ? endStepUis([unavailableKey])[0] : undefined;
+  const refusedText = !reason ? null : part !== 'teacher' ? t('lesson.endReviewTeacherPart')
+    : (late || !live || teacherRecovery || reviewing || unavailable) && hasMessage(`error.${reason}`)
+      ? t(`error.${reason}` as MessageKey) : t('lesson.endFailed');
   // The reason and its button whole in view, above the pinned buttons.
   const refusedBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (refused !== null) refusedBox.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [refused]);
-  /** In the teacher area the PIN is asked for right here, so the answers stay on the page (D-356). Never on the class display. */
-  const unlockHere = Boolean(late) && refused === 'LESSON_FILL_IN_LOCKED';
+  }, [refused, part]);
+  /** In the teacher area the PIN is asked for right here, so the answers stay on the page (D-356). */
+  const unlockHere = Boolean(late || teacherRecovery) && reason === 'LESSON_FILL_IN_LOCKED';
 
   const endedUnderneath =
     live || late || (onLessonCancelled && (!gone.data || gone.data.status === 'cancelled')) ? null : (
@@ -325,6 +352,11 @@ export function EndLessonFlow({
       {refusedText ? (
         <div ref={refusedBox} className="cc-stack" data-testid="end-lesson-refused">
           <Alert>{refusedText}</Alert>
+          {part === 'teacher' && omittedStep ? (
+            <InlineConfirmButton guarded isDisabled={locked} message={t('lesson.endOmitConfirm', { step: t(omittedStep.title) })} confirmLabel={t('lesson.endOmit')} cancelLabel={t('common.cancel')} onConfirm={() => void finish(false, omittedStep.key)}>
+              {t('lesson.endOmit')}
+            </InlineConfirmButton>
+          ) : null}
           {unlockHere ? (
             <div>
               <Button variant="primary" onPress={() => setPinOpen(true)}>
@@ -356,7 +388,7 @@ export function EndLessonFlow({
   // Offered on the part End Lesson opens with, on the class display only (D-360).
   const firstPart: EndPart = hasClassPart ? 'class' : covered ? 'cover' : 'teacher';
   const cancelRow =
-    late || !live || !onLessonCancelled || part !== firstPart ? null : (
+    late || teacherRecovery || !live || !onLessonCancelled || part !== firstPart ? null : (
       <CancelLessonRow
         context={context}
         lesson={lesson}
@@ -374,7 +406,7 @@ export function EndLessonFlow({
   const backToLesson = (
     <Button size="big" onPress={onCancel} isDisabled={locked}>
       <IconPrev />
-      {t(late?.teacherPartOnly ? 'lessonFillIn.back' : 'lesson.backToLesson')}
+      {t(late?.teacherPartOnly || teacherRecovery ? 'lessonFillIn.back' : 'lesson.backToLesson')}
     </Button>
   );
   const toClassPart = (
@@ -398,7 +430,7 @@ export function EndLessonFlow({
             <IconLock />
             {t('lesson.cover.continue')}
           </Button>
-          {teacherStarted ? null : (
+          {teacherStarted || reviewing || unavailable ? null : (
             <Button size="big" onPress={() => void finish(true)} isDisabled={locked} aria-describedby="cc-end-later">
               <IconClock />
               {t('lesson.cover.later')}
@@ -454,7 +486,7 @@ export function EndLessonFlow({
               {t('summary.notApplied', { steps: t(title) })}
             </p>
           ) : (
-            <Component lesson={lesson} value={values[key]} onChange={(v) => setValues((s) => ({ ...s, [key]: v }))} />
+            <Component lesson={lesson} value={values[key]} reviewAnswers={part === 'teacher' && reviewing ? reviewAttempt : undefined} onChange={(v) => setValues((s) => ({ ...s, [key]: v }))} />
           )}
         </section>
       ))}

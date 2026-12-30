@@ -144,7 +144,13 @@ export interface StartStep<V = unknown> {
  * see; `teacher` = the second part, behind a neutral cover: records, results, notes, anything private.
  */
 export type EndStepAudience = 'class' | 'teacher';
-export type EndStepComponent<V> = ComponentType<{ lesson: LessonState; value: V; onChange: (v: V) => void }>;
+export type EndStepComponent<V> = ComponentType<{
+  lesson: LessonState;
+  value: V;
+  onChange: (v: V) => void;
+  /** A fresh attempt to review a stale answer, passed only to the teacher part. */
+  reviewAnswers?: number | undefined;
+}>;
 
 export interface EndStepUi<V = unknown> {
   /** Same key as the server step (`lesson.endSteps`); the server decides which steps run and in which order. */

@@ -130,10 +130,19 @@ export function fillInLesson(ctx: RequestContext, lessonId: string): { lesson: t
   return { lesson: row.lesson, fillInUntil };
 }
 
-export function lessonFillIn(ctx: RequestContext, lessonId: string) {
-  const { lesson: l, fillInUntil } = fillInLesson(ctx, lessonId);
+export function lessonFillIn(ctx: RequestContext, lessonId: string, reopen = false) {
+  // A refused end can be reopened from the teacher menu even if the lesson is still running.
+  // Settle first so a lesson that has already reached its limit follows the normal late rules.
+  const candidate = reopen ? ownLessons(ctx, eq(lessons.id, lessonId)).get()?.lesson : undefined;
+  const active = candidate?.status === 'active' ? candidate : null;
+  if (active) assertClassWritable(ctx.db, getClass(ctx.db, active.classId));
+  const running = active ? settleForRead(ctx, active) : null;
+  const { lesson: l, fillInUntil } = running?.status === 'active'
+    ? { lesson: running, fillInUntil: lessonFillInUntil(ctx.db, running) }
+    : fillInLesson(ctx, lessonId);
   const context = assertOwnsContext(ctx, l.contextId);
   const cls = getClass(ctx.db, l.classId);
+  assertClassWritable(ctx.db, cls);
   const state = lessonStateOf(ctx, context, cls, l);
   return {
     state,
@@ -141,12 +150,12 @@ export function lessonFillIn(ctx: RequestContext, lessonId: string) {
     className: l.classNameSnapshot,
     subjectName: l.subjectNameSnapshot,
     timezone: state.today.timezone,
-    endedAt: l.endedAt ?? l.autoEndedAt!,
+    endedAt: l.endedAt ?? l.autoEndedAt,
     fillInUntil,
     teacherPartOnly: teacherPartOpen(l),
     // Shown as "not available any more", never offered (the same rule `lateEnd` applies).
     notAvailable: endStepsFor(ctx.db, l.contextId, l)
-      .filter((s) => s.canApplyLate && !s.canApplyLate(ctx, l))
+      .filter((s) => l.status !== 'active' && s.canApplyLate && !s.canApplyLate(ctx, l))
       .map((s) => s.key),
   };
 }

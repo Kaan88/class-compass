@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '../lib/i18n.tsx';
 import type { OutboxOp } from '../lib/outbox.ts';
-import { isRetryable, needsUnlock, saveStateOf, type SaveState } from '../lib/outbox.ts';
+import { isRetryable, needsEndReview, needsUnlock, saveStateOf, type SaveState } from '../lib/outbox.ts';
 import { commandErrorText } from '../lib/errors.ts';
 import { getOutbox, useOutboxStatus } from '../lib/outbox-client.ts';
 import { dismissToast, useToasts, type Toast } from '../lib/toast.ts';
@@ -148,6 +148,7 @@ export interface AttentionItem {
   detail: string;
   /** False when re-sending could apply the action twice: only Dismiss is offered. */
   canRetry?: boolean;
+  retryLabel?: string | undefined;
   /** Set when the entry holds what somebody typed: removing it is a deletion, named so and asked first (D-356). */
   remove?: RemoveWords | undefined;
 }
@@ -190,7 +191,7 @@ function AttentionEntry({ item: i, onRetry, onDismiss }: { item: AttentionItem; 
       </div>
       {i.canRetry === false || removing ? null : (
         <Button size="small" variant="primary" onPress={() => onRetry(i.id)}>
-          {t('attention.retry')}
+          {i.retryLabel ?? t('attention.retry')}
         </Button>
       )}
       {i.remove ? (
@@ -216,7 +217,7 @@ export function registerCommandDescription(type: string, fn: (op: OutboxOp) => s
  * NeedsAttentionTray bound to the outbox's rejected commands. It names the class and the action, never what the
  * command holds. A command refused because the teacher area was locked (`needsUnlock`, D-356) is never here on
  * the classroom screen, where it cannot be sent and anybody could delete it (`OutboxLockedNote` instead). The
- * teacher area shows it (`lockedText`), for the commands `only` picks. `remove`: the words for deleting a command
+ * teacher area shows it (`lockedText`) and opts into review-only end refusals (`retryLabel`). `remove`: the words for deleting a command
  * that holds typed answers.
  */
 export function OutboxAttentionTray({
@@ -225,6 +226,7 @@ export function OutboxAttentionTray({
   lockedText,
   explain,
   remove,
+  retryLabel,
   onRetry = (id) => void getOutbox().retry(id),
 }: {
   only?: (op: OutboxOp) => boolean;
@@ -232,26 +234,28 @@ export function OutboxAttentionTray({
   lockedText?: string;
   explain?: string;
   remove?: (op: OutboxOp) => RemoveWords | undefined;
+  retryLabel?: (op: OutboxOp) => string | undefined;
   onRetry?: (opId: string) => void;
 } = {}) {
   const { t } = useI18n();
   const status = useOutboxStatus();
   const items = status.rejected
-    .filter((op) => (!only || only(op)) && (lockedText !== undefined || !needsUnlock(op)))
+    .filter((op) => (!only || only(op)) && (lockedText !== undefined || !needsUnlock(op)) && (!needsEndReview(op) || retryLabel?.(op)))
     .map((op) => ({
       id: op.opId,
       title: (describe ?? describers.get(op.type))?.(op) ?? t('attention.unknownAction', { type: op.type }),
-      detail: needsUnlock(op) && lockedText ? lockedText : commandErrorText(t, op.error),
+      detail: needsEndReview(op) ? t('lesson.endReviewTeacherPart') : needsUnlock(op) && lockedText ? lockedText : commandErrorText(t, op.error),
       canRetry: isRetryable(op),
+      retryLabel: retryLabel?.(op),
       remove: remove?.(op),
     }));
   return <NeedsAttentionTray items={items} explain={explain} onRetry={onRetry} onDismiss={(id) => void getOutbox().dismiss(id)} />;
 }
 
-/** The classroom screen's one calm line about commands that wait for the teacher's PIN: nothing to press, nothing private (D-356). */
+/** The classroom screen's one calm line about ends that need the teacher: nothing to press, nothing private (D-356). */
 export function OutboxLockedNote({ text }: { text: string }) {
   const status = useOutboxStatus();
-  if (!status.rejected.some(needsUnlock)) return null;
+  if (!status.rejected.some((op) => needsUnlock(op) || needsEndReview(op))) return null;
   return (
     <p className="cc-offline-note" role="status" data-testid="outbox-locked-note" data-cc-solid="">
       <IconAlert />

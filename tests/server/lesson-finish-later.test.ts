@@ -291,6 +291,12 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
     expect(await end(lessonId, { secretStudents: { outcomes: [older] }, reflection: { rating: 4 } })).toMatchObject({ ok: false, error: { reason: 'SECRET_ANSWER_CHANGED' } });
     expect(row(lessonId).reflection_json).toBeNull();
     expect(selections(lessonId).find((x) => x.id === selectionId)).toMatchObject({ outcome: 'still_practising', note: 'Newer note' });
+    const saved = await ok(s.teacherA.get(`/api/teacher/lessons/${lessonId}/fill-in/secret`));
+    const current = saved.reveal.selections.find((x: { selectionId: string }) => x.selectionId === selectionId);
+    expect(current).toMatchObject({ outcome: 'still_practising', note: 'Newer note', answerRevision: expect.any(String) });
+    // Keep my answer explicitly after reading this revision.
+    expect(await end(lessonId, { secretStudents: { outcomes: [{ ...older, expectedRevision: current.answerRevision }] }, reflection: { rating: 4 } })).toMatchObject({ ok: true, result: { teacherPart: 'saved' } });
+    expect(selections(lessonId).find((x) => x.id === selectionId)).toMatchObject({ outcome: 'goal_met', note: 'Older note' });
   });
 
   it('refuses the whole teacher part when Secret Students was switched off while it was open (B2)', async () => {
@@ -300,7 +306,7 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
     const mod = `/api/teacher/contexts/${s.ctxA.id}/modules/secretStudents`;
     const steps = { secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Keep this draft' }] }, reflection: { rating: 3 } };
     await ok(s.teacherA.put(mod, { enabled: false }));
-    expect(await save(lessonId, steps)).toMatchObject({ ok: false, error: { reason: 'END_STEP_DISABLED' } });
+    expect(await save(lessonId, steps)).toMatchObject({ ok: false, error: { reason: 'END_STEP_DISABLED', step: 'secretStudents' } });
     expect(row(lessonId).reflection_json).toBeNull();
     expect(selections(lessonId)[0]).toMatchObject({ outcome: null, note: null });
     await ok(s.teacherA.put(mod, { enabled: true }));
@@ -388,6 +394,47 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
       await s.admin.login('root.admin');
       await setAi(s.admin, { mcpEnabled: false });
     }
+  });
+
+  it.each([false, true])('a versioned offline end that arrives after the deadline keeps the reflection and names skipped results (L3, disabled: %s)', async (disabled) => {
+    const lessonId = await start({ draw: true });
+    await end(lessonId, LATER);
+    const { id: selectionId } = selections(lessonId)[0]!;
+    const saved = env.clock.t;
+    if (disabled) await ok(s.teacherA.put(`/api/teacher/contexts/${s.ctxA.id}/modules/secretStudents`, { enabled: false }));
+    env.clock.t = Date.parse('2026-11-11T07:00:00Z');
+    await s.teacherA.login('ayse.teacher');
+    await lock();
+    const steps = { secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Not saved late' }] }, reflection: { rating: 4, note: 'Made within the window' } };
+    expect(await end(lessonId, steps, { clientTime: saved })).toMatchObject({ ok: true, result: { notApplied: ['secretStudents'], teacherPart: 'saved' } });
+    await unlock();
+    expect((await ownSummary(lessonId)).reflection).toEqual({ rating: 4, note: 'Made within the window' });
+    expect(selections(lessonId)[0]).toMatchObject({ outcome: null, note: null });
+  });
+
+  it('two devices can send the same versioned answer while the teacher part is waiting (L1)', async () => {
+    const lessonId = await start({ draw: true });
+    await end(lessonId, LATER);
+    const { id: selectionId } = selections(lessonId)[0]!;
+    const steps = { ...LATER, secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Same note' }] } };
+    const second = new Client(env);
+    await second.login('ayse.teacher');
+    expect(await end(lessonId, steps)).toMatchObject({ ok: true, result: { teacherPart: 'waiting' } });
+    expect(await send(second, 'lesson.end', { ...ref(lessonId), steps })).toMatchObject({ ok: true, result: { teacherPart: 'waiting' } });
+    expect(env.db.$client.prepare("select count(*) as n from audit_events where action = 'secret.outcome' and entity_id = ?").get(selectionId)).toEqual({ n: 1 });
+  });
+
+  it('a refused end can be reopened in the teacher area while the lesson is running, behind the PIN (L1/L2)', async () => {
+    const lessonId = await start({ draw: true });
+    const path = `/api/teacher/lessons/${lessonId}/fill-in`;
+    expect((await s.teacherA.get(path)).status).toBe(404);
+    expect((await s.teacherB.get(`${path}?reopen=true`)).status).toBe(404);
+    await lock();
+    expect((await s.teacherA.get(`${path}?reopen=true`)).status).toBe(423);
+    await unlock();
+    expect(await ok(s.teacherA.get(`${path}?reopen=true`))).toMatchObject({
+      state: { lesson: { id: lessonId, status: 'active' } }, endedAt: null,
+    });
   });
 
   it('results that were saved in time but arrive after the deadline are named; the reflection is still kept', async () => {

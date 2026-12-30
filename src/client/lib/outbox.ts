@@ -54,6 +54,7 @@ export interface OutboxError {
   /** English diagnostics only; the UI translates `reason`/`code`. */
   message: string;
   reason?: string | undefined;
+  step?: string | undefined;
 }
 
 /**
@@ -77,6 +78,9 @@ const DROP_WHEN_REFUSED = new Set(['lesson.stillTeaching']);
 export const isRetryable = (op: OutboxOp) => !FINAL_REASONS.has(op.error?.reason ?? '');
 /** The server refused it because the teacher area was locked: it can be sent again after the PIN. */
 export const needsUnlock = (op: OutboxOp) => UNLOCK_REASONS.has(op.error?.reason ?? '');
+export const canOmitEndStep = (reason: string | undefined) => reason === 'END_STEP_DISABLED' || reason === 'END_STEP_UNAVAILABLE';
+export const needsEndReview = (op: OutboxOp) =>
+  op.type === 'lesson.end' && (op.error?.reason === 'SECRET_ANSWER_CHANGED' || canOmitEndStep(op.error?.reason));
 
 export interface OutboxStatus {
   /** Commands waiting to be sent (not counting rejected ones). */

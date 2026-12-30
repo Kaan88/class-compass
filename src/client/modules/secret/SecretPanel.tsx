@@ -18,13 +18,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LessonState } from '../../../shared/contracts/lessons.ts';
 import * as S from '../../../shared/contracts/secret.ts';
 import type { RevealedSelection, SecretCommandPayload, SecretCommandType, SecretReveal, SecretStepAnswer } from '../../../shared/contracts/secret.ts';
-import { call } from '../../lib/api.ts';
+import { ApiError, call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { getOutbox, type CommandInvalidation } from '../../lib/outbox-client.ts';
 import { queryClient } from '../../lib/queryClient.ts';
-import { commandErrorText } from '../../lib/errors.ts';
+import { commandErrorText, errorText } from '../../lib/errors.ts';
 import { BigButton, Button } from '../../ui/Button.tsx';
 import { DialogActions, Modal } from '../../ui/Dialog.tsx';
+import { PinDialog } from '../../ui/PinDialog.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { TextField, Toggle } from '../../ui/Fields.tsx';
 import { IconCheck, IconMask, IconSync, IconUndo } from '../../ui/icons.tsx';
@@ -188,7 +189,11 @@ function CardStudent({ sel }: { sel: RevealedSelection }) {
 }
 
 /** The teacher's half (D-356): the answer goes with End Lesson, never as a separate command. */
-function RecordCard({ sel, onRecord }: { sel: RevealedSelection; onRecord: (patch: Pick<SecretStepAnswer, 'outcome' | 'note'>) => void }) {
+function RecordCard({ sel, onRecord, review }: {
+  sel: RevealedSelection;
+  onRecord: (patch: Pick<SecretStepAnswer, 'outcome' | 'note'>) => void;
+  review?: { saved: RevealedSelection; keep: () => void; useSaved: () => void } | undefined;
+}) {
   const { t } = useI18n();
   const outcomes = ['goal_met', 'still_practising'] as const;
   return (
@@ -205,6 +210,16 @@ function RecordCard({ sel, onRecord }: { sel: RevealedSelection; onRecord: (patc
           ))}
         </div>
         <TextField label={t('secret.note')} value={sel.note ?? ''} onChange={(note) => onRecord({ note: note || null })} maxLength={300} />
+        {review ? (
+          <div className="cc-stack" data-testid="secret-answer-review">
+            <p><strong>{t('secret.review.saved')}</strong> {t(`secret.outcome.${review.saved.outcome ?? 'not_assessed'}`)}</p>
+            {review.saved.note ? <p>{review.saved.note}</p> : null}
+            <div className="cc-row">
+              <Button onPress={review.keep}>{t('secret.review.keepMine')}</Button>
+              <Button onPress={review.useSaved}>{t('secret.review.useSaved')}</Button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </li>
   );
@@ -245,8 +260,9 @@ function useRound(lesson: LessonState) {
   const st = useLessonState(lesson.contextId).data?.data.secret ?? null;
   // Filling in a lesson later (S42, D-230; D-356): the teacher area reads the same way, but there is no class watching, so no
   // show and no celebration; the names come from the teacher endpoint, under a sensitive key.
-  const late = useContext(LessonStateOverride) !== null;
-  const dataKey = late ? secretFillInKey(lesson.id) : secretKey(lesson.id);
+  const override = useContext(LessonStateOverride);
+  const late = override !== null && override.data.lesson?.status !== 'active';
+  const dataKey = override ? secretFillInKey(lesson.id) : secretKey(lesson.id);
   const read = () => (late ? call(S.lessonFillInSecret, { lessonId: lesson.id }) : call(S.lessonSecret, { lessonId: lesson.id }));
   const data = useQuery({ queryKey: dataKey, queryFn: read, enabled: Boolean(st?.revealed) });
   return { st, late, dataKey, read, reveal: data.data?.reveal ?? null };
@@ -388,10 +404,50 @@ function AbsentList({ reveal }: { reveal: SecretReveal }) {
   );
 }
 
+/** An ended round's fresh answers are never read through the classroom endpoint. */
+async function readAnswerReview(lessonId: string, late: boolean) {
+  if (!late) {
+    try {
+      const board = await call(S.lessonSecret, { lessonId });
+      if (board.reveal?.selections.every((sel) => sel.answerRevision !== undefined)) return board;
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 404) throw err;
+    }
+  }
+  return call(S.lessonFillInSecret, { lessonId });
+}
+
 /** The teacher part (D-356): the results and notes. Filled in later it also offers the reveal the class never saw (D-230). */
-function SecretRecordStep({ lesson, value, onChange }: { lesson: LessonState; value: SecretStepValue; onChange: (v: SecretStepValue) => void }) {
+function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
+  lesson: LessonState; value: SecretStepValue; onChange: (v: SecretStepValue) => void; reviewAnswers?: number | undefined;
+}) {
   const { t } = useI18n();
-  const { st, late, reveal } = useRound(lesson);
+  const round = useRound(lesson);
+  const { late } = round;
+  const reviewing = reviewAnswers !== undefined;
+  const review = useQuery({
+    queryKey: ['sensitive', 'secret', 'review', lesson.id, reviewAnswers],
+    queryFn: () => readAnswerReview(lesson.id, late),
+    enabled: reviewing,
+    retry: false,
+    refetchOnMount: 'always',
+  });
+  const [pin, setPin] = useState(false);
+  if (reviewing && review.isError) {
+    return (
+      <div className="cc-stack">
+        <Alert>{errorText(t, review.error)}</Alert>
+        {review.error instanceof ApiError && review.error.code === 'PIN_REQUIRED' ? (
+          <>
+            <Button onPress={() => setPin(true)}>{t('pin.unlock')}</Button>
+            {pin ? <PinDialog isOpen onOpenChange={setPin} title={t('pin.title')} onUnlocked={() => void review.refetch()} /> : null}
+          </>
+        ) : <Button onPress={() => void review.refetch()}>{t('attention.retry')}</Button>}
+      </div>
+    );
+  }
+  if (reviewing && (!review.isFetchedAfterMount || review.isFetching)) return <p role="status">{t('common.loading')}</p>;
+  const { st, reveal } = reviewing ? { st: review.data?.state, reveal: review.data?.reveal } : round;
   if (!st || !st.roundExists) return <p className="cc-muted">{t('secret.noneThisLesson')}</p>;
   if (!reveal) {
     if (late) return <SecretRevealStep lesson={lesson} />;
@@ -411,9 +467,19 @@ function SecretRecordStep({ lesson, value, onChange }: { lesson: LessonState; va
   return (
     <div className="cc-stack cc-reveal" data-testid="secret-records">
       <ul className="cc-reveal__list">
-        {reveal.selections.map((sel) => (
-          <RecordCard key={sel.selectionId} sel={answered(sel)} onRecord={(patch) => keep(sel, patch)} />
-        ))}
+        {reveal.selections.map((sel) => {
+          const draft = answerFor(sel.selectionId);
+          const changed = draft && ((draft.outcome !== undefined && draft.outcome !== sel.outcome) ||
+            (draft.note !== undefined && (draft.note?.trim() || null) !== sel.note));
+          const conflict = reviewing && changed && sel.answerRevision !== undefined && draft.expectedRevision !== sel.answerRevision;
+          return (
+            <RecordCard key={sel.selectionId} sel={answered(sel)} onRecord={(patch) => keep(sel, patch)} review={conflict ? {
+              saved: sel,
+              keep: () => onChange({ ...value, outcomes: value.outcomes?.map((o) => o.selectionId === sel.selectionId ? { ...o, expectedRevision: sel.answerRevision } : o) ?? [] }),
+              useSaved: () => onChange({ ...value, outcomes: value.outcomes?.filter((o) => o.selectionId !== sel.selectionId) ?? [] }),
+            } : undefined} />
+          );
+        })}
       </ul>
       {late ? <AbsentList reveal={reveal} /> : null}
     </div>

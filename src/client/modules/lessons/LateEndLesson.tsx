@@ -7,8 +7,8 @@
  * normal 'lesson.end' command (the server's `lateEnd`); steps that can no longer be applied are shown
  * as not available. The window (until the end of the next school day) comes from the server; past it
  * the server answers LESSON_FILL_IN_CLOSED and this page says so. A lesson the teacher ended with Finish
- * later (D-356) opens here in the same way, with its teacher part only. A save that arrives while the PIN is
- * locked is refused whole (D-230): the answers stay here, with Unlock and save.
+ * later (D-356) opens here in the same way, with its teacher part only. While the window is open, a
+ * locked save is refused whole (D-230): the answers stay here, with Unlock and save.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -18,15 +18,17 @@ import type { LessonSummary } from "../../../shared/contracts/lessons.ts";
 import { call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
-import { madeOrder } from "../../lib/outbox.ts";
+import { madeOrder, needsEndReview } from "../../lib/outbox.ts";
 import { useOutboxStatus } from "../../lib/outbox-client.ts";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import {
   draftOfEnds,
+  endRefusal,
   EndLessonFlow,
   LessonSummaryView,
   type EndDraft,
+  type EndRefusal,
 } from "./EndLesson.tsx";
 import {
   awaitCommand,
@@ -40,17 +42,20 @@ export const lessonFillInKey = (lessonId: string) =>
 /** `onSaved`: the lesson was filled in (the caller refreshes its notices). */
 export function LateEndLesson({
   lessonId,
+  reopenOpId,
   onClose,
   onSaved,
 }: {
   lessonId: string;
+  reopenOpId?: string | undefined;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useI18n();
+  const reopen = reopenOpId !== undefined;
   const q = useQuery({
-    queryKey: lessonFillInKey(lessonId),
-    queryFn: () => call(L.lessonFillIn, { lessonId }),
+    queryKey: reopen ? [...lessonFillInKey(lessonId), "reopen"] : lessonFillInKey(lessonId),
+    queryFn: () => call(L.lessonFillIn, { lessonId, ...(reopen ? { reopen: "true" as const } : {}) }),
     retry: false,
     staleTime: Infinity,
   });
@@ -60,22 +65,27 @@ export function LateEndLesson({
   );
   /** The save that waits in the outbox (its opId), and why it was refused when it was sent at last. */
   const [queued, setQueued] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<EndRefusal | null>(null);
   // Earlier saves of this lesson that were refused and are still on this device: the page opens with their
   // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
   const { rejected } = useOutboxStatus();
   const touched = useRef(false);
-  const kept = useRef<{ key: string; draft: EndDraft | null }>({
+  const kept = useRef<{ key: string; draft: EndDraft | null; refusal: EndRefusal | null }>({
     key: "",
     draft: null,
+    refusal: null,
   });
   if (!touched.current) {
     const ends = rejected
       .filter((o) => o.type === "lesson.end" && o.lessonId === lessonId)
       .sort((a, b) => madeOrder(a) - madeOrder(b));
+    const failed = ends.find((op) => op.opId === reopenOpId) ?? ends.at(-1);
     kept.current = {
       key: ends.map((o) => o.opId).join(" "),
       draft: draftOfEnds(ends.map((o) => o.payload)),
+      refusal: failed && needsEndReview(failed) && failed.error?.reason
+        ? { reason: failed.error.reason, step: failed.error.step }
+        : null,
     };
   }
   const touch = () => {
@@ -97,7 +107,7 @@ export function LateEndLesson({
       },
       (err: unknown) => {
         if (!live) return;
-        setRefused(err instanceof Error ? err.message : "REJECTED");
+        setRefused(endRefusal(err));
         setQueued(null);
       },
     );
@@ -193,14 +203,15 @@ export function LateEndLesson({
             subjectName: d.subjectName,
           }}
           lesson={d.state.lesson}
-          live={false}
-          late={{
+          live={d.state.lesson.status === "active"}
+          teacherRecovery={d.state.lesson.status === "active"}
+          initialRefusal={refused ?? kept.current.refusal}
+          late={d.endedAt === null ? undefined : {
             notAvailable: d.notAvailable,
             endedAt: d.endedAt,
             until: d.fillInUntil,
             timezone: d.timezone,
             teacherPartOnly: d.teacherPartOnly,
-            refused,
           }}
           draft={draft ?? kept.current.draft}
           onDraft={(fn) => setDraft((x) => fn(x ?? kept.current.draft))}

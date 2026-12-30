@@ -676,16 +676,19 @@ export function stillTeaching(ctx: RequestContext, p: P<'lesson.stillTeaching'>,
 /** Finish later (D-356): a step that is the teacher's alone, sent as null, is not applied now. For any other step null reads as nothing answered, as before (the Secret Student step always reveals). */
 const leftForLater = (step: EndLessonStep, p: P<'lesson.end'>): boolean => step.teacherPart === 'whole' && p.steps[step.key] === null;
 
-/** An answered step switched off while the form was open: don't close the lesson and discard the draft. */
-function assertAnsweredStepsEnabled(ctx: RequestContext, lesson: LessonRow, p: P<'lesson.end'>): void {
-  for (const step of allEndSteps()) {
+/** The keys of answered steps switched off since the form opened. */
+function disabledAnswers(ctx: RequestContext, lesson: LessonRow, p: P<'lesson.end'>): string[] {
+  return allEndSteps().filter((step) => {
     const value = p.steps[step.key];
-    if (!step.module || value == null || isModuleEnabled(ctx.db, lesson.contextId, step.module)) continue;
+    if (!step.module || value == null || isModuleEnabled(ctx.db, lesson.contextId, step.module)) return false;
     const parsed = step.input.safeParse(value);
-    if (!parsed.success || step.hasAnswer?.(parsed.data)) {
-      throw new AppError('CONFLICT', 'An answered step is turned off', { reason: 'END_STEP_DISABLED' });
-    }
-  }
+    return !parsed.success || Boolean(step.hasAnswer?.(parsed.data));
+  }).map((step) => step.key);
+}
+
+function assertAnsweredStepsEnabled(disabled: readonly string[]): void {
+  const step = disabled[0];
+  if (step) throw new AppError('CONFLICT', 'An answered step is turned off', { reason: 'END_STEP_DISABLED', step });
 }
 
 function fillInLocked(): never {
@@ -698,11 +701,10 @@ function fillInLocked(): never {
  * named in `notApplied`. The lesson then counts as ended by the teacher (the automatic mark is cleared,
  * `endedAt` stays the last activity, the close hooks already ran) and its "ended automatically" notice is gone.
  *
- * A save of the fill-in page (`fillIn`) that arrives while the PIN is locked is refused whole, whatever it carries
- * (`LESSON_FILL_IN_LOCKED`, D-230): nothing is written, the lesson stays open for filling in, and the same save works once
- * unlocked. An end without `fillIn` was made on the board, where the lesson still ran, and only arrived late: the board
- * is locked as a rule, so it is applied, and only its Secret Student results are left out and named. No device clock
- * tells the two apart. Once the window is closed at arrival, unlocking helps nothing and the save takes the same way.
+ * While the window is open, a locked fill-in or a delayed display end carrying versioned Secret Student answers
+ * is refused whole (D-230). Old unversioned display ends can still save the rest and name skipped results (except the
+ * already-existing refusal for a waiting teacher part). Once the window closes, a save made in time keeps what it can
+ * and names the skipped answers, because there is no longer a way to send them again.
  *
  * Also for a lesson the teacher ended with Finish later (D-356, `teacherPartOpen`): then only the steps with
  * a `teacherPart` that were sent are applied. The class part was answered at the end and is never written
@@ -718,10 +720,12 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
   const savedAt = fillInSavedAt(ctx, l, meta);
   assertClassWritable(ctx.db, getClass(ctx.db, l.classId));
   if (!canFillIn(ctx.db, l, savedAt)) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
-  const unlockHelps = !(ctx.session && isPinUnlocked(ctx.session, ctx.now())) && canFillIn(ctx.db, l, ctx.now());
+  const stillOpen = canFillIn(ctx.db, l, ctx.now());
+  const unlockHelps = stillOpen && !(ctx.session && isPinUnlocked(ctx.session, ctx.now()));
   if (p.fillIn && unlockHelps) fillInLocked();
-  assertAnsweredStepsEnabled(ctx, l, p);
-  const notApplied: string[] = [];
+  const disabled = disabledAnswers(ctx, l, p);
+  if (stillOpen) assertAnsweredStepsEnabled(disabled);
+  const notApplied = disabled;
   const teacherPartOnly = teacherPartOpen(l);
   for (const step of endStepsFor(ctx.db, l.contextId, l)) {
     if (leftForLater(step, p) || (teacherPartOnly && p.steps[step.key] === undefined)) continue;
@@ -735,9 +739,8 @@ function lateEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>, meta: Co
     if (step.canApplyLate && !step.canApplyLate(ctx, l)) {
       const sent = step.hasAnswer ? step.hasAnswer(parsed.data) : p.steps[step.key] !== undefined;
       if (sent && (teacherPartOnly || step.requireApplied?.(parsed.data)) && unlockHelps) fillInLocked();
-      if (step.requireApplied?.(parsed.data)) {
-        if (!canFillIn(ctx.db, l, ctx.now())) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
-        throw new AppError('CONFLICT', 'An answered step is no longer available', { reason: 'END_STEP_UNAVAILABLE' });
+      if (stillOpen && step.requireApplied?.(parsed.data)) {
+        throw new AppError('CONFLICT', 'An answered step is no longer available', { reason: 'END_STEP_UNAVAILABLE', step: step.key });
       }
       if (sent) notApplied.push(step.key);
     } else step.apply(ctx, l, parsed.data);
@@ -770,7 +773,7 @@ export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: Command
   const { lesson } = lessonForCommand(ctx, p, meta);
   // A second End Lesson queued offline for a lesson a teacher already ended keeps its old answer.
   if (lesson.status !== 'active') throw new AppError('CONFLICT', 'This lesson has already ended', { reason: 'LESSON_ENDED' });
-  assertAnsweredStepsEnabled(ctx, lesson, p);
+  assertAnsweredStepsEnabled(disabledAnswers(ctx, lesson, p));
   // Module steps first (S7: Secret Student reveal/outcomes, assistant thanks), then the core reflection (LES-3).
   for (const step of endStepsFor(ctx.db, lesson.contextId, lesson)) {
     if (leftForLater(step, p)) continue;

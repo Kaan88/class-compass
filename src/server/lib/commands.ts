@@ -110,12 +110,14 @@ export function executeCommand(ctx: RequestContext, env: CommandEnvelope): Comma
     });
   } catch (err) {
     if (err instanceof AppError) {
-      const reason = (err.details as { reason?: unknown } | undefined)?.reason;
+      const { reason, step } = (err.details ?? {}) as { reason?: unknown; step?: unknown };
+      // End Lesson recovery needs the unavailable step key, never an answer or a student identifier.
+      const endStep = env.type === 'lesson.end' && (reason === 'END_STEP_DISABLED' || reason === 'END_STEP_UNAVAILABLE') && typeof step === 'string' ? step : undefined;
       const result: CommandResult = {
         opId: env.opId,
         ok: false,
         replayed: false,
-        error: { code: err.code, message: err.message, ...(typeof reason === 'string' ? { reason } : {}) },
+        error: { code: err.code, message: err.message, ...(typeof reason === 'string' ? { reason } : {}), ...(endStep === undefined ? {} : { step: endStep }) },
       };
       try {
         tx(ctx.db, () => {

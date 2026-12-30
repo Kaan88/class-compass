@@ -38,8 +38,9 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
   /**
    * Optional (S37, D-218): for an End Lesson that arrives after the lesson ended by itself (its close
    * hooks already ran), can the step still be applied? False = skipped and named in `notApplied`
-   * (the Secret Student step does when the window is closed at arrival, or for an end made on the board that arrives late while the
-   * screen is locked; a locked save of the fill-in page is refused whole before any step, D-230). Omitted = applied; `apply` must then work on an
+   * (the Secret Student step does when the window is closed at arrival). While the window is open,
+   * a locked fill-in or a delayed display end with versioned answers is refused whole (D-230).
+   * Omitted = applied; `apply` must then work on an
    * ended lesson (write only where nothing is recorded yet, or overwrite with the teacher's answer).
    */
   canApplyLate?: (ctx: RequestContext, lesson: LessonRow) => boolean;
@@ -49,7 +50,7 @@ export interface EndLessonStep<S extends z.ZodType = z.ZodType> {
    * (D-356): an end from a second device closes a waiting teacher part only with an answer.
    */
   hasAnswer?: (data: z.infer<S>) => boolean;
-  /** If this answer cannot be applied, refuse the whole save so the outbox retains the draft. */
+  /** If this answer cannot be applied while a retry is still possible, refuse the whole save and keep the draft. */
   requireApplied?: (data: z.infer<S>) => boolean;
   /**
    * Optional (D-356): what this step asks the TEACHER (End Lesson's second part) can be filled in after the
