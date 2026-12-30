@@ -17,7 +17,8 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LessonState, LessonSummary } from '../../shared/contracts/lessons.ts';
 import * as School from '../../shared/contracts/school.ts';
-import { DEFAULT_THEME } from '../../shared/themes.ts';
+import { DEFAULT_THEME, isThemeKey } from '../../shared/themes.ts';
+import { useThemeManifestList } from '../themes/custom.tsx';
 import { formatDate, pickText, type MessageKey } from '../../shared/i18n/index.ts';
 import { call } from '../lib/api.ts';
 import { useAudience } from '../lib/audience.ts';
@@ -136,6 +137,8 @@ export function ClassroomPage() {
   const [activeId, setActiveId] = useState<string | null>(readActive);
   const list = useMemo(() => contexts.data?.contexts ?? [], [contexts.data]);
   const active = list.find((c) => c.id === activeId) ?? list[0] ?? null;
+  // Save the published manifest for an offline restart even if nobody opened a theme picker.
+  useThemeManifestList(Boolean(active && !isThemeKey(active.theme)));
   // The classroom speaks the class's language (D-099), not the teacher's own preference.
   const [classLocale, setClassLocale] = useClassLocale(active?.classId ?? null, active);
   return (

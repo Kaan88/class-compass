@@ -80,7 +80,7 @@ const deletedBytesSweep = () => {
       app.log.warn('theme build clean-up failed');
     }
   }
-  void sweepDeletedFileBytes({ db, config }).catch((err: unknown) => app.log.warn({ err }, 'deleted file clean-up failed'));
+  void sweepDeletedFileBytes({ db, config, now }).catch((err: unknown) => app.log.warn({ err }, 'deleted file clean-up failed'));
 };
 deletedBytesSweep();
 const deletedBytesSweepTimer = setInterval(deletedBytesSweep, DELETED_BYTES_SWEEP_MS);

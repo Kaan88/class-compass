@@ -26,6 +26,7 @@ import { StudentName } from '../../ui/StudentName.tsx';
 import { Tabs } from '../../ui/Tabs.tsx';
 import { calendarDateText } from '../goals/shared.tsx';
 import type { TeacherPageSearch } from '../types.ts';
+import { EMAILS_KEY } from '../../routes/Emails.tsx';
 import { useTeacherContexts } from '../../routes/teacher/Teacher.tsx';
 import { NOTIFICATIONS_KEY } from './Bell.tsx';
 
@@ -254,7 +255,7 @@ function SettingsEditor({ initial }: { initial: NotificationSettingsView }) {
   const [draft, setDraft] = useState<Pick<NotificationSettings, 'categories'>>({ categories: initial.categories });
   const setCat = (c: NotificationCategory, on: boolean) => setDraft((d) => ({ ...d, categories: { ...d.categories, [c]: on } }));
   const navigate = useNavigate();
-  const save = () => run(() => call(C.setNotificationSettings, draft), { success: t('notifications.toast.saved'), invalidate: [NOTIFICATIONS_KEY] });
+  const save = () => run(() => call(C.setNotificationSettings, draft), { success: t('notifications.toast.saved'), invalidate: [NOTIFICATIONS_KEY, EMAILS_KEY] });
   // The Emails link sits after the form and its Save button. A teacher who follows it with unsaved category
   // changes (natural when the Emails page says an email needs a category) has them saved first, so the round
   // trip through the Emails page never drops them (S56i review).

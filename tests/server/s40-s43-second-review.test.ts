@@ -10,6 +10,7 @@ import { tx } from '../../src/server/db/client.ts';
 import { authAttempts, notifications, schoolSettings, sessions, users } from '../../src/server/db/schema.ts';
 import { hashPassword } from '../../src/server/lib/crypto.ts';
 import { setUserSetting } from '../../src/server/lib/userSettings.ts';
+import { switchToPassword } from '../../src/server/modules/auth/emailSignIn.ts';
 import { applyAdminPasswordReset } from '../../src/server/modules/auth/passwordReset.ts';
 import { changePassword, login, setPin } from '../../src/server/modules/auth/service.ts';
 import { flushSignInEvents } from '../../src/server/modules/auth/signInAlerts.ts';
@@ -57,11 +58,23 @@ const counters = (): Record<string, number> => {
 };
 const auditCount = (action: string) => (env.db.$client.prepare('select count(*) n from audit_events where action = ?').get(action) as { n: number }).n;
 
+it('S3 refuses to switch to a password if the sign-in session ended during hashing', async () => {
+  const s = await boot();
+  const now = env.clock.now();
+  env.db.update(users).set({ signInMethod: 'email_link', passwordHash: '' }).where(eq(users.id, s.ayse.id)).run();
+  const session = liveSession(s.ayse.id)!;
+  env.db.update(sessions).set({ authMethod: 'email_link' }).where(eq(sessions.id, session.id)).run();
+  const pending = switchToPassword(env.deps, userRow(s.ayse.id), { ...session, authMethod: 'email_link' }, 'a-brand-new-password-2');
+  env.db.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, session.id)).run();
+  await expect(pending).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  expect(userRow(s.ayse.id)).toMatchObject({ signInMethod: 'email_link', passwordHash: '' });
+});
+
 describe('a password check that outlives an administrator reset (ACC-2)', () => {
   it('a sign-in that verified the old password does not open a session after the reset', async () => {
     const s = await boot();
     const before = env.db.select().from(sessions).where(eq(sessions.userId, s.ayse.id)).all().length;
-    const attempt = login(env.deps, '198.51.100.7', 'ayse.teacher', PASSWORD); // verifying the old hash ...
+    const attempt = login(env.deps, 'ayse.teacher', PASSWORD); // verifying the old hash ...
     resetNow(s.ayse.id); // ... while the administrator resets the account
     await expect(attempt).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
     expect(env.db.select().from(sessions).where(eq(sessions.userId, s.ayse.id)).all()).toHaveLength(before);
@@ -117,6 +130,23 @@ describe('the CLI reset shares the administrator reset (ACC-2)', () => {
     expect(auditCount('auth.password_reset_cli')).toBe(1);
     await new Client(env).login('ayse.teacher', TEMPORARY);
   });
+});
+
+it('S1 isolates a shared address by normalised login and separates different PIN accounts', async () => {
+  const s = await boot({ loginRateLimit: 2, pinUnlockRateLimit: 2 });
+  const c = new Client(env);
+  const loginAs = (name: string, password: string) => c.post('/api/auth/login', { login: name, password });
+  expect((await loginAs(' Ayse.Teacher ', 'not-the-password')).status).toBe(401);
+  expect((await loginAs('ayse.teacher', 'not-the-password')).status).toBe(429); // fixture sign-in used one slot
+  expect((await loginAs('root.admin', PASSWORD)).status).toBe(200);
+
+  for (const teacher of [s.teacherA, s.teacherB]) {
+    await ok(teacher.post('/api/auth/pin', { currentPassword: PASSWORD, pin: '2468' }));
+    await ok(teacher.post('/api/classroom/enter'));
+  }
+  for (let i = 0; i < 2; i++) expect((await s.teacherA.post('/api/auth/pin/unlock', { pin: '0000' })).status).toBe(401);
+  expect((await s.teacherA.post('/api/auth/pin/unlock', { pin: '2468' })).status).toBe(429);
+  expect((await s.teacherB.post('/api/auth/pin/unlock', { pin: '2468' })).status).toBe(200);
 });
 
 describe('refused sign-in requests are counted in memory (S43, D-231)', () => {
@@ -284,7 +314,7 @@ describe('the teacher digest ignores administrator notices (S40, D-228)', () => 
   it('runs the digest for a teacher with an address and finds nothing to send', async () => {
     const s = await boot();
     await ok(s.admin.patch(`/api/admin/users/${s.ayse.id}`, { email: 'ayse@school.example' }));
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 0, includeNames: true } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 0, includeNames: true } }));
     tx(env.db, () => writeAdminNotification(env.deps, { category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: s.mehmet.id, actorUserId: null }));
     mailer.sent.length = 0;
     env.clock.advance(HOUR);

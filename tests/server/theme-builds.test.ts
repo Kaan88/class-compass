@@ -212,7 +212,8 @@ describe('S61 theme build server', () => {
       'scene.back': 'generated', 'scene.strip': 'generated', 'ambient.sprites.1': 'generated', 'counter.filled': 'uploaded',
     });
     expect((await ok(s.admin.post(`${route(b.id)}/save`))).theme).toMatchObject({ revision: 2 });
-    expect(await ok(s.admin.post(`/api/admin/themes/${b.key}/publish`, { revision: 2, reviewed: true }))).toMatchObject({ status: 'enabled', publishedRevision: 2 });
+    const { reviewDigest } = await ok(s.admin.get(`/api/admin/themes/${b.key}?revision=2`));
+    expect(await ok(s.admin.post(`/api/admin/themes/${b.key}/publish`, { revision: 2, reviewed: true, reviewDigest }))).toMatchObject({ status: 'enabled', publishedRevision: 2 });
     expect((await s.admin.get(`/api/themes/custom/${b.key}`)).status).toBe(200);
     const work = path.join(dir, 'theme-work', b.id);
     expect(fs.readdirSync(work)).toHaveLength(5);
@@ -404,7 +405,7 @@ describe('S61 theme build server', () => {
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED', revision: 3 } } });
     expect((await ok(s.admin.get(themePath))).summary).toMatchObject({ revision: 3, name });
-    await ok(s.admin.put(themePath, { source: source(b.key, { name }) }));
+    await ok(s.admin.put(themePath, { source: source(b.key, { name }), revision: 3 }));
     const stale = await save(3);
     expect(stale.status).toBe(409);
     expect(stale.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED', revision: 4 } } });

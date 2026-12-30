@@ -49,8 +49,8 @@ export function registerThemeRoutes(app: FastifyInstance, deps: AppDeps) {
     reply.type('application/zip').header('Content-Disposition', `attachment; filename="${key}.cctheme"`).header('Cache-Control', 'no-store').send(contents);
     return {};
   });
-  route(app, deps, C.publishThemeRevision, (ctx, input) => publishRevision(ctx, input.key, input.revision));
-  route(app, deps, C.rollbackThemeRevision, (ctx, input) => publishRevision(ctx, input.key, input.revision, true));
+  route(app, deps, C.publishThemeRevision, (ctx, input) => publishRevision(ctx, input.key, input.revision, { digest: input.reviewDigest }));
+  route(app, deps, C.rollbackThemeRevision, (ctx, input) => publishRevision(ctx, input.key, input.revision, { rollback: true }));
 
   for (const [access, ep] of [['public', C.themePicture], ['admin', C.adminThemePicture], ['teacher', C.teacherThemePicture]] as const) {
     rawRoute(app, deps, ep, (ctx, input, { reply }) => {

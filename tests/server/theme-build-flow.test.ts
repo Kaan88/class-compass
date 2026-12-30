@@ -78,14 +78,14 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   const { theme, report } = await ok(s.admin.post(`${at}/save`));
   expect(report.errors).toEqual([]);
   expect(theme).toMatchObject({ status: 'draft', revision: 1 });
-  const { package: saved } = await ok(s.admin.get('/api/admin/themes/whole-flow'));
+  const { package: saved, reviewDigest } = await ok(s.admin.get('/api/admin/themes/whole-flow'));
   expect(saved.bandColor).toBe(b.bandColor);
   // The bar has the colour of the picture's own ground (lossy WebP moves it by a level or two).
   [1, 3, 5].forEach((i) => expect(Math.abs(parseInt(saved.bandColor.slice(i, i + 2), 16) - parseInt(GROUND.slice(i, i + 2), 16))).toBeLessThanOrEqual(3));
   const assets = env.db.select().from(themeAssets).all();
   expect(assets.map((a) => a.slot).sort()).toEqual([...BUILD_PICTURES].sort());
   expect(new Set(assets.map((a) => a.origin))).toEqual(new Set(['generated']));
-  await ok(s.admin.post('/api/admin/themes/whole-flow/publish', { revision: 1, reviewed: true }));
+  await ok(s.admin.post('/api/admin/themes/whole-flow/publish', { revision: 1, reviewed: true, reviewDigest }));
   expect((await s.admin.get('/api/themes/custom/whole-flow')).status).toBe(200);
 }, 120_000);
 

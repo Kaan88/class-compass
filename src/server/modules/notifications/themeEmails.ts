@@ -28,7 +28,7 @@
  * on the main origin; the administrator's opens Admin → Themes with the draft open (`?draft=<key>`; sign-in
  * returns there, D-318).
  */
-import { and, eq, gte, isNull } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import type { NotificationEntity } from '../../../shared/notifications.ts';
@@ -38,7 +38,7 @@ import type { MailMessage } from '../../lib/mailer.ts';
 import { renderEmail } from '../../lib/emailTemplate.ts';
 import { mayEmail, type EmailLinks } from '../../lib/emails.ts';
 import { pickText, translate, type Locale } from '../../lib/i18n.ts';
-import { notify, resolveNotifications } from '../../lib/notify.ts';
+import { notify } from '../../lib/notify.ts';
 import { adminRecipientsOf } from './writer.ts';
 
 export type ThemeDecision = 'approved' | 'declined';
@@ -50,6 +50,8 @@ export interface ThemeApprovalEvent {
   waitingSince: number;
   /** Who submitted it: no notice and no email for them. */
   actorUserId: string | null;
+  /** Audit event starting this wait; legacy callers can still use the key. */
+  proposalId?: string;
 }
 
 export interface ThemeDecisionEvent {
@@ -65,7 +67,7 @@ export interface ThemeDecisionEvent {
 /** A `themeDecided` notice names an audit record (a notification entity, never an audit record type itself). */
 const DECISION_ENTITY: NotificationEntity = 'theme_decision';
 
-type Job = { kind: 'approval'; userId: string; themeKey: string; waitingSince: number } | { kind: 'decision'; userId: string; decisionId: string };
+type Job = { kind: 'approval'; userId: string; themeKey: string; entityId: string; waitingSince: number } | { kind: 'decision'; userId: string; decisionId: string };
 type Deps = Pick<AppDeps, 'db' | 'now' | 'config' | 'mailer'>;
 
 const inFlight = new Set<Promise<void>>();
@@ -100,6 +102,7 @@ function queue(deps: Deps, job: Job): void {
 
 /** In the write transaction: the notice for every administrator but the actor, and one email per waiting draft. */
 export function notifyThemeApproval(deps: Deps, e: ThemeApprovalEvent): void {
+  const entityId = e.proposalId ? `${e.themeKey}:${e.proposalId}` : e.themeKey;
   const admins = adminRecipientsOf(deps, e.actorUserId);
   if (!admins.length) return;
   // Administrators who were already told about this draft since it started waiting (read or not). The row's
@@ -109,21 +112,26 @@ export function notifyThemeApproval(deps: Deps, e: ThemeApprovalEvent): void {
     deps.db
       .select({ userId: notifications.userId })
       .from(notifications)
-      .where(and(eq(notifications.category, 'themeApproval'), eq(notifications.entityId, e.themeKey), gte(notifications.updatedAt, e.waitingSince)))
+      .where(and(eq(notifications.category, 'themeApproval'), e.proposalId
+        ? or(eq(notifications.entityId, entityId), and(eq(notifications.entityId, e.themeKey), gte(notifications.updatedAt, e.waitingSince), sql`${notifications.updatedAt} < ${deps.now()}`))
+        : and(or(eq(notifications.entityId, e.themeKey), like(notifications.entityId, `${e.themeKey}:%`)), gte(notifications.updatedAt, e.waitingSince))))
       .all()
       .map((r) => r.userId),
   );
-  notify(deps, { category: 'themeApproval', studentId: null, subjectId: null, entity: 'custom_theme', entityId: e.themeKey, actorUserId: e.actorUserId });
+  notify(deps, { category: 'themeApproval', studentId: null, subjectId: null, entity: 'custom_theme', entityId, actorUserId: e.actorUserId });
   for (const userId of admins) {
     if (told.has(userId)) continue;
     // An address and "A theme waits for approval" on (the email registry and the Emails page, S56i, D-352).
-    if (mayEmail(deps, userId, 'themeApproval')) queue(deps, { kind: 'approval', userId, themeKey: e.themeKey, waitingSince: e.waitingSince });
+    if (mayEmail(deps, userId, 'themeApproval')) queue(deps, { kind: 'approval', userId, themeKey: e.themeKey, entityId, waitingSince: e.waitingSince });
   }
 }
 
 /** In the write transaction: the draft no longer waits, so the administrators' notices about it are done. */
 export function resolveThemeApproval(deps: Pick<AppDeps, 'db' | 'now'>, themeKey: string): void {
-  resolveNotifications(deps, { categories: ['themeApproval'], entityId: themeKey });
+  deps.db.update(notifications).set({ readAt: deps.now() }).where(and(
+    eq(notifications.category, 'themeApproval'), isNull(notifications.readAt),
+    or(eq(notifications.entityId, themeKey), like(notifications.entityId, `${themeKey}:%`)),
+  )).run();
 }
 
 /** In the write transaction, after the decision's audit record: tell the teacher who proposed the draft. */
@@ -159,8 +167,31 @@ export function readThemeDecision(deps: Pick<AppDeps, 'db'>, decisionId: string)
   return { key, decision: row.action === 'theme.enable' ? 'approved' : 'declined', name: { en: parsed.name?.en || key, tr: parsed.name?.tr || key } };
 }
 
+/** The proposal's name and actor, not whoever owns a later reuse of its key. */
+export function readThemeProposal(db: Deps['db'], entityId: string) {
+  const [key, id] = entityId.split(':');
+  if (!key || !id) return null;
+  const row = db.select().from(auditEvents).where(and(eq(auditEvents.id, id), eq(auditEvents.entityId, key), eq(auditEvents.entity, 'custom_theme'))).get();
+  if (!row || (row.action !== 'theme.propose' && row.action !== 'theme.bundleDraft')) return null;
+  let name: z.infer<typeof StoredName> | null = null;
+  try {
+    name = AuditName.safeParse(JSON.parse(row.afterJson ?? '{}')).data?.name ?? null;
+  } catch {
+    // An unreadable old record still identifies this proposal, but cannot supply a name.
+  }
+  const teacher = row.action === 'theme.propose' && row.actorType === 'user' && row.actorId
+    ? db.select({ id: users.id, displayName: users.displayName }).from(users).where(and(eq(users.id, row.actorId), eq(users.role, 'teacher'))).get() ?? null
+    : null;
+  const decisions = db.select({ action: auditEvents.action }).from(auditEvents).where(and(
+    eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.entityId, key),
+    inArray(auditEvents.action, ['theme.enable', 'theme.rollback', 'theme.disable', 'theme.delete']),
+    sql`rowid > (select rowid from audit_events where id = ${id})`,
+  )).all();
+  return { key, name, teacher, decided: decisions.length > 0, removed: decisions.some(({ action }) => action === 'theme.delete') };
+}
+
 /** The email to administrators: the theme's and the teacher's names, one button to the draft. */
-export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey: string; themeName: string; teacherName: string | null }, links: EmailLinks) {
+export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey: string; themeName: string; teacherName: string | null; pending?: boolean }, links: EmailLinks) {
   const t = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
   const heading = t('email.themeApproval.heading');
   const open = new URL('/admin/themes', origin);
@@ -169,13 +200,13 @@ export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey:
     kind: 'themeApproval', links,
     locale, subject: t('email.themeApproval.subject'), heading, preheader: heading,
     blocks: [
-      { kind: 'paragraph', text: d.teacherName ? t('email.themeApproval.intro', { teacher: d.teacherName, theme: d.themeName }) : t('email.themeApproval.introUnknown', { theme: d.themeName }) },
+      { kind: 'paragraph', text: d.pending ? t('email.themeApproval.introPending', { theme: d.themeName }) : d.teacherName ? t('email.themeApproval.intro', { teacher: d.teacherName, theme: d.themeName }) : t('email.themeApproval.introUnknown', { theme: d.themeName }) },
       { kind: 'facts', rows: [
         { label: t('email.themeApproval.theme'), value: d.themeName },
         ...(d.teacherName ? [{ label: t('email.themeApproval.proposedBy'), value: d.teacherName }] : []),
       ] },
-      { kind: 'paragraph', text: t('email.themeApproval.next') },
-      { kind: 'button', label: t('email.themeApproval.action'), url: open.href },
+      { kind: 'paragraph', text: t(d.pending ? 'email.themeApproval.nextPending' : d.teacherName ? 'email.themeApproval.next' : 'email.themeApproval.nextDraft') },
+      { kind: 'button', label: t(d.pending ? 'email.themeApproval.actionPending' : 'email.themeApproval.action'), url: open.href },
     ],
     footer: { reason: t('email.themeApproval.reason') },
   });
@@ -206,15 +237,18 @@ function mailFor(deps: Deps, job: Job): MailMessage | null {
     const admin = mayEmail(deps, job.userId, 'themeApproval');
     if (!admin) return null;
     const notice = deps.db.select({ id: notifications.id }).from(notifications)
-      .where(and(eq(notifications.userId, job.userId), eq(notifications.category, 'themeApproval'), eq(notifications.entityId, job.themeKey), gte(notifications.updatedAt, job.waitingSince))).get();
+      .where(and(eq(notifications.userId, job.userId), eq(notifications.category, 'themeApproval'), eq(notifications.entityId, job.entityId), gte(notifications.updatedAt, job.waitingSince))).get();
     const theme = deps.db.select().from(customThemes).where(eq(customThemes.key, job.themeKey)).get();
     if (!notice || !theme || (theme.status !== 'draft' && (theme.formatVersion !== 2 || theme.publishedRevision === theme.revision))) return null;
-    const name = StoredName.safeParse((theme.manifestJson ?? theme.packageJson).name).data;
-    const proposer = theme.createdBy ? deps.db.select({ name: users.displayName, role: users.role }).from(users).where(eq(users.id, theme.createdBy)).get() : undefined;
+    const proposal = readThemeProposal(deps.db, job.entityId);
+    if (job.entityId !== job.themeKey && (!proposal || proposal.decided)) return null;
+    const name = proposal?.name ?? StoredName.safeParse((theme.manifestJson ?? theme.packageJson).name).data;
+    const pending = theme.publishedRevision !== null;
     const mail = themeApprovalMail(origin, admin.locale, {
       themeKey: theme.key,
       themeName: (name && pickText(name, admin.locale)) || theme.key,
-      teacherName: proposer?.role === 'teacher' ? proposer.name : null,
+      teacherName: pending ? null : proposal?.teacher?.displayName ?? null,
+      pending,
     }, admin.links);
     return { to: admin.to, ...mail };
   }

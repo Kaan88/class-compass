@@ -99,7 +99,7 @@ describe('validation (nothing is stored)', () => {
       ['POST', '/api/admin/themes/validate', { source: HARBOUR }, 200],
       ['GET', '/api/admin/themes/harbour', undefined, 200],
       ['POST', '/api/admin/themes', { source: withChanges(() => undefined, 'kelp') }, 200],
-      ['PUT', '/api/admin/themes/harbour', { source: HARBOUR }, 200],
+      ['PUT', '/api/admin/themes/harbour', { source: HARBOUR, revision: 1 }, 200],
       ['POST', '/api/admin/themes/lagoon/enable', undefined, 200],
       ['POST', '/api/admin/themes/lagoon/disable', undefined, 200],
       ['DELETE', '/api/admin/themes/lagoon', { confirm: 'lagoon' }, 200],
@@ -125,7 +125,7 @@ describe('validation (nothing is stored)', () => {
     // Admin endpoints on an unknown theme are 404, not 500.
     for (const [method, path, body] of [
       ['GET', '/api/admin/themes/nope', undefined],
-      ['PUT', '/api/admin/themes/nope', { source: withChanges(() => undefined, 'nope') }],
+      ['PUT', '/api/admin/themes/nope', { revision: 1, source: withChanges(() => undefined, 'nope') }],
       ['POST', '/api/admin/themes/nope/enable', undefined],
       ['POST', '/api/admin/themes/nope/disable', undefined],
       ['DELETE', '/api/admin/themes/nope', { confirm: 'nope' }],
@@ -184,11 +184,11 @@ describe('lifecycle', () => {
   it('replace keeps the status, needs the same key and a package without errors', async () => {
     await enabledHarbour();
     const renamed = withChanges((p) => (p.name.en = 'Deep harbour'));
-    const r = await ok(s.admin.put('/api/admin/themes/harbour', { source: renamed }));
+    const r = await ok(s.admin.put('/api/admin/themes/harbour', { revision: 1, source: renamed }));
     expect(r).toMatchObject({ status: 'enabled', name: { en: 'Deep harbour' } });
-    expect((await s.admin.put('/api/admin/themes/harbour', { source: withChanges(() => undefined, 'lagoon') })).body.error.details.reason).toBe('THEME_KEY_MISMATCH');
-    expect((await s.admin.put('/api/admin/themes/harbour', { source: withChanges((p) => (p.colors.text = '#cccccc')) })).body.error.details.reason).toBe('THEME_INVALID');
-    expect((await s.admin.put('/api/admin/themes/lagoon', { source: withChanges(() => undefined, 'lagoon') })).status).toBe(404);
+    expect((await s.admin.put('/api/admin/themes/harbour', { revision: 1, source: withChanges(() => undefined, 'lagoon') })).body.error.details.reason).toBe('THEME_KEY_MISMATCH');
+    expect((await s.admin.put('/api/admin/themes/harbour', { revision: 1, source: withChanges((p) => (p.colors.text = '#cccccc')) })).body.error.details.reason).toBe('THEME_INVALID');
+    expect((await s.admin.put('/api/admin/themes/lagoon', { revision: 1, source: withChanges(() => undefined, 'lagoon') })).status).toBe(404);
     expect(actions('harbour')).toEqual(['theme.create', 'theme.enable', 'theme.replace']);
   });
 
@@ -318,7 +318,7 @@ describe('where a theme is used', () => {
       signals = 0;
       const v1 = buildBoard(env.db, env.clock.now()).version;
       env.clock.advance(1000);
-      await ok(s.admin.put('/api/admin/themes/harbour', { source: withChanges((p) => (p.name.en = 'Deep harbour')) }));
+      await ok(s.admin.put('/api/admin/themes/harbour', { revision: 1, source: withChanges((p) => (p.name.en = 'Deep harbour')) }));
       await settle();
       expect(signals).toBe(1);
       expect(buildBoard(env.db, env.clock.now()).version).not.toBe(v1);
@@ -346,10 +346,10 @@ describe('where a theme is used', () => {
     const first = await anon.get('/api/themes/custom/harbour');
     expect(first.status).toBe(200);
     const etag = String(first.headers.etag);
-    expect(etag).toMatch(/^"harbour-\d+"$/u);
+    expect(etag).toMatch(/^"[a-f0-9]{64}"$/u);
     expect((await anon.req('GET', '/api/themes/custom/harbour', undefined, { 'if-none-match': etag })).status).toBe(304);
     env.clock.advance(1000);
-    await ok(s.admin.put('/api/admin/themes/harbour', { source: withChanges((p) => (p.name.en = 'Deep harbour')) }));
+    await ok(s.admin.put('/api/admin/themes/harbour', { revision: 1, source: withChanges((p) => (p.name.en = 'Deep harbour')) }));
     const again = await anon.req('GET', '/api/themes/custom/harbour', undefined, { 'if-none-match': etag });
     expect(again.status).toBe(200);
     expect(again.body.name.en).toBe('Deep harbour');

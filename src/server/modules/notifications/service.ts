@@ -27,7 +27,7 @@ import { tx, type Db } from '../../db/client.ts';
 import { evidence, goalEntries, goals, lessons, notifications, studentAchievements, teachingContexts } from '../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
-import { notificationSettingsEmailFields, setEmailChoicesFromNotificationSettings } from '../../lib/emails.ts';
+import { assertNotificationSettingsEmailFields, notificationSettingsEmailFields } from '../../lib/emails.ts';
 import { getUserSetting, setUserSetting } from '../../lib/userSettings.ts';
 import { privilegesOfGives } from '../classPoints/steps.ts';
 import { canFillIn, lessonFillInUntil } from '../lessons/service.ts';
@@ -285,12 +285,10 @@ export function setSettings(ctx: RequestContext, input: NotificationSettingsInpu
   const userId = requireUser(ctx).id;
   return tx(ctx.db, () => {
     const now = ctx.now();
+    assertNotificationSettingsEmailFields(ctx.db, userId, input);
     // The categories here; everything else stored is kept.
     const stored = getUserSetting(ctx.db, userId, 'notifications.settings');
     setUserSetting(ctx.db, userId, 'notifications.settings', { ...stored, categories: input.categories }, now);
-    // S56i (D-352): the email switches are on the Emails page; an older request that still sends them is
-    // written through the email registry, and one that leaves them out keeps them.
-    setEmailChoicesFromNotificationSettings(ctx.db, userId, input, now);
     return settingsView(ctx);
   });
 }

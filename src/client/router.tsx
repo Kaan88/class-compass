@@ -189,7 +189,7 @@ const adminThemes = createRoute({
   path: 'themes',
   // `?draft=<key>` opens that theme's preview (S56h, D-351: the theme approval email and notice link here).
   validateSearch: (s: Record<string, unknown>): { draft?: string | undefined; build?: string | undefined } => ({
-    draft: typeof s.draft === 'string' ? s.draft : undefined,
+    draft: typeof s.draft === 'string' ? s.draft : s.draft === true || s.draft === false || s.draft === null ? String(s.draft) : undefined,
     build: typeof s.build === 'string' && s.build.length <= 64 ? s.build : undefined,
   }),
   component: ThemesPage,

@@ -11,9 +11,8 @@
  * - `setEmailChoices(db, userId, patch, now)`: writes each changed switch to its home, keeping everything
  *   else stored in both settings (unknown keys of a later version included). Call it inside a transaction.
  * - `digestDetails` / `setDigestDetails`: the daily email's hour and names switch (teachers).
- * - `setEmailChoicesFromNotificationSettings` / `notificationSettingsEmailFields`: the email fields an older
- *   notification settings request still carries, written through `setEmailChoices`, and the ones its answer
- *   still has, read through `emailChoices` and `digestDetails`.
+ * - `assertNotificationSettingsEmailFields` / `notificationSettingsEmailFields`: reject stale legacy snapshots;
+ *   the notification settings response still reports the stored preferences.
  * - `mayQueueEmail(db, userId, kind)`: the same yes or no as `mayEmail` without the links, for a writer that
  *   only queues a job (the lesson-end email, queued inside the notification sink).
  * - `mayEmail(deps, userId, kind)`: asked by every sender of an optional kind before it queues mail. Yes
@@ -30,6 +29,7 @@ import { categoryOn, type DigestSettings, type NotificationSettings, type Notifi
 import type { Db } from '../db/client.ts';
 import { users } from '../db/schema.ts';
 import { timingSafeEqualStr, tokenHash } from './crypto.ts';
+import { conflict } from './errors.ts';
 import type { Locale } from './i18n.ts';
 import { getUserSetting, setUserSetting } from './userSettings.ts';
 
@@ -100,12 +100,19 @@ export function setDigestDetails(db: Db, userId: string, patch: Partial<DigestDe
 
 /**
  * The email fields an older notification settings request may still carry (the page sent them before S56i;
- * scripts and a page cached before the update may still): written through the registry like the Emails page's
- * switches. A field left out keeps its stored value.
+ * scripts and a page cached before the update may still). They are read-only here: an old snapshot
+ * cannot turn mail or student names back on. A field left out keeps its stored value.
  */
-export function setEmailChoicesFromNotificationSettings(db: Db, userId: string, input: Pick<NotificationSettingsInput, 'digest' | 'lessonAutoEndedEmail' | 'themeDecidedEmail'>, now: number): void {
-  setEmailChoices(db, userId, { digest: input.digest?.enabled, lessonAutoEnded: input.lessonAutoEndedEmail, themeDecided: input.themeDecidedEmail }, now);
-  if (input.digest) setDigestDetails(db, userId, input.digest, now);
+export function assertNotificationSettingsEmailFields(db: Db, userId: string, input: Pick<NotificationSettingsInput, 'digest' | 'lessonAutoEndedEmail' | 'themeDecidedEmail'>): void {
+  const stored = notificationSettingsEmailFields(db, userId);
+  const differs = (next: unknown, current: unknown) => next !== undefined && next !== current;
+  if (
+    differs(input.lessonAutoEndedEmail, stored.lessonAutoEndedEmail) ||
+    differs(input.themeDecidedEmail, stored.themeDecidedEmail) ||
+    differs(input.digest?.enabled, stored.digest.enabled) ||
+    differs(input.digest?.hour, stored.digest.hour) ||
+    differs(input.digest?.includeNames, stored.digest.includeNames)
+  ) throw conflict('Reload this page; email preferences are now saved on the Emails page', { reason: 'EMAIL_SETTINGS_CHANGED' });
 }
 
 /**

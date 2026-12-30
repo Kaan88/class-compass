@@ -14,7 +14,7 @@ import { addressKey } from '../../src/server/lib/address.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
 import { flushSignInEvents } from '../../src/server/modules/auth/signInAlerts.ts';
 import { applyAdminPasswordReset } from '../../src/server/modules/auth/passwordReset.ts';
-import { PHONE_APPROVAL_MS, PHONE_APPROVALS_PER_ACCOUNT, PHONE_CODE_ALPHABET, PHONE_CODE_LENGTH, PHONE_MAX_OPEN, PHONE_MAX_OPEN_PER_ADDRESS, PHONE_POLLS_PER_ADDRESS, PHONE_SIGN_IN_MS, PHONE_STARTS_PER_ADDRESS, purgePhoneSignIns } from '../../src/server/modules/auth/phoneSignIn.ts';
+import { PHONE_APPROVAL_MS, PHONE_APPROVALS_PER_ACCOUNT, PHONE_ANSWERS_PER_ADDRESS, PHONE_CODE_ALPHABET, PHONE_CODE_LENGTH, PHONE_MAX_OPEN, PHONE_MAX_OPEN_PER_ADDRESS, PHONE_POLLS_PER_ADDRESS, PHONE_SIGN_IN_MS, PHONE_STARTS_PER_ADDRESS, purgePhoneSignIns } from '../../src/server/modules/auth/phoneSignIn.ts';
 import { finishProviderSignIn, type Provider } from '../../src/server/modules/auth/providerSignIn.ts';
 import { NEVER_EXPORTED } from '../../src/server/modules/maintenance/exports.ts';
 import { runNotificationTick } from '../../src/server/modules/notifications/digest.ts';
@@ -779,6 +779,18 @@ describe('after the yes: did the screen sign in, and "Not my screen"', () => {
     for (const c of [phone, kept.c, s.teacherA]) expect((await c.get('/api/auth/me')).status).toBe(200);
     expect((await undo(phone, sc)).body).toEqual({ outcome: 'signed_out' });
     expect(audits('auth.phone_undo').map((a) => JSON.parse(a.afterJson!))).toEqual([{ browser: 'chrome', os: 'windows', by: 'phone', signedIn: true }]);
+  });
+
+  it('S2 lets the approving phone take back a sign-in even on a busy shared address', async () => {
+    const { phone } = await setup();
+    const prior = await screen();
+    await ok(approve(phone, prior));
+    const current = await screen();
+    await ok(approve(phone, current));
+    await ok(collect(current));
+    for (let i = 0; i < PHONE_ANSWERS_PER_ADDRESS; i++) await ok(undo(phone, prior));
+    expect(await ok(undo(phone, current))).toEqual({ outcome: 'signed_out' });
+    expect((await current.c.get('/api/auth/me')).status).toBe(401);
   });
 
   it('before the screen has collected, it takes the yes back', async () => {

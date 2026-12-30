@@ -67,10 +67,7 @@ async function stop(token: string): Promise<boolean> {
 type StopState = 'ask' | 'busy' | 'done' | 'failed';
 
 export function EmailStopPage() {
-  const { t } = useI18n();
   const [token, setToken] = useState(initialToken);
-  const [state, setState] = useState<StopState>('ask');
-  const busy = useRef(false);
   // Out of the address bar (and so out of a screenshot or a shared address); a second link in this tab starts over.
   useEffect(() => {
     const clear = () => {
@@ -82,12 +79,18 @@ export function EmailStopPage() {
       if (next === null) return;
       remember(next);
       setToken(next);
-      setState('ask');
       clear();
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  return <StopConfirmation key={token} token={token} />;
+}
+
+function StopConfirmation({ token }: { token: string }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<StopState>('ask');
+  const busy = useRef(false);
   const kind = kindOfStopToken(token);
   const done = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -132,8 +135,7 @@ export function EmailStopPage() {
               setState('busy');
               const ok = await stop(token);
               busy.current = false;
-              // A second link opened while this one ran starts over; its answer is not this one's.
-              setState((s) => (s === 'busy' ? (ok ? 'done' : 'failed') : s));
+              setState(ok ? 'done' : 'failed');
             }}
           >
             {t('emailStop.button')}

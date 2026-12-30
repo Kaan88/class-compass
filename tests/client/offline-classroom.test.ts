@@ -3,6 +3,8 @@
  * PIN-8): which queries are kept, for whom, how long, and when the copy is forgotten.
  */
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
+import { getCustomTheme, removeCustomTheme } from '../../src/client/themes/registry.ts';
 import { QueryClient } from '@tanstack/react-query';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -55,6 +57,29 @@ beforeEach(() => {
 afterEach(() => {
   setOfflineStoreForTests(null);
   store.close();
+});
+
+it('D3 registers a restored published theme without opening a picker, and does not extend its seven-day lifetime', async () => {
+  const pkg = JSON.parse(readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
+  const key = ['themes', 'available'];
+  const draftKey = ['sensitive', 'admin', 'theme-draft'];
+  await store.saveSession(teacher);
+  await store.saveQuery(teacher.id, key, { themes: [{ ...pkg, revision: 7, pictures: { pattern: { file: 'assets/pattern.webp' } }, assetHashes: { pattern: 'b'.repeat(64) } }] });
+  await store.saveQuery(teacher.id, draftKey, { themes: [{ ...pkg, key: 'draft-harbour' }] });
+  const qc = new QueryClient();
+  try {
+    await restoreOfflineClassroom(qc);
+    expect(getCustomTheme('harbour')?.pictures.pattern).toBe(`/theme-assets/harbour/${'b'.repeat(64)}.webp`);
+    expect(getCustomTheme('draft-harbour')).toBeUndefined();
+    expect(qc.getQueryState(key)?.dataUpdatedAt).toBe(clock);
+    removeCustomTheme('harbour');
+    clock += MAX_AGE_MS + 1;
+    await store.saveSession(teacher);
+    await restoreOfflineClassroom(new QueryClient());
+    expect(getCustomTheme('harbour')).toBeUndefined();
+  } finally {
+    removeCustomTheme('harbour');
+  }
 });
 
 describe('which data is kept (D-190)', () => {

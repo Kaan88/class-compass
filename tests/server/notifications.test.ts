@@ -473,7 +473,7 @@ describe('daily digest (counts only, off by default)', () => {
     expect((await runNotificationTick(env.deps)).sent).toBe(0);
     expect(mailer.sent).toEqual([]);
 
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 18, includeNames: false } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 18, includeNames: false } }));
     expect((await runNotificationTick(env.deps)).sent).toBe(0); // before 18:00
     env.clock.advance(HOUR);
     const r = await runNotificationTick(env.deps);
@@ -497,7 +497,7 @@ describe('daily digest (counts only, off by default)', () => {
     expect(mailer.sent).toHaveLength(1);
 
     // Next day, names on: only what is new since the last digest, with the student's name and count.
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 18, includeNames: true } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 18, includeNames: true } }));
     await travel(DAY);
     expect((await runNotificationTick(env.deps)).sent).toBe(1);
     const second = mailer.sent[1]!;
@@ -508,7 +508,7 @@ describe('daily digest (counts only, off by default)', () => {
 
   it('still sends a due teacher digest when the admin sign-in summary fails (S43, D-231; ACC-2)', async () => {
     await withEmail('ayse.teacher', 'ayse@example.org');
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: false } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 9, includeNames: false } }));
     await addGoal();
     // Fail just the summary write, after the purge; do not leak the error into the recorded log.
     env.db.$client.exec(`CREATE TEMP TRIGGER fail_sign_in_summary BEFORE INSERT ON sign_in_summaries
@@ -521,8 +521,8 @@ describe('daily digest (counts only, off by default)', () => {
 
   it('nothing new means no email; read items are not mailed; Turkish teachers get Turkish; no address or no mailer, no email', async () => {
     await withEmail('ayse.teacher', 'ayse@example.org', 'tr');
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: true } }));
-    await ok(s.teacherB.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: true } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 9, includeNames: true } }));
+    await ok(s.teacherB.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 9, includeNames: true } }));
     expect(await runNotificationTick(env.deps)).toMatchObject({ sent: 0, empty: 1 });
     await travel(DAY);
     await addGoal();
@@ -545,7 +545,8 @@ describe('daily digest (counts only, off by default)', () => {
 
   it('counts only what is new since the last digest: a line that keeps collecting, or comes back after being read (S14e3 review)', async () => {
     await withEmail('ayse.teacher', 'ayse@example.org');
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: { textBlocked: true }, digest: { enabled: true, hour: 18, includeNames: false } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 18, includeNames: false } }));
+    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: { textBlocked: true } }));
     // 10:00: a goal, edited three times (one line, count 3).
     const goal = await addGoal();
     for (const n of ['two', 'three', 'four']) await ok(adaPhone.patch(`/api/student/goals/${goal.id}`, { text: `I will read ${n} books every week.` }));
@@ -577,7 +578,7 @@ describe('daily digest (counts only, off by default)', () => {
 
   it('a digest that failed does not count as mailed: the next one counts the whole line again', async () => {
     await withEmail('ayse.teacher', 'ayse@example.org');
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: false } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 9, includeNames: false } }));
     const goal = await addGoal();
     await ok(adaPhone.patch(`/api/student/goals/${goal.id}`, { text: 'I will read two books every week.' }));
     const failing = { ...env.deps, mailer: { send: () => Promise.reject(new Error('smtp down')) } };
@@ -590,7 +591,7 @@ describe('daily digest (counts only, off by default)', () => {
 
   it('a failed send is recorded and not retried that day', async () => {
     await withEmail('ayse.teacher', 'ayse@example.org');
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 9, includeNames: false } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 9, includeNames: false } }));
     await addGoal();
     const failing = { ...env.deps, mailer: { send: () => Promise.reject(new Error('smtp down')) } };
     expect(await runNotificationTick(failing)).toMatchObject({ failed: 1 });

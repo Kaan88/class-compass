@@ -501,15 +501,15 @@ it('CPT-12 / DAT-4 (D-223 second review): a removal whose unlink fails still com
   expect(await readTarEntry(b.file, `uploads/${f.storage_key}`)).toBeNull();
   expect(b.manifest.uploads.count).toBe(0);
   // The sweep (start-up and every 30 minutes) unlinks it; running it again finds nothing.
-  expect(await sweepDeletedFileBytes(env)).toBe(1);
+  expect(await sweepDeletedFileBytes(env.deps)).toBe(1);
   await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
-  expect(await sweepDeletedFileBytes(env)).toBe(0);
+  expect(await sweepDeletedFileBytes(env.deps)).toBe(0);
 });
 
 it('CPT-12 / DAT-4: other file kinds keep their behaviour: a live upload is backed up, the sweep never touches a live file', async () => {
   const picture = await uploaded();
   const f = stored(picture.id);
-  expect(await sweepDeletedFileBytes(env)).toBe(0);
+  expect(await sweepDeletedFileBytes(env.deps)).toBe(0);
   const b = await createBackup({ config: env.config, sqlite: env.db.$client, now: env.clock.now(), kind: 'local', includeUploads: true });
   expect((await readTarEntry(b.file, `uploads/${f.storage_key}`))?.length).toBeGreaterThan(0);
   expect(b.manifest.uploads.count).toBe(1);

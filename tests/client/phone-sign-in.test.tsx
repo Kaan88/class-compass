@@ -112,6 +112,20 @@ describe('the sign-in page', () => {
     }
   });
 
+  it.each([['en', en], ['tr', tr]] as const)('A5 explains how to keep a screen scan when signing in by email (%s)', async (locale, m) => {
+    search.now = { next: '/approve-screen' };
+    expect(keepScreenToken(`#t=${TOKEN}`)).toBe(true);
+    server({ '/api/auth/email-link/request': { body: { ok: true, requestId: 'email-request' } } });
+    show(<LoginPage />, null, locale);
+    fireEvent.click(button(m['signin.emailMe']));
+    fireEvent.change(screen.getByRole('textbox', { name: m['auth.email'] }), { target: { value: 'teacher@example.org' } });
+    fireEvent.click(button(m['signin.sendLink']));
+    expect(await screen.findByText(m['phone.emailNewTab'])).toBeTruthy();
+    expect(screenToken()).toBe(TOKEN);
+    // The sign-in return path may be shared with the email tab, but never the scan itself.
+    expect(Object.values(localStorage).join('')).not.toContain(TOKEN);
+  });
+
   it('asks the server for a code only after the press, and Back ends the request', async () => {
     const s = server({ [START]: { body: STARTED }, [COLLECT]: { body: { status: 'waiting' } }, [CANCEL]: { body: { ok: true } } });
     show(<LoginPage />);
@@ -567,6 +581,15 @@ describe('the page on the phone', () => {
     expect(s.to(UNDO).map((c) => c.body)).toEqual([{ token: TOKEN }, { token: TOKEN }]);
   });
 
+  it('S4: if the school switches phone sign-in off, undo points to the session list', async () => {
+    await afterYes({ [OUTCOME]: { body: { outcome: 'signed_in' } }, [UNDO]: refused('NOT_FOUND', undefined, {}, 404) });
+    await tick(PHONE_POLL_MS);
+    fireEvent.click(button(en['phone.undo']));
+    await tick(0);
+    expect(said()).toContain(en['phone.undoLate']);
+    expect(screen.getByRole('link', { name: en['phone.openProfile'] }).getAttribute('href')).toBe(LIST_LINK);
+  });
+
   it('after a yes: taken back in time, a screen that never came, and a phone that cannot find out (S1)', async () => {
     await afterYes({ [OUTCOME]: { body: { outcome: 'waiting' } }, [UNDO]: { body: { outcome: 'not_signed_in' } } });
     fireEvent.click(button(en['phone.undo']));
@@ -606,13 +629,13 @@ describe('the page on the phone', () => {
     fireEvent.click(button(en['phone.undo']));
     await tick(0);
     expect(screen.getByTestId('approve-left')).toBeTruthy();
-    for (const second of [{ [APPROVE]: ['lost', SIGNED_OUT] }, { [APPROVE]: ['lost', refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [OUTCOME]: SIGNED_OUT }] as Array<Record<string, Answer | Answer[]>>) {
+    for (const lost of ['lost', 'cut'] as const) {
       cleanup();
       vi.useRealTimers();
       localStorage.clear();
-      await afterYes(second);
-      fireEvent.click(button(en['phone.yes']));
-      await tick(0);
+      const s = await afterYes({ [APPROVE]: lost, [OUTCOME]: SIGNED_OUT });
+      await tick(PHONE_POLL_MS);
+      expect(s.to(APPROVE)).toHaveLength(1);
       expect(screen.getByTestId('approve-left')).toBeTruthy();
       expect(screenLeftOpen(teacher.id)).toBe(true);
     }
@@ -670,13 +693,19 @@ describe('the page on the phone', () => {
     expect(screenLeftOpen()).toBe(false);
   });
 
-  it('a yes whose answer got lost is still a yes: the next press finds it instead of "does not work any more"', async () => {
-    await afterYes({ [APPROVE]: ['lost', refused('UNAUTHENTICATED', 'PHONE_SIGN_IN_INVALID')], [OUTCOME]: { body: { outcome: 'signed_in' } } });
-    expect(screen.getByRole('alert')).toBeTruthy();
-    fireEvent.click(button(en['phone.yes']));
-    await tick(0);
+  it('A2: a lost yes is checked without repeating approval, even after the scan timer expires', async () => {
+    const s = await afterYes({
+      [INSPECT]: { body: { ...REQUEST, proof: 'none', expiresInMs: 200 } },
+      [APPROVE]: 'silent',
+      [OUTCOME]: { body: { outcome: 'signed_in' } },
+    });
+    await tick(200);
+    expect(screen.queryByText(en['phone.gone'])).toBeNull();
+    await tick(3 * PHONE_SILENT_MS);
     await tick(PHONE_POLL_MS);
     expect(said()).toContain(en['phone.screenSignedIn']);
+    expect(s.to(APPROVE)).toHaveLength(1);
+    expect(s.to(OUTCOME)).toHaveLength(1);
   });
 
   it('asks for the password without a PIN, for nothing after a fresh sign-in, and for a new sign-in otherwise', async () => {

@@ -5,7 +5,7 @@
  * A theme that waits for approval (S56h, D-351) holds the theme key; its name, state and proposing teacher are
  * read now. The administrator's email switches are on the Emails page (S56i, D-352: `emailPreferences.ts`).
  */
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type * as C from '../../../shared/contracts/notifications.ts';
 import type { AdminNotificationItem } from '../../../shared/contracts/notifications.ts';
@@ -15,6 +15,7 @@ import { auditEvents, customThemes, notifications, signInSummaries, users } from
 import type { AppDeps, RequestContext } from '../../lib/context.ts';
 import { requireUser } from '../../lib/context.ts';
 import { getSchoolSettings } from '../school/policy.ts';
+import { readThemeProposal } from './themeEmails.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type Row = typeof notifications.$inferSelect;
@@ -52,10 +53,10 @@ const DeletedName = z.object({ name: z.object({ en: z.string(), tr: z.string() }
  * latest `theme.propose` record, so a declined draft's notice still says what it was and who asked.
  */
 function themesOf(db: Pick<AppDeps, 'db'>['db'], rows: readonly Row[]) {
-  const keys = [...new Set(rows.flatMap((r) => (r.category === 'themeApproval' && r.entityId ? [r.entityId] : [])))];
-  const live = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, manifestJson: customThemes.manifestJson, revision: customThemes.revision, published: customThemes.publishedRevision, format: customThemes.formatVersion, createdBy: customThemes.createdBy }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
-  const themes: Array<{ key: string; status: (typeof live)[number]['status'] | null; name: { en?: string; tr?: string } | null; createdBy: string | null }> = live.map((t) => ({
-    key: t.key, status: t.format === 2 && t.revision !== t.published ? 'draft' : t.status, createdBy: t.createdBy, name: ThemeName.safeParse((t.manifestJson ?? t.packageJson).name).data ?? null,
+  const keys = [...new Set(rows.flatMap((r) => (r.category === 'themeApproval' && r.entityId ? [r.entityId.split(':')[0]!] : [])))];
+  const live = keys.length ? db.select({ key: customThemes.key, status: customThemes.status, packageJson: customThemes.packageJson, manifestJson: customThemes.manifestJson, revision: customThemes.revision, published: customThemes.publishedRevision, format: customThemes.formatVersion, createdBy: customThemes.createdBy, createdAt: customThemes.createdAt }).from(customThemes).where(inArray(customThemes.key, keys)).all() : [];
+  const themes: Array<{ key: string; status: (typeof live)[number]['status'] | 'pending' | null; actualStatus: (typeof live)[number]['status'] | null; createdAt: number | null; name: { en?: string; tr?: string } | null; createdBy: string | null }> = live.map((t) => ({
+    key: t.key, actualStatus: t.status, createdAt: t.createdAt, status: t.format === 2 && t.published !== null && t.revision !== t.published ? 'pending' : t.status, createdBy: t.status === 'draft' ? t.createdBy : null, name: ThemeName.safeParse((t.manifestJson ?? t.packageJson).name).data ?? null,
   }));
   const goneKeys = keys.filter((k) => !live.some((t) => t.key === k));
   if (goneKeys.length) {
@@ -72,12 +73,12 @@ function themesOf(db: Pick<AppDeps, 'db'>['db'], rows: readonly Row[]) {
       } catch {
         // An unreadable record: the notice shows the key.
       }
-      themes.push({ key, status: null, name, createdBy: proposed?.actorType === 'user' ? proposed.actorId : null });
+      themes.push({ key, status: null, actualStatus: null, createdAt: null, name, createdBy: proposed?.actorType === 'user' ? proposed.actorId : null });
     }
   }
   const ids = [...new Set(themes.flatMap((t) => (t.createdBy ? [t.createdBy] : [])))];
   const teachers = new Map((ids.length ? db.select({ id: users.id, displayName: users.displayName, role: users.role }).from(users).where(inArray(users.id, ids)).all() : []).filter((u) => u.role === 'teacher').map((u) => [u.id, { id: u.id, displayName: u.displayName }]));
-  return new Map(themes.map((t) => [t.key, { name: t.name, status: t.status, proposer: (t.createdBy ? teachers.get(t.createdBy) : undefined) ?? null }]));
+  return new Map(themes.map((t) => [t.key, { name: t.name, status: t.status, actualStatus: t.actualStatus, createdAt: t.createdAt, proposer: (t.createdBy ? teachers.get(t.createdBy) : undefined) ?? null }]));
 }
 
 /** Rows an administrator sees at most on the page (newest first). */
@@ -104,12 +105,28 @@ export function listAdminNotifications(ctx: RequestContext, input: In<typeof C.a
   const people = new Map((ids.length ? ctx.db.select({ id: users.id, displayName: users.displayName }).from(users).where(inArray(users.id, ids)).all() : []).map((u) => [u.id, u]));
   const themes = themesOf(ctx.db, page);
   const items: AdminNotificationItem[] = page.map((r) => {
-    const theme = r.category === 'themeApproval' && r.entityId ? { key: r.entityId, now: themes.get(r.entityId) } : null;
+    const entityId = r.category === 'themeApproval' ? r.entityId : null;
+    const key = entityId?.split(':')[0];
+    const proposal = entityId ? readThemeProposal(ctx.db, entityId) : null;
+    const current = key ? themes.get(key) : undefined;
+    // Pre-upgrade rows name only a key. If it has been reused, do not borrow the new name or proposer.
+    const reused = key && entityId === key && current?.createdAt != null && current.createdAt >= r.createdAt
+      && ctx.db.select({ id: auditEvents.id }).from(auditEvents).where(and(
+        eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.entityId, key), eq(auditEvents.action, 'theme.delete'),
+        gte(auditEvents.at, r.createdAt), lte(auditEvents.at, current.createdAt),
+      )).get() !== undefined;
+    const unidentified = (entityId !== key && !proposal) || reused;
+    const theme = key ? {
+      key,
+      name: unidentified ? null : proposal ? proposal.name : current?.name,
+      proposer: unidentified ? null : proposal ? proposal.teacher : current?.proposer,
+      status: unidentified || proposal?.removed ? null : (proposal?.decided ? current?.actualStatus : current?.status) ?? null,
+    } : null;
     return {
     id: r.id,
     category: r.category,
-    person: theme ? (theme.now?.proposer ?? null) : ((ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null),
-    theme: theme ? { key: theme.key, name: theme.now?.name ? { en: theme.now.name.en, tr: theme.now.name.tr } : null, status: theme.now?.status ?? null } : null,
+    person: theme ? (theme.proposer ?? null) : ((ADMIN_CATEGORY_RULES[r.category].aboutPerson && r.entityId ? people.get(r.entityId) : undefined) ?? null),
+    theme: theme ? { key: theme.key, name: theme.name ? { en: theme.name.en, tr: theme.name.tr } : null, status: theme.status } : null,
     localDate: r.localDate,
     detail: ADMIN_DETAILS[r.category]?.(ctx, r) ?? null,
     count: r.count,
