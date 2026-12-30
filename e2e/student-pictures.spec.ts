@@ -70,11 +70,11 @@ for (const fixture of Object.keys(FIXTURES))
     test(`${fixture} at ${level}: the home loads only its own pictures, within 200 KB (D-328)`, async ({ browser }) => {
       const { ctx, pictures } = await openHome(browser, { fixture, level });
       try {
-        // Each address once: Chromium 161 asks again for a picture the test itself answers (not for one from a server)
-        // when its element is drawn anew. The finished themes below come from the server, and there every answer counts.
-        const answers = new Map<string, number[]>();
-        for (const p of await pictures()) if (slotOfUrl(p.url)) answers.set(p.url, [...(answers.get(p.url) ?? []), p.bytes]);
-        for (const [address, sizes] of answers) expect(sizes.length, `answers for ${address}`).toBeLessThanOrEqual(2);
+        // Each address once: any Playwright route turns the browser's cache off, so a picture is asked for again whenever
+        // its element is drawn anew (with the cache on, a finished theme's pictures are asked for once; a route that
+        // matches nothing makes it two). The finished themes below have no route, and there every answer counts.
+        const answers = new Map<string, Set<number>>();
+        for (const p of await pictures()) if (slotOfUrl(p.url)) answers.set(p.url, (answers.get(p.url) ?? new Set()).add(p.bytes));
         const theme = [...answers].map(([address, sizes]) => ({ slot: slotOfUrl(address)!, bytes: Math.max(...sizes) }));
         // Exactly these: no scene.back, no celebration pose or sprite, no classroom-only slot.
         expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(level));
