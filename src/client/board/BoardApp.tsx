@@ -17,7 +17,7 @@
  * - The mouse pointer hides after a few seconds without movement.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
-import { boardShape, classPages, namesPerPage, pageAt, spreadPages, type BoardShape } from '../../domain/boardPages.ts';
+import { boardShape, classPages, namesPerPage, spreadPages, turnPages, type BoardShape, type PageTurn } from '../../domain/boardPages.ts';
 import { board as boardEndpoint, exchangeBoardLink, type Board, type BoardPlace } from '../../shared/contracts/superSpeakers.ts';
 import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
 import { AA, blendHex, pairContrast } from '../../shared/themePackage/contrast.ts';
@@ -184,6 +184,17 @@ function usePageTick(): number {
   return tick;
 }
 
+/**
+ * The page a place or the class totals show now. It lives in the view, not in the place: a place is mounted anew on every
+ * podium change (its motion plays again), and the names must go on where they were.
+ */
+function usePage(pages: ReadonlyArray<readonly string[]>, tick: number): number {
+  const [turn, setTurn] = useState<PageTurn | null>(null);
+  const next = turnPages(pages, turn, tick);
+  if (JSON.stringify(turn) !== JSON.stringify(next)) setTurn(next);
+  return next.index;
+}
+
 /** "1 / 7" under pages of names or classes; nothing for a single page. */
 function PageMark({ page, pages }: { page: number; pages: number }) {
   const { t } = useI18n();
@@ -209,18 +220,42 @@ function Points({ count }: { count: number }) {
   );
 }
 
-/** How much of a decoration colour the plinths of places 2 and 3 carry. */
-const PLINTH_TINT = { 2: { token: 'deco-2', share: 0.28 }, 3: { token: 'deco-1', share: 0.18 } } as const;
+/** The plinths: the colour under them and how much of a decoration colour places 2 and 3 carry. */
+const PLINTH = { 1: { base: 'accent', token: 'deco-1', share: 0 }, 2: { base: 'accent-strong', token: 'deco-2', share: 0.28 }, 3: { base: 'accent-strong', token: 'deco-1', share: 0.18 } } as const;
 /**
- * The tint of a plinth, or 0 where the points on it would lose their contrast: `accent-text` is checked against
- * `accent-strong` in every theme, but not against a mix with a decoration colour (a recolour may have any).
+ * The tint and the shading (0 or 1) of a plinth, each left out where the points on it would lose their contrast.
+ * `accent-text` is checked against `accent` and `accent-strong` in every theme, but not against a mix with a decoration
+ * colour, nor under the two layers of `shadow-color` that `board.css` paints on it: a recolour may have any.
  */
-export function plinthTint(colors: ThemeColors, slot: 2 | 3): number {
-  const { token, share } = PLINTH_TINT[slot];
-  return pairContrast(colors['accent-text'], blendHex(colors[token], share, colors['accent-strong'])) >= AA ? share : 0;
+export function plinthLook(colors: ThemeColors, slot: 1 | 2 | 3): { tint: number; shade: number } {
+  const { base, token, share } = PLINTH[slot];
+  const shadow = colors['shadow-color'];
+  const alpha = shadow.length === 9 ? parseInt(shadow.slice(7), 16) / 255 : 1;
+  const readable = ({ tint, shade }: { tint: number; shade: number }) => {
+    const plain = blendHex(colors[token], tint, colors[base]);
+    const under = (colour: string) => blendHex(shadow.slice(0, 7), alpha * shade, colour);
+    return [plain, under(plain), under(under(plain))].every((bg) => pairContrast(colors['accent-text'], bg) >= AA);
+  };
+  return [{ tint: share, shade: 1 }, { tint: 0, shade: 1 }, { tint: share, shade: 0 }].find(readable) ?? { tint: 0, shade: 0 };
+}
+/** How much `accent-soft` the name plates and tiles carry: none where the class names on them would lose their contrast. */
+export function paperShare(colors: ThemeColors): number {
+  const paper = blendHex(colors['accent-soft'], 0.24, colors.surface);
+  return pairContrast(colors['text-muted'], paper) >= AA && pairContrast(colors.text, paper) >= AA ? 0.24 : 0;
 }
 
-function PlaceCard({ place, slot, tick, shape, changed, waiting }: { place: BoardPlace | undefined; slot: 1 | 2 | 3; tick: number; shape: BoardShape; changed: boolean; waiting: string }) {
+type Student = BoardPlace['students'][number];
+/** The students of a place, page by page. */
+const studentPages = (place: BoardPlace | undefined, slot: 1 | 2 | 3, shape: BoardShape): Student[][] => {
+  const students = place?.students ?? [];
+  return spreadPages(students, namesPerPage(shape, slot === 1 && students.length > 1));
+};
+/** Longer class names stand under the name on the narrow plates of a shared place 2 or 3, not beside it. */
+const CLASS_BESIDE = 6;
+/** About how wide a class name is, in em, a little on the wide side: capitals take more room than small letters. */
+export const classEms = (name: string): number => [...name].reduce((sum, c) => sum + (c === ' ' ? 0.3 : c !== c.toLowerCase() ? 0.74 : 0.57), 0);
+
+function PlaceCard({ place, slot, pages, shown, shape, changed, waiting }: { place: BoardPlace | undefined; slot: 1 | 2 | 3; pages: Student[][]; shown: number; shape: BoardShape; changed: boolean; waiting: string }) {
   const { t } = useI18n();
   const theme = useTheme();
   const level = useDecoLevel();
@@ -230,15 +265,14 @@ function PlaceCard({ place, slot, tick, shape, changed, waiting }: { place: Boar
   const students = place?.students ?? [];
   const tied = students.length > 1;
   const panel = tied && slot === 1;
-  const pages = spreadPages(students, namesPerPage(shape, panel));
-  const shown = pageAt(tick, pages.length);
-  useFitText(names, `${shape}|${theme.key}|${students.map((s) => s.id).join(',')}`);
+  useFitText(names, JSON.stringify([shape, theme.key, waiting, students.map((s) => [s.fullName, s.className])]));
   const rank = place?.rank ?? slot;
-  const tint = slot === 1 ? undefined : ({ '--cc-plinth-tint': `${plinthTint(theme.colors, slot) * 100}%` } as CSSProperties);
+  const { tint, shade } = plinthLook(theme.colors, slot);
+  const plinth = { '--cc-plinth-tint': `${tint * 100}%`, '--cc-plinth-shade': `${shade * 100}%` } as CSSProperties;
   return (
     <li
       className={['cc-board__place', `cc-board__place--${slot}`, motion.className].filter(Boolean).join(' ')}
-      style={{ ...tint, ...motion.style }}
+      style={{ ...plinth, ...motion.style }}
       data-testid={`board-place-${slot}`}
       data-empty={place ? undefined : 'yes'}
       data-tied={tied ? 'yes' : undefined}
@@ -251,7 +285,7 @@ function PlaceCard({ place, slot, tick, shape, changed, waiting }: { place: Boar
       </span>
       <div className="cc-board__plate" data-cc-framed={outline && place && !panel ? '' : undefined}>
         {outline && place && !panel ? <OutlineLayers outline={outline} trim accent={outline.cornerAccent ? slotPicture(theme, 'frame.cornerAccent', level) : null} /> : null}
-        <div className="cc-board__names" ref={names} data-count={students.length}>
+        <div className="cc-board__names" ref={names} data-count={students.length} data-class-below={students.some((s) => [...s.className].length > CLASS_BESIDE) ? '' : undefined}>
           {place ? (
             pages.map((page, i) => (
               <ul key={page[0]!.id} className="cc-board__names-page" data-shown={i === shown ? 'yes' : 'no'} data-size={page.length}>
@@ -262,7 +296,9 @@ function PlaceCard({ place, slot, tick, shape, changed, waiting }: { place: Boar
                       <span className="cc-board__name" data-fit="">
                         {s.fullName}
                       </span>
-                      <span className="cc-board__class">{s.className}</span>
+                      <span className="cc-board__class" style={{ '--cc-class-ems': classEms(s.className).toFixed(2) } as CSSProperties}>
+                        {s.className}
+                      </span>
                     </span>
                   </li>
                 ))}
@@ -284,22 +320,27 @@ function PlaceCard({ place, slot, tick, shape, changed, waiting }: { place: Boar
 function ClassTotals({ classes, tick, shape }: { classes: Board['classes']; tick: number; shape: BoardShape }) {
   const { t } = useI18n();
   const max = Math.max(1, ...classes.map((c) => c.points));
-  const { pages, columns, rows, long } = classPages(classes, shape);
-  const shown = pageAt(tick, pages.length);
+  const { pages, columns, rows, long, wrap } = classPages(classes, shape);
+  const shown = usePage(pages.map((p) => p.map((c) => c.classId)), tick);
+  const theme = useTheme();
+  const tiles = useRef<HTMLDivElement>(null);
+  useFitText(tiles, JSON.stringify([shape, theme.key, classes.map((c) => [c.name, c.points])]));
   return (
-    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-rows={rows} data-long={long ? 'yes' : undefined} data-cc-solid="" style={{ '--cc-board-columns': String(columns) } as CSSProperties}>
+    <section className="cc-board__classes" aria-labelledby="board-classes-title" data-testid="board-classes" data-rows={rows} data-long={long ? 'yes' : undefined} data-wrap={wrap ? 'yes' : undefined} data-cc-solid="" style={{ '--cc-board-columns': String(columns) } as CSSProperties}>
       <div className="cc-board__classes-head">
         <h2 id="board-classes-title" className="cc-board__subtitle">
           {t('speakers.board.classTotals')}
         </h2>
         <PageMark page={shown} pages={pages.length} />
       </div>
-      <div className="cc-board__tiles">
+      <div className="cc-board__tiles" ref={tiles}>
         {pages.map((page, i) => (
           <ol key={page[0]!.classId} className="cc-board__tiles-page" data-shown={i === shown ? 'yes' : 'no'}>
             {page.map((c) => (
               <li key={c.classId} className="cc-board__tile">
-                <span className="cc-board__tile-name">{c.name}</span>
+                <span className="cc-board__tile-name" data-fit="">
+                  {c.name}
+                </span>
                 <span className="cc-board__tile-value">{c.points}</span>
                 <span className="cc-board__bar-track" aria-hidden="true">
                   <span className="cc-board__bar" style={{ width: `${(c.points / max) * 100}%` }} />
@@ -340,8 +381,21 @@ function Festival() {
         <Mascot pose="cheer" size={180} />
       </div>
       {sprites.map((src, i) => (
-        <img key={src} className="cc-board__sprite" data-at={i} src={src} alt="" decoding="async" draggable={false} />
+        <img key={src} className="cc-board__sprite" data-at={i} src={src} alt="" width={62} height={62} decoding="async" draggable={false} />
       ))}
+    </div>
+  );
+}
+
+/** Nobody has points yet: the administrator's message can be 200 characters long. */
+function Placeholder({ text, shape }: { text: string; shape: BoardShape }) {
+  const theme = useTheme();
+  const box = useRef<HTMLDivElement>(null);
+  useFitText(box, JSON.stringify([shape, theme.key, text]));
+  return (
+    <div className="cc-board__placeholder" ref={box} data-testid="board-placeholder" data-cc-solid="">
+      <ThemeIllustration name="emptyState" width={260} />
+      <p data-fit="">{text}</p>
     </div>
   );
 }
@@ -350,6 +404,7 @@ const podiumKey = (b: Board) => b.places.map((p) => `${p.rank}:${p.points}:${p.s
 
 function BoardView({ board, live }: { board: Board; live: boolean }) {
   const { t, locale } = useI18n();
+  const theme = useTheme();
   // Only while this board shows, not over "link gone" or "switched off" (S56c, D-326). Its words name nobody.
   useAudience('screen', 'hall-board');
   const key = podiumKey(board);
@@ -371,10 +426,15 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const shape = useBoardShape();
   const tick = usePageTick();
-  useFitText(heading, `${shape}|${title}`);
-  const at = { tick, shape, changed: changed > 0, waiting };
+  useFitText(heading, JSON.stringify([shape, theme.key, title]));
+  const at = { shape, changed: changed > 0, waiting };
+  const one = studentPages(first, 1, shape);
+  const two = studentPages(second, 2, shape);
+  const three = studentPages(third, 3, shape);
+  const ids = (pages: Student[][]) => pages.map((p) => p.map((s) => s.id));
+  const [onOne, onTwo, onThree] = [usePage(ids(one), tick), usePage(ids(two), tick), usePage(ids(three), tick)];
   return (
-    <main className="cc-board" data-testid="board" data-version={board.version} data-shape={shape} data-layout={(first?.students.length ?? 0) > 1 ? 'tie' : 'podium'}>
+    <main className="cc-board" data-testid="board" data-version={board.version} data-shape={shape} data-layout={(first?.students.length ?? 0) > 1 ? 'tie' : 'podium'} style={{ '--cc-paper-share': `${paperShare(theme.colors) * 100}%` } as CSSProperties}>
       <div className="cc-board__canvas">
         <Festival />
         <header className="cc-board__head">
@@ -392,15 +452,12 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
         </header>
         <section className="cc-board__podium-wrap" aria-label={t('speakers.board.podium')}>
           {empty ? (
-            <div className="cc-board__placeholder" data-testid="board-placeholder" data-cc-solid="">
-              <ThemeIllustration name="emptyState" width={260} />
-              <p>{placeholder}</p>
-            </div>
+            <Placeholder text={placeholder} shape={shape} />
           ) : (
             <ol className="cc-board__podium" key={changed}>
-              <PlaceCard place={second} slot={2} {...at} />
-              <PlaceCard place={first} slot={1} {...at} />
-              <PlaceCard place={third} slot={3} {...at} />
+              <PlaceCard place={second} slot={2} pages={two} shown={onTwo} {...at} />
+              <PlaceCard place={first} slot={1} pages={one} shown={onOne} {...at} />
+              <PlaceCard place={third} slot={3} pages={three} shown={onThree} {...at} />
             </ol>
           )}
         </section>

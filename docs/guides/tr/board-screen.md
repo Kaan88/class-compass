@@ -24,7 +24,7 @@ Okulunuz Süper Konuşmacılar'a kendi web adresini verdiyse (örneğin `speaker
 
 - Başlık ve **… haftası**. Her hafta, yöneticinin belirlediği zamanda (normalde Pazartesi 00:00) sıfırdan başlar; önceki haftalar geçmişte saklanır.
 - **Haftanın ilk üçü**: puanlarıyla 1.–3. sıralar. Puanı eşit olan öğrenciler aynı sırayı paylaşır. Bir sırayı çok öğrenci paylaşıyorsa pano adları büyük harflerle birkaçar birkaçar gösterir ve 12 saniyede bir değiştirir; **1 / 7** kaçıncı sayfada olduğunuzu söyler. Her öğrencinin adı sırayla görünür. Henüz kimsenin puanı yokken panoda **Süper konuşmacılarımızı bekliyoruz** yazar.
-- **Bu haftanın sınıf puanları**: 0 puanlılar dâhil katılan bütün sınıflar. 16'dan fazla sınıf varsa onlar da sırayla gösterilir.
+- **Bu haftanın sınıf puanları**: 0 puanlılar dâhil katılan bütün sınıflar. Sınıfların hepsi ekrana sığmıyorsa onlar da sırayla gösterilir.
 - Bağlantı işareti: **Canlı** ya da ağ koptuğunda **Yeniden bağlanıyor…**. Pano kendiliğinden yeniden dener ve bağlantı gelince güncellenir; sayfayı yenilemeniz gerekmez.
 
 ## Bir sorun varsa

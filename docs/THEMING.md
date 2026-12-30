@@ -70,7 +70,8 @@ A theme has a `level` that says how many of its pictures are drawn (D-323). Ever
   too, at `calm`, on the classroom screen and on the pages of the class's students. The hall board has no such switch.
 - The **hall board** (D-365) also draws the outline on its name plates, bunting in `accent`, `deco-2` and `deco-3`,
   `mascot.cheer` (all from `balanced`) and the first three `ambient.sprites`, still, at `full`. Its plinths are `accent`
-  and `accent-strong` with some `deco-2` and `deco-1`; that tint is left out where `accent-text` would fall under 4.5:1.
+  and `accent-strong` with some `deco-2` and `deco-1`, shaded with `shadow-color`; its plates are `surface` with some
+  `accent-soft`. Each of these is left out where the text on it would fall under 4.5:1.
 - The **scene** is drawn on the classroom screen, the hall board and the scorer, never on a phone. The texture and the
   drifting pictures belong to the classroom screen alone. The student page has the strip instead of the scene.
 - In code: `useDecoLevel()` and `slotPicture(def, slot, level)`. Each slot component gates itself; never hide a slot

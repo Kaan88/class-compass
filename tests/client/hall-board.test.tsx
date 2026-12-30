@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+/**
+ * The hall board drawn with data (D-365): its decorations at each level, its page of a shared place while the podium
+ * changes, and every name in reach of a screen reader. Fictional pupils and picture addresses only.
+ */
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOARD_PAGE_MS, BOARD_POLL_MS, BoardApp } from '../../src/client/board/BoardApp.tsx';
+import { setDisplay } from '../../src/client/lib/display.ts';
+import { setReviewState } from '../../src/client/themes/reviewState.ts';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
+
+const P = (name: string) => `/assets/${name}-AbCd1234.webp`;
+const pupil = (n: number) => ({ id: `p${n}`, fullName: `Pupil ${String(n).padStart(2, '0')}`, initials: 'PU', avatarHue: n, avatar: null, pictureUrl: null, className: '3-A' });
+const boardOf = (tied: number, version = '1') => ({
+  enabled: true,
+  title: { en: 'Super Speakers' },
+  messages: { placeholder: {}, waiting: {} },
+  language: 'en',
+  theme: DEFAULT_THEME,
+  sound: false,
+  week: { start: '2026-11-09', end: '2026-11-15' },
+  timezone: 'Europe/Istanbul',
+  places: [
+    { rank: 1, points: 3, students: Array.from({ length: tied }, (_, i) => pupil(i + 1)) },
+    { rank: 2, points: Number(version), students: [pupil(90)] },
+  ],
+  classes: [{ classId: 'c1', name: '3-A', points: 3 }],
+  updatedAt: Date.UTC(2026, 10, 9, 9, 0, 0),
+  version,
+});
+
+describe('the hall board (D-365)', () => {
+  let data: ReturnType<typeof boardOf>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    // No event stream: the board asks by itself every 10 s.
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (/\/api\/board$/u.test(String(url)) ? new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json', etag: `"${data.version}"` } }) : new Promise<Response>(() => undefined))));
+  });
+  afterEach(() => {
+    cleanup();
+    setReviewState({ on: false, level: null, patches: new Map() });
+    setDisplay({ theme: DEFAULT_THEME });
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const show = async (level: 'calm' | 'balanced' | 'full') => {
+    setReviewState({ on: true, level, patches: new Map([[DEFAULT_THEME, { level, pictures: { 'mascot.cheer': P('cheer'), 'ambient.sprites': [P('a'), P('b'), P('c'), P('d')] } }]]) });
+    const { container } = render(<BoardApp token={null} />);
+    await screen.findByTestId('board');
+    return container;
+  };
+
+  for (const [level, festival, sprites] of [['calm', false, 0], ['balanced', true, 0], ['full', true, 3]] as const)
+    it(`${level}: ${festival ? `bunting, mascot and ${sprites} small pictures` : 'no decoration'}`, async () => {
+      data = boardOf(3);
+      const board = await show(level);
+      expect(board.querySelectorAll('.cc-board__bunting, .cc-board__mascot')).toHaveLength(festival ? 2 : 0);
+      const pictures = [...board.querySelectorAll('.cc-board__sprite')];
+      expect(pictures).toHaveLength(sprites);
+      for (const img of pictures) expect([img.getAttribute('width'), img.getAttribute('height'), img.getAttribute('alt')]).toEqual(['62', '62', '']);
+      // Decoration never takes the points away.
+      expect(screen.getByTestId('board-place-1').textContent).toContain('Pupil 01');
+    });
+
+  it('stays with the names it shows when the podium changes and there is one page more', async () => {
+    data = boardOf(16);
+    await show('calm');
+    const place = () => screen.getByTestId('board-place-1');
+    const shown = () => [...place().querySelectorAll('[data-shown="yes"] .cc-board__name')].map((n) => n.textContent);
+    const mark = () => place().querySelector('[data-testid="board-page"]')!.textContent;
+    await act(async () => vi.advanceTimersByTimeAsync(3 * BOARD_PAGE_MS));
+    expect(mark()).toBe('4 / 4');
+    expect(shown()).toEqual(['Pupil 13', 'Pupil 14', 'Pupil 15', 'Pupil 16']);
+    data = boardOf(17, '2');
+    await act(async () => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(screen.getByTestId('board').dataset.version).toBe('2');
+    expect(mark()).toBe('4 / 5');
+    expect(shown()).toEqual(['Pupil 12', 'Pupil 13', 'Pupil 14']);
+    await act(async () => vi.advanceTimersByTimeAsync(BOARD_PAGE_MS));
+    expect(shown()).toEqual(['Pupil 15', 'Pupil 16', 'Pupil 17']);
+  });
+
+  it('every tied name is in reach of a screen reader, not only the page on the screen', async () => {
+    data = boardOf(16);
+    await show('calm');
+    expect(screen.getAllByRole('listitem').filter((li) => li.matches('.cc-board__student'))).toHaveLength(17);
+  });
+});

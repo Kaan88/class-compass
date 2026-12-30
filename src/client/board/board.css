@@ -11,7 +11,7 @@ html[data-cursor='off'] * {
 }
 .cc-board {
   --u: min(calc(100vw / 1920), calc(100vh / 1080));
-  --paper: color-mix(in srgb, var(--cc-surface) 76%, var(--cc-accent-soft));
+  --paper: color-mix(in srgb, var(--cc-accent-soft) var(--cc-paper-share, 24%), var(--cc-surface));
   position: relative;
   box-sizing: border-box;
   height: 100vh;
@@ -224,6 +224,8 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   --unit: 34;
   --avatar: 96;
   --lift: 72;
+  /* The width a class name has for itself, in canvas pixels. */
+  --line: calc(var(--w) - 40);
   position: absolute;
   left: calc(var(--x) * var(--u));
   top: calc((var(--y) - var(--lift)) * var(--u));
@@ -257,12 +259,13 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   --plinth: color-mix(in srgb, var(--cc-deco-1) var(--cc-plinth-tint, 0%), var(--cc-accent-strong));
 }
 .cc-board__plinth {
+  --shade: color-mix(in srgb, var(--cc-shadow-color) var(--cc-plinth-shade, 100%), transparent);
   position: absolute;
   inset: calc((var(--lift) + var(--h) * 0.86) * var(--u)) 0 0;
   border-radius: 0 0 calc(16 * var(--u)) calc(16 * var(--u));
   background:
-    linear-gradient(105deg, transparent 81%, var(--cc-shadow-color) 81%),
-    linear-gradient(180deg, transparent, var(--cc-shadow-color)),
+    linear-gradient(105deg, transparent 81%, var(--shade) 81%),
+    linear-gradient(180deg, transparent, var(--shade)),
     var(--plinth);
   box-shadow: 0 calc(12 * var(--u)) calc(15 * var(--u)) var(--cc-shadow-color);
 }
@@ -318,7 +321,9 @@ html[data-scene] .cc-board--message > :is(h1, p) {
 }
 .cc-board__names-page[data-shown='no'],
 .cc-board__tiles-page[data-shown='no'] {
-  visibility: hidden;
+  /* Not on the screen, but there for a screen reader: every name can be read without waiting for its page. */
+  opacity: 0;
+  pointer-events: none;
 }
 .cc-board__student {
   display: flex;
@@ -351,8 +356,10 @@ html[data-scene] .cc-board--message > :is(h1, p) {
 }
 .cc-board__class {
   margin-top: calc(4 * var(--u));
-  /* A long name makes the class smaller too, but less. */
-  font-size: calc(var(--class) * var(--u) * (0.4 + 0.6 * var(--cc-fit)));
+  /* A long name makes the class smaller too, but less. A long class name takes the size that fills one line
+     (`--cc-class-ems`: about how wide it is), so it does not make the student's name smaller; only where that is not
+     enough does it shrink with the name. */
+  font-size: min(calc(var(--class) * var(--u) * (0.4 + 0.6 * var(--cc-fit))), calc(var(--line) * var(--u) / var(--cc-class-ems, 2) * min(1, 0.4 + var(--cc-fit))));
   font-weight: 740;
   line-height: 1.06;
   color: var(--cc-text-muted);
@@ -432,6 +439,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   --name: 50;
   --class: 36;
   --avatar: 70;
+  --line: calc(var(--w) - 50 - var(--avatar));
 }
 .cc-board__place[data-tied]:not([data-panel]) .cc-board__names-page {
   gap: calc(14 * var(--u));
@@ -452,6 +460,24 @@ html[data-scene] .cc-board--message > :is(h1, p) {
 }
 .cc-board__place[data-tied]:not([data-panel]) .cc-board__class {
   margin: 0;
+}
+
+/* The letters of a long class name are small, so the tails of a large name above them (g, ğ, ş) need room of their own. */
+.cc-board__names[data-class-below] .cc-board__name {
+  padding-bottom: 0.12em;
+}
+/* A long class name stands under the name: beside it, it would leave the name no room. */
+.cc-board:not([data-shape='phone']) .cc-board__place[data-tied]:not([data-panel]) .cc-board__names[data-class-below] {
+  --class: 28;
+}
+.cc-board__place[data-tied]:not([data-panel]) [data-class-below] .cc-board__who {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(4 * var(--u));
+}
+.cc-board__place[data-tied]:not([data-panel]) [data-class-below] .cc-board__name {
+  flex: none;
+  width: 100%;
 }
 
 /* ------------------------------------------------------------------ a shared first place: the panel, and 2 and 3 beside it */
@@ -511,6 +537,10 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   --score: 78;
   --unit: 35;
   --avatar: 56;
+  --line: calc(var(--w) / 2 - 62);
+}
+.cc-board:is([data-shape='portrait'], [data-shape='phone']) .cc-board__place[data-panel] {
+  --line: calc(var(--w) - 90 - var(--avatar));
 }
 .cc-board__place[data-panel] > .cc-board__plinth {
   inset: calc(var(--top) * var(--u)) 0 0;
@@ -578,12 +608,15 @@ html[data-scene] .cc-board--message > :is(h1, p) {
 
 /* ------------------------------------------------------------------ nobody has points yet */
 .cc-board__placeholder {
+  --cc-fit: 1;
+  box-sizing: border-box;
   position: absolute;
   inset: calc(240 * var(--u)) calc(360 * var(--u)) calc(260 * var(--u));
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* `safe`: what does not fit runs out at the bottom, where the fitting loop sees it. */
+  justify-content: safe center;
   gap: calc(26 * var(--u));
   padding: calc(24 * var(--u)) calc(60 * var(--u));
   background: var(--cc-surface);
@@ -592,14 +625,17 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   text-align: center;
 }
 .cc-board__placeholder > .cc-illustration {
+  flex: none;
   width: calc(340 * var(--u));
   height: auto;
 }
 .cc-board__placeholder > p {
+  flex: none;
+  max-width: 100%;
   margin: 0;
   font-family: var(--cc-font-display);
   font-weight: var(--cc-weight-display);
-  font-size: calc(64 * var(--u));
+  font-size: calc(64 * var(--u) * var(--cc-fit));
   text-wrap: balance;
 }
 
@@ -641,7 +677,9 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   position: static;
   font-size: calc(24 * var(--u));
 }
+/* The names of all tiles are fitted together, so they have one size. */
 .cc-board__tiles {
+  --cc-fit: 1;
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -670,9 +708,21 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   box-shadow: 0 calc(4 * var(--u)) 0 var(--cc-shadow-color);
 }
 .cc-board__tile-name {
-  overflow: hidden;
+  /* Never cut: the fitting loop makes the names of all tiles smaller until each fits. */
+  font-size: calc(1em * var(--cc-fit));
   white-space: nowrap;
-  text-overflow: ellipsis;
+}
+/* Class names of more than 15 characters take two lines in fewer, higher tiles. */
+.cc-board:not([data-shape='phone']) .cc-board__classes[data-wrap] .cc-board__tile-name {
+  white-space: normal;
+  text-wrap: balance;
+  padding-bottom: 0.1em;
+}
+.cc-board[data-shape='wide'] .cc-board__classes[data-wrap] .cc-board__tiles {
+  max-height: calc(130 * var(--u));
+}
+.cc-board[data-shape='portrait'] .cc-board__classes[data-wrap] .cc-board__tiles {
+  max-height: calc(250 * var(--u));
 }
 /* An empty track is an outline, never a filled bar: with a warm accent-soft it read as a full score (S57). The line
    and the bar are 3:1 on the surface in every theme (border-strong and accent, checked with the tokens). */
@@ -990,7 +1040,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   width: calc(180 * var(--u));
 }
 .cc-board[data-shape='phone'] .cc-board__placeholder > p {
-  font-size: calc(30 * var(--u));
+  font-size: calc(30 * var(--u) * var(--cc-fit));
 }
 .cc-board[data-shape='phone'] .cc-board__classes {
   --tile: 19;

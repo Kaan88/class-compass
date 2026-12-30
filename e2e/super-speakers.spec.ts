@@ -158,7 +158,7 @@ function crowdedBoard() {
   return {
     enabled: true,
     title: { en: 'Super Speakers' },
-    messages: { placeholder: {}, waiting: {} },
+    messages: { placeholder: {} as Record<string, string>, waiting: {} as Record<string, string> },
     language: 'en',
     theme: 'explorer',
     sound: false,
@@ -177,21 +177,29 @@ function crowdedBoard() {
 
 type Data = ReturnType<typeof crowdedBoard>;
 const LONG_NAMES = ['Abdurrahman Çiçekdağıoğlu', 'Muhammed Taha Şimşekoğlu', 'Zeynep Nehir Karamustafaoğlu', 'Ayşegül Işıkpınaroğulları', 'Fatma Yağmur Gökyüzüoğlu', 'Mustafa Kerem Büyükörnekli'];
-/** The board with `counts` students on places 1 to 3 and `classes` classes. */
-function boardWith(counts: readonly number[], classes: number, names: readonly string[] = LONG_NAMES): Data {
+/** The board with `counts` students on places 1 to 3 and `classes` classes, called `classNames` in turn when given. */
+function boardWith(counts: readonly number[], classes: number, names: readonly string[] = LONG_NAMES, classNames?: readonly string[]): Data {
   const data = crowdedBoard();
   const any = data.places[0]!.students;
   data.places = counts.map((n, p) => ({ rank: p + 1, points: 128 - 24 * p, students: Array.from({ length: n }, (_, i) => ({ ...any[i % 40]!, id: `${p + 1}-${i}`, fullName: names[(i + p) % names.length]! })) }));
   data.classes = data.classes.slice(0, classes);
+  if (classNames) {
+    data.classes.forEach((c, i) => (c.name = classNames[i % classNames.length]!));
+    data.places.forEach((p) => p.students.forEach((s, i) => (s.className = classNames[i % classNames.length]!)));
+  }
   return data;
 }
 
-/** A board screen that is answered with `data`; `clock` holds the time, so a test turns the pages itself. */
-async function openBoard(browser: Browser, url: string, data: Data, size: { width: number; height: number }, options: { reducedMotion?: 'reduce' | 'no-preference'; clock?: boolean } = {}) {
+/**
+ * A board screen that is answered with `data`; `clock` holds the time, so a test turns the pages itself. With `polls`
+ * the event stream never opens, so the board asks by itself every 10 s and gets what `data` holds then.
+ */
+async function openBoard(browser: Browser, url: string, data: Data, size: { width: number; height: number }, options: { reducedMotion?: 'reduce' | 'no-preference'; clock?: boolean; polls?: boolean } = {}) {
   const ctx = await browser.newContext({ viewport: size, reducedMotion: options.reducedMotion ?? 'no-preference' });
   const board = await ctx.newPage();
   if (options.clock) await board.clock.install();
   await board.route('**/api/board', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }));
+  if (options.polls) await board.route('**/api/board/events', (route) => route.abort());
   await board.goto(url);
   await expect(board.getByTestId('board')).toBeVisible();
   await expect(board.locator('.cc-board__student')).toHaveCount(data.places.reduce((n, p) => n + p.students.length, 0));
@@ -201,7 +209,8 @@ async function openBoard(browser: Browser, url: string, data: Data, size: { widt
 
 /**
  * What the board shows now: names and classes, and everything wrong with it. Every name and class is inside its
- * card, nothing is on top of a name, no place covers another's words, and nothing leaves the screen.
+ * card, nothing is on top of a name, no place covers another's words, nothing leaves the screen, and every text is as
+ * large as its box allows. `u` is one canvas pixel on this screen (`board.css`), the measure for the smallest sizes.
  */
 async function readBoard(page: Page) {
   return page.evaluate(() => {
@@ -225,6 +234,17 @@ async function readBoard(page: Page) {
     const screen = new DOMRect(0, 0, innerWidth, innerHeight);
     const words: Array<{ what: string; box: DOMRect; place: string }> = [];
     const names: Array<{ name: string; px: number }> = [];
+    // At full size, or the next step up of the fitting loop would not fit.
+    for (const el of all(document, '.cc-board__names, .cc-board__tiles, .cc-board__placeholder, .cc-board__head > .cc-board__title')) {
+      const fits = () => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 && all(el, '[data-fit]').every((line) => line.scrollWidth <= line.clientWidth + 1);
+      const scale = el.style.getPropertyValue('--cc-fit');
+      if (!fits()) problems.push(`${el.className} does not fit`);
+      if (Number(scale) < 1) {
+        el.style.setProperty('--cc-fit', Math.min(1, Number(scale) / 0.97).toFixed(3));
+        if (fits()) problems.push(`${el.className} has room for larger text than ${scale}`);
+        el.style.setProperty('--cc-fit', scale);
+      }
+    }
     for (const place of all(document, '.cc-board__place')) {
       const slot = place.dataset.testid!;
       for (const ul of all(place, '.cc-board__names')) if (ul.scrollHeight > ul.clientHeight + 1 || ul.scrollWidth > ul.clientWidth + 1) problems.push(`${slot}: names overflow`);
@@ -251,7 +271,8 @@ async function readBoard(page: Page) {
     for (const tile of tiles) {
       for (const el of [...tile.children]) if (!inside(el.getBoundingClientRect(), tile.getBoundingClientRect())) problems.push(`tile "${tile.textContent}" overflows`);
       const name = tile.querySelector('.cc-board__tile-name')!;
-      if (name.scrollWidth > name.clientWidth + 1) problems.push(`class name cut: "${name.textContent}"`);
+      if (name.scrollWidth > name.clientWidth + 1 || getComputedStyle(name).overflow !== 'visible') problems.push(`class name cut: "${name.textContent}"`);
+      if (over(ink(name), tile.querySelector('.cc-board__tile-value')!.getBoundingClientRect(), 0)) problems.push(`points on the class name "${name.textContent}"`);
       words.push({ what: `tile ${tile.textContent}`, box: tile.getBoundingClientRect(), place: `tile ${tile.textContent}` });
     }
     for (const el of all(document, '.cc-board__title, .cc-board__stamp, .cc-board__subtitle')) words.push({ what: el.className, box: el.getBoundingClientRect(), place: el.className });
@@ -259,7 +280,15 @@ async function readBoard(page: Page) {
       if (!inside(a.box, screen)) problems.push(`"${a.what}" leaves the screen`);
       for (const b of words.slice(i + 1)) if (a.place !== b.place && over(a.box, b.box)) problems.push(`"${a.what}" and "${b.what}" overlap`);
     });
-    return { problems, names, classes: tiles.map((t) => t.querySelector('.cc-board__tile-name')!.textContent!) };
+    const tileNames = tiles.map((t) => t.querySelector('.cc-board__tile-name')!);
+    return {
+      problems,
+      names,
+      classes: tileNames.map((n) => n.textContent!),
+      classPx: Math.min(...tileNames.map((n) => parseFloat(getComputedStyle(n).fontSize))),
+      studentClassPx: Math.min(...all(document, '[data-shown="yes"] .cc-board__class').map((n) => parseFloat(getComputedStyle(n).fontSize))),
+      u: document.querySelector('.cc-board__canvas')!.getBoundingClientRect().width / { wide: 1920, portrait: 1080, phone: 390 }[document.querySelector<HTMLElement>('.cc-board')!.dataset.shape as 'wide' | 'portrait' | 'phone'],
+    };
   });
 }
 
@@ -278,6 +307,8 @@ const SCREENS = [
   { width: 1080, height: 1920 },
   { width: 390, height: 844 },
 ];
+/** The smallest name on any screen, in canvas pixels: 2.6 % of a wide screen's height; a phone is in the hand. */
+const smallest = (size: { width: number; height: number }) => (size.width === 390 ? 15 : 28);
 
 test('the board shows every tied student and all 50 classes in turn, in large letters, on every screen (D-365)', async ({ page, browser }) => {
   test.setTimeout(240_000);
@@ -290,10 +321,12 @@ test('the board shows every tied student and all 50 classes in turn, in large le
       const seen = new Set<string>();
       const classes = new Set<string>();
       const sizes = new Map<string, Set<number>>();
+      let u = 1;
       expect(await fitsWithoutScrolling(board)).toBe(true);
       for (let turn = 0; turn < 40; turn++) {
         const now = await readBoard(board);
         expect(now.problems, `${at}, page ${turn + 1}`).toEqual([]);
+        u = now.u;
         for (const c of now.classes) classes.add(c);
         for (const slot of [1, 2, 3]) {
           const place = board.getByTestId(`board-place-${slot}`);
@@ -309,10 +342,8 @@ test('the board shows every tied student and all 50 classes in turn, in large le
       expect(classes.size, `${at}: classes seen`).toBe(50);
       for (const [slot, px] of sizes) expect(px.size, `${at}: place ${slot} keeps one size of names`).toBe(1);
       // From the back of a hall: a shared first place at least 4 % of a wide screen's height, no name under 2.6 %.
-      if (at === '1920×1080') {
-        expect(Math.min(...sizes.get('1')!)).toBeGreaterThanOrEqual(1080 * 0.04);
-        expect(Math.min(...sizes.get('2')!, ...sizes.get('3')!)).toBeGreaterThanOrEqual(1080 * 0.026);
-      }
+      if (size.width > size.height) expect(Math.min(...sizes.get('1')!) / u, at).toBeGreaterThanOrEqual(1080 * 0.04);
+      expect(Math.min(...[...sizes.values()].flatMap((s) => [...s])) / u, at).toBeGreaterThanOrEqual(smallest(size));
     } finally {
       await ctx.close();
     }
@@ -332,14 +363,86 @@ test('single winners and every kind of tie fit with long names, on every screen'
         expect(now.problems, at).toEqual([]);
         expect(now.classes.length, at).toBeGreaterThan(0);
         await expect(board.getByTestId('board')).toHaveAttribute('data-layout', counts[0] > 1 ? 'tie' : 'podium');
-        // No name on a hall screen under 2.6 % of its height, whatever is shared.
-        if (size.width === 1920) expect(Math.min(...now.names.map((n) => n.px)), at).toBeGreaterThanOrEqual(1080 * 0.026);
-        // A single winner's name on a hall screen: at least 5 % of its height (it was 4.3 % at most, shrunk for a long name).
-        if (counts.length === 3 && counts.every((n) => n === 1) && size.height === 1080 && size.width === 1920) expect(Math.min(...now.names.map((n) => n.px)), at).toBeGreaterThanOrEqual(1080 * 0.05);
+        const least = Math.min(...now.names.map((n) => n.px)) / now.u;
+        expect(least, at).toBeGreaterThanOrEqual(smallest(size));
+        // On a wide screen a single winner's name has at least 5 % of its height (it was 4.3 % at most, shrunk for a long name).
+        if (counts.length === 3 && counts.every((n) => n === 1) && size.width > size.height) expect(least, at).toBeGreaterThanOrEqual(1080 * 0.05);
       } finally {
         await ctx.close();
       }
     }
+  await link.revoke();
+});
+
+test('two students on a place have names of at least 3 % of a wide screen', async ({ page, browser }) => {
+  const link = await displayLink(page, 'Two-way tie');
+  const names = crowdedBoard().places[0]!.students.map((s) => s.fullName);
+  for (const counts of [[2, 1, 1], [1, 2, 1], [1, 1, 2]])
+    for (const size of SCREENS.filter((s) => s.width > s.height)) {
+      const { ctx, board } = await openBoard(browser, link.url, boardWith(counts, 6, names), size);
+      const now = await readBoard(board);
+      const at = `${counts.join('+')} students, ${size.width}×${size.height}`;
+      expect(now.problems, at).toEqual([]);
+      expect(Math.min(...now.names.map((n) => n.px)) / now.u, at).toBeGreaterThanOrEqual(1080 * 0.03);
+      await ctx.close();
+    }
+  await link.revoke();
+});
+
+test('long class names are whole and leave the students\' names large, on every screen', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const link = await displayLink(page, 'Long classes');
+  // Up to the 40 characters a class name may have.
+  const sets = [['1-A Kelebekler', '2-B Uğur Böcekleri'], ['Year 3 Butterflies', 'Hazırlık Papatyalar'], ['Anasınıfı Papatyalar Öğleden Sonra Grubu', 'HAZIRLIK PAPATYALAR ÖĞLEDEN SONRA GRUP 2']];
+  for (const classNames of sets)
+    for (const [counts, classes] of [[[1, 1, 1], 4], [[1, 2, 5], 9], [[5, 2, 3], 3]] as const)
+      for (const size of SCREENS) {
+        const { ctx, board } = await openBoard(browser, link.url, boardWith(counts, classes, LONG_NAMES, classNames), size);
+        try {
+          const at = `"${classNames[0]}", ${counts.join('+')} students, ${classes} classes, ${size.width}×${size.height}`;
+          const now = await readBoard(board);
+          expect(now.problems, at).toEqual([]);
+          expect(Math.min(...now.names.map((n) => n.px)) / now.u, `${at}: names`).toBeGreaterThanOrEqual(smallest(size) * 0.95);
+          expect(now.classPx / now.u, `${at}: tiles`).toBeGreaterThanOrEqual(size.width === 390 ? 11 : 24);
+          expect(now.studentClassPx / now.u, `${at}: class under a name`).toBeGreaterThanOrEqual(size.width === 390 ? 8 : 13);
+        } finally {
+          await ctx.close();
+        }
+      }
+  await link.revoke();
+});
+
+test('messages of 200 characters fit, and a text that changes on the screen is fitted again', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const link = await displayLink(page, 'Long messages');
+  const long = 'Bu hafta süper konuşmacılarımızı bekliyoruz: derste söz alan, arkadaşını dinleyen, yeni kelimeler deneyen ve hata yapmaktan korkmayan herkes puan kazanabilir. Haydi, sıradaki süper konuşmacı sen ol!!!';
+  expect(long).toHaveLength(200);
+  for (const size of SCREENS) {
+    for (const [counts, message] of [[[], 'placeholder'], [[1], 'waiting']] as const) {
+      const data = boardWith(counts, 4);
+      const { ctx, board } = await openBoard(browser, link.url, data, size, { clock: true, polls: true });
+      try {
+        const at = `${message}, ${size.width}×${size.height}`;
+        expect((await readBoard(board)).problems, `${at}: short`).toEqual([]);
+        // Only words change: no other student, no other place, no other size of the screen.
+        data.messages[message] = { en: long };
+        data.title = { en: 'Super Speakers of the whole school, young and old' };
+        for (const p of data.places) p.students[0]!.fullName = 'Abdurrahman Çiçekdağıoğlu Karamustafaoğlu';
+        data.version = 'synthetic-words';
+        await board.clock.runFor(10_000);
+        await expect(board.getByTestId('board')).toHaveAttribute('data-version', 'synthetic-words');
+        await expect(board.getByText(long).first()).toBeVisible();
+        expect((await readBoard(board)).problems, `${at}: long`).toEqual([]);
+        const inside = await board.evaluate(() => [...document.querySelectorAll('.cc-board__placeholder > p, .cc-board__waiting')].every((p) => {
+          const [a, b] = [p.getBoundingClientRect(), p.parentElement!.getBoundingClientRect()];
+          return a.top >= b.top - 1 && a.bottom <= b.bottom + 1 && a.left >= b.left - 1 && a.right <= b.right + 1;
+        }));
+        expect(inside, `${at}: inside its box`).toBe(true);
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
   await link.revoke();
 });
 
@@ -377,25 +480,37 @@ test('the names have the same size with reduced motion, after the screen changes
   await link.revoke();
 });
 
-test('new points do not send the board back to its first page', async ({ page, browser }) => {
+test('new points do not send the board back to its first page, also when there is a page more', async ({ page, browser }) => {
   const link = await displayLink(page, 'Busy break');
-  const data = boardWith([12, 1, 1], 6);
-  const { ctx, board } = await openBoard(browser, link.url, data, SCREENS[0]!, { clock: true });
-  const mark = board.getByTestId('board-place-1').getByTestId('board-page');
-  await expect(mark).toHaveText('1 / 3');
-  await board.clock.runFor(12_000);
-  await expect(mark).toHaveText('2 / 3');
+  const names = Array.from({ length: 17 }, (_, i) => `Deniz Örnek ${String.fromCharCode(65 + i)}`);
+  const data = boardWith([16, 1, 1], 6, names);
+  const { ctx, board } = await openBoard(browser, link.url, data, SCREENS[0]!, { clock: true, polls: true });
+  const place = board.getByTestId('board-place-1');
+  const mark = place.getByTestId('board-page');
+  const shown = () => place.locator('[data-shown="yes"] .cc-board__name').allTextContents();
+  await expect(mark).toHaveText('1 / 4');
+  // 36 s: the last page. New points come in at 40 s, when the board asks again.
+  await board.clock.runFor(36_000);
+  await expect(mark).toHaveText('4 / 4');
+  expect(await shown()).toEqual(names.slice(12, 16));
   data.classes[0]!.points += 1;
   data.places[1]!.points += 1;
-  data.version = 'synthetic-next';
-  // The stream says there is a new version, or the board asks by itself within 10 s; either way it then shows it.
-  await board.unroute('**/api/board');
-  await board.route('**/api/board', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }));
-  await board.route('**/api/board/events', (route) => route.abort());
-  await board.clock.runFor(1_000);
-  await expect(mark).toHaveText('2 / 3');
-  await board.clock.runFor(11_000);
-  await expect(mark).toHaveText('3 / 3');
+  data.version = 'synthetic-points';
+  await board.clock.runFor(5_000);
+  await expect(board.getByTestId('board')).toHaveAttribute('data-version', 'synthetic-points');
+  await expect(mark).toHaveText('4 / 4');
+  // 48 s: the round starts again; 84 s: the last page. One more shares the place, so there are five pages.
+  await board.clock.runFor(43_500);
+  await expect(mark).toHaveText('4 / 4');
+  data.places[0]!.students.push({ ...data.places[0]!.students[0]!, id: '1-16', fullName: names[16]! });
+  data.version = 'synthetic-joined';
+  await board.clock.runFor(6_000);
+  await expect(board.getByTestId('board')).toHaveAttribute('data-version', 'synthetic-joined');
+  await expect(mark).toHaveText('4 / 5');
+  expect(await shown()).toEqual(names.slice(11, 14));
+  await board.clock.runFor(6_000);
+  await expect(mark).toHaveText('5 / 5');
+  expect(await shown()).toEqual(names.slice(14, 17));
   await ctx.close();
   await link.revoke();
 });

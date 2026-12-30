@@ -24,7 +24,7 @@ If your school gave Super Speakers a web address of its own (for example one tha
 
 - The title and **Week of …**. Every week starts fresh at the time the administrator set (normally Monday 00:00); earlier weeks are kept in the history.
 - **Top three of the week**: places 1 to 3, with points. Students with the same points share a place. When many share one, the board shows a few names at a time in large letters and changes them every 12 seconds; **1 / 7** says which page you see. Every student gets a turn. While nobody has points, the board says **We are waiting for our super speakers**.
-- **Class points this week**: every class taking part, including classes with 0 points. More than 16 classes take turns as well.
+- **Class points this week**: every class taking part, including classes with 0 points. When there are more classes than fit, they take turns as well.
 - A connection sign: **Live**, or **Reconnecting…** when the network drops. The board keeps trying by itself and catches up when the connection is back; you do not need to reload it.
 
 ## If something is wrong
