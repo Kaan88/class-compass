@@ -200,7 +200,7 @@ const bareText = (page: Page) =>
       const r = el.getBoundingClientRect();
       if (!n.textContent!.trim() || r.width < 2 || r.height < 2 || !el.checkVisibility()) continue;
       let covered = false;
-      for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) if (/^rgb\(/u.test(getComputedStyle(p).backgroundColor)) covered = true;
+      for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) if (/^(?:rgb\(|color\(srgb [^/]+\)$)/u.test(getComputedStyle(p).backgroundColor)) covered = true; // an opaque color-mix() reads `color(srgb r g b)`
       if (!covered) out.push(n.textContent!.trim().slice(0, 40));
     }
     return out;

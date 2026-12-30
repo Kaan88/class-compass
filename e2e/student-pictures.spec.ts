@@ -70,7 +70,10 @@ for (const fixture of Object.keys(FIXTURES))
     test(`${fixture} at ${level}: the home loads only its own pictures, within 200 KB (D-328)`, async ({ browser }) => {
       const { ctx, pictures } = await openHome(browser, { fixture, level });
       try {
-        const theme = (await pictures()).flatMap((p) => (slotOfUrl(p.url) ? [{ slot: slotOfUrl(p.url)!, bytes: p.bytes }] : []));
+        // Each address once: Chromium 161 asks again for a picture the test itself answers (not for one from a server)
+        // when its element is drawn anew. The finished themes below come from the server, and there every answer counts.
+        const byUrl = new Map((await pictures()).map((p) => [p.url, p]));
+        const theme = [...byUrl.values()].flatMap((p) => (slotOfUrl(p.url) ? [{ slot: slotOfUrl(p.url)!, bytes: p.bytes }] : []));
         // Exactly these: no scene.back, no celebration pose or sprite, no classroom-only slot.
         expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(level));
         const total = theme.reduce((n, p) => n + p.bytes, 0);

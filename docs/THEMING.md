@@ -226,9 +226,9 @@ Choose the palette in this order. The validator checks every pair (WCAG contrast
 
 Status is never colour alone: icons, shapes and words always come with it.
 
-**Two derived colours** are not entries in `colors`. When an imported theme draws a band picture at `full`, its
-`band` is the borrowed picture's ground or the uploaded picture's optional opaque `bandColor`. Otherwise the top bar
-uses `surface`. Both grounds must pass their text contrast checks. `celebration-scrim` is the dark shade of `bg`.
+**Two derived colours** are not entries in `colors`. When an imported theme has a band picture, its `band` is
+the borrowed picture's ground or the uploaded picture's optional opaque `bandColor`; at `full` it fills the top bar,
+also where the bar has no room for the picture. Without a band picture the top bar uses `surface`. Both grounds must pass their text contrast checks. `celebration-scrim` is the dark shade of `bg`.
 
 ### Token table
 

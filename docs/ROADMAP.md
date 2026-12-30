@@ -788,7 +788,7 @@ device or the owner's look stays open until a person did it.
 
 **Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
 - [x] Hall board: a layout of its own, the festival podium (D-365): larger names, tied names in pages instead of tiny ones, upright screens and phones (e2e: up to 40 students on a place and 50 classes on six screen sizes)
-- [ ] Hall board (D-365): Linux visual baselines (`speakers-board-{en,tr}`, display and phone) refreshed by the CI `visual_update` workflow after the push; until then a full CI run differs on these four pictures
+- [ ] Hall board (D-365): Linux visual baselines (`speakers-board-{en,tr}`, display and phone) refreshed by the CI `visual_update` workflow after the push; until then a full CI run differs on these four pictures, and perhaps on the phone classroom (Chromium 161, D-362)
 - [ ] Hall board (D-365): the small sample in Admin → Themes still draws the old three-step podium
 - [ ] Hall board (D-365): seen on a real hall screen from the back of the hall; is 12 seconds a page right? (owner)
 - [ ] The owner judges by eye: the thin inner lines of Explorer and Deep Sea (paler than the mockups, as the brief's table says) and the smaller avatars on the lowest student cards (18 px, so that they cover no letters)

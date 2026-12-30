@@ -8,7 +8,7 @@
  * students, long names) and turn its pages: every name and class appears, large, whole and on nothing else, on
  * wide, upright and phone screens (D-365). Fictional demo data only.
  */
-import { type Browser, devices, expect, type Locator, type Page, test } from '@playwright/test';
+import { type Browser, type BrowserContext, devices, expect, type Locator, type Page, test } from '@playwright/test';
 import { api, login } from './helpers.ts';
 import { setServerClockOffset } from './run-files.ts';
 
@@ -200,18 +200,22 @@ function boardWith(counts: readonly number[], classes: number, names: readonly s
   return data;
 }
 
+/** The cookie of each opened link. A screen opens its link once: the server takes at most 120 openings a minute. */
+const sessions = new Map<string, Awaited<ReturnType<BrowserContext['storageState']>>>();
 /**
  * A board screen that is answered with `data`; `clock` holds the time, so a test turns the pages itself. With `polls`
  * the event stream never opens, so the board asks by itself every 10 s and gets what `data` holds then.
  */
 async function openBoard(browser: Browser, url: string, data: Data, size: { width: number; height: number }, options: { reducedMotion?: 'reduce' | 'no-preference'; clock?: boolean; polls?: boolean } = {}) {
-  const ctx = await browser.newContext({ viewport: size, reducedMotion: options.reducedMotion ?? 'no-preference' });
+  const session = sessions.get(url);
+  const ctx = await browser.newContext({ viewport: size, reducedMotion: options.reducedMotion ?? 'no-preference', ...(session ? { storageState: session } : {}) });
   const board = await ctx.newPage();
   if (options.clock) await board.clock.install();
   await board.route('**/api/board', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }));
   if (options.polls) await board.route('**/api/board/events', (route) => route.abort());
-  await board.goto(url);
+  await board.goto(session ? new URL('/board', url).href : url);
   await expect(board.getByTestId('board')).toBeVisible();
+  if (!session) sessions.set(url, await ctx.storageState());
   await expect(board.locator('.cc-board__student')).toHaveCount(data.places.reduce((n, p) => n + p.students.length, 0));
   await board.evaluate(() => document.fonts.ready);
   return { ctx, board };
