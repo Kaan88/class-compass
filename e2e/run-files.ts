@@ -43,7 +43,18 @@ export function setServerClockOffset(ms: number): void {
   const next = `${clock}-${randomUUID()}`;
   writeFileSync(next, String(ms), { flag: 'wx', mode: 0o600 });
   try {
-    renameSync(next, clock);
+    // Windows can deny replacement briefly while the server holds the destination open.
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    for (let retries = 0; ; retries++) {
+      try {
+        renameSync(next, clock);
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (retries === 4 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error;
+        Atomics.wait(pause, 0, 0, 10 * (retries + 1));
+      }
+    }
   } finally {
     rmSync(next, { force: true });
   }

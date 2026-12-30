@@ -10,7 +10,8 @@ import { isThemeKey, isThemeSlug } from '../../shared/themes.ts';
 import { ApiError, callConditional } from '../lib/api.ts';
 import { getCustomTheme, setThemeWaiting } from './registry.ts';
 
-const pending = new Set<string>();
+const pending = new Map<string, ReturnType<typeof setTimeout> | undefined>();
+const FIRST_LOAD_WAIT_MS = 10_000;
 /** ETag of each package this loader registered, for the conditional re-check. */
 const etags = new Map<string, string>();
 /** When each key was last fetched or checked (successfully or not). */
@@ -33,7 +34,8 @@ export const THEME_RECHECK_MS = 30_000;
  * again when the display switches to another key and back: the server sends the default theme's key for a
  * theme that is not enabled, so enabling it is such a switch. A failed connection or a server error is no
  * answer and is tried again after the interval. Until then `themeOf` shows the default theme: without its
- * pictures during the first request (they would be loaded for nothing), with them once that request brought no theme.
+ * pictures or sounds for up to ten seconds during the first request, with both after a failure or timeout.
+ * The request keeps running after the timeout so a late package can still take over.
  */
 export async function loadThemePackage(key: string | null | undefined, now: number = Date.now()): Promise<void> {
   if (!key) return;
@@ -53,10 +55,12 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
   const known = getCustomTheme(key);
   // A package registered by a picker (useAvailableThemes) has no ETag here: the first check fetches it.
   const etag = known ? (etags.get(key) ?? null) : null;
-  pending.add(key);
+  // A later try leaves the page as it is: the default's pictures and sounds do not go and come back.
+  const wait = !known && !without.has(key);
+  const timeout = wait ? setTimeout(() => setThemeWaiting(key, false), FIRST_LOAD_WAIT_MS) : undefined;
+  pending.set(key, timeout);
   checkedAt.set(key, now);
-  // A later try leaves the page as it is: the default's pictures do not go and come back.
-  if (!known && !without.has(key)) setThemeWaiting(key, true);
+  if (wait) setThemeWaiting(key, true);
   try {
     const r = await callConditional(publicCustomTheme, { key }, etag);
     if (r.notModified) return;
@@ -68,6 +72,7 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     // An answer that arrives after the display moved on says nothing about its next visit.
     if (e instanceof ApiError && e.status === 404 && key === lastKey) missing.add(key);
   } finally {
+    clearTimeout(timeout);
     pending.delete(key);
     if (!getCustomTheme(key)) without.add(key);
     setThemeWaiting(key, false);
@@ -76,7 +81,10 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
 
 /** Forgets what the loader knows (tests). */
 export function resetThemeLoader(): void {
-  pending.forEach((key) => setThemeWaiting(key, false));
+  pending.forEach((timeout, key) => {
+    clearTimeout(timeout);
+    setThemeWaiting(key, false);
+  });
   pending.clear();
   without.clear();
   etags.clear();

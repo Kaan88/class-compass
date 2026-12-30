@@ -2,7 +2,7 @@
  * Theme pictures on the school's picture connection (S60, D-344, THM-9): `generateImage` per wire
  * format against the local fake (never a real provider), inline pictures only (a returned URL is never
  * fetched), the 16 MB cap, refusals as `BLOCKED` with codes only in the log; the `vision` mark of the
- * chat test and "Test pictures" (`image`, `imageReference`); the picture settings; who may generate
+ * chat test and "Test picture generation" (`image`, `imageReference`); the picture settings; who may generate
  * (every combination of role, tested picture connection, teacher switch, a teacher's own connection and
  * the AI tools switch); and the picture budgets counted in the limit transaction. Switches are restored
  * in `finally`. Fictional data only.
@@ -252,7 +252,7 @@ describe('THM-9: the vision mark of the chat test', () => {
   });
 });
 
-describe('THM-9: Test pictures (school connections that make pictures, administrators only)', () => {
+describe('THM-9: Test picture generation (school connections that make pictures, administrators only)', () => {
   it('makes a picture, then one from it as a reference; marks the model; both are counted', async () => {
     const id = await school('openai', ['gpt-image-1']);
     const t = await ok(s.admin.post(`/api/admin/ai-connections/${id}/test-pictures`, { model: 'gpt-image-1' }));
@@ -301,7 +301,7 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
   });
 
   // These call `testPictures` directly: the route allows 10 picture tests per 15 minutes per address.
-  it('OpenRouter’s moderation refusal in Test pictures: BLOCKED (not "the provider refused the key") and not counted', async () => {
+  it('OpenRouter’s moderation refusal in Test picture generation: BLOCKED (not "the provider refused the key") and not counted', async () => {
     const id = await school('openrouter', ['vendor/picture-model']);
     fake.override = (r, res) => {
       if (!r.path.endsWith('/chat/completions') || !Array.isArray(r.body?.modalities)) return false;
@@ -317,7 +317,7 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
     expect((await ok(s.admin.get('/api/admin/ai-connections'))).connections.find((x: any) => x.id === id).usage.monthImages).toBe(0);
   });
 
-  it('a used-up picture budget: Test pictures names the limit, sends nothing more, and keeps the earlier reference mark', async () => {
+  it('a used-up picture budget: Test picture generation names the limit, sends nothing more, and keeps the earlier reference mark', async () => {
     const id = await school('openai', ['gpt-image-1']);
     const marks = async () => (await ok(s.admin.get('/api/admin/ai-connections'))).connections.find((x: any) => x.id === id).models[0];
     expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: true, imageReference: true, pictureLimit: null, connectionChanged: false });
@@ -343,7 +343,7 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
     }
   });
 
-  it('a new address or a new key clears the picture marks: the model must pass Test pictures again (THM-9)', async () => {
+  it('a new address or a new key clears the picture marks: the model must pass Test picture generation again (THM-9)', async () => {
     const id = await school('openaiCompatible', ['gpt-image-1']);
     recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
     await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: id }));
@@ -372,7 +372,7 @@ describe('THM-9: Test pictures (school connections that make pictures, administr
     ['a new key', () => ({ apiKey: FAKE_KEYS.compatible })],
     ['a new address', () => ({ baseUrl: `${base}/v2`, apiKey: FAKE_KEYS.compatible })],
     ['a removed key', () => ({ removeSecret: true })],
-  ])('%s saved while Test pictures runs: the old test does not bring the marks back (D-344)', async (_what, change) => {
+  ])('%s saved while Test picture generation runs: the old test does not bring the marks back (D-344)', async (_what, change) => {
     const id = await school('openaiCompatible', ['gpt-image-1']);
     recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
     let saved = 0;

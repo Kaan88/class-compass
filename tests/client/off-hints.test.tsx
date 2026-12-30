@@ -185,7 +185,8 @@ describe('S60 (THM-9): Admin → AI tools → Theme pictures ships dark with a n
     const hint = await screen.findByTestId('ai-pictures-off-hint');
     expect(hint.getAttribute('role')).toBe('note');
     expect(hint.className).toBe('cc-off-hint');
-    expect(hint.textContent).toContain('the picture model has not passed Test pictures');
+    expect(hint.textContent).toContain('the picture model has not passed “Test picture generation”');
+    expect(screen.getByTestId('ai-pictures').textContent).toContain('“Test picture generation” makes two small test pictures');
     expect(hint.textContent).not.toContain(en['offHint.who.adminAi']);
   });
 });

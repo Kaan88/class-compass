@@ -50,7 +50,7 @@ function AttendanceStartStep({ context, value: choices, onChange }: StartStepPro
 }
 
 /**
- * Send explicit edits and any non-present marks shown, even if untouched. A mark cleared since
+ * Send explicit edits and any recorded marks shown, even if untouched. A mark cleared since
  * the screen loaded must not be filled back in by the present default (ACC-8, D-363).
  */
 function useAttendanceStartContribution(context: ClassroomContext, choices: StartChoices, enabled: boolean) {
@@ -59,7 +59,7 @@ function useAttendanceStartContribution(context: ClassroomContext, choices: Star
   const students = roster.data?.students ?? [];
   const attendance = students.flatMap((s) => {
     const status = choices[s.id] ?? s.daily;
-    return status !== null && (status !== s.daily || status !== 'present')
+    return status !== null
       ? [{ studentId: s.id, status, expected: s.daily }]
       : [];
   });

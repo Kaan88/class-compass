@@ -214,15 +214,25 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
       students: [
         { id: 'stu-a', fullName: 'Ada Example', initials: 'AE', avatarHue: 10, daily: null, exception: null, effective: 'not_recorded' },
         { id: 'stu-b', fullName: 'Can Example', initials: 'CE', avatarHue: 20, daily: 'absent', exception: null, effective: 'absent' },
+        { id: 'stu-c', fullName: 'Efe Example', initials: 'EE', avatarHue: 30, daily: 'present', exception: null, effective: 'present' },
+        { id: 'stu-d', fullName: 'Nil Example', initials: 'NE', avatarHue: 40, daily: null, exception: null, effective: 'not_recorded' },
       ],
     });
     qc.setQueryData(routinesKey('ctx-1'), { enabled: true, defaultTemplateId: 'tpl-class', templates: [] });
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-    const values = { ...initialStartValues(), attendance: { 'stu-a': 'absent', 'stu-b': 'absent' } };
+    const values = { ...initialStartValues(), attendance: { 'stu-a': 'absent' } };
 
     const on = renderHook(() => useStartContributions(allOn, values), { wrapper }).result.current;
     expect(on.ready).toBe(true);
-    expect(on.input).toEqual({ attendance: [{ studentId: 'stu-a', status: 'absent', expected: null }, { studentId: 'stu-b', status: 'absent', expected: 'absent' }], othersPresent: true, routineTemplateId: 'tpl-class' });
+    expect(on.input).toEqual({
+      attendance: [
+        { studentId: 'stu-a', status: 'absent', expected: null },
+        { studentId: 'stu-b', status: 'absent', expected: 'absent' },
+        { studentId: 'stu-c', status: 'present', expected: 'present' },
+      ],
+      othersPresent: true,
+      routineTemplateId: 'tpl-class',
+    });
 
     const picked = renderHook(() => useStartContributions(allOn, { ...values, routine: 'tpl-other' }), { wrapper }).result.current;
     expect(picked.input.routineTemplateId).toBe('tpl-other');

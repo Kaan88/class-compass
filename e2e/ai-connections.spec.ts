@@ -2,7 +2,7 @@
  * Assistant connections (S19a, D-179): the administrator adds an OpenAI-compatible connection to a
  * local fake provider on 127.0.0.1 (ticking "on this server or the school's network"), confirms KVKK,
  * tests the model (text and tools), sees no key anywhere, and deletes it again. The page passes axe.
- * S60 (THM-9): the same connection passes Test pictures, becomes the school's picture connection (the
+ * S60 (THM-9): the same connection passes Test picture generation, becomes the school's picture connection (the
  * note while pictures cannot be made gives way to "Ready"), and deleting it clears the choice.
  * D-358: the same test finds out which thinking levels the model takes; a level is chosen and stays after a reload.
  * No real provider and no network: the fake server and its key are fictional and live in this test.

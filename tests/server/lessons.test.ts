@@ -116,30 +116,35 @@ describe('start and resume (LES-1, LES-2)', () => {
 
   it.each([false, true])('leaves cleared marks unrecorded on start (resumed: %s; ACC-8, D-363)', async (resumed) => {
     await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.mehmet.id, classId: s.c3a.id, subjectId: s.maths.id }));
+    const unrecorded = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Example Student' });
     if (resumed) await start(s.teacherA, s.ctxA.id);
-    const [untouched, edited, unchanged] = studentsA;
+    const [untouched, edited, unchanged, present] = studentsA;
     const set = (studentId: string, status: string | null) =>
       ok(s.teacherB.put(`/api/teacher/classes/${s.c3a.id}/attendance`, { date: '2026-11-09', studentId, status }));
     await set(untouched!.id, 'absent');
     await set(edited!.id, 'late');
     await set(unchanged!.id, 'excused');
+    await set(present!.id, 'present');
     const observed = await roster(s.teacherA, s.ctxA.id);
     const expected = (id: string) => observed.students.find((k: any) => k.id === id).daily;
     await set(untouched!.id, null);
     await set(edited!.id, null);
+    await set(present!.id, null);
 
     const r = await start(s.teacherA, s.ctxA.id, {
       attendance: [
         { studentId: untouched!.id, status: 'absent', expected: expected(untouched!.id) },
         { studentId: edited!.id, status: 'present', expected: expected(edited!.id) },
         { studentId: unchanged!.id, status: 'excused', expected: expected(unchanged!.id) },
+        { studentId: present!.id, status: 'present', expected: expected(present!.id) },
       ],
       othersPresent: true,
     });
-    expect(r).toMatchObject({ started: !resumed, attendanceKept: 2 });
+    expect(r).toMatchObject({ started: !resumed, attendanceKept: 3 });
     const after = await roster(s.teacherA, s.ctxA.id, r.lessonId);
     const by = (id: string) => after.students.find((k: any) => k.id === id).daily;
-    expect(studentsA.map(({ id }) => by(id))).toEqual([null, null, 'excused', 'present']);
+    expect(studentsA.map(({ id }) => by(id))).toEqual([null, null, 'excused', null]);
+    expect(by(unrecorded.id)).toBe('present');
     expect(env.db.$client.prepare('select recorded_by from attendance_daily where student_id = ?').get(unchanged!.id)).toEqual({ recorded_by: s.mehmet.id });
   });
 

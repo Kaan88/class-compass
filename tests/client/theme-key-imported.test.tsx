@@ -124,6 +124,33 @@ describe('an imported theme (D-158, S56g)', () => {
     expect(played.mock.calls[0]?.[0]).toBe(getCustomTheme(KEY)?.sounds?.tap);
   });
 
+  it('a stalled first load allows the default sound test after ten seconds, then uses the late theme (D-363)', async () => {
+    vi.useFakeTimers();
+    let arrive: (r: Response) => void = () => undefined;
+    publicPackage = () => new Promise((r) => (arrive = r));
+    installThemeStyles();
+    const played = vi.spyOn(sounds, 'play').mockReturnValue(true);
+    try {
+      act(() => setDisplay({ theme: KEY, classSounds: true, deviceSounds: true, soundVolume: 80 }));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(playEvent('soundTest')).toBe(false);
+      expect(played).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getCustomTheme(KEY)).toBeUndefined();
+      expect(playEvent('soundTest')).toBe(true);
+      expect(played.mock.calls[0]?.[0]).toBe(THEMES[DEFAULT_THEME].sounds?.soundTest);
+      expect(asked).toEqual([`/api/themes/custom/${KEY}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    arrive(json(PACKAGE));
+    await vi.waitFor(() => expect(getCustomTheme(KEY)).toBeDefined());
+    expect(pageBg()).toBe(PACKAGE_BG);
+    expect(playEvent('soundTest')).toBe(true);
+    expect(played.mock.calls[1]?.[0]).toBe(getCustomTheme(KEY)?.sounds?.soundTest);
+  });
+
   it('without a connection a cached class list shows the default theme', async () => {
     publicPackage = () => Promise.reject(new TypeError('Failed to fetch'));
     installThemeStyles();
