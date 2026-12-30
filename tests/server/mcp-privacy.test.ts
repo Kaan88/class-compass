@@ -22,6 +22,7 @@ import { cmd, endLesson, startLesson } from '../lesson-helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
+import { BUILD_ID, BUILD_TEXTS, BYTE_MARKER, PICTURE_URL_MARKER, SHA_MARKER, mockThemeBuildEndpoints } from '../theme-build-fixture.ts';
 
 const READING = '00000000-0000-7000-8000-00000000c001';
 // Marker names: unusual enough that any hit is a leak; Turkish letters on purpose.
@@ -112,7 +113,13 @@ beforeAll(async () => {
   const owed = (await ok(s.teacherA.get(`${cp}/privileges`))).items[0];
   await ok(s.teacherA.post(`/api/teacher/class-points/reached/${owed.reachedId}/take-away`, { reason: 'Takereasonmarker after the trip' }));
 });
-afterAll(async () => env.app.close());
+afterAll(async () => {
+  try {
+    await setAi(s.admin, { mcpEnabled: false });
+  } finally {
+    await env.app.close();
+  }
+});
 
 /** Arguments for every tool, from the fixture ids (an unknown required field fails the test). */
 function argsFor(t: McpTool, alias: (id: string) => string): Record<string, unknown> {
@@ -143,6 +150,11 @@ function argsFor(t: McpTool, alias: (id: string) => string): Record<string, unkn
     import_theme_draft: { package: '{}' },
     export_theme: { key: 'no-such-theme' },
     preview_theme: { package: '{}' },
+    theme_build_start: { package: fs.readFileSync('docs/examples/harbour.theme.json', 'utf8'), texts: BUILD_TEXTS },
+    theme_build_status: { id: BUILD_ID },
+    theme_build_change: { id: BUILD_ID, picture: 'mascot.idle', choice: 'base' },
+    theme_build_make: { id: BUILD_ID, group: 'mascot-first' },
+    theme_build_save: { id: BUILD_ID },
     update_school_settings: { weatherEnabled: true },
     set_module_policy: { module: 'goals', availability: 'enabled' },
   };
@@ -235,7 +247,14 @@ describe('pseudonymous mode (D-161)', () => {
     const teacher = new Mcp(env, (await makeToken(s.teacherA, { scopes: ['classes:read', 'reports:read', 'goals:read', 'goals:write', 'homework:write', 'classroom:command', 'settings:write', 'themes:draft'] })).secret);
     const admin = new Mcp(env, (await makeToken(s.admin, { scopes: ['school:read', 'settings:admin', 'themes:write'] })).secret);
     const a = await everything(teacher, 'teacher');
-    const b = await everything(admin, 'admin');
+    const fakeBuild = mockThemeBuildEndpoints();
+    const b = await everything(admin, 'admin').finally(fakeBuild.restore);
+    for (const name of ['start', 'status', 'change', 'save']) {
+      const result = b.texts.get(`tool theme_build_${name}`)!;
+      expect(JSON.parse(result)).toMatchObject({ path: `/admin/themes?build=${BUILD_ID}` });
+      for (const marker of [SHA_MARKER, BYTE_MARKER, PICTURE_URL_MARKER]) expect(result, name).not.toContain(marker);
+    }
+    expect(b.texts.get('tool theme_build_status')).toContain('not known whether the provider charged');
     expect([...a.failed, ...b.failed]).toEqual([]);
     const called = new Set([...a.texts.keys(), ...b.texts.keys()].filter((k) => k.startsWith('tool ')).map((k) => k.slice(5)));
     expect(allTools().map((t) => t.name).filter((n) => !called.has(n))).toEqual([]);

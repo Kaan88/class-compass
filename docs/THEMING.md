@@ -773,6 +773,19 @@ A complete example, a forest: wooden notes, a woodpecker, an owl and leaves (tes
   cue through Chromium's real chain.
 - **Time's up:** `planTimeUp` in `modules/lessons/timeUp.ts` decides voice, recording, chime or nothing.
 
+## Making a theme with pictures
+
+Administrators can start a build on **Admin → Themes** or ask the **Assistant** for an illustrated theme.
+Start with a complete, validated recolour package for the colours, frame and sounds. Describe the mascot,
+scene and style without names of children, staff, classes or the school. The school's tested picture
+connection receives the descriptions, the colours and, where needed, pictures generated in that build;
+never uploads or school data. The school pays for each picture.
+
+Make the idle mascot first and inspect it before making the other poses, then make the scene and the
+remaining pictures. The Assistant queues each confirmed batch but cannot see the pictures; open
+**Look at the pictures** to review them. Save as a draft and preview it before publishing. Only a person
+can publish on **Admin → Themes**. Importing a .json recolour still uses its base pictures.
+
 ## Celebrations
 
 `celebrate(message?)` from `src/client/themes/Celebration.tsx`, mounted once in the root layout:

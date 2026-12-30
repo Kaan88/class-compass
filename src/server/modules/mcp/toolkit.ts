@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { Endpoint } from '../../../shared/contracts/define.ts';
 import type { McpScope } from '../../../shared/mcp.ts';
+import type { AssistantToolCallJson } from '../../db/schema.ts';
 import type { RequestContext } from '../../lib/context.ts';
 import { AppError } from '../../lib/errors.ts';
 import { registeredHandler } from '../../lib/http.ts';
@@ -40,6 +41,8 @@ export interface McpTool {
 export interface ToolEnv {
   app: FastifyInstance;
   ctx: RequestContext;
+  /** Only set when the Assistant runs a claimed, administrator-confirmed picture card. */
+  picturePlan?: AssistantToolCallJson['picturePlan'];
 }
 
 /** What a hand-written tool declares (`tools.ts`). */

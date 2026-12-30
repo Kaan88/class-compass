@@ -62,6 +62,7 @@ import { newId } from '../../lib/crypto.ts';
 import { ASSISTANT_VIA, assistantMode, assistantToolByName, assistantTools, parseAssistantArgs, precheckAssistantCall, runAssistantTool, toBrowserAnswer, toolSchema, type AssistantPrivacy } from '../mcp/assistant.ts';
 import type { McpTool } from '../mcp/registry.ts';
 import type { ToolEnv } from '../mcp/toolkit.ts';
+import { prepareThemeBuildMake, THEME_BUILD_MAKE } from '../mcp/tools.ts';
 import { getSchoolSettings } from '../school/policy.ts';
 import type { Run, RunRegistry } from './runs.ts';
 import { unavailableReason } from './settings.ts';
@@ -166,7 +167,7 @@ export function sessionGate(deps: Pick<AppDeps, 'db' | 'now'>, sessionId: string
 
 // ---------------------------------------------------------------- the system prompt
 /** How a theme is made, the same for both roles (S58b): recolours of the built-in picture themes, sounds included. */
-const THEME_WORK = `A theme package recolours one of the built-in picture themes (${THEME_KEYS.join(', ')}): colours, letters, shapes, an optional frame and sounds are its own, the scene, mascot and pictures stay those of its base. Learn the format with read_theming_guide (parts packages, palette and sound; an example to start from) and theme_schema, and use validate_theme (and preview_theme for every contrast pair and sound cue) until there are no errors. A complete theme has its own sounds too: set root, scale, style, gain and tempo inside the safe ranges of the guide and write a few short, gentle hand-made cues in sounds.overrides (for example lessonStart, lessonEnd, timeUp). There are no sound files, and the class volume and sound switches always win. You cannot hear the sounds or see the pictures: say which cues are your own and that Preview theme plays them. Dark themes are allowed; the scene and mascot keep their bright colours, so say that when you make one. A TILE_LEFT_OUT warning is not an error: a picture of the base is not shown because the text could not be read on it. `;
+const THEME_WORK = `A theme package recolours one of the built-in picture themes (${THEME_KEYS.join(', ')}): colours, letters, shapes, an optional frame and sounds are its own. In a recolour draft the scene, mascot and pictures stay those of its base. Learn the format with read_theming_guide (parts packages, palette and sound; an example to start from) and theme_schema, and use validate_theme (and preview_theme for every contrast pair and sound cue) until there are no errors. A complete theme has its own sounds too: set root, scale, style, gain and tempo inside the safe ranges of the guide and write a few short, gentle hand-made cues in sounds.overrides (for example lessonStart, lessonEnd, timeUp). There are no sound files, and the class volume and sound switches always win. You cannot hear the sounds or see the pictures: say which cues are your own and that Preview theme plays them. Dark themes are allowed; in a recolour the base scene and mascot keep their original colours. A TILE_LEFT_OUT warning is not an error: a picture of the base is not shown because the text could not be read on it. `;
 
 /**
  * What the assistant can do, said briefly so the model offers it (S27d, D-196): per role, including theme
@@ -178,7 +179,7 @@ export function capabilityLines(role: 'teacher' | 'admin'): string[] {
   const themes =
     role === 'teacher'
       ? `Theme drafts: you can design a classroom theme as a theme package and save it as a DRAFT for the administrators. ${THEME_WORK}As soon as validate_theme reports no errors, call import_theme_draft in that same reply with the same package, without waiting to be asked: it only shows the teacher a card with a Preview theme button and saves nothing until they say Yes, so the card is the question (do not ask "Shall I save it?" in text instead, and do not rebuild the package first). A word shown as [name] in a tool result was hidden by the privacy filter because it matches a student’s name; what you wrote is kept as it was. The draft records this teacher; an administrator looks at it and decides whether to enable it on Admin → Themes. You cannot enable, assign, list or delete themes, and a teacher can have at most 5 drafts waiting. If the teacher attaches a theme file, validate it and offer to save it as a draft.`
-      : `Themes: you can design a theme package and save it as a DRAFT on Admin → Themes. ${THEME_WORK}As soon as validate_theme reports no errors, call import_theme_draft in that same reply with the same package, without waiting to be asked: it only shows the administrator a card with a Preview theme button and saves nothing until they say Yes, so the card is the question (do not ask "Shall I save it?" in text instead, and do not rebuild the package first). A word shown as [name] in a tool result was hidden by the privacy filter because it matches a student’s name; what you wrote is kept as it was. list_custom_themes and export_theme show the packages there, including drafts teachers proposed. Enabling a theme is never done by a tool: the administrator looks at the preview on Admin → Themes and enables it there.`;
+      : `Themes: you can design a theme package and save it as a DRAFT on Admin → Themes. ${THEME_WORK}For a new illustrated theme (rather than a recolour or an attached package), read the theming guide parts packages, palette and sound, design and validate the package, then call theme_build_start with mascot, scene and style texts, not import_theme_draft. Do not put names of children, staff, classes or the school (or student stand-ins) in those texts. NAME_IN_PROMPT means a name or stand-in was detected; remove it and use generic descriptions. Once started, call theme_build_make for mascot-first ONLY. The server’s card gives the exact number and says the school pays for each picture. Once queued, say it takes a while, say plainly you cannot see the pictures, ask the person to open Look at the pictures and check the mascot, and stop. Do not poll. After the person checks it, proceed in separate confirmed batches: mascot-poses, scene, then the rest. After review, theme_build_save saves only a draft; the person can also save on the build page. For a recolour without new pictures, as soon as validate_theme reports no errors, call import_theme_draft in that same reply with the same package, without waiting to be asked: it only shows the administrator a card with a Preview theme button and saves nothing until they say Yes, so the card is the question (do not ask "Shall I save it?" in text instead, and do not rebuild the package first). A word shown as [name] in a tool result was hidden by the privacy filter because it matches a student’s name; what you wrote is kept as it was. list_custom_themes and export_theme show the packages there, including drafts teachers proposed. Enabling a theme is never done by a tool: the administrator looks at the preview on Admin → Themes and enables it there.`;
   const what =
     role === 'teacher'
       ? 'What you can do: look up the teacher’s classes, students’ progress, homework, goals and reports; propose changes (homework, goals, presets, sentence starters, classroom actions) that the teacher confirms; draft messages for parents; answer “how do I…” questions from the guides; and theme drafts (below).'
@@ -380,7 +381,9 @@ function refusalOf(db: Db, chatId: string, tool: McpTool | undefined, c: ToolCal
   if (index >= ASSISTANT_MAX_CALLS_PER_ROUND) return 'Not done: too many tool calls in one reply.';
   if (tool.readOnly) return null;
   // Only what the model wrote is checked for stand-ins: an attached file it refers to is the teacher's own.
-  if (pseudonymInText(c.arguments)) return 'Not done: the text contains a stand-in name ("Student N" or student-N). Write it without student names or stand-ins; the teacher can add a name afterwards.';
+  if (pseudonymInText(c.arguments)) return c.name.startsWith('theme_build_')
+    ? 'NAME_IN_PROMPT: remove names of children, staff, classes and the school, including student stand-ins, and use generic descriptions.'
+    : 'Not done: the text contains a stand-in name ("Student N" or student-N). Write it without student names or stand-ins; the teacher can add a name afterwards.';
   const resolved = resolveAttachmentArgs(db, chatId, tool.name, c.arguments);
   if (!resolved.ok) return resolved.content;
   const parsed = parseAssistantArgs(tool, resolved.args, p);
@@ -620,23 +623,33 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
       // Yes is bound to exactly one call (the provider gets the new id back with the call).
       const seen = new Set(rows.flatMap((r) => (r.toolCallsJson ?? []).map((c) => c.id)));
       const refusals = new Map<string, string>();
-      const stored: AssistantToolCallJson[] = calls.map((c, i) => {
+      const stored: AssistantToolCallJson[] = [];
+      for (const [i, c] of calls.entries()) {
         const tool = assistantToolByName(user.role, c.name);
-        const refusal = refusalOf(db, s.chatId, tool, c, i, p);
+        let refusal = refusalOf(db, s.chatId, tool, c, i, p);
+        let picturePlan: AssistantToolCallJson['picturePlan'];
+        if (!refusal && tool?.name === THEME_BUILD_MAKE) {
+          try {
+            picturePlan = await prepareThemeBuildMake(env, c.arguments);
+          } catch (err) {
+            refusal = err instanceof AppError ? err.message : 'Not done: the server could not prepare the picture card. Look at the build page.';
+          }
+        }
         const repeated = seen.has(c.id);
         const id = repeated ? newCallId() : c.id;
         seen.add(id);
         if (refusal) refusals.set(id, refusal);
-        return {
+        stored.push({
           id,
           ...(c.generatedId || repeated ? { generatedId: true as const } : {}),
           name: c.name,
           arguments: c.arguments,
+          ...(picturePlan ? { picturePlan } : {}),
           ...(c.invalidArguments ? { invalidArguments: true as const } : {}),
           ...(c.signature ? { signature: c.signature } : {}),
           state: refusal || !tool ? 'refused' : tool.readOnly ? 'auto' : 'pending',
-        };
-      });
+        });
+      }
       tx(db, () =>
         appendMessage(db, s.chatId, ctx.now(), {
           id: messageId,

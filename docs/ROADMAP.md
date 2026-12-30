@@ -956,12 +956,15 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
 
 **S61 Generation pipeline** (D-345, D-346; THM-10)
+The Assistant calls the fixed build contract. The server, picture pipeline and admin page are separate work; integration is not verified here.
 - [ ] Jobs and paid-call idempotency, post-processing, "nothing identifying leaves", slot grid with preview, reject and publish
 
 **S62a AI tools on v2 and picture visibility** (D-347; THM-11)
+First version: administrators get build states and page links only. Image access and broader v2 changes remain open.
 - [ ] MCP and Assistant theme tools on v2; built-in and generated pictures visible, uploaded ones never
 
 **S62b Generation tools and the vision reviewer** (D-348)
+Five administrator build tools and the Assistant’s paid confirmation card work against mocked endpoints. Server integration and the vision reviewer remain open.
 - [ ] Build and generation tools, image parts in chat, the enum-only reviewer; prompt templates evaluated on GPT, Claude and Gemini
 
 **S63a Flag pictures** (D-349; THM-12)

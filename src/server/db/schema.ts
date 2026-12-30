@@ -2333,6 +2333,8 @@ export type AssistantToolCallJson = {
   name: string;
   /** Exactly what the model sent (pseudonyms and `student-N` aliases while the student-data switch is off). */
   arguments: Record<string, unknown>;
+  /** Server-only quote for a paid picture card. Never taken from or sent to the model. */
+  picturePlan?: { id: string; pictures: string[]; version: number; opId: string };
   invalidArguments?: true;
   signature?: string;
   /**

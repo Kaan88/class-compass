@@ -16,8 +16,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import type { ServerResponse } from 'node:http';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assistantMessages, auditEvents, classes, customThemes, users } from '../../src/server/db/schema.ts';
 import { capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
@@ -25,7 +27,11 @@ import { messageText } from '../../src/server/modules/assistantChat/service.ts';
 import { audit } from '../../src/server/lib/audit.ts';
 import { changeLines } from '../../src/server/modules/assistantChat/store.ts';
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
-import { assistantTools, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
+import { assistantPrivacy, assistantTools, runAssistantTool, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
+import * as aiHttp from '../../src/server/modules/aiConnections/http.ts';
+import { themeBuildPath } from '../../src/shared/contracts/themeBuilds.ts';
+import { translate } from '../../src/shared/i18n/index.ts';
+import '../../src/shared/i18n/areas/assistantChat.ts';
 import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mcp/registry.ts';
 import { ASSISTANT_ATTACHMENT_MAX_BYTES, withAttachment } from '../../src/shared/assistantChat.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
@@ -38,6 +44,7 @@ import { makeEnv, type Client, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { CUSTOM_CUES, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
+import { BUILD_ID, BUILD_TOOLS, BYTE_MARKER, SHA_MARKER, PICTURE_URL_MARKER, mockThemeBuildEndpoints } from '../theme-build-fixture.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const API = '/api/teacher/assistant-chat';
@@ -51,7 +58,21 @@ let fake: FakeProvider;
 
 beforeAll(async () => {
   fake = new FakeProvider();
-  const base = await fake.start();
+  // Keep the scripted SSE replies and the real chat adapter, but do not open even a loopback socket.
+  const base = 'http://127.0.0.1:1';
+  vi.spyOn(aiHttp, 'aiRequest').mockImplementation((req) => new Promise((resolve) => {
+    const url = new URL(req.url);
+    const stream = new PassThrough();
+    const raw = Buffer.from(req.body ?? '');
+    const r = { method: req.method ?? 'POST', path: url.pathname + url.search, headers: req.headers, body: raw.length ? JSON.parse(raw.toString()) : null, raw };
+    fake.requests.push(r);
+    const res = Object.assign(stream, {
+      writeHead: (status: number, headers: Record<string, string> = {}) => {
+        resolve({ status, contentType: headers['content-type'] ?? '', body: stream, cancel: () => { stream.destroy(); } });
+      },
+    }) as unknown as ServerResponse;
+    if (!fake.override?.(r, res)) fake.answer(r, res);
+  }));
   env = await makeEnv({}, { aiProviderUrls: { anthropic: base, openai: `${base}/v1`, gemini: base, openrouter: `${base}/api/v1`, chatgpt: `${base}/chatgpt`, chatgptToken: `${base}/chatgpt/token` } });
   s = await buildSchool(env);
   const conn = await ok(s.admin.post('/api/admin/ai-connections', { type: 'openai', name: 'School model', models: ['fake-chat'], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true }));
@@ -59,7 +80,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await settleRuns(env.app);
-  await fake.close();
+  vi.restoreAllMocks();
   await env.app.close();
 });
 afterEach(async () => {
@@ -155,6 +176,60 @@ describe('the scope rule (D-196)', () => {
       expect(list.isError).toBe(true);
     } finally {
       await setAi(s.admin, { mcpEnabled: false });
+    }
+  });
+});
+
+describe('S62 picture cards (THM-10, THM-11)', () => {
+  it('freezes the exact count, queues only on Yes and keeps the same operation ID for a replay', async () => {
+    const builds = mockThemeBuildEndpoints();
+    try {
+      await withAssistant(async () => {
+        const tool = assistantTools('admin').find((t) => t.name === 'theme_build_make')!;
+        expect(assistantTools('admin').map((t) => t.name).filter((n) => n.startsWith('theme_build_'))).toEqual(BUILD_TOOLS);
+        expect(assistantTools('teacher').map((t) => t.name).filter((n) => n.startsWith('theme_build_'))).toEqual([]);
+        const args = { id: BUILD_ID, group: 'backgrounds' };
+        const seen = script(fake, [
+          () => ({ calls: [{ id: 'make-pics', name: tool.name, args }] }),
+          () => ({ text: 'The pictures are queued. I cannot see them; look at the pictures when they are ready.' }),
+        ]);
+        const chat = await ok(s.admin.post(`${API}/chats`, {}));
+        const evs = await events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text: 'Make the backgrounds.' }))).runId);
+        expect(endOf(evs).end).toBe('awaiting');
+        const card = evs.find((e) => e.call?.id === 'make-pics');
+        expect(card.call).toMatchObject({ pictureCount: 2, state: 'pending' });
+        expect(card.call.changes.find((l: { key: string }) => l.key === 'pictures').items).toEqual(['pattern', 'topBand']);
+        expect(translate('en', 'assistantChat.card.pictureCost', { count: card.call.pictureCount })).toBe('2 pictures will be made. The school pays for each picture.');
+        expect(translate('tr', 'assistantChat.card.pictureCost', { count: card.call.pictureCount })).toBe('2 resim oluşturulacak. Okul her resim için ücret öder.');
+        const row = env.db.select().from(assistantMessages).where(eq(assistantMessages.id, card.messageId)).get()!;
+        const plan = row.toolCallsJson![0]!.picturePlan!;
+        expect(plan).toMatchObject({ id: BUILD_ID, pictures: ['pattern', 'topBand'], version: 7, opId: expect.any(String) });
+        expect(JSON.stringify(card)).not.toContain(plan.opId);
+        expect(builds.make).not.toHaveBeenCalled();
+        const url = `${API}/chats/${chat.id}/messages/${card.messageId}/calls/make-pics`;
+        expect((await s.teacherA.post(url, { approve: true })).status).toBe(404);
+        await events(s.admin, (await ok(s.admin.post(url, { approve: true }))).runId);
+        expect(builds.make).toHaveBeenCalledExactlyOnceWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId });
+        const answer = await ok(s.admin.get(`${API}/chats/${chat.id}`));
+        expect(answer.messages.flatMap((m: any) => m.calls).find((c: any) => c.id === 'make-pics')).toMatchObject({ themeBuildPath: themeBuildPath(BUILD_ID) });
+        const sent = JSON.stringify(lastToolResult(seen[1]!.body));
+        expect(sent).toContain(themeBuildPath(BUILD_ID));
+        for (const marker of [plan.opId, SHA_MARKER, BYTE_MARKER, PICTURE_URL_MARKER]) expect(sent).not.toContain(marker);
+        expect((await s.admin.post(url, { approve: true })).status).toBe(409);
+
+        // Exercise the guard below the single-use card as well: a retried call must pass the same UUID.
+        const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+        const p = assistantPrivacy(env.db, user, 0);
+        const toolEnv = { app: env.app, ctx: { user } as Parameters<typeof runAssistantTool>[0]['ctx'], picturePlan: plan };
+        expect((await runAssistantTool(toolEnv, tool, args, p)).isError).toBe(false);
+        expect(builds.make.mock.calls.map(([req]) => req.opId)).toEqual([plan.opId, plan.opId]);
+        builds.b.version += 1;
+        const stale = await runAssistantTool(toolEnv, tool, args, p);
+        expect(stale.content).toContain('PICTURE_PLAN_CHANGED');
+        expect(builds.make).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      builds.restore();
     }
   });
 });

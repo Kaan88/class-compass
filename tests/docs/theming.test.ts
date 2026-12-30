@@ -45,8 +45,8 @@ describe('the slices of THEMING.md (S58b, D-340)', () => {
     expect(h2.filter((l) => (wanted as string[]).includes(l))).toEqual(wanted);
   });
 
-  it('has the parts palette, packages, engine, slots and sound; each starts at its heading and stays under 48,000 characters', () => {
-    expect([...THEMING_PART_NAMES].toSorted()).toEqual(['engine', 'packages', 'palette', 'slots', 'sound']);
+  it('has the parts palette, packages, engine, slots, sound and pictures; each starts at its heading and stays under 48,000 characters', () => {
+    expect([...THEMING_PART_NAMES].toSorted()).toEqual(['engine', 'packages', 'palette', 'pictures', 'slots', 'sound']);
     expect(ASSISTANT_RESULT_MAX).toBe(48_000);
     for (const part of THEMING_PART_NAMES) {
       const text = themingPart(md, part)!;
@@ -59,7 +59,8 @@ describe('the slices of THEMING.md (S58b, D-340)', () => {
   });
 
   it('a missing heading gives no part instead of the rest of the guide', () => {
-    expect(themingPart(md.replace(`\n${THEMING_HEADINGS.celebrations}\n`, '\n## Something else\n'), 'sound')).toBeNull();
+    expect(themingPart(md.replace(`\n${THEMING_HEADINGS.celebrations}\n`, '\n## Something else\n'), 'pictures')).toBeNull();
+    expect(themingPart(md.replace(`\n${THEMING_HEADINGS.pictures}\n`, '\n## Something else\n'), 'sound')).toBeNull();
     expect(themingPart(md.replaceAll('\n', '\r\n'), 'sound')).toContain('ToneNote');
   });
 

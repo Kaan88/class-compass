@@ -38,6 +38,7 @@ import { conflict, notFound } from '../../lib/errors.ts';
 import { categoryName, categoryNamesOf } from '../goals/library.ts';
 import { ATTACHMENT_TOOLS, assistantPseudonymsOf, assistantToolByName, parseAssistantArgs, RESULT_PREFIX, studentNameFor, toBrowser, toBrowserAnswer, type AssistantPrivacy } from '../mcp/assistant.ts';
 import { foldSameLength, NameScrubber } from '../mcp/privacy.ts';
+import { THEME_BUILD_MAKE, themeBuildCardPath } from '../mcp/tools.ts';
 import { beforeThemePurge } from '../themes/service.ts';
 
 export type ChatRow = typeof assistantChats.$inferSelect;
@@ -251,8 +252,13 @@ export function changeLines(look: CardLookup, tool: string, args: Record<string,
   const subject = () => (subjectId === undefined ? (subjectId = look.subjectOf(args)) : subjectId);
   for (const [key, v] of Object.entries(args)) {
     if (SKIP_KEYS.has(key)) continue;
-    if (key === 'package' && tool === 'import_theme_draft') {
-      out.push(...themePackageLines(look, v, writtenAt));
+    if (key === 'package' && (tool === 'import_theme_draft' || tool === 'theme_build_start')) {
+      const lines = themePackageLines(look, v, writtenAt);
+      out.push(...(tool === 'theme_build_start' ? lines.filter((l) => l.key !== 'themeNext') : lines));
+      continue;
+    }
+    if (key === 'texts' && tool.startsWith('theme_build_') && isRecord(v)) {
+      for (const field of ['mascot', 'scene', 'style']) if (typeof v[field] === 'string') out.push(line(field, 'text', v[field]));
       continue;
     }
     if ((TARGET_KEYS as readonly string[]).includes(key)) {
@@ -400,13 +406,28 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
   const resolved = tool && !readOnly ? resolveAttachmentArgs(look.database, chatId, call.name, call.arguments) : null;
   const parsed = tool && !readOnly && resolved?.ok ? parseAssistantArgs(tool, resolved.args, p) : null;
   const args = parsed?.ok && isRecord(parsed.data) ? parsed.data : call.arguments;
-  const changes = readOnly || call.state === 'refused' ? [] : changeLines(look, call.name, args, writtenAt);
+  const plan = tool?.name === THEME_BUILD_MAKE ? call.picturePlan : undefined;
+  const shownArgs = plan ? { id: plan.id, pictures: plan.pictures } : args;
+  const changes = readOnly || call.state === 'refused' ? [] : changeLines(look, call.name, shownArgs, writtenAt);
   const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments;
-  return { id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args), changes, failed: result ? result.isError : null, theme };
+  let path: string | undefined;
+  if (tool?.name.startsWith('theme_build_') && result && !result.isError && result.content.startsWith(RESULT_PREFIX)) {
+    try {
+      path = themeBuildCardPath(JSON.parse(result.content.slice(RESULT_PREFIX.length)));
+    } catch {
+      // An incomplete or non-JSON historical tool result cannot supply a link.
+    }
+  }
+  return {
+    id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args),
+    changes, failed: result ? result.isError : null, theme,
+    ...(plan ? { pictureCount: plan.pictures.length } : {}),
+    ...(path ? { themeBuildPath: path } : {}),
+  };
 }
 
 /** Calls whose theme package the page can preview (the model showing a theme, or offering to save it). */
-export const THEME_PREVIEW_TOOLS: readonly string[] = ['preview_theme', 'import_theme_draft'];
+export const THEME_PREVIEW_TOOLS: readonly string[] = ['preview_theme', 'import_theme_draft', 'theme_build_start'];
 
 /**
  * The theme package of one call in the owner's chat, validated again (owner 2026-11-12): the page
