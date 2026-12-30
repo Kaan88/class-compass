@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { StrictMode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_PAGE_MS, BOARD_POLL_MS, BoardApp } from '../../src/client/board/BoardApp.tsx';
@@ -89,6 +90,91 @@ describe('the hall board (D-365)', () => {
       const alone = [...readFileSync(path.resolve(file), 'utf8').matchAll(/(\S+)\s*>\s*\.cc-illustration(?![-\w])/gu)].map((m) => m[1]!);
       expect(alone.filter((parent) => !parent.endsWith('.cc-illustration-pair')), file).toEqual([]);
     }
+  });
+
+  function liveBoard(strict = false) {
+    const source = new EventTarget();
+    vi.stubGlobal('EventSource', class {
+      addEventListener = source.addEventListener.bind(source);
+      close() {}
+    });
+    const replies: Array<(r: Response) => void> = [];
+    vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>((resolve) => {
+      if (/\/api\/board$/u.test(String(url))) replies.push(resolve);
+    })));
+    const board = <BoardApp token={null} />;
+    render(strict ? <StrictMode>{board}</StrictMode> : board);
+    return {
+      replies,
+      open: () => act(() => { source.dispatchEvent(new Event('open')); }),
+      changed: (data: string) => act(() => { source.dispatchEvent(new MessageEvent('version', { data })); }),
+      answer: (i: number, data: ReturnType<typeof boardOf>) => act(async () => {
+        replies[i]!(new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json', etag: `"${data.version}"` } }));
+      }),
+    };
+  }
+
+  it('never shows an old reply after the stream has signalled the module was switched off (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    b.changed('2');
+    expect(b.replies).toHaveLength(1); // No competing GET can finish out of order.
+    await b.answer(0, boardOf(3));
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    expect(b.replies).toHaveLength(2);
+    await b.answer(1, { ...boardOf(0, '2'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(2 * BOARD_POLL_MS));
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    expect(b.replies).toHaveLength(2);
+  });
+
+  it('ignores a late reply from an old subscription after the current subscription shows the board is off (SSP-8)', async () => {
+    const b = liveBoard(true); // StrictMode disposes the first effect and then subscribes again.
+    expect(b.replies).toHaveLength(2);
+    b.open();
+    b.changed('2');
+    await b.answer(1, { ...boardOf(0, '2'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    await b.answer(0, boardOf(3));
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+  });
+
+  it('refreshes again when a change arrives during a conditional GET, even if it returns 304 (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    b.changed('2');
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+    b.changed('3');
+    expect(b.replies).toHaveLength(2);
+    await act(async () => { b.replies[1]!(new Response(null, { status: 304 })); });
+    expect(b.replies).toHaveLength(3);
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+    await b.answer(2, boardOf(3, '3'));
+    expect(screen.getByTestId('board').dataset.version).toBe('3');
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    await act(async () => vi.advanceTimersByTimeAsync(2 * BOARD_POLL_MS));
+    expect(b.replies).toHaveLength(3);
+  });
+
+  it('hides the names and retries a failed load without another change signal on the open stream (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    b.changed('2');
+    await act(async () => { b.replies[1]!(new Response(null, { status: 503 })); });
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(b.replies).toHaveLength(3);
+    await b.answer(2, { ...boardOf(0, '2'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
   });
 
   it('stays with the names it shows when the podium changes and there is one page more', async () => {

@@ -89,11 +89,17 @@ html[data-scene] .cc-board--message > :is(h1, p) {
 .cc-board__live {
   margin: 0;
 }
+.cc-board[data-shape='wide'] .cc-board__head {
+  position: absolute;
+  inset: calc(34 * var(--u)) calc(62 * var(--u)) auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(16 * var(--u));
+}
 .cc-board__head > .cc-board__title {
   --cc-fit: 1;
-  position: absolute;
-  top: calc(34 * var(--u));
-  left: calc(62 * var(--u));
+  min-width: 0;
   box-sizing: border-box;
   max-width: calc(1320 * var(--u));
   overflow: hidden;
@@ -107,9 +113,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   box-shadow: 0 calc(5 * var(--u)) 0 var(--cc-shadow-color);
 }
 .cc-board__stamp {
-  position: absolute;
-  top: calc(34 * var(--u));
-  right: calc(62 * var(--u));
+  flex: none;
   display: grid;
   gap: calc(3 * var(--u));
   padding: calc(11 * var(--u)) calc(19 * var(--u)) calc(12 * var(--u));
@@ -735,7 +739,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   max-height: calc(250 * var(--u));
 }
 /* An empty track is an outline, never a filled bar: with a warm accent-soft it read as a full score (S57). The line
-   and the bar are 3:1 on the surface in every theme (border-strong and accent, checked with the tokens). */
+   and the bar are 3:1 on the surface in every theme (border-strong and segment-on, checked with the tokens). */
 .cc-board__bar-track {
   grid-column: 1 / -1;
   box-sizing: border-box;
@@ -749,7 +753,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
 .cc-board__bar {
   display: block;
   height: 100%;
-  background: var(--cc-accent);
+  background: var(--cc-segment-on);
 }
 
 /* ------------------------------------------------------------------ an upright screen */
@@ -879,6 +883,10 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   gap: calc(7 * var(--u));
 }
 .cc-board[data-shape='phone'] .cc-board__head > .cc-board__title {
+  /* Fit at most two lines; the 16 canvas units are vertical padding and borders. */
+  max-height: calc(16 * var(--u) + 2.2em);
+  white-space: normal;
+  overflow-wrap: anywhere;
   padding: calc(5 * var(--u)) calc(12 * var(--u)) calc(7 * var(--u));
   font-size: calc(30 * var(--u) * var(--cc-fit));
   border-radius: calc(6 * var(--u));

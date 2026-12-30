@@ -11,7 +11,7 @@
  * - Class totals: every participating class, including 0, as tiles with the number and a bar (never colour only),
  *   in pages when there are many.
  * - Live: Server-Sent Events signal a new board version; the board refetches (conditional GET). When
- *   the stream is down it reconnects with backoff and polls every 10 s meanwhile (D-134).
+ *   the stream is down it reconnects with backoff; it polls every 10 s while disconnected or retrying (D-134).
  * - A gentle single-play theme motion on a podium change (reduced motion respected); the theme's
  *   celebration and sounds only when the administrator turned board sound on (default off).
  * - The mouse pointer hides after a few seconds without movement.
@@ -37,7 +37,7 @@ import { OutlineLayers, useOutline } from '../ui/OutlineFrame.tsx';
 import { Avatar } from '../ui/Students.tsx';
 import './board.css';
 
-/** Fallback polling while the event stream is down (D-134). */
+/** Fallback polling while disconnected or retrying a load (D-134). */
 export const BOARD_POLL_MS = 10_000;
 /** How long one page of tied names or class totals stays (D-365). */
 export const BOARD_PAGE_MS = 12_000;
@@ -46,24 +46,10 @@ const BOARD_EVENTS_URL = '/api/board/events';
 
 type Phase = 'opening' | 'ready' | 'gone' | 'retry';
 
-/** Board data with live updates: SSE signal → conditional refetch; polling while the stream is down. */
+/** Board data with live updates: SSE signals a conditional refetch; poll while disconnected or a read needs retrying. */
 function useLiveBoard(active: boolean, onGone: () => void) {
   const [board, setBoard] = useState<Board | null>(null);
   const [live, setLive] = useState(false);
-  const etag = useRef<string | null>(null);
-  const version = useRef<string | null>(null);
-  const liveRef = useRef(false);
-  const load = useCallback(async () => {
-    try {
-      const r = await callConditional(boardEndpoint, {}, etag.current);
-      if (r.notModified) return;
-      etag.current = r.etag;
-      version.current = r.data.version;
-      setBoard(r.data);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) onGone();
-    }
-  }, [onGone]);
 
   useEffect(() => {
     if (!active) return;
@@ -71,30 +57,77 @@ function useLiveBoard(active: boolean, onGone: () => void) {
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
-    const setLiveState = (v: boolean) => {
-      liveRef.current = v;
-      setLive(v);
+    let streamOpen = false;
+    let versionSeen = false;
+    let loading = false;
+    let needsLoad = true;
+    let etag: string | null = null;
+    let version: string | null = null;
+    let announced: string | null = null;
+    let changes = 0;
+
+    const load = async () => {
+      if (stopped || loading) return;
+      loading = true;
+      needsLoad = true;
+      setLive(false);
+      const before = changes;
+      try {
+        const r = await callConditional(boardEndpoint, {}, etag);
+        if (stopped) return;
+        // If the stream observed a change during this GET, do not show a reply that predates it.
+        // The next GET starts after the signal, so its answer can also be newer than that signal.
+        if (changes !== before && announced !== (r.notModified ? version : r.data.version)) {
+          loading = false;
+          void load();
+          return;
+        }
+        if (!r.notModified) {
+          etag = r.etag;
+          version = r.data.version;
+          setBoard(r.data);
+        }
+        needsLoad = false;
+        setLive(streamOpen && versionSeen);
+      } catch (e) {
+        if (stopped) return;
+        // Without a current answer, the module might have been switched off. Do not keep names on screen.
+        setBoard(null);
+        etag = version = null;
+        if (e instanceof ApiError && e.status === 401) onGone();
+      }
+      loading = false;
     };
+
     const open = () => {
-      es = new EventSource(BOARD_EVENTS_URL);
-      es.addEventListener('open', () => {
+      const source = new EventSource(BOARD_EVENTS_URL);
+      es = source;
+      source.addEventListener('open', () => {
+        if (stopped || source !== es) return;
         failures = 0;
-        setLiveState(true);
+        streamOpen = true;
       });
-      es.addEventListener('version', (e) => {
-        if ((e as MessageEvent<string>).data !== version.current) void load();
+      source.addEventListener('version', (e) => {
+        if (stopped || source !== es) return;
+        versionSeen = true;
+        const next = (e as MessageEvent<string>).data;
+        if (next !== announced) changes += 1;
+        announced = next;
+        if (needsLoad || announced !== version) void load();
+        else setLive(streamOpen);
       });
-      es.addEventListener('error', () => {
-        setLiveState(false);
+      source.addEventListener('error', () => {
+        if (stopped || source !== es) return;
+        streamOpen = versionSeen = false;
+        setLive(false);
         // A refused stream (revoked link, server restart) is closed for good: reopen with backoff.
-        if (es && es.readyState === EventSource.CLOSED) {
-          es.close();
+        if (source.readyState === EventSource.CLOSED) {
+          source.close();
+          es = null;
           failures += 1;
           const delay = Math.min(60_000, 1000 * 2 ** Math.min(6, failures));
           timer = setTimeout(() => {
-            if (stopped) return;
-            void load();
-            open();
+            if (!stopped) open();
           }, delay);
         }
       });
@@ -102,7 +135,7 @@ function useLiveBoard(active: boolean, onGone: () => void) {
     void load();
     open();
     const poll = setInterval(() => {
-      if (!liveRef.current) void load();
+      if (!streamOpen || !versionSeen || needsLoad) void load();
     }, BOARD_POLL_MS);
     return () => {
       stopped = true;
@@ -110,7 +143,7 @@ function useLiveBoard(active: boolean, onGone: () => void) {
       clearInterval(poll);
       es?.close();
     };
-  }, [active, load]);
+  }, [active, onGone]);
   return { board, live };
 }
 
@@ -426,7 +459,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const shape = useBoardShape();
   const tick = usePageTick();
-  useFitText(heading, JSON.stringify([shape, theme.key, theme.typography, title]));
+  useFitText(heading, JSON.stringify([shape, theme.key, theme.typography, title, board.week, locale, live, board.updatedAt]));
   const at = { shape, changed: changed > 0, waiting };
   const one = studentPages(first, 1, shape);
   const two = studentPages(second, 2, shape);
