@@ -52,7 +52,10 @@ export async function encodeThemePicture(slot: PictureSlot, source: Buffer, know
   const prepared = applyRim
     ? sharp(rimmed(await decode(input.clone()), width, height), { raw: { channels: 4, width, height } })
     : input.clone();
-  const bytes = preserve ? source : await prepared.webp({ quality, alphaQuality: 100 }).toBuffer();
+  const encode = (q: number) => prepared.clone().webp({ quality: q, alphaQuality: 100 }).toBuffer();
+  let bytes = preserve ? source : await encode(quality);
+  // Encoding a compressed picture again can make it bigger: one that arrived inside the limit is not refused for that.
+  for (let less = 10; less <= 30 && source.length <= spec.maxBytes && bytes.length > spec.maxBytes; less += 10) bytes = await encode(quality - less);
   if (bytes.length > spec.maxBytes) throw new ThemePictureFault('pictureBytes');
   const pixels = await decode(bytes === source ? input : sharp(bytes, { failOn: 'warning' }));
   let left = width, right = -1, top = height, bottom = -1;

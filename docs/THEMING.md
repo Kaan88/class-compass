@@ -412,7 +412,10 @@ returned. There is no CSS, markup, font, audio file, arbitrary URL or placement 
   names, path traversal, symlinks, nested archives and encryption are refused. Every picture is decoded and
   checked against slot, critical-set, whole-theme and student-home budgets. Only compliant bytes whose
   hash matches a live theme picture on this server or artwork shipped with the app can be kept unchanged.
-  All other pictures are re-encoded without metadata, even if the WebP appears clean. An exported cutout
+  All other pictures are re-encoded without metadata, even if the WebP appears clean. A picture that fits its
+  slot's limit but grows past it when re-encoded is encoded again at lower quality. Each re-encoding loses a
+  little detail, so keep the original `.cctheme` and import that file on every server, rather than exporting
+  from one server and importing on the next. An exported cutout
   with an automatic dark-theme rim marks that file reference `rimApplied: true` to avoid adding the rim
   again; the mark does not skip any checks. Text contrast is checked against the actual pattern and
   texture. The server computes a byte lock; never write it yourself.

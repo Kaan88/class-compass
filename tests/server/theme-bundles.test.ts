@@ -19,6 +19,7 @@ import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { pruneThemeRevisions } from '../../src/server/modules/themes/assets.ts';
 import { hashThemeAsset } from '../../src/server/modules/files/themePicture.ts';
 import { BUNDLE_LIMITS } from '../../src/shared/themePackage/bundle.ts';
+import { SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
@@ -320,6 +321,27 @@ describe('S59 theme bundles', () => {
     expect(cli.status).toBe(1);
     expect(JSON.parse(cli.stdout)).toEqual(report);
     expect(cli.stderr).toBe('');
+  });
+
+  it('accepts a picture inside its byte limit that grows when it is encoded again, and still refuses one over it (D-342)', async () => {
+    const { size: { w, h }, maxBytes } = SLOTS['scene.strip'];
+    let n = 7;
+    const coarse = Buffer.from(Array.from({ length: (w / 8) * (h / 8) * 3 }, () => (n = (n * 48271) % 2147483647) % 256));
+    const cloudy = await sharp(await sharp(coarse, { raw: { width: w / 8, height: h / 8, channels: 3 } }).png().toBuffer()).resize(w, h, { fit: 'fill', kernel: 'cubic' }).png().toBuffer();
+    const good = await entries();
+    const small = await sharp(cloudy).webp({ quality: 40 }).toBuffer();
+    expect(small.length).toBeLessThan(maxBytes);
+    expect((await reencodeScene(small)).length).toBeGreaterThan(maxBytes);
+    await ok(importZip(writeBundleZip(new Map([...good, [asset, small]]))));
+    const stored = (await readBundleZip((await downloadBundle(key)).rawPayload)).get(asset)!;
+    expect(stored.equals(small)).toBe(false); // never the uploaded bytes
+    expect(stored.length).toBeLessThanOrEqual(maxBytes);
+
+    const large = await sharp(cloudy).webp({ quality: 95 }).toBuffer();
+    expect(large.length).toBeGreaterThan(maxBytes);
+    const refused = await importZip(writeBundleZip(new Map([...await entries(undefined, 'too-large'), [asset, large]])));
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details.report.errors[0]).toMatchObject({ path: 'pictures.scene.strip', params: { reason: 'pictureBytes' } });
   });
 
   it('keeps stored WebP bytes and an applied dark rim stable across bundle export and reimport', async () => {

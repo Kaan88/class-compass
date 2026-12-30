@@ -132,6 +132,8 @@ Commands (in the container prefix them with `docker compose exec -T app`; in dev
 (all else equal; more if pre-migration or manually retained copies are kept). Admin → Themes shows the
 current estimate. Unpublished imported drafts are also in full backups, unlike student avatar quarantine.
 Use a backup **including uploads** for a full restore; the database-only pre-migration snapshot has no pictures.
+To put the same theme on another server (test, then production), import the original `.cctheme` on each one:
+a server re-encodes pictures it does not know, so a chain of exports and imports loses quality at every step.
 
 ### Recover a previous theme release (S59, API only)
 

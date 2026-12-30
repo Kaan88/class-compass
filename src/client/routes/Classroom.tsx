@@ -394,7 +394,7 @@ function ClassroomScreen({
           </p>
         ) : null}
         <div>
-          <BigButton variant="primary" onPress={() => setMode(active.id, { kind: 'starting', draft: emptyStartDraft() })}>
+          <BigButton variant="primary" onPress={() => setMode(active.id, { kind: 'starting', draft: emptyStartDraft(active.timezone) })}>
             <IconPlay />
             {t('lesson.start')}
           </BigButton>

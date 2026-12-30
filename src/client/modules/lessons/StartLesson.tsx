@@ -29,10 +29,12 @@ import { initialStartValues, startStepsFor, useStartContributions, useStartWarmu
  * and one class's choices never leak into another's (LES-4).
  */
 export interface StartDraft {
+  /** The class's day these choices were begun on; on a later day the screen asks for a review (D-363). */
+  day: string;
   at: number;
   values: Record<string, unknown>;
 }
-export const emptyStartDraft = (): StartDraft => ({ at: 0, values: initialStartValues() });
+export const emptyStartDraft = (timezone: string): StartDraft => ({ day: localDate(serverNow(), timezone), at: 0, values: initialStartValues() });
 
 type T = ReturnType<typeof useI18n>['t'];
 
@@ -134,19 +136,18 @@ export function StartLessonFlow({
   const values = { ...initialStartValues(), ...draft.values };
   const setAt = (n: number) => onDraft((d) => ({ ...d, at: n }));
   const { timezone } = context;
-  const [day, setDay] = useState(() => ({ date: localDate(serverNow(), timezone), changed: false }));
+  const [today, setToday] = useState(() => localDate(serverNow(), timezone));
   const offset = useServerOffset();
   useEffect(() => {
-    const refresh = () => {
-      const date = localDate(serverNow(), timezone);
-      setDay((current) => current.date === date ? current : { date, changed: true });
-    };
+    const refresh = () => setToday(localDate(serverNow(), timezone));
     refresh();
     // Keep the attendance step current even when the roster can't refetch offline.
     const timer = setInterval(refresh, 1_000);
     return () => clearInterval(timer);
   }, [timezone, offset]);
-  const contribution = useStartContributions(context, values, day.date);
+  // Compared with the draft, not with the last render: the day can change while another class is on screen.
+  const dayChanged = today !== draft.day;
+  const contribution = useStartContributions(context, values, today);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const prefs = useLessonPrefs();
@@ -154,8 +155,8 @@ export function StartLessonFlow({
   const start = async () => {
     // Timers can lag in a sleeping tab. Refresh for review without losing the teacher's choices.
     const date = localDate(serverNow(), timezone);
-    if (date !== day.date) {
-      setDay({ date, changed: true });
+    if (date !== today) {
+      setToday(date);
       return;
     }
     // S18 (D-167): full screen needs the user gesture, so it is asked for before anything is awaited.
@@ -208,14 +209,14 @@ export function StartLessonFlow({
         <StepView
           key={step.key}
           context={context}
-          startDate={day.date}
+          startDate={today}
           value={values[step.key]}
           onChange={(update) => onDraft((d) => ({ ...d, values: { ...d.values, [step.key]: update(step.key in d.values ? d.values[step.key] : step.initial()) } }))}
         />
       ) : null}
 
       {steps.length === 0 ? <p className="cc-muted">{t('lesson.readyToStart')}</p> : null}
-      {day.changed && !starting ? <Alert>{t('lesson.startDayChanged')}</Alert> : null}
+      {dayChanged && !starting ? <Alert>{t('lesson.startDayChanged')}</Alert> : null}
       {error ? <Alert>{error}</Alert> : null}
       {starting && !error ? (
         <p role="status" className="cc-muted">

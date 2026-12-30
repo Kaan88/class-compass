@@ -42,8 +42,15 @@ function openStart(rosterDate: string, timezone = 'Europe/Istanbul') {
   qc.setQueryData(lessonPrefsKey, { fullscreen: false });
   const context = { id, classId: 'class', className: '3-A', subjectName: { en: 'English' }, timezone, modules: { attendance: true } };
   function Harness() {
-    const [draft, setDraft] = useState(emptyStartDraft);
-    return <StartLessonFlow context={context} draft={draft} onDraft={setDraft} onCancel={() => undefined} onStarted={() => undefined} onQueued={() => undefined} />;
+    // Like the classroom page: the draft outlives the start screen while another class is shown (LES-4).
+    const [draft, setDraft] = useState(() => emptyStartDraft(timezone));
+    const [shown, setShown] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setShown((s) => !s)}>Switch class</button>
+        {shown ? <StartLessonFlow context={context} draft={draft} onDraft={setDraft} onCancel={() => undefined} onStarted={() => undefined} onQueued={() => undefined} /> : null}
+      </>
+    );
   }
   render(<QueryClientProvider client={qc}><Harness /></QueryClientProvider>);
   return qc;
@@ -84,6 +91,22 @@ it('refreshes visible attendance at midnight offline without losing an explicit 
   expect(student('Ada', 'Present')).toBeTruthy();
   expect(student('Can', 'Present')).toBeTruthy();
   expect(student('Efe', 'Late')).toBeTruthy();
+  expect(screen.getByText(/A new day has started/)).toBeTruthy();
+});
+
+it('says so when the day changed while another class was on screen, and keeps the edit (LES-1, LES-4, D-363)', () => {
+  clock.mockReturnValue(midnight - 1);
+  openStart(previous);
+  fireEvent.click(student('Efe', 'Absent'));
+  press('Switch class');
+  press('Switch class');
+  expect(student('Efe', 'Late')).toBeTruthy();
+  expect(screen.queryByText(/A new day has started/)).toBeNull(); // the same day: nothing to review
+  press('Switch class');
+  clock.mockReturnValue(midnight);
+  press('Switch class');
+  expect(student('Efe', 'Late')).toBeTruthy();
+  expect(student('Ada', 'Present')).toBeTruthy();
   expect(screen.getByText(/A new day has started/)).toBeTruthy();
 });
 
