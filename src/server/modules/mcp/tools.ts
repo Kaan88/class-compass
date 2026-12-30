@@ -197,7 +197,7 @@ const ThemeReportOut = T.ThemeReport;
 export const THEME_GUIDE =
   `Guide: the resource classcompass://docs/theming; complete example packages: classcompass://themes/examples/<key> (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}), or export_theme.`;
 export const THEME_GUIDE_CHAT =
-  `Guide: read_theming_guide, one part at a time; complete example packages: its part "example" with exampleKey (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}).`;
+  `Guide: read_theming_guide, one part per call, several calls in the same reply; complete example packages: its part "example" with exampleKey (harbour, a recolour with a frame and sounds of its own; one per built-in theme: ${THEME_KEYS.join(', ')}).`;
 
 const themeSchema = handTool({
   name: 'theme_schema',

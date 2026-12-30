@@ -172,7 +172,7 @@ export function sessionGate(deps: Pick<AppDeps, 'db' | 'now'>, sessionId: string
  */
 const NEW_OR_RECOLOUR = `First decide which of two things the administrator wants. (1) A NEW THEME: this is meant whenever they ask for a new, own, different or brand new theme, or describe a mascot, a place, a story or a style. It gets its own pictures through theme_build_start. (2) A RECOLOUR of a built-in theme: only when they ask for other colours, letters or sounds on an existing theme, say they want no new pictures, or attach a package. When it is unclear, ask one short question; never deliver a recolour as a new theme. For a new theme call theme_build_status without an id first. If pictures cannot be made now, say why and ask whether they want to wait or take a recolour instead; do not switch by yourself. Design a new theme from its own idea: write every colour, the letters, shapes, frame, sounds, names and descriptions for that idea. Use an example package or export_theme only to see the format; never start from its values and adjust them. The required base only lends pictures until the build has its own: pick the nearest one, do not mention the new theme as a version of it, and take no colours, names or sounds from it. `;
 /** How a theme package is made, the same for both roles (S58b): a recolour of a built-in picture theme, sounds included. */
-const THEME_WORK = `A theme package recolours one of the built-in picture themes (${THEME_KEYS.join(', ')}): colours, letters, shapes, an optional frame and sounds are its own. In a recolour draft the scene, mascot and pictures stay those of its base. Learn the format with read_theming_guide (parts packages, palette and sound; part example shows a filled-in package) and theme_schema, and use validate_theme (and preview_theme for every contrast pair and sound cue) until there are no errors. A complete theme has its own sounds too: set root, scale, style, gain and tempo inside the safe ranges of the guide and write a few short, gentle hand-made cues in sounds.overrides (for example lessonStart, lessonEnd, timeUp). There are no sound files, and the class volume and sound switches always win. You cannot hear the sounds or see the pictures: say which cues are your own and that Preview theme plays them. Dark themes are allowed; in a recolour the base scene and mascot keep their original colours. A TILE_LEFT_OUT warning is not an error: a picture of the base is not shown because the text could not be read on it. `;
+const THEME_WORK = `A theme package recolours one of the built-in picture themes (${THEME_KEYS.join(', ')}): colours, letters, shapes, an optional frame and sounds are its own. In a recolour draft the scene, mascot and pictures stay those of its base. Learn the format with read_theming_guide (parts packages, palette and sound; part example shows a filled-in package) and theme_schema: call all of these together in one reply, and do not read a part again that you already have. Then use validate_theme (and preview_theme for every contrast pair and sound cue) until there are no errors. A complete theme has its own sounds too: set root, scale, style, gain and tempo inside the safe ranges of the guide and write a few short, gentle hand-made cues in sounds.overrides (for example lessonStart, lessonEnd, timeUp). There are no sound files, and the class volume and sound switches always win. You cannot hear the sounds or see the pictures: say which cues are your own and that Preview theme plays them. Dark themes are allowed; in a recolour the base scene and mascot keep their original colours. A TILE_LEFT_OUT warning is not an error: a picture of the base is not shown because the text could not be read on it. `;
 
 /**
  * What the assistant can do, said briefly so the model offers it (S27d, D-196): per role, including theme
@@ -253,7 +253,8 @@ class TextStream {
  * When the chat would not fit (an estimate above `ASSISTANT_TUNING.compactAtTokens`), the earlier part
  * is summarised by the model (no tools; the summary is stored as sent, pseudonyms and all) and only the
  * recent part goes on as messages. The cut is always before a teacher's message, so a tool call and its
- * result stay together.
+ * result stay together. The newest teacher's message and all work on it stay as they are, however long: a run
+ * must never lose the request it is working on.
  */
 async function maybeCompact(
   deps: AppDeps,
@@ -273,8 +274,9 @@ async function maybeCompact(
   let cutIndex = live.length;
   for (let i = live.length - 1; i >= 0; i -= 1) {
     kept += Math.ceil(live[i]!.content.length / 4) + 5;
-    if (kept > ASSISTANT_TUNING.keepRecentTokens && live[i]!.role === 'user' && i < live.length - 1) break;
-    if (live[i]!.role === 'user') cutIndex = i;
+    if (live[i]!.role !== 'user') continue;
+    if (kept > ASSISTANT_TUNING.keepRecentTokens && cutIndex < live.length) break;
+    cutIndex = i;
   }
   if (cutIndex <= 0) return chat;
   const older = live.slice(0, cutIndex);

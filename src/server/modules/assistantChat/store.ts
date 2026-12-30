@@ -11,6 +11,7 @@ import type * as C from '../../../shared/contracts/assistantChat.ts';
 import type { AssistantChangeLine } from '../../../shared/contracts/assistantChat.ts';
 import { pickText, translate } from '../../lib/i18n.ts';
 import { BUILD_PICTURES } from '../../../shared/contracts/themeBuilds.ts';
+import { themeBuildName } from '../themes/builds/service.ts';
 import type { LocalizedTextValue as LocalizedText } from '../../../shared/contracts/define.ts';
 import { DEFAULT_GOAL_OUTCOMES } from '../../../shared/contracts/goals.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -27,7 +28,6 @@ import {
   skillCategories,
   subjects,
   teachingContexts,
-  themeBuilds,
   type AssistantAttachmentJson,
   type AssistantToolCallJson,
   type HomeworkStatusJson,
@@ -401,7 +401,7 @@ export function resolveAttachmentArgs(db: Db, chatId: string, toolName: string, 
 
 /** Use the page’s picture labels; a card is not a display of tool arguments or IDs. */
 function picturePlanLines(look: CardLookup, plan: NonNullable<AssistantToolCallJson['picturePlan']>): AssistantChangeLine[] {
-  const name = plan.name ?? look.database.select({ pkg: themeBuilds.packageJson }).from(themeBuilds).where(eq(themeBuilds.id, plan.id)).get()?.pkg.name;
+  const name = plan.name ?? themeBuildName(look.database, plan.id);
   const label = (id: string) => {
     if (!BUILD_PICTURES.includes(id)) return '—';
     const sprite = /\.(\d+)$/u.exec(id);

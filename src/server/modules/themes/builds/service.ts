@@ -134,6 +134,10 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
   };
 }
 
+/** The build's name for the Assistant's card (a card never shows ids). */
+export const themeBuildName = (db: Db, id: string) =>
+  db.select({ pkg: themeBuilds.packageJson }).from(themeBuilds).where(eq(themeBuilds.id, id)).get()?.pkg.name;
+
 export function listThemeBuilds(ctx: RequestContext) {
   admin(ctx);
   const readiness = pictureReadiness(ctx);

@@ -41,8 +41,11 @@ export function withAttachment(text: string, file: { name: string; text: string 
 export const ASSISTANT_SEARCH_MAX = 100;
 /** Chats per teacher (oldest archived ones first should be deleted by the teacher; the retention job does the rest). */
 export const ASSISTANT_CHATS_MAX = 500;
-/** Rounds of model replies with tool calls in one answer before the server stops the loop. */
-export const ASSISTANT_MAX_ROUNDS = 8;
+/**
+ * Rounds of model replies with tool calls in one answer before the server stops the loop. A new theme needs about 15
+ * from a model that calls one tool per reply; going on after a stop may read the guide again (D-347).
+ */
+export const ASSISTANT_MAX_ROUNDS = 24;
 /** Tool calls the server runs from one model reply (more are refused). */
 export const ASSISTANT_MAX_CALLS_PER_ROUND = 10;
 

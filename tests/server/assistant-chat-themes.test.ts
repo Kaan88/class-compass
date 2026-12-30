@@ -35,7 +35,7 @@ import { themeBuildPath } from '../../src/shared/contracts/themeBuilds.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
 import '../../src/shared/i18n/areas/assistantChat.ts';
 import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mcp/registry.ts';
-import { ASSISTANT_ATTACHMENT_MAX_BYTES, withAttachment } from '../../src/shared/assistantChat.ts';
+import { ASSISTANT_ATTACHMENT_MAX_BYTES, ASSISTANT_MAX_ROUNDS, withAttachment } from '../../src/shared/assistantChat.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
 import { PACKAGE_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
@@ -179,6 +179,38 @@ describe('the scope rule (D-196)', () => {
     } finally {
       await setAi(s.admin, { mcpEnabled: false });
     }
+  });
+});
+
+describe('long theme work in one answer (S62, D-347)', () => {
+  const ask = async (text: string) => {
+    const chat = await ok(s.admin.post(`${API}/chats`, {}));
+    return events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text }))).runId);
+  };
+  const look = () => ({ calls: [{ name: 'theme_schema', args: {} }] });
+
+  it('a model that calls one tool per reply gets from the guide to its card without being asked again', async () => {
+    await withAssistant(async () => {
+      const part = (name: string) => () => ({ calls: [{ name: 'read_theming_guide', args: { part: name } }] });
+      const check = () => ({ calls: [{ name: 'validate_theme', args: { package: themeWith('long-work') } }] });
+      const seen = script(fake, [
+        part('packages'), part('palette'), part('sound'), look, ...Array.from({ length: 10 }, () => check),
+        () => ({ calls: [{ name: 'import_theme_draft', args: { package: themeWith('long-work') } }] }),
+      ]);
+      expect(endOf(await ask('Recolour a theme for autumn.')).end).toBe('awaiting');
+      expect(seen).toHaveLength(15);
+    });
+  });
+
+  it('a model that never stops calling tools is still stopped, and never loses the request it works on', async () => {
+    await withAssistant(async () => {
+      const seen = script(fake, [look]);
+      expect(endOf(await ask('Go on for ever.'))).toMatchObject({ end: 'complete', reason: 'ASSISTANT_MAX_ROUNDS' });
+      // Far over the size at which older messages are summarised: the running turn is not summarised away.
+      expect(seen).toHaveLength(ASSISTANT_MAX_ROUNDS);
+      for (const r of seen) expect(r.body.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual(['Go on for ever.']);
+      expect(seen.at(-1)!.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(ASSISTANT_MAX_ROUNDS - 1);
+    });
   });
 });
 
