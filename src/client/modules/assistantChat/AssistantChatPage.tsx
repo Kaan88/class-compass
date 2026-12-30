@@ -1172,9 +1172,14 @@ function ChangeCard({
       {c.state === "pending" ? (
         <>
           {c.pictureCount !== undefined ? (
-            <p style={{ margin: 0 }} data-testid="assistant-picture-cost">
-              {t(c.pictureCount === 1 ? "assistantChat.card.pictureCostOne" : "assistantChat.card.pictureCost", { count: c.pictureCount })}
-            </p>
+            <>
+              <p style={{ margin: 0 }} data-testid="assistant-picture-cost">
+                {t(c.pictureCount === 1 ? "assistantChat.card.pictureCostOne" : "assistantChat.card.pictureCost", { count: c.pictureCount })}
+              </p>
+              {c.pictureLeft ? <p style={{ margin: 0 }}>{t("themes.build.left", c.pictureLeft)}</p> : null}
+              {c.pictureLimited ? <p style={{ margin: 0 }}>{t("themes.build.over", { count: c.pictureCount })}</p> : null}
+              {c.pictureWaiting ? <p style={{ margin: 0 }}>{t("themes.build.idleFirst")}</p> : null}
+            </>
           ) : null}
           <p style={{ margin: 0 }}>{t("assistantChat.card.question")}</p>
           <div className="cc-row">

@@ -25,6 +25,7 @@ import { capabilityLines } from '../../src/server/modules/assistantChat/agent.ts
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
 import { audit } from '../../src/server/lib/audit.ts';
+import { AppError } from '../../src/server/lib/errors.ts';
 import { changeLines } from '../../src/server/modules/assistantChat/store.ts';
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
@@ -197,7 +198,7 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         const evs = await events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text: 'Make the backgrounds.' }))).runId);
         expect(endOf(evs).end).toBe('awaiting');
         const card = evs.find((e) => e.call?.id === 'make-pics');
-        expect(card.call).toMatchObject({ pictureCount: 2, state: 'pending' });
+        expect(card.call).toMatchObject({ pictureCount: 2, state: 'pending', pictureLeft: builds.b.left });
         expect(card.call.changes.find((l: { key: string }) => l.key === 'pictures').items).toEqual(['pattern', 'topBand']);
         expect(translate('en', 'assistantChat.card.pictureCost', { count: card.call.pictureCount })).toBe('2 pictures will be made. The school pays for each picture.');
         expect(translate('tr', 'assistantChat.card.pictureCost', { count: card.call.pictureCount })).toBe('2 resim oluşturulacak. Okul her resim için ücret öder.');
@@ -209,7 +210,7 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         const url = `${API}/chats/${chat.id}/messages/${card.messageId}/calls/make-pics`;
         expect((await s.teacherA.post(url, { approve: true })).status).toBe(404);
         await events(s.admin, (await ok(s.admin.post(url, { approve: true }))).runId);
-        expect(builds.make).toHaveBeenCalledExactlyOnceWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId });
+        expect(builds.make).toHaveBeenCalledExactlyOnceWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: plan.version });
         const answer = await ok(s.admin.get(`${API}/chats/${chat.id}`));
         expect(answer.messages.flatMap((m: any) => m.calls).find((c: any) => c.id === 'make-pics')).toMatchObject({ themeBuildPath: themeBuildPath(BUILD_ID) });
         const sent = JSON.stringify(lastToolResult(seen[1]!.body));
@@ -223,10 +224,21 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         const toolEnv = { app: env.app, ctx: { user } as Parameters<typeof runAssistantTool>[0]['ctx'], picturePlan: plan };
         expect((await runAssistantTool(toolEnv, tool, args, p)).isError).toBe(false);
         expect(builds.make.mock.calls.map(([req]) => req.opId)).toEqual([plan.opId, plan.opId]);
-        builds.b.version += 1;
+        builds.make.mockImplementationOnce(() => { throw new AppError('CONFLICT', 'Reload', { reason: 'BUILD_CHANGED' }); });
         const stale = await runAssistantTool(toolEnv, tool, args, p);
-        expect(stale.content).toContain('PICTURE_PLAN_CHANGED');
-        expect(builds.make).toHaveBeenCalledTimes(2);
+        expect(stale.isError).toBe(true);
+        expect(stale.content).toContain('BUILD_CHANGED');
+        expect(stale.content).toContain('No new pictures were queued.');
+        expect(builds.make).toHaveBeenLastCalledWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: plan.version });
+        const status = assistantTools('admin').find((t) => t.name === 'theme_build_status')!;
+        for (const failure of ['keyRejected', 'rateLimited', 'badModel'] as const) {
+          builds.b.pictures.find((p) => p.id === 'topBand')!.failure = failure;
+          for (const locale of ['en', 'tr'] as const) {
+            const result = await runAssistantTool({ ...toolEnv, ctx: { ...toolEnv.ctx, user: { ...user, locale } } }, status, { id: BUILD_ID }, p);
+            expect(result.isError).toBe(false);
+            expect(result.content).toContain(translate(locale, `themes.build.failure.${failure}`));
+          }
+        }
       });
     } finally {
       builds.restore();

@@ -29,11 +29,13 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string): strin
   return typeof source === 'string' ? source : source?.[info.index];
 }
 
-export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[]): ThemeDefinition {
+export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[], bandColor: string | null): ThemeDefinition {
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};
+  const mixedPoses = new Set(PICTURE_SLOTS.filter((slot) => slot.startsWith('mascot.')).map((slot) => chosen.get(slot)?.choice)).size > 1;
   const choose = (key: string) => {
+    if (mixedPoses && key.startsWith('mascot.')) return borrowedPicture(base, key);
     const picture = chosen.get(key);
     if (picture?.choice === 'own') {
       const url = ownPicture(id, picture);
@@ -52,7 +54,7 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
   }
   const custom = base.custom!;
   const { sceneEdges, derivedTokens, ...def } = base;
-  const band = chosen.get('topBand')?.choice === 'own' ? base.colors.surface : derivedTokens?.band;
+  const band = chosen.get('topBand')?.choice === 'own' ? bandColor : derivedTokens?.band;
   return {
     ...def, pictures,
     ...(sceneEdges && pictures['scene.back'] && chosen.get('scene.back')?.choice === 'base' ? { sceneEdges } : {}),

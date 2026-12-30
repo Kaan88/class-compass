@@ -225,15 +225,17 @@ A theme can come as a **picture bundle (.cctheme)** or a **recolour (.json)**. A
 
 ### Making a theme with pictures
 
-On **Admin → Themes**, start a build with a checked recolour package and describe the mascot, scene and style.
+On **Admin → Themes**, start a build, choose a base theme and describe the mascot, scene and style.
+A recolour package is optional.
 Or ask **Admin → Assistant**, for example, “Make a theme about a fox in an autumn forest.” The Assistant
 designs the colours, frame and sounds and asks before making a batch. The school pays for each picture.
 Start with the idle mascot. Use **Look at the pictures** to review it before asking for the other poses,
 the scene and the rest; the Assistant cannot see the pictures. Save as a draft on the build page.
-Preview and publish it yourself on **Admin → Themes**.
+Preview and publish it yourself on **Admin → Themes**. The build is deleted 30 days after its last change;
+a saved draft is kept separately.
 
-The school's tested picture provider receives the descriptions, the colours and, when needed, pictures
-made in the same build. It never receives names, uploads or school data. Do not put names of children,
+The school's tested picture provider receives the picture descriptions, the colours and, when needed, pictures
+made in the same build. It does not receive the theme key, name or description, uploads or school data. Do not put names of children,
 staff, classes or the school in the descriptions.
 
 **Import and publish a picture bundle**

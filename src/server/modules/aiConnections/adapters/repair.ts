@@ -59,6 +59,7 @@ const KNOWN_CODES = new Set([
   'empty_array', 'invalid_request_error', 'invalid_function_parameters', 'tool_use_failed', 'rate_limit_exceeded', 'insufficient_quota',
   // Picture requests (S60): a safety refusal (OpenRouter's moderation: `moderation_flagged`) and an unsupported size or format.
   'moderation_blocked', 'moderation_flagged', 'content_policy_violation', 'invalid_size', 'invalid_image', 'invalid_image_format',
+  'model_not_found', 'billing_hard_limit_reached', 'invalid_api_key',
 ]);
 const typeOf = (v: unknown): string | null => (typeof v === 'string' && KNOWN_TYPES.has(v) ? v : null);
 const codeOf = (v: unknown): string | null => {
@@ -78,7 +79,7 @@ const FIELD_NAMES = new Set([
   'tool_calls', 'tool_call_id', 'tool_use_id', 'tool_use', 'tool_result', 'input_schema', 'parameters', 'function_declarations', 'functionDeclarations',
   'source', 'data', 'reasoning_content', 'thought_signature', 'thoughtSignature', 'inline_data', 'inlineData',
   'reasoning', 'reasoning_effort', 'effort', 'output_config', 'thinking_config', 'thinkingConfig', 'thinking_level', 'thinkingLevel', 'thinking_budget', 'thinkingBudget',
-  'args', 'arguments', 'response', 'input', 'properties', 'required', 'items', 'schema',
+  'args', 'arguments', 'response', 'input', 'properties', 'required', 'items', 'schema', 'background',
 ]);
 /** After one of these the path can hold what the model or a person wrote (an argument's name, a response key, a schema property name): the path ends there. */
 const DATA_SEGMENTS = new Set(['args', 'arguments', 'response', 'input', 'properties']);

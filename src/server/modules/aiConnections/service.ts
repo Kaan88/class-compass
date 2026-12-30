@@ -591,6 +591,17 @@ function todayImagesOf(deps: Pick<AppDeps, 'db' | 'now'>, userId: string): numbe
   return r?.images ?? 0;
 }
 
+/** Remaining picture allowance before a build asks for confirmation. Dispatch still reserves each call. */
+export function pictureAllowance(ctx: RequestContext, used: number) {
+  const s = connectionSettings(ctx.db);
+  const user = requireUser(ctx);
+  return {
+    today: Math.max(0, s.pictureDailyLimit - todayImagesOf(ctx, user.id)),
+    month: Math.max(0, s.pictureMonthlyLimit - (s.pictureConnectionId ? monthImagesOn(ctx, s.pictureConnectionId) : 0)),
+    build: Math.max(0, s.pictureBuildLimit - used),
+  };
+}
+
 /** A theme build's own count of the pictures it already used, read inside the limit transaction (S61 counts its `theme_generations` rows). */
 export interface PictureBuild {
   used: () => number;

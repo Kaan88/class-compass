@@ -21,8 +21,8 @@ import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 vi.mock('../../src/server/modules/themes/builds/pictures.ts', () => ({
   UnusablePicture: class extends Error {},
   buildPrompt: (picture: string, pkg: ThemePackage, texts: ThemeBuild['texts'], note: string) => ({
-    prompt: [picture, pkg.name.en, pkg.description.tr, ...Object.values(texts), note].join(' / '),
-    shape: 'square', background: 'opaque', quality: 'low',
+    prompt: [picture, pkg.colors.surface, ...Object.values(texts), note].join(' / '),
+    shape: 'square', background: picture.startsWith('mascot.') ? 'transparent' : 'opaque', quality: 'low',
     references: picture === 'scene.back' ? [] : ['scene.back', 'counter.filled'],
   }),
   finishPicture: (id: string, bytes: Buffer) => sizedPicture(id, bytes),
@@ -158,7 +158,7 @@ describe('S61 theme build server', () => {
     expect(posted().at(-1)?.path).toBe('/v1/images/generations');
 
     const saved = await ok(s.admin.post(`${route(b.id)}/save`));
-    expect(saved.report.warnings).toContainEqual(expect.objectContaining({ code: 'MASCOT_FROM_BASE' }));
+    expect(saved.report.warnings).toContainEqual(expect.objectContaining({ code: 'BUILD_PARTIAL_MASCOT' }));
     expect(saved.theme).toMatchObject({ key: b.key, status: 'draft', revision: 1, publishedRevision: null });
     expect((await s.admin.get(`/api/themes/custom/${b.key}`)).status).toBe(404);
     const draft = await ok(s.admin.get(`/api/admin/themes/${b.key}`));
@@ -246,6 +246,124 @@ describe('S61 theme build server', () => {
     expect(posted()).toHaveLength(3);
   });
 
+  it('quotes the remaining allowances and refuses a stale or newly over-budget confirmation without queuing', async () => {
+    const b = await create();
+    const before = totalUsage();
+    expect(b.left).toEqual({ today: 20 - before, month: 150 - before, build: 60 });
+    const changed: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a red button' }));
+    const opId = randomUUID();
+    const stale = await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, version: b.version });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ error: { details: { reason: 'BUILD_CHANGED' } } });
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: 1 }));
+    const tooMany = await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty', 'counter.filled'], opId, version: changed.version });
+    expect(tooMany.status).toBe(409);
+    expect(tooMany.body).toMatchObject({ error: { details: { reason: 'BUILD_LIMIT_CHANGED', available: 1 } } });
+    expect(jobs(b.id)).toEqual([]);
+    expect(posted()).toEqual([]);
+    await ok(s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, version: changed.version }));
+    const finished = await complete(b.id);
+    expect(finished.left).toEqual({ today: 19 - before, month: 149 - before, build: 0 });
+    const replay = await ok(s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, version: changed.version }));
+    expect(replay.version).toBe(finished.version);
+    expect(jobs(b.id)).toHaveLength(1);
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('dispatches exactly the confirmed prompt even when an edit lands while a job is waiting', async () => {
+    const b = await create();
+    const release = holdCalls();
+    try {
+      await ok(s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty', 'counter.filled'], opId: randomUUID(), version: b.version }));
+      await vi.waitFor(() => expect(release).toHaveLength(1));
+      await ok(s.admin.patch(pic(b.id, 'counter.filled'), { note: 'a newly added copper rim' }));
+      expect(jobs(b.id)[1]?.prompt).toBe(picture(b, 'counter.filled').prompt);
+    } finally {
+      fake.override = null;
+      release.forEach((send) => send());
+    }
+    await complete(b.id);
+    expect(posted()).toHaveLength(2);
+    expect(posted()[1]?.body.prompt).toBe(picture(b, 'counter.filled').prompt);
+    expect(posted()[1]?.body.prompt).not.toContain('newly added');
+  });
+
+  it('saves again after deletion but requires explicit replacement after re-import', async () => {
+    const b = await create();
+    const save = (replace?: true) => s.admin.post(`${route(b.id)}/save`, replace ? { replace } : {});
+    const themePath = `/api/admin/themes/${b.key}`;
+    expect((await ok(save())).theme).toMatchObject({ status: 'draft', revision: 1 });
+    await ok(s.admin.req('DELETE', themePath, { confirm: b.key }));
+    expect((await ok(save())).theme).toMatchObject({ status: 'draft', revision: 2 });
+    await ok(s.admin.req('DELETE', themePath, { confirm: b.key }));
+    const name = { en: 'Replacement draft', tr: 'Yeni taslak' };
+    await ok(s.admin.post('/api/admin/themes', { source: source(b.key, { name }) }));
+    const refused = await save();
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED' } } });
+    expect((await ok(s.admin.get(themePath))).summary).toMatchObject({ revision: 3, name });
+    expect((await ok(save(true))).theme).toMatchObject({ status: 'draft', revision: 4, name: b.name });
+  });
+
+  it.each([
+    [401, 'invalid_api_key', 'keyRejected'],
+    [429, 'rate_limit_exceeded', 'rateLimited'],
+    [400, 'billing_hard_limit_reached', 'rateLimited'],
+    [404, 'model_not_found', 'badModel'],
+  ] as const)('cancels the rest of the batch on HTTP %s (%s)', async (status, code, failure) => {
+    const b = await create();
+    const before = totalUsage();
+    const privateReply = 'PRIVATE-PROVIDER-MESSAGE';
+    fake.override = (req, res) => {
+      if (!req.path.includes('/images/')) return false;
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code, message: privateReply } }));
+      return true;
+    };
+    await ok(make(b, ['mascot.idle', 'counter.empty']));
+    const finished = await complete(b.id);
+    expect(picture(finished, 'mascot.idle').failure).toBe(failure);
+    expect(picture(finished, 'counter.empty')).toMatchObject({ failure: 'cancelled', attempts: 0 });
+    expect(posted()).toHaveLength(1);
+    expect(totalUsage()).toBe(before);
+    const diagnostic = logs.map((line) => JSON.parse(line)).find((line) => line.code === 'THEME_BUILD_PROVIDER_FAILURE');
+    expect(diagnostic).toMatchObject({ httpStatus: status, model: 'gpt-image-1' });
+    expect(logs.join('')).not.toContain(privateReply);
+    expect(logs.join('')).not.toContain(TEXTS.mascot);
+  });
+
+  it.each(['success', 'second refusal', 'unreadable success'])('retries only a refused transparent option (%s)', async (outcome) => {
+    const b = await create();
+    const before = totalUsage();
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureDailyLimit: before + 1, pictureBuildLimit: 1 }));
+    fake.override = (req, res) => {
+      if (!req.path.includes('/images/')) return false;
+      if (outcome === 'unreadable success') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+        return true;
+      }
+      if (posted().length > 1 && outcome === 'success') return false;
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({
+        error: outcome === 'success' ? { message: "Unknown parameter: 'background'." }
+          : { param: 'background', code: 'unsupported_value', message: 'The selected option is not supported.' },
+      }));
+      return true;
+    };
+    await ok(make(b, ['mascot.idle']));
+    const finished = await complete(b.id);
+    const requests = posted();
+    expect(requests).toHaveLength(outcome === 'unreadable success' ? 1 : 2);
+    expect(requests[0]?.body.background).toBe('transparent');
+    if (outcome !== 'unreadable success') {
+      expect(requests[1]?.body).not.toHaveProperty('background');
+      expect(requests[1]?.body.prompt).toBe(requests[0]?.body.prompt);
+    }
+    expect(picture(finished, 'mascot.idle')).toMatchObject(outcome === 'success' ? { state: 'ready', failure: null }
+      : { state: 'failed', failure: outcome === 'second refusal' ? 'provider' : 'uncertain' });
+    const charged = outcome === 'second refusal' ? 0 : 1;
+    expect(finished.used).toBe(charged);
+    expect(totalUsage() - before).toBe(charged);
+  });
+
   it('stops the request at the build budget, but a refused call refunds both budgets and does not stop the next job', async () => {
     let b = await create();
     const before = totalUsage();
@@ -298,10 +416,11 @@ describe('S61 theme build server', () => {
         for (const [field, marker] of [['mascot', 'Zalvella Moonmark'], ['scene', 'Gralvia Staffmark'], ['style', 'Pipmere Classmark']]) {
           assertNameRefusal(await s.admin.post(PREFIX, { source: source(), texts: { ...TEXTS, [field!]: marker } }), marker!);
         }
-        for (const [field, marker] of [['name', 'Snovy Schoolmark'], ['description', 'zalvella moonmark']]) {
-          assertNameRefusal(await s.admin.post(PREFIX, { source: source(undefined, { [field!]: { en: 'Paper bay', tr: marker } }), texts: TEXTS }), marker!);
-        }
-        const b = await create(`private-bay-${Number(named)}`);
+        const key = `private-bay-${Number(named)}`;
+        const b: ThemeBuild = await ok(s.admin.post(PREFIX, { source: source(key, {
+          name: { en: 'Snovy Schoolmark', tr: 'Snovy Schoolmark' },
+          description: { en: 'Zalvella Moonmark', tr: 'zalvella moonmark' },
+        }), texts: TEXTS }));
         for (const marker of ['Zalvella', 'Staffmark', 'Fernmark', 'Pipmere Classmark', 'Snovy Schoolmark', 'Student 42']) {
           assertNameRefusal(await s.admin.patch(pic(b.id, 'counter.empty'), { note: marker }), marker);
         }
@@ -309,6 +428,8 @@ describe('S61 theme build server', () => {
         await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a little fox can dance' }));
         await ok(make(b, ['counter.empty']));
         expect(picture(await complete(b.id), 'counter.empty').state).toBe('ready');
+        expect(posted().at(-1)?.raw.toString()).not.toContain(key);
+        expect((await ok(s.admin.post(`${route(b.id)}/save`))).theme).toMatchObject({ key });
       } finally {
         await setAi(s.admin, { mcpEnabled: false, aiStudentDataAllowed: false });
       }

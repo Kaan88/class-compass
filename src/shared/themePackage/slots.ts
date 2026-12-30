@@ -81,6 +81,13 @@ export const SLOTS = {
 } as const satisfies Record<string, SlotSpec>;
 
 export type PictureSlot = keyof typeof SLOTS;
+
+/** Smallest source a theme build can fit to this slot. */
+export function buildPictureMinimum(slot: PictureSlot) {
+  const { kind, size } = SLOTS[slot];
+  const { w, h } = slot === 'scene.back' ? SLOTS['scene.strip'].size : slot === 'topBand' ? { w: size.w / 4, h: size.h } : size;
+  return { kind, w, h };
+}
 export const PICTURE_SLOTS = Object.keys(SLOTS) as PictureSlot[];
 /** Slots holding a list of pictures. */
 export const SPRITE_SLOTS = ['ambient.sprites', 'celebration.sprites'] as const satisfies readonly PictureSlot[];

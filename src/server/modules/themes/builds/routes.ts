@@ -12,11 +12,11 @@ import {
 } from './service.ts';
 
 export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
-  const stop = startThemeBuildRunner(deps, (code) => app.log.warn({ code }, 'theme build'));
+  const stop = startThemeBuildRunner(deps, (code, detail) => app.log.warn({ code, ...detail }, 'theme build'));
   app.addHook('onClose', stop);
   route(app, deps, C.listThemeBuilds, listThemeBuilds);
-  route(app, deps, C.getThemeBuild, (ctx, input, { req, reply }) => {
-    const build = getThemeBuild(ctx, input);
+  route(app, deps, C.getThemeBuild, async (ctx, input, { req, reply }) => {
+    const build = await getThemeBuild(ctx, input);
     // The view can also change without a build write (picture budget setting or a file absent after restore).
     const etag = `"${hashThemeAsset(Buffer.from(JSON.stringify(build)))}"`;
     reply.header('ETag', etag);

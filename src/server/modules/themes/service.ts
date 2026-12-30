@@ -338,6 +338,11 @@ export function themeRevision(db: Db, key: string): number | null {
   return row ? row.publishedRevision ?? row.revision : null;
 }
 
+/** Revision of the current draft/candidate, including on a published theme. */
+export function currentThemeRevision(db: Db, key: string): number | undefined {
+  return db.select({ revision: customThemes.revision }).from(customThemes).where(eq(customThemes.key, key)).get()?.revision;
+}
+
 /** Store a candidate without moving the public pointer. A concurrent replacement cannot overwrite a draft. */
 export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number, onSaved?: (theme: CustomThemeSummary) => void): CustomThemeSummary {
   const db = ctx.db;

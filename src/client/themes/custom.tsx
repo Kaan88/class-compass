@@ -154,7 +154,8 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
   }
   const outline = pkg.outline ?? base.outline;
   const { stripStrength, stripPosition, ambientPaths } = base;
-  const sceneEdges = pkg.pictures ? pkg.sceneEdges : base.sceneEdges;
+  const scene = pkg.pictures?.['scene.back'];
+  const sceneEdges = pkg.sceneEdges ?? (!pkg.pictures ? base.sceneEdges : scene && !Array.isArray(scene) && 'from' in scene ? THEMES[scene.from].sceneEdges : undefined);
   return {
     pictures,
     ...(band && pictures.topBand ? { derivedTokens: { band } } : {}),

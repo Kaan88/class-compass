@@ -226,15 +226,16 @@ Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak geleb
 
 ### Resimli tema hazırlama
 
-**Yönetim → Temalar** sayfasında denetlenmiş bir renk paketiyle başlayın; maskotu, sahneyi ve çizim tarzını anlatın.
+**Yönetim → Temalar** sayfasında bir tema çalışması başlatıp temel temayı seçin; maskotu, sahneyi ve çizim tarzını anlatın. Renk paketi eklemek isteğe bağlıdır.
 İsterseniz **Yönetim → Asistan** sayfasına “Sonbahar ormanında bir tilki teması hazırla” yazın. Asistan renkleri,
 çerçeveyi ve sesleri tasarlar; bir grup resim oluşturmadan önce onay ister. Okul her resim için ücret öder.
 Önce maskotun durduğu pozu hazırlayın. Diğer pozları, sahneyi ve kalan resimleri istemeden önce
 **Resimlere bak** bağlantısından maskotu inceleyin; Asistan resimleri göremez. Temayı hazırladığınız sayfada
 taslak olarak kaydedin. Önizleme ve yayımlama işlemlerini **Yönetim → Temalar** sayfasında kendiniz yapın.
+Tema çalışması son değişiklikten 30 gün sonra silinir; kaydedilen taslak ayrı tutulur.
 
-Okulun doğrulanmış resim sağlayıcısına açıklamalar, renkler ve gerektiğinde yalnızca bu tema için daha önce
-oluşturulan resimler gönderilir. İsimler, yüklenen dosyalar ve okul verileri gönderilmez. Açıklamalarda
+Okulun doğrulanmış resim sağlayıcısına resim tarifleri, renkler ve gerektiğinde yalnızca bu çalışmada daha önce
+oluşturulan resimler gönderilir. Tema anahtarı, adı ve açıklaması, yüklenen dosyalar ve okul verileri gönderilmez. Tariflerde
 çocukların, çalışanların, sınıfların veya okulun adlarını kullanmayın.
 
 **Resimli paketi içe aktarın ve yayımlayın**

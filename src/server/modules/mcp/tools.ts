@@ -29,6 +29,7 @@ import { FIXED_COLORS, validateThemePackage } from '../../../shared/themePackage
 import { executeCommand } from '../../lib/commands.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
+import { translate, type Locale } from '../../lib/i18n.ts';
 import { publicTheme } from '../themes/service.ts';
 import { readExample } from './resources.ts';
 import { callEndpoint, handTool, type HandTool, type ToolEnv } from './toolkit.ts';
@@ -456,16 +457,8 @@ const buildState = buildSummary.extend({
   })),
   used: z.number().int(),
   limit: z.number().int(),
+  left: B.BuildPicturesLeft,
 });
-const failureWords = {
-  blocked: 'The picture provider blocked this request.',
-  provider: 'The picture provider could not make it.',
-  budget: 'A picture limit was reached.',
-  notReady: 'The school picture connection was not ready.',
-  unusable: 'The result could not be used as a theme picture.',
-  uncertain: 'It is not known whether the provider charged. The app will not retry automatically.',
-  cancelled: 'The job was cancelled.',
-} satisfies Record<(typeof B.BUILD_FAILURES)[number], string>;
 const readinessWords = {
   noConnection: 'No school picture connection is selected.',
   notReady: 'The school picture connection is not ready.',
@@ -480,12 +473,13 @@ const summarizeBuild = (b: B.ThemeBuildSummary) => ({
   ...buildIdentity(b.id), key: b.key, name: { en: withoutAssetRefs(b.name.en), tr: withoutAssetRefs(b.name.tr) },
   ready: b.ready, working: b.working, total: b.total, savedRevision: b.savedRevision,
 });
-const describeBuild = (b: B.ThemeBuild) => ({
+const describeBuild = (b: B.ThemeBuild, locale: Locale) => ({
   ...summarizeBuild(b),
   texts: { mascot: withoutAssetRefs(b.texts.mascot), scene: withoutAssetRefs(b.texts.scene), style: withoutAssetRefs(b.texts.style) },
-  pictures: b.pictures.map(({ id, state, choice, failure }) => ({ id, state, choice, failure: failure ? failureWords[failure] : null })),
+  pictures: b.pictures.map(({ id, state, choice, failure }) => ({ id, state, choice, failure: failure ? translate(locale, `themes.build.failure.${failure}`) : null })),
   used: b.used,
   limit: b.limit,
+  left: b.left,
 });
 
 /** The only build path that may appear on a card is a successful endpoint result, not model text. */
@@ -493,13 +487,16 @@ export function themeBuildCardPath(result: unknown): string | undefined {
   const parsed = buildLink.safeParse(result);
   if (parsed.success && parsed.data.path === B.themeBuildPath(parsed.data.id)) return parsed.data.path;
 }
-const noNames = 'Never put names of children, staff, classes or the school (or student pseudonyms) in build texts. NAME_IN_PROMPT means a name or stand-in was found: remove it and use a fictional, generic description.';
+const noNames = 'Never put names of children, staff, classes or the school (or student pseudonyms) in build texts. NAME_IN_PROMPT means a name or stand-in was found: remove it and use a fictional, generic description. If an ordinary word is also somebody’s name, write it in lowercase.';
 const buildWorkflow = 'After starting, make only mascot-first. Tell the administrator you cannot see the pictures; ask them to check the mascot on the build page and wait for their feedback. Then make the other mascot poses, the scene, and the remaining groups in separate steps, checking with the administrator. Save a draft only after their review. Publishing is always a person’s click.';
 const buildErrors = {
   NAME_IN_PROMPT: noNames,
   THEME_KEY_TAKEN: 'That theme key is already used. Choose another.',
   THEME_INVALID: 'The theme package is invalid. Use validate_theme to find the problems.',
   BUILD_PICTURE_DERIVED: 'This picture is derived from another one and cannot be made on its own.',
+  BUILD_CHANGED: 'The build changed after the card was shown. No new pictures were queued. Check the page and propose a new card if requested.',
+  BUILD_LIMIT_CHANGED: 'The picture allowance changed. Check the build status and propose a new card if requested. Limits are in Admin → AI tools.',
+  THEME_REVISION_CHANGED: 'The draft changed elsewhere. Nothing was replaced. An administrator can review and confirm replacing the current draft on the build page.',
 } as const;
 
 /** Never forward provider diagnostics or endpoint error text that might quote a picture or a name. */
@@ -534,12 +531,12 @@ const themeBuildStart = handTool({
 const themeBuildStatus = handTool({
   ...buildAccess,
   name: 'theme_build_status',
-  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and limit, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. You cannot see the pictures. Do not repeatedly ask for status after queuing; tell the person it takes a while and have them open the page.',
+  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. You cannot see the pictures. Do not repeatedly ask for status after queuing; tell the person it takes a while and have them open the page.',
   readOnly: true,
   input: z.object({ id: buildId.optional() }),
   output: z.union([buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
   run: async (env, { id }) => {
-    if (id) return describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }));
+    if (id) return describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }), env.ctx.user?.locale ?? 'en');
     const { builds, notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
     return { builds: builds.map(summarizeBuild), notReady: notReady ? readinessWords[notReady] : null };
   },
@@ -576,10 +573,15 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
   const requested = 'pictures' in input ? new Set(input.pictures) : null;
   const pictures = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
     ('group' in input ? inGroup(p, input.group) : requested?.has(p.id))).map((p) => p.id);
-  const unique = [...new Set(pictures)];
-  if (!unique.length) throw new AppError('VALIDATION', 'There are no pictures to make in this selection. Pictures already queued or being made were left out.');
-  if (b.used + unique.length > b.limit) throw new AppError('VALIDATION', 'This selection exceeds the remaining build picture limit. Choose fewer pictures.');
-  return { id: input.id, pictures: unique, version: b.version, opId: newId() };
+  const waiting = !b.pictures.some((p) => p.id === 'mascot.idle' && p.sha) && pictures.some(B.needsIdleMascot);
+  const eligible = [...new Set(waiting ? pictures.filter((p) => !B.needsIdleMascot(p)) : pictures)];
+  if (!eligible.length) throw new AppError('VALIDATION', waiting
+    ? 'Make the resting mascot first. The other poses and illustrations wait until it is ready.'
+    : 'There are no pictures to make in this selection. Pictures already queued or being made were left out.');
+  const available = B.picturesAvailable(b.left);
+  if (!available) throw new AppError('VALIDATION', 'No pictures can be made now. Check the picture limits in Admin → AI tools.');
+  return { id: input.id, pictures: eligible.slice(0, available), version: b.version, opId: newId(),
+    left: b.left, limited: eligible.length > available, waiting };
 }
 
 const themeBuildMake = handTool({
@@ -595,11 +597,7 @@ const themeBuildMake = handTool({
     if (!plan || id !== plan.id || env.ctx.user?.role !== 'admin') {
       throw new AppError('FORBIDDEN', 'Making pictures requires an administrator’s paid confirmation card in the Class Compass Assistant. Open the build page or use the Assistant to make pictures.', { reason: 'PICTURE_CONFIRMATION_REQUIRED' });
     }
-    const current = await buildEndpoint(env, B.getThemeBuild, { id });
-    // Fail closed if the snapshot changed while the card was waiting. Send only the IDs on the card,
-    // with the same opId on every run. Atomic version checking at enqueue would require a contract change.
-    if (current.version !== plan.version) throw new AppError('CONFLICT', 'The build changed after the card was shown. No new pictures were queued. Check the page and propose a new card if requested.', { reason: 'PICTURE_PLAN_CHANGED' });
-    return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, { id, pictures: plan.pictures, opId: plan.opId }));
+    return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, { id, pictures: plan.pictures, opId: plan.opId, version: plan.version }));
   },
 });
 
@@ -626,7 +624,7 @@ const themeBuildSave = handTool({
   name: 'theme_build_save',
   description: 'After an administrator has reviewed the pictures, saves the build as a draft on Admin → Themes and returns its validation report. If there are problems, nothing is saved. You cannot see the pictures. Never publishes or assigns a theme; an administrator publishes on the page.',
   readOnly: false,
-  input: B.saveThemeBuild.input,
+  input: z.strictObject({ id: buildId }),
   output: buildLink.extend({ saved: z.boolean(), report: z.object({ ok: z.boolean(), errors: z.array(saveIssue), warnings: z.array(saveIssue) }) }),
   run: async (env, { id }) => {
     const { theme, report } = await buildEndpoint(env, B.saveThemeBuild, { id });

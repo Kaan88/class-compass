@@ -46,8 +46,8 @@ Assistant shows the exact count before a paid batch; the school pays for each pi
 take a while. The Assistant sees only status and the review link, never the pictures. Review them
 in **Look at the pictures**, then save a draft; publishing is always your click on **Admin → Themes**.
 
-Only the school's tested picture connection receives the build descriptions, colours and any references
-made in the same build. It never gets names, uploads or school data. Keep names of children, staff,
+Only the school's tested picture connection receives the picture descriptions, colours and any references
+made in the same build. It does not receive the theme key, name or description, uploads or school data. Keep names of children, staff,
 classes and the school out of the descriptions. External AI tools cannot approve paid picture generation.
 
 ## For administrators: switch it on

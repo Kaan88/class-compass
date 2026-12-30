@@ -13,16 +13,17 @@ import { audit } from '../../../lib/audit.ts';
 import { actorUserId, type AppDeps, type RequestContext } from '../../../lib/context.ts';
 import { newId } from '../../../lib/crypto.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../../../lib/errors.ts';
+import { isGptImageModel } from '../../aiConnections/adapters/images.ts';
 import { imageMimeOf, type ImageInput } from '../../aiConnections/adapters/types.ts';
 import { AiCallError } from '../../aiConnections/http.ts';
 import { AI_IMAGE_REFERENCES_MAX, generateImage } from '../../aiConnections/provider.ts';
-import { connectionSettings, mayHaveCharged, pictureReadiness, recordTokens, refundPictures, reservePictures } from '../../aiConnections/service.ts';
+import { connectionSettings, mayHaveCharged, pictureAllowance, pictureReadiness, recordTokens, refundPictures, reservePictures } from '../../aiConnections/service.ts';
 import { hashThemeAsset } from '../../files/themePicture.ts';
 import { hasStoredThemePicture } from '../assets.ts';
 import { validateThemeBundle } from '../bundle.ts';
-import { isStored, saveBundleDraft, validOrThrow } from '../service.ts';
+import { currentThemeRevision, isStored, saveBundleDraft, validOrThrow } from '../service.ts';
 import { buildPrompt, deriveStrip, finishPicture, UnusablePicture } from './pictures.ts';
-import { packageTexts, promptGuard } from './privacy.ts';
+import { promptGuard } from './privacy.ts';
 import { pictureExists, removeBuildDir, removeOrphanPictures, removePicture, storedPicture, workDirs, writePicture } from './storage.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
@@ -55,10 +56,12 @@ function bump(ctx: Pick<AppDeps, 'db' | 'now'>, id: string, extra: Partial<Pick<
 
 const pictureWhere = (id: string, picture: string) => and(eq(themeBuildPictures.buildId, id), eq(themeBuildPictures.picture, picture));
 const picturesOf = (db: Db, id: string) => new Map(db.select().from(themeBuildPictures).where(eq(themeBuildPictures.buildId, id)).all().map((p) => [p.picture, p]));
+const usedPictures = (db: Db, id: string) => db.select({ n: sql<number>`count(*)` }).from(themeBuildJobs)
+  .where(and(eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.refunded, false), sql`${themeBuildJobs.reservedDay} is not null`)).get()!.n;
 const activeJobs = (db: Db, id: string) => db.select({ picture: themeBuildJobs.picture }).from(themeBuildJobs)
   .where(and(eq(themeBuildJobs.buildId, id), inArray(themeBuildJobs.state, WORKING))).all();
 
-function view(ctx: RequestContext, row: Build, withPrompts: boolean): C.ThemeBuild {
+function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.ThemeBuild, 'bandColor'> {
   const { id, packageJson: pkg, textsJson: texts } = row;
   const pictures = picturesOf(ctx.db, id);
   const latest = new Map<string, { job: Job; attempts: number }>();
@@ -89,7 +92,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): C.ThemeBui
     id, key: row.key, name: pkg.name, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, savedRevision: row.savedRevision,
     ready: slots.filter((p) => p.sha !== null).length,
     working: slots.filter((p) => p.state === 'queued' || p.state === 'making').length,
-    total: slots.length, package: pkg, texts, pictures: slots, used, limit: connectionSettings(ctx.db).pictureBuildLimit,
+    total: slots.length, package: pkg, texts, pictures: slots, used, limit: connectionSettings(ctx.db).pictureBuildLimit, left: pictureAllowance(ctx, used),
   };
 }
 
@@ -103,16 +106,12 @@ export function listThemeBuilds(ctx: RequestContext) {
   return { builds, notReady: readiness.ready ? null : readiness.reason };
 }
 
-export function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.getThemeBuild>) {
+export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.getThemeBuild>): Promise<C.ThemeBuild> {
   admin(ctx);
-  return view(ctx, load(ctx, id), true);
-}
-
-function checkedPackage(source: string, guard: ReturnType<typeof promptGuard>): ThemePackage {
-  let raw: unknown;
-  try { raw = JSON.parse(source); } catch { /* the package validator reports invalid JSON */ }
-  guard(...packageTexts(raw));
-  return validOrThrow(source).pkg;
+  const build = view(ctx, load(ctx, id), true);
+  const row = picturesOf(ctx.db, id).get('topBand')!;
+  const band = storedPicture(ctx.config, id, row);
+  return { ...build, bandColor: band ? await bandGround(band) : null };
 }
 
 function assertFreeKey(db: Db, key: string) {
@@ -129,7 +128,7 @@ export function createThemeBuild(ctx: RequestContext, input: In<typeof C.createT
   admin(ctx);
   const guard = promptGuard(ctx.db);
   guard(...Object.values(input.texts));
-  const pkg = checkedPackage(input.source, guard);
+  const pkg = validOrThrow(input.source).pkg;
   const id = newId();
   tx(ctx.db, () => {
     assertFreeKey(ctx.db, pkg.key);
@@ -146,8 +145,7 @@ export function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateT
   const row = load(ctx, input.id), guard = promptGuard(ctx.db);
   const texts = input.texts ?? row.textsJson;
   guard(...Object.values(texts));
-  const pkg = input.source === undefined ? row.packageJson : checkedPackage(input.source, guard);
-  guard(...packageTexts(pkg));
+  const pkg = input.source === undefined ? row.packageJson : validOrThrow(input.source).pkg;
   tx(ctx.db, () => {
     if (pkg.key !== row.key) assertFreeKey(ctx.db, pkg.key);
     bump(ctx, row.id, { packageJson: pkg, key: pkg.key, textsJson: texts, savedRevision: pkg.key === row.key ? row.savedRevision : null });
@@ -171,18 +169,26 @@ const runners = new WeakMap<Db, () => void>();
 
 export function makeBuildPictures(ctx: RequestContext, input: In<typeof C.makeBuildPictures>) {
   const requestedBy = admin(ctx);
-  const build = load(ctx, input.id);
   const requested = [...new Set(input.pictures)];
   tx(ctx.db, () => {
+    const build = load(ctx, input.id);
     const repeated = ctx.db.select({ buildId: themeBuildJobs.buildId }).from(themeBuildJobs).where(eq(themeBuildJobs.opId, input.opId)).get();
     if (repeated?.buildId === build.id) return;
     if (repeated) throw conflict('This operation id has already been used');
+    if (input.version !== undefined && input.version !== build.version) throw conflict('Reload the build before making pictures', { reason: 'BUILD_CHANGED' });
     if (requested.some((p) => C.DERIVED_PICTURES.includes(p))) throw invalid('This picture is cut from the scene', { reason: 'BUILD_PICTURE_DERIVED' });
     const busy = new Set(activeJobs(ctx.db, build.id).map((j) => j.picture));
     const pictures = picturesOf(ctx.db, build.id);
     const guard = promptGuard(ctx.db);
-    guard(...Object.values(build.textsJson), ...packageTexts(build.packageJson));
+    guard(...Object.values(build.textsJson));
     const queued = requested.filter((p) => !busy.has(p));
+    // A confirmed request quotes a count. If another build or a settings edit consumed its allowance,
+    // don't silently buy only part of it. Unversioned callers still have per-call reservation checks.
+    if (input.version !== undefined && queued.length) {
+      const available = C.picturesAvailable(pictureAllowance(ctx, usedPictures(ctx.db, build.id)));
+      if (queued.length > available) throw conflict('Review the new picture allowance before making pictures', { reason: 'BUILD_LIMIT_CHANGED', available });
+    }
+    const prompts = new Map<string, string>();
     for (const picture of queued) {
       const { note } = pictures.get(picture)!;
       guard(note);
@@ -191,9 +197,10 @@ export function makeBuildPictures(ctx: RequestContext, input: In<typeof C.makeBu
         throw invalid('The picture prompt could not be prepared', { reason: 'BUILD_PICTURE_UNUSABLE' });
       }
       guard(prompt);
+      prompts.set(picture, prompt);
     }
     ctx.db.insert(themeBuildJobs).values(requested.map((picture, i) => ({
-      buildId: build.id, picture, requestedBy, requestId: input.opId, opId: i === 0 ? input.opId : null, state: busy.has(picture) ? 'skipped' as const : 'queued' as const,
+      buildId: build.id, picture, requestedBy, requestId: input.opId, opId: i === 0 ? input.opId : null, prompt: prompts.get(picture), state: busy.has(picture) ? 'skipped' as const : 'queued' as const,
     }))).run();
     bump(ctx, build.id);
     logChange(ctx, build.id, 'make', { count: queued.length, pictures: queued });
@@ -328,20 +335,46 @@ async function buildBundle(ctx: RequestContext, build: Build) {
   }
   const band = contents.get(pictureFile('topBand'));
   const manifest: ThemePackage = { ...pkg, version: 2, pictures, ...(band ? { bandColor: await bandGround(band) } : {}) };
-  contents.set('theme.json', Buffer.from(JSON.stringify(manifest)));
-  return { contents, origins, fallbackMascot };
+  const partialMascot = fallbackMascot && poses.some((p) => choices.get(p)?.choice === 'own');
+  return { manifest, contents, origins, fallbackMascot, partialMascot };
 }
 
 export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.saveThemeBuild>): Promise<z.infer<typeof C.saveThemeBuild.output>> {
   admin(ctx);
   const build = load(ctx, input.id);
-  promptGuard(ctx.db)(...packageTexts(build.packageJson));
-  const { contents, origins, fallbackMascot } = await buildBundle(ctx, build);
-  const { pkg, report, assets } = await validateThemeBundle(contents, (sha) => hasStoredThemePicture(ctx.db, sha));
-  if (fallbackMascot) report.warnings.push({ code: 'MASCOT_FROM_BASE', path: 'pictures', message: 'All five mascot poses come from the base theme unless all five have their own pictures.' });
+  const { manifest, contents, origins, fallbackMascot, partialMascot } = await buildBundle(ctx, build);
+  const warnings: Awaited<ReturnType<typeof validateThemeBundle>>['report']['warnings'] = [];
+  const validate = () => {
+    contents.set('theme.json', Buffer.from(JSON.stringify(manifest)));
+    return validateThemeBundle(contents, (sha) => hasStoredThemePicture(ctx.db, sha));
+  };
+  let checked = await validate();
+  // Only the build's own three ground pictures may be dropped. Imported bundles remain strict.
+  for (const slot of ['topBand', 'pattern', 'texture'] as const) {
+    const entry = manifest.pictures?.[slot];
+    if (!entry || Array.isArray(entry) || !('file' in entry)) continue;
+    const contrast = slot === 'topBand'
+      ? checked.report.errors.some((e) => e.code === 'CONTRAST' && e.path === 'bandColor')
+      : checked.report.errors.some((e) => e.code === 'BUNDLE' && e.params?.reason === 'pictureContrast' && e.path === `pictures.${slot}`);
+    if (!contrast) continue;
+    contents.delete(entry.file);
+    if (slot === 'topBand') {
+      manifest.pictures!.topBand = { from: manifest.base };
+      delete manifest.bandColor;
+    } else delete manifest.pictures![slot];
+    const name = slot === 'pattern' ? 'page pattern' : slot === 'texture' ? 'card texture' : 'top bar picture';
+    warnings.push({ code: 'BUILD_GROUND_LEFT_OUT', path: `pictures.${slot}`, params: { slot },
+      message: `The build’s ${name} was left out because text was hard to read on it.` });
+    checked = await validate();
+  }
+  const { pkg, report, assets } = checked;
+  report.warnings.push(...warnings);
+  if (fallbackMascot) report.warnings.push({ code: partialMascot ? 'BUILD_PARTIAL_MASCOT' : 'MASCOT_FROM_BASE', path: 'pictures', message: 'The base mascot is used for all five poses. To use your own mascot, choose your own pictures for all five.' });
   if (!pkg || !report.ok) return { theme: null, report };
   if (load(ctx, input.id).version !== build.version) throw conflict('Reload the build before saving', { reason: 'BUILD_CHANGED' });
-  const theme = saveBundleDraft(ctx, pkg, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), build.savedRevision ?? undefined, (saved) => {
+  const current = currentThemeRevision(ctx.db, pkg.key);
+  const expected = current === undefined || input.replace ? current : build.savedRevision ?? undefined;
+  const theme = saveBundleDraft(ctx, pkg, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), expected, (saved) => {
     bump(ctx, build.id, { savedRevision: saved.revision });
     logChange(ctx, build.id, 'save', { revision: saved.revision });
   });
@@ -373,17 +406,26 @@ export function purgeThemeBuilds(ctx: Pick<AppDeps, 'db' | 'config' | 'now'>) {
 
 function failJob(ctx: AppDeps, job: Job, failure: Failure) {
   ctx.db.update(themeBuildJobs).set({ state: 'failed', failure }).where(eq(themeBuildJobs.seq, job.seq)).run();
-  if (failure === 'budget' || failure === 'notReady') cancelQueued(ctx.db, job.buildId, job.requestId);
+  if (['budget', 'notReady', 'keyRejected', 'rateLimited', 'badModel'].includes(failure)) cancelQueued(ctx.db, job.buildId, job.requestId);
   bump(ctx, job.buildId);
 }
 
 function callFailure(error: unknown): Failure {
-  if (error instanceof AiCallError && error.failure === 'BLOCKED') return 'blocked';
-  if (error instanceof AiCallError && error.detail === 'NOT_AN_IMAGE' && error.sent) return 'unusable';
+  if (error instanceof AiCallError) {
+    const codes = (error.providerHint ?? '').split(' ');
+    if (error.failure === 'BLOCKED') return 'blocked';
+    if (error.failure === 'KEY_REJECTED' || codes.includes('invalid_api_key')) return 'keyRejected';
+    if (error.failure === 'RATE_LIMITED' || error.httpStatus === 402 ||
+        codes.some((c) => ['billing_hard_limit_reached', 'insufficient_quota', 'rate_limit_exceeded'].includes(c))) return 'rateLimited';
+    if (error.failure === 'MODEL_NOT_FOUND' || codes.includes('model_not_found')) return 'badModel';
+    if (error.detail === 'NOT_AN_IMAGE' && error.sent) return 'unusable';
+  }
   return mayHaveCharged(error) ? 'uncertain' : 'provider';
 }
 
-async function runJob(deps: AppDeps, job: Job, signal: AbortSignal) {
+type PictureDiagnostic = Pick<AiCallError, 'failure' | 'detail' | 'httpStatus' | 'providerHint'> & { model: string };
+
+async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry: PictureDiagnostic) => void) {
   const { db } = deps;
   const user = job.requestedBy ? db.select().from(users).where(eq(users.id, job.requestedBy)).get() : null;
   if (!user || user.role !== 'admin' || user.disabledAt !== null) {
@@ -394,12 +436,10 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal) {
   const build = load(ctx, job.buildId);
   const pictures = picturesOf(db, build.id);
   const note = pictures.get(job.picture)!.note;
-  const guard = promptGuard(db);
   const plan = buildPrompt(job.picture, build.packageJson, build.textsJson, note);
-  try {
-    guard(...Object.values(build.textsJson), ...packageTexts(build.packageJson), note, plan.prompt);
-  } catch {
-    tx(db, () => failJob(ctx, job, 'blocked'));
+  const prompt = job.prompt;
+  if (prompt === null) {
+    tx(db, () => failJob(ctx, job, 'unusable'));
     return;
   }
   const references: ImageInput[] = [];
@@ -410,38 +450,58 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal) {
     const bytes = storedPicture(ctx.config, build.id, p);
     if (bytes) references.push({ bytes, mimeType: 'image/webp' });
   }
-  let reserved;
-  try {
-    reserved = tx(db, () => {
-      const reservation = reservePictures(ctx, { build: { used: () => db.select({ n: sql<number>`count(*)` }).from(themeBuildJobs)
-        .where(and(eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.refunded, false), sql`${themeBuildJobs.reservedDay} is not null`)).get()!.n } });
-      db.update(themeBuildJobs).set({ state: 'making', model: reservation.model, prompt: plan.prompt, reservedDay: reservation.day }).where(eq(themeBuildJobs.seq, job.seq)).run();
-      bump(ctx, build.id);
-      return reservation;
-    });
-  } catch (error) {
-    if (!(error instanceof AppError)) throw error;
-    tx(db, () => failJob(ctx, job, error.code === 'RATE_LIMITED' ? 'budget' : 'notReady'));
-    return;
-  }
-  const { row, model, day } = reserved;
+  let background = plan.background;
   let image;
-  try {
-    image = await generateImage(ctx, {
-      connection: row, model, prompt: plan.prompt, shape: plan.shape, background: plan.background, quality: plan.quality, signal,
-      references: row.modelsJson.find((m) => m.name === model)?.imageReference === true ? references : [],
-    });
-  } catch (error) {
-    tx(db, () => {
-      if (!mayHaveCharged(error)) {
-        refundPictures(ctx, row.id, user.id, day);
-        db.update(themeBuildJobs).set({ refunded: true }).where(eq(themeBuildJobs.seq, job.seq)).run();
+  let reserved: ReturnType<typeof reservePictures>;
+  for (;;) {
+    try {
+      promptGuard(db)(prompt);
+    } catch {
+      tx(db, () => failJob(ctx, job, 'blocked'));
+      return;
+    }
+    try {
+      reserved = tx(db, () => {
+        const reservation = reservePictures(ctx, { build: { used: () => usedPictures(db, build.id) } });
+        db.update(themeBuildJobs).set({ state: 'making', model: reservation.model, reservedDay: reservation.day, refunded: false }).where(eq(themeBuildJobs.seq, job.seq)).run();
+        bump(ctx, build.id);
+        return reservation;
+      });
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      tx(db, () => failJob(ctx, job, error.code === 'RATE_LIMITED' ? 'budget' : 'notReady'));
+      return;
+    }
+    const { row, model, day } = reserved;
+    try {
+      image = await generateImage(ctx, {
+        connection: row, model, prompt, shape: plan.shape, background, quality: plan.quality, signal,
+        references: row.modelsJson.find((m) => m.name === model)?.imageReference === true ? references : [],
+      });
+      break;
+    } catch (error) {
+      if (error instanceof AiCallError) {
+        const { failure, detail, httpStatus, providerHint } = error;
+        log({ failure, detail, httpStatus, providerHint, model });
       }
-      failJob(ctx, job, callFailure(error));
-    });
-    return;
+      const failure = callFailure(error);
+      const retry = failure === 'provider' && background === 'transparent' && !signal.aborted &&
+        (row.type === 'openai' || row.type === 'openaiCompatible') && isGptImageModel(model) &&
+        error instanceof AiCallError && error.httpStatus === 400 && !mayHaveCharged(error) && error.providerHint?.split(' ').includes('background') &&
+        user.id === db.select({ id: users.id }).from(users).where(and(eq(users.id, user.id), eq(users.role, 'admin'), sql`${users.disabledAt} is null`)).get()?.id &&
+        db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get();
+      tx(db, () => {
+        if (!mayHaveCharged(error)) {
+          refundPictures(ctx, row.id, user.id, day);
+          db.update(themeBuildJobs).set({ refunded: true }).where(eq(themeBuildJobs.seq, job.seq)).run();
+        }
+        if (!retry) failJob(ctx, job, failure);
+      });
+      if (!retry) return;
+      background = 'opaque'; // Not sent by the adapter. Keep the confirmed prompt, including its plain-ground fallback.
+    }
   }
-  if (image.inputTokens !== null || image.outputTokens !== null) recordTokens(ctx, row.id, user.id, { inputTokens: image.inputTokens ?? 0, outputTokens: image.outputTokens ?? 0 });
+  if (image.inputTokens !== null || image.outputTokens !== null) recordTokens(ctx, reserved.row.id, user.id, { inputTokens: image.inputTokens ?? 0, outputTokens: image.outputTokens ?? 0 });
   if (!db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get()) return;
   let output: Output[];
   try { output = await finish(ctx, build.id, job.picture, image.bytes, 'generated'); } catch {
@@ -454,7 +514,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal) {
 }
 
 /** One process owns the DB. Interrupted reservations stay charged and are never dispatched again. */
-export function startThemeBuildRunner(deps: AppDeps, report: (code: string) => void) {
+export function startThemeBuildRunner(deps: AppDeps, report: (code: string, detail?: PictureDiagnostic) => void) {
   const { db } = deps;
   const recover = (restart: boolean) => tx(db, () => {
     const interrupted = db.select().from(themeBuildJobs).where(restart ? inArray(themeBuildJobs.state, WORKING) : eq(themeBuildJobs.state, 'queued')).all();
@@ -477,7 +537,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string) => v
           const job = db.select().from(themeBuildJobs).where(and(eq(themeBuildJobs.state, 'queued'),
             blocked.length ? notInArray(themeBuildJobs.buildId, blocked) : undefined)).orderBy(themeBuildJobs.seq).get();
           if (!job) break;
-          const task = runJob(deps, job, abort.signal).catch(() => {
+          const task = runJob(deps, job, abort.signal, (detail) => report('THEME_BUILD_PROVIDER_FAILURE', detail)).catch(() => {
             report('THEME_BUILD_JOB_FAILED');
             try { tx(db, () => failJob(deps, job, 'provider')); } catch { report('THEME_BUILD_STATE_FAILED'); }
           }).finally(() => { running.delete(job.buildId); wake(); });

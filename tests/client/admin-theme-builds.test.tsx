@@ -47,7 +47,8 @@ const picture = (id: string, extra: Partial<Build.BuildPicture> = {}): Build.Bui
 });
 const work = (extra: Partial<Build.ThemeBuild> = {}): Build.ThemeBuild => ({
   id, key, name, ready: 0, total: Build.BUILD_PICTURES.length, working: 0, version: 1, savedRevision: null,
-  createdAt: 0, updatedAt: 0, package: pkg, texts, pictures: Build.BUILD_PICTURES.map((id) => picture(id)), used: 0, limit: 60, ...extra,
+  createdAt: 0, updatedAt: 0, package: pkg, texts, pictures: Build.BUILD_PICTURES.map((id) => picture(id)), used: 0, limit: 60,
+  left: { today: 20, month: 150, build: 60 }, bandColor: null, ...extra,
 });
 const warning = { code: 'SILENT' as const, path: '', message: '' };
 const ok = { ok: true, key, errors: [], warnings: [warning], stats: { bytes: 100 } };
@@ -225,6 +226,83 @@ describe('Admin theme builds', () => {
     const third = uses(Build.makeBuildPictures)[2]?.[1];
     expect(third.pictures).toEqual(['mascot.cheer', 'mascot.thinking', 'mascot.celebrate', 'mascot.sleepy']);
     expect(third.opId).not.toBe(first.opId);
+  });
+
+  it('offers only the remaining allowance and holds illustrations and other poses until idle is ready', async () => {
+    build = work({ left: { today: 7, month: 3, build: 10 } });
+    api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [build], notReady } : build);
+    await detail();
+    expect(screen.getByText('Pictures left: 7 today, 3 this month, 10 in this build.')).toBeTruthy();
+    click(makeAll());
+    const confirm = await dialog();
+    expect(confirm.getByText('Only 3 can be made now. Change the picture limits in Admin → AI tools.')).toBeTruthy();
+    expect(confirm.getByText(label('themes.build.idleFirst'))).toBeTruthy();
+    await acceptMake();
+    expect(uses(Build.makeBuildPictures)[0]?.[1]).toMatchObject({
+      version: 1,
+      pictures: ['mascot.idle', 'scene.back', 'pattern'],
+    });
+  });
+
+  it('refreshes a stale confirmation and submits the new version only after a second confirmation', async () => {
+    api.mockImplementation(async (ep) => {
+      if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
+      if (ep === Build.makeBuildPictures && uses(Build.makeBuildPictures).length === 1) {
+        build = work({ version: 2 });
+        throw new ApiError(409, 'CONFLICT', 'Build changed', { reason: 'BUILD_CHANGED' });
+      }
+      return build;
+    });
+    await detail();
+    click(makeAll());
+    await acceptMake();
+    expect(await screen.findByText(label('themes.build.error.BUILD_CHANGED'))).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(uses(Build.getThemeBuild)).toHaveLength(2);
+    const first = uses(Build.makeBuildPictures)[0]?.[1];
+    expect(first.version).toBe(1);
+    expect(uses(Build.makeBuildPictures)).toHaveLength(1);
+    click(makeAll());
+    await acceptMake();
+    expect(uses(Build.makeBuildPictures)[1]?.[1]).toMatchObject({ version: 2 });
+    expect(uses(Build.makeBuildPictures)[1]?.[1].opId).not.toBe(first.opId);
+  });
+
+  it('warns about a partial mascot and previews the base poses, scene edges and own top bar colour', async () => {
+    const football = THEMES.football;
+    const packageWithBase = { ...packageFromDefinition(football, { key, copyOf: (l) => name[l] }), key };
+    build = work({ package: packageWithBase, bandColor: '#faf0de', pictures: Build.BUILD_PICTURES.map((id) =>
+      id === 'mascot.idle' || id === 'topBand' ? picture(id, { state: 'ready', choice: 'own', sha }) : picture(id)) });
+    await detail();
+    expect(screen.getByText(label('themes.issue.BUILD_PARTIAL_MASCOT'))).toBeTruthy();
+    const preview = getCustomTheme(`cc-preview--${key}`)!;
+    expect(preview.pictures['mascot.idle']).toBe(football.pictures['mascot.idle']);
+    expect(preview.pictures['mascot.cheer']).toBe(football.pictures['mascot.cheer']);
+    expect(football.sceneEdges).toBeDefined();
+    expect(preview.sceneEdges).toEqual(football.sceneEdges);
+    expect(preview.derivedTokens?.band).toBe('#faf0de');
+    expect(definitionFromPackage({ ...packageWithBase, pictures: { 'scene.back': { from: 'football' } } }, 'preview')?.sceneEdges)
+      .toEqual(football.sceneEdges);
+  });
+
+  it('only sends replace after the administrator confirms the changed draft', async () => {
+    api.mockImplementation(async (ep, input) => {
+      if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
+      if (ep === Build.saveThemeBuild) {
+        if (!input.replace) throw new ApiError(409, 'CONFLICT', 'Draft changed', { reason: 'THEME_REVISION_CHANGED' });
+        return { theme: draft, report: ok };
+      }
+      return build;
+    });
+    await detail();
+    click(screen.getByRole('button', { name: label('themes.import.saveDraft') }));
+    const confirm = await dialog();
+    expect(confirm.getByText(label('themes.build.error.THEME_REVISION_CHANGED'))).toBeTruthy();
+    expect(uses(Build.saveThemeBuild)[0]?.[1]).toEqual({ id });
+    expect(uses(Build.saveThemeBuild)).toHaveLength(1);
+    click(confirm.getByRole('button', { name: label('themes.build.replace') }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(key, ok));
+    expect(uses(Build.saveThemeBuild)[1]?.[1]).toEqual({ id, replace: true });
   });
 
   it('polls every three seconds only while visible and working, then stops', async () => {

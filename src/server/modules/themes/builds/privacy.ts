@@ -1,5 +1,4 @@
 import { PSEUDONYM_TEXT } from '../../../../shared/assistantChat.ts';
-import type { ThemePackage } from '../../../../shared/themePackage/schema.ts';
 import type { Db } from '../../../db/client.ts';
 import { classes, students, users } from '../../../db/schema.ts';
 import { invalid } from '../../../lib/errors.ts';
@@ -46,14 +45,4 @@ export function promptGuard(db: Db) {
       }
     }
   };
-}
-
-/** The only free text in a valid recolour package (plus the key). Also checks these fields before
- * validation, so even an invalid package cannot quote a refused name in its validation report.
- */
-export function packageTexts(pkg: unknown): string[] {
-  if (!pkg || typeof pkg !== 'object') return [];
-  const { key, name, description } = pkg as Partial<ThemePackage>;
-  const labels = (value: unknown) => value && typeof value === 'object' ? Object.values(value) : [value];
-  return [key, ...labels(name), ...labels(description)].filter((v): v is string => typeof v === 'string');
 }

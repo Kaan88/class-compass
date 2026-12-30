@@ -5,6 +5,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { v7 as uuidv7 } from 'uuid';
 import * as Build from '../../../shared/contracts/themeBuilds.ts';
 import type { ThemeReportDto } from '../../../shared/contracts/themes.ts';
+import { buildPictureMinimum } from '../../../shared/themePackage/slots.ts';
+import { reasonOf } from '../../lib/errors.ts';
 import '../../../shared/i18n/areas/aiConnections.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
 import { ApiError, call, upload } from '../../lib/api.ts';
@@ -93,6 +95,7 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
   return (
     <div className="cc-card cc-stack">
       <h2 id="theme-build-heading" className="cc-h2" ref={heading} tabIndex={-1}>{t('themes.build.heading')}</h2>
+      <p>{t('themes.build.retention')}</p>
       {reason ? <ReadinessNotice reason={reason} /> : null}
       {error ? <Alert>{error}</Alert> : null}
       {list?.length ? <ul className="cc-stack">
@@ -183,15 +186,15 @@ function BuildDetail({ id, reason, canMake, onSaved, children }: {
   );
 }
 
-type MakePlan = { source: string; opId: string; pictures: Build.BuildPicture[]; idleFirst: boolean };
+type MakePlan = { source: string; opId: string; pictures: Build.BuildPicture[]; idleFirst: boolean; version: number; left: Build.BuildPicturesLeft; limited: boolean };
 
 function planPictures(build: Build.ThemeBuild, candidates: Build.BuildPicture[]) {
   let pictures = candidates.filter((p) => Build.BUILD_PICTURES.includes(p.id) && !isDerived(p.id) && !isWorking(p));
   const idle = build.pictures.find((p) => p.id === IDLE);
-  const idleFirst = !idle?.sha && pictures.some((p) => isMascot(p.id) && p.id !== IDLE);
+  const idleFirst = !idle?.sha && pictures.some((p) => Build.needsIdleMascot(p.id));
   if (idleFirst) {
-    pictures = pictures.filter((p) => !isMascot(p.id));
-    if (idle && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
+    pictures = pictures.filter((p) => !Build.needsIdleMascot(p.id));
+    if (idle && !pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
   }
   return { pictures, idleFirst };
 }
@@ -219,12 +222,16 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [report, setReport] = useState<ThemeReportDto | null>(null);
+  const [replace, setReplace] = useState(false);
   const [plan, setPlan] = useState<MakePlan | null>(null);
   const [retry, setRetry] = useState<MakePlan | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [idleRequested, setIdleRequested] = useState(false);
   const base = useMemo(() => buildBase(build.package), [build.package]);
-  const preview = useMemo(() => base ? buildPreview(base, id, build.pictures) : null, [base, id, build.pictures]);
+  const preview = useMemo(() => base ? buildPreview(base, id, build.pictures, build.bandColor) : null, [base, id, build.pictures, build.bandColor]);
+  const ownPoses = build.pictures.filter((p) => isMascot(p.id) && p.choice === 'own' && p.sha).length;
+  const partialMascot = ownPoses > 0 && ownPoses < build.pictures.filter((p) => isMascot(p.id)).length;
+  const available = Build.picturesAvailable(build.left);
 
   const run = async (action: () => Promise<void>, onError = (err: unknown) => setError(buildError(t, err))) => {
     if (locked.current) return;
@@ -247,28 +254,29 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
     });
 
   const makeDisabled = (source: string, candidates: Build.BuildPicture[]) =>
-    busy || !canMake || dirty || (retry ? retry.source !== source : !planPictures(build, candidates).pictures.length);
+    busy || !canMake || dirty || (retry ? retry.source !== source : (available === 0 || !planPictures(build, candidates).pictures.length));
   const ask = (source: string, candidates: Build.BuildPicture[]) => {
     if (makeDisabled(source, candidates)) return;
     if (retry) {
       setPlan(retry);
       return;
     }
-    setPlan({ source, opId: uuidv7(), ...planPictures(build, candidates) });
+    const { pictures, idleFirst } = planPictures(build, candidates);
+    setPlan({ source, opId: uuidv7(), pictures: pictures.slice(0, available), idleFirst,
+      version: build.version, left: build.left, limited: pictures.length > available });
   };
   const confirm = () => {
     if (locked.current || !plan || !canMake || dirty) return;
     const request = plan;
-    if (!retry && request.pictures.some((p) => {
-      const current = build.pictures.find((entry) => entry.id === p.id);
-      return !current || isWorking(current) || current.sha !== p.sha || current.prompt !== p.prompt;
-    })) {
-      setError(t('themes.build.changed'));
-      setPlan(null);
-      return;
-    }
     void run(async () => {
-      setBuild(await call(Build.makeBuildPictures, { id, pictures: request.pictures.map((p) => p.id), opId: request.opId }));
+      try {
+        setBuild(await call(Build.makeBuildPictures, { id, pictures: request.pictures.map((p) => p.id), opId: request.opId, version: request.version }));
+      } catch (error) {
+        if (reasonOf(error) === 'BUILD_CHANGED' || reasonOf(error) === 'BUILD_LIMIT_CHANGED') {
+          try { setBuild(await call(Build.getThemeBuild, { id })); } catch { /* Keep the original error. */ }
+        }
+        throw error;
+      }
       setRetry(null);
       if (request.pictures.some((p) => p.id === IDLE)) setIdleRequested(true);
     }, (err) => {
@@ -277,16 +285,21 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
       setError(buildError(t, err));
     }).finally(() => setPlan(null));
   };
-  const saveDraft = () => run(async () => {
+  const saveDraft = (replaceCurrent = false) => run(async () => {
     setReport(null);
-    const result = await call(Build.saveThemeBuild, { id });
+    setReplace(false);
+    const result = await call(Build.saveThemeBuild, { id, ...(replaceCurrent ? { replace: true as const } : {}) });
     if (result.theme) onSaved(result.theme.key, result.report);
     else setReport(result.report);
+  }, (err) => {
+    if (reasonOf(err) === 'THEME_REVISION_CHANGED') setReplace(true);
+    else setError(buildError(t, err));
   });
 
   return (
     <>
       <h1 id="theme-build-heading" ref={heading} tabIndex={-1} className="cc-h1">{pickText(build.name, locale)}</h1>
+      <p>{t('themes.build.retention')}</p>
       {reason ? <ReadinessNotice reason={reason} /> : null}
       <form className="cc-card cc-stack" onSubmit={(e) => {
         e.preventDefault();
@@ -307,7 +320,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
       <div className="cc-card cc-stack">
         <div role="status">
           <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
-          <p>{t('themes.build.budget', { used: build.used, limit: build.limit })}</p>
+          <p>{t('themes.build.left', build.left)}</p>
+          {!available ? <p>{t('themes.build.zero')}</p> : null}
           {build.working ? <p>{t('themes.build.working', { count: build.working })}</p> : null}
           {saved ? <p>{saved}</p> : null}
         </div>
@@ -341,8 +355,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
         return (
           <section key={group} className="cc-stack" aria-labelledby={`theme-build-${group}`}>
             <h2 id={`theme-build-${group}`} className="cc-h2">{label}</h2>
-            {group === 'mascot' && (!items.find((p) => p.id === IDLE)?.sha || idleRequested)
-              ? <p role="status">{t(items.find((p) => p.id === IDLE)?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
+            {(group === 'mascot' || group === 'illustrations') && (!build.pictures.find((p) => p.id === IDLE)?.sha || (group === 'mascot' && idleRequested))
+              ? <p role="status">{t(build.pictures.find((p) => p.id === IDLE)?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
             <div><Button aria-disabled={makeDisabled(group, candidates)}
               onPress={() => ask(group, candidates)}>{t('themes.build.makeGroup', { group: label })}</Button></div>
             <div className="cc-theme-build-grid">
@@ -393,12 +407,15 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
         );
       })}
       <div className="cc-stack" id="theme-build-preview" tabIndex={-1}>
+        {partialMascot ? <p>{t('themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
         <BuildPreview definition={preview} />
       </div>
       <Modal isOpen={plan !== null} onOpenChange={(open) => { if (!open && !locked.current) setPlan(null); }}
         title={t('themes.build.confirm')} dismissable={!busy}>
         {plan ? <div className="cc-stack">
           <p>{t('themes.build.cost', { count: plan.pictures.length })}</p>
+          <p>{t('themes.build.left', plan.left)}</p>
+          {plan.limited ? <p>{t('themes.build.over', { count: plan.pictures.length })}</p> : null}
           {retry ? <p>{t('themes.build.retryCost')}</p> : null}
           {plan.idleFirst ? <p>{t('themes.build.idleFirst')}</p> : null}
           <details className="cc-theme-build-prompt">
@@ -416,7 +433,14 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
           </DialogActions>
         </div> : null}
       </Modal>
-      {uploading ? <PictureUpload key={uploading} name={pictureName(t, uploading)} busy={busy}
+      <Modal isOpen={replace} onOpenChange={setReplace} title={t('themes.build.replace')}>
+        <p>{t('themes.build.error.THEME_REVISION_CHANGED')}</p>
+        <DialogActions>
+          <Button autoFocus onPress={() => setReplace(false)}>{t('common.cancel')}</Button>
+          <Button variant="danger" onPress={() => void saveDraft(true)}>{t('themes.build.replace')}</Button>
+        </DialogActions>
+      </Modal>
+      {uploading ? <PictureUpload key={uploading} picture={uploading} name={pictureName(t, uploading)} busy={busy}
         onClose={() => setUploading(null)} onUpload={(file, onError) => run(async () => {
           setBuild(await upload(Build.uploadBuildPicture, { id, picture: uploading, rights: 'yes' }, file));
           setSaved(t('common.saved'));
@@ -434,7 +458,8 @@ function Prompt({ text }: { text: string | null }) {
   </details>;
 }
 
-function PictureUpload({ name, busy, onClose, onUpload }: {
+function PictureUpload({ picture, name, busy, onClose, onUpload }: {
+  picture: string;
   name: string;
   busy: boolean;
   onClose: () => void;
@@ -442,6 +467,8 @@ function PictureUpload({ name, busy, onClose, onUpload }: {
 }) {
   const { t } = useI18n();
   const id = useId();
+  const slot = pictureSlot(picture)!.slot;
+  const { w, h, kind } = buildPictureMinimum(slot);
   const [file, setFile] = useState<File | null>(null);
   const [rights, setRights] = useState(false);
   const [error, setError] = useState('');
@@ -449,6 +476,8 @@ function PictureUpload({ name, busy, onClose, onUpload }: {
     <Modal isOpen onOpenChange={(open) => { if (!open && !busy) onClose(); }} dismissable={!busy}
       title={t('themes.build.uploadFor', { picture: name })}>
       <div className="cc-stack">
+        <p>{t('themes.build.minimum', { w, h })}</p>
+        {kind === 'cutout' ? <p>{t('themes.build.cutout')}</p> : null}
         <FilePick id={id} label={t('themes.build.choosePicture')} icon={<IconUpload />} accept="image/png,image/jpeg,image/webp"
           status={file ? t('file.chosen', { name: file.name }) : t('file.none')}
           onFiles={([picked]) => { if (picked && !busy) { setFile(picked); setRights(false); setError(''); } }} />

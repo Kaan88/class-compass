@@ -37,7 +37,7 @@ export type BuildTexts = z.infer<typeof BuildTexts>;
  * `failed`: the last job failed (an earlier picture, if any, stays chosen).
  */
 export const BUILD_PICTURE_STATES = ['empty', 'queued', 'making', 'ready', 'failed'] as const;
-export const BUILD_FAILURES = ['blocked', 'provider', 'budget', 'notReady', 'unusable', 'uncertain', 'cancelled'] as const;
+export const BUILD_FAILURES = ['blocked', 'provider', 'budget', 'notReady', 'unusable', 'uncertain', 'cancelled', 'keyRejected', 'rateLimited', 'badModel'] as const;
 /** What the theme uses for a picture: its own one, the base theme's, or nothing (plain). */
 export const BUILD_CHOICES = ['own', 'base', 'none'] as const;
 
@@ -73,6 +73,11 @@ export const ThemeBuildSummary = z.object({
   updatedAt: z.number(),
 });
 export type ThemeBuildSummary = z.infer<typeof ThemeBuildSummary>;
+export const BuildPicturesLeft = z.object({ today: z.number().int().nonnegative(), month: z.number().int().nonnegative(), build: z.number().int().nonnegative() });
+export type BuildPicturesLeft = z.infer<typeof BuildPicturesLeft>;
+export const picturesAvailable = ({ today, month, build }: BuildPicturesLeft) => Math.min(today, month, build);
+export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));
+
 export const ThemeBuild = ThemeBuildSummary.extend({
   package: PackageDto,
   texts: BuildTexts,
@@ -80,6 +85,8 @@ export const ThemeBuild = ThemeBuildSummary.extend({
   /** Paid pictures this build has used, and the most it may use. */
   used: z.number().int(),
   limit: z.number().int(),
+  left: BuildPicturesLeft,
+  bandColor: z.string().regex(/^#[0-9a-f]{6}$/u).nullable().meta(pii('none')),
 });
 export type ThemeBuild = z.infer<typeof ThemeBuild>;
 
@@ -115,7 +122,7 @@ export const updateBuildPicture = endpoint({
  */
 export const makeBuildPictures = endpoint({
   method: 'POST', path: '/api/admin/theme-builds/:id/make', access: 'admin',
-  input: Id.extend({ pictures: z.array(BuildPictureId).min(1).max(BUILD_PICTURES.length), opId: z.uuid() }), output: ThemeBuild,
+  input: Id.extend({ pictures: z.array(BuildPictureId).min(1).max(BUILD_PICTURES.length), opId: z.uuid(), version: z.number().int().optional() }), output: ThemeBuild,
 });
 /** Drops the waiting jobs; the one already sent still counts. */
 export const cancelBuildPictures = endpoint({ method: 'POST', path: '/api/admin/theme-builds/:id/cancel', access: 'admin', input: Id, output: ThemeBuild });
@@ -133,7 +140,7 @@ export const themeBuildPicture = endpoint({
  * With problems nothing is saved: `theme` is null and `report` says why.
  */
 export const saveThemeBuild = endpoint({
-  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id,
+  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id.extend({ replace: z.literal(true).optional() }),
   output: z.object({ theme: CustomThemeSummary.nullable(), report: ThemeReport }),
 });
 export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });

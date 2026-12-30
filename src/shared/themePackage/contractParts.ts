@@ -26,6 +26,8 @@ export const THEME_ISSUE_CODES = [
   'FRAME_DROPPED',
   'AMBIENT_DROPPED',
   'MASCOT_FROM_BASE',
+  'BUILD_PARTIAL_MASCOT',
+  'BUILD_GROUND_LEFT_OUT',
   'DECO_DROPPED',
 ] as const;
 export type ThemeIssueCode = (typeof THEME_ISSUE_CODES)[number];

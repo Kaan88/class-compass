@@ -72,11 +72,11 @@ export function dataUrlBase64(url: unknown): string | null {
 
 /**
  * The error of a refused OpenAI-style picture request: a safety code is `BLOCKED` (with the HTTP status,
- * so it is known that nothing was charged), anything else the status's failure. A 400, 413 or 422 body
- * (capped) is read for its codes only (D-229).
+ * so it is known that nothing was charged), anything else the status's failure. Selected 4xx bodies
+ * (capped) are read for allow-listed diagnostics only (D-229).
  */
 export async function openAiImageFailure(res: AiHttpResponse): Promise<AiCallError> {
-  if (res.status !== 400 && res.status !== 413 && res.status !== 422) {
+  if (![400, 402, 413, 422, 429].includes(res.status)) {
     res.cancel();
     return statusError(res.status);
   }
@@ -89,7 +89,12 @@ export async function openAiImageFailure(res: AiHttpResponse): Promise<AiCallErr
   }
   const blocked = e && (OPENAI_BLOCK_CODES.has(String(e.code)) || OPENAI_BLOCK_CODES.has(String(e.type)));
   const err = blocked ? new AiCallError('BLOCKED', res.status) : statusError(res.status);
-  if (e) err.providerHint = refusalHint({ type: e.type, code: e.code, field: e.param, message: e.message });
+  if (e) {
+    // Some compatible providers name the unsupported option in the sentence instead of in `param`.
+    const backgroundField = typeof e.message === 'string' &&
+      /^(?:background\s*:|(?:unknown|unsupported|unrecognized) (?:parameter|field):\s*['"`]background['"`])/iu.test(e.message.trimStart());
+    err.providerHint = refusalHint({ type: e.type, code: e.code, field: e.param ?? (backgroundField ? 'background' : undefined), message: e.message });
+  }
   return err;
 }
 

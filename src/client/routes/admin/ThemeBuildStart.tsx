@@ -23,6 +23,11 @@ export function buildError(t: ReturnType<typeof useI18n>['t'], error: unknown): 
     case 'THEME_KEY_TAKEN':
     case 'NAME_IN_PROMPT':
     case 'BUILD_PICTURE_DERIVED':
+    case 'BUILD_PICTURE_UNUSABLE':
+    case 'BUILD_PICTURE_UPLOAD':
+    case 'BUILD_PICTURE_BUSY':
+    case 'BUILD_CHANGED':
+    case 'BUILD_LIMIT_CHANGED':
     case 'THEME_REVISION_CHANGED':
       return t(`themes.build.error.${reason}`);
     default:

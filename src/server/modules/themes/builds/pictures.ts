@@ -7,7 +7,7 @@ import type { Sharp } from 'sharp';
 import { BUILD_PICTURES, DERIVED_PICTURES } from '../../../../shared/contracts/themeBuilds.ts';
 import type { BuildTexts } from '../../../../shared/contracts/themeBuilds.ts';
 import type { ThemePackage } from '../../../../shared/themePackage/schema.ts';
-import { isPictureSlot, SLOTS } from '../../../../shared/themePackage/slots.ts';
+import { buildPictureMinimum, isPictureSlot, SLOTS } from '../../../../shared/themePackage/slots.ts';
 import type { PictureSlot } from '../../../../shared/themePackage/slots.ts';
 import { encodeThemePicture, ThemePictureFault } from '../../files/themePicture.ts';
 import type { ImageRequest } from '../../aiConnections/adapters/types.ts';
@@ -167,7 +167,7 @@ export function finishPicture(picture: string, source: Buffer): Promise<Buffer> 
     const slot = slotOf(picture);
     const { kind, size } = SLOTS[slot];
     const { image, width, height } = await openPicture(source);
-    const minimum = slot === 'scene.back' ? SLOTS['scene.strip'].size : slot === 'topBand' ? { w: size.w / 4, h: size.h } : size;
+    const minimum = buildPictureMinimum(slot);
     if (width < minimum.w || height < minimum.h) throw new UnusablePicture('Source picture is too small');
     if (kind === 'cutout') {
       const cutout = await fitCutout(image, size, slot.startsWith('mascot.'), slot.startsWith('counter.'));

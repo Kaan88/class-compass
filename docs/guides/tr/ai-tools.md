@@ -47,9 +47,9 @@ sayfasından isteyebilir. Asistan onay kartında kaç resim oluşturulacağını
 bağlantısını görür. **Resimlere bak** bağlantısından resimleri inceleyip taslak olarak kaydedin.
 Yayımlama işlemini her zaman **Yönetim → Temalar** sayfasında siz yaparsınız.
 
-Açıklamalar, renkler ve gerekirse yalnızca bu tema için daha önce oluşturulan örnek resimler, okulun
-doğrulanmış resim bağlantısına gönderilir. İsimler, yüklenen dosyalar ve okul verileri gönderilmez.
-Açıklamalarda çocukların, çalışanların, sınıfların veya okulun adlarını kullanmayın. Harici yapay zekâ
+Resim tarifleri, renkler ve gerekirse yalnızca bu çalışmada daha önce oluşturulan örnek resimler, okulun
+doğrulanmış resim bağlantısına gönderilir. Tema anahtarı, adı ve açıklaması, yüklenen dosyalar ve okul verileri gönderilmez.
+Tariflerde çocukların, çalışanların, sınıfların veya okulun adlarını kullanmayın. Harici yapay zekâ
 araçları ücretli resim oluşturma işlemini onaylayamaz.
 
 ## Yöneticiler için: açma

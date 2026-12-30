@@ -132,6 +132,9 @@ export function IssueText({ issue }: { issue: Issue }) {
     case 'HUE':
       text = p.grey ? t('themes.issue.HUE_GREY', { a: str('a'), b: str('b') }) : t('themes.issue.HUE', { a: str('a'), b: str('b'), degrees: str('degrees'), min: str('min') });
       break;
+    case 'BUILD_GROUND_LEFT_OUT':
+      text = t('themes.issue.BUILD_GROUND_LEFT_OUT', { slot: t(`themes.build.picture.${str('slot')}` as MessageKey) });
+      break;
     case 'TILE_LEFT_OUT': {
       const tile = str('tile');
       text = t(tile === 'texture' ? 'themes.issue.TILE_LEFT_OUT_TEXTURE' : tile === 'topBand' ? 'themes.issue.TILE_LEFT_OUT_BAND' : 'themes.issue.TILE_LEFT_OUT', { base: str('base') });

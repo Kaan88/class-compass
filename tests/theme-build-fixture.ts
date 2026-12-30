@@ -26,10 +26,10 @@ export function mockThemeBuildEndpoints() {
       { id: 'scene.strip', state: 'empty', choice: 'base', sha: null, origin: 'derived', failure: null, note: '', prompt: null, attempts: 0 },
       { id: 'scene.back', state: 'empty', choice: 'base', sha: null, origin: null, failure: null, note: '', prompt: null, attempts: 0 },
     ],
-    used: 3, limit: 20,
+    used: 3, limit: 20, left: { today: 17, month: 147, build: 17 }, bandColor: null,
   };
   let notReady: 'noConnection' | 'notReady' | 'notTested' | null = null;
-  const make = vi.fn<(input: { id: string; opId: string; pictures: string[] }) => B.ThemeBuild>(() => b);
+  const make = vi.fn<(input: { id: string; opId: string; pictures: string[]; version?: number }) => B.ThemeBuild>(() => b);
   const create = vi.fn((input: { texts: B.BuildTexts }) => {
     if (input.texts.mascot.includes('Fictionalname')) throw new AppError('VALIDATION', `NAME_IN_PROMPT: Fictionalname ${PICTURE_URL_MARKER}`, { reason: 'NAME_IN_PROMPT' });
     return b;

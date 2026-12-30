@@ -421,7 +421,7 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
   return {
     id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args),
     changes, failed: result ? result.isError : null, theme,
-    ...(plan ? { pictureCount: plan.pictures.length } : {}),
+    ...(plan ? { pictureCount: plan.pictures.length, pictureLeft: plan.left, pictureLimited: plan.limited, pictureWaiting: plan.waiting } : {}),
     ...(path ? { themeBuildPath: path } : {}),
   };
 }

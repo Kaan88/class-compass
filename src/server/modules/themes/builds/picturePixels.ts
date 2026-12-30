@@ -118,7 +118,7 @@ function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean
 export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Promise<Sharp> {
   const { w, h } = size;
   // Pale opaque stock: under normal light palettes only the low-contrast motifs/grain show through.
-  const pixels = await fitted.removeAlpha().linear(texture ? 0.065 : [0.22, 0.22, 0.22], texture ? 238 : [194, 193, 192]).raw().toBuffer();
+  const pixels = await fitted.removeAlpha().linear(texture ? 0.065 : [0.44, 0.44, 0.44], texture ? 238 : [138, 137, 136]).raw().toBuffer();
   feather(pixels, size, 32, false);
   feather(pixels, size, 32, true);
   // Move the repaired joins to the center. The new wrap meets already-adjacent source pixels.

@@ -4,7 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { themeAssets } from '../../src/server/db/schema.ts';
+import { eq } from 'drizzle-orm';
+import { themeAssets, users } from '../../src/server/db/schema.ts';
+import { assistantPrivacy, assistantTools, runAssistantTool } from '../../src/server/modules/mcp/assistant.ts';
+import type { ToolEnv } from '../../src/server/modules/mcp/toolkit.ts';
+import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
+import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
+import { finishPicture } from '../../src/server/modules/themes/builds/pictures.ts';
 import { BUILD_PICTURES, DERIVED_PICTURES, type ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
 import { FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -43,7 +49,11 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
     }
     return false;
   };
-  const source = JSON.stringify({ ...JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')), key: 'whole-flow' });
+  const source = JSON.stringify({
+    ...JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')), key: 'whole-flow',
+    name: { en: 'Private Theme Title', tr: 'Özel Tema Adı' },
+    description: { en: 'Private Package Summary', tr: 'Özel Paket Özeti' },
+  });
   let b: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds', { source, texts: { mascot: 'a small red fox', scene: 'a quiet meadow', style: 'soft cut paper' } }));
   const at = `/api/admin/theme-builds/${b.id}`;
   const paid = BUILD_PICTURES.filter((id) => !DERIVED_PICTURES.includes(id));
@@ -55,11 +65,20 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   }, { timeout: 90_000, interval: 250 });
   expect(b.pictures.filter((p) => p.state !== 'ready').map((p) => `${p.id}: ${p.state} ${p.failure}`)).toEqual([]);
   expect(b).toMatchObject({ used: paid.length, ready: BUILD_PICTURES.length });
+  const requests = fake.requests.filter((r) => r.path.includes('/images/')).slice(-paid.length);
+  expect(requests).toHaveLength(paid.length);
+  for (const { raw } of requests) {
+    expect(raw.toString()).toContain('soft cut paper');
+    for (const marker of ['whole-flow', 'Private Theme Title', 'Özel Tema Adı', 'Private Package Summary', 'Özel Paket Özeti']) {
+      expect(raw.toString()).not.toContain(marker);
+    }
+  }
 
   const { theme, report } = await ok(s.admin.post(`${at}/save`));
   expect(report.errors).toEqual([]);
   expect(theme).toMatchObject({ status: 'draft', revision: 1 });
   const { package: saved } = await ok(s.admin.get('/api/admin/themes/whole-flow'));
+  expect(saved.bandColor).toBe(b.bandColor);
   // The bar has the colour of the picture's own ground (lossy WebP moves it by a level or two).
   [1, 3, 5].forEach((i) => expect(Math.abs(parseInt(saved.bandColor.slice(i, i + 2), 16) - parseInt(GROUND.slice(i, i + 2), 16))).toBeLessThanOrEqual(3));
   const assets = env.db.select().from(themeAssets).all();
@@ -68,3 +87,89 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   await ok(s.admin.post('/api/admin/themes/whole-flow/publish', { revision: 1, reviewed: true }));
   expect((await s.admin.get('/api/themes/custom/whole-flow')).status).toBe(200);
 }, 120_000);
+
+it('keeps a more visible pattern within contrast limits for every light example package', async () => {
+  const source = await svg(1024, 1024, '<rect width="1024" height="1024" fill="#fff"/><circle cx="400" cy="400" r="140" fill="#000"/>');
+  const tile = await finishPicture('pattern', source);
+  const folder = new URL('../../docs/examples/', import.meta.url);
+  for (const name of fs.readdirSync(folder).filter((file) => file.endsWith('.theme.json'))) {
+    const pkg = JSON.parse(fs.readFileSync(new URL(name, folder), 'utf8'));
+    if (pkg.scheme === 'dark') continue;
+    const manifest = { ...pkg, version: 2, pictures: { pattern: { file: 'assets/pattern.webp' } } };
+    const { report, assets } = await validateThemeBundle(new Map([
+      ['theme.json', Buffer.from(JSON.stringify(manifest))], ['assets/pattern.webp', tile],
+    ]));
+    expect(report.errors, name).toEqual([]);
+    expect(assets[0]?.lock.checks, name).toContain('contrast');
+  }
+});
+
+it('leaves out own grounds that fail contrast and saves the dark draft', async () => {
+  const base = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
+  const docs = fs.readFileSync(new URL('../../docs/THEMING.md', import.meta.url), 'utf8').replace(/\r\n/gu, '\n');
+  const dark = JSON.parse(/<!-- dark palette[^>]*-->\s*```json\n([\s\S]*?)\n```/u.exec(docs)![1]!);
+  const source = JSON.stringify({ ...base, key: 'dark-build', scheme: 'dark', colors: { ...base.colors, ...dark } });
+  const b: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds', { source, texts: { mascot: 'a fox', scene: 'a meadow', style: 'cut paper' } }));
+  const at = `/api/admin/theme-builds/${b.id}`;
+  const light = await svg(1536, 1024, '<rect width="1536" height="1024" fill="#ffffff"/>');
+  fake.picture = light;
+  await ok(s.admin.post(`${at}/make`, { pictures: ['texture', 'topBand'], opId: randomUUID(), version: b.version }));
+  const ready = await vi.waitFor(async () => {
+    const now: ThemeBuild = await ok(s.admin.get(at));
+    expect(now.working).toBe(0);
+    return now;
+  });
+  expect(ready.pictures.filter((p) => p.state === 'ready').map((p) => p.id)).toEqual(['texture', 'topBand']);
+  const { theme, report } = await ok(s.admin.post(`${at}/save`));
+  expect(report.errors).toEqual([]);
+  expect(report.warnings.filter((issue: { code: string }) => issue.code === 'BUILD_GROUND_LEFT_OUT').map((issue: { path: string }) => issue.path))
+    .toEqual(['pictures.topBand', 'pictures.texture']);
+  expect(theme).toMatchObject({ status: 'draft' });
+  const saved = (await ok(s.admin.get('/api/admin/themes/dark-build'))).package;
+  expect(saved).not.toHaveProperty('bandColor');
+  expect(saved.pictures).not.toHaveProperty('texture');
+  expect(saved.pictures.topBand).toEqual({ from: base.base });
+  expect(env.db.select().from(themeAssets).all()).toEqual([]);
+});
+
+it('THM-10/11: Assistant starts, confirms a limited batch and reads status through the real build handlers', async () => {
+  fake.requests.length = 0;
+  fake.picture = await svg(1024, 1024, '<circle cx="512" cy="560" r="300" fill="#c6603f"/>');
+  await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: 1 }));
+  const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+  const toolEnv: ToolEnv = { app: env.app, ctx: {
+    ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' },
+  } };
+  const privacy = assistantPrivacy(env.db, user, 0);
+  const call = (name: string, args: Record<string, unknown>, picturePlan?: ToolEnv['picturePlan']) =>
+    runAssistantTool({ ...toolEnv, picturePlan }, assistantTools('admin').find((tool) => tool.name === name)!, args, privacy);
+  const pkg = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
+  const texts = { mascot: 'a small red fox', scene: 'a quiet meadow', style: 'soft cut paper' };
+  const start = await call('theme_build_start', { package: { ...pkg, key: 'assistant-real-flow' }, texts });
+  expect(start.isError, start.content).toBe(false);
+  const { builds: [build] } = await ok(s.admin.get('/api/admin/theme-builds'));
+  expect(start.content).toContain(build.id);
+  expect(fake.requests).toHaveLength(0);
+
+  await expect(prepareThemeBuildMake(toolEnv, { id: build.id, group: 'illustrations' })).rejects.toThrow('illustrations wait');
+  await expect(prepareThemeBuildMake(toolEnv, { id: build.id, group: 'mascot-poses' })).rejects.toThrow('Make the resting mascot first');
+  const args = { id: build.id, group: 'missing' };
+  const plan = await prepareThemeBuildMake(toolEnv, args);
+  expect(plan).toMatchObject({ pictures: ['mascot.idle'], left: { build: 1 }, limited: true, waiting: true, version: build.version });
+  expect((await call('theme_build_make', args)).isError).toBe(true);
+  expect(fake.requests).toHaveLength(0);
+  const made = await call('theme_build_make', args, plan);
+  expect(made.isError, made.content).toBe(false);
+  const finished = await vi.waitFor(async () => {
+    const current: ThemeBuild = await ok(s.admin.get(`/api/admin/theme-builds/${build.id}`));
+    expect(current.working).toBe(0);
+    return current;
+  });
+  expect(finished.pictures.find((picture) => picture.id === 'mascot.idle')).toMatchObject({ state: 'ready', origin: 'generated' });
+  expect(fake.requests).toHaveLength(1);
+  const status = await call('theme_build_status', { id: build.id });
+  expect(status.isError, status.content).toBe(false);
+  expect(status.content).toContain('"id":"mascot.idle","state":"ready"');
+  expect(status.content).toContain('"build":0');
+  expect(status.content).not.toContain(finished.pictures.find((picture) => picture.id === 'mascot.idle')!.sha);
+});

@@ -24,6 +24,7 @@ import {
   ASSISTANT_UNAVAILABLE,
 } from '../assistantChat.ts';
 import { AiConnectionTypeSchema } from './aiConnections.ts';
+import { BuildPicturesLeft } from './themeBuilds.ts';
 import { PackageDto, ThemeReport } from './themes.ts';
 import { endpoint, Empty, Ok } from './define.ts';
 import { Id } from './school.ts';
@@ -100,6 +101,9 @@ export const AssistantCallView = z.object({
   theme: z.boolean(),
   /** Server-counted paid pictures on an Assistant confirmation card, never supplied by the model. */
   pictureCount: z.number().int().positive().optional(),
+  pictureLeft: BuildPicturesLeft.optional(),
+  pictureLimited: z.boolean().optional(),
+  pictureWaiting: z.boolean().optional(),
   /** Same-site Admin → Themes build page, from a successful tool result. */
   themeBuildPath: z.string().optional(),
 });
