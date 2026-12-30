@@ -24,10 +24,13 @@ export function buildError(t: ReturnType<typeof useI18n>['t'], error: unknown): 
     case 'NAME_IN_PROMPT':
     case 'BUILD_PICTURE_DERIVED':
     case 'BUILD_PICTURE_UNUSABLE':
+    case 'BUILD_PICTURE_CUT_OFF':
     case 'BUILD_PICTURE_UPLOAD':
     case 'BUILD_PICTURE_BUSY':
     case 'BUILD_CHANGED':
     case 'BUILD_LIMIT_CHANGED':
+    case 'BUILD_MAKER_CHANGED':
+    case 'BUILD_TEXTS_CHANGED':
     case 'THEME_REVISION_CHANGED':
       return t(`themes.build.error.${reason}`);
     default:
@@ -71,6 +74,7 @@ function keyFromName(name: string): string {
 export function BuildStart({ onCreated, onCancel }: { onCreated: (build: ThemeBuild) => void; onCancel: () => void }) {
   const { t } = useI18n();
   const [name, setName] = useState({ en: '', tr: '' });
+  const [description, setDescription] = useState({ en: '', tr: '' });
   const [editedKey, setEditedKey] = useState<string | null>(null);
   const key = editedKey ?? keyFromName(name.en);
   const [base, setBase] = useState<BuiltinThemeKey>(DEFAULT_THEME);
@@ -98,7 +102,10 @@ export function BuildStart({ onCreated, onCancel }: { onCreated: (build: ThemeBu
       const { pkg, report } = validateThemePackage(await file.text());
       setImported({ name: file.name, pkg });
       if (!pkg || report.warnings.length > 0) setReport(report);
-      if (pkg) setName((current) => ({ en: current.en || pkg.name.en, tr: current.tr || pkg.name.tr }));
+      if (pkg) {
+        setName((current) => ({ en: current.en || pkg.name.en, tr: current.tr || pkg.name.tr }));
+        setDescription((current) => ({ en: current.en || pkg.description.en, tr: current.tr || pkg.description.tr }));
+      }
     } catch {
       setError(t('themes.issue.NOT_JSON'));
     } finally {
@@ -114,12 +121,13 @@ export function BuildStart({ onCreated, onCancel }: { onCreated: (build: ThemeBu
       setError(t('themes.build.keyHint'));
       return;
     }
-    if (!name.en.trim() || !name.tr.trim() || !completeBuildTexts(texts)) {
+    const short = { en: description.en.trim(), tr: description.tr.trim() };
+    if (!name.en.trim() || !name.tr.trim() || !short.en || !short.tr || !completeBuildTexts(texts)) {
       setError(t('themes.build.required'));
       return;
     }
     const origin = imported?.pkg ?? packageFromDefinition(THEMES[base], { key, copyOf: (_locale, label) => label });
-    const source = JSON.stringify({ ...origin, key, name: { en: name.en.trim(), tr: name.tr.trim() } });
+    const source = JSON.stringify({ ...origin, key, name: { en: name.en.trim(), tr: name.tr.trim() }, description: short });
     // Use the same validator as Import; the server checks it again before storing it.
     const { report } = validateThemePackage(source);
     if (!report.ok) {
@@ -143,6 +151,9 @@ export function BuildStart({ onCreated, onCancel }: { onCreated: (build: ThemeBu
         isReadOnly={busy} value={name.en} onChange={(en) => setName((prev) => ({ ...prev, en }))} />
       <TextField label={t('themes.build.name.tr')} isRequired maxLength={PACKAGE_LIMITS.nameMax}
         isReadOnly={busy} value={name.tr} onChange={(tr) => setName((prev) => ({ ...prev, tr }))} />
+      {(['en', 'tr'] as const).map((lang) => <TextField key={lang} label={t(`themes.build.description.${lang}`)}
+        isRequired maxLength={PACKAGE_LIMITS.descriptionMax} isReadOnly={busy}
+        value={description[lang]} onChange={(value) => setDescription((prev) => ({ ...prev, [lang]: value }))} />)}
       <TextField label={t('themes.build.key')} description={t('themes.build.keyHint')} isRequired maxLength={32}
         isReadOnly={busy} value={key} onChange={setEditedKey} />
       <Select label={t('themes.build.base')} description={t('themes.build.baseHint')}

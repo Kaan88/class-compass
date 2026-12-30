@@ -1,5 +1,5 @@
 /** S61 (THM-10): the school makes and reviews pictures here; publishing stays in the theme catalogue. */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { v7 as uuidv7 } from 'uuid';
@@ -10,6 +10,7 @@ import { reasonOf } from '../../lib/errors.ts';
 import '../../../shared/i18n/areas/aiConnections.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
 import { ApiError, call, upload } from '../../lib/api.ts';
+import { isLocked, ME_KEY, type Me } from '../../lib/session.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { isTrustedPictureUrl } from '../../themes/css.ts';
 import { Button, buttonClass } from '../../ui/Button.tsx';
@@ -17,7 +18,7 @@ import { ConfirmDestructive, DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { Select, TextArea } from '../../ui/Fields.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
-import { IconUpload } from '../../ui/icons.tsx';
+import { IconAlert, IconCheck, IconUpload } from '../../ui/icons.tsx';
 import { BuildStart, BuildTextFields, buildError, completeBuildTexts, trimBuildTexts } from './ThemeBuildStart.tsx';
 import { BuildPreview, borrowedPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
 import { ReportView } from './Themes.tsx';
@@ -25,6 +26,7 @@ import './themeBuild.css';
 
 const LIST = ['sensitive', 'theme-builds'] as const;
 const buildKey = (id: string) => [...LIST, id];
+const focusListAfterBack = new WeakSet<QueryClient>();
 const isDerived = (id: string) => Build.DERIVED_PICTURES.includes(id);
 const IDLE = 'mascot.idle';
 const isMascot = (id: string) => id.startsWith('mascot.');
@@ -83,6 +85,9 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
   const heading = useRef<HTMLHeadingElement>(null);
   const focusOnList = useRef(false);
   useEffect(() => {
+    if (focusListAfterBack.delete(qc)) heading.current?.focus();
+  }, [qc]);
+  useEffect(() => {
     if (start || deleting || !focusOnList.current) return;
     focusOnList.current = false;
     let frame = requestAnimationFrame(() => {
@@ -106,7 +111,11 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
               <strong>{name}</strong>
               <span>{t('themes.build.count', { ready: item.ready, total: item.total })}</span>
               <div className="cc-row">
-                <a className={buttonClass()} href={Build.themeBuildPath(item.id)}>{t('themes.build.open', { name })}</a>
+                <a className={buttonClass()} href={Build.themeBuildPath(item.id)} onClick={(event) => {
+                  if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  event.preventDefault();
+                  void navigate({ to: '/admin/themes', search: { build: item.id } });
+                }}>{t('themes.build.open', { name })}</a>
                 <Button variant="danger" onPress={() => setDeleting(item)}>{t('themes.build.delete', { name })}</Button>
               </div>
             </li>
@@ -130,6 +139,7 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
             ...previous, builds: previous.builds.filter((item) => item.id !== deleting.id),
           } : previous);
           qc.removeQueries({ queryKey: buildKey(deleting.id) });
+          editBuffers.get(qc)?.delete(deleting.id);
           focusOnList.current = true;
           setDeleting(null);
           void qc.invalidateQueries({ queryKey: LIST, exact: true });
@@ -147,7 +157,13 @@ function BuildDetail({ id, reason, canMake, onSaved, children }: {
 }) {
   const { t } = useI18n();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const back = () => {
+    focusListAfterBack.add(qc);
+    void navigate({ to: '/admin/themes', search: {} });
+  };
   const key = buildKey(id);
+  const account = adminOf(qc);
   const query = useQuery({
     queryKey: key, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async () => {
@@ -175,147 +191,286 @@ function BuildDetail({ id, reason, canMake, onSaved, children }: {
   }, [working, refetch]);
   return (
     <>
-      <div><a className={buttonClass()} href="/admin/themes">{t('themes.build.back')}</a></div>
-      {!query.data ? <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1> : null}
+      {!query.data ? <>
+        <div><Button onPress={back}>{t('themes.build.back')}</Button></div>
+        <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
+      </> : null}
       {children}
       {query.isError ? <Alert>{buildError(t, query.error)}</Alert> : null}
-      {query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved}
-        setBuild={(next) => qc.setQueryData<Build.ThemeBuild>(key, (previous) => previous && previous.version > next.version ? previous : next)} />
+      {query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back}
+        setBuild={(next) => {
+          if (canContinueEditing(qc, account)) {
+            qc.setQueryData<Build.ThemeBuild>(key, (previous) => previous && previous.version > next.version ? previous : next);
+          }
+        }} />
         : query.isPending ? <p role="status">{t('common.loading')}</p> : null}
     </>
   );
 }
 
-type MakePlan = { source: string; opId: string; pictures: Build.BuildPicture[]; idleFirst: boolean; version: number; left: Build.BuildPicturesLeft; limited: boolean };
+type MakePlan = {
+  source: string;
+  opId: string;
+  pictures: Build.BuildPicture[];
+  idleFirst: boolean;
+  version: number;
+  maker: string;
+  left: Build.BuildPicturesLeft;
+  limited: boolean;
+};
+
+const offered = (build: Build.ThemeBuild, picture: Build.BuildPicture) =>
+  Build.pictureOffered(picture.id, { scheme: build.package.scheme === 'dark' ? 'dark' : 'light' });
+const missing = (p: Build.BuildPicture) => p.choice !== 'none' && !p.sha && p.failure !== 'uncertain';
 
 function planPictures(build: Build.ThemeBuild, candidates: Build.BuildPicture[]) {
-  let pictures = candidates.filter((p) => Build.BUILD_PICTURES.includes(p.id) && !isDerived(p.id) && !isWorking(p));
+  let pictures = candidates.filter((p) => Build.BUILD_PICTURES.includes(p.id) && offered(build, p) && !isDerived(p.id) && !isWorking(p));
   const idle = build.pictures.find((p) => p.id === IDLE);
-  const idleFirst = !idle?.sha && pictures.some((p) => Build.needsIdleMascot(p.id));
+  const idleFirst = !!idle && !idle.sha && idle.choice !== 'none' && pictures.some((p) => Build.needsIdleMascot(p.id));
   if (idleFirst) {
     pictures = pictures.filter((p) => !Build.needsIdleMascot(p.id));
-    if (idle && !pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
+    if (!pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
   }
   return { pictures, idleFirst };
 }
 
-const missing = (p: Build.BuildPicture) => !p.sha && p.failure !== 'uncertain';
+function canRepeat(plan: MakePlan, build: Build.ThemeBuild) {
+  return build.maker === plan.maker && Build.picturesAvailable(build.left) >= plan.pictures.length &&
+    plan.pictures.every((confirmed) => build.pictures.some((p) => p.id === confirmed.id && offered(build, p) &&
+      p.prompt === confirmed.prompt && p.state === confirmed.state && p.reference === confirmed.reference &&
+      (plan.source === p.id || p.choice !== 'none')));
+}
 
-function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
+type Edits = {
+  texts?: { value: Build.BuildTexts; was: Build.BuildTexts };
+  notes: Record<string, string>;
+};
+
+const emptyEdits = (): Edits => ({ notes: {} });
+const editBuffers = new WeakMap<QueryClient, Map<string, Edits>>();
+const adminOf = (qc: QueryClient) => {
+  const me = qc.getQueryData<Me | null>(ME_KEY);
+  return me?.role === 'admin' ? me.id : undefined;
+};
+const canContinueEditing = (qc: QueryClient, account: string | undefined) =>
+  adminOf(qc) === account && !isLocked(qc.getQueryData<Me | null>(ME_KEY) ?? null);
+
+// Keep only this tab's unsubmitted inputs across a PIN lock or a visit to the list. Never put
+// them in browser storage or in the server-data cache; sign-out or an account change drops them.
+function retainEdits(qc: QueryClient, account: string | undefined, id: string, edits: Edits) {
+  if (account === undefined || adminOf(qc) !== account) return;
+  let buffers = editBuffers.get(qc);
+  if (!buffers) {
+    buffers = new Map();
+    editBuffers.set(qc, buffers);
+    const unsubscribe = qc.getQueryCache().subscribe(() => {
+      if (adminOf(qc) === account) return;
+      editBuffers.delete(qc);
+      unsubscribe();
+    });
+  }
+  if (edits.texts || Object.keys(edits.notes).length) buffers.set(id, edits);
+  else buffers.delete(id);
+}
+
+type Feedback = { text: string; n: number; kind: 'danger' | 'success' };
+function ActionFeedback({ feedback }: { feedback?: Feedback | undefined }) {
+  return <div role="status" aria-atomic="true" className={feedback ? `cc-alert cc-alert--${feedback.kind}` : 'cc-visually-hidden'}>
+    {feedback ? <>{feedback.kind === 'success' ? <IconCheck /> : <IconAlert />}<div key={feedback.n}>{feedback.text}</div></> : null}
+  </div>;
+}
+
+function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
   build: Build.ThemeBuild;
   setBuild: (build: Build.ThemeBuild) => void;
   canMake: boolean;
   reason: Readiness | null;
   onSaved: Saved;
+  onBack: () => void;
 }) {
   const { t, locale } = useI18n();
   const { id } = build;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
-  const [textEdits, setTextEdits] = useState<Build.BuildTexts | null>(null);
-  const texts = textEdits ?? build.texts;
-  const textDirty = !!textEdits && (Object.keys(texts) as Array<keyof Build.BuildTexts>).some((field) => texts[field] !== build.texts[field]);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const dirty = textDirty || build.pictures.some((picture) => notes[picture.id] !== undefined && notes[picture.id] !== picture.note);
+  const qc = useQueryClient();
+  const account = adminOf(qc);
+  const [edits, setEdits] = useState(() => editBuffers.get(qc)?.get(id) ?? emptyEdits());
+  const editsRef = useRef(edits);
+  const changeEdits = (next: Edits) => {
+    editsRef.current = next;
+    retainEdits(qc, account, id, next);
+    setEdits(next);
+  };
+  const texts = edits.texts?.value ?? build.texts;
+  const textDirty = edits.texts !== undefined;
+  const dirty = textDirty || Object.keys(edits.notes).length > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
-  const [error, setError] = useState('');
-  const [saved, setSaved] = useState('');
+  const [feedback, setFeedback] = useState<Partial<Record<string, Feedback>>>({});
   const [report, setReport] = useState<ThemeReportDto | null>(null);
-  const [replace, setReplace] = useState(false);
+  const [textsConflict, setTextsConflict] = useState(false);
+  const [replace, setReplace] = useState<number | null>(null);
   const [plan, setPlan] = useState<MakePlan | null>(null);
   const [retry, setRetry] = useState<MakePlan | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [idleRequested, setIdleRequested] = useState(false);
   const base = useMemo(() => buildBase(build.package), [build.package]);
-  const preview = useMemo(() => base ? buildPreview(base, id, build.pictures, build.bandColor) : null, [base, id, build.pictures, build.bandColor]);
-  const ownPoses = build.pictures.filter((p) => isMascot(p.id) && p.choice === 'own' && p.sha).length;
-  const partialMascot = ownPoses > 0 && ownPoses < build.pictures.filter((p) => isMascot(p.id)).length;
+  const scheme = build.package.scheme === 'dark' ? 'dark' : 'light';
+  const pictures = useMemo(() => build.pictures.filter((p) => Build.pictureOffered(p.id, { scheme })), [build.pictures, scheme]);
+  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor) : null, [base, id, pictures, build.bandColor]);
+  const ownPoses = pictures.filter((p) => isMascot(p.id) && p.choice === 'own' && p.sha).length;
+  const partialMascot = ownPoses > 0 && ownPoses < pictures.filter((p) => isMascot(p.id)).length;
+  const idle = pictures.find((p) => p.id === IDLE);
   const available = Build.picturesAvailable(build.left);
+  const makerReady = canMake && build.maker !== null;
 
-  const run = async (action: () => Promise<void>, onError = (err: unknown) => setError(buildError(t, err))) => {
+  const say = (source: string, text: string, kind: Feedback['kind'] = 'danger') =>
+    setFeedback((prev) => ({ ...prev, [source]: { text, kind, n: (prev[source]?.n ?? 0) + 1 } }));
+  const run = async (source: string, action: () => Promise<void>, onError = (err: unknown) => say(source, buildError(t, err))) => {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
-    setSaved('');
-    setError('');
+    setFeedback((prev) => ({ ...prev, [source]: undefined }));
     try { await action(); } catch (err) { onError(err); } finally {
       locked.current = false;
       setBusy(false);
     }
   };
-  const updatePicture = (picture: string, fields: { note?: string; choice?: Build.BuildPicture['choice'] }) =>
-    run(async () => {
+  const refresh = async () => {
+    const next = await call(Build.getThemeBuild, { id });
+    setBuild(next);
+    const cached = qc.getQueryData<Build.ThemeBuild>(buildKey(id));
+    return cached && cached.version > next.version ? cached : next;
+  };
+  const updatePicture = (picture: string, fields: { note?: string; choice?: Build.BuildPicture['choice'] }) => {
+    const source = `${picture}:${fields.note === undefined ? 'choice' : 'note'}`;
+    return run(source, async () => {
       setBuild(await call(Build.updateBuildPicture, { id, picture, ...fields }));
       if (fields.note !== undefined) {
-        setNotes(({ [picture]: _saved, ...others }) => others);
+        const { [picture]: _saved, ...notes } = editsRef.current.notes;
+        changeEdits({ ...editsRef.current, notes });
       }
-      setSaved(t('common.saved'));
+      say(source, t('common.saved'), 'success');
     });
+  };
 
   const makeDisabled = (source: string, candidates: Build.BuildPicture[]) =>
-    busy || !canMake || dirty || (retry ? retry.source !== source : (available === 0 || !planPictures(build, candidates).pictures.length));
-  const ask = (source: string, candidates: Build.BuildPicture[]) => {
-    if (makeDisabled(source, candidates)) return;
+    busy || !makerReady || dirty || (retry ? retry.source !== source : (available === 0 || !planPictures(build, candidates).pictures.length));
+  const ask = (source: string, candidates: Build.BuildPicture[], trigger: Element) => {
+    if (makeDisabled(source, candidates) || build.maker === null) return;
+    // React Aria restores focus to the element focused before the dialog opened.
+    if (trigger instanceof HTMLElement) trigger.focus();
     if (retry) {
       setPlan(retry);
       return;
     }
     const { pictures, idleFirst } = planPictures(build, candidates);
     setPlan({ source, opId: uuidv7(), pictures: pictures.slice(0, available), idleFirst,
-      version: build.version, left: build.left, limited: pictures.length > available });
+      version: build.version, maker: build.maker, left: build.left, limited: pictures.length > available });
   };
   const confirm = () => {
-    if (locked.current || !plan || !canMake || dirty) return;
-    const request = plan;
-    void run(async () => {
+    if (locked.current || !plan || !makerReady || dirty) return;
+    let request = plan;
+    const send = (current: MakePlan) => call(Build.makeBuildPictures, {
+      id, pictures: current.pictures.map((p) => p.id), opId: current.opId, version: current.version, maker: current.maker,
+    });
+    void run(plan.source, async () => {
       try {
-        setBuild(await call(Build.makeBuildPictures, { id, pictures: request.pictures.map((p) => p.id), opId: request.opId, version: request.version }));
+        setBuild(await send(request));
       } catch (error) {
-        if (reasonOf(error) === 'BUILD_CHANGED' || reasonOf(error) === 'BUILD_LIMIT_CHANGED') {
-          try { setBuild(await call(Build.getThemeBuild, { id })); } catch { /* Keep the original error. */ }
+        const reason = reasonOf(error);
+        if (reason !== 'BUILD_CHANGED' && reason !== 'BUILD_LIMIT_CHANGED' && reason !== 'BUILD_MAKER_CHANGED') throw error;
+        if (!canContinueEditing(qc, account)) throw error;
+        const current = await refresh().catch(() => null);
+        if (!canContinueEditing(qc, account)) throw error;
+        if (reason === 'BUILD_MAKER_CHANGED' || (current && current.maker !== request.maker)) {
+          void qc.invalidateQueries({ queryKey: LIST, exact: true });
         }
-        throw error;
+        if (reason !== 'BUILD_CHANGED' || !current || !canRepeat(request, current)) throw error;
+        request = { ...request, version: current.version };
+        try {
+          setBuild(await send(request));
+        } catch (retryError) {
+          if (['BUILD_CHANGED', 'BUILD_LIMIT_CHANGED', 'BUILD_MAKER_CHANGED'].includes(reasonOf(retryError) ?? '')) {
+            if (canContinueEditing(qc, account)) await refresh().catch(() => null);
+          }
+          throw retryError;
+        }
       }
       setRetry(null);
       if (request.pictures.some((p) => p.id === IDLE)) setIdleRequested(true);
     }, (err) => {
       // A lost reply (including an upstream 5xx) does not tell us whether the server accepted the job.
       setRetry(!(err instanceof ApiError) || err.status >= 500 ? request : null);
-      setError(buildError(t, err));
+      say(request.source, buildError(t, err));
     }).finally(() => setPlan(null));
   };
-  const saveDraft = (replaceCurrent = false) => run(async () => {
-    setReport(null);
-    setReplace(false);
-    const result = await call(Build.saveThemeBuild, { id, ...(replaceCurrent ? { replace: true as const } : {}) });
-    if (result.theme) onSaved(result.theme.key, result.report);
-    else setReport(result.report);
-  }, (err) => {
-    if (reasonOf(err) === 'THEME_REVISION_CHANGED') setReplace(true);
-    else setError(buildError(t, err));
-  });
+  const saveDraft = (revision?: number) => {
+    if (dirty || build.working > 0) return;
+    void run('draft', async () => {
+      setReport(null);
+      const result = await call(Build.saveThemeBuild, { id, ...(revision === undefined ? {} : { replace: revision }) });
+      setReplace(null);
+      if (result.theme) onSaved(result.theme.key, result.report);
+      else setReport(result.report);
+    }, (err) => {
+      const next = err instanceof ApiError && err.status === 409
+        ? (err.details as { revision?: unknown } | null)?.revision : undefined;
+      if (reasonOf(err) === 'THEME_REVISION_CHANGED' && typeof next === 'number' && Number.isInteger(next)) setReplace(next);
+      else {
+        setReplace(null);
+        say('draft', buildError(t, err));
+      }
+    });
+  };
+  const feedbackAt = (source: string) => <>
+    <ActionFeedback feedback={feedback[source]} />
+    {retry?.source === source ? <p>{t('themes.build.retryHint')}</p> : null}
+  </>;
 
   return (
     <>
+      <div><Button onPress={onBack}>{t('themes.build.back')}</Button></div>
       <h1 id="theme-build-heading" ref={heading} tabIndex={-1} className="cc-h1">{pickText(build.name, locale)}</h1>
       <p>{t('themes.build.retention')}</p>
       {reason ? <ReadinessNotice reason={reason} /> : null}
       <form className="cc-card cc-stack" onSubmit={(e) => {
         e.preventDefault();
+        if (busy || !edits.texts) return;
         if (!completeBuildTexts(texts)) {
-          setError(t('themes.build.required'));
+          say('texts', t('themes.build.required'));
           return;
         }
-        if (!textDirty) return;
-        void run(async () => {
-          setBuild(await call(Build.updateThemeBuild, { id, texts: trimBuildTexts(texts) }));
-          setTextEdits(null);
-          setSaved(t('common.saved'));
+        const { value, was } = edits.texts;
+        void run('texts', async () => {
+          setBuild(await call(Build.updateThemeBuild, { id, texts: trimBuildTexts(value), was }));
+          changeEdits({ notes: editsRef.current.notes });
+          setTextsConflict(false);
+          say('texts', t('common.saved'), 'success');
+        }, (error) => {
+          if (reasonOf(error) === 'BUILD_TEXTS_CHANGED') setTextsConflict(true);
+          say('texts', buildError(t, error));
         });
       }}>
-        <BuildTextFields texts={texts} onChange={setTextEdits} disabled={busy} heading="h2" />
-        <div><Button type="submit" aria-disabled={!textDirty}>{t('themes.build.saveTexts')}</Button></div>
+        <BuildTextFields texts={texts} onChange={(value) => {
+          const was = edits.texts?.was ?? build.texts;
+          const changed = value.mascot !== build.texts.mascot || value.scene !== build.texts.scene || value.style !== build.texts.style;
+          changeEdits({ notes: edits.notes, ...(changed ? { texts: { value, was } } : {}) });
+        }} disabled={busy} heading="h2" />
+        <div><Button id="theme-build-save-texts" type="submit" aria-disabled={busy || !textDirty}>{t('themes.build.saveTexts')}</Button></div>
+        {feedbackAt('texts')}
+        {textsConflict ? <div><Button aria-disabled={busy} onPress={() => void run('texts', async () => {
+          await refresh();
+          document.getElementById('theme-build-save-texts')?.focus();
+          changeEdits({ notes: editsRef.current.notes });
+          setTextsConflict(false);
+        })}>{t('themes.build.loadTexts')}</Button></div> : null}
       </form>
       <div className="cc-card cc-stack">
         <div role="status">
@@ -323,42 +478,38 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
           <p>{t('themes.build.left', build.left)}</p>
           {!available ? <p>{t('themes.build.zero')}</p> : null}
           {build.working ? <p>{t('themes.build.working', { count: build.working })}</p> : null}
-          {saved ? <p>{saved}</p> : null}
         </div>
-        {dirty ? <p role="status">{t('themes.build.unsaved')}</p> : null}
-        {error ? <Alert>{error}</Alert> : null}
-        {retry ? <div className="cc-stack">
-          <p>{t('themes.build.retryHint')}</p>
-          <div><Button aria-disabled={busy || !canMake || dirty} onPress={() => {
-            if (!busy && canMake && !dirty) setPlan(retry);
-          }}>{t('themes.build.retryRequest')}</Button></div>
-        </div> : null}
         <div className="cc-row">
-          <Button aria-disabled={makeDisabled('all', build.pictures.filter(missing))}
-            onPress={() => ask('all', build.pictures.filter(missing))}>{t('themes.build.makeAll')}</Button>
+          <Button aria-disabled={makeDisabled('all', pictures.filter(missing))}
+            onPress={({ target }) => ask('all', pictures.filter(missing), target)}>{t('themes.build.makeAll')}</Button>
           <Button aria-disabled={busy || !build.working} onPress={() => {
-            if (build.working) void run(async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
+            if (build.working) void run('all', async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
           }}>{t('themes.build.stop')}</Button>
           <a href="#theme-build-preview" className={buttonClass()}>{t('themes.build.preview')}</a>
-          <Button variant="primary" aria-disabled={busy || build.working > 0} onPress={() => {
-            if (!build.working) void saveDraft();
+          <Button variant="primary" aria-disabled={busy || build.working > 0 || dirty} onPress={({ target }) => {
+            if (target instanceof HTMLElement) target.focus();
+            saveDraft();
           }}>{t('themes.import.saveDraft')}</Button>
         </div>
+        <div role="status">{dirty ? <p>{t('themes.build.unsaved')}</p> : null}</div>
         {build.working ? <p>{t('themes.build.stopHint')}</p> : null}
+        {feedbackAt('all')}
+        {feedbackAt('draft')}
+        {report ? <ReportView report={report} build /> : null}
       </div>
-      {report ? <ReportView report={report} build /> : null}
       {GROUPS.map((group) => {
-        const items = build.pictures.filter((p) => Build.BUILD_PICTURES.includes(p.id) && groupOf(p.id) === group);
+        const items = pictures.filter((p) => Build.BUILD_PICTURES.includes(p.id) && groupOf(p.id) === group);
         const candidates = items.filter(missing);
         if (!items.length) return null;
         const label = t(`themes.build.group.${group}`);
         return (
           <section key={group} className="cc-stack" aria-labelledby={`theme-build-${group}`}>
             <h2 id={`theme-build-${group}`} className="cc-h2">{label}</h2>
-            {(group === 'mascot' || group === 'illustrations') && (!build.pictures.find((p) => p.id === IDLE)?.sha || (group === 'mascot' && idleRequested))
-              ? <p role="status">{t(build.pictures.find((p) => p.id === IDLE)?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
+            {(group === 'mascot' || group === 'illustrations') && idle?.choice !== 'none' && (!idle?.sha || (group === 'mascot' && idleRequested))
+              ? <p>{t(idle?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
             <div><Button aria-disabled={makeDisabled(group, candidates)}
-              onPress={() => ask(group, candidates)}>{t('themes.build.makeGroup', { group: label })}</Button></div>
+              onPress={({ target }) => ask(group, candidates, target)}>{t('themes.build.makeGroup', { group: label })}</Button></div>
+            {feedbackAt(group)}
             <div className="cc-theme-build-grid">
               {items.map((picture) => {
                 const own = ownPicture(id, picture);
@@ -366,7 +517,9 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
                 const url = own ?? (picture.choice === 'base' && borrowed && isTrustedPictureUrl(borrowed) ? borrowed : undefined);
                 const derived = isDerived(picture.id);
                 const name = pictureName(t, picture.id);
-                const note = notes[picture.id] ?? picture.note;
+                const note = edits.notes[picture.id] ?? picture.note;
+                const makeLabel = t(picture.attempts || picture.sha ? 'themes.build.tryAgain' : 'themes.build.make');
+                const named = (action: string) => t('themes.build.pictureAction', { action, picture: name });
                 return (
                   <article key={picture.id} className="cc-card cc-stack" aria-labelledby={`build-picture-${picture.id}`}>
                     <h3 id={`build-picture-${picture.id}`} className="cc-h3">{name}</h3>
@@ -379,25 +532,34 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
                     </div>
                     {derived ? <p>{t('themes.build.derived')}</p> : null}
                     <div className="cc-row">
-                      {!derived ? <Button aria-disabled={makeDisabled(picture.id, [picture])}
-                        onPress={() => ask(picture.id, [picture])}>{t(picture.attempts || picture.sha ? 'themes.build.tryAgain' : 'themes.build.make')}</Button> : null}
-                      <Button aria-disabled={busy || isWorking(picture)} onPress={() => {
-                        if (!busy && !isWorking(picture)) setUploading(picture.id);
+                      {!derived ? <Button aria-disabled={makeDisabled(picture.id, [picture])} aria-label={named(makeLabel)}
+                        onPress={({ target }) => ask(picture.id, [picture], target)}>{makeLabel}</Button> : null}
+                      <Button aria-disabled={busy || isWorking(picture)} aria-label={named(t('themes.build.upload'))} onPress={({ target }) => {
+                        if (busy || isWorking(picture)) return;
+                        if (target instanceof HTMLElement) target.focus();
+                        setUploading(picture.id);
                       }}>{t('themes.build.upload')}</Button>
                     </div>
-                    <Select label={t('themes.build.choice')} value={picture.choice}
-                      disabled={isWorking(picture)} items={Build.BUILD_CHOICES.map((choice) => ({
+                    {feedbackAt(picture.id)}
+                    <Select label={named(t('themes.build.choice'))} value={picture.choice}
+                      description={t(`themes.build.choice.${picture.choice}`)} descriptionWhenCut items={Build.BUILD_CHOICES.map((choice) => ({
                         id: choice, label: t(`themes.build.choice.${choice}`), disabled: choice === 'own' && !own,
                       }))} onChange={(choice) => {
                         if (choice === 'own' || choice === 'base' || choice === 'none') void updatePicture(picture.id, { choice });
                       }} />
+                    {feedbackAt(`${picture.id}:choice`)}
                     {!derived ? <>
-                      <TextArea label={t('themes.build.note')} rows={2} maxLength={Build.BUILD_TEXT_LIMITS.note}
-                        isReadOnly={busy} value={note} onChange={(value) => setNotes((prev) => ({ ...prev, [picture.id]: value }))} />
-                      <div><Button aria-disabled={busy || note === picture.note} onPress={() => {
-                        if (note !== picture.note) void updatePicture(picture.id, { note: note.trim() });
+                      <TextArea label={named(t('themes.build.note'))} rows={2} maxLength={Build.BUILD_TEXT_LIMITS.note}
+                        isReadOnly={busy} value={note} onChange={(value) => {
+                          const { [picture.id]: _previous, ...notes } = edits.notes;
+                          if (value !== picture.note) notes[picture.id] = value;
+                          changeEdits({ ...edits, notes });
+                        }} />
+                      <div><Button aria-disabled={busy || edits.notes[picture.id] === undefined} aria-label={named(t('themes.build.saveNote'))} onPress={() => {
+                        if (edits.notes[picture.id] !== undefined) void updatePicture(picture.id, { note: note.trim() });
                       }}>{t('themes.build.saveNote')}</Button></div>
-                      <Prompt text={picture.prompt} />
+                      {feedbackAt(`${picture.id}:note`)}
+                      <Prompt text={picture.prompt} name={name} />
                     </> : null}
                   </article>
                 );
@@ -412,12 +574,18 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
       </div>
       <Modal isOpen={plan !== null} onOpenChange={(open) => { if (!open && !locked.current) setPlan(null); }}
         title={t('themes.build.confirm')} dismissable={!busy}>
-        {plan ? <div className="cc-stack">
+        {plan ? <div className="cc-stack cc-theme-build-dialog">
           <p>{t('themes.build.cost', { count: plan.pictures.length })}</p>
           <p>{t('themes.build.left', plan.left)}</p>
           {plan.limited ? <p>{t('themes.build.over', { count: plan.pictures.length })}</p> : null}
           {retry ? <p>{t('themes.build.retryCost')}</p> : null}
           {plan.idleFirst ? <p>{t('themes.build.idleFirst')}</p> : null}
+          {plan.pictures.some((p) => p.reference === 'missing') ? <ul className="cc-stack">
+            {plan.pictures.filter((p) => p.reference === 'missing').map((p) => <li key={p.id}>
+              {t(p.id === 'counter.filled' ? 'themes.build.noCounterReference' : 'themes.build.noMascotReference',
+                { picture: pictureName(t, p.id) })}
+            </li>)}
+          </ul> : null}
           <details className="cc-theme-build-prompt">
             <summary>{t('themes.build.prompt')}</summary>
             <ul className="cc-stack">
@@ -429,31 +597,35 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved }: {
           </details>
           <DialogActions>
             <Button autoFocus isDisabled={busy} onPress={() => setPlan(null)}>{t('common.cancel')}</Button>
-            <Button variant="primary" isPending={busy} isDisabled={!canMake || dirty} onPress={confirm}>{t('themes.build.make')}</Button>
+            <Button variant="primary" isPending={busy} isDisabled={!makerReady || dirty} onPress={confirm}>{t('themes.build.make')}</Button>
           </DialogActions>
         </div> : null}
       </Modal>
-      <Modal isOpen={replace} onOpenChange={setReplace} title={t('themes.build.replace')}>
-        <p>{t('themes.build.error.THEME_REVISION_CHANGED')}</p>
-        <DialogActions>
-          <Button autoFocus onPress={() => setReplace(false)}>{t('common.cancel')}</Button>
-          <Button variant="danger" onPress={() => void saveDraft(true)}>{t('themes.build.replace')}</Button>
-        </DialogActions>
+      <Modal isOpen={replace !== null} onOpenChange={(open) => { if (!open && !locked.current) setReplace(null); }}
+        title={t('themes.build.replace')} dismissable={!busy}>
+        <div className="cc-stack cc-theme-build-dialog">
+          <p>{t('themes.build.error.THEME_REVISION_CHANGED')}</p>
+          <p role="status">{t('themes.build.replaceRevision', { revision: replace ?? 0 })}</p>
+          <DialogActions>
+            <Button autoFocus isDisabled={busy} onPress={() => setReplace(null)}>{t('common.cancel')}</Button>
+            <Button variant="danger" isPending={busy} onPress={() => { if (replace !== null) saveDraft(replace); }}>{t('themes.build.replace')}</Button>
+          </DialogActions>
+        </div>
       </Modal>
       {uploading ? <PictureUpload key={uploading} picture={uploading} name={pictureName(t, uploading)} busy={busy}
-        onClose={() => setUploading(null)} onUpload={(file, onError) => run(async () => {
+        onClose={() => setUploading(null)} onUpload={(file, onError) => run(uploading, async () => {
           setBuild(await upload(Build.uploadBuildPicture, { id, picture: uploading, rights: 'yes' }, file));
-          setSaved(t('common.saved'));
+          say(uploading, t('common.saved'), 'success');
           setUploading(null);
         }, onError)} /> : null}
     </>
   );
 }
 
-function Prompt({ text }: { text: string | null }) {
+function Prompt({ text, name }: { text: string | null; name: string }) {
   const { t } = useI18n();
   return <details className="cc-theme-build-prompt">
-    <summary>{t('themes.build.prompt')}</summary>
+    <summary aria-label={t('themes.build.pictureAction', { action: t('themes.build.prompt'), picture: name })}>{t('themes.build.prompt')}</summary>
     <pre>{text ?? t('themes.build.promptMissing')}</pre>
   </details>;
 }
@@ -471,25 +643,26 @@ function PictureUpload({ picture, name, busy, onClose, onUpload }: {
   const { w, h, kind } = buildPictureMinimum(slot);
   const [file, setFile] = useState<File | null>(null);
   const [rights, setRights] = useState(false);
-  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState<Feedback>();
   return (
     <Modal isOpen onOpenChange={(open) => { if (!open && !busy) onClose(); }} dismissable={!busy}
       title={t('themes.build.uploadFor', { picture: name })}>
-      <div className="cc-stack">
+      <div className="cc-stack cc-theme-build-dialog">
         <p>{t('themes.build.minimum', { w, h })}</p>
+        <p>{t('themes.build.uploadLimits')}</p>
         {kind === 'cutout' ? <p>{t('themes.build.cutout')}</p> : null}
         <FilePick id={id} label={t('themes.build.choosePicture')} icon={<IconUpload />} accept="image/png,image/jpeg,image/webp"
           status={file ? t('file.chosen', { name: file.name }) : t('file.none')}
-          onFiles={([picked]) => { if (picked && !busy) { setFile(picked); setRights(false); setError(''); } }} />
+          onFiles={([picked]) => { if (picked && !busy) { setFile(picked); setRights(false); setFeedback(undefined); } }} />
         <label className="cc-theme-build-rights">
           <input type="checkbox" checked={rights} disabled={busy} onChange={(e) => setRights(e.target.checked)} />
           {t('themes.build.rights')}
         </label>
-        {error ? <Alert>{error}</Alert> : null}
+        <ActionFeedback feedback={feedback} />
         <DialogActions>
           <Button isDisabled={busy} onPress={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" isPending={busy} isDisabled={!file || !rights} onPress={() => {
-            if (file && rights) void onUpload(file, (err) => setError(buildError(t, err)));
+            if (file && rights) void onUpload(file, (err) => setFeedback((previous) => ({ text: buildError(t, err), kind: 'danger', n: (previous?.n ?? 0) + 1 })));
           }}>{t('themes.build.upload')}</Button>
         </DialogActions>
       </div>
