@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GUIDE_IDS } from '../../src/client/help/guideList.ts';
+import { en as staffEn } from '../../src/shared/i18n/areas/staff/en.ts';
+import { tr as staffTr } from '../../src/shared/i18n/areas/staff/tr.ts';
 import { LOCALES } from '../../src/shared/languages.ts';
 import { classifyLink, collectTargets, parseMarkdown, slugify, type Block } from '../../src/client/help/markdown.ts';
 
@@ -24,6 +26,16 @@ function headingIds(blocks: Block[]): Set<string> {
 }
 
 describe('user guides', () => {
+  it('uses achievement wording for Secret Student and explains both theme import formats', () => {
+    expect(read(path.join(root, 'en', 'teacher.md'))).toContain('An achievement that a child earns this way (such as "Secret star")');
+    expect(read(path.join(root, 'tr', 'teacher.md'))).toContain('Öğrencinin bu yolla kazandığı başarı da ("Gizli yıldız" gibi)');
+    for (const staff of [staffEn, staffTr]) {
+      for (const key of ['themes.intro', 'themes.import.intro'] as const) {
+        expect(staff[key]).toContain('JSON');
+        expect(staff[key]).toContain('.cctheme');
+      }
+    }
+  });
   it('every guide exists in both languages, and the languages have the same files', () => {
     for (const lang of LANGS) {
       for (const id of GUIDE_IDS) expect(fs.existsSync(path.join(root, lang, `${id}.md`)), `${lang}/${id}.md`).toBe(true);

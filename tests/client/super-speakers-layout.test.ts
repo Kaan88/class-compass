@@ -2,11 +2,21 @@
  * Super Speakers layout rules: the colours of the hall board's plinths (D-365), and when the scorer's class buttons
  * wrap instead of scrolling (usability audit 2026-11).
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { paperShare, plinthLook } from "../../src/client/board/BoardApp.tsx";
 import { CHIPS_WRAP_MAX } from "../../src/client/scorer/ScorerApp.tsx";
 import { THEME_LIST } from "../../src/client/themes/registry.ts";
 import { AA, blendHex, pairContrast } from "../../src/shared/themePackage/contrast.ts";
+
+it("uses the checked contrast pairs for pressed segmented buttons and hall score bars (THM-3)", () => {
+  const styles = readFileSync("src/client/styles/app.css", "utf8");
+  const board = readFileSync("src/client/board/board.css", "utf8");
+  expect(styles).toMatch(/\.cc-segmented \.cc-btn\[aria-pressed='true'\]\s*\{\s*background: var\(--cc-accent\);\s*color: var\(--cc-accent-text\);/u);
+  expect(board).toMatch(/\.cc-board__bar\s*\{[^}]*background: var\(--cc-segment-on\);/u);
+  expect(THEME_LIST).toHaveLength(6);
+  for (const { key, colors } of THEME_LIST) expect(colors["segment-on"], key).toBe(colors.accent);
+});
 
 describe("hall board plinths (D-365)", () => {
   type Colors = (typeof THEME_LIST)[number]["colors"];

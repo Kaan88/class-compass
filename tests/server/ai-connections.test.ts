@@ -15,7 +15,7 @@ import type { RequestContext } from '../../src/server/lib/context.ts';
 import { challengeOf } from '../../src/server/modules/aiConnections/oauth.ts';
 import { openConnectionSecret } from '../../src/server/modules/aiConnections/provider.ts';
 import { beginAssistantMessage, recordTokens } from '../../src/server/modules/aiConnections/service.ts';
-import { TEST_MAX_TOKENS, TEST_TIMEOUT_MS } from '../../src/server/modules/aiConnections/testConnection.ts';
+import { testConnection, TEST_MAX_TOKENS, TEST_TIMEOUT_MS } from '../../src/server/modules/aiConnections/testConnection.ts';
 import { FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
@@ -140,6 +140,72 @@ describe('OpenAI-compatible addresses', () => {
     expect(reason(await req(s.admin.patch(`/api/admin/ai-connections/${v.id}`, { localNetwork: false })))).toBe('AI_URL_LOCAL_NOT_TICKED');
     // A model that is not listed cannot be tested.
     expect(reason(await req(s.admin.post(`/api/admin/ai-connections/${v.id}/test`, { model: 'other' })))).toBe('AI_MODEL_NOT_ALLOWED');
+  });
+
+  it.each(['pause', 'pause then resume', 'delete', 'address change', 'spent token budget'] as const)('Test connection sends no follow-up after %s during the first reply (AI-1)', async (change) => {
+    const v = await okBody(create(s.admin, {
+      type: 'openaiCompatible', name: 'Changed during test', baseUrl: `${base}/v1`, localNetwork: true, apiKey: FAKE_KEYS.compatible,
+      ...(change === 'spent token budget' ? { monthlyTokenBudget: 1 } : {}),
+    }));
+    const url = `/api/admin/ai-connections/${v.id}`;
+    const current = () => env.db.select().from(aiConnections).where(eq(aiConnections.id, v.id)).get()!;
+    const before = fake.requests.length;
+    let saved: Promise<unknown> | undefined;
+    fake.override = (r, res) => {
+      if (saved || change === 'spent token budget') return false;
+      saved = (async () => {
+        if (change === 'delete') await okBody(s.admin.del(url));
+        else if (change === 'address change') await okBody(s.admin.patch(url, { baseUrl: `${base}/v2` }));
+        else {
+          await okBody(s.admin.patch(url, { enabled: false }));
+          if (change === 'pause then resume') await okBody(s.admin.patch(url, { enabled: true }));
+        }
+      })();
+      void saved.then(() => fake.answer(r, res), () => res.writeHead(500).end());
+      return true;
+    };
+    try {
+      expect(await testConnection(ctxOf(s.adminUser.id), current(), 'fake-model')).toMatchObject({
+        ok: false, text: true, tools: false, failure: change === 'spent token budget' ? 'OVER_BUDGET' : 'NOT_AVAILABLE',
+      });
+      await saved;
+      expect(fake.requests.length - before).toBe(1);
+      expect(current().modelsJson[0]).toMatchObject({ testedAt: null, text: null, tools: null });
+    } finally {
+      fake.override = null;
+      if (current().deletedAt === null) await okBody(s.admin.del(url));
+    }
+  });
+
+  it('changing the address clears chat marks, and a reply from the old address cannot restore them (AI-1)', async () => {
+    const v = await okBody(create(s.admin, { type: 'openaiCompatible', name: 'Changing address', baseUrl: `${base}/v1`, localNetwork: true, apiKey: FAKE_KEYS.compatible }));
+    const url = `/api/admin/ai-connections/${v.id}`;
+    const current = () => env.db.select().from(aiConnections).where(eq(aiConnections.id, v.id)).get()!;
+    const test = () => testConnection(ctxOf(s.adminUser.id), current(), 'fake-model');
+    const untested = { testedAt: null, text: null, tools: null, vision: null };
+    let saved: Promise<unknown> | undefined;
+    try {
+      expect(await test()).toMatchObject({ ok: true, vision: true });
+      expect(current().modelsJson[0]).toMatchObject({ text: true, tools: true, vision: true });
+      fake.override = (r, res) => {
+        // Let the test send the text request; change the address before its ordinary tool reply.
+        if (saved || !r.body.tools?.length || r.body.reasoning_effort) return false;
+        saved = okBody(s.admin.patch(url, { baseUrl: `${base}/v2`, apiKey: FAKE_KEYS.compatible }));
+        void saved.then(() => fake.answer(r, res), () => res.writeHead(500).end());
+        return true;
+      };
+      expect(await test()).toMatchObject({ ok: false, failure: 'NOT_AVAILABLE' });
+      expect(saved).toBeDefined();
+      await saved;
+      expect(current().modelsJson[0]).toMatchObject(untested);
+      fake.override = null;
+      expect(await test()).toMatchObject({ ok: true });
+      const renamed = await okBody(s.admin.patch(url, { baseUrl: `${base}/v3` }));
+      expect(renamed.models[0]).toMatchObject(untested);
+    } finally {
+      fake.override = null;
+      await okBody(s.admin.del(url));
+    }
   });
 
   it('a model that answers text but refuses a request with tools: text works, tools failed with the reason', async () => {

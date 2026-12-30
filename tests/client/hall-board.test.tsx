@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { StrictMode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_PAGE_MS, BOARD_POLL_MS, BoardApp } from '../../src/client/board/BoardApp.tsx';
@@ -35,7 +36,7 @@ const boardOf = (tied: number, version = '1') => ({
 describe('the hall board (D-365)', () => {
   let data: ReturnType<typeof boardOf>;
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     // No event stream: the board asks by itself every 10 s.
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
     vi.stubGlobal('fetch', vi.fn(async (url: string) => (/\/api\/board$/u.test(String(url)) ? new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json', etag: `"${data.version}"` } }) : new Promise<Response>(() => undefined))));
@@ -50,9 +51,10 @@ describe('the hall board (D-365)', () => {
 
   const show = async (level: 'calm' | 'balanced' | 'full') => {
     setReviewState({ on: true, level, patches: new Map([[DEFAULT_THEME, { level, pictures: { 'mascot.cheer': P('cheer'), 'ambient.sprites': [P('a'), P('b'), P('c'), P('d')] } }]]) });
-    const { container } = render(<BoardApp token={null} />);
-    await screen.findByTestId('board');
-    return container;
+    const rendered = render(<BoardApp token={null} />);
+    await act(async () => {});
+    expect(screen.getByTestId('board')).toBeTruthy();
+    return rendered.container;
   };
 
   for (const [level, festival, sprites] of [['calm', false, 0], ['balanced', true, 0], ['full', true, 3]] as const)
@@ -89,6 +91,179 @@ describe('the hall board (D-365)', () => {
       const alone = [...readFileSync(path.resolve(file), 'utf8').matchAll(/(\S+)\s*>\s*\.cc-illustration(?![-\w])/gu)].map((m) => m[1]!);
       expect(alone.filter((parent) => !parent.endsWith('.cc-illustration-pair')), file).toEqual([]);
     }
+  });
+
+  function liveBoard(strict = false) {
+    const source = new EventTarget();
+    vi.stubGlobal('EventSource', class {
+      addEventListener = source.addEventListener.bind(source);
+      close() {}
+    });
+    const replies: Array<(r: Response) => void> = [];
+    const failures: Array<(cause: Error) => void> = [];
+    const requests: RequestInit[] = [];
+    vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+      if (!/\/api\/board$/u.test(String(url))) return;
+      requests.push(init);
+      replies.push(resolve);
+      failures.push(reject);
+    })));
+    const board = <BoardApp token={null} />;
+    render(strict ? <StrictMode>{board}</StrictMode> : board);
+    return {
+      replies,
+      requests,
+      open: () => act(() => { source.dispatchEvent(new Event('open')); }),
+      changed: (data: string) => act(() => { source.dispatchEvent(new MessageEvent('version', { data })); }),
+      fail: (i: number, status: number | 'network') => act(async () => {
+        if (status === 'network') failures[i]!(new TypeError('Failed to fetch'));
+        else replies[i]!(new Response(null, { status }));
+      }),
+      answer: (i: number, data: ReturnType<typeof boardOf>) => act(async () => {
+        replies[i]!(new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json', etag: `"${data.version}"` } }));
+      }),
+    };
+  }
+
+  it('never shows an old reply after the stream has signalled the module was switched off (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    b.changed('2');
+    expect(b.replies).toHaveLength(1); // No competing GET can finish out of order.
+    await b.answer(0, boardOf(3));
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    expect(b.replies).toHaveLength(2);
+    await b.answer(1, { ...boardOf(0, '2'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(2 * BOARD_POLL_MS));
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    expect(b.replies).toHaveLength(2);
+  });
+
+  it('ignores a late reply from an old subscription after the current subscription shows the board is off (SSP-8)', async () => {
+    const b = liveBoard(true); // StrictMode disposes the first effect and then subscribes again.
+    expect(b.replies).toHaveLength(2);
+    b.open();
+    b.changed('2');
+    await b.answer(1, { ...boardOf(0, '2'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    await b.answer(0, boardOf(3));
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+  });
+
+  it('refreshes again when a change arrives during a conditional GET, even if it returns 304 (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    b.changed('2');
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    b.changed('3');
+    expect(b.replies).toHaveLength(2);
+    await act(async () => { b.replies[1]!(new Response(null, { status: 304 })); });
+    expect(b.replies).toHaveLength(3);
+    expect(screen.getByTestId('board').dataset.version).toBe('1');
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    await b.answer(2, boardOf(3, '3'));
+    expect(screen.getByTestId('board').dataset.version).toBe('3');
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    await act(async () => vi.advanceTimersByTimeAsync(2 * BOARD_POLL_MS));
+    expect(b.replies).toHaveLength(3);
+  });
+
+  it.each([503, 429, 'network'] as const)('keeps the names on %s but retries on the open stream (SSP-8)', async (status) => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    b.changed('2');
+    await b.fail(1, status);
+    expect(screen.getByText('Pupil 01')).toBeTruthy();
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+    expect(screen.getByRole('status').textContent).toContain('Reconnecting…');
+    await act(async () => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(b.replies).toHaveLength(3);
+    expect(new Headers(b.requests[2]!.headers).get('if-none-match')).toBe('"1"');
+    await b.answer(2, { ...boardOf(0, '2'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+  });
+
+  it.each([401, 403, 404])('clears names and shows a message after %s (SSP-8)', async (status) => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    b.changed('2');
+    await b.fail(1, status);
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    expect(screen.getByTestId(status === 401 ? 'board-link-gone' : 'board-retry')).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(b.replies).toHaveLength(status === 401 ? 2 : 3);
+    if (status !== 401) expect(new Headers(b.requests[2]!.headers).has('if-none-match')).toBe(false);
+  });
+
+  it('recovers from hung GETs and ignores a timed-out reply after board-off (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    b.changed('2');
+    // Leave the first refresh unresolved, even after abort. Polling must still resume.
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(b.replies).toHaveLength(2);
+    expect(b.requests[1]!.signal?.aborted).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(b.requests[1]!.signal?.aborted).toBe(true);
+    expect(screen.getByText('Pupil 01')).toBeTruthy();
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(b.replies).toHaveLength(3);
+    expect(new Headers(b.requests[2]!.headers).get('if-none-match')).toBe('"1"');
+    // The second refresh also times out. Send another change before the next poll.
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    b.changed('3');
+    expect(b.replies).toHaveLength(4);
+    await b.answer(3, { ...boardOf(0, '3'), enabled: false, places: [], classes: [] });
+    await b.answer(2, boardOf(3, '2'));
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+  });
+
+  it('does not refit the heading on a quick refresh that leaves the stamp unchanged (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    const before = boardOf(3);
+    await b.answer(0, before);
+    const fit = vi.spyOn(screen.getByRole('heading', { name: 'Super Speakers' }).style, 'setProperty');
+    try {
+      b.changed('2');
+      await b.answer(1, { ...boardOf(3, '2'), updatedAt: before.updatedAt + 1_000 });
+      expect(screen.getByTestId('board').dataset.version).toBe('2');
+      expect(screen.getByRole('status').dataset.live).toBe('yes');
+      expect(fit).not.toHaveBeenCalledWith('--cc-fit', expect.any(String));
+    } finally {
+      fit.mockRestore();
+    }
+  });
+
+  it('keeps Live for a quick refresh but reconnects after two seconds until it succeeds (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    b.changed('2');
+    await act(async () => vi.advanceTimersByTimeAsync(1_999));
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+    expect(screen.getByRole('status').textContent).toContain('Reconnecting…');
+    await b.answer(1, boardOf(3, '2'));
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
   });
 
   it('stays with the names it shows when the podium changes and there is one page more', async () => {

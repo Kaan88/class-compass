@@ -7,12 +7,15 @@
  * (`stripStrength`, `stripPosition`).
  */
 import type { ReactNode } from 'react';
-import { Mascot } from '../themes/index.tsx';
+import { Mascot, usePictureError } from '../themes/index.tsx';
 
 export default function StudentStrip({ scene, mascot }: { scene: string | null; mascot: boolean }): ReactNode {
+  const [failed, onError] = usePictureError(scene);
+  const src = failed ? null : scene;
+  if (!src && !mascot) return null;
   return (
     <div className="cc-student-strip" data-mascot={mascot ? '' : undefined} aria-hidden="true" data-testid="student-strip">
-      {scene ? <img className="cc-student-strip__scene" src={scene} width={960} height={440} alt="" decoding="async" draggable={false} /> : null}
+      {src ? <img className="cc-student-strip__scene" src={src} onError={onError} width={960} height={440} alt="" decoding="async" draggable={false} /> : null}
       {mascot ? (
         <span className="cc-student-strip__mascot">
           <Mascot pose="idle" size={84} />

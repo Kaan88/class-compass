@@ -1,0 +1,16 @@
+.cc-imported-themes {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cc-imported-themes .cc-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 30rem) {
+  .cc-imported-themes .cc-table--stack tbody td {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

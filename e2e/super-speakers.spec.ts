@@ -426,6 +426,46 @@ test('long class names are whole and leave the students\' names large, on every 
   await link.revoke();
 });
 
+test('a long hall title clears a wide September week and wraps to two lines on a phone (SSP-3)', async ({ page, browser }) => {
+  const link = await displayLink(page, 'Long heading');
+  const data = boardWith([1, 1, 1], 4);
+  const title = 'WWWWWWW '.repeat(16).trimEnd() + 'W';
+  expect(title).toHaveLength(128);
+  data.title = { en: title };
+  data.week = { start: '2026-09-07', end: '2026-09-13' };
+  try {
+    for (const size of [SCREENS[0]!, SCREENS[4]!, SCREENS[5]!]) {
+      const { ctx, board } = await openBoard(browser, link.url, data, size);
+      try {
+        await board.addStyleTag({ content: '.cc-board__head { --cc-font-display: monospace; font-family: monospace; } .cc-board[data-shape="wide"] .cc-board__week { letter-spacing: 5px; }' });
+        await board.evaluate(() => dispatchEvent(new Event('resize')));
+        const heading = board.getByRole('heading', { name: title });
+        const week = board.locator('.cc-board__week');
+        await expect(week).toContainText('September');
+        const drawn = await heading.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const box = el.getBoundingClientRect();
+          const lines = [...range.getClientRects()];
+          const stamp = el.nextElementSibling!.getBoundingClientRect();
+          return {
+            lines: lines.length,
+            fits: lines.every((line) => line.left >= box.left - 1 && line.right <= box.right + 1 && line.top >= box.top - 1 && line.bottom <= box.bottom + 1),
+            separated: box.right < stamp.left || box.bottom < stamp.top,
+          };
+        });
+        expect(drawn.fits).toBe(true);
+        expect(drawn.separated).toBe(true);
+        if (size.width === 390) expect(drawn.lines).toBe(2);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    await link.revoke();
+  }
+});
+
 test('messages of 200 characters fit, and a text that changes on the screen is fitted again', async ({ page, browser }) => {
   test.setTimeout(120_000);
   const link = await displayLink(page, 'Long messages');

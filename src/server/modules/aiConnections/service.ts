@@ -333,7 +333,7 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
   const addressChanged = patch.baseUrl !== undefined && (patch.baseUrl !== row.baseUrl || patch.localNetwork !== row.localNetwork);
   if (input.apiKey !== undefined) {
     patch.secretCipher = sealConnectionSecret(ctx, row.id, input.apiKey);
-    patch.secretSetAt = now;
+    patch.secretSetAt = Math.max(now, (row.secretSetAt ?? row.updatedAt) + 1);
     patch.secretSource = 'pasted';
     changed.keyReplaced = true;
   } else if ((input.removeSecret || addressChanged) && row.secretCipher !== null) {
@@ -349,10 +349,10 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
       changed.pictureMarksCleared = true;
     }
   }
-  // Another address may be another server: what was found out about thinking levels (D-358) and the
-  // choice itself go back to the provider's default until the models are tested again.
+  // A different address may be another server. Clear the chat test and the chosen/discovered levels.
   if (addressChanged) {
-    const models = patch.modelsJson ?? row.modelsJson;
+    const models = (patch.modelsJson ?? row.modelsJson).map((m) => ({ ...m, testedAt: null, text: null, tools: null, vision: null }));
+    patch.modelsJson = models;
     if (models.some((m) => m.effort || m.efforts)) {
       patch.modelsJson = models.map((m) => ({ ...m, effort: null, efforts: null, effortForm: null }));
       changed.effortsCleared = true;
@@ -376,8 +376,10 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
   if (input.dailyMessageLimit !== undefined) changed.dailyMessageLimit = patch.dailyMessageLimit = input.dailyMessageLimit;
   if (input.enabled !== undefined && input.enabled !== row.enabled) changed.enabled = patch.enabled = input.enabled;
   if (!Object.keys(patch).length) return viewOf(ctx, row);
+  // A running test must notice even a pause and resume (or two address edits) in the same millisecond.
+  const updatedAt = Math.max(now, row.updatedAt + 1);
   return tx(ctx.db, () => {
-    ctx.db.update(aiConnections).set({ ...patch, updatedAt: now }).where(eq(aiConnections.id, row.id)).run();
+    ctx.db.update(aiConnections).set({ ...patch, updatedAt }).where(eq(aiConnections.id, row.id)).run();
     // The school default must stay one of the connection's models, and so must the picture model (S60).
     const s = connectionSettings(ctx.db);
     if (patch.modelsJson && s.defaultConnectionId === row.id && s.defaultModel && !patch.modelsJson.some((m) => m.name === s.defaultModel)) {
@@ -389,7 +391,7 @@ export function updateConnection(ctx: RequestContext, input: In<typeof C.updateA
       changed.pictureModelCleared = true;
     }
     audit(ctx.db, ctx.actor, { action: 'ai_connection.update', entity: 'ai_connection', entityId: row.id, after: changed }, now);
-    return viewOf(ctx, { ...row, ...patch, updatedAt: now });
+    return viewOf(ctx, { ...row, ...patch, updatedAt });
   });
 }
 
@@ -491,12 +493,22 @@ export function beginAssistantMessage(ctx: RequestContext, connectionId: string 
   });
 }
 
+/** A test may only send requests and store results for the configuration it started with. */
+export function currentTestConnection(db: Db, row: ConnectionRow, model: string): ConnectionRow | null {
+  const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
+  if (!fresh || fresh.deletedAt !== null || fresh.updatedAt !== row.updatedAt || fresh.baseUrl !== row.baseUrl || fresh.localNetwork !== row.localNetwork || !fresh.modelsJson.some((m) => m.name === model)) return null;
+  // An access-token refresh keeps the same signed-in account and is not a configuration edit.
+  if (fresh.type !== 'chatgpt' && fresh.secretCipher !== row.secretCipher) return null;
+  return fresh;
+}
+
 /** Stores what a test found for one model (S60: and whether it read the test picture, `vision`). */
 export function recordTest(db: Db, row: ConnectionRow, model: string, result: { text: boolean; tools: boolean; vision?: boolean }, now: number) {
-  const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
-  if (!fresh) return;
+  const fresh = currentTestConnection(db, row, model);
+  if (!fresh) return false;
   const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, testedAt: now, text: result.text, tools: result.tools, vision: result.vision ?? false } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
+  return true;
 }
 
 /** Changes one model's marks from a fresh row (a test runs for a while; the list may have changed meanwhile). An address changed since then is another server: nothing is stored. */
@@ -528,12 +540,12 @@ export function recordEffortRefused(db: Db, row: ConnectionRow, model: string, l
 /**
  * Stores what the picture test found for one model (`image`, `imageReference`), with its own time. An
  * `imageReference` left out keeps the earlier mark (the reference request was never sent, e.g. the
- * picture budget stopped it: that says nothing about the model). The test runs for a while: a key or address changed
- * meanwhile was not the one tested, so nothing is stored and the answer is false (every key is sealed anew, also the same one pasted again).
+ * budget stopped it: that says nothing about the model). If the connection changed during the test,
+ * nothing is stored and the answer is false.
  */
 export function recordImageTest(db: Db, row: ConnectionRow, model: string, result: { image: boolean; imageReference?: boolean }, now: number): boolean {
-  const fresh = db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
-  if (!fresh || fresh.baseUrl !== row.baseUrl || fresh.localNetwork !== row.localNetwork || fresh.secretCipher !== row.secretCipher) return false;
+  const fresh = currentTestConnection(db, row, model);
+  if (!fresh) return false;
   const models = fresh.modelsJson.map((m) => (m.name === model ? { ...m, imageTestedAt: now, image: result.image, imageReference: result.imageReference ?? m.imageReference ?? null } : m));
   db.update(aiConnections).set({ modelsJson: models }).where(eq(aiConnections.id, row.id)).run();
   return true;

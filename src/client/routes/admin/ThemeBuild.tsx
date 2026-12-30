@@ -4,12 +4,13 @@ import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 import * as Build from '../../../shared/contracts/themeBuilds.ts';
+import { PictureManifest } from '../../../shared/themePackage/bundle.ts';
 import type { ThemeReportDto } from '../../../shared/contracts/themes.ts';
 import { buildPictureMinimum, SLOTS } from '../../../shared/themePackage/slots.ts';
 import { reasonOf } from '../../lib/errors.ts';
 import '../../../shared/i18n/areas/aiConnections.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
-import { ApiError, call, upload } from '../../lib/api.ts';
+import { ApiError, call, upload, urlFor } from '../../lib/api.ts';
 import { isLocked, ME_KEY, type Me } from '../../lib/session.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { isTrustedPictureUrl } from '../../themes/css.ts';
@@ -213,7 +214,6 @@ type MakePlan = {
   opId: string;
   pictures: Build.BuildPicture[];
   idleFirst: boolean;
-  counterFirst: boolean;
   version: number;
   maker: string;
   left: Build.BuildPicturesLeft;
@@ -232,23 +232,18 @@ function planPictures(build: Build.ThemeBuild, candidates: Build.BuildPicture[])
     pictures = pictures.filter((p) => !Build.needsIdleMascot(p.id));
     if (!pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
   }
-  // Queuing the empty counter here would add a match instruction to a prompt that doesn't show one.
-  const counterFirst = pictures.some((p) => p.id === 'counter.empty') &&
-    pictures.some((p) => p.id === 'counter.filled' && p.reference === 'missing');
-  if (counterFirst) pictures = pictures.filter((p) => p.id !== 'counter.filled');
-  return { pictures, idleFirst, counterFirst };
+  return { pictures, idleFirst };
 }
 
 function canRepeat(plan: MakePlan, build: Build.ThemeBuild) {
-  return build.maker === plan.maker && Build.picturesAvailable(build.left) >= plan.pictures.length &&
-    plan.pictures.every((confirmed) => build.pictures.some((p) => p.id === confirmed.id && offered(build, p) &&
-      p.prompt === confirmed.prompt && p.state === confirmed.state && p.reference === confirmed.reference && p.sha === confirmed.sha &&
-      (plan.source === p.id || p.choice !== 'none')));
+  if (build.maker !== plan.maker || Build.picturesAvailable(build.left) < plan.pictures.length) return false;
+  const current = Build.quoteBuildPictures(build.pictures.filter((p) => offered(build, p) && plan.pictures.some((a) => a.id === p.id)));
+  return plan.pictures.every((confirmed) => current.some((p) => Build.samePictureQuote(confirmed, p)));
 }
 
 type Edits = {
   texts?: { value: Build.BuildTexts; was: Build.BuildTexts };
-  notes: Record<string, string>;
+  notes: Record<string, { value: string; was: string }>;
 };
 
 const emptyEdits = (): Edits => ({ notes: {} });
@@ -322,16 +317,23 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
   const [textsConflict, setTextsConflict] = useState(false);
   const [replace, setReplace] = useState<number | null>(null);
   const [plan, setPlan] = useState<MakePlan | null>(null);
-  const [retry, setRetry] = useState<MakePlan | null>(null);
+  const [lostReply, setRetry] = useState<MakePlan | null>(null);
+  // Keep the original operation ID while its request could still be repeated. A newly
+  // confirmed plan will be a separate paid operation, never an automatic retry.
+  const retry = lostReply && canRepeat(lostReply, build) ? lostReply : null;
   const [uploading, setUploading] = useState<string | null>(null);
   const [idleRequested, setIdleRequested] = useState(false);
   const base = useMemo(() => buildBase(build.package), [build.package]);
   const scheme = build.package.scheme === 'dark' ? 'dark' : 'light';
   const pictures = useMemo(() => build.pictures.filter((p) => Build.pictureOffered(p.id, { scheme })), [build.pictures, scheme]);
-  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor) : null, [base, id, pictures, build.bandColor]);
+  const restored = useMemo(() => PictureManifest.safeParse(build.package.pictures).data, [build.package.pictures]);
+  const fallback = useMemo(() => restored ? buildBase({ ...build.package, pictures: undefined }) : null, [build.package, restored]);
+  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, restored, fallback) : null,
+    [base, id, pictures, build.bandColor, restored, fallback]);
   const ownPoses = pictures.filter((p) => isMascot(p.id) && p.choice === 'own' && p.sha).length;
   const partialMascot = ownPoses > 0 && ownPoses < pictures.filter((p) => isMascot(p.id)).length;
   const idle = pictures.find((p) => p.id === IDLE);
+  const refused = build.working ? [] : pictures.filter((p) => p.state === 'failed' && p.choice !== 'none' && p.failure !== 'cancelled');
   const available = Build.picturesAvailable(build.left);
   const makerReady = canMake && build.maker !== null;
 
@@ -356,7 +358,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
   const updatePicture = (picture: string, fields: { note?: string; choice?: Build.BuildPicture['choice'] }) => {
     const source = `${picture}:${fields.note === undefined ? 'choice' : 'note'}`;
     return run(source, async () => {
-      setBuild(await call(Build.updateBuildPicture, { id, picture, ...fields }));
+      const was = fields.note === undefined ? undefined : editsRef.current.notes[picture]?.was;
+      setBuild(await call(Build.updateBuildPicture, { id, picture, ...fields, ...(was === undefined ? {} : { was }) }));
       if (fields.note !== undefined) {
         const { [picture]: _saved, ...notes } = editsRef.current.notes;
         changeEdits({ ...editsRef.current, notes });
@@ -365,18 +368,35 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
     });
   };
 
-  const makeDisabled = (source: string, candidates: Build.BuildPicture[]) =>
-    busy || !makerReady || dirty || (retry ? retry.source !== source : (available === 0 || !planPictures(build, candidates).pictures.length));
+  const makeBlock = (source: string, candidates: Build.BuildPicture[]) => {
+    if (busy) return 'busy';
+    if (dirty) return 'unsaved';
+    if (!makerReady) return 'connection';
+    if (retry) return retry.source === source ? null : 'retry';
+    if (!available) return 'limit';
+    const plan = planPictures(build, candidates);
+    if (plan.pictures.length) return null;
+    return candidates.some(isWorking) ? 'working' : plan.idleFirst ? 'mascot' : 'nothing';
+  };
+  const makeButton = (source: string, candidates: Build.BuildPicture[], label: string, name?: string) => {
+    const reason = makeBlock(source, candidates);
+    const hintId = reason ? `theme-build-make-${source}-why` : undefined;
+    return <>
+      <Button aria-disabled={reason !== null} aria-describedby={hintId} aria-label={name}
+        onPress={({ target }) => ask(source, candidates, target)}>{label}</Button>
+      {reason ? <span id={hintId} className="cc-muted">{t(`themes.build.makeBlock.${reason}`)}</span> : null}
+    </>;
+  };
   const ask = (source: string, candidates: Build.BuildPicture[], trigger: Element) => {
-    if (makeDisabled(source, candidates) || build.maker === null) return;
+    if (makeBlock(source, candidates) || build.maker === null) return;
     // React Aria restores focus to the element focused before the dialog opened.
     if (trigger instanceof HTMLElement) trigger.focus();
     if (retry) {
       setPlan(retry);
       return;
     }
-    const { pictures, idleFirst, counterFirst } = planPictures(build, candidates);
-    setPlan({ source, opId: uuidv7(), pictures: pictures.slice(0, available), idleFirst, counterFirst,
+    const { pictures, idleFirst } = planPictures(build, candidates);
+    setPlan({ source, opId: uuidv7(), pictures: Build.quoteBuildPictures(pictures.slice(0, available)), idleFirst,
       version: build.version, maker: build.maker, left: build.left, limited: pictures.length > available });
   };
   const confirm = () => {
@@ -444,7 +464,38 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       <div><Button onPress={onBack}>{t('themes.build.back')}</Button></div>
       <h1 id="theme-build-heading" ref={heading} tabIndex={-1} className="cc-h1">{pickText(build.name, locale)}</h1>
       <p>{t('themes.build.retention')}</p>
+      {build.package.pictures ? <p>{t('themes.build.resumed')}</p> : null}
       {reason ? <ReadinessNotice reason={reason} /> : null}
+      <div className="cc-card cc-stack">
+        <div role="status">
+          <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
+          <p>{t('themes.build.left', build.left)}</p>
+          {!available ? <p>{t('themes.build.zero')}</p> : null}
+          {build.working ? <p>{t('themes.build.working', { count: build.working })}</p> : null}
+          {refused.length ? <p>{t('themes.build.refusedBatch', { count: refused.length })}</p> : null}
+        </div>
+        <div className="cc-row">
+          {makeButton('all', pictures.filter(missing), t('themes.build.makeAll'))}
+          <Button aria-disabled={busy || !build.working} onPress={() => {
+            if (build.working) void run('all', async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
+          }}>{t('themes.build.stop')}</Button>
+          <a href="#theme-build-preview" className={buttonClass()}>{t('themes.build.preview')}</a>
+          <Button variant="primary" aria-disabled={busy || build.working > 0 || dirty} onPress={({ target }) => {
+            if (target instanceof HTMLElement) target.focus();
+            saveDraft();
+          }}>{t('themes.import.saveDraft')}</Button>
+        </div>
+        {refused.length ? <ul className="cc-row">
+          {refused.map((p) => <li key={p.id}><a href={`#build-picture-${p.id}`} className={buttonClass()}>
+            {t('themes.build.reviewRefused', { picture: pictureName(t, p.id) })}
+          </a></li>)}
+        </ul> : null}
+        <div role="status">{dirty ? <p>{t('themes.build.unsaved')}</p> : null}</div>
+        {build.working ? <p>{t('themes.build.stopHint')}</p> : null}
+        {feedbackAt('all')}
+        {feedbackAt('draft')}
+        {report ? <ReportView report={report} build /> : null}
+      </div>
       <form className="cc-card cc-stack" onSubmit={(e) => {
         e.preventDefault();
         if (busy || !edits.texts) return;
@@ -477,31 +528,6 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
           setTextsConflict(false);
         })}>{t('themes.build.loadTexts')}</Button></div> : null}
       </form>
-      <div className="cc-card cc-stack">
-        <div role="status">
-          <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
-          <p>{t('themes.build.left', build.left)}</p>
-          {!available ? <p>{t('themes.build.zero')}</p> : null}
-          {build.working ? <p>{t('themes.build.working', { count: build.working })}</p> : null}
-        </div>
-        <div className="cc-row">
-          <Button aria-disabled={makeDisabled('all', pictures.filter(missing))}
-            onPress={({ target }) => ask('all', pictures.filter(missing), target)}>{t('themes.build.makeAll')}</Button>
-          <Button aria-disabled={busy || !build.working} onPress={() => {
-            if (build.working) void run('all', async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
-          }}>{t('themes.build.stop')}</Button>
-          <a href="#theme-build-preview" className={buttonClass()}>{t('themes.build.preview')}</a>
-          <Button variant="primary" aria-disabled={busy || build.working > 0 || dirty} onPress={({ target }) => {
-            if (target instanceof HTMLElement) target.focus();
-            saveDraft();
-          }}>{t('themes.import.saveDraft')}</Button>
-        </div>
-        <div role="status">{dirty ? <p>{t('themes.build.unsaved')}</p> : null}</div>
-        {build.working ? <p>{t('themes.build.stopHint')}</p> : null}
-        {feedbackAt('all')}
-        {feedbackAt('draft')}
-        {report ? <ReportView report={report} build /> : null}
-      </div>
       {GROUPS.map((group) => {
         const items = pictures.filter((p) => Build.BUILD_PICTURES.includes(p.id) && groupOf(p.id) === group);
         const candidates = items.filter(missing);
@@ -512,25 +538,25 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
             <h2 id={`theme-build-${group}`} className="cc-h2">{label}</h2>
             {(group === 'mascot' || group === 'illustrations') && idle?.choice !== 'none' && (!idle?.sha || (group === 'mascot' && idleRequested))
               ? <p>{t(idle?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
-            <div><Button aria-disabled={makeDisabled(group, candidates)}
-              onPress={({ target }) => ask(group, candidates, target)}>{t('themes.build.makeGroup', { group: label })}</Button></div>
+            <div className="cc-row">{makeButton(group, candidates, t('themes.build.makeGroup', { group: label }))}</div>
             {feedbackAt(group)}
             <div className="cc-theme-build-grid">
               {items.map((picture) => {
                 const own = ownPicture(id, picture);
-                const borrowed = borrowedPicture(base, picture.id);
+                const borrowed = borrowedPicture(base, picture.id, fallback);
                 const url = own ?? (picture.choice === 'base' && borrowed && isTrustedPictureUrl(borrowed) ? borrowed : undefined);
                 const derived = isDerived(picture.id);
                 const slot = pictureSlot(picture.id)?.slot;
                 const failure = picture.failure === 'unusable' && slot && SLOTS[slot].kind !== 'cutout' ? 'unusableFull' : picture.failure;
                 const name = pictureName(t, picture.id);
-                const note = edits.notes[picture.id] ?? picture.note;
+                const note = edits.notes[picture.id]?.value ?? picture.note;
                 const unsavedNoteId = edits.notes[picture.id] === undefined ? undefined : `build-picture-${picture.id}-unsaved`;
                 const makeLabel = t(picture.attempts || picture.sha ? 'themes.build.tryAgain' : 'themes.build.make');
                 const named = (action: string) => t('themes.build.pictureAction', { action, picture: name });
                 return (
                   <article key={picture.id} className="cc-card cc-stack" aria-labelledby={`build-picture-${picture.id}`}>
-                    <h3 id={`build-picture-${picture.id}`} className="cc-h3">{name}</h3>
+                    <h3 id={`build-picture-${picture.id}`} className="cc-h3" tabIndex={-1}>{name}</h3>
+                    {slot ? <p className="cc-muted">{t(`themes.build.where.${slot}`)}</p> : null}
                     {url ? <div className="cc-theme-build-image" data-theme={preview?.key}>
                       <img src={url} alt={name} loading="lazy" decoding="async" />
                     </div> : <p>{t('themes.build.noPicture')}</p>}
@@ -538,10 +564,15 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
                       <p>{t(`themes.build.state.${picture.state}`)}</p>
                       {failure ? <p>{t(`themes.build.failure.${failure}`)}</p> : null}
                     </div>
+                    {picture.repeatedRefusal ? <p>{t('themes.build.repeatedRefusal')}</p> : null}
                     {derived ? <p>{t('themes.build.derived')}</p> : null}
+                    {picture.refusedFile ? <figure className="cc-theme-build-image">
+                      <img src={urlFor(Build.refusedBuildPicture, { id, picture: picture.id, file: picture.refusedFile })}
+                        alt={t('themes.build.refusedPicture')} loading="lazy" decoding="async" />
+                      <figcaption>{t('themes.build.refusedPicture')}</figcaption>
+                    </figure> : null}
                     <div className="cc-row">
-                      {!derived ? <Button aria-disabled={makeDisabled(picture.id, [picture])} aria-label={named(makeLabel)}
-                        aria-describedby={unsavedNoteId} onPress={({ target }) => ask(picture.id, [picture], target)}>{makeLabel}</Button> : null}
+                      {!derived ? makeButton(picture.id, [picture], makeLabel, named(makeLabel)) : null}
                       <Button aria-disabled={busy || isWorking(picture)} aria-label={named(t('themes.build.upload'))} onPress={({ target }) => {
                         if (busy || isWorking(picture)) return;
                         if (target instanceof HTMLElement) target.focus();
@@ -557,19 +588,25 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
                         if (choice === 'own' || choice === 'base' || choice === 'none') void updatePicture(picture.id, { choice });
                       }} />
                     {feedbackAt(`${picture.id}:choice`)}
-                    {!derived ? <>
+                    {!derived ? <details className="cc-theme-build-prompt">
+                      <summary>{named(t('themes.build.note'))}</summary>
                       <TextArea label={named(t('themes.build.note'))} rows={2} maxLength={Build.BUILD_TEXT_LIMITS.note}
                         isReadOnly={busy} value={note} onChange={(value) => {
-                          const { [picture.id]: _previous, ...notes } = edits.notes;
-                          if (value !== picture.note) notes[picture.id] = value;
+                          const { [picture.id]: previous, ...notes } = edits.notes;
+                          if (value !== picture.note) notes[picture.id] = { value, was: previous?.was ?? picture.note };
                           changeEdits({ ...edits, notes });
                         }} />
                       <div><Button aria-disabled={busy || edits.notes[picture.id] === undefined} aria-label={named(t('themes.build.saveNote'))} onPress={() => {
                         if (edits.notes[picture.id] !== undefined) void updatePicture(picture.id, { note: note.trim() });
                       }}>{t('themes.build.saveNote')}</Button></div>
                       {feedbackAt(`${picture.id}:note`)}
+                      {unsavedNoteId ? <div><Button aria-disabled={busy} onPress={() => void run(`${picture.id}:note`, async () => {
+                        await refresh();
+                        const { [picture.id]: _discarded, ...notes } = editsRef.current.notes;
+                        changeEdits({ ...editsRef.current, notes });
+                      })}>{t('themes.build.loadNote')}</Button></div> : null}
                       <Prompt text={picture.prompt} name={name} />
-                    </> : null}
+                    </details> : null}
                   </article>
                 );
               })}
@@ -589,7 +626,6 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
           {plan.limited ? <p>{t('themes.build.over', { count: plan.pictures.length })}</p> : null}
           {retry ? <p>{t('themes.build.retryCost')}</p> : null}
           {plan.idleFirst ? <p>{t('themes.build.idleFirst')}</p> : null}
-          {plan.counterFirst ? <p>{t('themes.build.counterFirst')}</p> : null}
           {plan.pictures.some((p) => p.reference === 'missing') ? <ul className="cc-stack">
             {plan.pictures.filter((p) => p.reference === 'missing').map((p) => <li key={p.id}>
               {t(p.id === 'counter.filled' ? 'themes.build.noCounterReference' : 'themes.build.noMascotReference',

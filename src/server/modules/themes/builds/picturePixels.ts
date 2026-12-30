@@ -78,6 +78,8 @@ function removeGround(data: Buffer, { width, height }: Dimensions, clearHoles: b
   };
   for (const i of border) visit(i);
   for (let head = 0; head < tail; head++) around(queue[head]!, visit);
+  // On an opaque source this can be the subject OR leftover painted ground.
+  // Keep the same rejection threshold; the review message names both possibilities.
   if (edgeIsCutOff(data, { width, height })) return 'cutOff';
   if (uniform < 0.9) return false;
 

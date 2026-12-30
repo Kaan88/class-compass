@@ -87,6 +87,17 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   expect(new Set(assets.map((a) => a.origin))).toEqual(new Set(['generated']));
   await ok(s.admin.post('/api/admin/themes/whole-flow/publish', { revision: 1, reviewed: true, reviewDigest }));
   expect((await s.admin.get('/api/themes/custom/whole-flow')).status).toBe(200);
+
+  await ok(s.admin.req('DELETE', at));
+  const resumed: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds/resume', { key: b.key, revision: 1 }));
+  expect(resumed.id).not.toBe(b.id);
+  expect(resumed).toMatchObject({ key: b.key, savedRevision: 1, ready: BUILD_PICTURES.length, used: 0 });
+  expect(new Set(resumed.pictures.map((p) => p.origin))).toEqual(new Set(['uploaded']));
+  expect(resumed.pictures.find((p) => p.id === 'mascot.cheer')).toMatchObject({ reference: 'missing' });
+  expect(resumed.pictures.find((p) => p.id === 'counter.filled')).toMatchObject({ reference: 'missing' });
+  const revision2 = await ok(s.admin.post(`/api/admin/theme-builds/${resumed.id}/save`));
+  expect(revision2.theme).toMatchObject({ revision: 2, publishedRevision: 1 });
+  expect(fake.requests.filter((r) => r.path.includes('/images/'))).toHaveLength(paid.length + 2);
 }, 120_000);
 
 it('keeps a more visible pattern within contrast limits for every light example package', async () => {
@@ -183,6 +194,14 @@ it('THM-10/11: Assistant starts, confirms a limited batch and reads status throu
   });
   expect(finished.pictures.find((picture) => picture.id === 'mascot.idle')).toMatchObject({ state: 'ready', origin: 'generated' });
   expect(fake.requests).toHaveLength(1);
+  const counters = { id: build.id, group: 'counters' };
+  await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: 3 }));
+  const pair = await prepareThemeBuildMake(toolEnv, counters);
+  expect(pair.pictures).toEqual(['counter.empty', 'counter.filled']);
+  expect(pair.shown?.find((p) => p.id === 'counter.filled')).toMatchObject({
+    reference: 'sent', referenceKey: 'batch:counter.empty', prompt: expect.stringContaining('Match the empty counter'),
+  });
+  await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureBuildLimit: 1 }));
   const status = await call('theme_build_status', { id: build.id });
   expect(status.isError, status.content).toBe(false);
   expect(status.content).toContain('"id":"mascot.idle","state":"ready"');

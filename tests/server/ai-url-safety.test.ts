@@ -6,6 +6,21 @@
 import { describe, expect, it } from 'vitest';
 import { addressAllowed, checkBaseUrl, classifyAddress, policyLookup } from '../../src/server/modules/aiConnections/urlSafety.ts';
 
+import { isPublicAddress } from '../../src/server/modules/mcp/oauth/cimd.ts';
+
+describe('the shared public address policy (D-160 / D-179)', () => {
+  it.each(['::192.0.2.1', '64:ff9b:1::1', '3fff:fff::1', '::ffff:0:192.0.2.1'])('refuses the reserved address %s even with local AI access', (address) => {
+    expect(isPublicAddress(address)).toBe(false);
+    expect(classifyAddress(address)).toBe('blocked');
+    expect(addressAllowed(address, 'local')).toBe(false);
+  });
+
+  it.each(['8.8.8.8', '2606:4700::1111', '::ffff:8.8.8.8'])('keeps %s public', (address) => {
+    expect(isPublicAddress(address)).toBe(true);
+    expect(classifyAddress(address)).toBe('public');
+  });
+});
+
 describe('classifyAddress', () => {
   it.each([
     ['8.8.8.8', 'public'],
@@ -39,6 +54,9 @@ describe('classifyAddress', () => {
     expect(addressAllowed('10.0.0.5', 'public')).toBe(false);
     expect(addressAllowed('10.0.0.5', 'local')).toBe(true);
     expect(addressAllowed('127.0.0.1', 'local')).toBe(true);
+    expect(addressAllowed('::1', 'local')).toBe(true);
+    expect(addressAllowed('fd12:3456::1', 'local')).toBe(true);
+    expect(isPublicAddress('::1')).toBe(false);
     expect(addressAllowed('169.254.169.254', 'local')).toBe(false);
     expect(addressAllowed('fe80::1', 'local')).toBe(false);
     expect(addressAllowed('0.0.0.0', 'local')).toBe(false);

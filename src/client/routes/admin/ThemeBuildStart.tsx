@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { createThemeBuild, BUILD_TEXT_LIMITS, type BuildTexts, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { createThemeBuild, BUILD_TEXT_LIMITS, BuildTextField, type BuildTexts, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
 import type { ThemeReportDto } from '../../../shared/contracts/themes.ts';
 import { DEFAULT_THEME, isThemeKey, THEME_KEYS, THEME_SLUG, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
@@ -20,16 +20,25 @@ import { ReportView } from './Themes.tsx';
 export function buildError(t: ReturnType<typeof useI18n>['t'], error: unknown): string {
   const reason = reasonOf(error) ?? (error instanceof ApiError ? error.code : null);
   switch (reason) {
+    case 'NAME_IN_PROMPT': {
+      const parsed = BuildTextField.safeParse(error instanceof ApiError
+        ? (error.details as { field?: unknown } | null)?.field : undefined);
+      return parsed.success ? t('themes.build.error.NAME_IN_FIELD', { field: t(`themes.build.${parsed.data}`) })
+        : t('themes.build.error.NAME_IN_PROMPT');
+    }
     case 'THEME_KEY_TAKEN':
-    case 'NAME_IN_PROMPT':
     case 'BUILD_PICTURE_DERIVED':
     case 'BUILD_PICTURE_UNUSABLE':
     case 'BUILD_PICTURE_CUT_OFF':
     case 'BUILD_PICTURE_UPLOAD':
+    case 'BUILD_PICTURE_SIZE':
+    case 'BUILD_PICTURE_FORMAT':
+    case 'BUILD_PICTURE_BACKGROUND':
     case 'BUILD_PICTURE_BUSY':
     case 'BUILD_CHANGED':
     case 'BUILD_LIMIT_CHANGED':
     case 'BUILD_MAKER_CHANGED':
+    case 'BUILD_NOTE_CHANGED':
     case 'BUILD_TEXTS_CHANGED':
     case 'THEME_REVISION_CHANGED':
       return t(`themes.build.error.${reason}`);

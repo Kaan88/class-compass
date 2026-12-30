@@ -354,7 +354,24 @@ describe('THM-9: Test picture generation (school connections that make pictures,
       expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, failure: null, pictureLimit: 'day' });
       expect(sent()).toBe(before);
     } finally {
-      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 }));
+    }
+  });
+
+  it('Test pictures does not send a reference after the first reply uses up the token budget (THM-9)', async () => {
+    const id = await school('openai', ['gpt-image-1']);
+    const url = `/api/admin/ai-connections/${id}`;
+    try {
+      await ok(s.admin.patch(url, { monthlyTokenBudget: 1 }));
+      const before = fake.requests.length;
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({
+        ok: true, image: true, imageReference: false, failure: 'OVER_BUDGET', connectionChanged: false,
+      });
+      expect(fake.requests.length - before).toBe(1);
+      expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(1);
+      expect(rowOf(id).modelsJson[0]).toMatchObject({ image: true, imageReference: null });
+    } finally {
+      await ok(s.admin.del(url));
     }
   });
 
@@ -387,10 +404,11 @@ describe('THM-9: Test picture generation (school connections that make pictures,
     ['a new key', () => ({ apiKey: FAKE_KEYS.compatible })],
     ['a new address', () => ({ baseUrl: `${base}/v2`, apiKey: FAKE_KEYS.compatible })],
     ['a removed key', () => ({ removeSecret: true })],
-  ])('%s saved while Test picture generation runs: the old test does not bring the marks back (D-344)', async (_what, change) => {
+  ])('%s saved while Test picture generation runs: the old test does not bring the marks back or send a reference (D-344)', async (_what, change) => {
     const id = await school('openaiCompatible', ['gpt-image-1']);
     recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
     let saved = 0;
+    const before = fake.requests.length;
     fake.override = (r, res) => {
       if (!r.path.endsWith('/images/generations')) return false;
       fake.override = null;
@@ -406,7 +424,32 @@ describe('THM-9: Test picture generation (school connections that make pictures,
       fake.override = null;
     }
     expect(saved).toBe(200);
+    expect(fake.requests.length - before).toBe(1);
+    expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(1);
     expect(rowOf(id).modelsJson[0]).toMatchObject({ image: null, imageReference: null, imageTestedAt: null });
+  });
+
+  it.each(['pause', 'delete'] as const)('Test pictures sends and counts only the first request if an administrator chooses %s during it (THM-9)', async (change) => {
+    const id = await school('openaiCompatible', ['gpt-image-1']);
+    const url = `/api/admin/ai-connections/${id}`;
+    const before = fake.requests.length;
+    let saved: Promise<unknown> | undefined;
+    fake.override = (r, res) => {
+      if (!r.path.endsWith('/images/generations')) return false;
+      saved = ok(change === 'pause' ? s.admin.patch(url, { enabled: false }) : s.admin.del(url));
+      void saved.then(() => fake.answer(r, res), () => res.writeHead(500).end());
+      return true;
+    };
+    try {
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, image: true, imageReference: false, connectionChanged: true });
+      await saved;
+      expect(fake.requests.length - before).toBe(1);
+      expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(1);
+      expect(rowOf(id).modelsJson[0]!.imageTestedAt ?? null).toBeNull();
+    } finally {
+      fake.override = null;
+      if (rowOf(id).deletedAt === null) await ok(s.admin.del(url));
+    }
   });
 
   it('D-229: a name in any quoting style (or none) in a refusal never reaches the error the log is made from', async () => {
@@ -451,9 +494,9 @@ describe('THM-9: Test picture generation (school connections that make pictures,
 });
 
 describe('THM-9: the picture settings', () => {
-  it('defaults: no picture connection, teachers off, budgets 150 / 20 / 60; not ready', async () => {
+  it('defaults: no picture connection, teachers off, budgets 150 / 60 / 60; not ready', async () => {
     const v = await ok(s.admin.get('/api/admin/ai-connections'));
-    expect(v.settings).toMatchObject({ pictureConnectionId: null, pictureModel: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 });
+    expect(v.settings).toMatchObject({ pictureConnectionId: null, pictureModel: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 });
     expect(v.pictures).toEqual({ ready: false, reason: 'noConnection', monthImages: 0 });
     expect((await s.teacherA.put('/api/admin/ai-connection-settings', { teacherPicturesAllowed: true })).status).toBe(403);
   });
@@ -476,7 +519,7 @@ describe('THM-9: the picture settings', () => {
     expect((await ok(s.admin.get('/api/admin/ai-connections'))).pictures.reason).toBe('notTested');
     await ok(s.admin.del(`/api/admin/ai-connections/${id}`));
     expect((await ok(s.admin.get('/api/admin/ai-connections'))).settings).toMatchObject({ pictureConnectionId: null, pictureModel: null, pictureMonthlyLimit: 300, pictureDailyLimit: 25, pictureBuildLimit: 40 });
-    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+    await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 }));
   });
 
   it('every change is audited (settings before and after, the clearing on delete)', () => {
@@ -592,7 +635,7 @@ describe('THM-9: picture budgets, counted in the limit transaction', () => {
       expect(usageOf(env.deps, id, s.ayse.id)).toMatchObject({ todayImages: 1, monthImages: 4 });
     } finally {
       await s.admin.login('root.admin');
-      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 20, pictureBuildLimit: 60 }));
+      await ok(s.admin.put('/api/admin/ai-connection-settings', { pictureConnectionId: null, teacherPicturesAllowed: false, pictureMonthlyLimit: 150, pictureDailyLimit: 60, pictureBuildLimit: 60 }));
     }
   });
 

@@ -316,7 +316,7 @@ Levels, pair rules ("should / should not work together") and their notes are **n
 1. During the lesson open **Secret Students** and press **Choose secret students**. Class Compass picks students who are present (2 by default; 1 to 10 on the **Secret Students** page). Nobody, not even you, sees who until the end of the lesson. **Choose again** puts them back and picks new ones.
 2. At **End lesson**, press **Reveal the secret students**. A short countdown with a drum roll plays (**Show at once** skips it).
 3. **Celebrate {name}** plays the celebration for that student.
-4. In the teacher part, under **For your records**, record a result for each: **Goal met** or **Still practising**, with an optional note. The class part never shows them. A badge that a child earns this way (such as "Secret star") is not announced to the class either.
+4. In the teacher part, under **For your records**, record a result for each: **Goal met** or **Still practising**, with an optional note. The class part never shows them. An achievement that a child earns this way (such as "Secret star") is not announced to the class either.
 
 A chosen student who is absent is replaced; a student who was away keeps their turn for a later round.
 

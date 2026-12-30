@@ -36,13 +36,15 @@ for (const [a, p] of [
 ] as const)
   blocked.addSubnet(a, p, 'ipv4');
 for (const [a, p] of [
-  ['::', 128],
-  ['::1', 128],
+  ['::', 96], // IPv4-compatible, including unspecified and loopback
+  ['::ffff:0:0:0', 96], // IPv4-translated (SIIT), not the IPv4-mapped prefix
   ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
   ['100::', 64],
   ['2001::', 23],
   ['2001:db8::', 32],
   ['2002::', 16],
+  ['3fff::', 20],
   ['fc00::', 7],
   ['fe80::', 10],
   ['ff00::', 8],

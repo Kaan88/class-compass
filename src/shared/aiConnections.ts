@@ -95,7 +95,7 @@ export const PICTURE_TYPES: readonly AiConnectionType[] = ['openai', 'gemini', '
 
 /** The administrator's picture budgets (merged design 3.3): pictures a month on the picture connection, a day per account, per theme build (retries included). */
 export const AI_PICTURES_MONTHLY_DEFAULT = 150;
-export const AI_PICTURES_DAILY_DEFAULT = 20;
+export const AI_PICTURES_DAILY_DEFAULT = 60;
 export const AI_PICTURES_BUILD_DEFAULT = 60;
 /** Upper bounds of those budgets (a sanity check, not a recommendation). */
 export const AI_PICTURES_MONTHLY_MAX = 10_000;

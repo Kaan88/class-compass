@@ -79,24 +79,43 @@ export async function chatgptTokenRequest(deps: AppDeps, params: Record<string, 
 
 export const sealChatgptTokens = (deps: AppDeps, id: string, t: ChatgptTokens) => sealConnectionSecret(deps, id, JSON.stringify(t));
 
+/** A concurrent refresh or a new sign-in may have replaced the token while we waited for the provider. */
+function renewedChatgptAccessToken(deps: AppDeps, row: ConnectionRow): string | null {
+  const stored = deps.db.select().from(aiConnections).where(eq(aiConnections.id, row.id)).get();
+  if (!stored || stored.deletedAt !== null) throw new AiCallError('NEEDS_KEY');
+  if (stored.secretCipher === row.secretCipher) return null;
+  const tokens = parseTokens(openConnectionSecret(deps, stored));
+  return tokens?.accessToken && (tokens.expiresAt === null || tokens.expiresAt > deps.now()) ? tokens.accessToken : null;
+}
+
 /** The ChatGPT access token, refreshed (and stored again) when it is about to expire. */
 async function chatgptAccessToken(deps: AppDeps, row: ConnectionRow): Promise<string> {
   const tokens = parseTokens(openConnectionSecret(deps, row));
   if (!tokens) throw new AiCallError('NEEDS_KEY');
   if (tokens.expiresAt === null || tokens.expiresAt - deps.now() > 60_000) return tokens.accessToken;
   if (!tokens.refreshToken) throw new AiCallError('KEY_REJECTED');
-  const fresh = await chatgptTokenRequest(deps, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken });
+  let fresh: ChatgptTokens;
+  try {
+    fresh = await chatgptTokenRequest(deps, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken });
+  } catch (e) {
+    if (!(e instanceof AiCallError)) throw e;
+    // A provider can refuse the same refresh token after another request has rotated it.
+    const renewed = renewedChatgptAccessToken(deps, row);
+    if (renewed) return renewed;
+    throw e;
+  }
   const next = { ...fresh, refreshToken: fresh.refreshToken ?? tokens.refreshToken };
-  // The connection may have been deleted while the token was refreshed: the new token is then
-  // discarded, never written to the deleted row and never used (like `finishOAuth`).
+  // Never write over a newer sign-in or back to a deleted row. Refresh is not a configuration edit.
   const written = deps.db
     .update(aiConnections)
-    .set({ secretCipher: sealChatgptTokens(deps, row.id, next), updatedAt: deps.now() })
-    .where(and(eq(aiConnections.id, row.id), isNull(aiConnections.deletedAt)))
+    .set({ secretCipher: sealChatgptTokens(deps, row.id, next) })
+    .where(and(eq(aiConnections.id, row.id), isNull(aiConnections.deletedAt), eq(aiConnections.secretCipher, row.secretCipher!)))
     .returning({ id: aiConnections.id })
     .get();
-  if (!written) throw new AiCallError('NEEDS_KEY');
-  return next.accessToken;
+  if (written) return next.accessToken;
+  const renewed = renewedChatgptAccessToken(deps, row);
+  if (!renewed) throw new AiCallError('NEEDS_KEY');
+  return renewed;
 }
 
 /**
@@ -168,6 +187,8 @@ export interface ChatRequest {
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_TOTAL_TIMEOUT_MS`): the Test button keeps it short. */
   timeoutMs?: number;
+  /** Connection tests recheck after any token refresh and before dispatch. */
+  beforeSend?: () => void;
 }
 
 /**
@@ -182,6 +203,7 @@ export async function* streamChat(deps: AppDeps, req: ChatRequest): AsyncGenerat
     // No chat request was made (no key, an address refused, a token refresh that failed).
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
+  req.beforeSend?.();
   yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, effort: req.effort, signal: req.signal, timeoutMs: req.timeoutMs });
 }
 
@@ -212,6 +234,7 @@ export interface PictureRequest {
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_IMAGE_TIMEOUT_MS`): the picture test keeps it short. */
   timeoutMs?: number;
+  beforeSend?: () => void;
 }
 
 /**
@@ -233,6 +256,7 @@ export async function generateImage(deps: AppDeps, req: PictureRequest): Promise
     // No picture request was made (no key, an address refused, a token refresh that failed).
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
+  req.beforeSend?.();
   return adapter({
     target,
     model: req.model,

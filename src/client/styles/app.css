@@ -4193,7 +4193,7 @@ html:has(.cc-classroom) {
   }
 }
 .cc-segmented .cc-btn[aria-pressed='true'] {
-  background: var(--cc-segment-on);
+  background: var(--cc-accent);
   color: var(--cc-accent-text);
   border-color: var(--cc-accent-strong);
   text-decoration: underline;

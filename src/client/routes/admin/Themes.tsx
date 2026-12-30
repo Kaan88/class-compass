@@ -12,6 +12,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
+import { resumeThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { reasonOf } from '../../lib/errors.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import '../../../shared/i18n/areas/theming.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
@@ -48,6 +50,7 @@ import { Avatar, CounterBar, StudentCard, StudentGrid } from '../../ui/Students.
 import { ThemePreview } from '../../ui/ThemePreview.tsx';
 import StudentStrip from '../../student/StudentStrip.tsx';
 import { ADMIN } from './Admin.tsx';
+import './themeCatalogue.css';
 
 const THEMES_KEY = [...ADMIN, 'themes'];
 type Summary = Th.CustomThemeSummary;
@@ -205,7 +208,6 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
       <ThemeBackdrop />
       <ThemeAmbient contained motion={motion} />
       <div className="cc-row cc-theme-sample__scrim">
-        <Mascot size={56} pose="idle" />
         <strong className="cc-theme-sample__title">{t('themes.preview.className')}</strong>
       </div>
       <div className="cc-lesson-box cc-theme-sample__box" data-box="routine" data-cc-framed={framed ? '' : undefined}>
@@ -356,6 +358,11 @@ function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string })
   const on = (what: string, places: string[]) => (places.length ? `${what} (${places.join(', ')})` : none);
   const boxes = (keys: NonNullable<ThemeDefinition['outline']>['trimOn']) => keys.map((b) => t(`themes.engine.box.${b}`));
   const drifts = Boolean(def.pictures['ambient.sprites']?.length) && drawsAt(SLOTS['ambient.sprites'].level, level);
+  const pictureUrls = Object.values(def.pictures).flatMap((value) => value ?? []);
+  const own = def.custom ? pictureUrls.filter((url) => def.custom?.buildPictures?.has(url) ||
+    url.startsWith('/theme-assets/') || url.startsWith('/api/admin/themes/')).length : 0;
+  const baseLabel = t(def.custom ? themeOf(def.custom.base).labelKey : def.labelKey);
+  const pictureLabel = own ? t('themes.engine.picturesOwn', { count: pictureUrls.length - own }) : pictureUrls.length ? baseLabel : none;
   return (
     <div className="cc-theme-engine">
       <Facts
@@ -363,7 +370,7 @@ function EngineBlocks({ def, mascot }: { def: ThemeDefinition; mascot: string })
         title={t('themes.engine.scene')}
         rows={[
           [t('theming.level'), t(`theming.level.${level}`)],
-          [t('themes.engine.pictures'), t(def.custom ? themeOf(def.custom.base).labelKey : def.labelKey)],
+          [t('themes.engine.pictures'), pictureLabel],
         ]}
       />
       <Facts
@@ -458,7 +465,7 @@ export function ThemePackagePreview({
       {revisionLabel ? <p className="cc-muted">{revisionLabel}</p> : null}
       <p className="cc-muted">{labels.description}</p>
       <div className="cc-row" role="group" aria-label={t('theming.level')}>
-        {DECO_LEVELS.map((l) => <Button key={l} aria-pressed={l === at} onPress={() => setLevel(l)}>{t(`theming.level.${l}`)}</Button>)}
+        {DECO_LEVELS.map((l) => <Button key={l} variant={l === at ? 'primary' : 'secondary'} aria-pressed={l === at} onPress={() => setLevel(l)}>{t(`theming.level.${l}`)}</Button>)}
       </div>
       <div className="cc-row cc-theme-motion" role="group" aria-label={t('themes.preview.motion')} data-testid="theme-preview-motion">
         <Button variant={motion === 'full' ? 'primary' : 'secondary'} aria-pressed={motion === 'full'} onPress={() => setMotion('full')}>
@@ -829,6 +836,17 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
     if (done && !enable) removeCustomTheme(s.key);
   };
   const themes = q.data?.themes ?? [];
+  const changeTheme = async (s: Summary) => {
+    if (!s.revision) return;
+    try {
+      const openedBuild = await call(resumeThemeBuild, { key: s.key, revision: s.revision });
+      void navigate({ to: '/admin/themes', search: { build: openedBuild.id } });
+    } catch (error) {
+      const reason = reasonOf(error);
+      showToast({ message: reason === 'BUILD_NO_SAVED_PICTURES' || reason === 'THEME_REVISION_CHANGED'
+        ? t(`themes.build.error.${reason}`) : errorText(t, error), kind: 'error' });
+    }
+  };
   const linked = fromLink ? (themes.find((x) => x.key === fromLink) ?? (linkedSummary?.key === fromLink ? linkedSummary : undefined)) : undefined;
   const enableLinked = async (s: Summary) => {
     const done = await run(() => call(Th.enableCustomTheme, { key: s.key }), { success: t('themes.toast.enabled'), invalidate: [THEMES_KEY, AVAILABLE_THEMES_KEY] });
@@ -869,7 +887,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
         </ul>
       </section>
 
-      <section className="cc-card cc-stack" aria-labelledby="custom-themes-title">
+      <section className="cc-card cc-stack cc-imported-themes" aria-labelledby="custom-themes-title">
         <h2 className="cc-h2" id="custom-themes-title" ref={customHeading} tabIndex={-1}>
           {t('themes.imported.heading')}
         </h2>
@@ -923,6 +941,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                       {pending ? t('themes.bundle.previewPending', { revision: r.revision! }) : t('themes.action.preview')}
                     </Button>
                     {published != null ? <Button size="small" onPress={() => void showPreview(r.key, published)}>{t('themes.bundle.previewPublished', { revision: published })}</Button> : null}
+                    {r.bundle && !isThemeKey(r.key) ? <Button size="small" onPress={() => void changeTheme(r)}>{t('themes.build.changeSaved')}</Button> : null}
                     {isThemeKey(r.key) ? null : r.status === 'enabled' ? (
                       <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                         {t('themes.action.disable')}

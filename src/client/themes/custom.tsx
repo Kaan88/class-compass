@@ -153,8 +153,13 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     if (!band) delete pictures.topBand;
   }
   const outline = pkg.outline ?? base.outline;
-  const { stripStrength, stripPosition, ambientPaths } = base;
+  const { ambientPaths } = base;
   const scene = pkg.pictures?.['scene.back'];
+  const strip = pkg.pictures?.['scene.strip'];
+  // The generated strip is already a crop of this scene. Built-in alignment is art-specific.
+  const ownScene = (scene && !Array.isArray(scene) && 'file' in scene) || (strip && !Array.isArray(strip) && 'file' in strip);
+  const stripSource = strip && !Array.isArray(strip) && 'from' in strip ? THEMES[strip.from] : base;
+  const { stripStrength, stripPosition } = ownScene ? {} : stripSource;
   const sceneEdges = pkg.sceneEdges ?? (!pkg.pictures ? base.sceneEdges : scene && !Array.isArray(scene) && 'from' in scene ? THEMES[scene.from].sceneEdges : undefined);
   return {
     pictures,

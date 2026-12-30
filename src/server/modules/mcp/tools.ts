@@ -584,18 +584,14 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
   const idle = b.pictures.find((p) => p.id === 'mascot.idle');
   const waiting = idle?.choice !== 'none' && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
-  const eligible = offered.filter((p) => {
-    if (waiting && B.needsIdleMascot(p.id)) return false;
-    // Don't quote a prompt without a match instruction if this same request would add a reference.
-    const anchor = B.needsIdleMascot(p.id) ? 'mascot.idle' : p.id === 'counter.filled' ? 'counter.empty' : null;
-    return p.reference !== 'missing' || !offered.some((other) => other.id === anchor);
-  });
+  const eligible = offered.filter((p) => !waiting || !B.needsIdleMascot(p.id));
   if (!eligible.length) throw new AppError('VALIDATION', waiting
     ? 'Make the resting mascot first. The other poses and illustrations wait until it is ready.'
     : 'There are no pictures to make in this selection. Pictures already queued or being made were left out.');
   const available = B.picturesAvailable(b.left);
   if (!available) throw new AppError('VALIDATION', 'No pictures can be made now. Check the picture limits in Admin → AI tools.');
-  const shown = eligible.slice(0, available).map(({ id, prompt, state, reference, choice, sha }) => ({ id, prompt, state, reference, choice, sha }));
+  const shown = B.quoteBuildPictures(eligible.slice(0, available))
+    .map(({ id, prompt, state, reference, referenceKey, choice, sha, attempts }) => ({ id, prompt, state, reference, referenceKey, choice, sha, attempts }));
   return { id: input.id, pictures: shown.map((p) => p.id), shown, name: summarizeBuild(b).name, maker: b.maker,
     version: b.version, opId: newId(), left: b.left, limited: eligible.length > available, waiting };
 }
@@ -625,8 +621,8 @@ const themeBuildMake = handTool({
       if (B.picturesAvailable(b.left) < plan.pictures.length) {
         throw new AppError('CONFLICT', buildErrors.BUILD_LIMIT_CHANGED, { reason: 'BUILD_LIMIT_CHANGED' });
       }
-      if (!shown.every((a) => b.pictures.some((p) => p.id === a.id && p.prompt === a.prompt && p.state === a.state &&
-          p.reference === a.reference && p.choice === a.choice && p.sha === a.sha))) throw error;
+      const current = B.quoteBuildPictures(b.pictures.filter((p) => plan.pictures.includes(p.id)));
+      if (!shown.every((a) => current.some((p) => B.samePictureQuote(a, p)))) throw error;
       return summarizeBuild(await buildEndpoint(env, B.makeBuildPictures, { ...input, version: b.version }));
     }
   },
