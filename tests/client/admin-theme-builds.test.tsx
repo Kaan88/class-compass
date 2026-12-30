@@ -264,6 +264,49 @@ describe('Admin theme builds', () => {
     });
   });
 
+  it('confirms the filled counter separately when the same batch would add its missing reference', async () => {
+    const empty = picture('counter.empty');
+    const filled = picture('counter.filled', { reference: 'missing' });
+    const matching = { ...filled, reference: 'sent' as const, prompt: `${filled.prompt}\nMatch the empty counter’s design.` };
+    build = work({ pictures: [empty, filled] });
+    api.mockImplementation(async (ep) => {
+      if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
+      if (ep === Build.makeBuildPictures && uses(Build.makeBuildPictures).length === 1) {
+        build = work({ version: 2, pictures: [{ ...empty, sha, state: 'ready', origin: 'generated', choice: 'own' }, matching] });
+      }
+      return build;
+    });
+    await detail();
+    click(makeAll());
+    const first = await dialog();
+    click(first.getByText(label('themes.build.prompt')));
+    const exactPrompt = { selector: 'pre', normalizer: (text: string) => text };
+    const shownPrompt = first.queryByText(filled.prompt!, exactPrompt);
+    const shownNote = first.queryByText(label('themes.build.counterFirst'));
+    await acceptMake();
+    expect(uses(Build.makeBuildPictures)[0]?.[1].pictures).toEqual(['counter.empty']);
+    expect(shownPrompt).toBeNull();
+    expect(shownNote).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    click(makeAll());
+    const second = await dialog();
+    click(second.getByText(label('themes.build.prompt')));
+    expect(second.getByText(matching.prompt, exactPrompt)).toBeTruthy();
+    await acceptMake();
+    expect(uses(Build.makeBuildPictures)[1]?.[1]).toMatchObject({ version: 2, pictures: ['counter.filled'] });
+  });
+
+  it.each(['none', 'base'] as const)('can make the filled counter alone with the empty counter set to %s', async (choice) => {
+    build = work({ pictures: [picture('counter.empty', { choice }), picture('counter.filled', { reference: 'missing' })] });
+    api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [build], notReady } : build);
+    await detail();
+    const title = label('themes.build.picture.counter.filled');
+    click(choice === 'none' ? makeAll() : card(title).getByRole('button', { name: named(label('themes.build.make'), title) }));
+    expect((await dialog()).getByText(`${title} will be made without the empty counter piece as a model and may look different.`)).toBeTruthy();
+    await acceptMake();
+    expect(uses(Build.makeBuildPictures)[0]?.[1].pictures).toEqual(['counter.filled']);
+  });
+
   it('retries once with the same opId and exact pictures after unrelated progress', async () => {
     build = work({ pictures: [picture('scene.back', { state: 'failed' }), picture('pattern', { state: 'making' })] });
     api.mockImplementation(async (ep) => {
@@ -293,8 +336,10 @@ describe('Admin theme builds', () => {
     ['maker', work({ pictures: [picture('scene.back')], maker: 'another-maker' })],
     ['allowance', work({ pictures: [picture('scene.back')], left: { today: 0, month: 1, build: 1 } })],
     ['choice', work({ pictures: [picture('scene.back', { choice: 'none' })] })],
-  ])('requires a fresh confirmation when %s changes', async (_condition, changed) => {
-    build = work({ pictures: [picture('scene.back')] });
+    ['picture contents', work({ pictures: [picture('scene.back', { state: 'ready', choice: 'own', origin: 'generated', sha: 'b'.repeat(64) })] }),
+      work({ pictures: [picture('scene.back', { state: 'ready', choice: 'own', origin: 'generated', sha })] })],
+  ] as const)('requires a fresh confirmation when %s changes', async (_condition, changed, before?: Build.ThemeBuild) => {
+    build = before ?? work({ pictures: [picture('scene.back')] });
     api.mockImplementation(async (ep) => {
       if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
       if (ep === Build.makeBuildPictures) {
@@ -304,7 +349,7 @@ describe('Admin theme builds', () => {
       return build;
     });
     await detail();
-    click(makeAll());
+    click(before ? card(label('themes.build.picture.scene.back')).getByRole('button', { name: 'Try again: Board scene' }) : makeAll());
     await acceptMake();
     expect(await screen.findByText(label('themes.build.error.BUILD_CHANGED'))).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -495,6 +540,18 @@ describe('Admin theme builds', () => {
     expect(uses(Build.cancelBuildPictures)[0]?.[1]).toEqual({ id });
   });
 
+  it('describes unusable full pictures without blaming their background', async () => {
+    const full = ['scene.back', 'pattern', 'texture', 'topBand'] as const;
+    build = work({ pictures: [...full, 'mascot.idle'].map((id) => picture(id, { state: 'failed', failure: 'unusable', attempts: 1 })) });
+    await detail();
+    for (const slot of full) {
+      const controls = card(label(`themes.build.picture.${slot}`));
+      expect(controls.getByText(label('themes.build.failure.unusableFull'))).toBeTruthy();
+      expect(controls.queryByText(label('themes.build.failure.unusable'))).toBeNull();
+    }
+    expect(card(label('themes.build.picture.mascot.idle')).getByText(label('themes.build.failure.unusable'))).toBeTruthy();
+  });
+
   it('requires the upload statement and shows the resulting picture even if the choice was No picture', async () => {
     build = work({ pictures: [picture('scene.back', { choice: 'none' })] });
     uploadApi.mockResolvedValue(work({ pictures: [picture('scene.back', { origin: 'uploaded', choice: 'own', sha })], version: 2 }));
@@ -653,6 +710,32 @@ describe('Admin theme builds', () => {
     expect((await form.findByText(label('common.saved'))).closest('[role="status"]')).toBeTruthy();
     expect(screen.getAllByText(label('common.saved'))).toHaveLength(1);
     expect(uses(Build.updateThemeBuild)[1]?.[1].was).toEqual(newTexts);
+  });
+
+  it('explains beside Try again why this card is disabled until its extra words are saved', async () => {
+    const scene = picture('scene.back', { state: 'ready', choice: 'own', sha, attempts: 1 });
+    build = work({ pictures: [scene] });
+    api.mockImplementation(async (ep) => {
+      if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
+      if (ep === Build.updateBuildPicture) {
+        build = work({ version: 2, pictures: [{ ...scene, note: 'Soft colours' }] });
+      }
+      return build;
+    });
+    await detail();
+    const controls = card(label('themes.build.picture.scene.back'));
+    const action = 'Try again: Board scene';
+    const retry = controls.getByRole('button', { name: action });
+    expect(retry.getAttribute('aria-disabled')).not.toBe('true');
+    fireEvent.change(controls.getByRole('textbox', { name: 'Extra words for this picture: Board scene' }), { target: { value: 'Soft colours' } });
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    const note = label('themes.build.unsavedNote');
+    expect(controls.getByText(note)).toBeTruthy();
+    expect(controls.getByRole('button', { name: action, description: note })).toBe(retry);
+
+    click(controls.getByRole('button', { name: 'Save extra words: Board scene' }));
+    await waitFor(() => expect(retry.getAttribute('aria-disabled')).not.toBe('true'));
+    expect(controls.queryByText(note)).toBeNull();
   });
 
   it('announces an extra-words error once beside the low card and keeps focus and the local edit', async () => {

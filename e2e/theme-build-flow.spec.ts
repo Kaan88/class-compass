@@ -16,7 +16,8 @@ const CONNECTIONS = '/api/admin/ai-connections';
 const BUILDS = '/api/admin/theme-builds';
 const THEME = `/api/admin/themes/${KEY}`;
 const OMIT = 'illustration.celebration';
-const BULK = BUILD_PICTURES.length - DERIVED_PICTURES.length - 2; // Resting mascot already made, one "No picture".
+// Resting mascot already made, one "No picture", and the filled counter waits for the empty one.
+const BULK = BUILD_PICTURES.length - DERIVED_PICTURES.length - 3;
 
 const svg = (w: number, h: number, art: string) =>
   sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${art}</svg>`)).png().toBuffer();
@@ -236,6 +237,8 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       await expect(upload).toBeHidden();
       maker.releaseBar();
 
+      await expect(ready(card('Empty counter piece'))).toBeVisible({ timeout: 60_000 });
+      await make(button(card('Filled counter piece'), 'Make: Filled counter piece'), 1);
       await expect(count(BUILD_PICTURES.length - 1)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
       await expect(left(confirmed)).toBeVisible();

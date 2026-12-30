@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { v7 as uuidv7 } from 'uuid';
 import * as Build from '../../../shared/contracts/themeBuilds.ts';
 import type { ThemeReportDto } from '../../../shared/contracts/themes.ts';
-import { buildPictureMinimum } from '../../../shared/themePackage/slots.ts';
+import { buildPictureMinimum, SLOTS } from '../../../shared/themePackage/slots.ts';
 import { reasonOf } from '../../lib/errors.ts';
 import '../../../shared/i18n/areas/aiConnections.ts';
 import { pickText, type MessageKey } from '../../../shared/i18n/index.ts';
@@ -213,6 +213,7 @@ type MakePlan = {
   opId: string;
   pictures: Build.BuildPicture[];
   idleFirst: boolean;
+  counterFirst: boolean;
   version: number;
   maker: string;
   left: Build.BuildPicturesLeft;
@@ -231,13 +232,17 @@ function planPictures(build: Build.ThemeBuild, candidates: Build.BuildPicture[])
     pictures = pictures.filter((p) => !Build.needsIdleMascot(p.id));
     if (!pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
   }
-  return { pictures, idleFirst };
+  // Queuing the empty counter here would add a match instruction to a prompt that doesn't show one.
+  const counterFirst = pictures.some((p) => p.id === 'counter.empty') &&
+    pictures.some((p) => p.id === 'counter.filled' && p.reference === 'missing');
+  if (counterFirst) pictures = pictures.filter((p) => p.id !== 'counter.filled');
+  return { pictures, idleFirst, counterFirst };
 }
 
 function canRepeat(plan: MakePlan, build: Build.ThemeBuild) {
   return build.maker === plan.maker && Build.picturesAvailable(build.left) >= plan.pictures.length &&
     plan.pictures.every((confirmed) => build.pictures.some((p) => p.id === confirmed.id && offered(build, p) &&
-      p.prompt === confirmed.prompt && p.state === confirmed.state && p.reference === confirmed.reference &&
+      p.prompt === confirmed.prompt && p.state === confirmed.state && p.reference === confirmed.reference && p.sha === confirmed.sha &&
       (plan.source === p.id || p.choice !== 'none')));
 }
 
@@ -370,8 +375,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       setPlan(retry);
       return;
     }
-    const { pictures, idleFirst } = planPictures(build, candidates);
-    setPlan({ source, opId: uuidv7(), pictures: pictures.slice(0, available), idleFirst,
+    const { pictures, idleFirst, counterFirst } = planPictures(build, candidates);
+    setPlan({ source, opId: uuidv7(), pictures: pictures.slice(0, available), idleFirst, counterFirst,
       version: build.version, maker: build.maker, left: build.left, limited: pictures.length > available });
   };
   const confirm = () => {
@@ -516,8 +521,11 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
                 const borrowed = borrowedPicture(base, picture.id);
                 const url = own ?? (picture.choice === 'base' && borrowed && isTrustedPictureUrl(borrowed) ? borrowed : undefined);
                 const derived = isDerived(picture.id);
+                const slot = pictureSlot(picture.id)?.slot;
+                const failure = picture.failure === 'unusable' && slot && SLOTS[slot].kind !== 'cutout' ? 'unusableFull' : picture.failure;
                 const name = pictureName(t, picture.id);
                 const note = edits.notes[picture.id] ?? picture.note;
+                const unsavedNoteId = edits.notes[picture.id] === undefined ? undefined : `build-picture-${picture.id}-unsaved`;
                 const makeLabel = t(picture.attempts || picture.sha ? 'themes.build.tryAgain' : 'themes.build.make');
                 const named = (action: string) => t('themes.build.pictureAction', { action, picture: name });
                 return (
@@ -528,18 +536,19 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
                     </div> : <p>{t('themes.build.noPicture')}</p>}
                     <div role="status">
                       <p>{t(`themes.build.state.${picture.state}`)}</p>
-                      {picture.failure ? <p>{t(`themes.build.failure.${picture.failure}`)}</p> : null}
+                      {failure ? <p>{t(`themes.build.failure.${failure}`)}</p> : null}
                     </div>
                     {derived ? <p>{t('themes.build.derived')}</p> : null}
                     <div className="cc-row">
                       {!derived ? <Button aria-disabled={makeDisabled(picture.id, [picture])} aria-label={named(makeLabel)}
-                        onPress={({ target }) => ask(picture.id, [picture], target)}>{makeLabel}</Button> : null}
+                        aria-describedby={unsavedNoteId} onPress={({ target }) => ask(picture.id, [picture], target)}>{makeLabel}</Button> : null}
                       <Button aria-disabled={busy || isWorking(picture)} aria-label={named(t('themes.build.upload'))} onPress={({ target }) => {
                         if (busy || isWorking(picture)) return;
                         if (target instanceof HTMLElement) target.focus();
                         setUploading(picture.id);
                       }}>{t('themes.build.upload')}</Button>
                     </div>
+                    {unsavedNoteId ? <p id={unsavedNoteId}>{t('themes.build.unsavedNote')}</p> : null}
                     {feedbackAt(picture.id)}
                     <Select label={named(t('themes.build.choice'))} value={picture.choice}
                       description={t(`themes.build.choice.${picture.choice}`)} descriptionWhenCut items={Build.BUILD_CHOICES.map((choice) => ({
@@ -580,6 +589,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
           {plan.limited ? <p>{t('themes.build.over', { count: plan.pictures.length })}</p> : null}
           {retry ? <p>{t('themes.build.retryCost')}</p> : null}
           {plan.idleFirst ? <p>{t('themes.build.idleFirst')}</p> : null}
+          {plan.counterFirst ? <p>{t('themes.build.counterFirst')}</p> : null}
           {plan.pictures.some((p) => p.reference === 'missing') ? <ul className="cc-stack">
             {plan.pictures.filter((p) => p.reference === 'missing').map((p) => <li key={p.id}>
               {t(p.id === 'counter.filled' ? 'themes.build.noCounterReference' : 'themes.build.noMascotReference',
