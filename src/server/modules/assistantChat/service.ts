@@ -13,10 +13,12 @@ import { assistantChats, assistantMessages, type AssistantToolCallJson } from '.
 import { beginAssistantMessage, connectionForUse } from '../aiConnections/service.ts';
 import { requireUser, type RequestContext, type UserRow } from '../../lib/context.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
-import { ASSISTANT_VIA, assistantPrivacy, assistantToolByName, runAssistantTool, type AssistantPrivacy } from '../mcp/assistant.ts';
+import { themeBuildPath } from '../../../shared/contracts/themeBuilds.ts';
+import { ASSISTANT_VIA, RESULT_PREFIX, assistantPrivacy, assistantToolByName, runAssistantTool, type AssistantPrivacy } from '../mcp/assistant.ts';
 import { beforeThemePurge } from '../themes/service.ts';
-import { expirePending, runAgent, type AgentEnv } from './agent.ts';
+import { expirePending, runAgent, sessionGate, type AgentEnv } from './agent.ts';
 import type { Run } from './runs.ts';
+import { startThemeFlow, themeStartFailure, themeStartRefusal, THEME_BUILD_START, type ThemeStartCall } from './themeFlow.ts';
 import { assertAvailable, assistantSettingsOf, defaultChoice, unavailableReason, usableConnections } from './settings.ts';
 import { appendMessage, loadChat, nextAttachmentRef, resolveAttachmentArgs, type ChatRow } from './store.ts';
 
@@ -175,8 +177,34 @@ export async function answerCall(a: AgentEnv, ctx: RequestContext, input: z.infe
       const tool = call.tool;
       const toolCtx: RequestContext = { ...ctx, actor: { type: 'mcp', id: user.id, role: user.role, tokenId: `${ASSISTANT_VIA}${chat.id}` }, mcp: null };
       const resolved = resolveAttachmentArgs(ctx.db, chat.id, tool.name, call.call.arguments);
-      const r = resolved.ok ? await runAssistantTool({ app: a.app, ctx: toolCtx, picturePlan: call.call.picturePlan }, tool, resolved.args, p) : { content: resolved.content, isError: true, untrusted: false };
-      tx(ctx.db, () => appendMessage(ctx.db, chat.id, ctx.now(), { role: 'tool', toolCallId: call.call.id, toolName: tool.name, content: r.content, isError: r.isError, untrusted: r.untrusted, privacy: p.mode }));
+      const startFlow = (call.call as ThemeStartCall).startFlow;
+      if (startFlow && tool.name === THEME_BUILD_START) {
+        let result: { id: string; queued: boolean } | undefined;
+        let failure: NonNullable<ThemeStartCall['themeStartFailure']> = 'START_FAILED';
+        if (resolved.ok) {
+          try {
+            result = await startThemeFlow(toolCtx, input, startFlow, resolved.args,
+              () => sessionGate(ctx, ctx.session?.id ?? null, user.id) === 'ok');
+          } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            failure = themeStartFailure(error);
+          }
+        }
+        tx(ctx.db, () => {
+          if (!result) {
+            const m = ctx.db.select().from(assistantMessages).where(eq(assistantMessages.id, input.messageId)).get()!;
+            const calls = m.toolCallsJson?.map((c): ThemeStartCall => c.id === input.callId ? { ...c, themeStartFailure: failure } : c);
+            ctx.db.update(assistantMessages).set({ toolCallsJson: calls }).where(eq(assistantMessages.id, m.id)).run();
+          }
+          const content = result ? RESULT_PREFIX + JSON.stringify({ ...result, path: themeBuildPath(result.id) }) : themeStartRefusal(failure);
+          appendMessage(ctx.db, chat.id, ctx.now(), { role: 'tool', toolCallId: call.call.id, toolName: tool.name, content, isError: !result, privacy: p.mode });
+        });
+        // A linked build is handled entirely by the chat UI, even if its queue was refused.
+        if (result) return { runId: null };
+      } else {
+        const r = resolved.ok ? await runAssistantTool({ app: a.app, ctx: toolCtx, picturePlan: call.call.picturePlan }, tool, resolved.args, p) : { content: resolved.content, isError: true, untrusted: false };
+        tx(ctx.db, () => appendMessage(ctx.db, chat.id, ctx.now(), { role: 'tool', toolCallId: call.call.id, toolName: tool.name, content: r.content, isError: r.isError, untrusted: r.untrusted, privacy: p.mode }));
+      }
     } else if (input.approve) {
       tx(ctx.db, () =>
         appendMessage(ctx.db, chat.id, ctx.now(), { role: 'tool', toolCallId: call.call.id, toolName: call.call.name, content: 'Not done: this tool is not available to this account any more.', isError: true, privacy: p.mode }),

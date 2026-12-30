@@ -24,7 +24,7 @@ import {
   ASSISTANT_UNAVAILABLE,
 } from '../assistantChat.ts';
 import { AiConnectionTypeSchema } from './aiConnections.ts';
-import { BuildPicturesLeft } from './themeBuilds.ts';
+import { BuildPictureId, BuildPicturesLeft } from './themeBuilds.ts';
 import { PackageDto, ThemeReport } from './themes.ts';
 import { endpoint, Empty, Ok } from './define.ts';
 import { Id } from './school.ts';
@@ -86,6 +86,7 @@ export const AssistantChangeLine = z.object({
 export type AssistantChangeLine = z.infer<typeof AssistantChangeLine>;
 
 export const ASSISTANT_CALL_STATES = ['auto', 'pending', 'approved', 'declined', 'refused', 'expired'] as const;
+export const ThemeStartFailure = z.enum(['NAME_IN_PROMPT', 'THEME_KEY_TAKEN', 'START_FAILED']);
 export const AssistantCallView = z.object({
   id: z.string(),
   tool: z.string(),
@@ -106,6 +107,10 @@ export const AssistantCallView = z.object({
   pictureWaiting: z.boolean().optional(),
   /** Same-site Admin → Themes build page, from a successful tool result. */
   themeBuildPath: z.string().optional(),
+  /** An approved combined start-and-mascot card with a build linked durably in this chat. */
+  themeFlow: z.boolean().optional(),
+  themeStartFailure: ThemeStartFailure.optional(),
+  argumentRefusal: z.boolean().optional(),
 });
 export type AssistantCallView = z.infer<typeof AssistantCallView>;
 
@@ -201,6 +206,35 @@ export const assistantCallTheme = endpoint({
   access: 'account',
   input: z.object({ chatId: Id, messageId: Id, callId: z.string().min(1).max(200) }),
   output: z.object({ report: ThemeReport, package: PackageDto.nullable(), removed: z.boolean() }),
+});
+const ThemeFlowCall = z.object({ chatId: Id, messageId: Id, callId: z.string().min(1).max(200) });
+const ThemeFlowBatch = z.enum(['mascot', 'other']);
+export const assistantThemeFlow = endpoint({
+  method: 'GET', path: '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build',
+  access: 'admin', background: true, input: ThemeFlowCall,
+  output: z.object({
+    version: z.number().int(), maker: z.string().nullable(), left: BuildPicturesLeft,
+    mascot: z.enum(['empty', 'working', 'ready', 'failed']), image: z.string().nullable(),
+    ready: z.number().int(), total: z.number().int(), working: z.number().int(), otherNeeded: z.number().int(),
+    missing: z.array(z.string()),
+    failures: z.array(z.object({ name: z.string(), reason: z.string().nullable(), charged: z.boolean(), repeated: z.boolean() })),
+    saveWithFallback: z.object({ basePictures: z.array(z.string()), baseMascot: z.boolean() }).nullable(),
+    saveWarnings: z.array(z.string()),
+    actions: z.array(z.object({ kind: ThemeFlowBatch, pictures: z.array(BuildPictureId), names: z.array(z.string()) })),
+    save: z.enum(['waiting', 'ready', 'saved', 'blocked']),
+  }),
+});
+export const makeAssistantThemePictures = endpoint({
+  method: 'POST', path: '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build/make',
+  access: 'admin',
+  input: ThemeFlowCall.extend({ kind: ThemeFlowBatch, pictures: z.array(BuildPictureId).min(1),
+    version: z.number().int(), maker: z.string().max(64), opId: z.uuid() }),
+  output: Ok,
+});
+export const saveAssistantTheme = endpoint({
+  method: 'POST', path: '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build/save',
+  access: 'admin', background: true, input: ThemeFlowCall.extend({ version: z.number().int(), acceptFallback: z.boolean().optional() }),
+  output: z.object({ saved: z.boolean() }),
 });
 export const cancelAssistantRun = endpoint({ method: 'POST', path: '/api/teacher/assistant-chat/runs/:runId/cancel', access: 'account', input: z.object({ runId: Id }), output: Ok });
 /** Raw route: `text/event-stream` of `AssistantRunEvent`s after `after`; ends with the `end` event. */

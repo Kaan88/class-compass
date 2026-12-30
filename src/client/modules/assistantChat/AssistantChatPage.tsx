@@ -74,6 +74,7 @@ import type { TeacherPageSearch } from "../types.ts";
 import "./assistantChat.css";
 import { ChatMarkdown, UserText } from "./ChatMarkdown.tsx";
 import { ChatThemePreview } from "./ChatThemePreview.tsx";
+import { ChatThemeFlow } from "./ChatThemeFlow.tsx";
 
 const BASE = ["sensitive", "assistant-chat"] as const;
 const STATUS_KEY = [...BASE, "status"] as const;
@@ -551,26 +552,26 @@ function ChatView({
 
   const detail = q.data;
   const busy = live !== null;
-  // On a phone the newest message (or a card waiting for Yes/No) is screens below the header: bring it
-  // into view when the chat opens, when an answer starts and when a new card or message arrives.
-  const pendingCount =
-    (detail?.messages ?? []).reduce(
-      (n, m) => n + m.calls.filter((c) => c.state === "pending").length,
-      0,
-    ) +
-    Object.values(live?.calls ?? {}).reduce(
-      (n, cs) => n + cs.filter((c) => c.state === "pending").length,
-      0,
-    );
-  const shown = (detail?.messages.length ?? 0) + (live?.order.length ?? 0);
+  const stored = new Set(detail?.messages.map((m) => m.id));
+  const liveCalls = live?.calls ?? {};
+  const messages: DisplayMessage[] = [
+    ...(detail?.messages ?? []).map((m) => ({ ...m, calls: mergeCalls(m.calls, liveCalls[m.id]) })),
+    ...(live?.order ?? []).filter((id) => !stored.has(id)).map((id): DisplayMessage => ({
+      id, role: "assistant", text: live?.texts[id] ?? "", createdAt: 0, status: "complete", errorCode: null,
+      note: live?.notes[id], calls: liveCalls[id] ?? [], streaming: true,
+    })),
+  ];
+  const waiting = messages.flatMap((m) => m.calls.filter((c) => c.state === "pending" && !c.readOnly).map((c) => ({ messageId: m.id, call: c })));
+  const pendingCount = waiting.length;
+  const shown = messages.length;
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
     // After the frame is laid out (and after the router has settled its own scroll position).
     const frame = requestAnimationFrame(() =>
       reveal(
-        list.querySelector('[data-state="pending"]') ?? list.lastElementChild,
-        pendingCount ? "center" : "nearest",
+        list.lastElementChild,
+        "nearest",
       ),
     );
     return () => cancelAnimationFrame(frame);
@@ -579,6 +580,7 @@ function ChatView({
     e?.preventDefault();
     const body = text.trim();
     if ((!body && !attachment) || busy) return;
+    if (pendingCount && !window.confirm(t("assistantChat.waiting.cancelConfirm"))) return;
     const r = await run(
       () =>
         call(C.sendAssistantMessage, {
@@ -627,7 +629,10 @@ function ChatView({
     if (r?.runId) void follow(r.runId);
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void send();
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (!e.repeat) void send();
+    }
   };
 
   if (q.error)
@@ -644,10 +649,9 @@ function ChatView({
         </p>
       </div>
     );
-  const stored = new Set(detail.messages.map((m) => m.id));
-  const liveCalls = live?.calls ?? {};
-  const pendingLive = (live?.order ?? []).filter((id) => !stored.has(id));
   const last = detail.messages[detail.messages.length - 1];
+  const themeFlow = messages.flatMap((m) => m.calls.filter((c) => c.themeFlow).map((c) => ({ messageId: m.id, call: c }))).at(-1);
+  const activity = foldActivity(messages);
   return (
     <section
       className="cc-assistant__main cc-stack"
@@ -674,37 +678,15 @@ function ChatView({
         aria-label={t("assistantChat.messages")}
         data-testid="assistant-messages"
       >
-        {detail.messages.map((m) => (
-          <MessageItem
-            key={m.id}
-            message={m}
-            calls={mergeCalls(m.calls, liveCalls[m.id])}
-            chatId={chatId}
-            busy={busy}
-            onAnswer={answer}
-          />
-        ))}
-        {pendingLive.map((id) => (
-          <MessageItem
-            key={id}
-            message={{
-              id,
-              role: "assistant",
-              text: live?.texts[id] ?? "",
-              createdAt: 0,
-              status: "complete",
-              errorCode: null,
-              note: live?.notes[id],
-              calls: [],
-            }}
-            calls={liveCalls[id] ?? []}
-            chatId={chatId}
-            busy
-            streaming
-            onAnswer={answer}
-          />
+        {messages.map((m) => (
+          <MessageItem key={m.id} message={m} calls={m.calls.filter((c) => !activity.hidden.has(c.id))}
+            steps={activity.groups.get(m.id)} chatId={chatId} streaming={m.streaming} />
         ))}
       </ol>
+      {themeFlow && !detail.chat.archived ? (
+        <ChatThemeFlow key={themeFlow.call.id} chatId={chatId} messageId={themeFlow.messageId}
+          callId={themeFlow.call.id} buildPath={themeFlow.call.themeBuildPath} />
+      ) : null}
       {detail.messages.length === 0 && !busy ? (
         <Suggestions onPick={setText} />
       ) : null}
@@ -719,6 +701,7 @@ function ChatView({
       {note?.kind === "rounds" ? (
         <Alert kind="warning">{t("assistantChat.maxRounds")}</Alert>
       ) : null}
+      <WaitingCards waiting={waiting} busy={busy} onAnswer={answer} />
       <form
         className="cc-stack cc-assistant__composer"
         onSubmit={(e) => void send(e)}
@@ -726,7 +709,7 @@ function ChatView({
       >
         <TextArea
           label={t("assistantChat.composer")}
-          description={t("assistantChat.composerHint")}
+          description={t(pendingCount ? "assistantChat.waiting.cancel" : "assistantChat.composerHint")}
           value={text}
           onChange={setText}
           rows={3}
@@ -959,27 +942,50 @@ function ChatHeader({
   );
 }
 
+type DisplayMessage = AssistantMessageView & { streaming?: boolean };
+
+function foldActivity(messages: DisplayMessage[]) {
+  const hidden = new Set<string>();
+  const groups = new Map<string, AssistantCallView[]>();
+  let turn: DisplayMessage[] = [];
+  const finish = () => {
+    const key = turn[0]?.id;
+    if (!key) return;
+    const calls = turn.flatMap((m) => m.calls);
+    const wentThrough = new Set<string>();
+    const steps: AssistantCallView[] = [];
+    for (const c of calls.reverse()) {
+      if (c.argumentRefusal && wentThrough.has(c.tool) ||
+          c.readOnly && c.state === "auto" && c.failed !== true && !c.theme && !c.themeBuildPath) {
+        hidden.add(c.id);
+        steps.unshift(c);
+      }
+      if (c.state === "pending" || (c.state !== "refused" && c.failed === false)) wentThrough.add(c.tool);
+    }
+    if (steps.length) groups.set(key, steps);
+  };
+  for (const m of messages) {
+    if (m.role === "user") {
+      finish();
+      turn = [];
+    } else turn.push(m);
+  }
+  finish();
+  return { hidden, groups };
+}
+
 function MessageItem({
-  message,
-  calls,
-  chatId,
-  busy,
-  streaming = false,
-  onAnswer,
+  message, calls, steps, chatId, streaming = false,
 }: {
   message: AssistantMessageView;
   calls: AssistantCallView[];
+  steps?: AssistantCallView[];
   chatId: string;
-  busy: boolean;
   streaming?: boolean;
-  onAnswer: (
-    messageId: string,
-    callId: string,
-    approve: boolean,
-  ) => Promise<void>;
 }) {
   const { t } = useI18n();
   const mine = message.role === "user";
+  if (!mine && !message.text && !calls.length && !steps?.length && !message.note && message.status === "complete") return null;
   const copy = async () => {
     if (await copyText(message.text))
       showToast({ message: t("assistantChat.copied"), kind: "success" });
@@ -1005,18 +1011,20 @@ function MessageItem({
           <ChatMarkdown text={message.text} streaming={streaming} />
         )
       ) : null}
+      {steps?.length ? (
+        <details>
+          <summary>{t("assistantChat.activity.steps", { count: steps.length })}</summary>
+          {steps.map((c) => <ActivityLine key={c.id} call={c} />)}
+        </details>
+      ) : null}
       {calls.map((c) => (
         <div key={c.id} className="cc-assistant__call">
           {c.readOnly || c.state === "refused" ? (
             <ActivityLine call={c} />
           ) : (
-            <ChangeCard
-              call={c}
-              busy={busy}
-              onAnswer={(yes) => onAnswer(message.id, c.id, yes)}
-            />
+            <ChangeCard call={c} />
           )}
-          {c.themeBuildPath ? (
+          {c.themeBuildPath && !c.themeFlow ? (
             <div className="cc-assistant__card">
               <a className={buttonClass("secondary", "small")} href={c.themeBuildPath} data-testid="assistant-theme-build-link">
                 {t("assistantChat.card.lookAtPictures")}
@@ -1025,7 +1033,8 @@ function MessageItem({
           ) : null}
           {/* A theme the model shows or offers to save: the same preview as Admin → Themes (owner 2026-11-12). */}
           {c.theme ? (
-            <ChatThemePreview chatId={chatId} messageId={message.id} callId={c.id} />
+            <ChatThemePreview chatId={chatId} messageId={message.id} callId={c.id}
+              designOnly={c.tool !== "import_theme_draft"} />
           ) : null}
         </div>
       ))}
@@ -1068,7 +1077,7 @@ function ActivityLine({ call: c }: { call: AssistantCallView }) {
   const { t } = useI18n();
   const text =
     c.state === "refused"
-      ? t("assistantChat.state.refused")
+      ? c.themeStartFailure ? t(`assistantChat.startFailure.${c.themeStartFailure}`) : t("assistantChat.state.refused")
       : c.failed
         ? t("assistantChat.activity.failed", { tool: toolLabel(t, c.tool) })
         : c.target
@@ -1087,37 +1096,71 @@ function ActivityLine({ call: c }: { call: AssistantCallView }) {
   );
 }
 
-function ChangeCard({
-  call: c,
-  busy,
-  onAnswer,
-}: {
-  call: AssistantCallView;
+function WaitingCards({ waiting, busy, onAnswer }: {
+  waiting: { messageId: string; call: AssistantCallView }[];
   busy: boolean;
-  onAnswer: (approve: boolean) => Promise<void>;
+  onAnswer: (messageId: string, callId: string, approve: boolean) => Promise<void>;
 }) {
   const { t } = useI18n();
   const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+  const heading = !waiting.length ? "" : waiting.length === 1 ? t("assistantChat.waiting.one")
+    : t("assistantChat.waiting.many", { count: waiting.length });
+  const press = async (messageId: string, c: AssistantCallView, yes: boolean) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    try {
+      await onAnswer(messageId, c.id, yes);
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  };
+  return (
+    <div className={waiting.length ? "cc-assistant__waiting cc-stack" : "cc-visually-hidden"} data-testid="assistant-waiting">
+      <div role="status">{heading}</div>
+      {waiting.map(({ messageId, call: c }) => (
+        <div key={c.id} className="cc-stack">
+          <strong>{c.tool === "theme_build_start" && c.pictureCount && c.target
+            ? t("assistantChat.flow.start", { name: c.target })
+            : c.target ? t("assistantChat.activity.autoTarget", { tool: toolLabel(t, c.tool), target: c.target })
+              : toolLabel(t, c.tool)}</strong>
+          <span>{c.pictureCount === undefined ? t("assistantChat.waiting.free")
+            : t(c.pictureCount === 1 ? "assistantChat.card.pictureCostOne" : "assistantChat.card.pictureCost", { count: c.pictureCount })}</span>
+          <div className="cc-row">
+            <Button variant="primary" isDisabled={sending || busy} onPress={() => void press(messageId, c, true)}
+              data-testid="assistant-card-yes">
+              <IconCheck />
+              <span>{t("assistantChat.card.yes")}</span>
+            </Button>
+            <Button isDisabled={sending || busy} onPress={() => void press(messageId, c, false)}
+              data-testid="assistant-card-no">
+              <IconX />
+              <span>{t("assistantChat.card.no")}</span>
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChangeCard({ call: c }: { call: AssistantCallView }) {
+  const { t } = useI18n();
+  const isStart = c.tool === "theme_build_start" && c.pictureCount !== undefined && c.target !== null;
   const decided =
     c.state === "approved"
       ? c.failed === null
         ? t("assistantChat.state.approvedRunning")
         : c.failed
-          ? t("assistantChat.state.approvedFailed")
-          : t("assistantChat.state.approved")
+          ? c.themeStartFailure ? t(`assistantChat.startFailure.${c.themeStartFailure}`) : t("assistantChat.state.approvedFailed")
+          : t(c.themeFlow ? "assistantChat.flow.started" : "assistantChat.state.approved")
       : c.state === "declined"
         ? t("assistantChat.state.declined")
         : c.state === "expired"
           ? t("assistantChat.state.expired")
           : null;
-  const press = async (yes: boolean) => {
-    setSending(true);
-    try {
-      await onAnswer(yes);
-    } finally {
-      setSending(false);
-    }
-  };
   return (
     <div
       className={`cc-assistant__card${c.state === "pending" ? " cc-assistant__card--pending" : ""}`}
@@ -1125,29 +1168,40 @@ function ChangeCard({
       data-state={c.state}
     >
       <h3 className="cc-h3" style={{ margin: 0 }}>
-        {t("assistantChat.card.title")}
+        {isStart && c.target ? t("assistantChat.flow.start", { name: c.target }) : t("assistantChat.card.title")}
       </h3>
-      <p style={{ margin: 0 }}>
-        {t("assistantChat.card.tool", { tool: toolLabel(t, c.tool) })}
-      </p>
-      {c.target ? (
+      {isStart ? <p>{t("assistantChat.flow.stepDesign")}</p> : (
+        <p style={{ margin: 0 }}>
+          {t("assistantChat.card.tool", { tool: toolLabel(t, c.tool) })}
+        </p>
+      )}
+      {isStart && c.state === "pending" ? <p>{t("assistantChat.flow.afterYes")}</p> : null}
+      {c.tool === "import_theme_draft" ? <p>{t("assistantChat.flow.recolour")}</p> : null}
+      {c.changes.some((part) => part.key === "themeLook") ? <p>{t("assistantChat.look.oldPictures")}</p> : null}
+      {c.target && !isStart ? (
         <p style={{ margin: 0 }}>
           {t("assistantChat.card.target", { target: c.target })}
         </p>
       ) : null}
-      {c.changes.length ? (
-        <>
-          <h4 className="cc-assistant__changes-title">
-            {t("assistantChat.card.changes")}
-          </h4>
+      {c.state === "pending" && c.pictureCount !== undefined ? (
+        <p style={{ margin: 0 }} data-testid="assistant-picture-cost">
+          {t(c.pictureCount === 1 ? "assistantChat.card.pictureCostOne" : "assistantChat.card.pictureCost", { count: c.pictureCount })}
+        </p>
+      ) : null}
+      {c.state === "pending" ? c.changes.filter((l) => l.key === "pictureOmitted").map((l) => (
+        <p key={l.key}>{argLabel(t, l.key)}{": "}{l.items.join(", ")}</p>
+      )) : null}
+      {c.changes.some((l) => l.key !== "picturePrompts" && l.key !== "pictureOmitted") ? (
+        <details open={c.pictureCount === undefined}>
+          <summary className="cc-assistant__changes-title">{t("assistantChat.card.changes")}</summary>
           <dl className="cc-assistant__changes">
-            {c.changes.map((l) => (
+            {c.changes.filter((l) => l.key !== "picturePrompts" && l.key !== "pictureOmitted").map((l) => (
               <div key={l.key} data-testid="assistant-change" data-key={l.key}>
                 <dt>{argLabel(t, l.key)}</dt>
                 {l.kind === "list" ? (
                   <dd>
                     <span className="cc-muted">
-                      {t("assistantChat.card.items", { count: l.items.length })}
+                      {t(l.items.length === 1 ? "assistantChat.card.item" : "assistantChat.card.items", { count: l.items.length })}
                     </span>
                     <ul className="cc-assistant__items">
                       {l.items.map((item, i) => (
@@ -1167,40 +1221,17 @@ function ChangeCard({
               </div>
             ))}
           </dl>
-        </>
+        </details>
       ) : null}
       {c.state === "pending" ? (
         <>
           {c.pictureCount !== undefined ? (
             <>
-              <p style={{ margin: 0 }} data-testid="assistant-picture-cost">
-                {t(c.pictureCount === 1 ? "assistantChat.card.pictureCostOne" : "assistantChat.card.pictureCost", { count: c.pictureCount })}
-              </p>
               {c.pictureLeft ? <p style={{ margin: 0 }}>{t("themes.build.left", c.pictureLeft)}</p> : null}
               {c.pictureLimited ? <p style={{ margin: 0 }}>{t("themes.build.over", { count: c.pictureCount })}</p> : null}
               {c.pictureWaiting ? <p style={{ margin: 0 }}>{t("themes.build.idleFirst")}</p> : null}
             </>
           ) : null}
-          <p style={{ margin: 0 }}>{t("assistantChat.card.question")}</p>
-          <div className="cc-row">
-            <Button
-              variant="primary"
-              isDisabled={sending || busy}
-              onPress={() => void press(true)}
-              data-testid="assistant-card-yes"
-            >
-              <IconCheck />
-              <span>{t("assistantChat.card.yes")}</span>
-            </Button>
-            <Button
-              isDisabled={sending || busy}
-              onPress={() => void press(false)}
-              data-testid="assistant-card-no"
-            >
-              <IconX />
-              <span>{t("assistantChat.card.no")}</span>
-            </Button>
-          </div>
         </>
       ) : (
         <p
@@ -1210,6 +1241,14 @@ function ChangeCard({
           {decided}
         </p>
       )}
+      {c.changes.filter((l) => l.key === "picturePrompts").map((l) => (
+        <details key={l.key}>
+          <summary>{t("assistantChat.card.picturePrompts")}</summary>
+          <ul className="cc-assistant__items">
+            {l.items.map((item, i) => <li key={i}>{item}</li>)}
+          </ul>
+        </details>
+      ))}
     </div>
   );
 }

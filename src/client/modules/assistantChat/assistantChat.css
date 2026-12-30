@@ -15,6 +15,37 @@
 .cc-assistant__main {
   min-width: 0;
 }
+.cc-assistant__waiting,
+.cc-assistant__design {
+  max-width: 48rem;
+  padding: 0.75rem;
+  border: var(--cc-border-width) solid var(--cc-border);
+  border-radius: var(--cc-radius);
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  overflow-wrap: anywhere;
+}
+.cc-assistant__waiting .cc-row {
+  flex-wrap: wrap;
+}
+.cc-assistant__main summary {
+  display: list-item;
+  align-content: center;
+  min-height: var(--cc-touch);
+  cursor: pointer;
+}
+.cc-assistant__mascot {
+  display: block;
+  width: min(100%, 12rem);
+  height: auto;
+}
+.cc-assistant__swatch {
+  display: inline-block;
+  padding: 0.5em 1em;
+  border-radius: var(--cc-radius);
+  background: var(--cc-accent-soft);
+  color: var(--cc-text);
+}
 .cc-assistant__back {
   display: none;
   align-self: flex-start;

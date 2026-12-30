@@ -57,7 +57,7 @@ const canSendReference = ({ row, model }: PictureMaker) => row.modelsJson.some((
 const identityOf = (row: PictureMaker['row']) => hashThemeAsset(Buffer.from(JSON.stringify([
   row.id, row.type, row.baseUrl, row.localNetwork, row.secretSetAt,
 ])));
-const makerTag = (maker: PictureMaker) => hashThemeAsset(Buffer.from(JSON.stringify([identityOf(maker.row), maker.model, canSendReference(maker)])));
+export const makerTag = (maker: PictureMaker) => hashThemeAsset(Buffer.from(JSON.stringify([identityOf(maker.row), maker.model, canSendReference(maker)])));
 
 function changedMaker(db: Db, job: Job, selected = connectionSettings(db)): boolean {
   if (!job.connectionId || selected.pictureConnectionId !== job.connectionId || selected.pictureModel !== job.model) return true;
@@ -194,7 +194,7 @@ export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.get
   return { ...build, bandColor: band ? await bandGround(band) : null };
 }
 
-function assertFreeKey(db: Db, key: string) {
+export function assertFreeKey(db: Db, key: string) {
   if (isStored(db, key) || db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, key)).get()) {
     throw conflict('A theme or build with this key exists', { reason: 'THEME_KEY_TAKEN' });
   }

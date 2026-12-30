@@ -14,13 +14,15 @@
  *
  * Fictional data only; every school switch turned on is turned off again in `finally`.
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ServerResponse } from 'node:http';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { assistantMessages, auditEvents, classes, customThemes, users } from '../../src/server/db/schema.ts';
+import { assistantMessages, auditEvents, classes, customThemes, sessions, users } from '../../src/server/db/schema.ts';
 import { ASSISTANT_TUNING, capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
@@ -30,9 +32,12 @@ import { callView, CardLookup, changeLines } from '../../src/server/modules/assi
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
 import * as aiHttp from '../../src/server/modules/aiConnections/http.ts';
+import * as pixels from '../../src/server/modules/themes/builds/pictures.ts';
+import * as buildsService from '../../src/server/modules/themes/builds/service.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
 import { themeBuildPath } from '../../src/shared/contracts/themeBuilds.ts';
+import { isPictureSlot, SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
 import '../../src/shared/i18n/areas/assistantChat.ts';
 import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mcp/registry.ts';
@@ -68,7 +73,8 @@ beforeAll(async () => {
     const url = new URL(req.url);
     const stream = new PassThrough();
     const raw = Buffer.from(req.body ?? '');
-    const r = { method: req.method ?? 'POST', path: url.pathname + url.search, headers: req.headers, body: raw.length ? JSON.parse(raw.toString()) : null, raw };
+    const r = { method: req.method ?? 'POST', path: url.pathname + url.search, headers: req.headers,
+      body: raw[0] === 123 ? JSON.parse(raw.toString()) : null, raw };
     fake.requests.push(r);
     const res = Object.assign(stream, {
       writeHead: (status: number, headers: Record<string, string> = {}) => {
@@ -241,14 +247,15 @@ describe('long theme work in one answer (S62, D-347)', () => {
         expect(r.body.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual([request]);
         expect(r.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(i * count);
       }
-      // Try a new message with an empty summary so we can inspect the entire history after the limit.
+      // A new message can compact that finished turn, even if the summary is empty.
       const next = script(fake, [(body) => body.tools ? { text: 'We can continue.' } : {}]);
       expect(endOf(await ask('Continue.', chat.id))).toMatchObject({ end: 'complete', reason: null });
       const history = next.at(-1)!.body.messages;
-      const calls = history.flatMap((m: any) => (m.tool_calls ?? []).map((c: any) => c.id));
-      const results = history.filter((m: any) => m.role === 'tool').map((m: any) => m.tool_call_id);
+      expect(history.filter((m: any) => m.role !== 'system').map((m: any) => m.content)).toEqual(['Continue.']);
+      const stored = env.db.select().from(assistantMessages).where(eq(assistantMessages.chatId, chat.id)).all();
+      const calls = stored.flatMap((m) => (m.toolCallsJson ?? []).map((c) => c.id));
       expect(calls).toHaveLength(seen.length * count);
-      expect(results).toEqual(calls);
+      expect(stored.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual(calls);
     });
   });
 
@@ -323,6 +330,26 @@ describe('long theme work in one answer (S62, D-347)', () => {
     });
   });
 
+  it('keeps the exact unfinished package with an empty summary but does not resend the old turn', async () => {
+    const old = { ...ASSISTANT_TUNING };
+    Object.assign(ASSISTANT_TUNING, { compactAtTokens: 100, keepRecentTokens: 20 });
+    try {
+      await withAssistant(async () => {
+        const chat = await newChat();
+        const design = themeWith('draft-exact-owl', 'Exact Owl');
+        script(fake, [() => ({ calls: [{ name: 'validate_theme', args: { package: design } }] }), () => ({ text: 'The design is ready to revise.' })]);
+        await ask('Work on a theme design.', chat.id);
+        const seen = script(fake, [(body) => body.tools ? { text: 'I can revise it.' } : {}]);
+        await ask('Revise the design.', chat.id);
+        const final = seen.at(-1)!.body.messages;
+        expect(final[0].content).toContain(JSON.stringify({ package: design }));
+        expect(final.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual(['Revise the design.']);
+      });
+    } finally {
+      Object.assign(ASSISTANT_TUNING, old);
+    }
+  });
+
   it('tries an empty summary only once per answer even when the model calls several tools', async () => {
     const old = { ...ASSISTANT_TUNING };
     Object.assign(ASSISTANT_TUNING, { compactAtTokens: 100, keepRecentTokens: 20 });
@@ -337,7 +364,9 @@ describe('long theme work in one answer (S62, D-347)', () => {
         expect(seen.filter((r) => !r.body.tools)).toHaveLength(1);
         const replies = seen.filter((r) => r.body.tools);
         expect(replies).toHaveLength(3);
-        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'user')).toHaveLength(2);
+        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'user')).toHaveLength(1);
+        expect(replies.at(-1)!.body.messages.some((m: any) => m.content?.includes('An earlier message.'))).toBe(false);
+        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(2);
       });
     } finally {
       Object.assign(ASSISTANT_TUNING, old);
@@ -377,7 +406,13 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       expect(await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' }))
         .toMatchObject({ pictures: ['mascot.cheer'], waiting: false });
       idle.choice = 'base';
-      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('Make the resting mascot first');
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('resting mascot is missing');
+      Object.assign(idle, { state: 'failed', failure: 'unusable' });
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow(
+        translate('en', 'themes.build.failure.unusable'));
+      Object.assign(idle, { state: 'making', failure: null });
+      // An active mascot allows a later batch; an attempt to queue the mascot again is refused truthfully.
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-first' })).rejects.toThrow('queued or being made');
       expect(builds.make).not.toHaveBeenCalled();
     } finally {
       builds.restore();
@@ -476,12 +511,13 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
           Object.assign(builds.b, restoreBuild);
         }
         const status = assistantTools('admin').find((t) => t.name === 'theme_build_status')!;
-        for (const failure of ['keyRejected', 'rateLimited', 'badModel'] as const) {
+        for (const failure of ['keyRejected', 'rateLimited', 'badModel', 'unusable'] as const) {
           builds.b.pictures.find((p) => p.id === 'topBand')!.failure = failure;
           for (const locale of ['en', 'tr'] as const) {
             const result = await runAssistantTool({ ...toolEnv, ctx: { ...toolEnv.ctx, user: { ...user, locale } } }, status, { id: BUILD_ID }, p);
             expect(result.isError).toBe(false);
-            expect(result.content).toContain(translate(locale, `themes.build.failure.${failure}`));
+            expect(result.content).toContain(translate(locale, `themes.build.failure.${failure === 'unusable' ? 'unusableFull' : failure}`));
+            expect(result.content).toContain('"paidPicturesLeft":');
           }
         }
       });
@@ -489,6 +525,282 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       builds.restore();
     }
   });
+});
+
+describe('THM-10: two confirmations on the guided Assistant flow', () => {
+  it('refuses unsafe or taken starts before a card and resumes with a safe reason if either changes after Yes', async () => {
+    const model = 'gpt-image-1';
+    const settings = '/api/admin/ai-connection-settings';
+    const buildRoute = '/api/admin/theme-builds';
+    const texts = { mascot: 'an owl with a scarf', scene: 'a quiet valley', style: 'simple ink lines' };
+    const holder = (key: string) => ok(s.admin.post(buildRoute, { source: JSON.stringify(themeWith(key)), texts }));
+    const ids: string[] = [];
+    const { id } = await ok(s.admin.post('/api/admin/ai-connections', {
+      type: 'openai', name: 'Fictional guard test maker', models: [model], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true,
+    }));
+    fake.picture = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#947366' } }).png().toBuffer();
+    const previousIp = s.admin.ip;
+    s.admin.ip = '192.0.2.40'; // Keep these extra approvals out of the other fixtures' HTTP rate limit.
+    try {
+      await ok(s.admin.put(settings, { pictureConnectionId: id, pictureModel: model }));
+      expect(await ok(s.admin.post(`/api/admin/ai-connections/${id}/test-pictures`, { model }))).toMatchObject({ ok: true });
+      const oldPupil = 'Işıl Temaç';
+      const newPupil = 'Oylum Denemeç';
+      await addStudent(s.teacherA, s.c3a.id, { fullName: oldPupil });
+      ids.push((await holder('taken-start-key')).id);
+      const startCall = (id: string, key: string, mascot = texts.mascot) => () => ({ calls: [{
+        id, name: 'theme_build_start', args: { package: themeWith(key), texts: { ...texts, mascot } },
+      }] });
+      const imageRequests = () => fake.requests.filter((request) => request.path.includes('/images/')).length;
+      const before = imageRequests();
+      const beforeUsage = usageOf(env.deps, id, s.adminUser.id).monthImages;
+      await withAssistant(async () => {
+        const maker = vi.spyOn(buildsService, 'makerTag');
+        try {
+          const seen = script(fake, [
+            startCall('name-before', 'preflight-owl', oldPupil),
+            startCall('key-before', 'taken-start-key'),
+            startCall('key-after', 'racing-start-key'),
+            startCall('name-after', 'racing-name-key', newPupil),
+            startCall('corrected', 'corrected-start-key'),
+          ]);
+          const chat = await ok(s.admin.post(`${API}/chats`, {}));
+          const url = `${API}/chats/${chat.id}`;
+          const first = await events(s.admin, (await ok(s.admin.post(url + '/messages', { text: 'Design a new owl theme.' }))).runId);
+          expect(first.filter((e) => e.call?.state === 'pending').map((e) => e.call.id)).toEqual(['key-after']);
+          const lastResult = (at: number) => seen[at]!.body.messages.findLast((m: any) => m.role === 'tool')?.content;
+          expect(lastResult(1)).toContain('NAME_IN_PROMPT');
+          expect(lastResult(1)).not.toContain(oldPupil);
+          expect(lastResult(2)).toContain('THEME_KEY_TAKEN');
+          // M4: a copy of the tag calculation would never call the build service's function.
+          expect(maker).toHaveBeenCalledWith(expect.objectContaining({ ready: true, model, row: expect.objectContaining({ id }) }));
+          ids.push((await holder('racing-start-key')).id);
+          const approve = (evs: any[], callId: string) => {
+            const card = evs.find((e) => e.call?.id === callId);
+            return ok(s.admin.post(`${url}/messages/${card.messageId}/calls/${callId}`, { approve: true }));
+          };
+          const second = await events(s.admin, (await approve(first, 'key-after')).runId);
+          expect(lastResult(3)).toContain('THEME_KEY_TAKEN');
+          await addStudent(s.teacherA, s.c3a.id, { fullName: newPupil });
+          const third = await events(s.admin, (await approve(second, 'name-after')).runId);
+          expect(third.find((e) => e.call?.id === 'corrected')?.call.state).toBe('pending');
+          expect(lastResult(4)).toContain('NAME_IN_PROMPT');
+          expect(lastResult(4)).not.toContain(newPupil);
+          const stored = (await ok(s.admin.get(url))).messages.flatMap((m: any) => m.calls);
+          for (const [callId, failure] of [['key-after', 'THEME_KEY_TAKEN'], ['name-after', 'NAME_IN_PROMPT']]) {
+            expect(stored.find((c: any) => c.id === callId)).toMatchObject({
+              state: 'approved', failed: true, themeStartFailure: failure, changes: [], theme: false,
+            });
+          }
+          expect((await ok(s.admin.get(buildRoute))).builds.filter((b: { key: string }) => b.key.includes('racing-')).map((b: { id: string }) => b.id)).toEqual([ids[1]]);
+          expect(imageRequests()).toBe(before);
+          expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(beforeUsage);
+        } finally {
+          maker.mockRestore();
+        }
+      });
+    } finally {
+      s.admin.ip = previousIp;
+      for (const buildId of ids) await s.admin.req('DELETE', `${buildRoute}/${buildId}`);
+      await ok(s.admin.put(settings, { pictureConnectionId: null, pictureModel: null }));
+    }
+  });
+
+  it.each(['happy path', 'queue refused after start', 'fallback after a build page batch'] as const)(
+    'keeps one build and exact paid operations across two tabs, a lost reply and reload (%s)', async (scenario) => {
+      const queueRefused = scenario === 'queue refused after start';
+      const fallback = scenario === 'fallback after a build page batch';
+      const pictureModel = 'gpt-image-1';
+      fake.picture = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#947366' } }).png().toBuffer();
+      const { id: pictureConnectionId } = await ok(s.admin.post('/api/admin/ai-connections', {
+        type: 'openai', name: 'Fictional picture maker', models: [pictureModel], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true,
+      }));
+      const connections = '/api/admin/ai-connection-settings';
+      const choose = (id: string | null) => ok(s.admin.put(connections, { pictureConnectionId: id, pictureModel: id ? pictureModel : null, pictureDailyLimit: fallback ? 100 : 60 }));
+      const cutout = async (id: string) => {
+        const slot = id.replace(/\.\d+$/u, '');
+        if (!isPictureSlot(slot)) throw new Error('No fixture for this picture');
+        const { size: { w, h }, kind } = SLOTS[slot];
+        const inset = kind === 'cutout' ? 8 : 0;
+        const image = sharp({ create: { width: w - inset * 2, height: h - inset * 2, channels: 4,
+          background: kind === 'cutout' ? '#947366' : fallback && slot === 'topBand' ? harbour.colors.text : '#f8f8f5' } });
+        return (inset ? image.extend({ top: inset, bottom: inset, left: inset, right: inset, background: '#00000000' }) : image).webp().toBuffer();
+      };
+      let failMascot = queueRefused;
+      const finish = vi.spyOn(pixels, 'finishPicture').mockImplementation(async (id) => {
+        if (id === 'mascot.idle' && failMascot) throw new pixels.UnusablePicture();
+        if (fallback && (id === 'celebration.sprites.1' || id === 'mascot.sleepy')) throw new pixels.CutOffPicture();
+        return cutout(id);
+      });
+      const derive = vi.spyOn(pixels, 'deriveStrip').mockImplementation(() => cutout('scene.strip'));
+      const buildRoute = '/api/admin/theme-builds';
+      let buildId: string | undefined;
+      const previousIp = s.admin.ip;
+      if (fallback) s.admin.ip = '192.0.2.41';
+      try {
+        await choose(pictureConnectionId);
+        expect(await ok(s.admin.post(`/api/admin/ai-connections/${pictureConnectionId}/test-pictures`, { model: pictureModel }))).toMatchObject({ ok: true });
+        await withAssistant(async () => {
+          const key = fallback ? 'fallback-owl-tower' : queueRefused ? 'other-owl-tower' : 'new-owl-tower';
+          const texts = { mascot: 'a round owl with a blue scarf', scene: 'a quiet valley', style: 'simple ink lines' };
+          const seen = script(fake, [() => ({ calls: [{ id: 'start-owl', name: 'theme_build_start', args: { package: themeWith(key, 'Owl Tower'), texts } }] })]);
+          const account = () => usageOf(env.deps, pictureConnectionId, s.adminUser.id).monthImages;
+          const before = account();
+          const chat = await ok(s.admin.post(`${API}/chats`, {}));
+          const evs = await events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text: 'Design Owl Tower.' }))).runId);
+          const card = evs.find((e) => e.call?.id === 'start-owl');
+          expect(card?.call).toMatchObject({ state: 'pending', target: 'Owl Tower', pictureCount: 1 });
+          expect(account()).toBe(before);
+          expect((await ok(s.admin.get(buildRoute))).builds.some((b: { key: string }) => b.key === key)).toBe(false);
+          if (queueRefused) await choose(null);
+          const answer = `${API}/chats/${chat.id}/messages/${card.messageId}/calls/start-owl`;
+          const flow = answer.replace('/api/teacher', '/api/admin') + '/build';
+          const approvals = await Promise.all([s.admin.post(answer, { approve: true }), s.admin.post(answer, { approve: true })]);
+          expect(approvals.map((r) => r.status).sort()).toEqual([200, 409]);
+          // Pretend the successful reply was lost. A later request and reload read the durable link.
+          expect((await s.admin.post(answer, { approve: true })).status).toBe(409);
+          const stored = await ok(s.admin.get(`${API}/chats/${chat.id}`));
+          expect(stored.messages.flatMap((m: any) => m.calls).find((c: any) => c.id === 'start-owl')).toMatchObject({ themeFlow: true, state: 'approved' });
+          const builds = (await ok(s.admin.get(buildRoute))).builds.filter((b: { key: string }) => b.key === key);
+          expect(builds).toHaveLength(1);
+          buildId = builds[0].id;
+          expect((await s.teacherA.get(flow)).status).toBe(403);
+          const adminSession = env.db.select().from(sessions).where(eq(sessions.userId, s.adminUser.id)).get()!;
+          const session = eq(sessions.id, adminSession.id);
+          try {
+            env.db.update(sessions).set({ classroomMode: true, pinUnlockedUntil: null }).where(session).run();
+            expect((await s.admin.get(flow)).status).toBe(423);
+            expect((await s.admin.post(flow + '/make', { kind: 'mascot', version: 0, maker: 'old', opId: randomUUID(), pictures: ['mascot.idle'] })).status).toBe(423);
+            const deadline = env.clock.now() + 1000;
+            env.db.update(sessions).set({ pinUnlockedUntil: deadline }).where(session).run();
+            await ok(s.admin.get(flow));
+            expect(env.db.select().from(sessions).where(session).get()?.pinUnlockedUntil).toBe(deadline);
+          } finally {
+            env.db.update(sessions).set({ classroomMode: adminSession.classroomMode, pinUnlockedUntil: adminSession.pinUnlockedUntil }).where(session).run();
+          }
+          const read = () => ok(s.admin.get(flow));
+          async function settled(expected: string) {
+            return vi.waitFor(async () => {
+              const view = await read();
+              expect(view.mascot).toBe(expected);
+              expect(view.working).toBe(0);
+              return view;
+            }, { timeout: 15000 });
+          }
+          const make = (view: any, kind: string) => ({
+            kind, version: view.version, maker: view.maker, opId: randomUUID(),
+            pictures: view.actions.find((a: any) => a.kind === kind).pictures,
+          });
+          if (queueRefused) {
+            expect(await read()).toMatchObject({ mascot: 'empty', working: 0, image: null });
+            expect(account()).toBe(before);
+            await choose(pictureConnectionId);
+            await ok(s.admin.post(flow + '/make', make(await read(), 'mascot')));
+            const refused = await settled('failed');
+            expect(refused.failures).toEqual([{ name: translate('en', 'themes.build.picture.mascot.idle'), reason: translate('en', 'themes.build.failure.unusable'), charged: true, repeated: false }]);
+            expect(refused.saveWithFallback).toBeNull();
+            expect(refused.actions.map((a: any) => a.kind)).toEqual(['mascot']);
+            expect((await ok(s.admin.post(flow + '/save', { version: refused.version }))).saved).toBe(false);
+            expect(account() - before).toBe(1);
+            failMascot = false;
+            const retry = make(refused, 'mascot');
+            await ok(s.admin.post(flow + '/make', retry));
+            await ok(s.admin.post(flow + '/make', retry));
+          }
+          let ready = await settled('ready');
+          expect(ready.image).toContain(`/api/admin/theme-builds/${buildId}/pictures/mascot.idle/`);
+          expect(account() - before).toBe(queueRefused ? 2 : 1);
+          if (scenario === 'happy path') {
+            const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+            const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+            const privacy = assistantPrivacy(env.db, user, 0);
+            const look = new CardLookup(env.db, user, privacy);
+            const locals = changeLines(look, 'theme_build_change', { id: buildId, picture: 'ambient.sprites.0', choice: 'none' });
+            expect(locals.map((l) => l.value)).toEqual(['Owl Tower', 'Floating picture 1', 'No picture']);
+            const appearance = { ...themeWith('unused-name'), sounds: null };
+            const args = { id: buildId, package: appearance };
+            expect(changeLines(look, 'theme_build_change', args)).toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Sounds', 'Colours']) }));
+            const tool = assistantTools('admin').find((t) => t.name === 'theme_build_change')!;
+            expect((await runAssistantTool({ app: env.app, ctx }, tool, args, privacy)).isError).toBe(false);
+            const changed = await ok(s.admin.get(`${buildRoute}/${buildId}`));
+            expect(changed.package).toMatchObject({ key, sounds: null, name: { en: 'Owl Tower' } });
+            expect((await read()).image).toBe(ready.image);
+            const base = await ok(s.admin.get(`${buildRoute}/${buildId}`));
+            expect(base.pictures).toContainEqual(expect.objectContaining({ id: 'ambient.sprites.0', choice: 'base', sha: null }));
+            await ok(s.admin.patch(`${buildRoute}/${buildId}/pictures/ambient.sprites.0`, { choice: 'base' }));
+            await ok(s.admin.patch(`${buildRoute}/${buildId}/pictures/ambient.sprites.1`, { choice: 'none' }));
+            ready = await settled('ready');
+            expect(ready.missing).not.toContain(translate('en', 'themes.build.picture.ambient.sprites', { number: 1 }));
+            expect(ready.missing).not.toContain(translate('en', 'themes.build.picture.ambient.sprites', { number: 2 }));
+          }
+          const other = make(ready, 'other');
+          if (fallback) {
+            const build = `${buildRoute}/${buildId}`;
+            const onBuildPage = (version: number, pictures: string[]) =>
+              ok(s.admin.post(build + '/make', { version, maker: ready.maker, opId: randomUUID(), pictures }));
+            // No 'other' request in the Assistant: the admin made all these pictures on the build page.
+            await onBuildPage(ready.version, other.pictures);
+            const first = await settled('ready');
+            expect(first.failures).toHaveLength(2);
+            expect(first.failures.every((p: any) => p.charged && !p.repeated)).toBe(true);
+            await onBuildPage(first.version, ['celebration.sprites.1']);
+            const again = await settled('ready');
+            const small = translate('en', 'themes.build.picture.celebration.sprites', { number: 2 });
+            const pose = translate('en', 'themes.build.picture.mascot.sleepy');
+            expect(again.failures).toEqual(expect.arrayContaining([
+              expect.objectContaining({ name: small, charged: true, repeated: true }),
+              expect.objectContaining({ name: pose, charged: true, repeated: false }),
+            ]));
+            expect(again.save).toBe('waiting');
+            expect(again.saveWithFallback).toEqual({ baseMascot: true, basePictures: expect.arrayContaining([small, pose]) });
+            expect(again.saveWithFallback.basePictures).toHaveLength(6);
+            expect((await ok(s.admin.post(flow + '/save', { version: again.version }))).saved).toBe(false);
+            expect((await ok(s.admin.post(flow + '/save', { version: first.version, acceptFallback: true }))).saved).toBe(false);
+            const spent = account();
+            const save = () => ok(s.admin.post(flow + '/save', { version: again.version, acceptFallback: true }));
+            expect(await Promise.all([save(), save()])).toEqual([{ saved: true }, { saved: true }]);
+            const saved = await read();
+            expect(saved).toMatchObject({ save: 'saved', saveWithFallback: null });
+            expect(saved.saveWarnings).toEqual(expect.arrayContaining([
+              translate('en', 'themes.issue.BUILD_PARTIAL_MASCOT'),
+              translate('en', 'themes.issue.BUILD_GROUND_LEFT_OUT', { slot: translate('en', 'themes.build.picture.topBand') }),
+            ]));
+            expect((await ok(s.admin.get(`/api/admin/themes/${key}`))).summary).toMatchObject({ revision: 1, status: 'draft', publishedRevision: null });
+            await ok(s.admin.post(build + '/save', {}));
+            await save();
+            expect((await ok(s.admin.get(`/api/admin/themes/${key}`))).summary.revision).toBe(2);
+            expect(account()).toBe(spent);
+            expect(seen).toHaveLength(1);
+            return;
+          }
+          expect(other.pictures).toContain('counter.filled');
+          expect(other.pictures).not.toContain('scene.strip');
+          expect(other.pictures).toHaveLength(ready.total - (queueRefused ? 2 : 3)); // 'No picture' is not in the total
+          expect((await s.admin.post(flow + '/make', { ...other, pictures: other.pictures.slice(1) })).status).toBe(409);
+          const batchRequests = [other, { ...other, opId: randomUUID() }];
+          const racing = await Promise.all(batchRequests.map((batch) => s.admin.post(flow + '/make', batch)));
+          expect(racing.map((r) => r.status).sort()).toEqual([200, 409]);
+          await ok(s.admin.post(flow + '/make', batchRequests[racing.findIndex((r) => r.status === 200)]));
+          const finished = await settled('ready');
+          expect(finished).toMatchObject({ save: 'ready', missing: [], failures: [], ready: finished.total - (queueRefused ? 0 : 1) });
+          expect(account() - before).toBe(other.pictures.length + (queueRefused ? 2 : 1));
+          await Promise.all([s.admin.post(flow + '/save', { version: finished.version }), s.admin.post(flow + '/save', { version: finished.version })].map((response) => ok(response)));
+          expect(await read()).toMatchObject({ save: 'saved' });
+          const adminTheme = `/api/admin/themes/${key}`;
+          expect((await ok(s.admin.get(adminTheme))).summary).toMatchObject({ revision: 1, status: 'draft', publishedRevision: null });
+          await ok(s.admin.post(`${buildRoute}/${buildId}/save`, {}));
+          await ok(s.admin.post(flow + '/save', { version: finished.version }));
+          expect((await ok(s.admin.get(adminTheme))).summary).toMatchObject({ revision: 2, status: 'draft', publishedRevision: null });
+          expect(seen).toHaveLength(1);
+        });
+      } finally {
+        s.admin.ip = previousIp;
+        if (buildId) await s.admin.req('DELETE', `${buildRoute}/${buildId}`);
+        finish.mockRestore();
+        derive.mockRestore();
+        await ok(s.admin.put(connections, { pictureConnectionId: null, pictureModel: null, pictureDailyLimit: 20 }));
+      }
+    }, 45000);
 });
 
 describe('the teacher endpoint and Admin → Themes', () => {

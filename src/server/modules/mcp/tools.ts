@@ -22,7 +22,7 @@ import { BUNDLE_ONLY_FIELDS, Sets, Sounds, themePackageJsonSchema, ThemeSlug } f
 import { loudestMoment, makeSoundPack, soundLength, soundPackProblems } from '../../../shared/themePackage/sound.ts';
 import { ACHIEVEMENT_FRAMES } from '../../../shared/themePackage/engine.ts';
 import { ThemeOutlineSchema } from '../../../shared/themePackage/frame.ts';
-import { DECO_LEVELS } from '../../../shared/themePackage/slots.ts';
+import { DECO_LEVELS, SLOTS, isPictureSlot } from '../../../shared/themePackage/slots.ts';
 import { CREATURE_FAMILY_KEYS, type CreatureFamily } from '../../../shared/avatars.ts';
 import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, isDerivedPackageToken, SOUND_EVENTS, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
 import { FIXED_COLORS, validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -449,6 +449,7 @@ const buildSummary = buildLink.extend({
 });
 const buildState = buildSummary.extend({
   texts: buildTexts,
+  paidPicturesLeft: z.number().int(),
   pictures: z.array(z.object({
     id: opaque,
     state: z.enum(B.BUILD_PICTURE_STATES).meta(pii('none')),
@@ -473,10 +474,23 @@ const summarizeBuild = (b: B.ThemeBuildSummary) => ({
   ...buildIdentity(b.id), key: b.key, name: { en: withoutAssetRefs(b.name.en), tr: withoutAssetRefs(b.name.tr) },
   ready: b.ready, working: b.working, total: b.total, savedRevision: b.savedRevision,
 });
+export function buildFailureWords(p: Pick<B.BuildPicture, 'id' | 'failure'>, locale: Locale): string | null {
+  if (!p.failure) return null;
+  const slot = p.id.replace(/\.\d+$/u, '');
+  const tag = p.failure === 'unusable' && isPictureSlot(slot) && SLOTS[slot].kind !== 'cutout' ? 'unusableFull' : p.failure;
+  return translate(locale, `themes.build.failure.${tag}`);
+}
+
+export const outstandingBuildPictures = (b: B.ThemeBuild) => b.pictures.filter((p) =>
+  B.BUILD_PICTURES.includes(p.id) && !B.DERIVED_PICTURES.includes(p.id) &&
+  B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }) && p.choice !== 'none' && !p.sha,
+);
+
 const describeBuild = (b: B.ThemeBuild, locale: Locale) => ({
   ...summarizeBuild(b),
   texts: { mascot: withoutAssetRefs(b.texts.mascot), scene: withoutAssetRefs(b.texts.scene), style: withoutAssetRefs(b.texts.style) },
-  pictures: b.pictures.map(({ id, state, choice, failure }) => ({ id, state, choice, failure: failure ? translate(locale, `themes.build.failure.${failure}`) : null })),
+  paidPicturesLeft: outstandingBuildPictures(b).length,
+  pictures: b.pictures.map(({ id, state, choice, failure }) => ({ id, state, choice, failure: buildFailureWords({ id, failure }, locale) })),
   used: b.used,
   limit: b.limit,
   left: b.left,
@@ -488,7 +502,9 @@ export function themeBuildCardPath(result: unknown): string | undefined {
   if (parsed.success && parsed.data.path === B.themeBuildPath(parsed.data.id)) return parsed.data.path;
 }
 const noNames = 'Never put names of children, staff, classes or the school (or student pseudonyms) in build texts. NAME_IN_PROMPT means a name or stand-in was found: remove it and use a fictional, generic description. If an ordinary word is also somebody’s name, write it in lowercase.';
-const buildWorkflow = 'After starting, make only mascot-first. Tell the administrator you cannot see the pictures; ask them to check the mascot on the build page and wait for their feedback. Then make the other mascot poses, the scene, and the remaining groups in separate steps, checking with the administrator. Save a draft only after their review. Publishing is always a person’s click.';
+const textLimits = `Use at most ${B.BUILD_TEXT_LIMITS.mascot} characters for the mascot, ${B.BUILD_TEXT_LIMITS.scene} for the scene, ${B.BUILD_TEXT_LIMITS.style} for style and ${B.BUILD_TEXT_LIMITS.note} for a picture note.`;
+export const DRAWING_STYLE = 'In the style text describe the drawing itself only: no paper, glow, haze, shadow or ground. Put special counter or sprite instructions on their own pictures, not in the style text.';
+const buildWorkflow = 'In the Assistant, theme_build_start shows one paid card: its Yes starts the build and queues the resting mascot. Do not ask for approval in the text. The chat displays picture status and the image to the person (not to you), who can use the paid buttons to retry or make the rest without sending a message. The app saves a private draft when all pictures are ready. Do not call additional picture or save tools for this guided flow. Outside the Assistant, the administrator confirms paid pictures on the build page. Publishing is always a person’s click.';
 const buildErrors = {
   NAME_IN_PROMPT: noNames,
   THEME_KEY_TAKEN: 'That theme key is already used. Choose another.',
@@ -519,7 +535,7 @@ async function buildEndpoint<I extends z.ZodType, O extends z.ZodType>(env: Tool
 const themeBuildStart = handTool({
   ...buildAccess,
   name: 'theme_build_start',
-  description: `The way to make a NEW theme: starts a theme build with its own mascot, scene and other pictures, without sending anything or paying for pictures. Use it whenever an administrator asks for a new theme; import_theme_draft only saves a recolour of an existing one. Read the theming guide parts on packages, palette and sound. Design the colours, letters, frame and sounds for the new idea and validate them as a package; do not adjust the values of an example. Its base only lends pictures until the build has its own. Pass the package along with mascot, scene and style descriptions. ${noNames} ${buildWorkflow} ${THEME_GUIDE}`,
+  description: `The way to make a NEW theme: prepares a new theme build with its own mascot, scene and other pictures. Outside the Assistant this starts only the build, without sending anything or paying for pictures. Use it whenever an administrator asks for a new theme; import_theme_draft only saves a recolour of an existing one. Read the theming guide parts on packages, palette and sound. Design the colours, letters, frame and sounds for the new idea and validate them as a package; do not adjust the values of an example. Its base only lends pictures until the build has its own. Pass the package along with mascot, scene and style descriptions. ${noNames} ${textLimits} ${DRAWING_STYLE} ${buildWorkflow} ${THEME_GUIDE}`,
   readOnly: false,
   input: z.object({ package: PackageInput, texts: buildTexts }),
   output: buildSummary,
@@ -534,7 +550,7 @@ const themeBuildStart = handTool({
 const themeBuildStatus = handTool({
   ...buildAccess,
   name: 'theme_build_status',
-  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. You cannot see the pictures. Do not repeatedly ask for status after queuing; tell the person it takes a while and have them open the page.',
+  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. You cannot see the pictures. Do not poll after queuing; the Assistant shows the result to the person.',
   readOnly: true,
   input: z.object({ id: buildId.optional() }),
   output: z.union([buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
@@ -567,11 +583,17 @@ function inGroup(p: B.BuildPicture, group: Extract<MakeRequest, { group: string 
 }
 
 /** The server freezes one exact, deduplicated set of non-working picture IDs per card. No write here. */
-export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promise<NonNullable<ToolEnv['picturePlan']>> {
+export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promise<NonNullable<ToolEnv['picturePlan']> & { omitted: string[] }> {
   const input = MakeRequest.parse(args);
   const { notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
-  if (notReady) throw new AppError('VALIDATION', readinessWords[notReady]);
   const b = await buildEndpoint(env, B.getThemeBuild, { id: input.id });
+  const idle = b.pictures.find((p) => p.id === 'mascot.idle');
+  const mascotStatus = idle && busyPicture(idle) ? 'The resting mascot is queued or being made.'
+    : idle?.state === 'failed' ? `The resting mascot failed. ${buildFailureWords(idle, env.ctx.user?.locale ?? 'en') ?? 'No reason was recorded.'}`
+      : idle?.sha ? 'The resting mascot is ready.'
+        : idle?.choice === 'none' ? 'The resting mascot was set to No picture.'
+          : 'The resting mascot is missing. It is not being made.';
+  if (notReady) throw new AppError('VALIDATION', `${readinessWords[notReady]} ${mascotStatus}`);
   if ('pictures' in input && input.pictures.some(derived)) throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_DERIVED);
   const requested = 'pictures' in input ? new Set(input.pictures) : null;
   if (!b.maker) throw new AppError('CONFLICT', buildErrors.BUILD_MAKER_CHANGED, { reason: 'BUILD_MAKER_CHANGED' });
@@ -582,24 +604,28 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
   const offered = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
     B.pictureOffered(p.id, look) &&
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
-  const idle = b.pictures.find((p) => p.id === 'mascot.idle');
   const waiting = idle?.choice !== 'none' && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
   const eligible = offered.filter((p) => !waiting || !B.needsIdleMascot(p.id));
-  if (!eligible.length) throw new AppError('VALIDATION', waiting
-    ? 'Make the resting mascot first. The other poses and illustrations wait until it is ready.'
-    : 'There are no pictures to make in this selection. Pictures already queued or being made were left out.');
+  if (!eligible.length) {
+    const needsMascot = b.pictures.some((p) => B.needsIdleMascot(p.id) &&
+      ('group' in input ? inGroup(p, input.group) : requested?.has(p.id)));
+    const detail = needsMascot || 'group' in input && input.group === 'mascot-first' || requested?.has('mascot.idle')
+      ? `${waiting && needsMascot ? 'Make the resting mascot first. The other poses and illustrations wait until it is ready. ' : ''}${mascotStatus}`
+      : `There are no pictures to make in this selection. Pictures already queued or being made were left out. ${mascotStatus}`;
+    throw new AppError('VALIDATION', detail);
+  }
   const available = B.picturesAvailable(b.left);
-  if (!available) throw new AppError('VALIDATION', 'No pictures can be made now. Check the picture limits in Admin → AI tools.');
+  if (!available) throw new AppError('VALIDATION', `No pictures can be made now. Check the picture limits in Admin → AI tools. ${mascotStatus}`);
   const shown = B.quoteBuildPictures(eligible.slice(0, available))
     .map(({ id, prompt, state, reference, referenceKey, choice, sha, attempts }) => ({ id, prompt, state, reference, referenceKey, choice, sha, attempts }));
   return { id: input.id, pictures: shown.map((p) => p.id), shown, name: summarizeBuild(b).name, maker: b.maker,
-    version: b.version, opId: newId(), left: b.left, limited: eligible.length > available, waiting };
+    version: b.version, opId: newId(), left: b.left, limited: eligible.length > available, waiting, omitted: offered.filter((p) => !shown.some((s) => s.id === p.id)).map((p) => p.id) };
 }
 
 const themeBuildMake = handTool({
   ...buildAccess,
   name: THEME_BUILD_MAKE,
-  description: `Queues a paid batch after an administrator confirms the exact count on a card in the Class Compass Assistant. Outside the Assistant, direct the person to the build page or the Assistant to make pictures; a token alone cannot approve the charge. Pass id and either picture ids or one group (mascot-first, mascot-poses, scene, backgrounds, counters, small, illustrations, missing). ${buildWorkflow} The queue returns at once. Tell the person the pictures take a while, give them the build page, and do not poll.`,
+  description: `Queues a paid batch after an administrator confirms the exact count on a card in the Class Compass Assistant. Outside the Assistant, direct the person to the build page or the Assistant to make pictures; a token alone cannot approve the charge. Pass id and either picture ids or one group (mascot-first, mascot-poses, scene, backgrounds, counters, small, illustrations, missing). Use this only for an explicit request on an existing build outside the guided flow. The queue returns at once; never infer from it that a picture is ready. Check status when a person asks; do not poll.`,
   readOnly: false,
   cost: 3,
   input: MakeRequest,
@@ -628,20 +654,30 @@ const themeBuildMake = handTool({
   },
 });
 
+export const BUILD_APPEARANCE = ['colors', 'typography', 'shape', 'outline', 'sounds', 'scheme'] as const;
 const ChangeRequest = z.union([
-  z.strictObject({ id: buildId, texts: buildTexts }),
+  z.strictObject({ id: buildId, texts: buildTexts.optional(), package: PackageInput.optional() })
+    .refine((x) => x.texts !== undefined || x.package !== undefined, 'Supply picture descriptions or a new appearance'),
   B.updateBuildPicture.input.strict().refine((x) => x.note !== undefined || x.choice !== undefined, 'Supply the extra words or a choice'),
 ]);
 const themeBuildChange = handTool({
   ...buildAccess,
   name: 'theme_build_change',
-  description: `Changes the mascot, scene and style texts together, or changes one picture’s extra words (note) or choice (own, base, none). It does not make pictures or cost money. ${noNames}`,
+  description: `Changes the mascot, scene and style texts, or takes new colours, letters, frame and sounds from a validated theme package (only the appearance, keeping this build’s identity). Or changes one picture’s note or choice (own, base, none). It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
   readOnly: false,
   input: ChangeRequest,
   output: buildSummary,
-  run: async (env, input) => summarizeBuild(await ('texts' in input
-    ? buildEndpoint(env, B.updateThemeBuild, input)
-    : buildEndpoint(env, B.updateBuildPicture, input))),
+  precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change') : null,
+  run: async (env, input) => {
+    if ('picture' in input) return summarizeBuild(await buildEndpoint(env, B.updateBuildPicture, input));
+    const { id, texts, package: appearance } = input;
+    if (!appearance) return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts }));
+    const { pkg } = validateThemePackage(packageText(appearance));
+    if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
+    const current = await buildEndpoint(env, B.getThemeBuild, { id });
+    const source = JSON.stringify({ ...current.package, ...Object.fromEntries(BUILD_APPEARANCE.map((key) => [key, pkg[key]])) });
+    return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts, source }));
+  },
 });
 
 const saveIssue = T.ThemeReport.shape.errors.element.pick({ code: true, path: true, message: true });

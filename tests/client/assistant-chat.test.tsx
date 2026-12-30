@@ -113,21 +113,85 @@ afterEach(() => {
 
 describe('S62 theme-build cards (THM-10)', () => {
   it.each([
-    ['en', '3 pictures will be made. The school pays for each picture.', 'Look at the pictures'],
-    ['tr', '3 resim oluşturulacak. Okul her resim için ücret öder.', 'Resimlere bak'],
-  ] as const)('shows the server count and review link in %s', async (locale, cost, link) => {
+    ['en', /already in use/u, /without school, class or personal names/u],
+    ['tr', /zaten kullanımda/u, /okul, sınıf veya kişi adı kullanmayın/u],
+  ] as const)('explains a failed approved start on the card in %s', async (locale, keyTaken, nameInPrompt) => {
+    const current = detail();
+    const msg = current.messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: ['THEME_KEY_TAKEN', 'NAME_IN_PROMPT'].map((failure) => ({
+        ...pendingCall, id: failure, tool: 'theme_build_start', state: 'approved', failed: true,
+        themeStartFailure: failure, pictureCount: 1, target: 'Owl Tower', changes: [],
+      })),
+    }] });
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />, locale);
+    const cards = await screen.findAllByTestId('assistant-card-decided');
+    expect(cards.map((c) => c.textContent)).toEqual([expect.stringMatching(keyTaken), expect.stringMatching(nameInPrompt)]);
+  });
+
+  it('THM-10: failed pictures show the paid result, repeat advice and an explicitly free draft save', async () => {
+    const current = detail();
+    const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
+    const buildPath = '/admin/themes?build=owl';
+    const msg = current.messages[1]!;
+    let saved = false;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [{ ...pendingCall, id: 'start-owl', tool: 'theme_build_start', state: 'approved',
+        failed: false, themeFlow: true, themeBuildPath: buildPath, pictureCount: 1, changes: [] }],
+    }] });
+    answers[`GET ${endpoint}`] = () => ({
+      version: 9, maker: 'maker', left: { today: 10, month: 30, build: 4 }, mascot: 'ready', image: null,
+      ready: 23, total: 25, working: 0, otherNeeded: 2, missing: ['Celebration picture 2', 'Sleepy mascot'],
+      failures: [
+        { name: 'Celebration picture 2', reason: 'Cut off', charged: true, repeated: true },
+        { name: 'Sleepy mascot', reason: 'Not made', charged: false, repeated: false },
+      ],
+      actions: saved ? [] : [{ kind: 'other', pictures: ['celebration.sprites.1', 'mascot.sleepy'], names: ['Celebration picture 2', 'Sleepy mascot'] }],
+      save: saved ? 'saved' : 'waiting',
+      saveWithFallback: saved ? null : { basePictures: ['Celebration picture 2', 'Sleepy mascot'], baseMascot: true },
+      saveWarnings: saved ? ['Example ground-picture warning'] : [],
+    });
+    answers[`POST ${endpoint}/save`] = () => { saved = true; return { saved: true }; };
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />);
+    const save = await screen.findByRole('button', { name: 'Save private draft now (free)' });
+    expect(screen.getByRole('button', { name: 'Make the other 2 pictures (paid)' })).toBeTruthy();
+    expect(screen.getByText(/2 pictures couldn’t be made or used.*1 of these attempts counted as a paid try.*won’t retry/u)).toBeTruthy();
+    expect(screen.getByText(/same reason: Celebration picture 2/u)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /change extra words/u }).getAttribute('href')).toBe(buildPath);
+    expect(screen.getByText(/2 places will use the base theme’s pictures: Celebration picture 2, Sleepy mascot/u)).toBeTruthy();
+    expect(screen.getByText(/base theme’s mascot for all five poses/u)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(save);
+    expect(await screen.findByText('Example ground-picture warning')).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([{
+      path: endpoint + '/save', method: 'POST', input: { chatId: CHAT, messageId: BOT_MSG, callId: 'start-owl', version: 9, acceptFallback: true },
+    }]);
+  });
+
+  it.each([
+    ['en', '3 pictures will be made. The school pays for each picture.', 'Look at the pictures', '1 item', 'Show what is sent', /the base picture stays/u],
+    ['tr', '3 resim oluşturulacak. Okul her resim için ücret öder.', 'Resimlere bak', '1 öğe', 'Gönderilecek talimatları göster', /temel temanın resmi kalır/u],
+  ] as const)('labels the cost, omitted pictures and folded instructions in %s without polling an old start card', async (locale, cost, link, singular, instructions, fallback) => {
     const path = '/admin/themes?build=test-fox';
     const current = detail();
     const msg = current.messages[1]!;
     answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
       ...msg, calls: [
         { ...pendingCall, id: 'build-start', tool: 'theme_build_start', state: 'approved', failed: false, themeBuildPath: path },
-        { ...pendingCall, id: 'build-make', tool: 'theme_build_make', pictureCount: 3 },
+        { ...pendingCall, id: 'build-make', tool: 'theme_build_make', pictureCount: 3, changes: [
+          { key: 'pictures', kind: 'list', value: '', optionKey: null, items: ['Resting mascot'] },
+          { key: 'picturePrompts', kind: 'list', value: '', optionKey: null, items: ['The owl has a scarf.'] },
+          { key: 'pictureOmitted', kind: 'list', value: '', optionKey: null, items: ['Top bar'] },
+        ] },
       ],
     }] });
     wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />, locale);
     expect((await screen.findByTestId('assistant-picture-cost')).textContent).toBe(cost);
     expect(screen.getByRole('link', { name: link }).getAttribute('href')).toBe(path);
+    expect(screen.queryByTestId('assistant-theme-flow')).toBeNull();
+    expect(screen.getByText(fallback).textContent).toContain('Top bar');
+    expect(screen.getByText(singular)).toBeTruthy();
+    expect(screen.getByText(instructions).closest('details')?.open).toBe(false);
   });
 });
 
@@ -184,7 +248,12 @@ describe('assistant page (S19b, D-180)', () => {
     expect(within(card).getByText('Title')).toBeTruthy();
     expect(within(card).getByText('Due on')).toBeTruthy();
     expect(card.textContent).toContain('Read chapter 3');
-    expect(within(card).getByText('Should Class Compass make this change?')).toBeTruthy();
+    const waiting = screen.getByTestId('assistant-waiting');
+    expect(within(waiting).getByRole('status').textContent).toBe('Waiting for your Yes');
+    expect(within(waiting).getByText('No picture charge.')).toBeTruthy();
+    expect(screen.getByText('Sending a message cancels the cards still waiting for your answer.')).toBeTruthy();
+    expect(within(card).queryByTestId('assistant-card-yes')).toBeNull();
+    expect(screen.getByTestId('assistant-activity').closest('details')?.open).toBe(false);
     // Delivery to parents is never from the app.
     expect(screen.getByTestId('assistant-parents-note').textContent).toContain('never sends anything to parents');
     // What the stored chat holds once the new answer is done (the page reloads it at the end of the run).
@@ -192,7 +261,7 @@ describe('assistant page (S19b, D-180)', () => {
     done.messages[1].calls[1] = { ...pendingCall, state: 'approved', failed: false };
     done.messages.push({ id: '00000000-0000-7000-8000-0000000000b3', role: 'assistant', text: 'Done: the homework is set.', createdAt: 3, status: 'complete', errorCode: null, calls: [] });
     answers['GET /api/teacher/assistant-chat/chats/:chatId'] = done;
-    fireEvent.click(within(card).getByTestId('assistant-card-yes'));
+    fireEvent.click(within(waiting).getByTestId('assistant-card-yes'));
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     const answer = calls.find((c) => c.path.endsWith('/calls/:callId'))!;
     expect(answer.input).toEqual({ chatId: CHAT, messageId: BOT_MSG, callId: 'call_hw', approve: true });
@@ -407,7 +476,7 @@ describe('assistant page (S19b, D-180)', () => {
 
   it('Turkish', async () => {
     wrap(<AssistantChatPage search={{ chat: CHAT }} />, 'tr');
-    expect(await screen.findByText('Sınıf Pusulası bu değişikliği yapsın mı?')).toBeTruthy();
+    expect(await screen.findByText('Onayınız bekleniyor')).toBeTruthy();
     expect(screen.getByTestId('assistant-parents-note').textContent).toContain('velilere');
     expect(Object.keys(tr).sort()).toEqual(Object.keys(en).sort());
   });
