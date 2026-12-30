@@ -159,8 +159,8 @@ export const isDerivedPackageToken = (t: string): t is DerivedPackageToken => Ob
  * every package (`derivedOnlyColors` in `art.ts`) and emitted with the other tokens. A built-in may
  * override them in its `tokens.ts` (`ThemeDefinition.derivedTokens`); a package never lists them, so
  * they are not in `COLOR_TOKENS` or `PACKAGE_COLOR_TOKENS` and no package or example changes.
- * - `band`: the classroom top bar's fill (today the surface colour); `text` and `text-muted` on it are
- *   contrast-checked.
+ * - `band`: the classroom top bar's fill (today the surface colour); `text`, `text-muted` and
+ *   `accent-strong` (the subject) on it are contrast-checked.
  * - `celebration-scrim`: the whole-screen scrim of a celebration moment (S56c): a dark shade of the
  *   theme's own `bg` (`CELEBRATION_SCRIM`), translucent. Dialog backdrops keep `overlay`; headings on a
  *   scene keep `scene-scrim`.
