@@ -20,9 +20,9 @@ import { pruneThemeRevisions } from '../themes/assets.ts';
 export const DELETED_BYTES_SWEEP_MS = 30 * 60_000;
 
 /** Unlinks the bytes of deleted files that are still on disk; returns how many it removed. */
-export async function sweepDeletedFileBytes(deps: Pick<AppDeps, 'db' | 'config'>): Promise<number> {
+export async function sweepDeletedFileBytes(deps: Pick<AppDeps, 'db' | 'config' | 'now'>): Promise<number> {
   // Bytes whose rows are already gone (hard erasure) wait in a durable queue; retry them first.
-  pruneThemeRevisions(deps.db, Date.now());
+  pruneThemeRevisions(deps.db, deps.now());
   const queued = await runRemovals(deps);
   const deleted = new Set<string>();
   for (const f of deps.db.select({ k: files.storageKey, t: files.thumbStorageKey }).from(files).where(isNotNull(files.deletedAt)).all()) {

@@ -154,7 +154,7 @@ describe('a notice to administrators when an address changes (S40, D-228)', () =
     // A group filter on the teacher page never lists it either.
     expect(await ok(s.teacherA.get('/api/teacher/notifications?group=other'))).toMatchObject({ items: [] });
     // The digest really runs for the teacher (an address, the switch on, the hour reached): nothing is in it.
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 0, includeNames: true } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 0, includeNames: true } }));
     mailer.sent.length = 0;
     env.clock.advance(60 * 60_000);
     const before = rows();

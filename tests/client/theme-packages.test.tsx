@@ -322,6 +322,20 @@ describe('loading the imported theme a screen shows (review fix)', () => {
     expect(getCustomTheme('harbour')?.pictures['scene.back']).toBe(`/theme-assets/harbour/${sha}.webp`);
   });
 
+  it('D6 drops a disabled theme from picker membership after a successful refresh', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ themes: [harbour()] }))
+      .mockResolvedValueOnce(Response.json({ themes: [] })));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const hook = renderHook(() => useAvailableThemes(), { wrapper });
+    await waitFor(() => expect(hook.result.current.has('harbour')).toBe(true));
+    await qc.invalidateQueries({ queryKey: AVAILABLE_THEMES_KEY });
+    await waitFor(() => expect(hook.result.current.has('harbour')).toBe(false));
+    hook.unmount();
+    qc.clear();
+  });
+
   it('asks the worker to prune only after a successful available-themes response (D-343)', async () => {
     const postMessage = vi.fn();
     const controller = vi.spyOn(globalThis, 'navigator', 'get')

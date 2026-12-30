@@ -62,8 +62,8 @@ const decided = (decision: 'approved' | 'declined', extra: Partial<NotificationI
   ...extra,
 });
 
-const wrap = (locale: Locale, tab?: 'settings') => (
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+const wrap = (locale: Locale, tab?: 'settings', client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => (
+  <QueryClientProvider client={client}>
     <I18nProvider locale={locale}>
       <NotificationsPage search={tab ? { tab } : {}} />
     </I18nProvider>
@@ -92,7 +92,10 @@ describe('"Your themes" on the teacher notifications page (S56h, D-351)', () => 
   });
 
   it('the settings tab keeps the category switch and links to the Emails page for the decision email (S56i, D-352)', async () => {
-    render(wrap('en', 'settings'));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const emails = ['sensitive', 'emails'];
+    qc.setQueryData(emails, {});
+    render(wrap('en', 'settings', qc));
     const category = await screen.findByRole('switch', { name: new RegExp(en['notifications.category.themeDecided'], 'u') });
     expect(screen.queryByRole('switch', { name: /Email me/u })).toBeNull();
     const box = within(screen.getByTestId('notification-emails'));
@@ -101,6 +104,7 @@ describe('"Your themes" on the teacher notifications page (S56h, D-351)', () => 
     fireEvent.click(screen.getByRole('button', { name: en['notifications.settings.save'] }));
     // The categories only: the email switches and the digest stay as stored.
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && Object.keys(c.input).join() === 'categories' && (c.input.categories as Record<string, boolean>).themeDecided === false)).toBe(true));
+    await waitFor(() => expect(qc.getQueryState(emails)?.isInvalidated).toBe(true)); // A6
   });
 
   it('the Emails link is outside the form, and following it with unsaved category changes saves them first (S56i review)', async () => {

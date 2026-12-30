@@ -46,11 +46,11 @@ const PREVIEW_PREFIX = 'cc-preview--';
  * The double hyphen is refused by the key slug (`THEME_SLUG`), so a preview can never share a key with
  * an imported theme (audit: a package keyed `cc-preview-harbour` was replaced by the preview of `harbour`).
  */
-export const previewKey = (key: string) => `${PREVIEW_PREFIX}${key}`;
+export const previewKey = (key: string, scope?: 'import' | 'catalogue') => `${PREVIEW_PREFIX}${scope ? `${scope}--` : ''}${key}`;
 const SLUG = '[a-z](?:[a-z0-9]|-(?=[a-z0-9])){2,31}';
 /** Keys that may reach a CSS selector or keyframe name: a theme slug (enabled themes), or a preview of one (previews only). */
 const SLUG_KEY = new RegExp(`^${SLUG}$`, 'u');
-const PREVIEW_KEY = new RegExp(`^${PREVIEW_PREFIX}${SLUG}$`, 'u');
+const PREVIEW_KEY = new RegExp(`^${PREVIEW_PREFIX}(?:(?:import|catalogue)--)?${SLUG}$`, 'u');
 
 const em = (n: number) => (n === 0 ? 'normal' : `${n}em`);
 
@@ -177,18 +177,24 @@ export function registerThemePackage(raw: unknown, status: CustomStatus, key?: s
 
 export const AVAILABLE_THEMES_KEY = ['themes', 'available'] as const;
 
-/** Registers the enabled imported themes (signed-in pages: the theme pickers). */
-export function useAvailableThemes(enabled = true): void {
-  const q = useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: async () => {
+/** Publicly visible manifests only; this result is also allow-listed in the classroom's offline store. */
+export function useThemeManifestList(enabled = true, watch = false) {
+  return useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: async () => {
     const data = await call(availableThemes, {});
     pruneUnavailableThemePictures(data.themes.map(({ key }) => key));
     return data;
-  }, enabled, staleTime: 60_000 });
+  }, enabled, staleTime: 60_000, refetchInterval: watch ? 60_000 : false });
+}
+
+/** Registers the enabled imported themes (signed-in pages: the theme pickers). */
+export function useAvailableThemes(watch = false) {
+  const q = useThemeManifestList(true, watch);
   useEffect(() => {
     for (const pkg of q.data?.themes ?? []) {
       if (Date.now() - q.dataUpdatedAt <= 7 * 86_400_000 && registerThemePackage(pkg, 'enabled')) noteAvailableTheme(pkg.key, q.dataUpdatedAt);
     }
   }, [q.data, q.dataUpdatedAt]);
+  return new Set(Date.now() - q.dataUpdatedAt <= 7 * 86_400_000 ? q.data?.themes.map(({ key }) => key) : []);
 }
 
 // ---------------------------------------------------------------- export (built-in → package)

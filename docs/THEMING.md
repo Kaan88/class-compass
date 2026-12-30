@@ -586,7 +586,8 @@ every check on all six bases (tested); lay it over the colours of the base's pac
 5. **Disable** keeps the classes' choice and shows them the default theme. **Delete** moves them to it.
 6. **Export** gives an imported theme as stored, and a built-in one under the key `<key>-copy` with "(copy)" names.
 
-Checking a key that exists offers **Replace the saved theme**, which keeps its status.
+Checking a key that exists offers **Replace the saved theme**, which keeps its status. If another save changed
+that revision after you checked, check the package again before replacing it.
 
 ### Examples
 

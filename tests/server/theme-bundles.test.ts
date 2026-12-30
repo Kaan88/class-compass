@@ -87,7 +87,11 @@ const importZip = (zip: Buffer, client = school.admin, revision?: number) => {
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ]), { 'content-type': `multipart/form-data; boundary=${boundary}` });
 };
-const publish = (revision: number) => school.admin.post(`/api/admin/themes/${key}/publish`, { revision, reviewed: true });
+const preview = (revision: number) => school.admin.get(`/api/admin/themes/${key}?revision=${revision}`);
+const publish = async (revision: number, digest?: string) => {
+  const reviewDigest = digest ?? (await preview(revision)).body?.reviewDigest ?? 'a'.repeat(64);
+  return school.admin.post(`/api/admin/themes/${key}/publish`, { revision, reviewed: true, reviewDigest });
+};
 const publicUrl = (sha: string) => `/theme-assets/${key}/${sha}.webp`;
 const draftUrl = (role: string, sha: string, revision = 1) => `/api/${role}/themes/${key}/revisions/${revision}/pictures/${sha}.webp`;
 const downloadBundle = (slug: string, revision?: number) => env.app.inject({
@@ -97,6 +101,68 @@ const hashes = () => env.db.select().from(themeAssets).all();
 const cookie = (client: Client) => [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
 
 describe('S59 theme bundles', () => {
+  it('D4 rejects an approval and conditional GET for different content at the same revision after restore', async () => {
+    await ok(importZip(writeBundleZip(await entries())));
+    const old = await ok(preview(1));
+    await ok(publish(1, old.reviewDigest));
+    const publicPath = `/api/themes/custom/${key}`;
+    const previous = await new Client(env).get(publicPath);
+    const stored = env.db.select().from(themeRevisions).where(eq(themeRevisions.themeKey, key)).get()!;
+    const newManifest = { ...stored.manifestJson, name: { en: 'Different Harbour', tr: 'Başka Liman' } };
+    env.db.update(themeRevisions).set({ manifestJson: newManifest }).where(eq(themeRevisions.themeKey, key)).run();
+    env.db.update(customThemes).set({ packageJson: newManifest, manifestJson: newManifest }).where(eq(customThemes.key, key)).run();
+    expect((await publish(1, old.reviewDigest)).status).toBe(409);
+    const response = await new Client(env).req('GET', publicPath, undefined, { 'if-none-match': previous.headers.etag! });
+    expect(response.status).toBe(200);
+    expect(response.body.name.en).toBe('Different Harbour');
+    expect(response.headers.etag).not.toBe(previous.headers.etag);
+  });
+
+  it('D7 exports the compact manifest accepted by the bounded importer', async () => {
+    await ok(importZip(writeBundleZip(await entries())));
+    const download = await downloadBundle(key);
+    const zip = await JSZip.loadAsync(download.rawPayload);
+    const source = await zip.file('theme.json')!.async('string');
+    expect(source).toBe(JSON.stringify(JSON.parse(source)));
+  });
+
+  it('DC1/DC3 applies the documented rollback SQL to a throw-away DB and sweeps only newly orphaned theme files on the app clock', async () => {
+    await ok(importZip(writeBundleZip(await entries())));
+    const incompatibleAsset = hashes()[0]!;
+    const keepKey = 'keep-on-explorer';
+    const compatible = await entries('#3f7c67', keepKey);
+    compatible.set('theme.json', Buffer.from(JSON.stringify({
+      ...JSON.parse(compatible.get('theme.json')!.toString()), base: 'explorer',
+    })));
+    await ok(importZip(writeBundleZip(compatible)));
+    const retainedAsset = hashes().find((a) => a.themeKey === keepKey)!;
+    await ok(publish(1));
+    await ok(school.admin.patch(`/api/admin/classes/${school.c3a.id}`, { theme: key }));
+    const ops = fs.readFileSync(new URL('../../docs/OPERATIONS.md', import.meta.url), 'utf8');
+    const sql = /CREATE TEMP TABLE cc_rollback_theme_keys[\s\S]*?COMMIT;/u.exec(ops)![0];
+    env.db.$client.exec(`PRAGMA foreign_keys = ON; BEGIN IMMEDIATE; ${sql}`);
+    expect(env.db.$client.pragma('foreign_key_check')).toEqual([]);
+    expect(env.db.select().from(customThemes).all().map((t) => t.key)).toEqual([keepKey]);
+    expect(hashes().map((a) => a.themeKey)).toEqual([keepKey]);
+    expect(env.db.$client.prepare('select theme from classes where id = ?').get(school.c3a.id)).toEqual({ theme: 'classroom' });
+    await sweepDeletedFileBytes(env.deps);
+    expect(env.db.select().from(files).where(eq(files.id, incompatibleAsset.fileId)).get()?.deletedAt).toBe(env.clock.now());
+    expect(env.db.select().from(files).where(eq(files.id, retainedAsset.fileId)).get()?.deletedAt).toBeNull();
+  });
+  it('D2/E2 refuses a JSON replacement checked before another administrator saved a picture revision', async () => {
+    const path = `/api/admin/themes/${key}`;
+    await ok(importZip(writeBundleZip(await entries())));
+    await ok(publish(1));
+    const source = JSON.stringify({ ...base, key });
+    const checked = await ok(school.admin.post('/api/admin/themes/validate', { source }));
+    expect(checked.existingRevision).toBe(1);
+    await ok(importZip(writeBundleZip(await entries('#2a724f')), school.admin, 1));
+    const stale = await school.admin.put(path, { source, revision: checked.existingRevision });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.details.reason).toBe('THEME_REVISION_CHANGED');
+    expect(await ok(school.admin.get(path))).toMatchObject({ selectedRevision: 2, package: { pictures: { 'scene.strip': { file: asset } } } });
+    expect(await ok(new Client(env).get(`/api/themes/custom/${key}`))).toMatchObject({ revision: 1 });
+  });
   it.each(THEME_KEYS)('exports the %s example as a recolour that both AI tools accept (THM-2)', async (builtin) => {
     const zip = fs.readFileSync(new URL(`../../docs/examples/${builtin}.cctheme`, import.meta.url));
     const draft = await ok(importZip(zip));
@@ -179,7 +245,7 @@ describe('S59 theme bundles', () => {
     expect((await publish(2)).status).toBe(409);
     expect(await ok(publish(1))).toMatchObject({ status: 'enabled', publishedRevision: 1 });
     const manifest = await anon.get(`/api/themes/custom/${key}`);
-    expect(manifest.headers.etag).toBe(`"${key}-1"`);
+    expect(manifest.headers.etag).toMatch(/^"[a-f0-9]{64}"$/u);
     expect(manifest.body.assetHashes).toEqual({ 'scene.strip': sha256 });
     const live = await env.app.inject({ url: publicUrl(sha256), headers: { host } });
     expect(live.statusCode).toBe(200);
@@ -229,11 +295,12 @@ describe('S59 theme bundles', () => {
     const rollbackUrl = `/api/admin/themes/${key}/rollback`;
     expect((await school.teacherA.post(rollbackUrl, { revision: 1, reviewed: true })).status).toBe(403);
     expect((await school.admin.post(rollbackUrl, { revision: 1, reviewed: false })).status).toBe(400);
-    expect(await ok(school.admin.post(rollbackUrl, { revision: 1, reviewed: true }))).toMatchObject({ revision: 2, publishedRevision: 1, status: 'enabled' });
+    expect(await ok(school.admin.post(rollbackUrl, { revision: 1, reviewed: true }))).toMatchObject({ revision: 2, publishedRevision: 1, status: 'enabled', pendingRevision: null });
     expect((await school.admin.get(publicUrl(original.sha256))).status).toBe(200);
     expect((await school.admin.get(publicUrl(next.sha256))).status).toBe(404);
     expect(env.db.select().from(themeRevisions).all().find((row) => row.themeKey === key && row.revision === 2)?.retiredAt).toBe(env.clock.now());
     expect(env.db.select().from(auditEvents).where(eq(auditEvents.action, 'theme.rollback')).get()?.entityId).toBe(key);
+    expect(await ok(school.admin.get(`/api/admin/themes/${key}`))).toMatchObject({ selectedRevision: 1 });
     await ok(publish(2));
     pruneThemeRevisions(env.db, env.clock.now() + BUNDLE_LIMITS.retention + 1);
     expect(hashes().some((a) => a.themeKey === key && a.revision === 1)).toBe(false);
@@ -450,7 +517,7 @@ describe('S59 theme bundles', () => {
       expect(await uploadKeys(crashConfig.uploadsDir)).toHaveLength(1);
       expect(reopened.select().from(files).all()).toEqual([]);
       expect(reopened.select().from(pendingFileRemovals).all()).toHaveLength(2);
-      await sweepDeletedFileBytes({ db: reopened, config: crashConfig });
+      await sweepDeletedFileBytes({ db: reopened, config: crashConfig, now: env.clock.now });
       expect(await uploadKeys(crashConfig.uploadsDir)).toEqual([]);
       expect(reopened.select().from(pendingFileRemovals).all()).toEqual([]);
     } finally {

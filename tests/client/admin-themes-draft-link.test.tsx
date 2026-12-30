@@ -11,11 +11,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { parseSearchWith } from '@tanstack/react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomThemeSummary } from '../../src/shared/contracts/themes.ts';
 import type { Locale } from '../../src/shared/i18n/index.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { en, tr } from '../messages.ts';
+import { en as theming } from '../../src/shared/i18n/areas/theming.ts';
 
 const HARBOUR = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'examples', 'harbour.theme.json'), 'utf8')) as Record<string, unknown>;
 const KEY = 'teacher-autumn';
@@ -51,7 +53,11 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
       if (ep.path === '/api/admin/themes/:key' && ep.method === 'GET') {
         const found = themes.find((x) => x.key === input.key);
         if (!found) throw new api.ApiError(404, 'NOT_FOUND', 'Theme not found');
-        return { summary: found, package: PACKAGE };
+        return { summary: found, package: PACKAGE, selectedRevision: input.revision ?? found.revision, reviewDigest: 'a'.repeat(64) };
+      }
+      if (ep.path === '/api/admin/themes/validate') {
+        return { package: { ...PACKAGE, name: { en: 'Unchecked alternate', tr: 'Başka bir tema' } },
+          report: { ok: true, errors: [], warnings: [], stats: { bytes: 100 } }, existingRevision: 2 };
       }
       if (ep.path === '/api/admin/themes/:key/enable') {
         themes = themes.map((x) => (x.key === input.key ? { ...x, status: 'enabled' } : x));
@@ -112,6 +118,30 @@ afterEach(() => {
   navigations.length = 0;
   search = {};
   themes = [];
+});
+
+it.each(['true', 'false', 'null'])('A7 keeps the draft key %s after parsing the email link', async (key) => {
+  const { router } = await import('../../src/client/router.tsx');
+  const validator = router.routesByPath['/admin/themes'].options.validateSearch;
+  if (typeof validator !== 'function') throw new Error('Expected a function search validator');
+  expect(validator(parseSearchWith(JSON.parse)(`?draft=${key}`))).toMatchObject({ draft: key });
+});
+
+it('D1/E1 keeps the stored approval preview when a JSON import with the same key is checked', async () => {
+  themes = [summary({ bundle: true, revision: 2, publishedRevision: 1, pendingRevision: 2, status: 'enabled' })];
+  search = { draft: KEY };
+  render(wrap('en'));
+  const stored = await screen.findByTestId('theme-package-preview');
+  fireEvent.click(within(stored).getByRole('checkbox', { name: theming['themes.bundle.review'] }));
+  fireEvent.change(screen.getByRole('textbox', { name: en['themes.import.paste'] }), { target: { value: JSON.stringify(PACKAGE) } });
+  fireEvent.click(screen.getByRole('button', { name: en['themes.import.check'] }));
+  await screen.findByRole('heading', { name: /Preview: Unchecked alternate/u });
+  expect(within(stored).getByRole('heading', { name: /Preview: Autumn Leaves/u })).toBeTruthy();
+  const ids = screen.getAllByTestId('theme-package-preview').flatMap((p) => [...p.querySelectorAll('[id]')].map((n) => n.id));
+  expect(new Set(ids).size).toBe(ids.length); // E6: both previews label only their own sections.
+  expect((within(stored).getByRole('checkbox', { name: theming['themes.bundle.review'] }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(within(stored).getByRole('button', { name: /Publish/u }));
+  expect(calls).toContainEqual({ method: 'POST', path: '/api/admin/themes/:key/publish', input: { key: KEY, revision: 2, reviewed: true, reviewDigest: 'a'.repeat(64) } });
 });
 
 describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {

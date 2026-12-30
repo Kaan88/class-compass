@@ -278,7 +278,18 @@ export async function restoreOfflineClassroom(qc: QueryClient): Promise<Me | nul
   restoring = true;
   try {
     for (const q of snap.queries) {
-      if (qc.getQueryData(q.queryKey) === undefined) qc.setQueryData(q.queryKey, restorable(q.queryKey, q.data), { updatedAt: q.savedAt });
+      if (qc.getQueryData(q.queryKey) !== undefined) continue;
+      if (isThemesKey(q.queryKey)) {
+        const { availableThemes } = await import('../../shared/contracts/themes.ts');
+        const parsed = availableThemes.output.safeParse(q.data);
+        if (!parsed.success) continue;
+        const { registerThemePackage } = await import('../themes/custom.tsx');
+        const { noteAvailableTheme } = await import('../themes/customLoader.ts');
+        for (const pkg of parsed.data.themes) {
+          if (registerThemePackage(pkg, 'enabled')) noteAvailableTheme(pkg.key, q.savedAt);
+        }
+      }
+      qc.setQueryData(q.queryKey, restorable(q.queryKey, q.data), { updatedAt: q.savedAt });
     }
     qc.setQueryData([ME_ROOT], snap.me, { updatedAt: snap.savedAt });
   } finally {

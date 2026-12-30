@@ -120,7 +120,7 @@ describe('an imported theme (D-158, S56g)', () => {
     expect([check.report.errors, check.exists, check.package.key]).toEqual([[], true, KEY]);
     const version = buildBoard(env.db, env.clock.now()).version;
     env.clock.advance(1000);
-    expect(await ok(s.admin.put(`/api/admin/themes/${KEY}`, { source: source('Our milk 2') }))).toMatchObject({ status: 'enabled', name: { en: 'Our milk 2' } });
+    expect(await ok(s.admin.put(`/api/admin/themes/${KEY}`, { source: source('Our milk 2'), revision: check.existingRevision }))).toMatchObject({ status: 'enabled', name: { en: 'Our milk 2' } });
     expect((await new Client(env).get(`/api/themes/custom/${KEY}`)).body.name.en).toBe('Our milk 2');
     expect(buildBoard(env.db, env.clock.now()).version).not.toBe(version);
     expect(reason(await s.admin.post('/api/admin/themes', { source: source() }))).toBe('THEME_KEY_TAKEN');

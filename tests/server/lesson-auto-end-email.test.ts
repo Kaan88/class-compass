@@ -117,7 +117,7 @@ describe('automatic-end email (S54, LES-3, D-218, D-315)', () => {
     const old = { categories: { goalCreated: false }, digest: { enabled: false, hour: 13, includeNames: true } };
     env.db.insert(userSettings).values({ userId: s.ayse.id, key: 'notifications.settings', valueJson: old, updatedAt: env.clock.now() }).run();
     expect(await ok(s.teacherA.get(settingsPath))).toMatchObject({ ...old, lessonAutoEndedEmail: true });
-    expect(await ok(s.teacherA.put(settingsPath, { ...old, lessonAutoEndedEmail: false }))).toMatchObject({ lessonAutoEndedEmail: false });
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { lessonAutoEnded: false } }));
     expect(await ok(s.teacherA.put(settingsPath, old))).toMatchObject({ ...old, lessonAutoEndedEmail: false });
     await start();
     env.clock.advance(LESSON_AUTO_END_AFTER_MS);

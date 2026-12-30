@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { themeLabelKey as sharedThemeLabelKey, type BuiltinThemeKey, type ThemeKey } from '../../shared/themes.ts';
+import { themeLabelKey as sharedThemeLabelKey, isThemeKey, type BuiltinThemeKey, type ThemeKey } from '../../shared/themes.ts';
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { useAvailableThemes } from '../themes/custom.tsx';
@@ -79,7 +79,7 @@ export function ThemePreview({ theme, compact = false }: { theme: ThemeKey; comp
  */
 export function ThemePicker({ value, onChange, label, switchedOff = false }: { value: ThemeKey; onChange: (t: ThemeKey) => void; label: string; switchedOff?: boolean }) {
   const { t } = useI18n();
-  useAvailableThemes();
+  const available = useAvailableThemes(true);
   useSyncExternalStore(subscribeCustomThemes, customThemesVersion, customThemesVersion);
   return (
     <div className="cc-field">
@@ -92,7 +92,7 @@ export function ThemePicker({ value, onChange, label, switchedOff = false }: { v
         </div>
       ) : null}
       <div role="radiogroup" aria-labelledby="theme-picker-label" className="cc-swatch-row cc-theme-grid">
-        {pickerThemes().map((def) => (
+        {pickerThemes().filter((def) => isThemeKey(def.key) || available.has(def.key)).map((def) => (
           <button
             key={def.key}
             type="button"

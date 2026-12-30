@@ -134,14 +134,14 @@ export function dropThemeFiles(db: Db, key: string, now: number) {
 
 export function pruneThemeRevisions(db: Db, now: number): void {
   tx(db, () => {
-    const ids = new Set<string>();
     for (const row of db.select().from(themeRevisions).where(lt(themeRevisions.retiredAt, now - BUNDLE_LIMITS.retention)).all()) {
       const theme = db.select().from(customThemes).where(eq(customThemes.key, row.themeKey)).get();
       if (theme?.revision === row.revision || theme?.publishedRevision === row.revision) continue;
-      for (const { asset } of revisionAssets(db, row.themeKey, row.revision)) ids.add(asset.fileId);
       db.delete(themeRevisions).where(and(eq(themeRevisions.themeKey, row.themeKey), eq(themeRevisions.revision, row.revision))).run();
     }
-    markUnreferenced(db, ids, now);
+    // A rollback without restoring the database may have cascaded away references in the old app.
+    db.update(files).set({ deletedAt: now }).where(and(eq(files.kind, 'theme_asset'), isNull(files.deletedAt),
+      sql`not exists (select 1 from theme_assets where file_id = ${files.id})`)).run();
   });
 }
 

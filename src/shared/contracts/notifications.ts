@@ -134,7 +134,7 @@ export const AdminNotificationItem = z.object({
    * deletion record kept; null if none) and its status (`draft` = still waiting; null once deleted). Null
    * for every other category.
    */
-  theme: z.object({ key: z.string(), name: LocalizedText.nullable(), status: z.enum(['draft', 'enabled', 'disabled']).nullable() }).nullable(),
+  theme: z.object({ key: z.string(), name: LocalizedText.nullable(), status: z.enum(['draft', 'enabled', 'disabled', 'pending']).nullable() }).nullable(),
   /** The school day it is about (school timezone), for the daily categories. */
   localDate: z.string(),
   /**

@@ -314,7 +314,7 @@ describe('the teacher digest ignores administrator notices (S40, D-228)', () => 
   it('runs the digest for a teacher with an address and finds nothing to send', async () => {
     const s = await boot();
     await ok(s.admin.patch(`/api/admin/users/${s.ayse.id}`, { email: 'ayse@school.example' }));
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: { enabled: true, hour: 0, includeNames: true } }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { hour: 0, includeNames: true } }));
     tx(env.db, () => writeAdminNotification(env.deps, { category: 'emailChanged', studentId: null, subjectId: null, entity: 'user', entityId: s.mehmet.id, actorUserId: null }));
     mailer.sent.length = 0;
     env.clock.advance(HOUR);

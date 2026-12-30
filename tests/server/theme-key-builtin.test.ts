@@ -84,7 +84,7 @@ describe('a built-in theme wins over a stored package of its key (S56g, D-321)',
     const refused = [
       await s.admin.post(`/api/admin/themes/${KEY}/disable`),
       await s.admin.post(`/api/admin/themes/${KEY}/enable`),
-      await s.admin.put(`/api/admin/themes/${KEY}`, { source: source() }),
+      await s.admin.put(`/api/admin/themes/${KEY}`, { source: source(), revision: 1 }),
     ];
     for (const r of refused) expect([r.status, reason(r)]).toEqual([409, 'THEME_KEY_BUILTIN']);
     expect(env.db.select().from(customThemes).get()!.status).toBe('enabled');

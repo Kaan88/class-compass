@@ -18,6 +18,7 @@ import { customThemes, notifications, users } from '../../src/server/db/schema.t
 import { createFileMailer } from '../../src/server/lib/mailer.ts';
 import { digestContent } from '../../src/server/modules/notifications/digest.ts';
 import { notifyThemeApproval, setThemeEmailReporter, themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
+import { saveBundleDraft, validOrThrow } from '../../src/server/modules/themes/service.ts';
 import { Client, makeEnv, seedUser, TEST_ORIGIN, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 
@@ -102,6 +103,33 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
     expect(rowsOf(s.ayse.id, 'themeApproval')).toEqual([]);
   });
 
+  it('AC1/A3/AC2: a new wait on a live theme sends a new-version message and keeps the old proposal separate after key reuse', async () => {
+    setUser(s.adminUser.id, { email: 'root.admin@example.org', locale: 'en' });
+    const maker = await seedUser(env, 'admin', 'theme.maker');
+    const key = 'teacher-autumn';
+    await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith(key) }));
+    const first = (await ok(s.admin.get('/api/admin/notifications'))).items[0];
+    expect(await mails()).toHaveLength(1);
+    await ok(s.admin.post(`/api/admin/themes/${key}/enable`));
+    const { pkg, report } = validOrThrow(themeWith(key, 'Autumn Version Two', 'Sonbahar İkinci Sürüm'));
+    const ctx = { ...env.deps, actor: { type: 'user', id: maker.id, role: 'admin' } as const, user: maker, session: null, student: null, ip: '192.0.2.10' };
+    saveBundleDraft(ctx, pkg, report, [], 1);
+    const revisionEmail = (await mails()).filter((m) => m.to === 'root.admin@example.org')[1];
+    expect(revisionEmail?.text).toContain('Autumn Version Two');
+    expect(revisionEmail?.text).toContain('The published version has not changed');
+    expect(revisionEmail?.text).not.toMatch(/no class sees|delete it|ayse.teacher|teacher hears/iu);
+    const notices = (await ok(s.admin.get('/api/admin/notifications'))).items;
+    expect(notices.find((n: { id: string }) => n.id !== first.id)).toMatchObject({
+      person: null, theme: { name: { en: 'Autumn Version Two' }, status: 'pending' },
+    });
+    await ok(s.admin.req('DELETE', `/api/admin/themes/${key}`, { confirm: key }));
+    await ok(s.teacherB.post('/api/teacher/themes/drafts', { source: themeWith(key, 'Restored by another teacher') }));
+    const again = (await ok(s.admin.get('/api/admin/notifications'))).items;
+    expect(again.find((n: { id: string }) => n.id === first.id)).toMatchObject({
+      person: { id: s.ayse.id }, theme: { name: { en: 'Autumn Leaves' }, status: null },
+    });
+  });
+
   it('the notice reads back with the theme now and the teacher who proposed it, allow-listed; it is done once the draft is decided', async () => {
     await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith('teacher-autumn') }));
     const list = await ok(s.admin.get('/api/admin/notifications'));
@@ -138,7 +166,7 @@ describe('a teacher proposes a theme: administrators are told (S56h, D-351, THM-
     await ok(s.admin.post('/api/admin/notifications/read', { all: true }));
     // A later approval point (S59's revision of a draft that still waits) passes the start of the same wait.
     notifyThemeApproval(env.deps, { themeKey: 'teacher-autumn', waitingSince, actorUserId: s.ayse.id });
-    await ok(s.admin.req('PUT', '/api/admin/themes/teacher-autumn', { source: themeWith('teacher-autumn', 'Autumn Leaves 2', 'Sonbahar 2') }));
+    await ok(s.admin.req('PUT', '/api/admin/themes/teacher-autumn', { revision: 1, source: themeWith('teacher-autumn', 'Autumn Leaves 2', 'Sonbahar 2') }));
     expect(await mails()).toHaveLength(1);
     // A new wait (the draft was declined and proposed again) is a new email.
     await ok(s.admin.req('DELETE', '/api/admin/themes/teacher-autumn', { confirm: 'teacher-autumn' }));
@@ -212,10 +240,20 @@ describe("the administrator's email switch (S56h, D-351)", () => {
     expect((await s.admin.put('/api/account/emails', { kinds: { themeApproval: 'no' } })).status).toBe(400);
     expect(themeApprovalOn(await ok(s.admin.get('/api/account/emails')))).toBe(false);
     expect((await s.admin.get('/api/admin/notification-settings')).status).toBe(404);
+    // A1: a previously open notification tab cannot restore a switch or student names.
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: true }, digest: { includeNames: true } }));
+    const stale = await ok(s.teacherA.get('/api/teacher/notification-settings'));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { digest: false }, digest: { includeNames: false } }));
+    const refused = await s.teacherA.put('/api/teacher/notification-settings', { ...stale, categories: { goalCreated: false } });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.details.reason).toBe('EMAIL_SETTINGS_CHANGED');
+    expect(await ok(s.teacherA.get('/api/teacher/notification-settings'))).toMatchObject({
+      categories: stale.categories, digest: { enabled: false, includeNames: false },
+    });
     // The teacher's own settings keep both theme email switches when a save leaves them out.
     const before = await ok(s.teacherA.get('/api/teacher/notification-settings'));
     expect(before).toMatchObject({ themeDecidedEmail: true, lessonAutoEndedEmail: true });
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: before.digest, themeDecidedEmail: false }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { themeDecided: false } }));
     await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: before.digest }));
     expect((await ok(s.teacherA.get('/api/teacher/notification-settings'))).themeDecidedEmail).toBe(false);
   });
@@ -264,12 +302,12 @@ describe('the teacher hears the decision (S56h, D-351, THM-13)', () => {
   });
 
   it('the teacher’s switches: email off keeps the notice; the category off writes neither; a disabled teacher gets nothing', async () => {
-    const settings = await ok(s.teacherA.get('/api/teacher/notification-settings'));
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: {}, digest: settings.digest, themeDecidedEmail: false }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { themeDecided: false } }));
     await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith('quiet-one') }));
     await ok(s.admin.post('/api/admin/themes/quiet-one/enable'));
     expect(rowsOf(s.ayse.id, 'themeDecided')).toHaveLength(1);
-    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: { themeDecided: false }, digest: settings.digest, themeDecidedEmail: true }));
+    await ok(s.teacherA.put('/api/account/emails', { kinds: { themeDecided: true } }));
+    await ok(s.teacherA.put('/api/teacher/notification-settings', { categories: { themeDecided: false } }));
     await ok(s.teacherA.post('/api/teacher/themes/drafts', { source: themeWith('silent-one') }));
     await ok(s.admin.post('/api/admin/themes/silent-one/enable'));
     expect(rowsOf(s.ayse.id, 'themeDecided')).toHaveLength(1);

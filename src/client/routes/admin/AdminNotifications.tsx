@@ -159,12 +159,12 @@ export function AdminNotificationsPage() {
                     {view.aboutTheme && i.theme?.status ? (
                       <Link
                         to="/admin/themes"
-                        search={i.theme.status === 'draft' ? { draft: i.theme.key } : {}}
+                        search={i.theme.status === 'draft' || i.theme.status === 'pending' ? { draft: i.theme.key } : {}}
                         className={buttonClass('secondary', 'small')}
                         onClick={() => void opened(i)}
                         onAuxClick={() => void opened(i)}
                       >
-                        {t(i.theme.status === 'draft' ? 'notifications.admin.openDraft' : 'notifications.admin.openThemes')}
+                        {t(i.theme.status === 'pending' ? 'email.themeApproval.actionPending' : i.theme.status === 'draft' ? 'notifications.admin.openDraft' : 'notifications.admin.openThemes')}
                       </Link>
                     ) : null}
                     {!view.links.length && !i.read && !(view.aboutTheme && i.theme?.status) ? (

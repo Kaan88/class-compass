@@ -185,6 +185,23 @@ describe('the stop page (S56i, D-352)', () => {
     expect(fetch).toHaveBeenCalledWith(`/api/email/stop?t=${TOKEN_A}`, expect.anything());
   });
 
+  it('A4: a second link can be confirmed while the first request is still pending', async () => {
+    const pending: Array<(response: Response) => void> = [];
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => pending.push(resolve)));
+    vi.stubGlobal('fetch', fetch);
+    window.history.replaceState(null, '', `/email-stop#t=${TOKEN_A}`);
+    wrap(<EmailStopPage />);
+    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    window.history.replaceState(null, '', `/email-stop#t=${TOKEN_B}`);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    fireEvent.click(screen.getByRole('button', { name: en['emailStop.button'] }));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    pending[0]!(new Response(null, { status: 200 }));
+    await waitFor(() => expect(screen.getByTestId('email-stop-busy').textContent).toBe(en['emailStop.busy']));
+    pending[1]!(new Response(null, { status: 200 }));
+    expect(await screen.findByTestId('email-stop-done')).toBeTruthy();
+  });
+
   it('a second link opened in the same tab replaces the first one (hashchange)', async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal('fetch', fetch);

@@ -325,9 +325,10 @@ function ContrastTable({ def }: { def: ThemeDefinition }) {
 
 /** One block of the engine summary: a heading and a list of terms (S17a). */
 function Facts({ id, title, rows }: { id: string; title: string; rows: Array<[string, ReactNode]> }) {
+  const headingId = useId();
   return (
-    <section className="cc-card cc-stack cc-theme-engine__block" aria-labelledby={`theme-engine-${id}`} data-testid={`theme-engine-${id}`}>
-      <h5 className="cc-h3" id={`theme-engine-${id}`}>
+    <section className="cc-card cc-stack cc-theme-engine__block" aria-labelledby={headingId} data-testid={`theme-engine-${id}`}>
+      <h5 className="cc-h3" id={headingId}>
         {title}
       </h5>
       <dl className="cc-theme-engine__facts">
@@ -436,18 +437,19 @@ export function ThemePackagePreview({
   const at = level ?? def.level;
   // The preview's own Motion on/off (S17a): starts like this device (off with reduced motion).
   const [motion, setMotion] = useState<AmbientMode>(() => (motionMode(getDisplay()) === 'full' ? 'full' : 'still'));
+  const previewId = useId();
   const section = (id: string, title: string, children: ReactNode) => (
-    <section className="cc-stack" aria-labelledby={`theme-preview-${id}`}>
-      <h4 className="cc-h3" id={`theme-preview-${id}`}>
+    <section className="cc-stack" aria-labelledby={`${previewId}-${id}`}>
+      <h4 className="cc-h3" id={`${previewId}-${id}`}>
         {title}
       </h4>
       {children}
     </section>
   );
   return (
-    <section className="cc-card cc-stack" aria-labelledby="theme-preview-title" data-testid="theme-package-preview">
+    <section className="cc-card cc-stack" aria-labelledby={previewId} data-testid="theme-package-preview">
       <div className="cc-row cc-theme-preview-head">
-        <h3 className="cc-h3" id="theme-preview-title" ref={heading} tabIndex={-1}>
+        <h3 className="cc-h3" id={previewId} ref={heading} tabIndex={-1}>
           {t('themes.preview.heading', { name: labels.name })}
         </h3>
         {actions}
@@ -597,23 +599,24 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
   };
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [checked, setChecked] = useState<{ source: string; report: Report; pkg: Th.PackageDto | null; exists: boolean } | null>(null);
+  const [checked, setChecked] = useState<{ source: string; report: Report; pkg: Th.PackageDto | null; existingRevision: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
-  const preview = checked?.pkg ? previewKey(checked.pkg.key) : null;
+  const preview = checked?.pkg ? previewKey(checked.pkg.key, 'import') : null;
 
   const check = async () => {
     setBusy(true);
     const r = await run(() => call(Th.validateCustomTheme, { source }));
     setBusy(false);
     if (!r) return;
-    setChecked({ source, report: r.report, pkg: r.package, exists: r.exists });
-    if (r.package) registerThemePackage(r.package, 'preview', previewKey(r.package.key));
+    setChecked({ source, report: r.report, pkg: r.package, existingRevision: r.existingRevision });
+    if (r.package) registerThemePackage(r.package, 'preview', previewKey(r.package.key, 'import'));
   };
   const save = async () => {
     if (!checked?.pkg) return;
     const key = checked.pkg.key;
-    const done = checked.exists
-      ? await run(() => call(Th.replaceCustomTheme, { key, source: checked.source }), { success: t('themes.toast.replaced'), invalidate: [THEMES_KEY, AVAILABLE_THEMES_KEY] })
+    const revision = checked.existingRevision;
+    const done = revision !== null
+      ? await run(() => call(Th.replaceCustomTheme, { key, source: checked.source, revision }), { success: t('themes.toast.replaced'), invalidate: [THEMES_KEY, AVAILABLE_THEMES_KEY] })
       : await run(() => call(Th.createCustomTheme, { source: checked.source }), { success: t('themes.toast.saved'), invalidate: [THEMES_KEY] });
     if (done) {
       setChecked(null);
@@ -678,7 +681,7 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
         {checked?.pkg && !stale ? (
           <Button variant="primary" onPress={() => void save()} data-testid="theme-save">
             <IconUpload />
-            {checked.exists ? t('themes.import.replace', { key: checked.pkg.key }) : t('themes.import.saveDraft')}
+            {checked.existingRevision !== null ? t('themes.import.replace', { key: checked.pkg.key }) : t('themes.import.saveDraft')}
           </Button>
         ) : null}
       </div>
@@ -695,21 +698,22 @@ export function ThemesPage() {
   const { t } = useI18n();
   const { build } = useSearch({ strict: false }) as { build?: string };
   const navigate = useNavigate();
-  const [saved, setSaved] = useState<{ key: string; report: Report } | null>(null);
   const builds = (
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      <ThemeBuild key={build ?? ''} id={build} onSaved={(key, report) => {
-        setSaved({ key, report });
+      <ThemeBuild key={build ?? ''} id={build} onSaved={(key) => {
+        showToast({ message: t('themes.build.savedDraft'), kind: 'success' });
         void navigate({ to: '/admin/themes', search: { draft: key }, replace: true });
       }} />
     </Suspense>
   );
   return build
     ? <main className="cc-page cc-stack">{builds}</main>
-    : <ThemesCatalogue builds={builds} saved={saved} />;
+    : <ThemesCatalogue builds={builds} />;
 }
 
-function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: string; report: Report } | null }) {
+const cataloguePreviewKey = (key: string) => previewKey(key, 'catalogue');
+
+function ThemesCatalogue({ builds }: { builds: ReactNode }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const qc = useQueryClient();
@@ -720,9 +724,10 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
   const [bundleReport, setBundleReport] = useState<Report | null>(null);
   const [shownRevision, setShownRevision] = useState<number | null>(null);
   const [reviewed, setReviewed] = useState(false);
+  const [reviewDigest, setReviewDigest] = useState<string | null>(null);
   const publish = async (s: Summary) => {
-    if (!reviewed || !s.revision) return;
-    const done = await run(() => call(Th.publishThemeRevision, { key: s.key, revision: s.revision!, reviewed: true }),
+    if (!reviewed || !reviewDigest || shownRevision === null || shownRevision !== s.pendingRevision) return;
+    const done = await run(() => call(Th.publishThemeRevision, { key: s.key, revision: shownRevision, reviewed: true, reviewDigest }),
       { success: t('themes.toast.enabled'), invalidate: [THEMES_KEY, AVAILABLE_THEMES_KEY] });
     if (done) {
       setBundleReview(done);
@@ -750,12 +755,13 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
 
   const showPreview = async (key: string, revision?: number) => {
     const r = await run(() => call(Th.getCustomTheme, { key, ...(revision === undefined ? {} : { revision }) }));
-    if (r && registerThemePackage(r.package, 'preview', previewKey(key))) {
-      setShown(previewKey(key));
+    if (r && registerThemePackage(r.package, 'preview', cataloguePreviewKey(key))) {
+      setShown(cataloguePreviewKey(key));
       setFromLink(null);
       setBundleReview(r.summary.bundle ? r.summary : null);
       setBundleReport(r.summary.bundle ? r.report : null);
       setShownRevision(r.summary.bundle ? r.selectedRevision : null);
+      setReviewDigest(r.reviewDigest);
       setReviewed(false);
     }
   };
@@ -773,14 +779,15 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
     void (async () => {
       try {
         const r = await call(Th.getCustomTheme, { key });
-        if (registerThemePackage(r.package, 'preview', previewKey(key))) {
+        if (registerThemePackage(r.package, 'preview', cataloguePreviewKey(key))) {
           setDraftGone(null);
           setLinkedSummary(r.summary);
           setBundleReview(r.summary.bundle ? r.summary : null);
           setBundleReport(r.summary.bundle ? r.report : null);
           setShownRevision(r.summary.bundle ? r.selectedRevision : null);
+          setReviewDigest(r.reviewDigest);
           setReviewed(false);
-          setShown(previewKey(key));
+          setShown(cataloguePreviewKey(key));
           setFromLink(key);
         }
       } catch (err) {
@@ -907,12 +914,12 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
               key: 'actions',
               header: t('themes.col.actions'),
               render: (r) => {
-                const pending = r.bundle && r.revision !== undefined && r.revision !== r.publishedRevision;
+                const pending = r.pendingRevision != null;
                 const published = pending ? r.publishedRevision : null;
                 const exportBundle = (revision?: number) => window.location.assign(urlFor(Th.exportThemeBundle, { key: r.key, ...(revision === undefined ? {} : { revision }) }));
                 return (
                   <div className="cc-row">
-                    <Button size="small" onPress={() => void showPreview(r.key, r.bundle ? r.revision : undefined)}>
+                    <Button size="small" onPress={() => void showPreview(r.key, r.pendingRevision ?? r.publishedRevision ?? undefined)}>
                       {pending ? t('themes.bundle.previewPending', { revision: r.revision! }) : t('themes.action.preview')}
                     </Button>
                     {published != null ? <Button size="small" onPress={() => void showPreview(r.key, published)}>{t('themes.bundle.previewPublished', { revision: published })}</Button> : null}
@@ -947,20 +954,20 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
           key={shown}
           themeKey={shown}
           onClose={() => setShown(null)}
-          focusOnOpen={fromLink !== null && shown === previewKey(fromLink)}
+          focusOnOpen={fromLink !== null && shown === cataloguePreviewKey(fromLink)}
           focusRequest={previewFocus}
-          revisionLabel={bundleReview && shown === previewKey(bundleReview.key) && shownRevision !== null
+          revisionLabel={bundleReview && shown === cataloguePreviewKey(bundleReview.key) && shownRevision !== null
             ? t(shownRevision === bundleReview.publishedRevision ? 'themes.bundle.labelPublished' : 'themes.bundle.labelPending', { revision: shownRevision })
             : undefined}
-          actions={bundleReview && shown === previewKey(bundleReview.key) && shownRevision === bundleReview.revision && (!isThemeKey(bundleReview.key) && (bundleReview.status !== 'enabled' || bundleReview.publishedRevision !== bundleReview.revision)) ? (
+          actions={bundleReview && shown === cataloguePreviewKey(bundleReview.key) && shownRevision !== null && shownRevision === bundleReview.pendingRevision && !isThemeKey(bundleReview.key) ? (
             <div className="cc-stack">
               <label className="cc-row" style={{ minBlockSize: 'var(--cc-touch)' }}>
                 <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.currentTarget.checked)} />
                 {t('themes.bundle.review')}
               </label>
-              <Button variant="primary" isDisabled={!reviewed} onPress={() => void publish(bundleReview)}>{t('themes.bundle.publish', { revision: bundleReview.revision ?? 1 })}</Button>
+              <Button variant="primary" isDisabled={!reviewed} onPress={() => void publish(bundleReview)}>{t('themes.bundle.publish', { revision: shownRevision })}</Button>
             </div>
-          ) : linked && shown === previewKey(linked.key) ? (linked.status === 'draft' ? (
+          ) : linked && shown === cataloguePreviewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
               {isThemeKey(linked.key) ? (
                 <span className="cc-muted">{t('themes.builtinKey')}</span>
@@ -983,9 +990,8 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
         />
       ) : null}
 
-      {saved && shown === previewKey(saved.key)
-        ? <ReportView report={saved.report} build />
-        : bundleReview && shown === previewKey(bundleReview.key) && bundleReport ? <ReportView report={bundleReport} /> : null}
+      {/* Use the report from the same revision response as the preview, not a save receipt keyed by theme. */}
+      {bundleReview && shown === cataloguePreviewKey(bundleReview.key) && bundleReport ? <ReportView report={bundleReport} /> : null}
 
       <ImportPanel themes={themes} onSaved={(key) => void showPreview(key)} />
 
@@ -1007,8 +1013,8 @@ function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: s
           const key = deleting.key;
           await call(Th.deleteCustomTheme, { key, confirm: key });
           removeCustomTheme(key);
-          removeCustomTheme(previewKey(key));
-          if (shown === previewKey(key)) setShown(null);
+          removeCustomTheme(cataloguePreviewKey(key));
+          if (shown === cataloguePreviewKey(key)) setShown(null);
           if (fromLink === key) setFromLink(null);
           // The Delete button that opened the dialog (its row, or the preview) has gone.
           focusAfterDelete.current = true;

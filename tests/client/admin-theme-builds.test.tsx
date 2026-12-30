@@ -32,6 +32,8 @@ import { ME_KEY } from '../../src/client/lib/session.ts';
 import { purgeSensitive } from '../../src/client/lib/queryClient.ts';
 import { ApiError } from '../../src/client/lib/api.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
+import { clearAllToasts } from '../../src/client/lib/toast.ts';
+import { Toaster } from '../../src/client/ui/Feedback.tsx';
 import ThemeBuild from '../../src/client/routes/admin/ThemeBuild.tsx';
 import { ThemesPage } from '../../src/client/routes/admin/Themes.tsx';
 import { pictureVars } from '../../src/client/themes/css.ts';
@@ -81,7 +83,7 @@ beforeEach(() => {
   navigate.mockReset().mockImplementation(async ({ search }) => { route.search = search; });
   saved.mockReset();
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); clearAllToasts(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const wrap = (view: React.ReactNode, locale: Locale, client = new QueryClient()) => render(
   <QueryClientProvider client={client}>
@@ -581,19 +583,27 @@ describe('Admin theme builds', () => {
     expect(definitionFromPackage({ ...pkg, buildPictures: [url] }, 'enabled')?.custom?.buildPictures).toBeUndefined();
   });
 
-  it('shows save errors and warnings, then opens the saved draft with the existing publish control', async () => {
+  it('E4: shows save errors and warnings, then opens the saved draft without lending its report to the published revision', async () => {
     route.search = { build: id };
+    const pending = { ...draft, status: 'enabled', revision: 2, publishedRevision: 1, pendingRevision: 2 };
     let attempts = 0;
-    api.mockImplementation(async (ep) => {
+    api.mockImplementation(async (ep, input) => {
       if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
       if (ep === Build.saveThemeBuild) return ++attempts === 1
         ? { theme: null, report: { ...ok, ok: false, errors: [{ code: 'NOT_JSON', path: '', message: '' }] } }
-        : { theme: draft, report: ok };
-      if (ep === Th.listCustomThemes) return { themes: [draft], limit: 30 };
-      if (ep === Th.getCustomTheme) return { package: pkg, summary: draft, selectedRevision: 1, report: ok };
+        : { theme: pending, report: ok };
+      if (ep === Th.listCustomThemes) return { themes: [pending], limit: 30 };
+      if (ep === Th.getCustomTheme) return {
+        package: pkg, summary: pending, selectedRevision: input.revision ?? 2, reviewDigest: sha,
+        report: input.revision === 1 ? { ...ok, warnings: [] } : ok,
+      };
       return build;
     });
-    wrap(<ThemesPage />, 'en');
+    const client = new QueryClient();
+    const view = () => <QueryClientProvider client={client}>
+      <I18nProvider locale="en"><ThemesPage /><Toaster /></I18nProvider>
+    </QueryClientProvider>;
+    const { rerender } = render(view());
     const save = await screen.findByRole('button', { name: en['themes.import.saveDraft'] });
     click(save);
     expect(await screen.findByText(label('themes.build.saveProblems'))).toBeTruthy();
@@ -602,8 +612,13 @@ describe('Admin theme builds', () => {
     expect(navigate).not.toHaveBeenCalled();
     click(save);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/admin/themes', search: { draft: key }, replace: true }));
+    // The mocked router changes search without notifying React; the real router rerenders here.
+    rerender(view());
     expect(await screen.findByText(label('themes.build.savedDraft'))).toBeTruthy();
-    expect(screen.getByRole('button', { name: /publish revision 1/i })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /publish revision 2/i })).toBeTruthy();
+    expect(within(screen.getByTestId('theme-report')).getByTestId('theme-report-warnings')).toBeTruthy();
+    click(screen.getByRole('button', { name: /preview published revision 1/i }));
+    await waitFor(() => expect(within(screen.getByTestId('theme-report')).queryByTestId('theme-report-warnings')).toBeNull());
     expect(uses(Th.publishThemeRevision)).toHaveLength(0);
   });
 
