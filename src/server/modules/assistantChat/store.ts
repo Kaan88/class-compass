@@ -10,7 +10,8 @@ import { ASSISTANT_CHATS_MAX, ASSISTANT_NOTES, type AssistantNote } from '../../
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import type { AssistantChangeLine } from '../../../shared/contracts/assistantChat.ts';
 import { pickText, translate } from '../../lib/i18n.ts';
-import { BUILD_PICTURES } from '../../../shared/contracts/themeBuilds.ts';
+import type { ThemeStartCall } from './themeFlow.ts';
+import { BUILD_PICTURES, themeBuildPath } from '../../../shared/contracts/themeBuilds.ts';
 import { themeBuildName } from '../themes/builds/service.ts';
 import type { LocalizedTextValue as LocalizedText } from '../../../shared/contracts/define.ts';
 import { DEFAULT_GOAL_OUTCOMES } from '../../../shared/contracts/goals.ts';
@@ -40,7 +41,7 @@ import { conflict, notFound } from '../../lib/errors.ts';
 import { categoryName, categoryNamesOf } from '../goals/library.ts';
 import { ATTACHMENT_TOOLS, assistantPseudonymsOf, assistantToolByName, parseAssistantArgs, RESULT_PREFIX, studentNameFor, toBrowser, toBrowserAnswer, type AssistantPrivacy } from '../mcp/assistant.ts';
 import { foldSameLength, NameScrubber } from '../mcp/privacy.ts';
-import { THEME_BUILD_MAKE, themeBuildCardPath } from '../mcp/tools.ts';
+import { BUILD_APPEARANCE, THEME_BUILD_MAKE, themeBuildCardPath } from '../mcp/tools.ts';
 import { beforeThemePurge } from '../themes/service.ts';
 
 export type ChatRow = typeof assistantChats.$inferSelect;
@@ -247,6 +248,12 @@ function plain(v: unknown): string {
  * written (never with names put in: a call whose text holds a pseudonym is refused before it gets a
  * card), ids as the names of the teacher's own things, lists in full (one line per item, never cut).
  */
+export function buildPictureLabel(locale: CardLookup['locale'], id: string): string {
+  if (!BUILD_PICTURES.includes(id)) return '—';
+  const sprite = /\.(\d+)$/u.exec(id);
+  return translate(locale, `themes.build.picture.${sprite ? id.slice(0, sprite.index) : id}`, { number: Number(sprite?.[1] ?? 0) + 1 });
+}
+
 export function changeLines(look: CardLookup, tool: string, args: Record<string, unknown>, writtenAt?: number): AssistantChangeLine[] {
   const out: AssistantChangeLine[] = [];
   // Categories are named as the teacher named them in the call's subject (D-176).
@@ -254,9 +261,29 @@ export function changeLines(look: CardLookup, tool: string, args: Record<string,
   const subject = () => (subjectId === undefined ? (subjectId = look.subjectOf(args)) : subjectId);
   for (const [key, v] of Object.entries(args)) {
     if (SKIP_KEYS.has(key)) continue;
+    if (tool === 'theme_build_change' || tool === 'theme_build_save') {
+      if (key === 'id' && typeof v === 'string') {
+        const name = themeBuildName(look.database, v);
+        if (name) out.push(line('themeName', 'name', pickText(name, look.locale)));
+        continue;
+      }
+      if (key === 'picture' && typeof v === 'string') {
+        out.push(line(key, 'name', buildPictureLabel(look.locale, v)));
+        continue;
+      }
+      if (key === 'choice' && (v === 'own' || v === 'base' || v === 'none')) {
+        out.push(line(key, 'name', translate(look.locale, `themes.build.choice.${v}`)));
+        continue;
+      }
+    }
+    if (key === 'package' && tool === 'theme_build_change') {
+      out.push(line('themeLook', 'list', '', BUILD_APPEARANCE.map((part) => translate(look.locale, `assistantChat.look.${part}`))));
+      continue;
+    }
     if (key === 'package' && (tool === 'import_theme_draft' || tool === 'theme_build_start')) {
       const lines = themePackageLines(look, v, writtenAt);
-      out.push(...(tool === 'theme_build_start' ? lines.filter((l) => l.key !== 'themeNext') : lines));
+      out.push(...(tool === 'theme_build_start' ? lines.filter((l) => l.key !== 'themeNext' && l.key !== 'themeKey' && l.key !== 'themeSize').map((l) =>
+        l.key === 'themeBase' ? { ...l, key: 'themeStartingPoint' } : l) : lines));
       continue;
     }
     if (key === 'texts' && tool.startsWith('theme_build_') && isRecord(v)) {
@@ -402,17 +429,16 @@ export function resolveAttachmentArgs(db: Db, chatId: string, toolName: string, 
 /** Use the page’s picture labels; a card is not a display of tool arguments or IDs. */
 function picturePlanLines(look: CardLookup, plan: NonNullable<AssistantToolCallJson['picturePlan']>): AssistantChangeLine[] {
   const name = plan.name ?? themeBuildName(look.database, plan.id);
-  const label = (id: string) => {
-    if (!BUILD_PICTURES.includes(id)) return '—';
-    const sprite = /\.(\d+)$/u.exec(id);
-    return translate(look.locale, `themes.build.picture.${sprite ? id.slice(0, sprite.index) : id}`, { number: Number(sprite?.[1] ?? 0) + 1 });
-  };
+  const label = (id: string) => buildPictureLabel(look.locale, id);
   const out = [
     name ? line('themeName', 'name', pickText(name, look.locale)) : line('themeName', 'missing'),
     line('pictures', 'list', '', plan.pictures.map(label)),
   ];
   const missing = plan.shown?.filter((p) => p.reference === 'missing').map((p) => label(p.id));
   if (missing?.length) out.push(line('pictureNoReference', 'list', '', missing));
+  if ('omitted' in plan && Array.isArray(plan.omitted) && plan.omitted.length) {
+    out.push(line('pictureOmitted', 'list', '', plan.omitted.map(label)));
+  }
   const prompts = plan.shown?.flatMap((p) => p.prompt ? [`${label(p.id)}: ${p.prompt}`] : []);
   if (prompts?.length) out.push(line('picturePrompts', 'list', '', prompts));
   return out;
@@ -428,10 +454,13 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
   const parsed = tool && !readOnly && resolved?.ok ? parseAssistantArgs(tool, resolved.args, p) : null;
   const args = parsed?.ok && isRecord(parsed.data) ? parsed.data : call.arguments;
   const plan = tool?.name === THEME_BUILD_MAKE ? call.picturePlan : undefined;
+  const start = tool?.name === 'theme_build_start' ? (call as ThemeStartCall).startFlow : undefined;
   const changes = readOnly || call.state === 'refused' ? [] : call.name === THEME_BUILD_MAKE
     ? plan ? picturePlanLines(look, plan) : []
-    : changeLines(look, call.name, args, writtenAt);
-  const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments;
+    : [...changeLines(look, call.name, args, writtenAt),
+      ...(start?.prompt ? [line('picturePrompts', 'list', '', [start.prompt])] : [])];
+  const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments
+    && (call.name !== 'theme_build_change' || args.package !== undefined);
   let path: string | undefined;
   if (tool?.name.startsWith('theme_build_') && result && !result.isError && result.content.startsWith(RESULT_PREFIX)) {
     try {
@@ -444,12 +473,15 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
     id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args),
     changes, failed: result ? result.isError : null, theme,
     ...(plan ? { pictureCount: plan.pictures.length, pictureLeft: plan.left, pictureLimited: plan.limited, pictureWaiting: plan.waiting } : {}),
-    ...(path ? { themeBuildPath: path } : {}),
+    ...(start ? { pictureCount: 1, pictureLeft: start.left, target: pickText(start.name, look.locale) } : {}),
+    ...(start?.buildId ? { themeFlow: true, themeBuildPath: themeBuildPath(start.buildId) } : path ? { themeBuildPath: path } : {}),
+    ...((call.state === 'refused' || result?.isError) && !!tool && (call.invalidArguments || tool.input.safeParse((resolved?.ok ? resolved.args : call.arguments)).success === false)
+      ? { argumentRefusal: true } : {}),
   };
 }
 
 /** Calls whose theme package the page can preview (the model showing a theme, or offering to save it). */
-export const THEME_PREVIEW_TOOLS: readonly string[] = ['preview_theme', 'import_theme_draft', 'theme_build_start'];
+export const THEME_PREVIEW_TOOLS: readonly string[] = ['preview_theme', 'import_theme_draft', 'theme_build_start', 'theme_build_change'];
 
 /**
  * The theme package of one call in the owner's chat, validated again (owner 2026-11-12): the page

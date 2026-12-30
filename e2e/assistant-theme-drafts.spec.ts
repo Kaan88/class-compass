@@ -105,7 +105,7 @@ test('Assistant: a theme file attached, a Markdown answer, a teacher draft confi
     expect((await api(admin, 'GET', '/api/admin/themes')).body.themes.some((t: { key: string }) => t.key === KEY)).toBe(false);
     await preview.getByRole('button', { name: 'Close the preview' }).click();
     await expect(preview).toHaveCount(0);
-    await card.getByTestId('assistant-card-yes').click();
+    await page.getByTestId('assistant-waiting').getByTestId('assistant-card-yes').click();
     await expect(messages.getByText(/Saved as a draft:/u)).toBeVisible();
     await expect(messages.getByText('E2E Autumn', { exact: true })).toBeVisible();
     expect(seen.length).toBeGreaterThanOrEqual(2);

@@ -6,6 +6,7 @@
  * parent draft (the page says nothing is ever sent from the app), and the page passes axe at 1280 and
  * 375 px. Every switch and every record made here is undone in `finally`. Fictional data only.
  */
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
@@ -102,7 +103,28 @@ test('Assistant: a streamed answer with a read tool, one change confirmed, one r
     await expect(card).toBeInViewport();
     await expect(card).toContainText(SET_TITLE);
     expect(await seriousViolations(page)).toEqual([]);
-    await card.getByTestId('assistant-card-yes').click();
+    const screenshots = process.env.PART4A_SCREENSHOTS;
+    if (screenshots) {
+      const previous = page.viewportSize()!;
+      try {
+        for (const locale of ['en', 'tr'] as const) {
+          expect((await api(page, 'PATCH', '/api/auth/preferences', { locale })).status).toBe(200);
+          await page.reload();
+          await expect(page.locator('html')).toHaveAttribute('lang', locale);
+          await expect(card).toHaveAttribute('data-state', 'pending');
+          for (const width of [1366, 375]) {
+            await page.setViewportSize({ width, height: width === 375 ? 812 : 768 });
+            await card.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(screenshots, `teacher-card-${locale}-${width}.png`), animations: 'disabled' });
+          }
+        }
+      } finally {
+        await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+        await page.setViewportSize(previous);
+        await page.reload();
+      }
+    }
+    await page.getByTestId('assistant-waiting').getByTestId('assistant-card-yes').click();
     await expect(messages.getByText('The homework is set.')).toBeVisible();
     await expect(card.getByTestId('assistant-card-decided')).toHaveText('You said Yes. The change is made.');
     const listed = await api(page, 'GET', `/api/teacher/contexts/${contextId}/homework?view=month&date=2026-12-31`);
@@ -113,7 +135,7 @@ test('Assistant: a streamed answer with a read tool, one change confirmed, one r
     await page.getByTestId('assistant-send').click();
     const second = page.getByTestId('assistant-change-card').last();
     await expect(second).toHaveAttribute('data-state', 'pending');
-    await second.getByTestId('assistant-card-no').click();
+    await page.getByTestId('assistant-waiting').getByTestId('assistant-card-no').click();
     await expect(messages.getByText('All right, nothing was changed.')).toBeVisible();
     await expect(second.getByTestId('assistant-card-decided')).toHaveText('You said No. Nothing was changed.');
     expect(JSON.stringify((await api(page, 'GET', `/api/teacher/contexts/${contextId}/homework?view=month&date=2026-12-31`)).body)).not.toContain(REFUSED_TITLE);

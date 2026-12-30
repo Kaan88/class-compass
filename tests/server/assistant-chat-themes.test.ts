@@ -14,13 +14,15 @@
  *
  * Fictional data only; every school switch turned on is turned off again in `finally`.
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ServerResponse } from 'node:http';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { assistantMessages, auditEvents, classes, customThemes, users } from '../../src/server/db/schema.ts';
+import { assistantMessages, auditEvents, classes, customThemes, sessions, users } from '../../src/server/db/schema.ts';
 import { ASSISTANT_TUNING, capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
@@ -30,9 +32,11 @@ import { callView, CardLookup, changeLines } from '../../src/server/modules/assi
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
 import * as aiHttp from '../../src/server/modules/aiConnections/http.ts';
+import * as pixels from '../../src/server/modules/themes/builds/pictures.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
 import { themeBuildPath } from '../../src/shared/contracts/themeBuilds.ts';
+import { isPictureSlot, SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
 import '../../src/shared/i18n/areas/assistantChat.ts';
 import { allTools, requiredScope, toolAccess } from '../../src/server/modules/mcp/registry.ts';
@@ -68,7 +72,8 @@ beforeAll(async () => {
     const url = new URL(req.url);
     const stream = new PassThrough();
     const raw = Buffer.from(req.body ?? '');
-    const r = { method: req.method ?? 'POST', path: url.pathname + url.search, headers: req.headers, body: raw.length ? JSON.parse(raw.toString()) : null, raw };
+    const r = { method: req.method ?? 'POST', path: url.pathname + url.search, headers: req.headers,
+      body: raw[0] === 123 ? JSON.parse(raw.toString()) : null, raw };
     fake.requests.push(r);
     const res = Object.assign(stream, {
       writeHead: (status: number, headers: Record<string, string> = {}) => {
@@ -377,7 +382,13 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       expect(await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' }))
         .toMatchObject({ pictures: ['mascot.cheer'], waiting: false });
       idle.choice = 'base';
-      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('Make the resting mascot first');
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('resting mascot is missing');
+      Object.assign(idle, { state: 'failed', failure: 'unusable' });
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow(
+        translate('en', 'themes.build.failure.unusable'));
+      Object.assign(idle, { state: 'making', failure: null });
+      // An active mascot allows a later batch; an attempt to queue the mascot again is refused truthfully.
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-first' })).rejects.toThrow('queued or being made');
       expect(builds.make).not.toHaveBeenCalled();
     } finally {
       builds.restore();
@@ -476,12 +487,13 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
           Object.assign(builds.b, restoreBuild);
         }
         const status = assistantTools('admin').find((t) => t.name === 'theme_build_status')!;
-        for (const failure of ['keyRejected', 'rateLimited', 'badModel'] as const) {
+        for (const failure of ['keyRejected', 'rateLimited', 'badModel', 'unusable'] as const) {
           builds.b.pictures.find((p) => p.id === 'topBand')!.failure = failure;
           for (const locale of ['en', 'tr'] as const) {
             const result = await runAssistantTool({ ...toolEnv, ctx: { ...toolEnv.ctx, user: { ...user, locale } } }, status, { id: BUILD_ID }, p);
             expect(result.isError).toBe(false);
-            expect(result.content).toContain(translate(locale, `themes.build.failure.${failure}`));
+            expect(result.content).toContain(translate(locale, `themes.build.failure.${failure === 'unusable' ? 'unusableFull' : failure}`));
+            expect(result.content).toContain('"paidPicturesLeft":');
           }
         }
       });
@@ -489,6 +501,152 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       builds.restore();
     }
   });
+});
+
+describe('THM-10: two confirmations on the guided Assistant flow', () => {
+  it.each(['happy path', 'queue refused after start'] as const)(
+    'keeps one build and exact paid operations across two tabs, a lost reply and reload (%s)', async (scenario) => {
+      const pictureModel = 'gpt-image-1';
+      fake.picture = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#947366' } }).png().toBuffer();
+      const { id: pictureConnectionId } = await ok(s.admin.post('/api/admin/ai-connections', {
+        type: 'openai', name: 'Fictional picture maker', models: [pictureModel], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true,
+      }));
+      const connections = '/api/admin/ai-connection-settings';
+      const choose = (id: string | null) => ok(s.admin.put(connections, { pictureConnectionId: id, pictureModel: id ? pictureModel : null, pictureDailyLimit: 60 }));
+      const cutout = async (id: string) => {
+        const slot = id.replace(/\.\d+$/u, '');
+        if (!isPictureSlot(slot)) throw new Error('No fixture for this picture');
+        const { size: { w, h }, kind } = SLOTS[slot];
+        const inset = kind === 'cutout' ? 8 : 0;
+        const image = sharp({ create: { width: w - inset * 2, height: h - inset * 2, channels: 4,
+          background: kind === 'cutout' ? '#947366' : '#f8f8f5' } });
+        return (inset ? image.extend({ top: inset, bottom: inset, left: inset, right: inset, background: '#00000000' }) : image).webp().toBuffer();
+      };
+      let failMascot = scenario !== 'happy path';
+      const finish = vi.spyOn(pixels, 'finishPicture').mockImplementation(async (id) => {
+        if (id === 'mascot.idle' && failMascot) throw new pixels.UnusablePicture();
+        return cutout(id);
+      });
+      const derive = vi.spyOn(pixels, 'deriveStrip').mockImplementation(() => cutout('scene.strip'));
+      const buildRoute = '/api/admin/theme-builds';
+      let buildId: string | undefined;
+      try {
+        await choose(pictureConnectionId);
+        expect(await ok(s.admin.post(`/api/admin/ai-connections/${pictureConnectionId}/test-pictures`, { model: pictureModel }))).toMatchObject({ ok: true });
+        await withAssistant(async () => {
+          const key = scenario === 'happy path' ? 'new-owl-tower' : 'other-owl-tower';
+          const texts = { mascot: 'a round owl with a blue scarf', scene: 'a quiet valley', style: 'simple ink lines' };
+          const seen = script(fake, [() => ({ calls: [{ id: 'start-owl', name: 'theme_build_start', args: { package: themeWith(key, 'Owl Tower'), texts } }] })]);
+          const account = () => usageOf(env.deps, pictureConnectionId, s.adminUser.id).monthImages;
+          const before = account();
+          const chat = await ok(s.admin.post(`${API}/chats`, {}));
+          const evs = await events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text: 'Design Owl Tower.' }))).runId);
+          const card = evs.find((e) => e.call?.id === 'start-owl');
+          expect(card?.call).toMatchObject({ state: 'pending', target: 'Owl Tower', pictureCount: 1 });
+          expect(account()).toBe(before);
+          expect((await ok(s.admin.get(buildRoute))).builds.some((b: { key: string }) => b.key === key)).toBe(false);
+          if (scenario !== 'happy path') await choose(null);
+          const answer = `${API}/chats/${chat.id}/messages/${card.messageId}/calls/start-owl`;
+          const flow = answer.replace('/api/teacher', '/api/admin') + '/build';
+          const approvals = await Promise.all([s.admin.post(answer, { approve: true }), s.admin.post(answer, { approve: true })]);
+          expect(approvals.map((r) => r.status).sort()).toEqual([200, 409]);
+          // Pretend the successful reply was lost. A later request and reload read the durable link.
+          expect((await s.admin.post(answer, { approve: true })).status).toBe(409);
+          const stored = await ok(s.admin.get(`${API}/chats/${chat.id}`));
+          expect(stored.messages.flatMap((m: any) => m.calls).find((c: any) => c.id === 'start-owl')).toMatchObject({ themeFlow: true, state: 'approved' });
+          const builds = (await ok(s.admin.get(buildRoute))).builds.filter((b: { key: string }) => b.key === key);
+          expect(builds).toHaveLength(1);
+          buildId = builds[0].id;
+          expect((await s.teacherA.get(flow)).status).toBe(403);
+          const adminSession = env.db.select().from(sessions).where(eq(sessions.userId, s.adminUser.id)).get()!;
+          const session = eq(sessions.id, adminSession.id);
+          try {
+            env.db.update(sessions).set({ classroomMode: true, pinUnlockedUntil: null }).where(session).run();
+            expect((await s.admin.get(flow)).status).toBe(423);
+            expect((await s.admin.post(flow + '/make', { kind: 'mascot', version: 0, maker: 'old', opId: randomUUID(), pictures: ['mascot.idle'] })).status).toBe(423);
+            const deadline = env.clock.now() + 1000;
+            env.db.update(sessions).set({ pinUnlockedUntil: deadline }).where(session).run();
+            await ok(s.admin.get(flow));
+            expect(env.db.select().from(sessions).where(session).get()?.pinUnlockedUntil).toBe(deadline);
+          } finally {
+            env.db.update(sessions).set({ classroomMode: adminSession.classroomMode, pinUnlockedUntil: adminSession.pinUnlockedUntil }).where(session).run();
+          }
+          const read = () => ok(s.admin.get(flow));
+          async function settled(expected: string) {
+            return vi.waitFor(async () => {
+              const view = await read();
+              expect(view.mascot).toBe(expected);
+              expect(view.working).toBe(0);
+              return view;
+            }, { timeout: 15000 });
+          }
+          const make = (view: any, kind: string) => ({
+            kind, version: view.version, maker: view.maker, opId: randomUUID(),
+            pictures: view.actions.find((a: any) => a.kind === kind).pictures,
+          });
+          if (scenario !== 'happy path') {
+            expect(await read()).toMatchObject({ mascot: 'empty', working: 0, image: null });
+            expect(account()).toBe(before);
+            await choose(pictureConnectionId);
+            await ok(s.admin.post(flow + '/make', make(await read(), 'mascot')));
+            const refused = await settled('failed');
+            expect(refused.failures).toEqual([{ name: translate('en', 'themes.build.picture.mascot.idle'), reason: translate('en', 'themes.build.failure.unusable') }]);
+            expect(refused.actions.map((a: any) => a.kind)).toEqual(['mascot']);
+            expect((await ok(s.admin.post(flow + '/save', { version: refused.version }))).saved).toBe(false);
+            expect(account() - before).toBe(1);
+            failMascot = false;
+            const retry = make(refused, 'mascot');
+            await ok(s.admin.post(flow + '/make', retry));
+            await ok(s.admin.post(flow + '/make', retry));
+          }
+          let ready = await settled('ready');
+          expect(ready.image).toContain(`/api/admin/theme-builds/${buildId}/pictures/mascot.idle/`);
+          expect(account() - before).toBe(scenario === 'happy path' ? 1 : 2);
+          if (scenario === 'happy path') {
+            const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+            const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+            const privacy = assistantPrivacy(env.db, user, 0);
+            const look = new CardLookup(env.db, user, privacy);
+            const locals = changeLines(look, 'theme_build_change', { id: buildId, picture: 'ambient.sprites.0', choice: 'none' });
+            expect(locals.map((l) => l.value)).toEqual(['Owl Tower', 'Floating picture 1', 'No picture']);
+            const appearance = { ...themeWith('unused-name'), sounds: null };
+            const args = { id: buildId, package: appearance };
+            expect(changeLines(look, 'theme_build_change', args)).toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Sounds', 'Colours']) }));
+            const tool = assistantTools('admin').find((t) => t.name === 'theme_build_change')!;
+            expect((await runAssistantTool({ app: env.app, ctx }, tool, args, privacy)).isError).toBe(false);
+            const changed = await ok(s.admin.get(`${buildRoute}/${buildId}`));
+            expect(changed.package).toMatchObject({ key, sounds: null, name: { en: 'Owl Tower' } });
+            expect((await read()).image).toBe(ready.image);
+            ready = await settled('ready');
+          }
+          const other = make(ready, 'other');
+          expect(other.pictures).toContain('counter.filled');
+          expect(other.pictures).not.toContain('scene.strip');
+          expect(other.pictures).toHaveLength(ready.total - 2);
+          expect((await s.admin.post(flow + '/make', { ...other, pictures: other.pictures.slice(1) })).status).toBe(409);
+          const batchRequests = [other, { ...other, opId: randomUUID() }];
+          const racing = await Promise.all(batchRequests.map((batch) => s.admin.post(flow + '/make', batch)));
+          expect(racing.map((r) => r.status).sort()).toEqual([200, 409]);
+          await ok(s.admin.post(flow + '/make', batchRequests[racing.findIndex((r) => r.status === 200)]));
+          const finished = await settled('ready');
+          expect(finished).toMatchObject({ save: 'ready', missing: [], failures: [], ready: finished.total });
+          expect(account() - before).toBe(other.pictures.length + (scenario === 'happy path' ? 1 : 2));
+          await Promise.all([s.admin.post(flow + '/save', { version: finished.version }), s.admin.post(flow + '/save', { version: finished.version })].map((response) => ok(response)));
+          expect(await read()).toMatchObject({ save: 'saved' });
+          const adminTheme = `/api/admin/themes/${key}`;
+          expect((await ok(s.admin.get(adminTheme))).summary).toMatchObject({ revision: 1, status: 'draft', publishedRevision: null });
+          await ok(s.admin.post(`${buildRoute}/${buildId}/save`, {}));
+          await ok(s.admin.post(flow + '/save', { version: finished.version }));
+          expect((await ok(s.admin.get(adminTheme))).summary).toMatchObject({ revision: 2, status: 'draft', publishedRevision: null });
+          expect(seen).toHaveLength(1);
+        });
+      } finally {
+        if (buildId) await s.admin.req('DELETE', `${buildRoute}/${buildId}`);
+        finish.mockRestore();
+        derive.mockRestore();
+        await ok(s.admin.put(connections, { pictureConnectionId: null, pictureModel: null, pictureDailyLimit: 20 }));
+      }
+    }, 45000);
 });
 
 describe('the teacher endpoint and Admin → Themes', () => {

@@ -13,10 +13,12 @@ import { assistantChats, assistantMessages, type AssistantToolCallJson } from '.
 import { beginAssistantMessage, connectionForUse } from '../aiConnections/service.ts';
 import { requireUser, type RequestContext, type UserRow } from '../../lib/context.ts';
 import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
-import { ASSISTANT_VIA, assistantPrivacy, assistantToolByName, runAssistantTool, type AssistantPrivacy } from '../mcp/assistant.ts';
+import { themeBuildPath } from '../../../shared/contracts/themeBuilds.ts';
+import { ASSISTANT_VIA, RESULT_PREFIX, assistantPrivacy, assistantToolByName, runAssistantTool, type AssistantPrivacy } from '../mcp/assistant.ts';
 import { beforeThemePurge } from '../themes/service.ts';
-import { expirePending, runAgent, type AgentEnv } from './agent.ts';
+import { expirePending, runAgent, sessionGate, type AgentEnv } from './agent.ts';
 import type { Run } from './runs.ts';
+import { startThemeFlow, THEME_BUILD_START, type ThemeStartCall } from './themeFlow.ts';
 import { assertAvailable, assistantSettingsOf, defaultChoice, unavailableReason, usableConnections } from './settings.ts';
 import { appendMessage, loadChat, nextAttachmentRef, resolveAttachmentArgs, type ChatRow } from './store.ts';
 
@@ -175,6 +177,24 @@ export async function answerCall(a: AgentEnv, ctx: RequestContext, input: z.infe
       const tool = call.tool;
       const toolCtx: RequestContext = { ...ctx, actor: { type: 'mcp', id: user.id, role: user.role, tokenId: `${ASSISTANT_VIA}${chat.id}` }, mcp: null };
       const resolved = resolveAttachmentArgs(ctx.db, chat.id, tool.name, call.call.arguments);
+      const startFlow = (call.call as ThemeStartCall).startFlow;
+      if (startFlow && tool.name === THEME_BUILD_START && resolved.ok) {
+        let result: { id: string; queued: boolean } | undefined;
+        try {
+          result = await startThemeFlow(toolCtx, input, startFlow, resolved.args,
+            () => sessionGate(ctx, ctx.session?.id ?? null, user.id) === 'ok');
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+        }
+        const content = result
+          ? RESULT_PREFIX + JSON.stringify({ ...result, path: themeBuildPath(result.id) })
+          : 'Not done: the theme could not be started. No picture was queued.';
+        tx(ctx.db, () => appendMessage(ctx.db, chat.id, ctx.now(), {
+          role: 'tool', toolCallId: call.call.id, toolName: tool.name, content, isError: !result, privacy: p.mode,
+        }));
+        // The chat's status and explicit paid buttons take over. Do not call the chat model again.
+        return { runId: null };
+      }
       const r = resolved.ok ? await runAssistantTool({ app: a.app, ctx: toolCtx, picturePlan: call.call.picturePlan }, tool, resolved.args, p) : { content: resolved.content, isError: true, untrusted: false };
       tx(ctx.db, () => appendMessage(ctx.db, chat.id, ctx.now(), { role: 'tool', toolCallId: call.call.id, toolName: tool.name, content: r.content, isError: r.isError, untrusted: r.untrusted, privacy: p.mode }));
     } else if (input.approve) {

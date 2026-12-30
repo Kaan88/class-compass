@@ -10,6 +10,9 @@
 import { useState } from "react";
 import * as C from "../../../shared/contracts/assistantChat.ts";
 import { call } from "../../lib/api.ts";
+import { getDisplay } from "../../lib/display.ts";
+import { ThemeProvider, themeOf, useThemeLabels, playThemeSound } from "../../themes/index.tsx";
+import { SOUND_EVENTS } from "../../themes/types.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { ThemePackagePreview } from "../../routes/admin/Themes.tsx";
@@ -26,7 +29,9 @@ type State =
   | { kind: "removed" }
   | { kind: "failed"; message: string };
 
-export function ChatThemePreview({ chatId, messageId, callId }: { chatId: string; messageId: string; callId: string }) {
+export function ChatThemePreview({ chatId, messageId, callId, designOnly = false }: {
+  chatId: string; messageId: string; callId: string; designOnly?: boolean;
+}) {
   const { t } = useI18n();
   const [state, setState] = useState<State>({ kind: "closed" });
   const open = async () => {
@@ -46,7 +51,8 @@ export function ChatThemePreview({ chatId, messageId, callId }: { chatId: string
   return (
     <div className="cc-assistant__theme-preview" data-testid="assistant-theme-preview">
       {state.kind === "shown" ? (
-        <ThemePackagePreview themeKey={state.themeKey} onClose={close} />
+        designOnly ? <DesignPreview themeKey={state.themeKey} close={close} />
+          : <ThemePackagePreview themeKey={state.themeKey} onClose={close} />
       ) : (
         <div>
           <Button size="small" isDisabled={state.kind === "loading"} onPress={() => void open()} data-testid="assistant-theme-preview-open">
@@ -59,5 +65,32 @@ export function ChatThemePreview({ chatId, messageId, callId }: { chatId: string
       {state.kind === "removed" ? <Alert kind="warning">{t("assistantChat.value.themeRemoved")}</Alert> : null}
       {state.kind === "failed" ? <Alert>{state.message}</Alert> : null}
     </div>
+  );
+}
+
+function DesignPreview({ themeKey, close }: { themeKey: string; close: () => void }) {
+  const { t } = useI18n();
+  const def = themeOf(themeKey);
+  const labels = useThemeLabels(def);
+  return (
+    <ThemeProvider theme={themeKey} className="cc-assistant__design cc-stack">
+      <div className="cc-row">
+        <h3 className="cc-h3">{t("themes.preview.heading", { name: labels.name })}</h3>
+        <Button onPress={close}>{t("themes.preview.close")}</Button>
+      </div>
+      <p>{t("assistantChat.flow.designOnly")}</p>
+      <p>{labels.description}</p>
+      <div className="cc-row">
+        <span className="cc-assistant__swatch">{t("themes.contrast.sample")}</span>
+      </div>
+      <h4 className="cc-h3">{t("themes.preview.sounds")}</h4>
+      {def.sounds ? (
+        <div className="cc-row">
+          {SOUND_EVENTS.map((event) => (
+            <Button key={event} onPress={() => playThemeSound(getDisplay(), def, event)}>{t(`sound.${event}`)}</Button>
+          ))}
+        </div>
+      ) : <p>{t("themes.issue.SILENT")}</p>}
+    </ThemeProvider>
   );
 }
