@@ -17,18 +17,17 @@ import { classLabel } from '../lessons/labels.ts';
 import { patchRoster, sendLessonCommand, useLessonRoster, type RosterStudent } from '../lessons/lessonClient.ts';
 import { startStep, type ClassroomContext, type DashboardSlot, type StartStepProps, type StudentCardAddon, type StudentCardExtras } from '../types.ts';
 import { AttendanceCountsLine, AttendanceList } from './AttendanceList.tsx';
+import { startAttendanceInput, startDailyMark, type StartChoices } from './startAttendance.ts';
 import { playEvent } from '../../themes/index.tsx';
 
 // ---------------------------------------------------------------- Start Lesson step
-/** Only the students the teacher tapped (or set with "All present"). */
-type StartChoices = Record<string, AttendanceStatus>;
-
-function AttendanceStartStep({ context, value: choices, onChange }: StartStepProps<StartChoices>) {
+function AttendanceStartStep({ context, startDate, value: choices, onChange }: StartStepProps<StartChoices>) {
   const { t, locale } = useI18n();
   const roster = useLessonRoster(context.id, null);
   const students = roster.data?.students ?? [];
   // Everyone is present by default; a status another teacher recorded today is kept (ACC-8).
-  const statusOf = (id: string): AttendanceStatus => choices[id] ?? students.find((s) => s.id === id)?.daily ?? 'present';
+  const statusOf = (id: string): AttendanceStatus =>
+    choices[id] ?? startDailyMark(roster.data?.localDate, startDate, students.find((s) => s.id === id)?.daily ?? null) ?? 'present';
   return (
     <div className="cc-stack">
       <p className="cc-muted">{t('lesson.attendanceHint')}</p>
@@ -49,21 +48,10 @@ function AttendanceStartStep({ context, value: choices, onChange }: StartStepPro
   );
 }
 
-/**
- * Send explicit edits and any recorded marks shown, even if untouched. A mark cleared since
- * the screen loaded must not be filled back in by the present default (ACC-8, D-363).
- */
-function useAttendanceStartContribution(context: ClassroomContext, choices: StartChoices, enabled: boolean) {
+function useAttendanceStartContribution(context: ClassroomContext, choices: StartChoices, enabled: boolean, startDate: string) {
   const roster = useLessonRoster(enabled ? context.id : null, null);
   if (!enabled) return { input: {}, ready: true };
-  const students = roster.data?.students ?? [];
-  const attendance = students.flatMap((s) => {
-    const status = choices[s.id] ?? s.daily;
-    return status !== null
-      ? [{ studentId: s.id, status, expected: s.daily }]
-      : [];
-  });
-  return { input: { ...(attendance.length ? { attendance } : {}), othersPresent: true }, ready: !roster.isLoading };
+  return { input: startAttendanceInput(roster.data, choices, startDate), ready: !roster.isLoading };
 }
 
 export const attendanceStartStep = startStep<StartChoices>({

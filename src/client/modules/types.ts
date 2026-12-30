@@ -101,11 +101,13 @@ export interface GiveTab {
   Component: ComponentType<DashboardSlotProps>;
 }
 
-/** What a Start Lesson step may add to the one 'lesson.start' command (everything but the context). */
-export type StartLessonContribution = Partial<Omit<LessonCommandPayload<'lesson.start'>, 'contextId'>>;
+/** What a Start Lesson step may add to 'lesson.start' (the flow owns the context and date). */
+export type StartLessonContribution = Partial<Omit<LessonCommandPayload<'lesson.start'>, 'contextId' | 'localDate'>>;
 
 export interface StartStepProps<V> {
   context: ClassroomContext;
+  /** The same class-local day used to build and send the command. */
+  startDate: string;
   /** The step's value from the per-class start draft (kept when switching classes, LES-4). */
   value: V;
   onChange: (update: (v: V) => V) => void;
@@ -126,7 +128,7 @@ export interface StartStep<V = unknown> {
    * (the inputs of server start steps, S14b) is merged key by key, so two modules never overwrite
    * each other's part.
    */
-  useContribution?: (context: ClassroomContext, value: V, enabled: boolean) => { input: StartLessonContribution; ready: boolean };
+  useContribution?: (context: ClassroomContext, value: V, enabled: boolean, startDate: string) => { input: StartLessonContribution; ready: boolean };
   /**
    * Optional React hook (S26b, D-190): load what the step's screen shows, while the classroom shows
    * "no lesson" and before Start is pressed, so the step also works after an offline reload (its

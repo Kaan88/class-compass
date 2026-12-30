@@ -283,7 +283,7 @@ export const LessonCommands = {
   'lesson.start': z.object({
     contextId: Id,
     /**
-     * The class's local day the start screen was filled in on (AUDIT, D-190 offline start). A start
+     * The class's local day when Begin is pressed (AUDIT, D-190 offline start). A start
      * that reaches the server on a later day is refused (`START_STALE`): its attendance and duty ticks
      * belong to that day. Omitted by older clients = today, as before.
      */
@@ -291,7 +291,7 @@ export const LessonCommands = {
     /** A template id, DEFAULT_ROUTINE_ID, or omitted for the context default. */
     routineTemplateId: z.string().max(64).optional(),
     /**
-     * Explicit changes and unchanged non-present marks observed on the start screen (D-363).
+     * Explicit edits and unchanged same-day marks (including Present) observed on the start screen (D-363).
      * With an expected status, a colleague's newer record wins; equal status and expected values
      * carry an observation only. Older queued changes may omit expected. The HTTP body limit bounds
      * this array, rather than a separate limit that would be smaller than some class rosters.

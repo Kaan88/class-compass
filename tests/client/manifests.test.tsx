@@ -222,7 +222,7 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
     const values = { ...initialStartValues(), attendance: { 'stu-a': 'absent' } };
 
-    const on = renderHook(() => useStartContributions(allOn, values), { wrapper }).result.current;
+    const on = renderHook(() => useStartContributions(allOn, values, '2026-11-09'), { wrapper }).result.current;
     expect(on.ready).toBe(true);
     expect(on.input).toEqual({
       attendance: [
@@ -234,11 +234,11 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
       routineTemplateId: 'tpl-class',
     });
 
-    const picked = renderHook(() => useStartContributions(allOn, { ...values, routine: 'tpl-other' }), { wrapper }).result.current;
+    const picked = renderHook(() => useStartContributions(allOn, { ...values, routine: 'tpl-other' }, '2026-11-09'), { wrapper }).result.current;
     expect(picked.input.routineTemplateId).toBe('tpl-other');
 
     // A switched-off module adds nothing (its hook still runs, so the hook count never changes).
-    const off = renderHook(() => useStartContributions(ctx({ secretStudents: true }), values), { wrapper }).result.current;
+    const off = renderHook(() => useStartContributions(ctx({ secretStudents: true }), values, '2026-11-09'), { wrapper }).result.current;
     expect(off).toEqual({ input: {}, ready: true });
   });
 
@@ -259,12 +259,12 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
       showPanel: true,
     });
     const values = { ...initialStartValues(), assistant: { studentId: 'stu-a', ticks: { r1: true, r2: false } } };
-    const r = renderHook(() => useStartContributions(allOn, values), { wrapper }).result.current;
+    const r = renderHook(() => useStartContributions(allOn, values, '2026-11-09'), { wrapper }).result.current;
     expect(r.ready).toBe(true);
     expect(r.input.steps).toEqual({ assistant: { studentId: 'stu-a', check: ['r1'], uncheck: ['r2'] } });
     expect(r.input.othersPresent).toBe(true);
     // Nothing changed against what is recorded: no step input at all.
-    const same = renderHook(() => useStartContributions(allOn, { ...values, assistant: { studentId: 'stu-a', ticks: { r2: true } } }), { wrapper }).result.current;
+    const same = renderHook(() => useStartContributions(allOn, { ...values, assistant: { studentId: 'stu-a', ticks: { r2: true } } }, '2026-11-09'), { wrapper }).result.current;
     expect(same.input.steps).toBeUndefined();
   });
 
@@ -281,7 +281,7 @@ describe('classroom pieces come from the manifests (D-069): no module is hard-co
   it('Begin waits while the attendance roster is loading', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-    const r = renderHook(() => useStartContributions(ctx({ attendance: true }), initialStartValues()), { wrapper }).result.current;
+    const r = renderHook(() => useStartContributions(ctx({ attendance: true }), initialStartValues(), '2026-11-09'), { wrapper }).result.current;
     expect(r.ready).toBe(false);
   });
 });

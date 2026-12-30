@@ -71,9 +71,9 @@ export const initialStartValues = (): Record<string, unknown> => Object.fromEntr
  * step's `useContribution` with its initial value and its `useWarmup` (stable order and count), so a
  * lesson can be started after an offline reload of the classroom.
  */
-export function useStartWarmup(ctx: ClassroomContext) {
+export function useStartWarmup(ctx: ClassroomContext, startDate: string) {
   const values = initialStartValues();
-  useStartContributions(ctx, values);
+  useStartContributions(ctx, values, startDate);
   for (const s of allStartSteps()) s.useWarmup?.(ctx, enabled(ctx, s.module));
 }
 
@@ -81,13 +81,13 @@ export function useStartWarmup(ctx: ClassroomContext) {
  * Calls every registered start step's `useContribution` hook (stable order and count) and merges what
  * the enabled ones add to 'lesson.start'; `ready` is false while any enabled step is not ready.
  */
-export function useStartContributions(ctx: ClassroomContext, values: Readonly<Record<string, unknown>>): { input: StartLessonContribution; ready: boolean } {
+export function useStartContributions(ctx: ClassroomContext, values: Readonly<Record<string, unknown>>, startDate: string): { input: StartLessonContribution; ready: boolean } {
   let input: StartLessonContribution = {};
   let ready = true;
   for (const s of allStartSteps()) {
     if (!s.useContribution) continue;
     const on = enabled(ctx, s.module);
-    const r = s.useContribution(ctx, values[s.key], on);
+    const r = s.useContribution(ctx, values[s.key], on, startDate);
     if (!on) continue;
     // `steps` holds one entry per server start step: merged key by key (S14b), never replaced.
     const steps = input.steps || r.input.steps ? { ...input.steps, ...r.input.steps } : undefined;

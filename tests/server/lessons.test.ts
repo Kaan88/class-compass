@@ -4,6 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { v7 } from 'uuid';
+import { startAttendanceInput } from '../../src/client/modules/attendance/startAttendance.ts';
+import { localDate } from '../../src/domain/dates.ts';
 import { DEFAULT_ROUTINE_ID } from '../../src/domain/routines.ts';
 import type { Client } from '../helpers.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -79,6 +81,28 @@ describe('start and resume (LES-1, LES-2)', () => {
     expect(ro.students.map((x: any) => x.effective).sort()).toEqual(['absent', 'present', 'present', 'present']);
     // Classroom roster never carries notes.
     expect(JSON.stringify(ro)).not.toContain('note');
+  });
+
+  it("fills present with no conflicts from the client's cached previous-day roster (LES-1, ACC-8)", async () => {
+    const contextId = s.ctxA.id;
+    const statuses = ['present', 'absent', 'late', 'excused'];
+    for (const [i, { id }] of studentsA.entries()) {
+      await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/attendance`, { date: '2026-11-09', studentId: id, status: statuses[i] }));
+    }
+    const cached = await roster(s.teacherA, contextId);
+    expect(cached.localDate).toBe('2026-11-09');
+    expect(cached.students.map((k: { daily: string }) => k.daily).sort()).toEqual([...statuses].sort());
+    env.clock.advance(24 * 60 * 60 * 1000);
+    const date = localDate(env.clock.now(), 'Europe/Istanbul');
+    const payload = { ...startAttendanceInput(cached, {}, date), contextId, localDate: date };
+    const opId = v7();
+    const result = await cmd(s.teacherA, 'lesson.start', payload, { contextId, opId });
+    expect(result).toMatchObject({ ok: true, replayed: false, result: { started: true, lessonId: opId, attendanceKept: 0 } });
+    const today = await roster(s.teacherA, contextId, opId);
+    expect(today.localDate).toBe('2026-11-10');
+    expect(today.students.map((k: { daily: string }) => k.daily)).toEqual(Array(studentsA.length).fill('present'));
+    const replay = await cmd(s.teacherA, 'lesson.start', payload, { contextId, opId });
+    expect(replay).toMatchObject({ ok: true, replayed: true, result: result.result });
   });
 
   it('a second start (another opId) still records the attendance confirmed on its start screen (LES-1, UX-11, review fix)', async () => {

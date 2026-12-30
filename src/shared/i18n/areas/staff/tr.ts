@@ -553,6 +553,7 @@ export const tr = {
   'lesson.begin': 'Derse başla',
   'lesson.starting': 'Ders başlatılıyor… Sunucu onaylar onaylamaz başlar.',
   'lesson.startFailed': 'Ders başlatılamadı. Yukarıdaki “Kontrol gerekiyor” bölümüne bakın.',
+  'lesson.startDayChanged': 'Yeni bir gün başladı. Seçimleriniz duruyor. Derse başlamadan önce gözden geçirin.',
   // Çevrimdışı ders başlatma (S26b, D-190).
   'lesson.queued.title': 'Ders başlatma kaydedildi: {cls}',
   'lesson.queued.offline': 'Bağlantı yok. Ders başlatma bu cihazda kaydedildi; bağlantı gelir gelmez gönderilecek ve ders o zaman başlayacak.',

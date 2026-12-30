@@ -556,6 +556,7 @@ export const en = {
   'lesson.begin': 'Begin lesson',
   'lesson.starting': 'Starting the lesson… It begins as soon as the server confirms it.',
   'lesson.startFailed': 'The lesson could not be started. See “Needs attention” above.',
+  'lesson.startDayChanged': 'A new day has started. Your choices are still here. Review them before beginning the lesson.',
   // Offline lesson start (S26b, D-190).
   'lesson.queued.title': 'Lesson start saved: {cls}',
   'lesson.queued.offline': 'No connection. The start is saved on this device and is sent as soon as the connection returns; the lesson begins then.',
