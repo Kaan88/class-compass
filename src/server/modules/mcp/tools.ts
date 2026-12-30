@@ -583,7 +583,7 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
     B.pictureOffered(p.id, look) &&
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
   const idle = b.pictures.find((p) => p.id === 'mascot.idle');
-  const waiting = !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
+  const waiting = idle?.choice !== 'none' && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
   const eligible = offered.filter((p) => {
     if (waiting && B.needsIdleMascot(p.id)) return false;
     // Don't quote a prompt without a match instruction if this same request would add a reference.
@@ -622,7 +622,7 @@ const themeBuildMake = handTool({
       if (!(error instanceof AppError) || (error.details as { reason?: string } | undefined)?.reason !== 'BUILD_CHANGED') throw error;
       const b = await buildEndpoint(env, B.getThemeBuild, { id });
       if (b.maker !== maker) throw new AppError('CONFLICT', buildErrors.BUILD_MAKER_CHANGED, { reason: 'BUILD_MAKER_CHANGED' });
-      if (b.left.today !== left.today || b.left.month !== left.month || b.left.build !== left.build || B.picturesAvailable(b.left) < shown.length) {
+      if (B.picturesAvailable(b.left) < plan.pictures.length) {
         throw new AppError('CONFLICT', buildErrors.BUILD_LIMIT_CHANGED, { reason: 'BUILD_LIMIT_CHANGED' });
       }
       if (!shown.every((a) => b.pictures.some((p) => p.id === a.id && p.prompt === a.prompt && p.state === a.state &&

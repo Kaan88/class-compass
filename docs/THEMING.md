@@ -458,7 +458,9 @@ For administrators (S61, S62). When somebody asks for a **new** theme, this is m
 1. **Choose the base** by its pictures: scene, mascot and pattern stay as they are, so the idea has to suit them
    (harbour or beach → `deepsea`, space or travel → `explorer`, sport → `football` or `arena`, music → `popstage`,
    sweets or spring → `strawberry-milk`).
-2. **Start from its package:** `docs/examples/<key>.theme.json`, or **Export** on Admin → Themes. Every field is filled in.
+2. **For a recolour, start from the base's package:** `docs/examples/<key>.theme.json`, or **Export** on Admin → Themes.
+   Every field is filled in. For a new theme with its own pictures, use the new-theme recipe above and use the example
+   only to learn the format.
 3. **Change `key`, `name` and `description`** (English and Turkish). Never use the name of a real person or school.
 4. **Colours:** follow the order in "Palette and contrast". Keep the avatar, badge and undrawn tokens of the base.
 5. **Letters and shapes:** font and shadow presets, radii and borders. For a frame of its own set `outline`; without it
