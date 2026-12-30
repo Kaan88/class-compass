@@ -489,6 +489,8 @@ test('new points do not send the board back to its first page, also when there i
   const mark = place.getByTestId('board-page');
   const shown = () => place.locator('[data-shown="yes"] .cc-board__name').allTextContents();
   await expect(mark).toHaveText('1 / 4');
+  // A screen reader reaches every name at once, not only the page on the screen (roles leave out what is hidden from it).
+  await expect(place.getByRole('listitem')).toHaveCount(16);
   // 36 s: the last page. New points come in at 40 s, when the board asks again.
   await board.clock.runFor(36_000);
   await expect(mark).toHaveText('4 / 4');

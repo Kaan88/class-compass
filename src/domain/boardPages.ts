@@ -61,7 +61,7 @@ export const namesPerPage = (shape: BoardShape, panel: boolean): number => (pane
 
 /**
  * The class totals as pages of large tiles: at most two rows (three on an upright screen), fewer tiles in a row when
- * the class names are long. Names over 15 characters may take two lines (`wrap`), so there are fewer rows, and one
+ * the class names are long. Names over 15 characters may take two or three lines (`wrap`), so there are fewer rows, and one
  * tile in a row on a phone. `columns` is the same on every page, so a tile keeps its size.
  */
 export function classPages<T extends { name: string }>(classes: readonly T[], shape: BoardShape): { pages: T[][]; columns: number; rows: number; long: boolean; wrap: boolean } {

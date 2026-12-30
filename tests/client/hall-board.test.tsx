@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The hall board drawn with data (D-365): its decorations at each level, its page of a shared place while the podium
- * changes, and every name in reach of a screen reader. Fictional pupils and picture addresses only.
+ * The hall board drawn with data (D-365): its decorations at each level, and its page of a shared place while the
+ * podium changes. Fictional pupils and picture addresses only.
  */
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,7 +71,7 @@ describe('the hall board (D-365)', () => {
     const place = () => screen.getByTestId('board-place-1');
     const shown = () => [...place().querySelectorAll('[data-shown="yes"] .cc-board__name')].map((n) => n.textContent);
     const mark = () => place().querySelector('[data-testid="board-page"]')!.textContent;
-    await act(async () => vi.advanceTimersByTimeAsync(3 * BOARD_PAGE_MS));
+    await act(async () => vi.advanceTimersByTimeAsync(7 * BOARD_PAGE_MS));
     expect(mark()).toBe('4 / 4');
     expect(shown()).toEqual(['Pupil 13', 'Pupil 14', 'Pupil 15', 'Pupil 16']);
     data = boardOf(17, '2');
@@ -81,11 +81,5 @@ describe('the hall board (D-365)', () => {
     expect(shown()).toEqual(['Pupil 12', 'Pupil 13', 'Pupil 14']);
     await act(async () => vi.advanceTimersByTimeAsync(BOARD_PAGE_MS));
     expect(shown()).toEqual(['Pupil 15', 'Pupil 16', 'Pupil 17']);
-  });
-
-  it('every tied name is in reach of a screen reader, not only the page on the screen', async () => {
-    data = boardOf(16);
-    await show('calm');
-    expect(screen.getAllByRole('listitem').filter((li) => li.matches('.cc-board__student'))).toHaveLength(17);
   });
 });

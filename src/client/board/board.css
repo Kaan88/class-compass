@@ -712,7 +712,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   font-size: calc(1em * var(--cc-fit));
   white-space: nowrap;
 }
-/* Class names of more than 15 characters take two lines in fewer, higher tiles. */
+/* Class names of more than 15 characters take two or three lines in fewer, higher tiles. */
 .cc-board:not([data-shape='phone']) .cc-board__classes[data-wrap] .cc-board__tile-name {
   white-space: normal;
   text-wrap: balance;
