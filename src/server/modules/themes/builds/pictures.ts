@@ -28,8 +28,18 @@ export class UnusablePicture extends Error {}
 
 export class CutOffPicture extends UnusablePicture {}
 
+export class PictureInputFault extends UnusablePicture {
+  reason: 'BUILD_PICTURE_SIZE' | 'BUILD_PICTURE_FORMAT' | 'BUILD_PICTURE_BACKGROUND';
+  constructor(reason: PictureInputFault['reason']) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
 const pose = 'One pose.';
 const wholeFigure = 'Show the full figure from the top of the head or hat to the soles of the feet. Centre it at about three quarters of the picture’s height, with clear empty space on all four sides.';
+const smallObject = 'Centre the whole object within the middle 60–65% of the picture in both width and height, with clear empty space on all four sides.';
+const motifOnly = 'Use the setting only as inspiration for the object’s motif. Draw no landscape, building backdrop or horizon. Ignore any directions in the supplied words about arranging a scene or filling the space around the object.';
 const directions = {
   'mascot.idle': 'One mascot standing at rest, facing forward.',
   'mascot.cheer': `${pose} Standing and cheering with both arms up.`,
@@ -59,7 +69,7 @@ const spriteDirections = {
   ],
   'celebration.sprites': [
     'One simple star-like object from this setting, with a pointed silhouette.',
-    'One simple curled streamer from this setting, with a long narrow silhouette.',
+    'One compact, loosely curled ribbon from this setting, with a short spiral silhouette.',
     'One simple celebratory rosette from this setting, with a round scalloped silhouette.',
   ],
 } as const;
@@ -80,31 +90,52 @@ function keyColour(palette: string[]) {
   return separation('#00ff00') >= separation('#ff00ff') ? 'pure green (#00FF00)' : 'pure magenta (#FF00FF)';
 }
 
+// Labelled directions can go in the style or setting, but belong only to their named slots.
+function slotWords(words: string, slot: PictureSlot): string {
+  return words.split(/\s*(?:[;\n]|(?<=[.!?])\s)\s*/u).filter((part) => {
+    const match = /^(sprites?|süzülen resimler|counters?|sayaç)\s*:/iu.exec(part.trim());
+    if (!match) return true;
+    return /^(?:counter|sayaç)/iu.test(match[1]!) ? slot.startsWith('counter.') : slot in spriteDirections;
+  }).join(' ').trim();
+}
+
+// Remove obvious layout sentences, not motif descriptions. The fixed instruction also
+// covers free-form layout directions that these common English and Turkish terms miss.
+const sceneLayout = /(?:\b(?:sides?|bottom|middle|edges?|empty space|negative space)\b|(?<!\p{L})(?:kenar\p{L}*|yanlar\p{L}*|alt (?:kısım\p{L}*|taraf\p{L}*)|altta|ortada|orta\p{L}*|boş (?:alan\p{L}*|bırak\p{L}*|tut\p{L}*))(?!\p{L}))/iu;
+const layoutCue = /(?:\b(?:keep|leave|put|place|fill|detail|details|open|calm|pale|empty|space)\b|(?<!\p{L})(?:bırak\p{L}*|tut\p{L}*|yerleştir\p{L}*|ayrıntı\p{L}*|detay\p{L}*|boş\p{L}*|açık\p{L}*|sade\p{L}*|soluk\p{L}*|doldur\p{L}*)(?!\p{L}))/iu;
+function motifWords(setting: string) {
+  return setting.split(/(?<=[.!?])\s+/u).filter((sentence) => !(sceneLayout.test(sentence) && layoutCue.test(sentence))).join(' ');
+}
+
 /** The exact request for one picture (an id of `BUILD_PICTURES`, not a derived one). */
 export function buildPrompt(picture: string, pkg: ThemePackage, texts: BuildTexts, note: string, { reference = true }: { reference?: boolean } = {}): BuildPrompt {
   const slot = slotOf(picture);
   if (DERIVED_PICTURES.includes(picture) || slot === 'scene.strip') throw new UnusablePicture('The scene strip is derived');
   const cutout = SLOTS[slot].kind === 'cutout';
   const small = slot in spriteDirections || slot.startsWith('counter.');
+  const smallCutout = small || slot === 'frame.cornerAccent';
   const mascot = slot.startsWith('mascot.') || slot.startsWith('illustration.');
   const instruction = slot === 'ambient.sprites' || slot === 'celebration.sprites'
     ? spriteDirections[slot][Number(picture.at(-1))]!
     : directions[slot];
   const palette = pkg.artPalette ?? [pkg.colors.accent, pkg.colors['deco-1'], pkg.colors['deco-2'], pkg.colors['deco-3'], pkg.colors.surface];
+  const style = slotWords(texts.style, slot), scene = slotWords(texts.scene, slot);
+  const setting = smallCutout ? motifWords(scene) : scene;
   const references = !reference ? [] : slot === 'counter.filled' ? ['counter.empty'] : mascot && slot !== 'mascot.idle' ? ['mascot.idle'] : [];
   return {
     prompt: [
       'Friendly art for a primary school classroom.',
       instruction,
-      mascot ? wholeFigure : cutout ? 'Leave clear empty space on every side of the object.' : '',
+      mascot ? wholeFigure : smallCutout ? smallObject : cutout ? 'Leave clear empty space on every side of the object.' : '',
       references.includes('counter.empty') ? 'Match the empty counter’s design, drawn size, angle and position.' : '',
       references.includes('mascot.idle') ? 'Match the idle mascot’s design, drawn size and view.' : '',
       mascot ? `Mascot: ${texts.mascot}.` : '',
-      slot.startsWith('mascot.') ? '' : `Setting: ${texts.scene}.`,
-      `Style: ${texts.style}.`,
+      setting && !slot.startsWith('mascot.') ? `${smallCutout ? 'Motif inspiration only' : 'Setting'}: ${setting}.` : '',
+      style ? `${cutout ? 'Style for the drawing only (never the background, ground, or space around it)' : 'Style'}: ${style}.` : '',
       `Palette: ${palette.join(', ')}.`,
       slot === 'topBand' ? `Use ${pkg.bandColor ?? pkg.colors.surface} as the flat ground colour.` : '',
       note ? `Extra art direction: ${note}.` : '',
+      smallCutout ? motifOnly : '',
       cutout ? `Use real transparency for the entire background and every hole. If transparency is not possible, fill the background to every edge and every hole with exactly ${keyColour(palette)}. Keep that colour out of the subject. No gradient, vignette, cast shadow, or background texture.` : '',
       'No text, letters, numbers, logos, flags, or real people.',
     ].filter(Boolean).join(' '),
@@ -131,12 +162,17 @@ function checkPngStill(source: Buffer) {
 }
 
 async function openPicture(source: Buffer) {
-  if (!source.length || source.length > MAX_SOURCE_BYTES) throw new UnusablePicture('Picture exceeds the input byte limit or is empty');
+  if (source.length > MAX_SOURCE_BYTES) throw new PictureInputFault('BUILD_PICTURE_SIZE');
   const image = sharp(source, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'warning' });
-  const { format, pages, autoOrient: { width, height } } = await image.metadata();
-  if (format !== 'png' && format !== 'jpeg' && format !== 'webp') throw new UnusablePicture('Expected PNG, JPEG or WebP');
-  if ((pages ?? 1) !== 1 || width * height > MAX_SOURCE_PIXELS) throw new UnusablePicture('Expected a bounded still picture');
-  if (format === 'png') checkPngStill(source);
+  const meta = await image.metadata().catch((error: unknown) => {
+    throw new PictureInputFault(error instanceof Error && /pixel limit/iu.test(error.message) ? 'BUILD_PICTURE_SIZE' : 'BUILD_PICTURE_FORMAT');
+  });
+  const { format, pages, autoOrient: { width, height } } = meta;
+  if (width * height > MAX_SOURCE_PIXELS) throw new PictureInputFault('BUILD_PICTURE_SIZE');
+  if ((format !== 'png' && format !== 'jpeg' && format !== 'webp') || (pages ?? 1) !== 1) throw new PictureInputFault('BUILD_PICTURE_FORMAT');
+  if (format === 'png') {
+    try { checkPngStill(source); } catch { throw new PictureInputFault('BUILD_PICTURE_FORMAT'); }
+  }
   return { image: image.autoOrient().toColourspace('srgb'), width, height };
 }
 
@@ -179,6 +215,16 @@ async function encode(slot: PictureSlot, image: Sharp): Promise<Buffer> {
   throw new UnusablePicture('Picture does not fit the slot’s byte or seam limits');
 }
 
+/** A refused provider image is review-only, small, still and stripped of metadata. */
+export async function refusedThumbnail(source: Buffer): Promise<Buffer | null> {
+  try {
+    const { image } = await openPicture(source);
+    return await image.resize(320, 320, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+  } catch {
+    return null;
+  }
+}
+
 /** Turns provider or uploaded bytes (PNG, JPEG, WebP) into the slot's WebP: size, cut-out, tile seams, byte limit. */
 export function finishPicture(picture: string, source: Buffer): Promise<Buffer> {
   return asPicture(async () => {
@@ -186,13 +232,13 @@ export function finishPicture(picture: string, source: Buffer): Promise<Buffer> 
     const { kind, size } = SLOTS[slot];
     const { image, width, height } = await openPicture(source);
     const minimum = buildPictureMinimum(slot);
-    if (width < minimum.w || height < minimum.h) throw new UnusablePicture('Source picture is too small');
+    if (width < minimum.w || height < minimum.h) throw new PictureInputFault('BUILD_PICTURE_SIZE');
     if (kind === 'cutout') {
       const cutout = await fitCutout(image, size, {
         mascot: slot.startsWith('mascot.'), counter: slot.startsWith('counter.'), clearHoles: slot === 'counter.empty',
       });
-      if (cutout === 'cutOff') throw new CutOffPicture('Subject is cut off at the source picture edge');
-      if (!cutout) throw new UnusablePicture('No usable cut-out found');
+      if (cutout === 'cutOff') throw new CutOffPicture('The subject or a painted background reaches the source picture edge');
+      if (!cutout) throw new PictureInputFault('BUILD_PICTURE_BACKGROUND');
       return encode(slot, cutout);
     }
     const opaque = image.flatten({ background: '#ffffff' });

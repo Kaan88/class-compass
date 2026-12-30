@@ -81,6 +81,17 @@ describe('THM-10 picture prompts', () => {
     expect(prompt).not.toContain(other);
   });
 
+  it('limits cut-out style to the drawing and routes labelled wishes to the relevant slots only', () => {
+    const look = { ...texts, style: 'bold shapes on paper; Sprites: little blue leaves; Counter: wooden rings' };
+    const mascot = buildPrompt('mascot.idle', pkg, look, '').prompt;
+    expect(mascot).toContain('Style for the drawing only (never the background');
+    expect(mascot).not.toContain('little blue leaves');
+    expect(mascot).not.toContain('wooden rings');
+    expect(buildPrompt('ambient.sprites.0', pkg, look, '').prompt).toContain('little blue leaves');
+    expect(buildPrompt('counter.filled', pkg, look, '').prompt).toContain('wooden rings');
+    expect(buildPrompt('scene.back', pkg, look, '').prompt).not.toMatch(/little blue leaves|wooden rings/u);
+  });
+
   it('uses distinct prompts for the sprites and will not request the derived strip', () => {
     for (const list of ['ambient.sprites', 'celebration.sprites']) {
       const sprites = fromProvider.filter((id) => id.startsWith(list)).map((id) => buildPrompt(id, pkg, texts, ''));
@@ -257,7 +268,7 @@ describe('THM-10 picture finishing', () => {
     const request = finishPicture(subject === 'ring' ? 'counter.empty' : 'mascot.idle', source);
     // Neutral illumination changes are not reliably distinguishable from paint; do not keep their halos.
     if (ground.name === 'white' && (subject === 'vignette' || subject === 'soft shadow')) {
-      await expect(request).rejects.toMatchObject({ constructor: UnusablePicture });
+      await expect(request).rejects.toMatchObject({ reason: 'BUILD_PICTURE_BACKGROUND' });
       cutoutSheet.set(label, { bytes: source, rejected: true });
       return;
     }
@@ -306,7 +317,7 @@ describe('THM-10 picture finishing', () => {
     const stripes = Array.from({ length: 26 }, (_, i) => `<rect x="${32 + i * 17}" y="32" width="6" height="448" fill="#e2e2e2"/>`).join('');
     const source = await sharp(svg(512, 512, `<rect width="512" height="512" fill="white"/>${stripes}
       <circle cx="256" cy="256" r="95" fill="#aa4836"/>`)).png().toBuffer();
-    await expect(finishPicture('mascot.idle', source)).rejects.toMatchObject({ constructor: UnusablePicture });
+    await expect(finishPicture('mascot.idle', source)).rejects.toMatchObject({ reason: 'BUILD_PICTURE_BACKGROUND' });
   });
 
   it.each(['mascot.idle', 'illustration.lockScreen', 'ambient.sprites.0', 'celebration.sprites.0', 'counter.empty', 'frame.cornerAccent'])(
