@@ -99,6 +99,7 @@ export function pictureTestText(t: T, model: string, r: C.AiPictureTestResult): 
     return r.image ? t('aiConn.pictureTestReferenceNotTried', { model, reason }) : t('aiConn.pictureTestNotRun', { model, reason });
   }
   const reason = r.failure ? t(`aiConn.failure.${r.failure}` as const) : '';
+  if (r.image && r.failure === 'OVER_BUDGET') return t('aiConn.pictureTestReferenceNotTried', { model, reason });
   if (r.image && r.imageReference) return t('aiConn.pictureTestOk', { model });
   if (r.image) return t('aiConn.pictureTestNoReference', { model, reason });
   return t('aiConn.pictureTestFailed', { model, reason });

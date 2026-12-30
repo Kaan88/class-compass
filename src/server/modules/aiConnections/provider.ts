@@ -91,8 +91,8 @@ async function chatgptAccessToken(deps: AppDeps, row: ConnectionRow): Promise<st
   // discarded, never written to the deleted row and never used (like `finishOAuth`).
   const written = deps.db
     .update(aiConnections)
-    .set({ secretCipher: sealChatgptTokens(deps, row.id, next), updatedAt: deps.now() })
-    .where(and(eq(aiConnections.id, row.id), isNull(aiConnections.deletedAt)))
+    .set({ secretCipher: sealChatgptTokens(deps, row.id, next) })
+    .where(and(eq(aiConnections.id, row.id), isNull(aiConnections.deletedAt), eq(aiConnections.secretCipher, row.secretCipher!)))
     .returning({ id: aiConnections.id })
     .get();
   if (!written) throw new AiCallError('NEEDS_KEY');
@@ -168,6 +168,8 @@ export interface ChatRequest {
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_TOTAL_TIMEOUT_MS`): the Test button keeps it short. */
   timeoutMs?: number;
+  /** Connection tests recheck after any token refresh and before dispatch. */
+  beforeSend?: () => void;
 }
 
 /**
@@ -182,6 +184,7 @@ export async function* streamChat(deps: AppDeps, req: ChatRequest): AsyncGenerat
     // No chat request was made (no key, an address refused, a token refresh that failed).
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
+  req.beforeSend?.();
   yield* ADAPTERS[WIRE_FORMAT[req.connection.type]]({ target, model: req.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, effort: req.effort, signal: req.signal, timeoutMs: req.timeoutMs });
 }
 
@@ -212,6 +215,7 @@ export interface PictureRequest {
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_IMAGE_TIMEOUT_MS`): the picture test keeps it short. */
   timeoutMs?: number;
+  beforeSend?: () => void;
 }
 
 /**
@@ -233,6 +237,7 @@ export async function generateImage(deps: AppDeps, req: PictureRequest): Promise
     // No picture request was made (no key, an address refused, a token refresh that failed).
     throw e instanceof AiCallError ? new AiCallError(e.failure, e.httpStatus, false, e.detail) : e;
   }
+  req.beforeSend?.();
   return adapter({
     target,
     model: req.model,

@@ -358,6 +358,23 @@ describe('THM-9: Test picture generation (school connections that make pictures,
     }
   });
 
+  it('Test pictures does not send a reference after the first reply uses up the token budget (THM-9)', async () => {
+    const id = await school('openai', ['gpt-image-1']);
+    const url = `/api/admin/ai-connections/${id}`;
+    try {
+      await ok(s.admin.patch(url, { monthlyTokenBudget: 1 }));
+      const before = fake.requests.length;
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({
+        ok: true, image: true, imageReference: false, failure: 'OVER_BUDGET', connectionChanged: false,
+      });
+      expect(fake.requests.length - before).toBe(1);
+      expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(1);
+      expect(rowOf(id).modelsJson[0]).toMatchObject({ image: true, imageReference: null });
+    } finally {
+      await ok(s.admin.del(url));
+    }
+  });
+
   it('a new address or a new key clears the picture marks: the model must pass Test picture generation again (THM-9)', async () => {
     const id = await school('openaiCompatible', ['gpt-image-1']);
     recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
@@ -387,10 +404,11 @@ describe('THM-9: Test picture generation (school connections that make pictures,
     ['a new key', () => ({ apiKey: FAKE_KEYS.compatible })],
     ['a new address', () => ({ baseUrl: `${base}/v2`, apiKey: FAKE_KEYS.compatible })],
     ['a removed key', () => ({ removeSecret: true })],
-  ])('%s saved while Test picture generation runs: the old test does not bring the marks back (D-344)', async (_what, change) => {
+  ])('%s saved while Test picture generation runs: the old test does not bring the marks back or send a reference (D-344)', async (_what, change) => {
     const id = await school('openaiCompatible', ['gpt-image-1']);
     recordImageTest(env.db, rowOf(id), 'gpt-image-1', { image: true, imageReference: true }, env.clock.now());
     let saved = 0;
+    const before = fake.requests.length;
     fake.override = (r, res) => {
       if (!r.path.endsWith('/images/generations')) return false;
       fake.override = null;
@@ -406,7 +424,32 @@ describe('THM-9: Test picture generation (school connections that make pictures,
       fake.override = null;
     }
     expect(saved).toBe(200);
+    expect(fake.requests.length - before).toBe(1);
+    expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(1);
     expect(rowOf(id).modelsJson[0]).toMatchObject({ image: null, imageReference: null, imageTestedAt: null });
+  });
+
+  it.each(['pause', 'delete'] as const)('Test pictures sends and counts only the first request if an administrator chooses %s during it (THM-9)', async (change) => {
+    const id = await school('openaiCompatible', ['gpt-image-1']);
+    const url = `/api/admin/ai-connections/${id}`;
+    const before = fake.requests.length;
+    let saved: Promise<unknown> | undefined;
+    fake.override = (r, res) => {
+      if (!r.path.endsWith('/images/generations')) return false;
+      saved = ok(change === 'pause' ? s.admin.patch(url, { enabled: false }) : s.admin.del(url));
+      void saved.then(() => fake.answer(r, res), () => res.writeHead(500).end());
+      return true;
+    };
+    try {
+      expect(await testPictures(ctxOf(s.adminUser.id), rowOf(id), 'gpt-image-1')).toMatchObject({ ok: false, image: true, imageReference: false, connectionChanged: true });
+      await saved;
+      expect(fake.requests.length - before).toBe(1);
+      expect(usageOf(env.deps, id, s.adminUser.id).monthImages).toBe(1);
+      expect(rowOf(id).modelsJson[0]!.imageTestedAt ?? null).toBeNull();
+    } finally {
+      fake.override = null;
+      if (rowOf(id).deletedAt === null) await ok(s.admin.del(url));
+    }
   });
 
   it('D-229: a name in any quoting style (or none) in a refusal never reaches the error the log is made from', async () => {

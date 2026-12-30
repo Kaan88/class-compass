@@ -37,8 +37,8 @@ import { AppError, invalid } from '../../lib/errors.ts';
 import type { ChatEvent, GeneratedImage, ImageInput, StopReason, ToolDefinition } from './adapters/types.ts';
 import { EFFORT_PROBE_MAX_TOKENS, findEfforts, type FoundEfforts } from './effort.ts';
 import { AiCallError, type AiErrorDetail } from './http.ts';
-import { generateImage, makesPictures, streamChat, type ConnectionRow } from './provider.ts';
-import { assertTeachersAllowed, connectionSettings, mayHaveCharged, recordEfforts, recordImageTest, recordTest, recordTokens, refundPictures, reservePicturesOn, statusOf } from './service.ts';
+import { generateImage, makesPictures, streamChat, type ChatRequest, type ConnectionRow } from './provider.ts';
+import { assertTeachersAllowed, connectionSettings, currentTestConnection, mayHaveCharged, recordEfforts, recordImageTest, recordTest, recordTokens, refundPictures, reservePicturesOn, statusOf } from './service.ts';
 
 /** The output cap of each test request: room for a reasoning model's hidden thinking (see above). */
 export const TEST_MAX_TOKENS = 4096;
@@ -122,12 +122,27 @@ export function colourSquare(colour: VisionColour): Promise<ImageInput> {
   return p;
 }
 
+const STATUS_FAILURE = { notAvailable: 'NOT_AVAILABLE', needsKey: 'NEEDS_KEY', paused: 'PAUSED', overBudget: 'OVER_BUDGET' } as const;
+
+class TestStopped extends AiCallError {}
+
+/** Reload between provider requests, including between probes and after any awaited preparation. */
+function readyForTest(ctx: RequestContext, row: ConnectionRow, model: string): ConnectionRow {
+  const fresh = currentTestConnection(ctx.db, row, model);
+  if (!fresh || (fresh.ownerUserId !== null && !connectionSettings(ctx.db).teacherConnectionsAllowed)) throw new TestStopped('NOT_AVAILABLE', null, false);
+  const status = statusOf(ctx, fresh);
+  if (status !== 'ready') throw new TestStopped(STATUS_FAILURE[status], null, false);
+  return fresh;
+}
+
+type TestChat = (request: Omit<ChatRequest, 'connection' | 'model'>) => AsyncGenerator<ChatEvent>;
+
 /** Asks the model the colour of a square of a random colour; true when it names that colour. Any failure is false (a model without picture input refuses the request). */
-async function probeVision(ctx: RequestContext, row: ConnectionRow, model: string, timeoutMs: number, record: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<boolean> {
+async function probeVision(send: TestChat, timeoutMs: number, record: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<boolean> {
   const names = Object.keys(VISION_COLOURS) as VisionColour[];
   const colour = names[crypto.randomInt(names.length)]!;
   try {
-    const r = await collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: VISION_QUESTION, images: [await colourSquare(colour)] }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
+    const r = await collect(send({ system: SYSTEM, messages: [{ role: 'user', content: VISION_QUESTION, images: [await colourSquare(colour)] }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
     return namesColour(r.text, colour);
   } catch {
     return false;
@@ -142,12 +157,9 @@ export async function testConnection(ctx: RequestContext, row: ConnectionRow, mo
   const started = performance.now();
   const status = statusOf(ctx, row);
   const done = (r: Omit<z.infer<typeof AiTestResult>, 'ms' | 'vision'> & { vision?: boolean }) => ({ ...r, vision: r.vision ?? false, ms: Math.round(performance.now() - started) });
-  if (status === 'notAvailable') return done({ ok: false, text: false, tools: false, failure: 'NOT_AVAILABLE', httpStatus: null });
-  if (status === 'needsKey') return done({ ok: false, text: false, tools: false, failure: 'NEEDS_KEY', httpStatus: null });
-  // A paused connection (perhaps a key suspected to have leaked) and a used-up budget send nothing,
-  // like a chat message (`connectionForUse`); security review of D-179.
-  if (status === 'paused') return done({ ok: false, text: false, tools: false, failure: 'PAUSED', httpStatus: null });
-  if (status === 'overBudget') return done({ ok: false, text: false, tools: false, failure: 'OVER_BUDGET', httpStatus: null });
+  if (status !== 'ready') return done({ ok: false, text: false, tools: false, failure: STATUS_FAILURE[status], httpStatus: null });
+  const check = () => readyForTest(ctx, row, model);
+  const send: TestChat = (request) => streamChat(ctx, { ...request, connection: check(), model, beforeSend: check });
   let text = false;
   let tools = false;
   let failure: AiFailure | null = null;
@@ -157,37 +169,44 @@ export async function testConnection(ctx: RequestContext, row: ConnectionRow, mo
   let vision: Promise<boolean> = Promise.resolve(false);
   // The thinking levels likewise (D-358).
   let efforts: Promise<FoundEfforts | null> = Promise.resolve(null);
+  const storeResult = async (tools: boolean, sees: boolean) => {
+    const found = await efforts;
+    if (!recordTest(ctx.db, row, model, { text, tools, vision: sees }, ctx.now())) return false;
+    recordEfforts(ctx.db, row, model, found);
+    return true;
+  };
   try {
-    const a = await collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: `Reply with the single word: ${AI_TEST_WORD}` }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
+    const a = await collect(send({ system: SYSTEM, messages: [{ role: 'user', content: `Reply with the single word: ${AI_TEST_WORD}` }], tools: [], maxTokens: TEST_MAX_TOKENS, timeoutMs }), record);
     text = a.text.trim().length > 0;
     if (!text && a.stop === 'length') failure = 'OUT_OF_TOKENS';
+    const fresh = check();
     if (text) {
-      vision = probeVision(ctx, row, model, timeoutMs, record);
+      vision = probeVision(send, timeoutMs, record);
       efforts = findEfforts(
         ctx,
-        row,
+        fresh,
         model,
-        (effort, ms) => collect(streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: TOOL_QUESTION }], tools: [TEST_TOOL], maxTokens: EFFORT_PROBE_MAX_TOKENS, effort, timeoutMs: ms }), record),
+        (effort, ms) => collect(send({ system: SYSTEM, messages: [{ role: 'user', content: TOOL_QUESTION }], tools: [TEST_TOOL], maxTokens: EFFORT_PROBE_MAX_TOKENS, effort, timeoutMs: ms }), record),
         timeoutMs,
+        check,
       );
     }
     const b = await collect(
-      streamChat(ctx, { connection: row, model, system: SYSTEM, messages: [{ role: 'user', content: TOOL_QUESTION }], tools: [TEST_TOOL], maxTokens: TEST_MAX_TOKENS, timeoutMs }),
+      send({ system: SYSTEM, messages: [{ role: 'user', content: TOOL_QUESTION }], tools: [TEST_TOOL], maxTokens: TEST_MAX_TOKENS, timeoutMs }),
       record,
     );
     tools = b.calls.some((c) => c.name === AI_TEST_TOOL && typeof c.arguments.word === 'string');
     if (!tools && !b.calls.length && b.stop === 'length') failure ??= 'OUT_OF_TOKENS';
     const sees = await vision;
-    recordTest(ctx.db, row, model, { text, tools, vision: sees }, ctx.now());
-    recordEfforts(ctx.db, row, model, await efforts);
-    return done({ ok: text && tools, text, tools, vision: sees, failure, httpStatus: null });
+    const stored = await storeResult(tools, sees);
+    return done({ ok: stored && text && tools, text, tools, vision: sees, failure: stored ? failure : 'NOT_AVAILABLE', httpStatus: null });
   } catch (e) {
     if (!(e instanceof AiCallError)) throw e;
     // When the text request worked, the failure is the tool request's (a server without tool support
     // often answers 400 to a request with `tools`): `text` stays true so the page can say so.
     const sees = await vision;
-    recordTest(ctx.db, row, model, { text, tools: false, vision: sees }, ctx.now());
-    recordEfforts(ctx.db, row, model, await efforts);
+    if (e instanceof TestStopped) await efforts;
+    else await storeResult(false, sees);
     return done({ ok: false, text, tools: false, vision: sees, failure: e.failure, httpStatus: e.httpStatus });
   }
 }
@@ -234,11 +253,9 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
   const started = performance.now();
   const done = (r: Omit<z.infer<typeof AiPictureTestResult>, 'ms' | 'ok' | 'pictureLimit' | 'connectionChanged'> & { pictureLimit?: PictureLimit | null }, stored = true) => ({ ...r, pictureLimit: r.pictureLimit ?? null, connectionChanged: !stored, ok: r.image && stored, ms: Math.round(performance.now() - started) });
   const status = statusOf(ctx, row);
-  if (status === 'notAvailable') return done({ image: false, imageReference: false, failure: 'NOT_AVAILABLE', httpStatus: null });
-  if (status === 'needsKey') return done({ image: false, imageReference: false, failure: 'NEEDS_KEY', httpStatus: null });
-  if (status === 'paused') return done({ image: false, imageReference: false, failure: 'PAUSED', httpStatus: null });
-  if (status === 'overBudget') return done({ image: false, imageReference: false, failure: 'OVER_BUDGET', httpStatus: null });
+  if (status !== 'ready') return done({ image: false, imageReference: false, failure: STATUS_FAILURE[status], httpStatus: null });
   const timeoutMs = ctx.aiTestTimeoutMs ?? TEST_IMAGE_TIMEOUT_MS;
+  const check = () => readyForTest(ctx, row, model);
   /** Counts one picture (the local day it was counted on), or says which picture budget is used up (nothing is sent then). */
   const reserve = (): { day: string } | { limit: PictureLimit } => {
     try {
@@ -252,7 +269,7 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
   const attempt = async (step: PictureTestFailure['step'], day: string, prompt: string, references: ImageInput[]): Promise<GeneratedImage | AiCallError> => {
     const t0 = performance.now();
     try {
-      const img = await generateImage(ctx, { connection: row, model, prompt, shape: 'square', quality: 'low', references, timeoutMs });
+      const img = await generateImage(ctx, { connection: row, model, prompt, shape: 'square', quality: 'low', references, timeoutMs, beforeSend: check });
       if (img.inputTokens !== null || img.outputTokens !== null) recordTokens(ctx, row.id, user.id, { inputTokens: img.inputTokens ?? 0, outputTokens: img.outputTokens ?? 0 });
       if (await decodes(img)) return img;
       throw new AiCallError('BAD_RESPONSE', null, true, 'NOT_AN_IMAGE');
@@ -272,12 +289,23 @@ export async function testPictures(ctx: RequestContext, row: ConnectionRow, mode
   }
   // The second picture uses the first as its reference: no other picture is ever sent by the test.
   // A budget that stops the reference request says nothing about the model: the earlier mark stays.
+  const stopped = (e: TestStopped) => {
+    const stored = recordImageTest(ctx.db, row, model, { image: true }, ctx.now());
+    return done({ image: true, imageReference: false, failure: e.failure, httpStatus: null }, stored);
+  };
+  try {
+    check();
+  } catch (e) {
+    if (!(e instanceof TestStopped)) throw e;
+    return stopped(e);
+  }
   const r2 = reserve();
   if ('limit' in r2) {
     const stored = recordImageTest(ctx.db, row, model, { image: true }, ctx.now());
     return done({ image: true, imageReference: false, failure: null, httpStatus: null, pictureLimit: r2.limit }, stored);
   }
   const second = await attempt('reference', r2.day, TEST_REFERENCE_PROMPT, [{ mimeType: first.mimeType, bytes: first.bytes }]);
+  if (second instanceof TestStopped) return stopped(second);
   const imageReference = !(second instanceof AiCallError);
   const stored = recordImageTest(ctx.db, row, model, { image: true, imageReference }, ctx.now());
   // A model that takes no reference pictures at all (Imagen) is not a failure of the connection: nothing was sent.

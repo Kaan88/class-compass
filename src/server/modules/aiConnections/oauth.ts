@@ -117,7 +117,7 @@ export async function finishOAuth(ctx: RequestContext, input: { state: string; c
     const cleared = models ? withoutPictureMarks(models) : null;
     const done = ctx.db
       .update(aiConnections)
-      .set({ secretCipher: sealed, secretSetAt: now, secretSource: 'oauth', updatedAt: now, ...(cleared ? { modelsJson: cleared } : {}) })
+      .set({ secretCipher: sealed, secretSetAt: now, secretSource: 'oauth', updatedAt: sql`max(${now}, ${aiConnections.updatedAt} + 1)`, ...(cleared ? { modelsJson: cleared } : {}) })
       .where(and(eq(aiConnections.id, row.id), isNull(aiConnections.deletedAt)))
       .returning({ id: aiConnections.id })
       .get();

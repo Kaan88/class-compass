@@ -447,15 +447,17 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     expect(pictureTestText(en as never, 'm', { ...r, failure: 'PROVIDER_ERROR', httpStatus: 400 })).toBe('m: makes pictures, but not from a reference picture. The provider answered with an error.');
     expect(pictureTestText(en as never, 'm', { ...r, ok: false, image: false, failure: 'BLOCKED', httpStatus: 400 })).toContain('m: the picture test failed. The provider blocked');
     expect(pictureTestText(tr as never, 'm', { ...r, imageReference: true })).toBe('m: resim yapabiliyor, örnek bir resimden de.');
+    expect(pictureTestText(en as never, 'm', { ...r, failure: 'OVER_BUDGET' })).toContain('a picture from a reference was not tried');
     // A picture budget stopped the test: which limit, never the token budget's words.
     const month = pictureTestText(en as never, 'm', { ...r, ok: false, image: false, pictureLimit: 'month' });
     expect(month).toBe('m: “Test picture generation” sent no requests. This month’s pictures on this connection are used up. Raise “Pictures a month” under Theme pictures to test again.');
     const day = pictureTestText(en as never, 'm', { ...r, pictureLimit: 'day' });
     expect(day).toBe('m: makes pictures; a picture from a reference was not tried. You have made today’s pictures. Raise “Pictures a day per person” under Theme pictures, or test again tomorrow.');
     for (const text of [month, day]) expect(text).not.toContain(translate('en', 'aiConn.failure.OVER_BUDGET'));
-    // A key saved during the test (D-344): never "works", whatever the old key could do.
-    expect(pictureTestText(en as never, 'm', { ...r, ok: false, connectionChanged: true })).toContain('was not saved');
-    expect(pictureTestText(tr as never, 'm', { ...r, ok: false, connectionChanged: true })).toContain('sonuç kaydedilmedi');
+    // A changed connection (D-344): never "works", whatever the previous configuration could do.
+    const stopped = { ...r, ok: false, imageReference: true, failure: 'NOT_AVAILABLE', connectionChanged: true } as const;
+    expect(pictureTestText(en as never, 'm', stopped)).toBe('The connection changed during the test, so the result for m was not saved.');
+    expect(pictureTestText(tr as never, 'm', stopped)).toBe('Bağlantı deneme sırasında değiştiği için m modelinin sonucu kaydedilmedi.');
     expect(pictureTestText(tr as never, 'm', { ...r, pictureLimit: 'day' })).toContain('Bugünkü resim hakkınızı kullandınız.');
   });
 

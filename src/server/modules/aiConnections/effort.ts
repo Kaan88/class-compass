@@ -43,8 +43,9 @@ const get = async (url: string, headers: Record<string, string>, policy: 'public
 /** A list from the provider: everything documented that is not on it counts as refused. */
 const listed = (documented: readonly AiEffort[], accepted: AiEffort[], form: FoundEfforts['form'] = null): FoundEfforts => ({ accepted, refused: documented.filter((e) => !accepted.includes(e)), form });
 
-async function fromAnthropic(deps: AppDeps, row: ConnectionRow, model: string, timeoutMs: number): Promise<FoundEfforts | null> {
+async function fromAnthropic(deps: AppDeps, row: ConnectionRow, model: string, timeoutMs: number, beforeSend?: () => void): Promise<FoundEfforts | null> {
   const t = await targetOf(deps, row);
+  beforeSend?.();
   const d = await get(`${t.baseUrl}/v1/models/${encodeURIComponent(model)}`, { 'anthropic-version': ANTHROPIC_VERSION, ...(t.secret ? { 'x-api-key': t.secret } : {}) }, t.policy, timeoutMs);
   const c = d?.capabilities;
   if (!c?.effort || typeof c.effort !== 'object') return null;
@@ -52,8 +53,9 @@ async function fromAnthropic(deps: AppDeps, row: ConnectionRow, model: string, t
   return listed(EFFORTS_OF_TYPE.anthropic, accepted, c.thinking?.types?.adaptive?.supported === true ? 'adaptive' : null);
 }
 
-async function fromOpenRouter(deps: AppDeps, row: ConnectionRow, model: string, timeoutMs: number): Promise<FoundEfforts | null> {
+async function fromOpenRouter(deps: AppDeps, row: ConnectionRow, model: string, timeoutMs: number, beforeSend?: () => void): Promise<FoundEfforts | null> {
   const t = await targetOf(deps, row);
+  beforeSend?.();
   const d = await get(`${t.baseUrl}/model/${model.split('/').map(encodeURIComponent).join('/')}`, t.secret ? { authorization: `Bearer ${t.secret}` } : {}, t.policy, timeoutMs);
   const m = d?.data ?? d;
   if (!m || typeof m !== 'object' || typeof m.id !== 'string') return null;
@@ -112,12 +114,12 @@ async function byAsking(row: ConnectionRow, chosen: AiEffort | null, ask: AskEff
 }
 
 /** The levels a model accepts, or null when nothing could be found out (the earlier marks then stay). Never throws an `AiCallError`. */
-export async function findEfforts(deps: AppDeps, row: ConnectionRow, model: string, ask: AskEffort, timeoutMs: number): Promise<FoundEfforts | null> {
+export async function findEfforts(deps: AppDeps, row: ConnectionRow, model: string, ask: AskEffort, timeoutMs: number, beforeSend?: () => void): Promise<FoundEfforts | null> {
   const started = performance.now();
   const left = () => Math.floor(timeoutMs - (performance.now() - started));
   try {
-    if (row.type === 'anthropic') return await fromAnthropic(deps, row, model, timeoutMs);
-    if (row.type === 'openrouter') return await fromOpenRouter(deps, row, model, timeoutMs);
+    if (row.type === 'anthropic') return await fromAnthropic(deps, row, model, timeoutMs, beforeSend);
+    if (row.type === 'openrouter') return await fromOpenRouter(deps, row, model, timeoutMs, beforeSend);
     return await byAsking(row, row.modelsJson.find((m) => m.name === model)?.effort ?? null, ask, left);
   } catch (e) {
     if (e instanceof AiCallError) return null;
